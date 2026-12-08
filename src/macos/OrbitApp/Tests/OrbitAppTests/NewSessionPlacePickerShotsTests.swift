@@ -4,9 +4,9 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// Renders the macOS new-session place picker (`MacPlacePickerPopover`) in light and dark modes for
-/// visual verification across browse mode (many workspaces, folders, duplicate names), search mode,
-/// and folderless single-column mode.
+/// Renders the macOS Option D new-session place menu (`MacPlaceMenuCard` + cascading
+/// `MacPlaceSubmenuCard`) in light and dark modes for visual verification against
+/// docs/mocks/new-session-place 02 option D.
 @MainActor
 final class NewSessionPlacePickerShotsTests: XCTestCase {
 
@@ -26,12 +26,9 @@ final class NewSessionPlacePickerShotsTests: XCTestCase {
     }
 
     private func write<V: View>(_ name: String, _ view: V, size: CGSize, scheme: ColorScheme) throws {
-        // Render through an offscreen NSWindow + NSHostingView (instead of ImageRenderer) so
-        // AppKit-backed controls inside the popover (ScrollView/LazyVStack rows and TextField)
-        // draw faithfully.
         _ = NSApplication.shared
         let root = view
-            .frame(width: size.width, height: size.height, alignment: .center)
+            .frame(width: size.width, height: size.height, alignment: .top)
             .background(OrbitTokens.Palette.bgBase)
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: root)
@@ -52,12 +49,10 @@ final class NewSessionPlacePickerShotsTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
 
         let scale = 2
-        let widthPx = Int(size.width) * scale
-        let heightPx = Int(size.height) * scale
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil,
-            pixelsWide: widthPx,
-            pixelsHigh: heightPx,
+            pixelsWide: Int(size.width) * scale,
+            pixelsHigh: Int(size.height) * scale,
             bitsPerSample: 8,
             samplesPerPixel: 4,
             hasAlpha: true,
@@ -125,72 +120,102 @@ final class NewSessionPlacePickerShotsTests: XCTestCase {
             NewSessionPlaceWorkspace(id: "w11", name: "devbox", machineName: "US-TTP"),
             NewSessionPlaceWorkspace(id: "w12", name: "orbit", machineName: "Orbit Cloud", showMachineName: true),
             NewSessionPlaceWorkspace(id: "w13", name: "bytefinder_task", machineName: "Orbit Cloud", showMachineName: true),
-            NewSessionPlaceWorkspace(id: "w14", name: "analysisbase", machineName: "US-TTP"),
-            NewSessionPlaceWorkspace(id: "w15", name: "data_stats_tea", machineName: "US-TTP"),
-            NewSessionPlaceWorkspace(id: "w16", name: "matcha", machineName: "SG"),
-            NewSessionPlaceWorkspace(id: "w17", name: "panda", machineName: "SG"),
         ]
     }
 
-    private func framedPopover(_ popover: MacPlacePickerPopover) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.brandStrong)
-                Text("tea-cli @ US_TTP")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                Text("/")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text4)
-                Image(systemName: "folder")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.brandStrong)
-                Text("jianghailong.rd")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                Image(systemName: "chevron.down")
-                    .font(.orbitChevron)
-                    .foregroundStyle(OrbitTokens.Palette.brandStrong)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Capsule().fill(OrbitTokens.Palette.brandTint))
-            .overlay(Capsule().strokeBorder(OrbitTokens.Palette.brand, lineWidth: 1))
-            .overlay(Capsule().stroke(OrbitTokens.Palette.brandTint, lineWidth: 3).padding(-2))
+    private var activePill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "terminal")
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.brandStrong)
+            Text("tea-cli @ US_TTP")
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Text("/")
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.text4)
+            Image(systemName: "folder")
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.brandStrong)
+            Text("jianghailong.rd")
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Image(systemName: "chevron.down")
+                .font(.orbitChevron)
+                .foregroundStyle(OrbitTokens.Palette.brandStrong)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background(Capsule().stroke(OrbitTokens.Palette.brandTint, lineWidth: 6))
+        .background(Capsule().fill(OrbitTokens.Palette.brandTint))
+        .overlay(Capsule().strokeBorder(OrbitTokens.Palette.brand, lineWidth: 1))
+    }
 
-            popover
-                .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+    private func optionDBrowseCanvas() -> some View {
+        let state = MacPlaceMenuState()
+        state.openSubmenuWorkspaceID = "w1"
+        let workspaces = sampleWorkspaces
+        let menuHeight = MacPlaceMenuController.estimatedMenuHeight(workspaces: workspaces)
+        let subHeight = MacPlaceMenuController.estimatedSubmenuHeight(folderCount: workspaces[0].folders.count)
+
+        return VStack(spacing: 10) {
+            activePill
+            ZStack(alignment: .topLeading) {
+                MacPlaceMenuCard(
+                    workspaces: workspaces,
+                    currentWorkspaceID: "w1",
+                    currentFolderID: "f1",
+                    menuState: state,
+                    onHoverWorkspace: { _ in },
+                    onLeaveMenu: {},
+                    onSearchActiveChanged: { _ in },
+                    onPick: { _, _ in },
+                    onClose: {}
                 )
-                .shadow(color: .black.opacity(0.14), radius: 18, y: 8)
+                .frame(height: menuHeight)
+
+                MacPlaceSubmenuCard(
+                    workspace: workspaces[0],
+                    currentFolderID: "f1",
+                    onPick: { _ in },
+                    onHoverChange: { _ in }
+                )
+                .frame(height: subHeight)
+                .offset(x: MacPlaceMenuController.menuWidth - 4, y: 42)
+            }
+            .frame(width: MacPlaceMenuController.menuWidth + MacPlaceMenuController.submenuWidth - 4,
+                   height: menuHeight, alignment: .topLeading)
         }
         .padding(24)
     }
 
-    func testRenderBrowseAndSearchLightAndDark() throws {
-        let browse = MacPlacePickerPopover(
-            workspaces: sampleWorkspaces,
-            currentWorkspaceID: "w1",
-            currentFolderID: "f1",
-            onPick: { _, _ in },
-            onClose: {}
-        )
-        let search = MacPlacePickerPopover(
-            workspaces: sampleWorkspaces,
-            currentWorkspaceID: "w1",
-            currentFolderID: "f1",
-            initialQuery: "o",
-            onPick: { _, _ in },
-            onClose: {}
-        )
+    private func optionDSearchCanvas() -> some View {
+        let state = MacPlaceMenuState()
+        let workspaces = sampleWorkspaces
 
-        try write("browse-light", framedPopover(browse), size: CGSize(width: 580, height: 490), scheme: .light)
-        try write("browse-dark", framedPopover(browse), size: CGSize(width: 580, height: 490), scheme: .dark)
-        try write("search-light", framedPopover(search), size: CGSize(width: 580, height: 490), scheme: .light)
-        try write("search-dark", framedPopover(search), size: CGSize(width: 580, height: 490), scheme: .dark)
+        return VStack(spacing: 10) {
+            activePill
+            MacPlaceMenuCard(
+                workspaces: workspaces,
+                currentWorkspaceID: "w1",
+                currentFolderID: "f1",
+                menuState: state,
+                initialQuery: "or",
+                onHoverWorkspace: { _ in },
+                onLeaveMenu: {},
+                onSearchActiveChanged: { _ in },
+                onPick: { _, _ in },
+                onClose: {}
+            )
+            .frame(height: 290)
+        }
+        .padding(24)
+    }
+
+    func testRenderOptionDBrowseAndSearchLightAndDark() throws {
+        try write("browse-light", optionDBrowseCanvas(), size: CGSize(width: 620, height: 530), scheme: .light)
+        try write("browse-dark", optionDBrowseCanvas(), size: CGSize(width: 620, height: 530), scheme: .dark)
+        try write("search-light", optionDSearchCanvas(), size: CGSize(width: 400, height: 390), scheme: .light)
+        try write("search-dark", optionDSearchCanvas(), size: CGSize(width: 400, height: 390), scheme: .dark)
     }
 }

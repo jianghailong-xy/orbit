@@ -1,11 +1,14 @@
 import SwiftUI
 import OrbitKit
+#if os(macOS)
+import AppKit
+#endif
 
-/// Trigger pill + searchable picker for where a new session runs (`NewSessionView.placePill`).
-/// Replaces the unbounded native `Menu` (which overflowed long workspace lists, dropped icons and
-/// checkmarks on macOS, glued folder counts onto workspace names, and had no search) with:
-/// - macOS: an anchored, bounded popover with a pinned search bar and a stable workspace/folder split.
-/// - iOS: a native searchable sheet with workspace drill-in, matching `EngineSwitchSheet` and `SessionMoveSheet`.
+/// Trigger pill + searchable picker for where a new session runs (`NewSessionView.placePill`,
+/// docs/mocks/new-session-place 02 option D; web's `PlacePill`).
+/// - macOS: single-column floating menu (`300pt`, pinned search bar) with a cascading folder submenu
+///   (`250pt`) opening beside the hovered workspace row — matching Option D and web's `PlacePill`.
+/// - iOS: native searchable sheet with workspace drill-in, matching `EngineSwitchSheet` and `SessionMoveSheet`.
 struct NewSessionPlacePill: View {
     let currentAgent: Agent
     let currentFolderID: String?
@@ -16,6 +19,10 @@ struct NewSessionPlacePill: View {
 
     @State private var isOpen = false
     @State private var hoveringPill = false
+    #if os(macOS)
+    @State private var menuController = MacPlaceMenuController()
+    @State private var anchorBox = MacPlaceAnchorBox()
+    #endif
 
     private var currentFolder: SessionFolder? {
         sessionFolders.first { $0.workspaceId == currentAgent.id && $0.id == currentFolderID }
@@ -36,27 +43,21 @@ struct NewSessionPlacePill: View {
 
     var body: some View {
         Button {
+            #if os(macOS)
+            toggleMacMenu()
+            #else
             isOpen.toggle()
+            #endif
         } label: {
             pillLabel
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Runs in: \(accessibilityLabelText)")
         #if os(macOS)
+        .background(MacPlaceAnchorRepresentable(box: anchorBox))
         .onHover { hoveringPill = $0 }
         .help(accessibilityLabelText)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            MacPlacePickerPopover(
-                workspaces: orderedWorkspaces,
-                currentWorkspaceID: currentAgent.id,
-                currentFolderID: currentFolder?.id,
-                onPick: { workspaceID, folderID in
-                    isOpen = false
-                    onPick(workspaceID, folderID)
-                },
-                onClose: { isOpen = false }
-            )
-        }
+        .onDisappear { menuController.close() }
         #else
         .sheet(isPresented: $isOpen) {
             IOSPlacePickerSheet(
@@ -71,6 +72,29 @@ struct NewSessionPlacePill: View {
         }
         #endif
     }
+
+    #if os(macOS)
+    private func toggleMacMenu() {
+        if menuController.isOpen {
+            menuController.close()
+            return
+        }
+        guard let anchorView = anchorBox.view else { return }
+        isOpen = true
+        menuController.open(
+            from: anchorView,
+            workspaces: orderedWorkspaces,
+            currentWorkspaceID: currentAgent.id,
+            currentFolderID: currentFolder?.id,
+            onPick: { workspaceID, folderID in
+                onPick(workspaceID, folderID)
+            },
+            onClose: {
+                isOpen = false
+            }
+        )
+    }
+    #endif
 
     @ViewBuilder
     private var pillLabel: some View {
@@ -107,6 +131,10 @@ struct NewSessionPlacePill: View {
         .padding(.horizontal, 12)
         .frame(height: 30)
         .background(
+            Capsule()
+                .stroke(isOpen ? OrbitTokens.Palette.brandTint : Color.clear, lineWidth: 6)
+        )
+        .background(
             Capsule().fill(
                 isOpen ? OrbitTokens.Palette.brandTint
                     : hoveringPill ? OrbitTokens.Palette.bgHover
@@ -118,11 +146,6 @@ struct NewSessionPlacePill: View {
                 isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border,
                 lineWidth: 1
             )
-        )
-        .overlay(
-            Capsule()
-                .stroke(isOpen ? OrbitTokens.Palette.brandTint : Color.clear, lineWidth: 3)
-                .padding(-2)
         )
         .contentShape(Capsule())
         .fixedSize()
@@ -156,18 +179,373 @@ struct NewSessionPlacePill: View {
 }
 
 #if os(macOS)
-/// Bounded, searchable macOS popover for picking a workspace and optional folder in one step.
-/// Shows a single column when no workspace has folders, or a stable two-column split (workspaces on
-/// the left, the inspected workspace's folders on the right) when any workspace has folders.
-struct MacPlacePickerPopover: View {
+// MARK: - macOS Option D Floating Menu + Cascading Submenu
+
+private final class MacPlaceAnchorBox {
+    weak var view: NSView?
+}
+
+private struct MacPlaceAnchorRepresentable: NSViewRepresentable {
+    let box: MacPlaceAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
+    }
+}
+
+/// Borderless panel that can accept key focus for the pinned search field while floating above its parent window.
+private final class KeyableMenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+private struct RowFramesPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, rhs in rhs })
+    }
+}
+
+/// Shared observable state between the main menu panel and its floating cascading submenu panel.
+@MainActor
+@Observable
+final class MacPlaceMenuState {
+    var openSubmenuWorkspaceID: String?
+    var rowFrames: [String: CGRect] = [:]
+}
+
+/// Presents Option D on macOS: one floating `300pt` menu card anchored under the pill, with a
+/// second floating `250pt` submenu card positioned beside the hovered workspace row when it has folders.
+@MainActor
+final class MacPlaceMenuController {
+    static let menuWidth: CGFloat = 300
+    static let submenuWidth: CGFloat = 250
+    static let menuMaxHeight: CGFloat = 440
+    static let submenuMaxHeight: CGFloat = 400
+    static let shadowInset: CGFloat = 20
+
+    private weak var parentWindow: NSWindow?
+    private weak var anchorView: NSView?
+    private var mainPanel: KeyableMenuPanel?
+    private var submenuPanel: KeyableMenuPanel?
+    private var clickMonitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private var submenuCloseTask: Task<Void, Never>?
+    private var pointerInSubmenu = false
+    private var onCloseCallback: (() -> Void)?
+    private var onPickCallback: ((String, String?) -> Void)?
+    private var workspaces: [NewSessionPlaceWorkspace] = []
+    private var currentWorkspaceID = ""
+    private var currentFolderID: String?
+    private var state = MacPlaceMenuState()
+
+    var isOpen: Bool { mainPanel != nil }
+
+    func open(
+        from anchorView: NSView,
+        workspaces: [NewSessionPlaceWorkspace],
+        currentWorkspaceID: String,
+        currentFolderID: String?,
+        onPick: @escaping (String, String?) -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        close()
+        guard let parentWindow = anchorView.window else {
+            onClose()
+            return
+        }
+
+        self.parentWindow = parentWindow
+        self.anchorView = anchorView
+        self.workspaces = workspaces
+        self.currentWorkspaceID = currentWorkspaceID
+        self.currentFolderID = currentFolderID
+        self.onPickCallback = onPick
+        self.onCloseCallback = onClose
+        self.state = MacPlaceMenuState()
+        self.pointerInSubmenu = false
+
+        let cardHeight = Self.estimatedMenuHeight(workspaces: workspaces)
+        let cardView = MacPlaceMenuCard(
+            workspaces: workspaces,
+            currentWorkspaceID: currentWorkspaceID,
+            currentFolderID: currentFolderID,
+            menuState: state,
+            onHoverWorkspace: { [weak self] workspace in
+                self?.handleWorkspaceHover(workspace)
+            },
+            onLeaveMenu: { [weak self] in
+                self?.scheduleSubmenuClose()
+            },
+            onSearchActiveChanged: { [weak self] active in
+                if active { self?.hideSubmenu() }
+            },
+            onPick: { [weak self] wsID, folderID in
+                self?.pickAndClose(workspaceID: wsID, folderID: folderID)
+            },
+            onClose: { [weak self] in
+                self?.close()
+            }
+        )
+        .frame(height: cardHeight)
+        .padding(Self.shadowInset)
+
+        let host = NSHostingView(rootView: cardView)
+        let panelSize = NSSize(width: Self.menuWidth + Self.shadowInset * 2, height: cardHeight + Self.shadowInset * 2)
+        let panelOrigin = Self.mainPanelOrigin(
+            anchorView: anchorView,
+            parentWindow: parentWindow,
+            cardSize: NSSize(width: Self.menuWidth, height: cardHeight)
+        )
+
+        let panel = makePanel(frame: NSRect(origin: panelOrigin, size: panelSize), appearance: parentWindow.effectiveAppearance)
+        panel.contentView = host
+        parentWindow.addChildWindow(panel, ordered: .above)
+        panel.makeKeyAndOrderFront(nil)
+        self.mainPanel = panel
+
+        installMonitors(parentWindow: parentWindow)
+    }
+
+    func close() {
+        submenuCloseTask?.cancel()
+        submenuCloseTask = nil
+        hideSubmenu()
+
+        if let monitor = clickMonitor {
+            NSEvent.removeMonitor(monitor)
+            clickMonitor = nil
+        }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
+
+        if let panel = mainPanel {
+            parentWindow?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            mainPanel = nil
+        }
+
+        let callback = onCloseCallback
+        onCloseCallback = nil
+        onPickCallback = nil
+        parentWindow = nil
+        anchorView = nil
+        callback?()
+    }
+
+    private func pickAndClose(workspaceID: String, folderID: String?) {
+        let pick = onPickCallback
+        close()
+        pick?(workspaceID, folderID)
+    }
+
+    private func handleWorkspaceHover(_ workspace: NewSessionPlaceWorkspace) {
+        if workspace.folders.isEmpty {
+            scheduleSubmenuClose()
+            return
+        }
+        submenuCloseTask?.cancel()
+        submenuCloseTask = nil
+        showSubmenu(for: workspace)
+    }
+
+    private func scheduleSubmenuClose() {
+        submenuCloseTask?.cancel()
+        submenuCloseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard let self, !Task.isCancelled, !self.pointerInSubmenu else { return }
+            self.hideSubmenu()
+        }
+    }
+
+    private func showSubmenu(for workspace: NewSessionPlaceWorkspace) {
+        guard let mainPanel, let parentWindow else { return }
+        if state.openSubmenuWorkspaceID == workspace.id, submenuPanel != nil { return }
+
+        hideSubmenu()
+        state.openSubmenuWorkspaceID = workspace.id
+
+        let subHeight = Self.estimatedSubmenuHeight(folderCount: workspace.folders.count)
+        let subView = MacPlaceSubmenuCard(
+            workspace: workspace,
+            currentFolderID: workspace.isCurrent ? currentFolderID : nil,
+            onPick: { [weak self] folderID in
+                self?.pickAndClose(workspaceID: workspace.id, folderID: folderID)
+            },
+            onHoverChange: { [weak self] inside in
+                guard let self else { return }
+                self.pointerInSubmenu = inside
+                if inside {
+                    self.submenuCloseTask?.cancel()
+                    self.submenuCloseTask = nil
+                } else {
+                    self.scheduleSubmenuClose()
+                }
+            }
+        )
+        .frame(height: subHeight)
+        .padding(Self.shadowInset)
+
+        let host = NSHostingView(rootView: subView)
+        let panelSize = NSSize(width: Self.submenuWidth + Self.shadowInset * 2, height: subHeight + Self.shadowInset * 2)
+        let rowMinY = state.rowFrames[workspace.id]?.minY ?? 48
+        let origin = Self.submenuPanelOrigin(
+            mainPanel: mainPanel,
+            rowMinYInCard: rowMinY,
+            submenuCardSize: NSSize(width: Self.submenuWidth, height: subHeight)
+        )
+
+        let panel = makePanel(frame: NSRect(origin: origin, size: panelSize), appearance: parentWindow.effectiveAppearance)
+        panel.contentView = host
+        parentWindow.addChildWindow(panel, ordered: .above)
+        panel.orderFront(nil)
+        self.submenuPanel = panel
+    }
+
+    private func hideSubmenu() {
+        state.openSubmenuWorkspaceID = nil
+        pointerInSubmenu = false
+        if let panel = submenuPanel {
+            parentWindow?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            submenuPanel = nil
+        }
+    }
+
+    private func makePanel(frame: NSRect, appearance: NSAppearance) -> KeyableMenuPanel {
+        let panel = KeyableMenuPanel(
+            contentRect: frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.moveToActiveSpace, .transient]
+        panel.appearance = appearance
+        return panel
+    }
+
+    private func installMonitors(parentWindow: NSWindow) {
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            let screenPoint = NSEvent.mouseLocation
+            if self.pointInsideCard(screenPoint, of: self.mainPanel) || self.pointInsideCard(screenPoint, of: self.submenuPanel) {
+                return event
+            }
+            let clickedAnchor = self.pointInsideAnchor(screenPoint)
+            self.close()
+            // Consume clicks on the trigger pill itself so it toggles closed cleanly instead of reopening.
+            return clickedAnchor ? nil : event
+        }
+
+        let nc = NotificationCenter.default
+        observers = [
+            nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.close() }
+            },
+            nc.addObserver(forName: NSWindow.didMoveNotification, object: parentWindow, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.close() }
+            },
+            nc.addObserver(forName: NSWindow.didResizeNotification, object: parentWindow, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.close() }
+            },
+        ]
+    }
+
+    private func pointInsideCard(_ screenPoint: NSPoint, of panel: NSPanel?) -> Bool {
+        guard let panel else { return false }
+        let cardRect = panel.frame.insetBy(dx: Self.shadowInset, dy: Self.shadowInset)
+        return cardRect.contains(screenPoint)
+    }
+
+    private func pointInsideAnchor(_ screenPoint: NSPoint) -> Bool {
+        guard let anchorView, let window = anchorView.window else { return false }
+        let inWindow = anchorView.convert(anchorView.bounds, to: nil)
+        let onScreen = window.convertToScreen(inWindow)
+        return onScreen.contains(screenPoint)
+    }
+
+    static func estimatedMenuHeight(workspaces: [NewSessionPlaceWorkspace]) -> CGFloat {
+        // Search bar (48pt) + rows (36pt each, 46pt with duplicate subtitle) + 12pt vertical padding.
+        let rows = workspaces.reduce(CGFloat(0)) { sum, ws in
+            sum + (ws.showMachineName ? 46 : 36) + 2
+        }
+        return min(max(48 + rows + 12, 112), menuMaxHeight)
+    }
+
+    static func estimatedSubmenuHeight(folderCount: Int) -> CGFloat {
+        // None row + folder rows + 12pt padding.
+        let rows = CGFloat(folderCount + 1) * 38
+        return min(max(rows + 12, 88), submenuMaxHeight)
+    }
+
+    private static func mainPanelOrigin(anchorView: NSView, parentWindow: NSWindow, cardSize: NSSize) -> NSPoint {
+        let inWindow = anchorView.convert(anchorView.bounds, to: nil)
+        let anchorRect = parentWindow.convertToScreen(inWindow)
+        let visible = (parentWindow.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        let gap: CGFloat = 6
+        var cardX = anchorRect.midX - cardSize.width / 2
+        cardX = min(max(cardX, visible.minX + 8), visible.maxX - cardSize.width - 8)
+
+        var cardY = anchorRect.minY - gap - cardSize.height
+        if cardY < visible.minY + 8 {
+            // Flip above the pill if there is not enough room below.
+            let aboveY = anchorRect.maxY + gap
+            if aboveY + cardSize.height <= visible.maxY - 8 {
+                cardY = aboveY
+            } else {
+                cardY = visible.minY + 8
+            }
+        }
+        return NSPoint(x: cardX - shadowInset, y: cardY - shadowInset)
+    }
+
+    private static func submenuPanelOrigin(mainPanel: NSPanel, rowMinYInCard: CGFloat, submenuCardSize: NSSize) -> NSPoint {
+        let mainCardRect = mainPanel.frame.insetBy(dx: shadowInset, dy: shadowInset)
+        let visible = (mainPanel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let overlap: CGFloat = 4
+
+        var cardX = mainCardRect.maxX - overlap
+        if cardX + submenuCardSize.width > visible.maxX - 8 {
+            cardX = mainCardRect.minX - submenuCardSize.width + overlap
+        }
+        cardX = max(cardX, visible.minX + 8)
+
+        // Align the submenu card's top (with 6pt padding) with the hovered row's top edge.
+        let rowTopOnScreen = mainCardRect.maxY - rowMinYInCard
+        var cardY = rowTopOnScreen + 6 - submenuCardSize.height
+        cardY = min(max(cardY, visible.minY + 8), visible.maxY - submenuCardSize.height - 8)
+
+        return NSPoint(x: cardX - shadowInset, y: cardY - shadowInset)
+    }
+}
+
+/// Option D main menu card (`width: 300`, `max-height: 440`): pinned search bar above a single-column
+/// workspace list (or flat search matches across workspaces and folders).
+struct MacPlaceMenuCard: View {
     let workspaces: [NewSessionPlaceWorkspace]
     let currentWorkspaceID: String
     let currentFolderID: String?
+    let menuState: MacPlaceMenuState
+    let onHoverWorkspace: (NewSessionPlaceWorkspace) -> Void
+    let onLeaveMenu: () -> Void
+    let onSearchActiveChanged: (Bool) -> Void
     let onPick: (_ workspaceID: String, _ folderID: String?) -> Void
     let onClose: () -> Void
 
     @State private var query: String
-    @State private var inspectedWorkspaceID: String
     @State private var hoveredWorkspaceID: String?
     @FocusState private var searchFocused: Bool
 
@@ -175,22 +553,24 @@ struct MacPlacePickerPopover: View {
         workspaces: [NewSessionPlaceWorkspace],
         currentWorkspaceID: String,
         currentFolderID: String?,
+        menuState: MacPlaceMenuState,
         initialQuery: String = "",
-        initialInspectedWorkspaceID: String? = nil,
+        onHoverWorkspace: @escaping (NewSessionPlaceWorkspace) -> Void,
+        onLeaveMenu: @escaping () -> Void,
+        onSearchActiveChanged: @escaping (Bool) -> Void,
         onPick: @escaping (_ workspaceID: String, _ folderID: String?) -> Void,
         onClose: @escaping () -> Void
     ) {
         self.workspaces = workspaces
         self.currentWorkspaceID = currentWorkspaceID
         self.currentFolderID = currentFolderID
+        self.menuState = menuState
+        self.onHoverWorkspace = onHoverWorkspace
+        self.onLeaveMenu = onLeaveMenu
+        self.onSearchActiveChanged = onSearchActiveChanged
         self.onPick = onPick
         self.onClose = onClose
         _query = State(initialValue: initialQuery)
-        _inspectedWorkspaceID = State(initialValue: initialInspectedWorkspaceID ?? currentWorkspaceID)
-    }
-
-    private var showsFolderColumn: Bool {
-        NewSessionPlaceLogic.hasAnyFolders(workspaces)
     }
 
     private var isSearching: Bool {
@@ -206,53 +586,41 @@ struct MacPlacePickerPopover: View {
         )
     }
 
-    private var inspectedWorkspace: NewSessionPlaceWorkspace? {
-        workspaces.first { $0.id == inspectedWorkspaceID } ?? workspaces.first
-    }
-
-    private var popoverWidth: CGFloat {
-        showsFolderColumn ? 496 : 296
-    }
-
-    private var bodyHeight: CGFloat {
-        let wsRowsHeight = workspaces.reduce(CGFloat(34)) { sum, ws in
-            sum + (ws.showMachineName ? 46 : 34)
-        }
-        let maxFolderRows = workspaces.map { $0.folders.count }.max() ?? 0
-        let folderRowsHeight = CGFloat(34 + 34 + 8 + maxFolderRows * 34)
-        let ideal = max(wsRowsHeight, showsFolderColumn ? folderRowsHeight : 0)
-        return min(max(ideal, 152), 340)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             searchBar
-            Rectangle()
-                .fill(OrbitTokens.Palette.borderSubtle)
-                .frame(height: 1)
             if isSearching {
-                searchResultsList
-                    .frame(height: bodyHeight)
-            } else if showsFolderColumn {
-                HStack(alignment: .top, spacing: 0) {
-                    workspacesColumn
-                        .frame(width: 274)
-                    Rectangle()
-                        .fill(OrbitTokens.Palette.borderSubtle)
-                        .frame(width: 1)
-                    foldersColumn
-                        .frame(width: 221)
-                }
-                .frame(height: bodyHeight)
+                searchList
             } else {
-                workspacesColumn
-                    .frame(height: bodyHeight)
+                workspaceList
             }
         }
-        .frame(width: popoverWidth)
-        .background(OrbitTokens.Palette.bgBase)
+        .frame(width: MacPlaceMenuController.menuWidth)
+        .frame(maxHeight: MacPlaceMenuController.menuMaxHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(OrbitTokens.Palette.bgBase)
+                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+        )
+        .coordinateSpace(name: "placeMenu")
+        .onPreferenceChange(RowFramesPreferenceKey.self) { frames in
+            menuState.rowFrames = frames
+        }
+        .onHover { inside in
+            if !inside {
+                hoveredWorkspaceID = nil
+                onLeaveMenu()
+            }
+        }
+        .onChange(of: isSearching) { _, active in
+            onSearchActiveChanged(active)
+        }
         .task {
-            // Yield one main-actor hop so NSPopover finishes making its window key before focus lands.
             await Task.yield()
             searchFocused = true
         }
@@ -266,7 +634,7 @@ struct MacPlacePickerPopover: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.orbitListSubtitle)
                 .foregroundStyle(OrbitTokens.Palette.text3)
@@ -291,208 +659,163 @@ struct MacPlacePickerPopover: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 32)
+        .frame(height: 34)
         .background(
             RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                 .fill(OrbitTokens.Palette.bgHover)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
-                .strokeBorder(searchFocused ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.borderSubtle, lineWidth: 1)
-        )
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
-    private var workspacesColumn: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text("WORKSPACES")
-                    .font(.orbitCaps)
-                    .tracking(0.4)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                Spacer(minLength: 4)
-                Text("\(workspaces.count)")
-                    .font(.orbitBadge)
-                    .monospacedDigit()
-                    .foregroundStyle(OrbitTokens.Palette.text4)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-
-            ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(workspaces) { ws in
-                        MacPlaceWorkspaceRow(
-                            workspace: ws,
-                            isInspected: showsFolderColumn && inspectedWorkspace?.id == ws.id,
-                            isHovered: hoveredWorkspaceID == ws.id,
-                            showsChevron: !ws.folders.isEmpty
-                        ) {
-                            onPick(ws.id, nil)
+    private var workspaceList: some View {
+        ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(workspaces) { ws in
+                    MacPlaceWorkspaceRow(
+                        workspace: ws,
+                        isHovered: hoveredWorkspaceID == ws.id,
+                        isSubmenuOpen: menuState.openSubmenuWorkspaceID == ws.id,
+                        showsFolderMeta: true
+                    ) {
+                        onPick(ws.id, nil)
+                    }
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: RowFramesPreferenceKey.self,
+                                value: [ws.id: geo.frame(in: .named("placeMenu"))]
+                            )
                         }
-                        .onHover { inside in
-                            if inside {
-                                hoveredWorkspaceID = ws.id
-                                inspectedWorkspaceID = NewSessionPlaceLogic.hoveredInspectedWorkspaceID(
-                                    current: inspectedWorkspaceID,
-                                    hovering: ws
-                                )
-                            } else if hoveredWorkspaceID == ws.id {
-                                hoveredWorkspaceID = nil
-                            }
+                    )
+                    .onHover { inside in
+                        if inside {
+                            hoveredWorkspaceID = ws.id
+                            onHoverWorkspace(ws)
+                        } else if hoveredWorkspaceID == ws.id {
+                            hoveredWorkspaceID = nil
                         }
                     }
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 6)
             }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 6)
         }
     }
 
-    private var foldersColumn: some View {
-        let inspected = inspectedWorkspace
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text("FOLDERS")
-                    .font(.orbitCaps)
-                    .tracking(0.4)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                Spacer(minLength: 4)
-                if let inspected {
-                    Text(inspected.name)
-                        .font(.orbitFine)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-
-            if let inspected, !inspected.folders.isEmpty {
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        MacPlaceFolderRow(
-                            title: "None",
-                            systemImage: nil,
-                            isSelected: inspected.isCurrent && currentFolderID == nil,
-                            isMuted: true
-                        ) {
-                            onPick(inspected.id, nil)
-                        }
-                        Rectangle()
-                            .fill(OrbitTokens.Palette.borderSubtle)
-                            .frame(height: 1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                        ForEach(inspected.folders) { folder in
-                            MacPlaceFolderRow(
-                                title: folder.name,
-                                systemImage: "folder",
-                                isSelected: inspected.isCurrent && currentFolderID == folder.id,
-                                isMuted: false
-                            ) {
-                                onPick(inspected.id, folder.id)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 6)
-                }
-            } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "folder")
-                        .font(.orbitHeader)
-                        .foregroundStyle(OrbitTokens.Palette.text4)
-                    Text("No folders")
-                        .font(.orbitNote.weight(.medium))
-                        .foregroundStyle(OrbitTokens.Palette.text2)
-                    Text("Sessions run at the workspace root.")
-                        .font(.orbitFine)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(OrbitTokens.Palette.bgSunken.opacity(0.45))
-    }
-
-    private var searchResultsList: some View {
+    private var searchList: some View {
         let results = searchResults
-        return Group {
-            if results.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.orbitHeader)
-                        .foregroundStyle(OrbitTokens.Palette.text4)
+        return ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if results.isEmpty {
                     Text("No matches")
-                        .font(.orbitNote)
+                        .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.text3)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        if !results.workspaces.isEmpty {
-                            searchSectionHeader("WORKSPACES")
-                            ForEach(results.workspaces) { ws in
-                                MacPlaceWorkspaceRow(
-                                    workspace: ws,
-                                    isInspected: false,
-                                    isHovered: hoveredWorkspaceID == ws.id,
-                                    showsChevron: false
-                                ) {
-                                    onPick(ws.id, nil)
-                                }
-                                .onHover { inside in
-                                    if inside { hoveredWorkspaceID = ws.id }
-                                    else if hoveredWorkspaceID == ws.id { hoveredWorkspaceID = nil }
-                                }
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .padding(.horizontal, 10)
+                } else {
+                    if !results.workspaces.isEmpty {
+                        groupLabel("Workspaces")
+                        ForEach(results.workspaces) { ws in
+                            MacPlaceWorkspaceRow(
+                                workspace: ws,
+                                isHovered: hoveredWorkspaceID == ws.id,
+                                isSubmenuOpen: false,
+                                showsFolderMeta: false
+                            ) {
+                                onPick(ws.id, nil)
                             }
-                        }
-                        if !results.folders.isEmpty {
-                            searchSectionHeader("FOLDERS")
-                                .padding(.top, results.workspaces.isEmpty ? 0 : 6)
-                            ForEach(results.folders) { hit in
-                                MacPlaceSearchFolderRow(hit: hit) {
-                                    onPick(hit.workspaceID, hit.folder.id)
-                                }
+                            .onHover { inside in
+                                if inside { hoveredWorkspaceID = ws.id }
+                                else if hoveredWorkspaceID == ws.id { hoveredWorkspaceID = nil }
                             }
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 6)
+                    if !results.folders.isEmpty {
+                        groupLabel("Folders")
+                            .padding(.top, results.workspaces.isEmpty ? 0 : 4)
+                        ForEach(results.folders) { hit in
+                            MacPlaceSearchFolderRow(hit: hit) {
+                                onPick(hit.workspaceID, hit.folder.id)
+                            }
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 6)
         }
     }
 
-    private func searchSectionHeader(_ title: String) -> some View {
+    private func groupLabel(_ title: String) -> some View {
         Text(title)
-            .font(.orbitCaps)
-            .tracking(0.4)
+            .font(.orbitNote)
             .foregroundStyle(OrbitTokens.Palette.text3)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.top, 4)
             .padding(.bottom, 2)
     }
 }
 
+/// Option D cascading folder submenu card (`width: 250`, `max-height: 400`), opened beside the
+/// hovered workspace row: `None` (plain, no icon) followed by each folder with a folder icon.
+struct MacPlaceSubmenuCard: View {
+    let workspace: NewSessionPlaceWorkspace
+    let currentFolderID: String?
+    let onPick: (_ folderID: String?) -> Void
+    let onHoverChange: (Bool) -> Void
+
+    var body: some View {
+        ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                MacPlaceFolderRow(
+                    title: "None",
+                    systemImage: nil,
+                    isSelected: workspace.isCurrent && currentFolderID == nil,
+                    isMuted: true
+                ) {
+                    onPick(nil)
+                }
+                ForEach(workspace.folders) { folder in
+                    MacPlaceFolderRow(
+                        title: folder.name,
+                        systemImage: "folder",
+                        isSelected: workspace.isCurrent && currentFolderID == folder.id,
+                        isMuted: false
+                    ) {
+                        onPick(folder.id)
+                    }
+                }
+            }
+            .padding(6)
+        }
+        .frame(width: MacPlaceMenuController.submenuWidth)
+        .frame(maxHeight: MacPlaceMenuController.submenuMaxHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(OrbitTokens.Palette.bgBase)
+                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+        )
+        .onHover { onHoverChange($0) }
+    }
+}
+
 private struct MacPlaceWorkspaceRow: View {
     let workspace: NewSessionPlaceWorkspace
-    let isInspected: Bool
     let isHovered: Bool
-    let showsChevron: Bool
+    let isSubmenuOpen: Bool
+    let showsFolderMeta: Bool
     let action: () -> Void
 
     private var backgroundFill: Color {
         if workspace.isCurrent { return OrbitTokens.Palette.brandTint }
-        if isHovered { return OrbitTokens.Palette.bgHover }
-        if isInspected { return OrbitTokens.Palette.bgHover.opacity(0.65) }
+        if isHovered || isSubmenuOpen { return OrbitTokens.Palette.bgHover }
         return .clear
     }
 
@@ -518,39 +841,29 @@ private struct MacPlaceWorkspaceRow: View {
                             .truncationMode(.tail)
                     }
                 }
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
+                if showsFolderMeta && !workspace.folders.isEmpty {
+                    Text("\(workspace.folders.count)")
+                        .font(.orbitNote)
+                        .monospacedDigit()
+                        .foregroundStyle(OrbitTokens.Palette.text4)
+                }
                 if workspace.isCurrent {
                     Image(systemName: "checkmark")
                         .font(.orbitBadge.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.brand)
                 }
-                if !workspace.folders.isEmpty {
-                    Text("\(workspace.folders.count)")
-                        .font(.orbitBadge)
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            workspace.isCurrent ? OrbitTokens.Palette.brand
-                                : isInspected ? OrbitTokens.Palette.text2
-                                : OrbitTokens.Palette.text3
-                        )
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 18, minHeight: 16)
-                        .background(
-                            workspace.isCurrent ? OrbitTokens.Palette.brand.opacity(0.14) : OrbitTokens.Palette.fillMuted,
-                            in: Capsule()
-                        )
-                }
-                if showsChevron {
+                if showsFolderMeta && !workspace.folders.isEmpty {
                     Image(systemName: "chevron.right")
                         .font(.orbitChevronFine)
-                        .foregroundStyle(isInspected || isHovered ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text4)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, workspace.showMachineName ? 5 : 6)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, workspace.showMachineName ? 5 : 7)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .fill(backgroundFill)
             )
             .contentShape(Rectangle())
@@ -595,11 +908,11 @@ private struct MacPlaceFolderRow: View {
                         .foregroundStyle(OrbitTokens.Palette.brand)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .fill(isSelected ? OrbitTokens.Palette.brandTint : hovering ? OrbitTokens.Palette.bgHover : .clear)
             )
             .contentShape(Rectangle())
@@ -630,8 +943,8 @@ private struct MacPlaceSearchFolderRow: View {
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
                 Text(hit.locationCaption)
-                    .font(.orbitFine)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text4)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if hit.isCurrent {
@@ -640,11 +953,11 @@ private struct MacPlaceSearchFolderRow: View {
                         .foregroundStyle(OrbitTokens.Palette.brand)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .fill(hit.isCurrent ? OrbitTokens.Palette.brandTint : hovering ? OrbitTokens.Palette.bgHover : .clear)
             )
             .contentShape(Rectangle())

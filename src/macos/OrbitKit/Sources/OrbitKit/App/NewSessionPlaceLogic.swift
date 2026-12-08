@@ -69,7 +69,7 @@ public struct NewSessionPlacePick: Equatable, Sendable {
     }
 }
 
-/// Search matches across both workspaces and folders (matching web's `PlacePill`).
+/// Search matches across both workspaces and folders (matching web's `PlacePill`, board 02 ③).
 public struct NewSessionPlaceSearchResults: Equatable, Sendable {
     public let workspaces: [NewSessionPlaceWorkspace]
     public let folders: [NewSessionPlaceFolderHit]
@@ -93,7 +93,8 @@ public struct NewSessionPlaceSearchResults: Equatable, Sendable {
     }
 }
 
-/// Pure ordering, disambiguation, and search logic for the new-session place picker (`NewSessionView.placePill`).
+/// Pure ordering, disambiguation, and search logic for the new-session place picker (`NewSessionView.placePill`,
+/// docs/mocks/new-session-place 02 option D).
 public enum NewSessionPlaceLogic {
     /// Orders the current workspace first, then the remaining workspaces in sidebar order,
     /// attaching each workspace's folders and marking duplicate names so same-named workspaces on
@@ -137,12 +138,6 @@ public enum NewSessionPlaceLogic {
         }
     }
 
-    /// True when at least one workspace has a folder — determines whether the macOS popover shows
-    /// its dedicated folder column.
-    public static func hasAnyFolders(_ workspaces: [NewSessionPlaceWorkspace]) -> Bool {
-        workspaces.contains { !$0.folders.isEmpty }
-    }
-
     /// Searches both workspaces (by name or machine name) and folders (by folder name), keeping
     /// current-workspace order.
     public static func search(
@@ -175,15 +170,5 @@ public enum NewSessionPlaceLogic {
         }
 
         return NewSessionPlaceSearchResults(workspaces: wsHits, folders: folderHits)
-    }
-
-    /// Whether hovering a workspace row in the macOS two-column popover should update the right-hand
-    /// folder column. Only folder-bearing workspaces take over on hover so moving the pointer
-    /// diagonally across a folderless row toward the right column never wipes the open folder list.
-    public static func hoveredInspectedWorkspaceID(
-        current inspectedID: String,
-        hovering workspace: NewSessionPlaceWorkspace
-    ) -> String {
-        workspace.folders.isEmpty ? inspectedID : workspace.id
     }
 }

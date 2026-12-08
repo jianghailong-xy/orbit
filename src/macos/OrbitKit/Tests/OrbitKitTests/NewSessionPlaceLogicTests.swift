@@ -100,32 +100,4 @@ final class NewSessionPlaceLogicTests: XCTestCase {
         XCTAssertTrue(noMatch.isEmpty)
         XCTAssertNil(noMatch.firstPick)
     }
-
-    func testHoverKeepsFolderColumnStableAcrossFolderlessRows() {
-        let withFolders = NewSessionPlaceWorkspace(
-            id: "a1",
-            name: "tea-cli @ US_TTP",
-            folders: [SessionFolder(id: "f1", workspaceId: "a1", name: "octagon")],
-            isCurrent: true
-        )
-        let otherWithFolders = NewSessionPlaceWorkspace(
-            id: "a2",
-            name: "tea-cli @ SG",
-            folders: [SessionFolder(id: "f2", workspaceId: "a2", name: "alpha")]
-        )
-        let withoutFolders = NewSessionPlaceWorkspace(id: "a3", name: "devbox")
-
-        XCTAssertEqual(
-            NewSessionPlaceLogic.hoveredInspectedWorkspaceID(current: "a1", hovering: withoutFolders),
-            "a1",
-            "passing over a folderless row leaves the active folder pane intact"
-        )
-        XCTAssertEqual(
-            NewSessionPlaceLogic.hoveredInspectedWorkspaceID(current: "a1", hovering: otherWithFolders),
-            "a2",
-            "hovering another folder-bearing workspace previews its folders"
-        )
-        XCTAssertTrue(NewSessionPlaceLogic.hasAnyFolders([withFolders, withoutFolders]))
-        XCTAssertFalse(NewSessionPlaceLogic.hasAnyFolders([withoutFolders]))
-    }
 }
