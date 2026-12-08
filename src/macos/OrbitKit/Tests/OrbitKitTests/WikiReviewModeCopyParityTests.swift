@@ -892,7 +892,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertSays(bar, "let verification = detail.verification", in: "WikiView.swift")
         let answers = try slice(page, from: "private var answers: some View {", to: "private func markBar(")
         assertOrder(answers, ["WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust)", "WikiModeCopy.confirm",
-                              "Section(WikiModeCopy.rejectOnRecord)", "ForEach(WikiRejectReason.allCases, id: \\.self)",
+                              "OrbitMenuSection(WikiModeCopy.rejectOnRecord)", "for reason in WikiRejectReason.allCases",
                               "Text(WikiCopy.reject)"], "the native answers")
         assertSays(answers, ".buttonStyle(.borderedProminent)", in: "WikiView.swift")
         let used = try slice(page, from: "@ViewBuilder private var whereUsed: some View {", to: "private func exposureRow(")

@@ -77,7 +77,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                       "hover state stays isolated inside MacSessionRowHighlight")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHover"),
                       "bottom hairline uses --bg-hover")
-        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"),
+        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)"),
                       "row hover and selection fills draw directly via orbitListRowContentBackground")
         XCTAssertTrue(highlight.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"),
                       "session rows align to the 20pt pane gutter")

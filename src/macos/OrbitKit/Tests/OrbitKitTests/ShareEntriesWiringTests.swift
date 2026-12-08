@@ -71,8 +71,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let menu = try slice(view, from: "private func menu(", to: "Image(systemName: \"ellipsis.circle\")")
         let item = try slice(menu, from: "if let url = model.projectWebURL(document.id) {",
-                             to: "Label(SharePanelCopy.copyLink, systemImage: \"link\")")
-        XCTAssertTrue(item.contains("Button {"), "Copy Link is a plain menu button")
+                             to: "model.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(item.contains("OrbitMenuAction(SharePanelCopy.copyLink, systemImage: \"link\")"), "Copy Link is a plain menu action")
         XCTAssertTrue(item.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the project's app address on the pasteboard")
         XCTAssertFalse(menu.contains("ShareLink("),

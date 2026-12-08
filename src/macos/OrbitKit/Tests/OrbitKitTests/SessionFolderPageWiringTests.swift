@@ -232,8 +232,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
             XCTUnwrap(menu.range(of: "folderActions")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted(), "view, then tags, then Rename… / Delete Folder…")
-        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pick($0) }))"),
-                      "the Mac: an inline picker, as its list head's view menu")
+        XCTAssertTrue(menu.contains("for option in SessionView.pickerCases") && menu.contains("pick(option)"),
+                      "the Mac: an inline view picker in OrbitMenu, as its list head's view menu")
         XCTAssertTrue(menu.contains("\"line.3.horizontal.decrease.circle.fill\" : \"line.3.horizontal.decrease\""),
                       "the list's ≡ glyph, not ⋯")
         XCTAssertFalse(menu.contains("ellipsis.circle"))

@@ -217,6 +217,20 @@ final class OrbitMenuShotsTests: XCTestCase {
                 return false
             })?.id
 
+            let probe = NSHostingView(rootView: MacOrbitMenuCard(
+                state: state,
+                minWidth: OrbitTokens.Menu.sessionHeaderMinWidth,
+                maxWidth: 340,
+                cardWidth: nil,
+                onHoverItem: { _ in },
+                onSelectAction: { _ in },
+                onOpenSubmenu: { _, _ in },
+                onHoverCard: { _ in }
+            ))
+            let cardWidth = ceil(max(probe.fittingSize.width, OrbitTokens.Menu.sessionHeaderMinWidth))
+            XCTAssertGreaterThanOrEqual(cardWidth, 240)
+            XCTAssertLessThanOrEqual(cardWidth, 300, "session menu stays compact while fitting Agent tools + Connected")
+
             let scene = VStack(alignment: .trailing, spacing: 6) {
                 HStack(spacing: 10) {
                     MacMenuIconTrigger(systemImage: "ellipsis", isOpen: true, size: 32)
@@ -228,9 +242,9 @@ final class OrbitMenuShotsTests: XCTestCase {
                 HStack {
                     MacOrbitMenuCard(
                         state: state,
-                        minWidth: 264,
-                        maxWidth: 264,
-                        cardWidth: 264,
+                        minWidth: cardWidth,
+                        maxWidth: cardWidth,
+                        cardWidth: cardWidth,
                         onHoverItem: { _ in },
                         onSelectAction: { _ in },
                         onOpenSubmenu: { _, _ in },
@@ -244,7 +258,7 @@ final class OrbitMenuShotsTests: XCTestCase {
             try write(
                 scheme == .dark ? "session-menu-dark" : "session-menu-light",
                 scene,
-                size: CGSize(width: 370, height: 500),
+                size: CGSize(width: cardWidth + 106, height: 500),
                 scheme: scheme
             )
         }

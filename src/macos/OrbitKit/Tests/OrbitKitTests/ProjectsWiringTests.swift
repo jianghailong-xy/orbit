@@ -296,10 +296,10 @@ final class ProjectsWiringTests: XCTestCase {
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["Button(AppSection.settings.title) { model.selectedSection = .settings }",
-                                   "if isAdmin {", "Button(AppSection.admin.title) { model.selectedSection = .admin }",
-                                   "Button(AppSection.following.title) { model.selectedSection = .following }",
-                                   "Button(\"Sign out\", role: .destructive)"],
+        try assertInOrder(footer, ["OrbitMenuAction(AppSection.settings.title", "model.selectedSection = .settings",
+                                   "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
+                                   "OrbitMenuAction(AppSection.following.title", "model.selectedSection = .following",
+                                   "OrbitMenuAction(\"Sign out\"", "role: .destructive)"],
                           "the account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")

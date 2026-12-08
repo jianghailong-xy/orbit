@@ -472,8 +472,10 @@ struct SessionProjectListRow: View {
             }
         }
     }
+}
 
-    #if os(macOS)
+#if os(macOS)
+extension SessionProjectListRow {
     @MainActor
     static func menuNodes(
         row: SessionProjectRow,
@@ -531,8 +533,8 @@ struct SessionProjectListRow: View {
         }
         return nodes
     }
-    #endif
 }
+#endif
 
 /// The same page is pushed on iPhone and replaces the session column on iPad; on iPhone it is also
 /// the sheet a conversation's project sessions button puts up (board 5).

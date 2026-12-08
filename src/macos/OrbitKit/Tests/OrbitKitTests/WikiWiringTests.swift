@@ -581,8 +581,8 @@ final class WikiWiringTests: XCTestCase {
                               "Text(WikiCopy.accept)", "Text(WikiCopy.reviewEdit)", "Text(WikiCopy.reject)"],
                     "a card's answers — a challenge's between a retirement's and the rest")
         XCTAssertTrue(answers.contains("actions.decide(card, .reject, .notTrue)"), "Keep is a rejection as Not true")
-        XCTAssertTrue(answers.contains("Section(WikiCopy.rejectReasonFoot)"))
-        XCTAssertTrue(answers.contains("ForEach(WikiRejectReason.allCases, id: \\.self)"))
+        XCTAssertTrue(answers.contains("OrbitMenuSection(WikiCopy.rejectReasonFoot)"))
+        XCTAssertTrue(answers.contains("for reason in WikiRejectReason.allCases"))
         XCTAssertEqual(answers.components(separatedBy: ".approvalActionLabel()").count - 1, 8,
                        "every answer spans the card, as the approval cards' do")
         let challenge = try slice(answers, from: "} else if isChallenge {", to: "} else {")

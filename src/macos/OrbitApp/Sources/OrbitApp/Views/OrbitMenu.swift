@@ -1374,10 +1374,11 @@ private struct MacOrbitMenuActionRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: action.subtitle == nil ? .center : .top, spacing: OrbitTokens.Menu.itemGap) {
+            HStack(alignment: action.subtitle == nil ? .center : .top, spacing: 0) {
                 if let icon = action.icon {
                     OrbitMenuLeadingIconView(icon: icon, fallbackColor: primaryColor, disabled: action.disabled)
                         .padding(.top, action.subtitle == nil ? 0 : 2)
+                        .padding(.trailing, OrbitTokens.Menu.itemGap)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -1396,6 +1397,7 @@ private struct MacOrbitMenuActionRow: View {
                     }
                 }
                 .padding(.leading, action.indented ? 14 : 0)
+                .layoutPriority(1)
 
                 if expandWidth {
                     Spacer(minLength: (action.trailing != nil || action.checked != nil || action.selected) ? OrbitTokens.Menu.trailingGap : 0)
@@ -1406,6 +1408,7 @@ private struct MacOrbitMenuActionRow: View {
                 if let trailing = action.trailing {
                     OrbitMenuTrailingView(trailing: trailing, disabled: action.disabled)
                         .padding(.top, action.subtitle == nil ? 0 : 2)
+                        .padding(.trailing, (action.checked != nil || action.selected) ? OrbitTokens.Menu.chevronGap : 0)
                 }
 
                 if let checked = action.checked {
@@ -1460,10 +1463,11 @@ private struct MacOrbitMenuSubmenuRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: submenu.subtitle == nil ? .center : .top, spacing: OrbitTokens.Menu.itemGap) {
+            HStack(alignment: submenu.subtitle == nil ? .center : .top, spacing: 0) {
                 if let icon = submenu.icon {
                     OrbitMenuLeadingIconView(icon: icon, fallbackColor: primaryColor, disabled: submenu.disabled)
                         .padding(.top, submenu.subtitle == nil ? 0 : 2)
+                        .padding(.trailing, OrbitTokens.Menu.itemGap)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -1481,6 +1485,7 @@ private struct MacOrbitMenuSubmenuRow: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .layoutPriority(1)
 
                 Spacer(minLength: OrbitTokens.Menu.trailingGap)
 
