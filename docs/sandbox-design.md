@@ -31,6 +31,9 @@ The problem it solves: on a self-hosted runner with Docker, an agent verifies it
 purpose, and so "run the integration tests" ends at "I could not start the database". A registered machine may lack
 Docker, run another OS, or be one the owner does not want an agent to install things on. The same sandbox serves it.
 
+Two more kinds build on this design: [Android sandboxes](android-sandbox-design.md) (an emulator under KVM) and
+[Windows sandboxes](windows-sandbox-design.md) (a Windows VM under KVM, with the Linux exec verbs).
+
 ## Owner decisions (2026-12-01)
 
 | # | Question | Decision |
