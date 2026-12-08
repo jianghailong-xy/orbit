@@ -661,12 +661,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     val oldestSeq = state.window.events.firstOrNull()?.seq
     val awaitingCards = ontoWaitingCard && !placedAtCards && route.recordId == null
-    LaunchedEffect(model, olderVisible, state.window.hasOlder, oldestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick) {
+    LaunchedEffect(model, olderVisible, state.window.hasOlder, oldestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick, state.loading, state.error) {
         if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
-        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.error != null || state.denied) return@LaunchedEffect
         withFrameNanos { }
         if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
-        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.error != null || state.denied) return@LaunchedEffect
         model.older()
     }
     // Mirror iOS `ConsoleView` (.bottom when detached): scrolling the bottom spinner into view

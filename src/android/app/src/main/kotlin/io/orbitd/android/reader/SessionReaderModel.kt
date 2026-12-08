@@ -60,10 +60,14 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             if (restoreSaved) {
                 bookmark = saved; following = saved.following
                 restored = RestoredPosition(saved.seq, saved.offset, saved.following)
-                mutable.value = ReadingState(window = saved.window, ready = true,
+                // Repair bookmarks persisted with hasOlder=false mid-history (mirroring OrbitKit `reopenUnsettledOlderEdge`).
+                val restoredWindow = saved.window.let { w ->
+                    if (!w.hasOlder && (w.events.firstOrNull()?.seq ?: 0L) > 1L) w.copy(hasOlder = true) else w
+                }
+                mutable.value = ReadingState(window = restoredWindow, ready = true,
                     targetSeq = saved.seq.takeIf { !saved.following }, targetOffset = saved.offset, targetTick = 1,
-                    firstSeed = ReadingSource.CACHE.takeIf { saved.window.seeded })
-                if (!saved.following && !saved.window.seeded) restore(saved.seq, saved.offset)
+                    firstSeed = ReadingSource.CACHE.takeIf { restoredWindow.seeded })
+                if (!saved.following && !restoredWindow.seeded) restore(saved.seq, saved.offset)
             } else mutable.value = ReadingState(ready = true, denied = access.denied)
             if (record != null && !restoreSaved && !access.denied) openRecord(record)
             var previousEvents: List<RunEvent>? = null
