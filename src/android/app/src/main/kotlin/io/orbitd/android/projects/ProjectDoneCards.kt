@@ -371,7 +371,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
     val title = (OwnerCardTranslation.project(doc, LocalTranslation.current.cardLanguage) ?: doc).text("title").orEmpty()
     if (asking) CardPreviewView(tag, CardPreview(ProjectDone.heading,
         "$title · ${ProjectDone.cardTally(ProjectDone.counts(doc), ProjectDone.mainBranch(doc),
-            DoneFollowUps.waitingConfirmation(doc))}", PreviewTone.BLUE)) { review(true) }
+            DoneFollowUps.waitingConfirmation(doc))}", PreviewTone.BLUE), icon = R.drawable.ic_check_circle) { review(true) }
     else Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
         color = LocalOrbitColors.current.success.copy(alpha = 0.08f).compositeOver(MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) { card(inReview = false) }

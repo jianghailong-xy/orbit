@@ -91,16 +91,16 @@ class ReaderIncrementsTest : ComposerShellTest() {
         assertTrue(has(hasText("Read SessionReader.kt") and card(2), unmerged = true))
         assertFalse("the live line takes the progress line's place", has(hasText("Read · 3 tool calls") and card(2), unmerged = true))
         // Opened, the card reads its records instead.
-        compose.onNode(hasText("Show input and output") and card(2)).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:2"))).performClick()
         await { !has(hasTestTag("subagent-live-line") and card(2), unmerged = true) }
         // Ended, nothing is on right now.
         ComposerShell.answers[background] = { ApiResponse(200, "[]".encodeToByteArray()) }
-        compose.onNode(hasText("Hide input and output") and card(2)).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:2"))).performClick()
         app().realtime.refreshSession()
-        await { has(hasText("Complete") and card(2), unmerged = true) }
+        await { has(hasContentDescription("Complete") and card(2), unmerged = true) }
         assertFalse(has(hasTestTag("subagent-live-line") and card(2), unmerged = true))
         show(6)
-        await { has(hasText("Complete") and card(6), unmerged = true) }
+        await { has(hasContentDescription("Complete") and card(6), unmerged = true) }
         assertFalse(has(hasText("Grep · 3 tool calls") and card(6), unmerged = true))
     }
 

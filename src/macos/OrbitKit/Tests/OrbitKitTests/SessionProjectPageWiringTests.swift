@@ -116,8 +116,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         }
         XCTAssertTrue(page.contains("return projectListing.entries.map(\\.timeGroupingSession)"))
         XCTAssertTrue(page.contains("let projectRows = Dictionary(uniqueKeysWithValues: projectListing.projects.map { ($0.id, $0) })"))
-        // The Scheduled runs folder groups nothing (no folders or projects in it), so its page has no grouping.
-        XCTAssertTrue(page.contains("let projectMarks = grouping?.projectListing.marks ?? [:]"))
+        XCTAssertTrue(page.contains("let projectMarks = grouping.projectListing.marks"))
         XCTAssertTrue(page.contains("folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)"),
                       "the list's one ForEach hands the section its rows and marks")
         XCTAssertTrue(page.contains("listRow(session, projects: projects, marks: marks)"),
@@ -133,13 +132,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         for relative in ["Views/AgentsView.swift", "Views/SessionFolderPage.swift"] {
             let source = code(try appSource(relative))
             XCTAssertTrue(source.contains("@State private var listingMemo = SessionListingMemo<SessionListGrouping>()"), relative)
-            let folderPage = relative == "Views/SessionFolderPage.swift"
-            XCTAssertTrue(source.contains(folderPage
-                ? "let grouping = address.isScheduledRuns ? nil : listingMemo.value(for: listInputs, compute: Self.grouping)"
-                : "let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)"), relative)
-            XCTAssertTrue(source.contains(folderPage
-                ? "let projectRows = grouping?.projectRows ?? [:]"
-                : "let projectRows = grouping.projectRows"), relative)
+            XCTAssertTrue(source.contains("let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)"), relative)
+            XCTAssertTrue(source.contains("let projectRows = grouping.projectRows"), relative)
             let grouping = try slice(source, from: "private static func grouping(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionListGrouping {",
                                      to: "\n    }")
             XCTAssertTrue(grouping.contains("Self.projectListing(inputs, lines)"), relative)
@@ -294,9 +288,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         }
         let agents = code(try appSource("Views/AgentsView.swift"))
         XCTAssertTrue(agents.contains(".sessionListSearch(text: $searchQuery,"))
-        XCTAssertTrue(agents.contains("isEnabled: rowNavigation != .selection ||")
-                      && agents.contains("(app.projectSessionsColumn == nil && app.folderColumn?.isScheduledRuns != true))"),
-                      "only the project column and the Scheduled runs folder remove the root search field")
+        XCTAssertTrue(agents.contains("isEnabled: rowNavigation != .selection || app.projectSessionsColumn == nil)"),
+                      "only the project column removes the root search field")
         XCTAssertTrue(agents.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
         XCTAssertTrue(agents.contains("searchQuery: $searchQuery, rowNavigation: rowNavigation)"))
         let search = code(try appSource("Views/SessionListSearch.swift"))
@@ -1038,8 +1031,9 @@ final class SessionProjectPageWiringTests: XCTestCase {
                        "the ending is read on arrival and on every poll")
     }
 
-    /// The page is the iPad's and the Mac's session column's alike (owner 2026-11-12: the Mac sidebar's
-    /// project row opens it "like the iPad"); the Mac's workspace list draws the project rows too.
+    /// The page is compiled for iOS and macOS alike: on the iPad it takes the list column; on the
+    /// Mac it stands as a right-hand column beside the conversation (matching web desktop), leaving
+    /// the workspace's session list in place and pairing with the conversation header's toggle button.
     func testTheProjectUILayerIsCompiledForIOSAndTheMac() throws {
         let page = try appSource("Views/SessionProjectPage.swift")
         for part in ["struct SessionProjectRowView: View", "struct SessionProjectListRow: View",
@@ -1057,10 +1051,25 @@ final class SessionProjectPageWiringTests: XCTestCase {
             XCTAssertEqual(try branches(of: part, in: app), [])
         }
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let column = try slice(agents, from: "            #else\n            if let address = app.projectSessionsColumn, rowNavigation == .selection {",
-                               to: "workspaceList")
-        XCTAssertTrue(column.contains("SessionProjectPage(address: address, rowNavigation: rowNavigation)"),
-                      "the Mac's session column draws the page")
+        let macListColumn = try slice(agents, from: "            #else\n            workspaceList",
+                                      to: "            #endif")
+        XCTAssertFalse(macListColumn.contains("SessionProjectPage("),
+                       "the Mac keeps the workspace session list in the middle column")
+        let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
+        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {"),
+                      "the Mac draws the project sessions column beside the conversation when wide enough")
+        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {"),
+                      "and floats it as an overlay when unfolded on demand in a narrow window (board 4)")
+        XCTAssertTrue(detail.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
+                      "the right-hand column renders SessionProjectPage")
+        XCTAssertTrue(detail.contains("onClose: { app.setMacProjectColumnFolded(true) })"),
+                      "the column's ✕ folds it")
+        let entry = code(try appSource("Views/SessionListRow.swift"))
+        XCTAssertTrue(entry.contains("app.openMacProjectRow(row, address: address)"),
+                      "clicking a project row on the Mac opens the conversation beside the project column")
+        let console = code(try appSource("Views/Console/ConsoleView.swift"))
+        XCTAssertTrue(console.contains("macProjectSessionsButton(projectID, session: session)"),
+                      "the Mac conversation header carries the Project sessions toggle button")
         XCTAssertEqual(try branches(of: "struct SessionProjectListRow: View", in: page), [],
                        "the Mac's list draws the project row too")
         XCTAssertTrue(agents.contains("SessionListEntryRow("), "and through the one entry builder")

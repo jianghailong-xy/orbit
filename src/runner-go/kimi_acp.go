@@ -722,6 +722,9 @@ func (a *kimiACPClient) initialize(ctx context.Context) error {
 				"readTextFile":  false,
 				"writeTextFile": false,
 			},
+			"session": map[string]interface{}{
+				"compaction": map[string]interface{}{},
+			},
 		},
 		"clientInfo": map[string]interface{}{
 			"name":    "orbit",
@@ -1342,7 +1345,7 @@ func kimiPingContext(ctxPing *contextPinger, gauge *kimiUsageGauge, job *Claimed
 
 // bg may be nil: the tests that exercise this function's event mapping have no
 // session and therefore no tailer. Only the background-shell note below reads it.
-func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, activeMu *sync.Mutex, active **kimiActiveTurn, gauge *kimiUsageGauge, bg *bgTailer) {
+func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, activeMu *sync.Mutex, active **kimiActiveTurn, gauge *kimiUsageGauge, bg *bgTailer, compaction ...*acpCompactionTracker) {
 	if msg.Method != "session/update" {
 		return
 	}
@@ -1365,6 +1368,22 @@ func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, a
 	// as late — the reading reaches the next turn_end and the pings before it.
 	if kind == "usage_update" {
 		gauge.record(toInt(update["used"]), toInt(update["size"]))
+		return
+	}
+	if isACPCompactionUpdate(kind) {
+		activeMu.Lock()
+		if *active != nil {
+			(*active).flushThought(emit)
+			(*active).flushText(emit)
+		}
+		activeMu.Unlock()
+		var tracker *acpCompactionTracker
+		if len(compaction) > 0 && compaction[0] != nil {
+			tracker = compaction[0]
+		} else {
+			tracker = newACPUpdateCompactionTracker(emit)
+		}
+		tracker.handleACPUpdate(kind, update)
 		return
 	}
 	activeMu.Lock()
@@ -1822,6 +1841,8 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	var activeMu sync.Mutex
 	var active *kimiActiveTurn
 	gauge := &kimiUsageGauge{}
+	compaction := newACPUpdateCompactionTracker(emit)
+	defer compaction.clearIfActive()
 	var expectedSessionID atomic.Value
 	expectedSessionID.Store("")
 	// The shell calls Kimi has open: what a stop cuts (listTurnCommands).
@@ -1845,7 +1866,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				return
 			}
 			if item.message != nil {
-				handleKimiNotification(expectedSessionID.Load().(string), *item.message, observed, &activeMu, &active, gauge, bg)
+				handleKimiNotification(expectedSessionID.Load().(string), *item.message, observed, &activeMu, &active, gauge, bg, compaction)
 				activeMu.Lock()
 				inTurn := active != nil && !active.waiting
 				activeMu.Unlock()
@@ -1953,6 +1974,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 		turn := active
 		active = nil
 		activeMu.Unlock()
+		compaction.clearIfActive()
 		app.cancelPermissions()
 
 		status, subtype := stSucceeded, "completed"

@@ -263,16 +263,10 @@ public enum SessionRequestCopy {
     /// The deadline as a card says it: the time today, otherwise the day and the time.
     public static func formatReplyBy(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let time = DateFormatter()
-        time.calendar = calendar
-        time.timeZone = calendar.timeZone
-        time.dateFormat = "HH:mm"
-        if calendar.isDate(at, inSameDayAs: now) { return time.string(from: at) }
-        let day = DateFormatter()
-        day.calendar = calendar
-        day.timeZone = calendar.timeZone
-        day.dateFormat = "MMM d"
-        return "\(day.string(from: at)), \(time.string(from: at))"
+        let clock = RelativeTime.formatDate(at, format: "HH:mm", calendar: calendar, timeZone: calendar.timeZone)
+        if calendar.isDate(at, inSameDayAs: now) { return clock }
+        let day = RelativeTime.formatDate(at, format: "MMM d", calendar: calendar, timeZone: calendar.timeZone)
+        return "\(day), \(clock)"
     }
 
     /// The asked session, as the app's own `orbit-session:` door.

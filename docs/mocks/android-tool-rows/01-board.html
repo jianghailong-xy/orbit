@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>android-tool-rows — iOS parity mockup</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #eef0f3; }
+  .board {
+    width: 1680px;
+    padding: 36px 40px 44px;
+    background: #eef0f3;
+    color: #1f2329;
+    font-family: "Liberation Sans", "DejaVu Sans", "WenQuanYi Zen Hei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.2px; }
+  .lede { margin-top: 8px; font-size: 14.5px; color: #4b5260; line-height: 1.55; max-width: 1500px; }
+  h2 { font-size: 17px; font-weight: 700; margin: 30px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+  h2 small { font-size: 13px; font-weight: 400; color: #6b7280; }
+  .row { display: flex; gap: 22px; align-items: flex-start; }
+  .tile { width: 360px; flex: none; }
+  .cap { font-size: 14px; font-weight: 700; margin-bottom: 8px; line-height: 1.35; }
+  .cap .sub { display: block; font-weight: 400; color: #6b7280; font-size: 12.5px; margin-top: 2px; }
+  .shot { width: 360px; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,0.09), 0 4px 16px rgba(0,0,0,0.06); background: #fff; }
+  .shot img { display: block; width: 360px; height: auto; }
+  .num {
+    display: inline-flex; width: 19px; height: 19px; border-radius: 10px;
+    background: #1f2329; color: #fff; font-size: 11px; font-weight: 700;
+    align-items: center; justify-content: center; margin-right: 5px; vertical-align: 1px;
+  }
+  .num.o { background: #c2410c; }
+  .pin {
+    position: absolute; z-index: 10;
+    display: inline-flex; width: 19px; height: 19px; border-radius: 10px;
+    background: #c2410c; color: #fff; font-size: 11px; font-weight: 700;
+    align-items: center; justify-content: center;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  }
+  .notes {
+    flex: 1; background: #fff; border-radius: 14px; padding: 18px 22px;
+    font-size: 13px; line-height: 1.6; color: #2b303b;
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.06);
+  }
+  .notes h3 { font-size: 14px; margin: 14px 0 6px; color: #111827; }
+  .notes h3:first-child { margin-top: 0; }
+  .notes ul, .notes ol { padding-left: 18px; }
+  .notes li { margin: 4px 0; }
+  .notes code {
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11.5px; background: #f1f3f6; padding: 1px 5px; border-radius: 4px; color: #1f2329;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 6px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  th { font-weight: 700; color: #4b5260; background: #f8f9fb; }
+  .callout {
+    margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+    background: #fff7ed; box-shadow: inset 0 0 0 1px #fed7aa;
+    font-size: 12.5px; color: #7c2d12;
+  }
+  .callout b { color: #9a3412; }
+
+  /* ── Android phone frame (360 dp wide, OrbitTheme light & dark) ── */
+  .phone {
+    --page: #fdfdfe;
+    --band: #f3f4f8;
+    --card: #ffffff;
+    --card-line: rgba(0,0,0,0.11);
+    --on: #1c1c1e;
+    --on-var: #555861;
+    --outline: #757881;
+    --rule: rgba(0,0,0,0.14);
+    --primary: #0066be;
+    --on-primary: #ffffff;
+    --bubble: #e4effc;
+    --bubble-sep: rgba(18,52,81,0.16);
+    --chip: #eceef3;
+    --error: #b3261e;
+    --ok: #247344;
+    --tone-read: #007aff;
+    --tone-exec: #0d9488;
+    --tone-write: #e07a00;
+    --tone-agent: #9333ea;
+    --tone-plain: #555861;
+    --open-bg: rgba(128,128,128,0.06);
+    --open-border: rgba(0,0,0,0.12);
+    --badge-bg: rgba(128,128,128,0.14);
+    --panel-bg: rgba(128,128,128,0.08);
+    --panel-border: rgba(128,128,128,0.18);
+    --err-bg: rgba(179,38,30,0.09);
+    --diff-add-fg: #15803d;
+    --diff-add-bg: rgba(34,197,94,0.12);
+    --diff-del-fg: #b91c1c;
+    --diff-del-bg: rgba(239,68,68,0.12);
+    --diff-gutter-bg: rgba(128,128,128,0.07);
+    --fab-bg: #ffffff;
+    --fab-shadow: 0 2px 8px rgba(0,0,0,0.14), 0 0 0 1px rgba(0,0,0,0.06);
+
+    position: relative;
+    width: 360px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--page);
+    color: var(--on);
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.09), 0 4px 16px rgba(0,0,0,0.06);
+    font-family: "Liberation Sans", "DejaVu Sans", "WenQuanYi Zen Hei", sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone.dark {
+    --page: #000000;
+    --band: #14161a;
+    --card: #1d2025;
+    --card-line: rgba(255,255,255,0.13);
+    --on: #f1f1f4;
+    --on-var: #bfc2ca;
+    --outline: #93969e;
+    --rule: rgba(255,255,255,0.16);
+    --primary: #8ac6ff;
+    --on-primary: #00335f;
+    --bubble: #203f5c;
+    --bubble-sep: rgba(212,232,252,0.18);
+    --chip: #2c2f36;
+    --error: #ff6b63;
+    --ok: #34c759;
+    --tone-read: #3b9eff;
+    --tone-exec: #2dd4bf;
+    --tone-write: #ff9f0a;
+    --tone-agent: #c084fc;
+    --tone-plain: #bfc2ca;
+    --open-bg: rgba(255,255,255,0.055);
+    --open-border: rgba(255,255,255,0.13);
+    --badge-bg: rgba(255,255,255,0.13);
+    --panel-bg: rgba(255,255,255,0.07);
+    --panel-border: rgba(255,255,255,0.15);
+    --err-bg: rgba(255,69,58,0.14);
+    --diff-add-fg: #4ade80;
+    --diff-add-bg: rgba(74,222,128,0.14);
+    --diff-del-fg: #f87171;
+    --diff-del-bg: rgba(248,113,113,0.14);
+    --diff-gutter-bg: rgba(255,255,255,0.06);
+    --fab-bg: #23262c;
+    --fab-shadow: 0 2px 10px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.12);
+  }
+
+  /* Status + top chrome */
+  .status-bar {
+    height: 28px; padding: 6px 18px 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 700; color: var(--on);
+  }
+  .status-icons { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+  .batt {
+    padding: 0 5px; border-radius: 5px; background: var(--on); color: var(--page);
+    font-size: 10px; font-weight: 700; line-height: 15px;
+  }
+  .top-bar {
+    height: 46px; padding: 4px 12px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .circle-btn {
+    width: 36px; height: 36px; border-radius: 18px;
+    background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,0.08), inset 0 0 0 1px var(--card-line);
+    display: flex; align-items: center; justify-content: center; color: var(--on);
+  }
+
+  /* Transcript area */
+  .transcript {
+    padding: 4px 16px 48px;
+    display: flex; flex-direction: column; gap: 12px;
+    position: relative;
+  }
+
+  /* User bubble */
+  .u-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .u-bubble {
+    max-width: 86%; background: var(--bubble); color: var(--on);
+    border-radius: 16px; padding: 10px 13px; font-size: 14px; line-height: 1.42;
+  }
+  .u-bubble .en {
+    margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--bubble-sep);
+    font-size: 12.5px; color: var(--on-var); line-height: 1.38;
+  }
+  .u-meta {
+    display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--on-var);
+  }
+  .u-meta .link { text-decoration: underline; }
+
+  /* Steps row */
+  .steps-wrap { display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .steps-head {
+    display: flex; align-items: center; gap: 7px; min-height: 28px;
+  }
+  .steps-summary {
+    flex: 0 1 auto; font-size: 12px; line-height: 17px; color: var(--on-var);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .steps-summary .err { color: var(--error); }
+  .chev {
+    flex: none; width: 10px; height: 10px; color: var(--outline);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .chev.open { transform: rotate(90deg); }
+
+  /* Expanded steps detail (iOS StepsRowView: 2dp rule + 10dp leading + 6dp row spacing) */
+  .steps-detail {
+    display: flex; flex-direction: column; gap: 6px;
+    padding-left: 10px;
+    border-left: 2px solid var(--rule);
+    position: relative;
+  }
+
+  /* Thinking fold row (matches Android ThinkingRows.kt + iOS ThinkingView) */
+  .think-row {
+    display: flex; align-items: center; gap: 7px; min-height: 28px;
+    padding: 2px 0;
+  }
+  .think-row .brain { color: var(--on-var); flex: none; display: inline-flex; }
+  .think-row .txt {
+    font-size: 13px; line-height: 18px; color: var(--on-var);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Compact tool row (iOS ToolCardView: 3dp left accent rail, 11dp L / 10dp R / 6dp V) */
+  .t-card {
+    position: relative;
+    padding: 6px 10px 6px 11px;
+    display: flex; flex-direction: column; gap: 8px;
+    border-radius: 0;
+    background: transparent;
+  }
+  .t-card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--tone);
+  }
+  .t-card.open {
+    background: var(--open-bg);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--open-border);
+  }
+  .t-card.read  { --tone: var(--tone-read);  --tone-bg: rgba(0,122,255,0.14); }
+  .t-card.exec  { --tone: var(--tone-exec);  --tone-bg: rgba(13,148,136,0.15); }
+  .t-card.write { --tone: var(--tone-write); --tone-bg: rgba(224,122,0,0.15); }
+  .t-card.agent { --tone: var(--tone-agent); --tone-bg: rgba(147,51,234,0.15); }
+  .t-card.plain { --tone: var(--tone-plain); --tone-bg: rgba(128,128,128,0.15); }
+  .phone.dark .t-card.read  { --tone-bg: rgba(59,158,255,0.18); }
+  .phone.dark .t-card.exec  { --tone-bg: rgba(45,212,191,0.16); }
+  .phone.dark .t-card.write { --tone-bg: rgba(255,159,10,0.18); }
+  .phone.dark .t-card.agent { --tone-bg: rgba(192,132,252,0.18); }
+
+  .t-head {
+    display: flex; align-items: center; gap: 7px; min-height: 22px;
+  }
+  .t-icon {
+    flex: none; width: 20px; height: 20px; border-radius: 5px;
+    background: var(--tone-bg); color: var(--tone);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .t-label {
+    flex: none;
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12.5px; font-weight: 700; color: var(--on); white-space: nowrap;
+  }
+  .t-sum {
+    flex: 0 1 auto; min-width: 0;
+    font-size: 12.5px; color: var(--on-var);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-sum.mono { font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }
+  .t-path {
+    flex: 0 1 auto; min-width: 0;
+    display: inline-flex; align-items: baseline; gap: 5px;
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace; font-size: 12px;
+  }
+  .t-path .base {
+    flex: 0 0 auto; max-width: 78%; font-weight: 700; color: var(--on);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-path .dir {
+    flex: 0 1 auto; min-width: 0; color: var(--on-var);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-meta {
+    flex: none;
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 10.5px; color: var(--on-var);
+    background: var(--badge-bg); border-radius: 4px;
+    padding: 1px 5px; line-height: 15px; white-space: nowrap;
+  }
+  .t-status {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .t-status.ok { color: var(--ok); }
+  .t-status.err { color: var(--error); }
+
+  /* Expanded tool detail blocks */
+  .t-detail { display: flex; flex-direction: column; gap: 8px; }
+  .cmd-box {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 6px; padding: 7px 8px;
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11.5px; line-height: 1.45; color: var(--on);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .cmd-box .prompt { color: var(--primary); font-weight: 700; }
+  .out-box {
+    background: var(--panel-bg); border-radius: 6px; padding: 6px 9px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .out-box.err { background: var(--err-bg); }
+  .out-lbl {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+    color: var(--on-var); text-transform: uppercase;
+  }
+  .out-box.err .out-lbl { color: var(--error); }
+  .out-mono {
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11.5px; line-height: 1.45; color: var(--on-var);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .more-link { font-size: 12px; color: var(--primary); font-weight: 500; }
+
+  /* Edit diff block (iOS DiffHunkView) */
+  .diff-box {
+    border: 1px solid var(--panel-border); border-radius: 6px; overflow: hidden;
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace; font-size: 11px; line-height: 1.5;
+  }
+  .diff-line { display: flex; align-items: stretch; }
+  .diff-g {
+    width: 24px; flex: none; text-align: right; padding: 1px 4px 1px 2px;
+    color: var(--outline); background: var(--diff-gutter-bg); font-size: 10px;
+  }
+  .diff-s { width: 14px; flex: none; text-align: center; padding: 1px 0; font-weight: 700; }
+  .diff-c { flex: 1; padding: 1px 6px 1px 0; white-space: pre-wrap; word-break: break-all; }
+  .diff-line.ctx { color: var(--on-var); }
+  .diff-line.del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+  .diff-line.add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+  .diff-line.gap { background: var(--diff-gutter-bg); color: var(--outline); font-style: italic; font-size: 10px; }
+  .diff-line.gap .diff-c { padding-left: 6px; }
+
+  /* Assistant reply preview below steps */
+  .reply { font-size: 15px; line-height: 21px; color: var(--on); }
+  .reply code {
+    font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+    font-size: 13px; background: var(--chip); padding: 1px 4px; border-radius: 4px;
+  }
+
+  /* Jump to latest FAB */
+  .fab {
+    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+    width: 34px; height: 34px; border-radius: 17px;
+    background: var(--fab-bg); box-shadow: var(--fab-shadow);
+    display: flex; align-items: center; justify-content: center; color: var(--on);
+  }
+
+  /* Bottom composer */
+  .comp-band { background: var(--page); padding: 6px 10px 6px; }
+  .comp-card {
+    background: var(--card); border-radius: 22px;
+    box-shadow: inset 0 0 0 1px var(--card-line);
+    padding: 10px 12px 6px;
+  }
+  .comp-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .comp-ph { font-size: 15px; color: var(--outline); }
+  .comp-tag {
+    font-size: 11px; color: var(--on-var); background: var(--chip);
+    border-radius: 99px; padding: 2px 8px;
+  }
+  .comp-bar { display: flex; align-items: center; gap: 6px; height: 38px; }
+  .comp-plus { font-size: 20px; color: var(--on-var); width: 28px; text-align: center; }
+  .comp-mode { font-size: 13px; color: var(--on-var); font-weight: 500; }
+  .comp-sp { flex: 1; }
+  .comp-model { font-size: 13px; color: var(--on); font-weight: 600; }
+  .comp-model span { font-weight: 400; color: var(--on-var); margin-left: 3px; }
+  .comp-stop {
+    width: 34px; height: 34px; border-radius: 17px; background: var(--primary);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .comp-stop i { width: 11px; height: 11px; border-radius: 2px; background: var(--on-primary); display: block; }
+  .nav-pill {
+    height: 18px; display: flex; align-items: center; justify-content: center;
+  }
+  .nav-pill::after {
+    content: ""; width: 104px; height: 4px; border-radius: 2px;
+    background: var(--on); opacity: 0.78;
+  }
+
+  /* Tone swatch chips in notes */
+  .sw {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    vertical-align: -1px; margin-right: 4px;
+  }
+</style>
+</head>
+<body>
+<!-- Reusable SVG symbols -->
+<svg style="display:none">
+  <symbol id="i-chev" viewBox="0 0 12 12"><path d="M4 2.2 L8.2 6 L4 9.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 2h5.5L13 5.5V14H4V2zm5 .8V6h3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 8.5h5M6 11h3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 6.2 L7.2 8.2 L4.6 10.2 M8.4 10.2 H11.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 16 16"><path d="M11.2 2.6 L13.4 4.8 L5.8 12.4 L2.8 13.2 L3.6 10.2 Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.4 10.4 L13.6 13.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.2 A1.2 1.2 0 0 1 3.2 3 H6.5 L7.8 4.6 H12.8 A1.2 1.2 0 0 1 14 5.8 V12 A1.2 1.2 0 0 1 12.8 13.2 H3.2 A1.2 1.2 0 0 1 2 12 Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M5 3.5h2a1.3 1.3 0 1 1 2.4 0H12v2.7a1.3 1.3 0 1 1 0 2.4V12H9.3a1.3 1.3 0 1 0-2.4 0H4V9a1.3 1.3 0 1 0 0-2.4V3.5H5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 16 16"><path d="M8 3.2C6.4 2.4 4.4 3.4 4.2 5.2C3 5.7 2.5 7.2 3.3 8.4C2.7 9.8 3.6 11.4 5.1 11.6C5.6 12.7 7 13.2 8 12.5M8 3.2C9.6 2.4 11.6 3.4 11.8 5.2C13 5.7 13.5 7.2 12.7 8.4C13.3 9.8 12.4 11.4 10.9 11.6C10.4 12.7 9 13.2 8 12.5M8 3.2V12.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5.2 8.2 L7.1 10.1 L11 6.1" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5.6 5.6 L10.4 10.4 M10.4 5.6 L5.6 10.4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M10 3.5 L5.5 8 L10 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="4" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12" cy="8" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3.5 V12 M4.5 8.8 L8 12.3 L11.5 8.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 14 14"><rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9.5 4.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v5.5a1 1 0 0 0 1 1h1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+</svg>
+
+<div class="board">
+  <h1>Android expanded steps &amp; tool rows — iOS parity</h1>
+  <p class="lede">
+    Comparing today's Android screenshot (<strong>A①</strong>) against the iOS <code>ToolCardView</code> / <code>ToolDisplay</code> design ported to Android's <code>OrbitTheme</code> (360 dp phone width).
+    Each tool call inside an expanded steps group becomes a single compact, tappable row with a colored 3 dp accent bar, tinted tool icon, bold filename or inline summary, optional line-range badge, and status glyph — removing the <code>Copy message</code> button, standalone <code>Complete</code> line, and <code>Show input and output</code> button.
+  </p>
+
+  <!-- ═══ SECTION A ═══ -->
+  <h2>A. Expanded steps group — today vs. proposed <small>Same turn, 360 dp wide</small></h2>
+  <div class="row">
+
+    <!-- A1: Today -->
+    <div class="tile">
+      <div class="cap"><span class="num">1</span>Android today<span class="sub">From your screenshot — ~3.5 steps fill the whole screen</span></div>
+      <div class="shot">
+        <img src="00-android-today.png" alt="Android today">
+      </div>
+    </div>
+
+    <!-- A2: Proposed Light -->
+    <div class="tile">
+      <div class="cap"><span class="num o">2</span>Android proposed (Light)<span class="sub">Matches iOS <code>StepsRowView</code> + <code>ToolCardView</code></span></div>
+      <div class="phone">
+        <div class="status-bar">
+          <span>11:35</span>
+          <div class="status-icons"><span>5G</span><span class="batt">95</span></div>
+        </div>
+        <div class="top-bar">
+          <div class="circle-btn"><svg width="16" height="16"><use href="#i-back"/></svg></div>
+          <div class="circle-btn"><svg width="16" height="16"><use href="#i-more"/></svg></div>
+        </div>
+
+        <div class="transcript">
+          <!-- User bubble -->
+          <div class="u-wrap">
+            <div class="u-bubble">
+              completed 和 trash 列表，右上角的菜单按钮不对，请 review
+              <div class="en">The completed and trash lists — the menu button in the top-right corner is wrong, please review.</div>
+            </div>
+            <div class="u-meta">
+              <svg width="12" height="12"><use href="#i-copy"/></svg>
+              <span>15m ago</span><span>·</span><span>Sent to the agent in English</span><span>·</span><span class="link">Hide original</span>
+            </div>
+          </div>
+
+          <!-- Expanded Steps -->
+          <div class="steps-wrap">
+            <div class="steps-head">
+              <div class="steps-summary">Thought for 3m, read 16 files, ran 43 shell commands, listed 10 directories, used 4 tools<span class="err"> · 1 failed</span></div>
+              <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+            </div>
+
+            <div class="steps-detail">
+              <span class="pin" style="left:-11px; top:-10px;">5</span>
+
+              <!-- Read -->
+              <div class="t-card read">
+                <span class="pin" style="right:1px; top:-10px;">1</span>
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-doc"/></svg></span>
+                  <span class="t-label">Read</span>
+                  <span class="t-path"><span class="base">SessionListScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-meta">L1–120</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Bash with description -->
+              <div class="t-card exec">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Check completed and trash menu actions</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Thinking -->
+              <div class="think-row">
+                <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                <span class="brain"><svg width="15" height="15"><use href="#i-brain"/></svg></span>
+                <span class="txt">Thought for 1s · 405 chars</span>
+              </div>
+
+              <!-- Bash with command fallback -->
+              <div class="t-card exec">
+                <span class="pin" style="right:1px; top:-10px;">2</span>
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum mono">rg -n "TopAppBar" src/android/app</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Read -->
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-doc"/></svg></span>
+                  <span class="t-label">Read</span>
+                  <span class="t-path"><span class="base">TrashScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Grep -->
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-search"/></svg></span>
+                  <span class="t-label">Grep</span>
+                  <span class="t-sum mono">OverflowMenu · src/android</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Edit -->
+              <div class="t-card write">
+                <span class="pin" style="left:-11px; top:6px;">4</span>
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-edit"/></svg></span>
+                  <span class="t-label">Edit</span>
+                  <span class="t-path"><span class="base">SessionListScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <!-- Failed Bash -->
+              <div class="t-card exec">
+                <span class="pin" style="right:1px; top:-10px;">3</span>
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Run session list unit tests</span>
+                  <span class="t-status err"><svg width="14" height="14"><use href="#i-err"/></svg></span>
+                </div>
+              </div>
+
+              <!-- MCP tool -->
+              <div class="t-card plain">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-puzzle"/></svg></span>
+                  <span class="t-label">orbit · wiki_search</span>
+                  <span class="t-sum mono">query: SessionList…</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reply below -->
+          <div class="reply">
+            Found two issues in the top-right overflow menu on <code>Completed</code> and <code>Trash</code>:
+          </div>
+
+          <div class="fab"><svg width="16" height="16"><use href="#i-down"/></svg></div>
+        </div>
+
+        <div class="comp-band">
+          <div class="comp-card">
+            <div class="comp-top">
+              <span class="comp-ph">Message...</span>
+              <span class="comp-tag">Chinese → English</span>
+            </div>
+            <div class="comp-bar">
+              <span class="comp-plus">+</span>
+              <span class="comp-mode">Auto</span>
+              <span class="comp-sp"></span>
+              <span class="comp-model">Gemini 4 Neon<span>Default</span></span>
+              <span class="comp-stop"><i></i></span>
+            </div>
+          </div>
+          <div class="nav-pill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- A3: Proposed Dark -->
+    <div class="tile">
+      <div class="cap"><span class="num">3</span>Android proposed (Dark)<span class="sub">Pure black <code>OrbitTheme</code> dark palette</span></div>
+      <div class="phone dark">
+        <div class="status-bar">
+          <span>11:35</span>
+          <div class="status-icons"><span>5G</span><span class="batt">95</span></div>
+        </div>
+        <div class="top-bar">
+          <div class="circle-btn"><svg width="16" height="16"><use href="#i-back"/></svg></div>
+          <div class="circle-btn"><svg width="16" height="16"><use href="#i-more"/></svg></div>
+        </div>
+
+        <div class="transcript">
+          <div class="u-wrap">
+            <div class="u-bubble">
+              completed 和 trash 列表，右上角的菜单按钮不对，请 review
+              <div class="en">The completed and trash lists — the menu button in the top-right corner is wrong, please review.</div>
+            </div>
+            <div class="u-meta">
+              <svg width="12" height="12"><use href="#i-copy"/></svg>
+              <span>15m ago</span><span>·</span><span>Sent to the agent in English</span><span>·</span><span class="link">Hide original</span>
+            </div>
+          </div>
+
+          <div class="steps-wrap">
+            <div class="steps-head">
+              <div class="steps-summary">Thought for 3m, read 16 files, ran 43 shell commands, listed 10 directories, used 4 tools<span class="err"> · 1 failed</span></div>
+              <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+            </div>
+
+            <div class="steps-detail">
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-doc"/></svg></span>
+                  <span class="t-label">Read</span>
+                  <span class="t-path"><span class="base">SessionListScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-meta">L1–120</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card exec">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Check completed and trash menu actions</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="think-row">
+                <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                <span class="brain"><svg width="15" height="15"><use href="#i-brain"/></svg></span>
+                <span class="txt">Thought for 1s · 405 chars</span>
+              </div>
+
+              <div class="t-card exec">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum mono">rg -n "TopAppBar" src/android/app</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-doc"/></svg></span>
+                  <span class="t-label">Read</span>
+                  <span class="t-path"><span class="base">TrashScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-search"/></svg></span>
+                  <span class="t-label">Grep</span>
+                  <span class="t-sum mono">OverflowMenu · src/android</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card write">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-edit"/></svg></span>
+                  <span class="t-label">Edit</span>
+                  <span class="t-path"><span class="base">SessionListScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card exec">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Run session list unit tests</span>
+                  <span class="t-status err"><svg width="14" height="14"><use href="#i-err"/></svg></span>
+                </div>
+              </div>
+
+              <div class="t-card plain">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-puzzle"/></svg></span>
+                  <span class="t-label">orbit · wiki_search</span>
+                  <span class="t-sum mono">query: SessionList…</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="reply">
+            Found two issues in the top-right overflow menu on <code>Completed</code> and <code>Trash</code>:
+          </div>
+
+          <div class="fab"><svg width="16" height="16"><use href="#i-down"/></svg></div>
+        </div>
+
+        <div class="comp-band">
+          <div class="comp-card">
+            <div class="comp-top">
+              <span class="comp-ph">Message...</span>
+              <span class="comp-tag">Chinese → English</span>
+            </div>
+            <div class="comp-bar">
+              <span class="comp-plus">+</span>
+              <span class="comp-mode">Auto</span>
+              <span class="comp-sp"></span>
+              <span class="comp-model">Gemini 4 Neon<span>Default</span></span>
+              <span class="comp-stop"><i></i></span>
+            </div>
+          </div>
+          <div class="nav-pill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- A4: Notes -->
+    <div class="notes">
+      <h3>Five changes (orange pins on A②)</h3>
+      <ol>
+        <li><strong>Single-line compact tool row</strong>: <code>▸</code> chevron + 20×20 dp tinted icon badge + monospace label (13 sp semibold, never wrapped) + inline summary + optional meta pill (<code>L1–120</code>, <code>3 edits</code>) + status icon. Tapping anywhere on the row expands/collapses it.</li>
+        <li><strong>Path &amp; summary formatting</strong> (port of iOS <code>ToolDisplay</code>):
+          <ul>
+            <li><code>Read</code> / <code>Edit</code> / <code>Write</code> / <code>MultiEdit</code> / <code>apply_patch</code>: bold filename + dimmed <code>…/dir/</code> (filename keeps layout priority; dir truncates first).</li>
+            <li><code>Bash</code>: <code>description</code> in regular text, or unwrapped shell command in monospace when no description exists.</li>
+            <li><code>Grep</code> / <code>Glob</code>: <code>pattern · path · glob</code> in monospace; <code>WebFetch</code>: URL; <code>MCP</code> / unknown: <code>key: value</code> pairs.</li>
+          </ul>
+        </li>
+        <li><strong>Remove placeholder controls</strong>: drop the <code>Copy message</code> button, the separate <code>Complete</code>/<code>Failed</code> text line, and the <code>Show input and output</code> button. Status is shown by the green <code>✓</code> / red <code>✕</code> / spinner glyph on the right. TalkBack keeps the <code>Copy message</code> custom accessibility action, and expanded output keeps native selection + Copy.</li>
+        <li><strong>ToolTone colors &amp; 3 dp left accent bar</strong> (exact iOS mapping):
+          <br><span class="sw" style="background:#007aff"></span><code>read</code> (Read, Glob, Grep, WebFetch, WebSearch)
+          <br><span class="sw" style="background:#0d9488"></span><code>exec</code> (Bash, Shell)
+          <br><span class="sw" style="background:#e07a00"></span><code>write</code> (Edit, Write, MultiEdit, apply_patch)
+          <br><span class="sw" style="background:#9333ea"></span><code>agent</code> (Agent, Task, Workflow, Plan, Question)
+          <br><span class="sw" style="background:#555861"></span><code>plain</code> (Todos, MCP, unknown)
+        </li>
+        <li><strong>Steps group spacing</strong>: 2 dp left rule + 10 dp leading padding + 6 dp gap between rows (matching iOS <code>StepsRowView</code>), and zero outer 10 dp vertical padding on tool rows.</li>
+      </ol>
+      <div class="callout">
+        <b>Density result:</b> 9–10 steps fit on one phone screen instead of 3.5, and you can immediately scan which files were read/edited, what each shell command did, and which step failed — without opening any row.
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ SECTION B ═══ -->
+  <h2>B. Tapping a tool row to expand detail <small>In-place expansion matching iOS <code>ToolCardView.defaultBody</code> &amp; <code>ToolBodyView</code></small></h2>
+  <div class="row">
+
+    <!-- B1: Expanded Bash + Read (Light) -->
+    <div class="tile">
+      <div class="cap"><span class="num">1</span>Expanded <code>Bash</code> &amp; <code>Read</code> (Light)<span class="sub">8 dp rounded card, 6% tint, 1 dp border, clipped 3 dp rail</span></div>
+      <div class="phone">
+        <div class="transcript" style="padding-top:14px; padding-bottom:16px;">
+          <div class="steps-wrap">
+            <div class="steps-head">
+              <div class="steps-summary">Thought for 1m, read 4 files, ran 6 shell commands</div>
+              <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+            </div>
+
+            <div class="steps-detail">
+              <!-- Expanded Bash -->
+              <div class="t-card exec open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Check completed and trash menu actions</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="cmd-box"><span class="prompt">$ </span>rg -n "OverflowMenu|DropdownMenu" src/android/app/src/main/kotlin/io/orbitd/android/sessions/</div>
+                  <div class="out-box">
+                    <div class="out-lbl">OUTPUT</div>
+                    <div class="out-mono">SessionListScreen.kt:142: OverflowMenu(items = menuItems)
+TrashScreen.kt:88: DropdownMenu(expanded = open)
+CompletedScreen.kt:91: DropdownMenu(expanded = open)</div>
+                    <div class="more-link">Show 18 more lines</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Expanded Read -->
+              <div class="t-card read open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-doc"/></svg></span>
+                  <span class="t-label">Read</span>
+                  <span class="t-path"><span class="base">TrashScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-meta">L80–115</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="out-box">
+                    <div class="out-lbl">OUTPUT</div>
+                    <div class="out-mono">80  TopAppBar(
+81    title = { Text("Trash") },
+82    actions = {
+83      IconButton(onClick = { open = true }) {</div>
+                    <div class="more-link">Show 32 more lines</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Folded sibling -->
+              <div class="t-card read">
+                <div class="t-head">
+                  <span class="chev"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-folder"/></svg></span>
+                  <span class="t-label">Glob</span>
+                  <span class="t-sum mono">**/*SessionList*.kt</span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B2: Expanded Edit diff + Failed Bash (Light) -->
+    <div class="tile">
+      <div class="cap"><span class="num">2</span>Expanded <code>Edit</code> diff &amp; failed <code>Bash</code><span class="sub">Red/green hunk diff + red-tinted <code>ERROR</code> panel</span></div>
+      <div class="phone">
+        <div class="transcript" style="padding-top:14px; padding-bottom:16px;">
+          <div class="steps-wrap">
+            <div class="steps-head">
+              <div class="steps-summary">Edited 1 file, ran 2 shell commands<span class="err"> · 1 failed</span></div>
+              <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+            </div>
+
+            <div class="steps-detail">
+              <!-- Expanded Edit -->
+              <div class="t-card write open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-edit"/></svg></span>
+                  <span class="t-label">Edit</span>
+                  <span class="t-path"><span class="base">TrashScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="diff-box">
+                    <div class="diff-line ctx"><span class="diff-g">1</span><span class="diff-g">1</span><span class="diff-s"> </span><span class="diff-c">actions = {</span></div>
+                    <div class="diff-line del"><span class="diff-g">2</span><span class="diff-g"></span><span class="diff-s">-</span><span class="diff-c">  IconButton(onClick = { open = true })</span></div>
+                    <div class="diff-line add"><span class="diff-g"></span><span class="diff-g">2</span><span class="diff-s">+</span><span class="diff-c">  OrbitMenuButton(onClick = { open = true })</span></div>
+                    <div class="diff-line gap"><span class="diff-g"></span><span class="diff-g"></span><span class="diff-c">⋯ 12 unchanged lines ⋯</span></div>
+                    <div class="diff-line ctx"><span class="diff-g">15</span><span class="diff-g">15</span><span class="diff-s"> </span><span class="diff-c">}</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Expanded Failed Bash -->
+              <div class="t-card exec open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Run session list unit tests</span>
+                  <span class="t-status err"><svg width="14" height="14"><use href="#i-err"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="cmd-box"><span class="prompt">$ </span>./gradlew :app:testDebugUnitTest --tests "*TrashScreenTest"</div>
+                  <div class="out-box err">
+                    <div class="out-lbl">ERROR</div>
+                    <div class="out-mono">TrashScreenTest &gt; menuButtonMatchesList FAILED
+  Expected contentDescription="More options"
+  Exit code 1</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B3: Expanded Dark -->
+    <div class="tile">
+      <div class="cap"><span class="num">3</span>Expanded cards (Dark)<span class="sub">Diff &amp; error contrast on pure black surface</span></div>
+      <div class="phone dark">
+        <div class="transcript" style="padding-top:14px; padding-bottom:16px;">
+          <div class="steps-wrap">
+            <div class="steps-head">
+              <div class="steps-summary">Edited 1 file, ran 2 shell commands<span class="err"> · 1 failed</span></div>
+              <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+            </div>
+
+            <div class="steps-detail">
+              <div class="t-card write open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-edit"/></svg></span>
+                  <span class="t-label">Edit</span>
+                  <span class="t-path"><span class="base">TrashScreen.kt</span><span class="dir">…/sessions/</span></span>
+                  <span class="t-status ok"><svg width="14" height="14"><use href="#i-ok"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="diff-box">
+                    <div class="diff-line ctx"><span class="diff-g">1</span><span class="diff-g">1</span><span class="diff-s"> </span><span class="diff-c">actions = {</span></div>
+                    <div class="diff-line del"><span class="diff-g">2</span><span class="diff-g"></span><span class="diff-s">-</span><span class="diff-c">  IconButton(onClick = { open = true })</span></div>
+                    <div class="diff-line add"><span class="diff-g"></span><span class="diff-g">2</span><span class="diff-s">+</span><span class="diff-c">  OrbitMenuButton(onClick = { open = true })</span></div>
+                    <div class="diff-line gap"><span class="diff-g"></span><span class="diff-g"></span><span class="diff-c">⋯ 12 unchanged lines ⋯</span></div>
+                    <div class="diff-line ctx"><span class="diff-g">15</span><span class="diff-g">15</span><span class="diff-s"> </span><span class="diff-c">}</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="t-card exec open">
+                <div class="t-head">
+                  <span class="chev open"><svg width="10" height="10"><use href="#i-chev"/></svg></span>
+                  <span class="t-icon"><svg width="12" height="12"><use href="#i-term"/></svg></span>
+                  <span class="t-label">Bash</span>
+                  <span class="t-sum">Run session list unit tests</span>
+                  <span class="t-status err"><svg width="14" height="14"><use href="#i-err"/></svg></span>
+                </div>
+                <div class="t-detail">
+                  <div class="cmd-box"><span class="prompt">$ </span>./gradlew :app:testDebugUnitTest --tests "*TrashScreenTest"</div>
+                  <div class="out-box err">
+                    <div class="out-lbl">ERROR</div>
+                    <div class="out-mono">TrashScreenTest &gt; menuButtonMatchesList FAILED
+  Expected contentDescription="More options"
+  Exit code 1</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B4: Implementation scope -->
+    <div class="notes">
+      <h3>Files to add / update on Android</h3>
+      <table>
+        <tr><th>File</th><th>Change</th></tr>
+        <tr>
+          <td><code>reader/ToolDisplay.kt</code><br>(new)</td>
+          <td>Port OrbitKit's <code>ToolDisplay.swift</code>: tone, icon kind, label, <code>splitPath</code>, <code>lineMeta</code>, <code>shellCommandSummary</code>, <code>kvSummary</code>, LCS line diff + context collapse, <code>ToolBody</code>.</td>
+        </tr>
+        <tr>
+          <td><code>reader/ToolCardView.kt</code><br>(new)</td>
+          <td>Compact single-line header row + 3 dp tone rail + in-place 8 dp rounded expansion (<code>$ command</code> box, diff hunk view, markdown/code body, tinted <code>OUTPUT</code>/<code>ERROR</code> panel, inline tool images, lazy full-event fetch on tap).</td>
+        </tr>
+        <tr>
+          <td><code>reader/StepsRows.kt</code></td>
+          <td>Update <code>steps-detail</code> to <code>10.dp</code> start inset and <code>Arrangement.spacedBy(6.dp)</code>.</td>
+        </tr>
+        <tr>
+          <td><code>reader/TranscriptRowView.kt</code></td>
+          <td>Route tool rows (both inside expanded steps and standalone <code>Shell</code>/<code>Plan</code>/<code>Agent</code>/<code>Workflow</code>) through <code>ToolCardView</code> instead of the old header + <code>Copy message</code> + <code>Complete</code> + <code>Show input and output</code> layout.</td>
+        </tr>
+        <tr>
+          <td><code>reader/SubagentLiveLine.kt</code></td>
+          <td>Reuse <code>ToolDisplay</code> instead of duplicating <code>ToolLine</code>.</td>
+        </tr>
+        <tr>
+          <td>Unit &amp; UI tests</td>
+          <td>Add <code>ToolDisplayTest</code> + Robolectric screenshot test (light &amp; dark, folded &amp; expanded); update existing tests that clicked <code>Show input and output</code>.</td>
+        </tr>
+      </table>
+
+      <h3>Behavior preserved</h3>
+      <ul>
+        <li>Failed calls stay folded until tapped (red <code>✕</code> marks them; tapping reveals the <code>ERROR</code> panel).</li>
+        <li>Truncated payloads fetch full content on expand via <code>FullEvents</code> (same as today).</li>
+        <li>Standalone interactive cards (<code>AskUserQuestion</code>, <code>ExitPlanMode</code>, <code>Agent</code>/<code>Workflow</code> progress, <code>SubAgent</code>, <code>bg_run</code>, Orbit create cards) keep all existing behaviors.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

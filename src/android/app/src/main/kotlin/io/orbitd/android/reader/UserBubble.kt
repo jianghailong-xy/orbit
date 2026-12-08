@@ -61,7 +61,7 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
     Column(Modifier.testTag("user-bubble").clip(RoundedCornerShape(12.dp)).background(userBubbleColor())
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
         MarkdownText(words, open = open)
-        english?.let { BilingualEnglish(it) }
+        english?.let { BilingualEnglish(it, open = open) }
     }
 }
 
