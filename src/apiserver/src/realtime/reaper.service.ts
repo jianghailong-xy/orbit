@@ -1114,7 +1114,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
   /** LandingCandidateService, resolved after commit when a reaped session may be POLICY_GATE / LANDING_VERIFIER. */
   private landingCandidatesForReap(): Pick<LandingCandidateService, 'handleSessionEnded'> | undefined {
     try {
-      return this.moduleRef?.get(LandingCandidateService, { strict: false });
+      const candidate = this.moduleRef?.get(LandingCandidateService, { strict: false });
+      return candidate && typeof candidate.handleSessionEnded === 'function' ? candidate : undefined;
     } catch {
       return undefined;
     }

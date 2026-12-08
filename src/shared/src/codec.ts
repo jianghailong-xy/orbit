@@ -207,10 +207,6 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // beside the event and names the user row exactly as ownerId/userId do.
   'signedById',
   'coordinatorSessionId',
-  // The coordinator conversation that last wrote a project's landing check with no card (migration 1310): an address.
-  'landingCheckSetBySessionId',
-  // The coordinator conversation that exempted a task from its project's landing check (migration 1350): an address.
-  'landingCheckExemptBySessionId',
   // The coordinator conversation that wrote a recorded landing-check change (migration 1390): an address.
   'writtenBySessionId',
   // The change an owner's revert put back (migration 1390): the id the history lists it under.

@@ -242,24 +242,33 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
       integrationRef: 'refs/heads/main',
       refAuthority: 'REMOTE',
       remoteName: 'origin',
-      mergeCheckCommand: 'npm run test:legacy-merge-check',
+    },
+  });
+  // Unsealed policy row with backfilled hard guardrail (as migration 2254 leaves unmigrated v1 projects).
+  await prisma.projectLandingPolicy.create({
+    data: {
+      projectId: legacyProjectId,
+      ownerId,
+      authority: 'ASK_OWNER',
+      policyText: '',
+      hardGuardrails: [{ kind: 'SHELL', name: 'Legacy merge check', command: 'npm run test:legacy-merge-check' }],
     },
   });
 
-  await t.test('(1) unmigrated v1 project defaults authority to ASK_OWNER and synthesizes legacy mergeCheckCommand guardrail', async () => {
+  await t.test('(1) unsealed project defaults authority to ASK_OWNER and serves backfilled hardGuardrails', async () => {
     const res = await http('GET', `/projects/${uuidToBase62(legacyProjectId)}/landing-policy`, { bearer: login });
     assert.equal(res.status, 200, res.text);
     const policy = res.json as unknown as ProjectLandingPolicyDto;
-    assert.equal(policy.id, null);
+    assert.ok(policy.id);
     assert.equal(policy.authority, 'ASK_OWNER');
     assert.equal(policy.confirmedAt, null);
     assert.equal(policy.upstreamRef, 'refs/heads/main');
-    assert.deepEqual(policy.hardGuardrails, []);
-    assert.deepEqual(policy.legacyMergeCheckGuardrail, {
+    assert.deepEqual(policy.hardGuardrails, [{
       kind: 'SHELL',
       name: 'Legacy merge check',
       command: 'npm run test:legacy-merge-check',
-    });
+    }]);
+    assert.equal(policy.legacyMergeCheckGuardrail, null);
     assert.equal(effectiveHardGuardrails(policy).length, 1);
   });
 
@@ -286,7 +295,6 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
       integrationRef: 'refs/heads/main',
       refAuthority: 'REMOTE',
       remoteName: 'origin',
-      mergeCheckCommand: 'npm run legacy-floor',
     },
   });
   const criterion = await prisma.projectAcceptanceCriterionDefinition.create({
@@ -344,12 +352,12 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     const requestId = startReq.json.itemId as string;
     assert.ok(requestId);
 
-    // Before Start, policy is still unsealed (authority defaults to ASK_OWNER, legacy guardrail active).
+    // Before Start, policy is still unsealed (authority defaults to ASK_OWNER).
     const before = await http('GET', `/projects/${uuidToBase62(startProjectId)}/landing-policy`, { bearer: login });
     assert.equal(before.status, 200, before.text);
     assert.equal((before.json as unknown as ProjectLandingPolicyDto).authority, 'ASK_OWNER');
     assert.equal((before.json as unknown as ProjectLandingPolicyDto).confirmedAt, null);
-    assert.ok((before.json as unknown as ProjectLandingPolicyDto).legacyMergeCheckGuardrail);
+    assert.equal((before.json as unknown as ProjectLandingPolicyDto).legacyMergeCheckGuardrail, null);
 
     // Owner presses Start answering the start request.
     const started = await http('POST', `/projects/${uuidToBase62(startProjectId)}/start`, {

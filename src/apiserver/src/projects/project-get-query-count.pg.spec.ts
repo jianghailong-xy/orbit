@@ -137,11 +137,6 @@ const sha = (nibble: string) => nibble.repeat(40);
  *      two partial indexes and joined to the criterion and both projects (`criterion-move-record.ts`);
  *   1  the owner rulings still live, added 2026-11-17 with `rulings` (coordinator handoff v2 §2): one
  *      `findMany` by project and owner, bounded by `PROJECT_RULINGS_READ_MAX` (`project-ruling.ts`);
- *   1  the coordinator's cardless landing-check changes, added 2026-11-20 with `settingChanges`
- *      (§12.15 P-R1, board D7): the owner reads what the coordinator changed without a card and
- *      reverts it from the project page, so the detail read carries them. One `findMany` by project
- *      and owner, bounded by `SETTING_CHANGES_READ_MAX`; the binding and the named tasks are read
- *      only when a row needs them, and neither fixture here has a row (`project-setting-change.ts`);
  *   2  Settings › Translation for the title and criteria, added 2026-11-25 with `translation`
  *      (ProjectTextTranslation, migration 1600): the owner's translation preferences, one `findUnique` of
  *      the user row (`translationLanguages`; it sends nothing when no translator is configured, so this

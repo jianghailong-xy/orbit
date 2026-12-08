@@ -630,17 +630,34 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     );
     assert.deepEqual(unmoved, { upstream_ref: 'refs/heads/develop', integration_ref: 'refs/heads/develop' });
 
-    // 0270's lock refuses the ref and lets the choice column through.
-    await assert.rejects(sql.query(
-      `UPDATE "project_codebase" SET "upstream_ref" = 'refs/heads/main' WHERE "project_id" = $1::uuid`,
-      [f.projectId],
-    ), (error: Error) => /^INTEGRATION_LINE_LOCKED\b/.test(error.message));
-    const through = await sql.query(
-      `UPDATE "project_codebase" SET "upstream_ref_chosen_at" = now() - interval '1 second'
-        WHERE "project_id" = $1::uuid`,
+    // 2235's active-candidate lock refuses changing `upstream_ref` while a landing candidate is
+    // active, and still lets the choice timestamp column through.
+    const { rows: [cbRow] } = await sql.query<{ id: string }>(
+      `SELECT "id" FROM "project_codebase" WHERE "project_id" = $1::uuid`,
       [f.projectId],
     );
-    assert.equal(through.rowCount, 1);
+    const candidateId = randomUUID();
+    await sql.query(
+      `INSERT INTO "project_landing_candidate" (
+         "id", "project_id", "owner_id", "codebase_id", "landing_id",
+         "serial_key", "policy_revision", "upstream_ref", "state"
+       ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, 1, 'refs/heads/develop', 'VERIFYING')`,
+      [candidateId, f.projectId, f.ownerId, cbRow.id, randomUUID(), `${REPO_URL}#refs/heads/develop`],
+    );
+    try {
+      await assert.rejects(sql.query(
+        `UPDATE "project_codebase" SET "upstream_ref" = 'refs/heads/main' WHERE "project_id" = $1::uuid`,
+        [f.projectId],
+      ), (error: Error) => /^INTEGRATION_LINE_LOCKED\b/.test(error.message));
+      const through = await sql.query(
+        `UPDATE "project_codebase" SET "upstream_ref_chosen_at" = now() - interval '1 second'
+          WHERE "project_id" = $1::uuid`,
+        [f.projectId],
+      );
+      assert.equal(through.rowCount, 1);
+    } finally {
+      await sql.query(`DELETE FROM "project_landing_candidate" WHERE "id" = $1::uuid`, [candidateId]);
+    }
   });
 
   // ═══ (6) an agent session, and the CLI ═════════════════════════════════════════════════════

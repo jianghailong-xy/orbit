@@ -777,14 +777,9 @@ type IntegrationJobCommand struct {
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
-	Automatic bool                   `json:"automatic,omitempty"`
-	Checks    []IntegrationCheckSpec `json:"checks"`
-	// LandingCheckExemptReason is set on a LAND_TASK whose task the coordinator or the owner exempted
-	// from the project's landing check (contract §12.15 P-C2). The control plane has already left the
-	// landing check out of Checks, so a runner that ignores this field still runs exactly the task's
-	// acceptance; this one also records the skip and its reason in the result.
-	LandingCheckExemptReason string `json:"landingCheckExemptReason,omitempty"`
-	CancelRequested          bool   `json:"cancelRequested"`
+	Automatic       bool                   `json:"automatic,omitempty"`
+	Checks          []IntegrationCheckSpec `json:"checks"`
+	CancelRequested bool                   `json:"cancelRequested"`
 	// Earlier landings on this job's serial key whose push outcome the control plane could not know
 	// (ERROR / PUSH_OUTCOME_UNKNOWN) and that have no receipt yet (J12). After its fetch the runner
 	// asks git whether each one's tested commit is already an ancestor of the target, and reports

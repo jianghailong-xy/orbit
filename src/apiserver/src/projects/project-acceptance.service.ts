@@ -53,7 +53,6 @@ import {
 } from './project-landing-policy';
 import {
   defaultStartLine,
-  startLandingCheckWriter,
   startProjectLine,
   type StartLineSettings,
 } from './project-integration-line';
@@ -687,7 +686,6 @@ export class ProjectAcceptanceService {
         ownerId,
         projectId,
         settings: asked,
-        landingCheckWriter: startLandingCheckWriter(asked, suggested),
       });
       // The main branch is recorded when the start or the request it answers named one — the
       // branch the project stands on now, so a choice a locked line kept out reads as a difference.

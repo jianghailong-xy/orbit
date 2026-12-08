@@ -5910,7 +5910,7 @@ export interface ProjectLandingPolicyDto {
   authority: import('./enums').LandingAuthority;
   policyText: string;
   hardGuardrails: HardGuardrailSpec[];
-  /** Read-only synthesized guardrail from legacy `ProjectCodebase.mergeCheckCommand` on unmigrated v1 projects (§12 D6). */
+  /** Retired in Phase 3e (legacy `merge_check_command` rows were backfilled into `hardGuardrails` in 2254); always null. */
   legacyMergeCheckGuardrail: HardGuardrailSpec | null;
   policyRevision: number;
   confirmedAt: string | null;

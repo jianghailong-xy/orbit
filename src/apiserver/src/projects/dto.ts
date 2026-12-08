@@ -231,19 +231,6 @@ export class UpdateProjectIntegrationDto implements IntegrationSettings {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** The check run on the combined tree before a landing; null or blank removes it. */
-  @IsOptional() @IsString() mergeCheckCommand?: string | null;
-  /** That check's budget in seconds; null returns it to the one-hour default. */
-  @IsOptional() @IsInt() @Min(1) mergeCheckTimeoutSeconds?: number | null;
-  /** Landing check overrides; null falls back to the merge check setting. */
-  @IsOptional() @IsString() landingCheckCommand?: string | null;
-  @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
-  /** `NONE`: run no project landing check, only each task's own acceptance (§12.15 P-C1). Writing
-   *  `landingCheckCommand` lifts it. */
-  @IsOptional() @IsIn(['NONE']) landingCheck?: 'NONE';
-  /** Why the project's coordinator writes the landing check without a card (§12.15 P-R1): required there,
-   *  at most 280 characters, ignored on any other write. */
-  @IsOptional() @IsString() landingCheckReason?: string;
   /**
    * How long one of this project's exception items may wait on its coordinator before it becomes
    * yours (§4.6). Five minutes to a week, the same range the column's CHECK holds; two hours unless
@@ -574,12 +561,11 @@ export class StartProjectDto implements StartProjectRequestBody {
   /** The retired Automatic switch; see above. */
   @IsSent() @IsBoolean() automatic?: boolean;
   @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks!: number;
-  /** The check run on the combined tree before anything lands; null for none. Sent either way. */
-  @ValidateIf((_object, value) => value !== null) @IsString() mergeCheckCommand!: string | null;
-  /** That check's budget in seconds; null runs it on the one-hour default. Left out, the setting is
-   *  not named and the binding keeps the budget it has. */
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
+  @IsOptional() @ValidateIf((_object, value) => value !== null) @IsString() mergeCheckCommand?: string | null;
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
   @IsOptional() @IsInt() @Min(1) mergeCheckTimeoutSeconds?: number | null;
-  /** Landing check overrides; null falls back to the merge check setting. */
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
   @IsOptional() @IsString() landingCheckCommand?: string | null;
   @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
   /** The coordinator's start request this start answers, when the card was drawn from one. */

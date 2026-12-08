@@ -942,8 +942,6 @@ test('a task rerun queued or running is progress: it has no deadline, then its l
       const red = await failedLanding(stack, w, 'land-in-flight');
       const retried = await retryTask(stack, w, red.taskId);
       await makeDue(stack, red.itemId);
-      // Isolate the handling-job exemption from the taken-up exemption.
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
 
       assert.deepEqual(await stack.escalation.sweep(), [], 'a queued rerun has no escalation deadline');
       let held = await item(stack.db, red.itemId);
@@ -984,8 +982,6 @@ test('a promotion re-check queued or running is progress: it cannot escalate bef
       const blocked = await blockedCandidate(stack, w);
       const retried = await retryCandidate(stack, w, blocked.promotionId);
       await makeDue(stack, blocked.itemId);
-      // Isolate the handling-job exemption from the taken-up exemption.
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
       assert.deepEqual(await stack.escalation.sweep(), [], 'a queued re-check has no deadline');
       let read = await stack.openItems.list(w.ownerId, w.projectId);
       const queued = read.withCoordinator.find((row) => row.itemId === blocked.itemId);
@@ -1010,8 +1006,6 @@ test('a promotion re-check queued or running is progress: it cannot escalate bef
       const again = await blockedCandidate(stack, v);
       const secondRetry = await retryCandidate(stack, v, again.promotionId);
       await makeDue(stack, again.itemId);
-      // Isolate the handling-job exemption from the taken-up exemption.
-      await stack.db.session.update({ where: { id: v.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
       assert.deepEqual(await stack.escalation.sweep(), [], 'the queued failing re-check is still progress');
       const red = await onlyClaim(stack, v, 'CHECK_PROMOTION');
       assert.deepEqual(await stack.escalation.sweep(), [], 'the running failing re-check is still progress');

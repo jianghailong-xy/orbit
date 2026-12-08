@@ -5,6 +5,8 @@
   "listQueued": [
     {
       "id": "EW6fWG5dK7IyVb9Iv558T",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -30,6 +32,8 @@
     },
     {
       "id": "6fi5iCCHyA3HqWWWhBogFF",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "postgres:17",
@@ -55,6 +59,8 @@
     },
     {
       "id": "680EJci0btkNhvim9OPui",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Reproduce the flaky migration test",
       "imageRef": "postgres:17",
@@ -80,6 +86,8 @@
     },
     {
       "id": "7bwjtw6zCYx93cfF3jbEl0",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -105,6 +113,8 @@
     },
     {
       "id": "60DPNA5eCf0HOSwqSCg03M",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build every package at once",
       "imageRef": "postgres:17",
@@ -132,6 +142,8 @@
   "accountQueued": [
     {
       "id": "EW6fWG5dK7IyVb9Iv558T",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -160,6 +172,8 @@
     },
     {
       "id": "6fi5iCCHyA3HqWWWhBogFF",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "postgres:17",
@@ -188,6 +202,8 @@
     },
     {
       "id": "680EJci0btkNhvim9OPui",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Reproduce the flaky migration test",
       "imageRef": "postgres:17",
@@ -216,6 +232,8 @@
     },
     {
       "id": "7bwjtw6zCYx93cfF3jbEl0",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -244,6 +262,8 @@
     },
     {
       "id": "60DPNA5eCf0HOSwqSCg03M",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build every package at once",
       "imageRef": "postgres:17",
@@ -283,6 +303,13 @@
             "coreHours": 0.5,
             "sandboxPublicId": "6fi5iCCHyA3HqWWWhBogFF"
           }
+        ],
+        "days": [
+          {
+            "day": "2026-12-05",
+            "coreHours": 0.5,
+            "sandboxes": 1
+          }
         ]
       }
     ],
@@ -303,6 +330,8 @@
   },
   "stopWaitingReply": {
     "id": "EW6fWG5dK7IyVb9Iv558T",
+    "kind": "LINUX",
+    "profile": null,
     "state": "FAILED",
     "purpose": "Build the web client",
     "imageRef": "ghcr.io/acme/web-builder:2",
@@ -329,6 +358,8 @@
   "listRunningAndQueued": [
     {
       "id": "248qaTT3sVfofNYST8jqVI",
+      "kind": "LINUX",
+      "profile": null,
       "state": "RUNNING",
       "purpose": "Try the release build on Ubuntu 24.04",
       "imageRef": "ubuntu:24.04",
@@ -354,6 +385,8 @@
     },
     {
       "id": "EW6fWG5dK7IyVb9Iv558T",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -379,6 +412,8 @@
     },
     {
       "id": "6fi5iCCHyA3HqWWWhBogFF",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "postgres:17",
@@ -404,6 +439,8 @@
     },
     {
       "id": "680EJci0btkNhvim9OPui",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Reproduce the flaky migration test",
       "imageRef": "postgres:17",
@@ -429,6 +466,8 @@
     },
     {
       "id": "7bwjtw6zCYx93cfF3jbEl0",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -454,6 +493,8 @@
     },
     {
       "id": "60DPNA5eCf0HOSwqSCg03M",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build every package at once",
       "imageRef": "postgres:17",
@@ -481,6 +522,8 @@
   "accountRunningAndQueued": [
     {
       "id": "248qaTT3sVfofNYST8jqVI",
+      "kind": "LINUX",
+      "profile": null,
       "state": "RUNNING",
       "purpose": "Try the release build on Ubuntu 24.04",
       "imageRef": "ubuntu:24.04",
@@ -509,6 +552,8 @@
     },
     {
       "id": "EW6fWG5dK7IyVb9Iv558T",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -537,6 +582,8 @@
     },
     {
       "id": "6fi5iCCHyA3HqWWWhBogFF",
+      "kind": "LINUX",
+      "profile": null,
       "state": "QUEUED",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "postgres:17",
@@ -565,6 +612,8 @@
     },
     {
       "id": "680EJci0btkNhvim9OPui",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Reproduce the flaky migration test",
       "imageRef": "postgres:17",
@@ -593,6 +642,8 @@
     },
     {
       "id": "7bwjtw6zCYx93cfF3jbEl0",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -621,6 +672,8 @@
     },
     {
       "id": "60DPNA5eCf0HOSwqSCg03M",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Build every package at once",
       "imageRef": "postgres:17",
@@ -664,6 +717,13 @@
             "sandboxId": "248qaTT3sVfofNYST8jqVI",
             "coreHours": 0.025,
             "sandboxPublicId": "248qaTT3sVfofNYST8jqVI"
+          }
+        ],
+        "days": [
+          {
+            "day": "2026-12-05",
+            "coreHours": 0.525,
+            "sandboxes": 2
           }
         ]
       }

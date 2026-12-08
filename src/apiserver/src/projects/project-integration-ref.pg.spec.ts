@@ -34,7 +34,6 @@ import { criteriaFromDefinitions } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectHandoffService } from './project-handoff.service';
 import { ProjectFuseService } from './project-fuse.service';
-import { PROJECT_INTEGRATION_APPROVAL_TOOL_NAME } from './project-integration-approval';
 import { enqueueForDoneTask } from './project-integration-job';
 import { projectBranchRef } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -793,25 +792,25 @@ test('a project’s integration line is recorded, defaulted, locked, read for la
         { line: 'MAIN', ref: 'main', upstreamRef: 'main', source: 'DEFAULT_RULE', locked: true });
 
       // What does not move the line is still the owner's to change after it started (L4).
-      const check = await call(door.base, f.ownerId, 'PATCH',
-        `/api/projects/${f.publicId}/integration`, { mergeCheckCommand: 'npm test' });
-      assert.equal(check.status, 200, check.body);
-      assert.equal((await integrationOf(door, f)).mergeCheckCommand, 'npm test');
+      const escalation = await call(door.base, f.ownerId, 'PATCH',
+        `/api/projects/${f.publicId}/integration`, { exceptionEscalationSeconds: 900 });
+      assert.equal(escalation.status, 200, escalation.body);
+      assert.equal((await integrationOf(door, f)).escalationSeconds, 900);
 
       // The database's refusal, for a writer that never asked the service.
       await assert.rejects(stack.sql.query(
-        `UPDATE "project_codebase" SET "integration_ref" = $2 WHERE "project_id" = $1::uuid`,
-        [f.projectId, `refs/heads/${f.branch}`],
+        `UPDATE "project_codebase" SET "canonical_repo_url" = 'https://other.invalid/repo' WHERE "project_id" = $1::uuid`,
+        [f.projectId],
       ), LOCKED_BY_THE_DATABASE);
       await assert.rejects(stack.sql.query(
         `UPDATE "project_codebase" SET "integration_started_at" = NULL WHERE "project_id" = $1::uuid`,
         [f.projectId],
       ), LOCKED_BY_THE_DATABASE);
       const unlocked = await stack.sql.query(
-        `UPDATE "project_codebase" SET "merge_check_timeout_seconds" = 600 WHERE "project_id" = $1::uuid`,
+        `UPDATE "project_codebase" SET "delivery_mode" = 'PLATFORM' WHERE "project_id" = $1::uuid`,
         [f.projectId],
       );
-      assert.equal(unlocked.rowCount, 1, 'the trigger refuses moving the line, not every write');
+      assert.equal(unlocked.rowCount, 1, 'the trigger refuses moving repository binding, not every write');
     });
 
   await t.test('a receipt into the project branch makes its serving task landed', async () => {
@@ -927,29 +926,6 @@ test('a project’s integration line is recorded, defaulted, locked, read for la
       );
       assert.deepEqual(lineOf(await integrationOf(door, f)), NOT_DECIDED,
         'a refused write left nothing behind');
-
-      // A merge check is not a way in for the line. The card below is one this session really has,
-      // and it covers the merge check this request carries — the line is refused anyway, and the
-      // refusal takes the merge check with it rather than writing half the object.
-      const card = await stack.db.approval.create({
-        data: {
-          sessionId: f.coordinatorSessionId,
-          toolName: PROJECT_INTEGRATION_APPROVAL_TOOL_NAME,
-          input: { projectId: f.projectId, mergeCheckCommand: 'npm test' },
-        },
-      });
-      await stack.sessions.decideApproval(f.ownerId, f.coordinatorSessionId, card.id,
-        { behavior: 'allow' });
-
-      await assert.rejects(
-        agentDoor.updateProject(runner, f.projectId, f.coordinatorSessionId,
-          { integration: { line: 'MAIN', mergeCheckCommand: 'npm test' } } as never),
-        refusedByTheOwnerRule,
-      );
-      const readBack = await integrationOf(door, f);
-      assert.deepEqual(lineOf(readBack), NOT_DECIDED, 'a refused write left nothing behind');
-      assert.equal(readBack.mergeCheckCommand, null,
-        'the half of the request a card did cover was written by a refused request');
 
       // The same door with no acting session is the owner at their own terminal, and it lands.
       await agentDoor.updateProject(runner, f.projectId, undefined,

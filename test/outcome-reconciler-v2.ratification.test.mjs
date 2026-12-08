@@ -167,9 +167,9 @@ async function createProject(label, options = {}) {
   const criterionText = options.criterionText ?? `${label} outcome is demonstrably complete`;
   await pool.query(
     `INSERT INTO "project" (
-       "id","owner_id","title","goal","coordinator_enabled",
+       "id","owner_id","title","goal",
        "max_concurrent_tasks","session_budget_per_day","updated_at"
-     ) VALUES ($1,$2,$3,$4,true,3,10,now())`,
+     ) VALUES ($1,$2,$3,$4,3,10,now())`,
     [projectId, ownerId, `${label} project`, `${label} exact owner goal`],
   );
   await pool.query(

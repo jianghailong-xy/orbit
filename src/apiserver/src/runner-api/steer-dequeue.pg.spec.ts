@@ -123,6 +123,10 @@ before(async () => {
       reason text,
       created_at timestamp(3) NOT NULL
     );
+    CREATE TABLE steer_dequeue_test."project_landing" (
+      session_id uuid PRIMARY KEY,
+      settled_as text
+    );
     CREATE TABLE steer_dequeue_test."inbox_lease_generation" (
       generation uuid PRIMARY KEY,
       session_id uuid NOT NULL,
