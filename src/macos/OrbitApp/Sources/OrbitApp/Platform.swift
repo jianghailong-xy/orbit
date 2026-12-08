@@ -412,7 +412,10 @@ extension View {
         #else
         // A plain menu (`macPlainMenu`): the label in its own greys, as the web's footer draws them, where a
         // borderless one tinted the permission mode blue (board docs/mocks/macos-web-alignment, session row Composer).
-        self.macPlainMenu()
+        // Allow horizontal truncation (`truncates: true`) with layoutPriority(1) so a long model name yields
+        // when the conversation narrows instead of pushing the pane wider than the window (`modeMenu` keeps
+        // layoutPriority(2) so it never truncates before the model chip).
+        self.macPlainMenu(truncates: true).layoutPriority(1)
         #endif
     }
 

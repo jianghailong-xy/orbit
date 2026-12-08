@@ -1497,6 +1497,7 @@ struct ComposerView: View {
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
+            .truncationMode(.tail)
         #endif
     }
 
@@ -3380,9 +3381,10 @@ extension View {
     /// macOS: a menu whose label is drawn as the SwiftUI view it is, in its own colours and weights, rather than as
     /// AppKit's borderless pop-up title, which tinted the composer's `+` and permission mode in the accent colour while
     /// the web draws them in its greys (board docs/mocks/macos-web-alignment, session row "Composer"). No-op on iOS.
-    @ViewBuilder func macPlainMenu() -> some View {
+    @ViewBuilder func macPlainMenu(truncates: Bool = false) -> some View {
         #if os(macOS)
-        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .fixedSize(horizontal: !truncates, vertical: true)
         #else
         self
         #endif

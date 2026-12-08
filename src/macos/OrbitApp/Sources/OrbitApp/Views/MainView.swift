@@ -112,8 +112,9 @@ struct MainView: View {
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
                                  sidebarVisible: columnVisibility == .all,
                                  showsCollapsedRail: columnVisibility != .all && !inSettings)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 if columnVisibility != .all {
                     // When the rail is folded, keep the reopen button beside the traffic lights above the panel
                     // in windowed mode, and shift it onto the leading edge in fullscreen once traffic lights hide.
@@ -1348,7 +1349,8 @@ struct MacPagePanel: View {
                         }
                     }
                     .frame(width: detail && fixedDetail == nil ? width : nil)
-                    .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
+                    .frame(minWidth: detail && fixedDetail == nil ? nil : 0,
+                           maxWidth: detail && fixedDetail == nil ? nil : .infinity)
                 }
                 if detail {
                     if let fixedDetail {
@@ -1367,15 +1369,19 @@ struct MacPagePanel: View {
                         if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
                     }
                     .frame(width: fixedDetail, alignment: .leading)
-                    .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
+                    .frame(minWidth: fixedDetail == nil ? 0 : nil,
+                           maxWidth: fixedDetail == nil ? .infinity : nil,
+                           maxHeight: .infinity)
                     .clipped()
                 }
             }
+            // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
+            // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             // Content and column dividers clip cleanly inside all four corners of the panel, including the top corners
             // now that the whole panel extends into the top titlebar band to 8pt below the window's top.
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
             .background { panelSurface }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if dockedTask, let dockedSidebarWidth {
                 Spacer().frame(width: OrbitTokens.Space.panelGap)
@@ -1396,6 +1402,10 @@ struct MacPagePanel: View {
                     .background { panelSurface }
             }
         }
+        // Keep the panel container bound to the window's proposed width so `onGeometryChange` always
+        // measures actual available space rather than an overflowing child sum, allowing right-hand
+        // docked columns to auto-fold immediately when shrinking from fullscreen.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
             if let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -1410,9 +1420,11 @@ struct MacPagePanel: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
-            max(0, proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+            section == .agents
+                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+                : -1
         } action: { detailWidth in
-            guard section == .agents else { return }
+            guard section == .agents, detailWidth >= 0 else { return }
             model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                                columnWidth: Double(projectColWidthBinding.wrappedValue))
             if model.macProjectColumnOverlay {
