@@ -356,9 +356,9 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-markdown-preview")
         appClick("Source"); awaitText("# Release notes")
         capture("a07c-stack-markdown-source")
-        appClick("Close attachment")
+        appClick("Done")
         appClick("build.log"); awaitText("3 lines"); awaitText("BUILD SUCCESSFUL in 4m")
         capture("a07c-stack-text-file")
-        appClick("Close attachment")
+        appClick("Done")
     }
 }

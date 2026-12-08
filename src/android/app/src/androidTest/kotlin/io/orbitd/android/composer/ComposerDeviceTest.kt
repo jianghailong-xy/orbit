@@ -247,11 +247,13 @@ class ComposerDeviceTest {
             capture("attachment-only-sent")
             appClick(staged.name)
             val oldClip = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.uri
-            appClick("Copy")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Copy file")
             compose.waitUntil(5000) { app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.uri?.let { it != oldClip } == true }
             val clip=app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).uri!!
             assertArrayEquals(bytes,resolver.openInputStream(clip)!!.use { it.readBytes() })
-            compose.waitUntil(5000) { compose.onNodeWithText("Share",useUnmergedTree=true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
+            compose.waitUntil(5000) { compose.onNodeWithTag("attachment-share").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
+            compose.onNodeWithTag("attachment-share").performClick()
             appClick("Share")
             capture("system-share")
             compose.waitUntil(10000) { systemNode("A07 receiver")!=null }
@@ -286,14 +288,16 @@ class ComposerDeviceTest {
             assertEquals(sha(bytes),systemNode("Received file")!!.contentDescription.toString())
             capture("share-recipient-read")
             shellBytes("input keyevent KEYCODE_BACK")
-            appClick("Open")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Open in another app")
             systemClick("A07 receiver")
             if (systemNode("Just once") != null) systemClick("Just once")
             compose.waitUntil(5000) { systemNode("Received file") != null }
             assertEquals(sha(bytes),systemNode("Received file")!!.contentDescription.toString())
             capture("open-recipient-read")
             shellBytes("input keyevent KEYCODE_BACK")
-            appClick("Download")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Save to Files")
             selectFilesRoot("Downloads")
             var filename:AccessibilityNodeInfo?=null
             compose.waitUntil(5000) { filename=systemFind { it.isEditable };filename!=null }
@@ -306,12 +310,12 @@ class ComposerDeviceTest {
             shellBytes("rm /sdcard/Download/$exportName")
             // A real external process reads the temporary grant and publishes its digest in the UI.
             File(evidence,"attachment-digest.txt").writeText(sha(bytes)+"\n")
-            appClick("Close attachment")
+            appClick("Done")
             val att=stats()["attachments"]!!.jsonObject.values.single().jsonObject
             assertEquals(sha(bytes),att["sha256"]!!.jsonPrimitive.content)
             assertEquals(1,att["references"]!!.jsonArray.size)
-            // The in-app reader reads the text file as it opens (A07-1); Copy, Share, Open and Download each fetch it again.
-            assertEquals(5,stats()["downloads"]!!.jsonArray.size)
+            // The in-app reader fetches once on open and reuses the loaded bytes for Copy, Share, Open and Save.
+            assertEquals(1,stats()["downloads"]!!.jsonArray.size)
             assertTrue(resolver.persistedUriPermissions.none { it.uri==uri })
         } finally { resolver.delete(uri,null,null) }
     }
@@ -1180,10 +1184,10 @@ class ComposerDeviceTest {
         capture("a07c-markdown-preview")
         appClick("Source"); awaitText("# Release notes")
         capture("a07c-markdown-source")
-        appClick("Close attachment")
+        appClick("Done")
         appClick("build.log"); awaitText("3 lines"); awaitText("BUILD SUCCESSFUL in 4m")
         capture("a07c-text-file")
-        appClick("Close attachment")
+        appClick("Done")
     }
 
     private fun imageSignature(image:Bitmap):String {

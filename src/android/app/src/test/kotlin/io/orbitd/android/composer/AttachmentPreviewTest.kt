@@ -4,9 +4,10 @@ import androidx.compose.ui.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
-/** A07-1 (iOS b8d661967): a file attached to a message opens in the app when it is text — its lines counted, a Markdown file
- * readable as rendered (Preview) or as written (Source) — an empty file being an empty text, not an error; any other format keeps
- * the hand-offs to the system. */
+/** A07-1 (iOS `MonospaceOutputViewer`): a file attached to a message opens in the app when it is text — with iOS's inline
+ * top bar (Copy all, Share…, centered filename, Done), line-count subheader, Wrap & Find pills, pinned line-number gutter,
+ * and for Markdown a Preview / Source toggle — an empty file being an empty text, not an error; any other format shows the
+ * no-preview card with Save to Files, Open, and Share. */
 class AttachmentPreviewTest : ComposerShellTest() {
     private val notes = "11111111-1111-4111-8111-111111111111"
     private val log = "22222222-2222-4222-8222-222222222222"
@@ -23,9 +24,9 @@ class AttachmentPreviewTest : ComposerShellTest() {
     private fun openFile(name: String) {
         await { has(hasText(name) and hasClickAction()) }
         compose.onNode(hasText(name) and hasClickAction()).performScrollTo().performClick()
-        await { has(hasText("Download") and hasClickAction()) }
+        await { has(hasTestTag("attachment-done") and hasClickAction()) }
     }
-    private fun closeFile() = compose.onNode(hasText("Close attachment") and hasClickAction()).performClick()
+    private fun closeFile() = compose.onNode(hasTestTag("attachment-done") and hasClickAction()).performClick()
 
     @Test fun aMarkdownFileReadsRenderedOrAsWritten() {
         filesAttached()
@@ -35,8 +36,11 @@ class AttachmentPreviewTest : ComposerShellTest() {
         assertTrue(has(hasText("Preview") and hasClickAction()) && has(hasText("Source") and hasClickAction()))
         awaitText("Release notes")
         assertFalse("rendered, not written", shows("# Release notes"))
+        assertFalse("Wrap pill is source-only", has(hasTestTag("attachment-wrap")))
         compose.onNode(hasText("Source") and hasClickAction()).performClick()
         awaitText("# Release notes")
+        assertTrue("Wrap pill appears in source view", has(hasTestTag("attachment-wrap")))
+        assertTrue("Find pill appears in source view", has(hasTestTag("attachment-find")))
     }
 
     @Test fun aTextFileReadsAsTextAndAnEmptyOneIsNoError() {
@@ -46,6 +50,8 @@ class AttachmentPreviewTest : ComposerShellTest() {
         awaitText("2 lines")
         assertTrue(shows("first line") && shows("second line"))
         assertFalse("only Markdown has a preview", has(hasText("Preview") and hasClickAction()))
+        assertTrue(has(hasTestTag("attachment-copy")) && has(hasTestTag("attachment-share")))
+        assertTrue(has(hasTestTag("attachment-wrap")) && has(hasTestTag("attachment-find")))
         closeFile()
         openFile("empty.txt")
         awaitText("0 lines")
@@ -56,6 +62,8 @@ class AttachmentPreviewTest : ComposerShellTest() {
         filesAttached()
         signIn(); openSession()
         openFile("archive.zip")
+        awaitText("No preview available")
+        assertTrue(has(hasText("Save to Files") and hasClickAction()))
         assertTrue(has(hasText("Open") and hasClickAction()) && has(hasText("Share") and hasClickAction()))
         compose.waitForIdle()
         assertFalse("no reader for an archive", has(hasText("lines", substring = true)))
