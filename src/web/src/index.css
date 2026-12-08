@@ -6749,6 +6749,10 @@ button.toast--pill:focus-visible {
 .session-tags-error { padding: 6px 12px; font-size: 12px; color: var(--error); }
 /* Merge failed/conflicted on this session's branch — a red nudge so it's noticed even
    when the session isn't open (its status bar, where the reason lives, is then unseen). */
+.session-origin-tag {
+  flex: none; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px;
+  background: var(--brand-tint); color: var(--brand); white-space: nowrap;
+}
 .session-merge-badge {
   flex: none;
   font-size: 12.5px;
@@ -32089,6 +32093,8 @@ button.agent-progress-agent:hover {
 .wk-chat-examples li { margin: 4px 0; }
 .wk-chat-example { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .wk-chat-example:hover { color: var(--brand); }
+/* A last line under the examples (Scheduled: what applies at once and what needs Allow). */
+.wk-chat-closing { margin-top: 12px; font-size: 12.5px; color: var(--text-3); }
 /* Drive's quiet panel (board drive-chat 03 ②): the examples alone, as rows over the composer; the count beside the title
    (what waits on the owner, Activity being the history's first row); and the grey line under the box. */
 .wk-chat-examples.is-rows { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
@@ -33986,13 +33992,23 @@ td > .routing-report-tier + .model-routing-flag {
     background: none;
   }
 
-  /* Scheduled: the list is one panel and the inspector beside it another. */
-  .app-shell .app-main > .app-view:has(> .sched-page > .sched-inspector) {
+  /* Scheduled: the list is one panel and the inspector beside it another; with the chat docked, the chat a third
+     (board scheduled-chat 01 parts 1–2). The chat's host steps aside so the list is the panel. */
+  .app-shell .app-main > .app-view:has(> .wk-chat-frame > .wk-chat-host > .sched-page > .sched-inspector) {
     background: none;
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
+  .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
+    padding: 0;
+    overflow: hidden;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) .sched-page > .sched-list,
   .app-shell .sched-page:has(> .sched-inspector) > .sched-list,
   .app-shell .sched-page > .sched-inspector {
     background: var(--bg-base);

@@ -196,6 +196,8 @@ function makeService(
     // (coordinator-delivery-card.ts): the wake whose delivery names it here. None does: the
     // coordinator's turn below is listed with its key and no wake behind it.
     projectCoordinatorWake: { findMany: async () => [] },
+    // A key no wake answers is then looked up among the orphan sweep's notices to this conversation: none.
+    projectOrphanNotice: { findMany: async () => [] },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   } as never;
   const service = new SessionsService(
