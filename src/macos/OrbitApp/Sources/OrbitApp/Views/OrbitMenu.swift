@@ -664,8 +664,8 @@ final class MacOrbitMenuController {
         let visible = (parentWindow.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        let effectiveMinWidth = max(minWidth ?? OrbitTokens.Menu.defaultMinWidth, anchorRect.width)
-        let effectiveMaxWidth = min(maxWidth, max(visible.width - 16, effectiveMinWidth))
+        let effectiveMaxWidth = min(maxWidth, max(visible.width - 16, OrbitTokens.Menu.defaultMinWidth))
+        let effectiveMinWidth = min(max(minWidth ?? OrbitTokens.Menu.defaultMinWidth, anchorRect.width), effectiveMaxWidth)
         let availableHeight = max(140, min(maxHeight, visible.height - 24))
 
         let state = MacOrbitMenuLevelState(entries: entries)
@@ -1482,11 +1482,7 @@ private struct MacOrbitMenuSubmenuRow: View {
                     }
                 }
 
-                if expandWidth {
-                    Spacer(minLength: OrbitTokens.Menu.trailingGap)
-                } else {
-                    Spacer(minLength: OrbitTokens.Menu.trailingGap)
-                }
+                Spacer(minLength: OrbitTokens.Menu.trailingGap)
 
                 HStack(spacing: OrbitTokens.Menu.chevronGap) {
                     if let trailing = submenu.trailing {
