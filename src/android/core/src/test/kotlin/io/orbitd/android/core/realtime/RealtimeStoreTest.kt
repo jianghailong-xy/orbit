@@ -1278,4 +1278,65 @@ class RealtimeStoreTest {
         assertTrue(settled.fresh)
         assertTrue(settled.snapshotReads >= 1L)
     }
+
+    /** iOS `OpenListFreshness` in `RealtimeStore`: a quick launch shows nothing; a slow foreground read steps Updating -> Connecting
+     * -> Offline; a failure switches to Offline at once; retryOpenList shows Updating immediately and holds it for the minimum. */
+    @Test fun openListFreshnessFollowsForegroundRoundsAndRetry() = runTest {
+        val rig = Rig(this)
+        rig.credentials.value = StoredSession(serverA.value, tokens())
+        rig.instances.value = serverA.value
+        val auth = rig.client()
+        auth.restore()
+        val store = RealtimeStore(auth, backgroundScope, clock = { testScheduler.currentTime })
+        store.setNetwork(true, "wifi")
+        store.setForeground(true)
+        runCurrent()
+        // Quick launch read (< 0.4 s) never shows the line.
+        assertNull(store.state.value.openListStatus)
+
+        // Mid-session refreshDirectory does not start a freshness round.
+        val midHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = midHeld
+        store.refreshDirectory(); runCurrent()
+        advanceTimeBy(5_000); runCurrent()
+        assertNull(store.state.value.openListStatus)
+        rig.heldDirectory = null
+        midHeld.complete(Unit); runCurrent()
+
+        // Returning from background starts a round: silent < 400ms, Updating at 400ms, Connecting at 4s, Offline at 15s.
+        store.setForeground(false); runCurrent()
+        val fgHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = fgHeld
+        store.setForeground(true); runCurrent()
+        advanceTimeBy(399); runCurrent()
+        assertNull(store.state.value.openListStatus)
+        advanceTimeBy(1); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(3_600); runCurrent()
+        assertEquals(OpenListFreshness.Status.CONNECTING, store.state.value.openListStatus)
+        advanceTimeBy(11_000); runCurrent()
+        assertEquals(OpenListFreshness.Status.OFFLINE, store.state.value.openListStatus)
+        rig.heldDirectory = null
+        fgHeld.complete(Unit); runCurrent()
+        assertNull(store.state.value.openListStatus)
+
+        // A failed foreground read switches to Offline immediately; retryOpenList switches to Updating at once and holds >= 600ms.
+        store.setForeground(false); runCurrent()
+        rig.directoryError = 500
+        store.setForeground(true); runCurrent()
+        assertEquals(OpenListFreshness.Status.OFFLINE, store.state.value.openListStatus)
+        rig.directoryError = null
+        val retryHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = retryHeld
+        store.retryOpenList(); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(100); runCurrent()
+        rig.heldDirectory = null
+        retryHeld.complete(Unit); runCurrent()
+        assertEquals("stays up for its 0.6 s minimum", OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(499); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(1); runCurrent()
+        assertNull(store.state.value.openListStatus)
+    }
 }

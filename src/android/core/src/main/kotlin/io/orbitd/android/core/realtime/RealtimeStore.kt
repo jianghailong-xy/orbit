@@ -53,6 +53,7 @@ class RealtimeStore(
     scope: CoroutineScope,
     private val background: CoroutineContext = EmptyCoroutineContext,
     private val witness: RealtimeWitness? = null,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : AutoCloseable {
     private data class Network(val available: Boolean = false, val identity: String? = null)
     private data class Selection(val id: String?, val revision: Long, val handle: SessionHandle? = null)
@@ -75,6 +76,10 @@ class RealtimeStore(
     private val mutableState = MutableStateFlow(RealtimeState())
     val state: StateFlow<RealtimeState> = mutableState.asStateFlow()
     private val rest = RealtimeRest(auth, background)
+    private val freshnessLock = Any()
+    private var openListFreshness = OpenListFreshness()
+    private var openListClockMs = Long.MIN_VALUE
+    private var openListStatusJob: Job? = null
     private val controlFrames = MutableSharedFlow<ControlEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Every account event the control stream brings but `ping`, as it arrives: what a page reads out of a frame that no list holds
      * (a GitHub workspace's clone and git's percentage, docs/github-workspace-design.md §5.4). A collector that is behind loses the
@@ -84,6 +89,7 @@ class RealtimeStore(
     init {
         owner.launch {
             auth.state.map { (it as? AuthState.SignedIn)?.handle }.distinctUntilChanged().collectLatest { handle ->
+                resetOpenListFreshness()
                 mutableState.value = RealtimeState(handle = handle)
                 if (handle != null) account(handle) else selection.update {
                     // Preserve a pending-login deep link; retire only a spent account's choice.
@@ -116,6 +122,12 @@ class RealtimeStore(
      * a cursor the next builds on). For a reconcile that must not wait for the stream, which a stopped Activity has closed. */
     suspend fun readOpen(handle: SessionHandle): List<JsonObject> = rest.open(handle, state.value.directory?.sessions?.get("open"))
     fun refreshDirectory() { directoryRevision.update { it + 1 } }
+    /** "Offline · Tap to retry" (iOS `AppModel.retryOpenList`): begin a new freshness round at once and read the directory. */
+    fun retryOpenList() {
+        val handle = (auth.state.value as? AuthState.SignedIn)?.handle ?: return
+        beginOpenListRound(handle)
+        refreshDirectory()
+    }
     /** Reads the directory again and returns once a read that left after this call has landed — one that saw a write the
      * caller already had answered. A read still on the wire from before is not it: the revision this bumps makes the loop
      * drop that answer and read again. Offline or in the background it waits for the next connection's read. */
@@ -151,6 +163,52 @@ class RealtimeStore(
     private fun current(handle: SessionHandle) = (auth.state.value as? AuthState.SignedIn)?.handle === handle
     private fun publish(handle: SessionHandle, change: (RealtimeState) -> RealtimeState) {
         mutableState.update { if (current(handle) && it.handle === handle) change(it) else it }
+    }
+
+    private fun freshnessNow(floor: Long = Long.MIN_VALUE): Long {
+        val now = maxOf(clock(), floor, openListClockMs)
+        openListClockMs = now
+        return now
+    }
+
+    private fun currentFreshnessRound(): Int = synchronized(freshnessLock) { openListFreshness.round }
+
+    private fun resetOpenListFreshness() {
+        synchronized(freshnessLock) {
+            openListFreshness = OpenListFreshness()
+            openListClockMs = Long.MIN_VALUE
+        }
+        openListStatusJob?.cancel()
+        openListStatusJob = null
+    }
+
+    private fun beginOpenListRound(handle: SessionHandle) {
+        if (!current(handle)) return
+        synchronized(freshnessLock) { openListFreshness.begin(freshnessNow()) }
+        redrawOpenListStatus(handle)
+    }
+
+    private fun finishOpenListRound(handle: SessionHandle, round: Int, ok: Boolean) {
+        if (!current(handle)) return
+        synchronized(freshnessLock) { openListFreshness.finish(round, ok, freshnessNow()) }
+        redrawOpenListStatus(handle)
+    }
+
+    private fun redrawOpenListStatus(handle: SessionHandle, floor: Long = Long.MIN_VALUE) {
+        val (status, waitMs, target) = synchronized(freshnessLock) {
+            val now = freshnessNow(floor)
+            val s = openListFreshness.status(now)
+            val next = openListFreshness.nextChange(now)
+            Triple(s, next?.let { (it - now).coerceAtLeast(1L) }, next)
+        }
+        publish(handle) { if (it.openListStatus == status) it else it.copy(openListStatus = status) }
+        openListStatusJob?.cancel()
+        openListStatusJob = if (waitMs != null && target != null && current(handle)) {
+            owner.launch {
+                delay(waitMs)
+                if (current(handle)) redrawOpenListStatus(handle, floor = target)
+            }
+        } else null
     }
 
     private suspend fun account(handle: SessionHandle) = coroutineScope {
@@ -200,6 +258,13 @@ class RealtimeStore(
                 if (withContext(background) { snapshot == kept }) return@collect
                 try { SavedDirectory.write(auth, handle, snapshot, background); kept = snapshot }
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            }
+        }
+        if (foreground.value) beginOpenListRound(handle)
+        launch {
+            foreground.collect { visible ->
+                if (visible) beginOpenListRound(handle)
+                else { openListStatusJob?.cancel(); openListStatusJob = null }
             }
         }
         launch {
@@ -291,6 +356,7 @@ class RealtimeStore(
                 // outranks a read, which may have left before the write the ask follows.
                 if (revision != asked || !state.value.directoryFresh) publish(handle) { it.copy(directoryRefreshing = true, directoryFresh = false) }
                 asked = revision
+                val freshnessRound = if (DirectoryList.OPEN in lists) currentFreshnessRound() else null
                 try {
                     // Rows the published directory already holds are kept, not read into a second tree beside it; a list this read
                     // does not bring is the published one.
@@ -305,6 +371,7 @@ class RealtimeStore(
                         it.copy(directory = snapshot, directoryCached = false, directoryRefreshing = !current,
                             directoryFresh = current, directoryError = null)
                     }
+                    freshnessRound?.let { finishOpenListRound(handle, it, ok = true) }
                     directoryLanded.update { maxOf(it, revision) }
                     if (DirectoryList.OPEN in lists) openLanded.update { it + 1 }
                     retry.healthy()
@@ -313,6 +380,7 @@ class RealtimeStore(
                     wanted.update { it + lists }
                     publish(handle) { it.copy(directoryRefreshing = false, directoryFresh = false,
                         directoryError = RealtimeError.from(error)) }
+                    freshnessRound?.let { finishOpenListRound(handle, it, ok = false) }
                     // Someone asking (a press of Retry, a write) is read for now, not after the backoff.
                     withTimeoutOrNull(retry.delayMs(true)) { directoryRevision.first { it != revision } }
                     refresh.trySend(Unit)
