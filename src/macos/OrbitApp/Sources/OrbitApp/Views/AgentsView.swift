@@ -829,7 +829,7 @@ struct AgentPanes: View {
         // sections below. Trash, a tag filter and Group by Tag all leave this empty — see
         // `folderListing` — so the list goes on flat there.
         ForEach(Array(folderListing.folders.enumerated()), id: \.element.id) { index, row in
-            folderListRow(row, first: index == 0)
+            folderListRow(row, first: index == 0, last: index == folderListing.folders.count - 1)
         }
         // The leading "Today" keeps no title. A list that opens on today — which is nearly
         // always — would be saying something its rows already say (each carries its own time
@@ -845,14 +845,12 @@ struct AgentPanes: View {
         }
     }
 
-    /// One folder row at the top of the list; the first drops the hairline the list draws there.
-    private func folderListRow(_ row: SessionFolderRow, first: Bool) -> some View {
+    /// One folder row at the top of the list; on iOS the first drops the top hairline, and on macOS
+    /// the last drops the bottom hairline so no stray rule sits directly above `Pinned` or `Today`.
+    private func folderListRow(_ row: SessionFolderRow, first: Bool, last: Bool) -> some View {
         #if os(macOS)
         folderRow(row)
-            .padding(.horizontal, OrbitTokens.Space.listRowH)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(OrbitTokens.Palette.bgHover).frame(height: 1)
-            }
+            .environment(\.folderRowShowsDivider, !last)
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -1008,6 +1006,7 @@ struct AgentPanes: View {
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 20)
+        .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }
 

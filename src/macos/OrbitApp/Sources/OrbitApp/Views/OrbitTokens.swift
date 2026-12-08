@@ -132,6 +132,8 @@ enum OrbitTokens {
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
         static let sessionHeight: CGFloat = 64
+        /// `.session-folder-row` `height`: A session folder row.
+        static let folderHeight: CGFloat = 44
         /// `.task-row` `height`: A task row (one line in the web's table).
         static let taskHeight: CGFloat = 44
     }
@@ -170,6 +172,11 @@ enum OrbitTokens {
 // A value is here only because no web rule sets it, or the rule's value is not the one the Mac draws.
 // Where the web rule disagrees with the Mac, the rule is named so the difference is visible; the Mac's
 // value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
+
+extension OrbitTokens.Palette {
+    /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
+    static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
+}
 
 extension OrbitTokens.TypeSize {
     /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.

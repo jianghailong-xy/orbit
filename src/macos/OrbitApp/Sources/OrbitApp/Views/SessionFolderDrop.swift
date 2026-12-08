@@ -289,17 +289,18 @@ extension View {
                                  app: AppModel) -> some View {
         #if os(macOS)
         let target = SessionDragState.Target(folderID: folderID)
+        let isHead = folderID == nil
         self
             .background {
                 if drag.hover == target {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                         .fill(Color.indigo.opacity(0.16))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                                 .strokeBorder(Color.indigo, lineWidth: 1.5)
                         }
-                        .padding(.horizontal, -6)
-                        .padding(.vertical, -3)
+                        .padding(.horizontal, isHead ? -6 : 0)
+                        .padding(.vertical, isHead ? -3 : 1)
                 }
             }
             .onDrop(of: [.orbitSessionRow],

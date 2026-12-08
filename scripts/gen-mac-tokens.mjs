@@ -116,6 +116,7 @@ const SCALARS = [
   ['Radius', 'row', '.tp-item', 'border-radius', 0, '`.tp-item`: a sidebar row\'s selection.'],
   ['Radius', 'railItem', '.tp-rail-item', 'border-radius', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
   ['ListRow', 'sessionHeight', '.session-row', 'min-height', 0, 'A session row: title and preview.'],
+  ['ListRow', 'folderHeight', '.session-folder-row', 'height', 0, 'A session folder row.'],
   ['ListRow', 'taskHeight', '.task-row', 'height', 0, 'A task row (one line in the web\'s table).'],
   ['Sidebar', 'rowHeight', '.tp-item', 'height', 0, '`.tp-item`.'],
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
