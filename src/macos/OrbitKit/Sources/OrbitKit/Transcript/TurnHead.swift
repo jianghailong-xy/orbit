@@ -56,20 +56,49 @@ public enum TurnHead {
     /// page loaded later — either side of it — still meets it.
     public static func lines(_ state: TranscriptState) -> [String: TurnHeadLine] {
         var opened: [(id: String, opening: TurnOpening)] = []
+        var openedSorted = true
+        var lastOpeningSeq = Int.min
         for item in state.items {
-            if case .user(let b) = item, let opening = b.opensTurn { opened.append((b.id, opening)) }
+            if case .user(let b) = item, let opening = b.opensTurn {
+                if opening.seq < lastOpeningSeq { openedSorted = false }
+                lastOpeningSeq = opening.seq
+                opened.append((b.id, opening))
+            }
         }
         guard !opened.isEmpty else { return [:] }
-        let ends = state.turnEnds.sorted { $0.seq < $1.seq }
-        let byOpening = opened.sorted { $0.opening.seq < $1.opening.seq }
+        var endsSorted = true
+        var lastEndSeq = Int.min
+        for mark in state.turnEnds {
+            if mark.seq < lastEndSeq { endsSorted = false; break }
+            lastEndSeq = mark.seq
+        }
+        let ends = endsSorted ? state.turnEnds : state.turnEnds.sorted { $0.seq < $1.seq }
+        let byOpening = openedSorted ? opened : opened.sorted { $0.opening.seq < $1.opening.seq }
         var out: [String: TurnHeadLine] = [:]
+        out.reserveCapacity(byOpening.count)
+        var endIndex = 0
         for (i, head) in byOpening.enumerated() {
+            let openSeq = head.opening.seq
             let next = i + 1 < byOpening.count ? byOpening[i + 1].opening.seq : Int.max
-            let end = ends.first { $0.seq > head.opening.seq && $0.seq < next }
+            while endIndex < ends.count && ends[endIndex].seq <= openSeq {
+                endIndex += 1
+            }
+            let end: TurnEndMark? = (endIndex < ends.count && ends[endIndex].seq < next) ? ends[endIndex] : nil
             out[head.id] = TurnHeadLine(bubbleID: head.id, startTs: head.opening.ts, endTs: end?.ts,
                                         newest: i == byOpening.count - 1)
         }
         return out
+    }
+
+    /// Cheap check for whether `label(_:running:)` will return a non-nil string, without allocating
+    /// formatted duration copy on every transcript row build.
+    static func hasLabel(_ line: TurnHeadLine, running: Bool) -> Bool {
+        if line.endTs == nil {
+            return running && line.newest
+        }
+        guard let start = ThinkingSummary.date(line.startTs),
+              let end = ThinkingSummary.date(line.endTs) else { return false }
+        return end >= start
     }
 
     /// What the row says at `now`, or nil for no row. An ended turn says how long it worked; the

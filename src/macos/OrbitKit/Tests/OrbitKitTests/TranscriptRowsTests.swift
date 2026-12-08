@@ -382,4 +382,133 @@ final class TranscriptRowsTests: XCTestCase {
             decisionCards: [decision("in-1", after: "i1"), decision("in-1", after: "i1")])
         XCTAssertEqual(rows.map(\.id), ["i1", "criteria-decision-in-1", "transcript-bottom"])
     }
+
+    func testCoWBoxedTranscriptModelsAreCompactAndPreserveValueSemanticsAndCodable() throws {
+        let pointerSize = MemoryLayout<AnyObject>.size
+        XCTAssertEqual(MemoryLayout<UserBubble>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<ToolCard>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<AssistantBubble>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<ThinkingBlock>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<MainCheckoutNoticeItem>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<DeliveredDecisionCard>.size, pointerSize)
+        XCTAssertLessThanOrEqual(MemoryLayout<TranscriptItem>.stride, 128)
+        XCTAssertLessThanOrEqual(MemoryLayout<TranscriptRow>.stride, 160)
+
+        // CoW mutation isolation across all mutable boxed types.
+        let originalUser = user("u1", "before", at: "2026-10-01T00:00:00Z")
+        var editedUser = originalUser
+        editedUser.text = "after"
+        editedUser.opening = true
+        editedUser.notSentReason = "timed out"
+        XCTAssertEqual(originalUser.text, "before")
+        XCTAssertFalse(originalUser.opening)
+        XCTAssertNil(originalUser.notSentReason)
+        XCTAssertNotEqual(originalUser, editedUser)
+
+        let originalTool = ToolCard(id: "t1", name: "Bash", input: .object(["command": .string("ls")]),
+                                    result: nil, status: .running, inputSeq: 2)
+        var editedTool = originalTool
+        editedTool.result = "ok"
+        editedTool.status = .ok
+        editedTool.resultTs = "2026-10-01T00:00:02Z"
+        XCTAssertNil(originalTool.result)
+        XCTAssertEqual(originalTool.status, .running)
+        XCTAssertNil(originalTool.resultTs)
+
+        let originalAssistant = AssistantBubble(id: "a1", text: "", streamingText: "hel", seq: nil)
+        var editedAssistant = originalAssistant
+        editedAssistant.streamingText += "lo"
+        editedAssistant.seq = 5
+        XCTAssertEqual(originalAssistant.streamingText, "hel")
+        XCTAssertFalse(originalAssistant.isFinalized)
+        XCTAssertTrue(editedAssistant.isFinalized)
+
+        let originalThinking = ThinkingBlock(id: "k1", text: "", streamingText: "step 1", seq: nil)
+        var editedThinking = originalThinking
+        editedThinking.text = "step 1"
+        editedThinking.seq = 4
+        editedThinking.blocks = 2
+        XCTAssertEqual(originalThinking.blocks, 1)
+        XCTAssertFalse(originalThinking.isFinalized)
+
+        let originalNotice = MainCheckoutNoticeItem(id: "m1", seq: 6, notice: "Changed", ts: "2026-10-01T00:00:06Z")
+        var editedNotice = originalNotice
+        editedNotice.ts = "2026-10-01T00:00:07Z"
+        XCTAssertEqual(originalNotice.ts, "2026-10-01T00:00:06Z")
+
+        // Codable round-trip preserves every boxed payload.
+        var s = TranscriptState()
+        s.items = [
+            .user(editedUser),
+            .toolCall(editedTool),
+            .assistant(editedAssistant),
+            .thinking(editedThinking),
+            .mainCheckout(editedNotice),
+        ]
+        let encoded = try JSONEncoder().encode(s)
+        let decoded = try JSONDecoder().decode(TranscriptState.self, from: encoded)
+        XCTAssertEqual(decoded, s)
+    }
+
+    func testFusedBuildPreservesStepsTransfersAgentsTurnHeadsAndDedup() {
+        var u1 = user("u1", "first", at: "2026-10-01T10:00:00.000Z")
+        u1.opensTurn = TurnOpening(seq: 1, ts: "2026-10-01T10:00:00.000Z")
+        var u2 = user("u2", "second", at: "2026-10-01T10:05:00.000Z")
+        u2.opensTurn = TurnOpening(seq: 20, ts: "2026-10-01T10:05:00.000Z")
+
+        let t1 = toolItem("t1", "Bash")
+        let t2 = toolItem("t2", "Read")
+        let put1 = toolItem("p1", "mcp__orbit__drive_put")
+        let settledThink = TranscriptItem.thinking(ThinkingBlock(id: "k1", text: "checking", streamingText: "", seq: 5))
+        let put2 = toolItem("p2", "mcp__orbit__drive_put")
+        let del1 = toolItem("d1", SubagentBlock.toolName)
+        let del2 = toolItem("d2", SubagentBlock.toolName)
+        let delSolo = toolItem("d3", SubagentBlock.toolName)
+        let liveThink = TranscriptItem.thinking(ThinkingBlock(id: "k2", text: "", streamingText: "thinking...", seq: nil))
+        let liveReply = TranscriptItem.assistant(AssistantBubble(id: "a1", text: "", streamingText: "working", seq: nil))
+
+        var s = TranscriptState()
+        s.items = [.user(u1), t1, t2, put1, settledThink, put2, del1, del2, .user(u2), delSolo, liveThink, liveReply]
+        // Out-of-order turnEnds to exercise TurnHead.lines sorting + two-pointer matching.
+        s.turnEnds = [TurnEndMark(seq: 100, ts: "2026-10-01T10:06:00.000Z"),
+                      TurnEndMark(seq: 15, ts: "2026-10-01T10:00:12.000Z")]
+
+        let status = card("t1")
+        let rows = TranscriptRows.build(
+            state: s,
+            statusCards: [status],
+            canPageOlder: false,
+            showWorkingIndicator: true,
+            running: true
+        )
+
+        XCTAssertEqual(rows.map(\.id), [
+            "u1",
+            "turn-head-u1",
+            "t1",
+            "local-status-\(status.id)",
+            "t2",
+            "p1",
+            "k1",
+            "d1",
+            "u2",
+            "turn-head-u2",
+            "d3",
+            "k2",
+            "a1",
+            "working-indicator",
+            "transcript-bottom",
+        ])
+        guard case .transfer(.put, let putCards) = rows[5] else {
+            return XCTFail("expected grouped Drive transfer at index 5, got \(rows[5])")
+        }
+        XCTAssertEqual(putCards.map(\.id), ["p1", "p2"])
+        guard case .agents(let agentCards) = rows[7] else {
+            return XCTFail("expected grouped SubAgents at index 7, got \(rows[7])")
+        }
+        XCTAssertEqual(agentCards.map(\.id), ["d1", "d2"])
+        guard case .item(.toolCall(let solo)) = rows[10], solo.id == "d3" else {
+            return XCTFail("expected single SubAgent to stay standalone, got \(rows[10])")
+        }
+    }
 }

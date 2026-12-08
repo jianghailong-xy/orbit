@@ -207,17 +207,33 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         case at(String)
     }
 
-    public let kind: Kind
-    public let placement: Placement
+    private final class Storage: Sendable {
+        let kind: Kind
+        let placement: Placement
+
+        init(kind: Kind, placement: Placement) {
+            self.kind = kind
+            self.placement = placement
+        }
+    }
+
+    private let storage: Storage
+
+    public var kind: Kind { storage.kind }
+    public var placement: Placement { storage.placement }
 
     public init(kind: Kind, placement: Placement) {
-        self.kind = kind
-        self.placement = placement
+        self.storage = Storage(kind: kind, placement: placement)
     }
 
     /// The id-only spellings below want a row as a NAME (`Receipt.id`), not a placed one.
     public init(kind: Kind) {
         self.init(kind: kind, placement: .onArrival(afterItemID: nil))
+    }
+
+    public static func == (lhs: DeliveredDecisionCard, rhs: DeliveredDecisionCard) -> Bool {
+        lhs.storage === rhs.storage
+            || (lhs.storage.kind == rhs.storage.kind && lhs.storage.placement == rhs.storage.placement)
     }
 
     public var id: String {
@@ -605,15 +621,18 @@ public enum TranscriptRows {
                              createdWorkspace: CreatedWorkspaceLine? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
+        rows.reserveCapacity(max(16, state.items.count / 4 + 8))
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }
         // The note the conversation opened with, by the same rule: first, once the first page is in.
         if let handoffReceived, !canPageOlder { rows.append(.handoffReceived(handoffReceived)) }
         // A command run before the first transcript event belongs above events that arrive later;
         // the rest are placed after the item that was last at invocation time.
         var anchored: [String: [LocalStatusCard]] = [:]
-        for card in statusCards {
-            guard let anchor = card.afterItemID else { rows.append(.statusCard(card)); continue }
-            anchored[anchor, default: []].append(card)
+        if !statusCards.isEmpty {
+            for card in statusCards {
+                guard let anchor = card.afterItemID else { rows.append(.statusCard(card)); continue }
+                anchored[anchor, default: []].append(card)
+            }
         }
         // A delivered decision card follows `placement`: a QUESTION sits where it arrived — and one
         // whose row it cannot place trails at the TAIL rather than being lost, because it is still
@@ -622,34 +641,37 @@ public enum TranscriptRows {
         var anchoredDecisions: [String: [DeliveredDecisionCard]] = [:]
         var trailingDecisions: [DeliveredDecisionCard] = []
         var headRecords: [DeliveredDecisionCard] = []
-        // Every record is placed against the same rows, so their clocks are read once — and only
-        // when there is a record to place (`ReceiptAnchor.Clocks`) and the caller has not read them.
-        var clocks: ReceiptAnchor.Clocks? = known
-        // A question's record that a turn of this conversation draws itself — the turn handing the
-        // owner's answer to the coordinator is that question's card, where the coordinator was told
-        // (`OwnerAnswer.handedOver`) — is not drawn a second time at the moment it was answered. The
-        // turns are read once, and only when there is a question's record to drop.
-        var handedOver: Set<String>?
-        let cards = decisionCards.filter { card in
-            guard case .coordinatorQuestionRecord(let record) = card.kind else { return true }
-            let keys = handedOver ?? OwnerAnswer.handedOver(state)
-            handedOver = keys
-            return !keys.contains(OwnerAnswer.itemKey(record.itemId))
-        }
-        for card in cards {
-            switch card.placement {
-            case .onArrival(nil):
-                trailingDecisions.append(card)
-            case .onArrival(let anchor?):
-                anchoredDecisions[anchor, default: []].append(card)
-            case .at(let moment):
-                let read = clocks ?? ReceiptAnchor.Clocks(state.items)
-                clocks = read
-                switch ReceiptAnchor.place(read, at: moment,
-                                           since: card.kind.isRecord ? conversationCreatedAt : nil) {
-                case .after(let anchor): anchoredDecisions[anchor, default: []].append(card)
-                case .beforeWindow:      headRecords.append(card)
-                case .beforeConversation, .unplaceable: break
+        var cards: [DeliveredDecisionCard] = []
+        if !decisionCards.isEmpty {
+            // Every record is placed against the same rows, so their clocks are read once — and only
+            // when there is a record to place (`ReceiptAnchor.Clocks`) and the caller has not read them.
+            var clocks: ReceiptAnchor.Clocks? = known
+            // A question's record that a turn of this conversation draws itself — the turn handing the
+            // owner's answer to the coordinator is that question's card, where the coordinator was told
+            // (`OwnerAnswer.handedOver`) — is not drawn a second time at the moment it was answered. The
+            // turns are read once, and only when there is a question's record to drop.
+            var handedOver: Set<String>?
+            cards = decisionCards.filter { card in
+                guard case .coordinatorQuestionRecord(let record) = card.kind else { return true }
+                let keys = handedOver ?? OwnerAnswer.handedOver(state)
+                handedOver = keys
+                return !keys.contains(OwnerAnswer.itemKey(record.itemId))
+            }
+            for card in cards {
+                switch card.placement {
+                case .onArrival(nil):
+                    trailingDecisions.append(card)
+                case .onArrival(let anchor?):
+                    anchoredDecisions[anchor, default: []].append(card)
+                case .at(let moment):
+                    let read = clocks ?? ReceiptAnchor.Clocks(state.items)
+                    clocks = read
+                    switch ReceiptAnchor.place(read, at: moment,
+                                               since: card.kind.isRecord ? conversationCreatedAt : nil) {
+                    case .after(let anchor): anchoredDecisions[anchor, default: []].append(card)
+                    case .beforeWindow:      headRecords.append(card)
+                    case .beforeConversation, .unplaceable: break
+                    }
                 }
             }
         }
@@ -658,13 +680,15 @@ public enum TranscriptRows {
         // one of these moments puts that record back where it HAPPENED, because the placement is
         // re-derived against the rows that then exist.
         // Each moment is read once, before the sort, not twice per comparison inside it.
-        let headMoments: [(card: DeliveredDecisionCard, at: Date?)] = headRecords.map { card in
-            guard case .at(let moment) = card.placement else { return (card, nil) }
-            return (card, ThinkingSummary.date(moment))
+        if !headRecords.isEmpty {
+            let headMoments: [(card: DeliveredDecisionCard, at: Date?)] = headRecords.map { card in
+                guard case .at(let moment) = card.placement else { return (card, nil) }
+                return (card, ThinkingSummary.date(moment))
+            }
+            rows.append(contentsOf: headMoments
+                .sorted { ReceiptAnchor.ascending($0.at, $1.at) }
+                .map { TranscriptRow.decisionCard($0.card) })
         }
-        rows.append(contentsOf: headMoments
-            .sorted { ReceiptAnchor.ascending($0.at, $1.at) }
-            .map { TranscriptRow.decisionCard($0.card) })
         // …and the load-earlier row goes UNDER them: it is the way up to the rows these records are
         // older than, so a record's moment being above the window must not hide the control that
         // pages the window back to it.
@@ -689,6 +713,25 @@ public enum TranscriptRows {
             }
         }
         let turnHeads = TurnHead.lines(state)
+        let hasPendingApprovals = !state.pendingApprovals.isEmpty
+        // Fold runs of steps inline while walking `state.items` — identical to calling
+        // `groupToolRuns(rows)` afterwards, without materializing thousands of intermediate
+        // `.item` rows only to collapse them in a second pass. Track whether any Drive transfers,
+        // multiple SubAgent delegate calls, or potential Orbit-opened turns were emitted so the
+        // follow-up passes can be skipped entirely when absent.
+        var stepRun: [TranscriptItem] = []
+        var hasDriveTransfer = false
+        var delegateCount = 0
+        var hasPotentialOrbitTurn = false
+
+        @inline(__always)
+        func flushSteps() {
+            if !stepRun.isEmpty {
+                rows.append(.steps(stepRun))
+                stepRun.removeAll(keepingCapacity: true)
+            }
+        }
+
         for item in state.items {
             // An AskUserQuestion / ExitPlanMode tool card duplicates the live interactive approval
             // rendered below while the prompt still awaits an answer — show only the interactive
@@ -699,57 +742,110 @@ public enum TranscriptRows {
             // So does a background job's end, new output or stall (board C1): the job is one card from
             // start to end (`BgJobCard`). The runner's launch pair for that job is the Background list's,
             // not the transcript's: the bg_run call is the card.
-            if case .user(let bubble) = item, SubagentCardEnd.drawsNothing(bubble, queued: false)
-                || BgJobCard.drawsNothing(bubble, queued: false) {
-            } else if case .toolCall(let card) = item, BgJobCard.isRunnerJobLaunch(card) {
-            } else if !Approvals.duplicatesPendingApproval(item, pendingApprovals: state.pendingApprovals) {
+            switch item {
+            case .user(let bubble):
+                let hidden = bubble.note != nil && (SubagentCardEnd.drawsNothing(bubble, queued: false)
+                    || BgJobCard.drawsNothing(bubble, queued: false))
+                if !hidden {
+                    flushSteps()
+                    rows.append(.item(item))
+                    if foldExchanges && !hasPotentialOrbitTurn && OrbitExchangeFold.mayFold(bubble) {
+                        hasPotentialOrbitTurn = true
+                    }
+                }
+                // Only a head with something to say gets a row: an empty one would still hold its insets.
+                if !turnHeads.isEmpty, let line = turnHeads[bubble.id],
+                   TurnHead.hasLabel(line, running: running) {
+                    flushSteps()
+                    rows.append(.turnHead(line))
+                }
+            case .toolCall(let card):
+                if !BgJobCard.isRunnerJobLaunch(card)
+                    && (!hasPendingApprovals || !Approvals.duplicatesPendingApproval(item, pendingApprovals: state.pendingApprovals)) {
+                    if isGroupable(card) {
+                        stepRun.append(item)
+                    } else {
+                        flushSteps()
+                        rows.append(.item(item))
+                        if DriveTransfer.kind(card.name) != nil {
+                            hasDriveTransfer = true
+                        } else if card.name == SubagentBlock.toolName {
+                            delegateCount += 1
+                        }
+                    }
+                }
+            case .thinking(let block):
+                if block.isFinalized {
+                    stepRun.append(item)
+                } else {
+                    flushSteps()
+                    rows.append(.item(item))
+                }
+            default:
+                flushSteps()
                 rows.append(.item(item))
             }
-            // Only a head with something to say gets a row: an empty one would still hold its insets.
-            if case .user(let bubble) = item, let line = turnHeads[bubble.id],
-               TurnHead.label(line, running: running) != nil {
-                rows.append(.turnHead(line))
+
+            if !anchored.isEmpty, let cards = anchored.removeValue(forKey: item.id) {
+                flushSteps()
+                for card in cards { rows.append(.statusCard(card)) }
             }
-            for card in anchored.removeValue(forKey: item.id) ?? [] { rows.append(.statusCard(card)) }
-            for card in anchoredDecisions.removeValue(forKey: item.id) ?? [] {
-                rows.append(.decisionCard(card))
+            if !anchoredDecisions.isEmpty, let cards = anchoredDecisions.removeValue(forKey: item.id) {
+                flushSteps()
+                for card in cards { rows.append(.decisionCard(card)) }
             }
-            for card in anchoredChat.removeValue(forKey: item.id) ?? [] { rows.append(.chatCard(card)) }
+            if !anchoredChat.isEmpty, let cards = anchoredChat.removeValue(forKey: item.id) {
+                flushSteps()
+                for card in cards { rows.append(.chatCard(card)) }
+            }
         }
+        flushSteps()
         // The accepted head waiting on its echo, drawn where that echo will land — after every item —
         // and as the transcript draws a user turn, so with no Cancel: the runner has it. Its row
         // carries the id the echo takes over (`appendUser`), so the echo replaces it in place rather
         // than removing one row and inserting another (web parity: `acceptedUserTurnEvent`, appended
         // after the last event).
-        rows.append(contentsOf: state.accepted
-            .filter { !SubagentCardEnd.drawsNothing($0, queued: true) && !SubagentCardEnd.drawsNothing($0, queued: false)
-                && !BgJobCard.drawsNothing($0, queued: true) && !BgJobCard.drawsNothing($0, queued: false) }
-            .map { TranscriptRow.item(.user($0)) })
+        if !state.accepted.isEmpty {
+            for bubble in state.accepted {
+                guard !SubagentCardEnd.drawsNothing(bubble, queued: true),
+                      !SubagentCardEnd.drawsNothing(bubble, queued: false),
+                      !BgJobCard.drawsNothing(bubble, queued: true),
+                      !BgJobCard.drawsNothing(bubble, queued: false) else { continue }
+                rows.append(.item(.user(bubble)))
+                if foldExchanges && !hasPotentialOrbitTurn && OrbitExchangeFold.mayFold(bubble) {
+                    hasPotentialOrbitTurn = true
+                }
+            }
+        }
         // An anchor no longer in the window (its item was dropped — e.g. an optimistic bubble whose
         // send failed) would otherwise take the card down with it. Trail those instead of losing them.
-        for card in statusCards where card.afterItemID.map({ anchored[$0] != nil }) == true {
-            rows.append(.statusCard(card))
+        if !anchored.isEmpty {
+            for card in statusCards where card.afterItemID.map({ anchored[$0] != nil }) == true {
+                rows.append(.statusCard(card))
+            }
         }
         // Same for a QUESTION whose anchor has been paged out of the window: it is still waiting on
         // somebody, so it is shown at the tail rather than dropped with the item it arrived after.
         // Only a question: a record's own moment was resolved against the rows above, and the two
         // other answers it can give — the head of the window, or nothing at all — are already told.
-        for card in cards {
-            guard case .onArrival(let anchor?) = card.placement,
-                  anchoredDecisions[anchor] != nil else { continue }
-            trailingDecisions.append(card)
+        if !anchoredDecisions.isEmpty {
+            for card in cards {
+                guard case .onArrival(let anchor?) = card.placement,
+                      anchoredDecisions[anchor] != nil else { continue }
+                trailingDecisions.append(card)
+            }
         }
         // Only under a conversation there is something of: a window with nothing loaded yet has
         // nothing for the recap to sum up.
         if let recap, !state.items.isEmpty { rows.append(.recap(recap)) }
         // A chat's card whose turn is not among the items loaded: under the conversation, oldest first.
-        rows.append(contentsOf: trailingChat.map(TranscriptRow.chatCard))
-        rows.append(contentsOf: trailingDecisions.map(TranscriptRow.decisionCard))
+        if !trailingChat.isEmpty { rows.append(contentsOf: trailingChat.map(TranscriptRow.chatCard)) }
+        if !trailingDecisions.isEmpty { rows.append(contentsOf: trailingDecisions.map(TranscriptRow.decisionCard)) }
 
         // Approvals render as the agent's latest turn (web's AgentView puts the panel right after
         // the messages), the working indicator belongs to the RUNNING turn, and queued sends wait
         // behind it.
-        rows.append(contentsOf: state.pendingApprovals.map(TranscriptRow.approval))
+        if !state.pendingApprovals.isEmpty { rows.append(contentsOf: state.pendingApprovals.map(TranscriptRow.approval)) }
         if showWorkingIndicator { rows.append(.working) }
         // …except the reader's own messages still on their way, which the tray above the composer
         // holds instead (`PendingTray.holds`); what Orbit queued keeps its card here — but a SubAgent's
@@ -757,23 +853,43 @@ public enum TranscriptRows {
         // so does a background job's news, whose card says it waits (`BgJobCard.queuedWake`, board E1),
         // and an owner request's ending, whose request's card says where it stands
         // (`OwnerRequests.resolutionTurns`), unless it settled undelivered.
-        rows.append(contentsOf: state.queued
-            .filter { !PendingTray.holds($0) && !SubagentCardEnd.drawsNothing($0, queued: true)
-                && !BgJobCard.drawsNothing($0, queued: true)
-                && ($0.undelivered || OwnerRequests.resolutionTurnRequestId($0.text) == nil) }
-            .map(TranscriptRow.queued))
+        if !state.queued.isEmpty {
+            for bubble in state.queued {
+                guard !PendingTray.holds(bubble),
+                      !SubagentCardEnd.drawsNothing(bubble, queued: true),
+                      !BgJobCard.drawsNothing(bubble, queued: true),
+                      bubble.undelivered || OwnerRequests.resolutionTurnRequestId(bubble.text) == nil else { continue }
+                rows.append(.queued(bubble))
+            }
+        }
         // Zero-height tail row: a stable `scrollTo` target that always sits below the last message
         // (the last item's own id moves as it streams).
         rows.append(.bottom)
 
-        // Ids are unique by construction above; a repeat could only come from a malformed stream
-        // (two events sharing a tool_use id). Drop it rather than hand the List a diff that aborts.
-        var seen = Set<String>()
-        let grouped = groupAgents(groupTransfers(groupToolRuns(rows)))
+        if hasDriveTransfer { rows = groupTransfers(rows) }
+        if delegateCount > 1 { rows = groupAgents(rows) }
         // The turns Orbit opened, folded with their answers (`OrbitExchangeFold`), unless the caller
         // draws every row as it is — a static export, a sub-agent's own transcript.
-        let folded = foldExchanges ? OrbitExchangeFold.fold(grouped, watchName: watchName) : grouped
-        return folded.filter { seen.insert($0.id).inserted }
+        if foldExchanges && hasPotentialOrbitTurn { rows = OrbitExchangeFold.fold(rows, watchName: watchName) }
+
+        // Ids are unique by construction above; a repeat could only come from a malformed stream
+        // (two events sharing a tool_use id). Drop it rather than hand the List a diff that aborts.
+        var seen = Set<String>(minimumCapacity: rows.count)
+        var firstDuplicate: Int?
+        for (index, row) in rows.enumerated() {
+            if !seen.insert(row.id).inserted {
+                firstDuplicate = index
+                break
+            }
+        }
+        guard let firstDuplicate else { return rows }
+        var unique: [TranscriptRow] = []
+        unique.reserveCapacity(rows.count - 1)
+        unique.append(contentsOf: rows[..<firstDuplicate])
+        for row in rows[(firstDuplicate + 1)...] where seen.insert(row.id).inserted {
+            unique.append(row)
+        }
+        return unique
     }
 
     /// Fold everything a turn does between two things it says — its settled thinking and its tool
@@ -809,6 +925,7 @@ public enum TranscriptRows {
     /// shell command — starts a new card (web parity: `groupToolRuns`' `drive` item).
     static func groupTransfers(_ rows: [TranscriptRow]) -> [TranscriptRow] {
         var out: [TranscriptRow] = []
+        out.reserveCapacity(rows.count)
         var kind: DriveTransfer.Kind?
         var run: [ToolCard] = []
         var held: [TranscriptRow] = []
@@ -841,6 +958,7 @@ public enum TranscriptRows {
     /// or a steps line, keeps them apart.
     static func groupAgents(_ rows: [TranscriptRow]) -> [TranscriptRow] {
         var out: [TranscriptRow] = []
+        out.reserveCapacity(rows.count)
         var run: [ToolCard] = []
         func flush() {
             if run.count > 1 { out.append(.agents(run)) } else { out.append(contentsOf: run.map { .item(.toolCall($0)) }) }
@@ -893,26 +1011,35 @@ public enum TranscriptRows {
 
     private static func isGroupable(_ card: ToolCard) -> Bool {
         if card.id.hasPrefix("shell-") { return false }
-        // The owner's "Chat about this" reply to a card is their message, drawn under the call; folded
-        // into a steps line it would vanish behind "Used tool".
-        if OwnerChatReply.words(of: card) != nil { return false }
-        switch card.name {
+        let name = card.name
+        if name.hasPrefix("mcp__orbit__") {
+            // The owner's "Chat about this" reply to a card is their message, drawn under the call; folded
+            // into a steps line it would vanish behind "Used tool".
+            if OwnerChatReply.words(of: card) != nil { return false }
+            switch name {
+            // Orbit's own SubAgent (`mcp__orbit__delegate`), which draws the child's steps under the same block
+            // (docs/subagent-design.md §6.4), an Orbit workflow, whose block counts its calls, and Orbit's task
+            // and project creation, drawn as their own card ("Create task …"), never behind a steps line
+            // (web: `isGroupableTool` lists the same names).
+            case "mcp__orbit__session_create",
+                 "mcp__orbit__task_create", "mcp__orbit__task_create_batch", "mcp__orbit__project_create",
+                 SubagentBlock.toolName, WorkflowBlock.toolName, BgJobCard.toolName,
+                 // An agent's directory sync is its sync's card, live after the turn ends (DriveSyncCard).
+                 DriveSyncCard.toolName:
+                return false
+            default:
+                // A Drive transfer is its run's card (`groupTransfers`).
+                return DriveTransfer.kind(name) == nil
+            }
+        }
+        switch name {
         // Task/Agent/Workflow: Claude Code's names for a sub-agent and a team of them (the 08-14
         // Agent→Workspace rename had rewritten "Agent" here). Their cards carry work of their own —
-        // a nested transcript, progress — and must never fold into a run. So does Orbit's own
-        // SubAgent (`mcp__orbit__delegate`), which draws the child's steps under the same block
-        // (docs/subagent-design.md §6.4), and an Orbit workflow, whose block counts its calls.
-        // Orbit's task and project creation are drawn as their own card ("Create task …"), never behind
-        // a steps line (web: `isGroupableTool` lists the same three names).
-        case "AskUserQuestion", "ExitPlanMode", "mcp__orbit__session_create", "Task", "Agent", "Workflow",
-             "mcp__orbit__task_create", "mcp__orbit__task_create_batch", "mcp__orbit__project_create",
-             SubagentBlock.toolName, WorkflowBlock.toolName, BgJobCard.toolName,
-             // An agent's directory sync is its sync's card, live after the turn ends (DriveSyncCard).
-             DriveSyncCard.toolName:
+        // a nested transcript, progress — and must never fold into a run.
+        case "AskUserQuestion", "ExitPlanMode", "Task", "Agent", "Workflow":
             return false
         default:
-            // A Drive transfer is its run's card (`groupTransfers`).
-            return DriveTransfer.kind(card.name) == nil
+            return true
         }
     }
 }
