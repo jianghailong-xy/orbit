@@ -1078,7 +1078,7 @@ private struct ScrollableMonospaceText: NSViewRepresentable {
         view.isIncrementalSearchingEnabled = true
         view.drawsBackground = false
         view.textColor = .labelColor
-        view.font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        view.font = NSFont.monospacedSystemFont(ofSize: OrbitTokens.TypeSize.mono, weight: .regular)
         view.textContainerInset = NSSize(width: 12, height: 12)
         view.isVerticallyResizable = true
         actions.textView = view

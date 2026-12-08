@@ -594,9 +594,17 @@ struct ToolCardView: View {
             .font(.orbitMono)
         } else if let s = summaryText, !s.isEmpty {
             Text(s)
-                .font(d.summaryMono ? .orbitMono : .orbitLabel)
+                .font(summaryFont)
                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
         }
+    }
+
+    private var summaryFont: Font {
+        #if os(macOS)
+        d.summaryMono ? .orbitMonoCompact : .orbitNote
+        #else
+        d.summaryMono ? .orbitMono : .orbitLabel
+        #endif
     }
 
     @ViewBuilder private var status: some View {
@@ -1136,16 +1144,24 @@ struct StepsRowView: View {
             HStack(spacing: 8) {
                 Circle().fill(Color.secondary).frame(width: 7, height: 7)
                 Text(call.text)
-                    .font(call.mono ? Font.orbitMono : Font.orbitLabel)
+                    .font(liveTitleFont(mono: call.mono))
                     .foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
             }
             if let command = call.command {
                 Text("⎿ $ \(command)")
-                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .font(liveCommandFont).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 4)
             }
         }
     }
+
+    #if os(macOS)
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitStepLiveMono : .orbitStepLive }
+    private var liveCommandFont: Font { .orbitMonoCompact }
+    #else
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitMono : .orbitLabel }
+    private var liveCommandFont: Font { .orbitMonoFine }
+    #endif
 }

@@ -13,8 +13,8 @@ import SwiftUI
 //
 // Token            role                                              iOS (semantic → pt)   macOS
 // orbitProse       transcript prose: assistant/user/approval text    .body        17       14
-// orbitProseAside  secondary long-form: thinking, tool-card md       .callout     16       12
-// orbitHeading(n)  markdown heading ramp h1–h4                       22/20/17/17           20/17/15/14
+// orbitProseAside  secondary long-form: thinking, tool-card md       .callout     16       13
+// orbitHeading(n)  markdown heading ramp h1–h4                       22/20/17/17           18/16.5/15/14
 // orbitTableCell   markdown table cells                              .subheadline 15       13
 // orbitControl     text inputs: composer field, approval free-text   .body        17       14
 // orbitSubtext     one-line content previews (sticky question)       .subheadline 15       13
@@ -25,12 +25,14 @@ import SwiftUI
 // orbitComposer    the composer's field (macOS only)                 —                     15
 // orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
 // orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
+// orbitStepLive*   in-flight step head under StepsRowView (macOS)    —                     13.5 / 13.5 mono
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
-// orbitMono        code blocks, tool output, commands, paths, branch .footnote    13 mono  11.5 mono
-// orbitDiffLine    diff body lines                                   .caption     12 mono  11 mono
-// orbitMonoFine    diff gutters/gaps, tiny mono badges               .caption2    11 mono  10 mono
+// orbitMono        tool names, code, output, commands, paths, branch .footnote    13 mono  12.5 mono
+// orbitMonoCompact live step command, mono tool summary (macOS only) —                     12 mono
+// orbitDiffLine    diff body lines                                   .caption     12 mono  12.5 mono
+// orbitMonoFine    diff gutters/gaps, tool meta & live mono          .caption2    11 mono  11 mono
 // orbitCode        a one-time code to type elsewhere (device sign-in) .title2      22 mono  20 mono
-// orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       9
+// orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       10.5
 // orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       12
 // orbitTag(size)   a tag a step under orbitMeta (over limit)         scaled 10             9
 // orbitGlyph       row-scale icons: status glyphs, + button, avatar  .subheadline 15       15
@@ -88,7 +90,8 @@ extension Font {
     static let orbitProseStrong: Font = .system(size: 14, weight: .semibold)
     /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
     static let orbitBilingualStrong: Font = .system(size: 12.5, weight: .medium)
-    static let orbitProseAside: Font = .system(size: 12)
+    /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
+    static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
@@ -138,11 +141,20 @@ extension Font {
     static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
     static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
     static let orbitChevron: Font = .system(size: 11, weight: .medium)
-    static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
-    static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
-    static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
+    /// In-flight step head under `StepsRowView` (`.chat-steps-live`): 13.5 regular / 13.5 mono.
+    static let orbitStepLive: Font = .system(size: 13.5)
+    static let orbitStepLiveMono: Font = .system(size: 13.5, design: .monospaced)
+    /// Tool names, commands, output, paths (`.chat-tool-row`, `.chat-pre`): 12.5 mono.
+    static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    /// Live step command and mono tool summary (`.chat-steps-live-cmd`, `.chat-tool-summary.mono`): 12 mono.
+    static let orbitMonoCompact: Font = .system(size: 12, design: .monospaced)
+    /// Diff body lines (`.chat-diff`): 12.5 mono.
+    static let orbitDiffLine: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    /// Diff line numbers, tool meta pills, subagent live activity (`.diff-ln`, `.chat-tool-meta`, `.chat-tool-live`): 11 mono.
+    static let orbitMonoFine: Font = .system(size: 11, design: .monospaced)
     static let orbitCode: Font = .system(size: 20, weight: .semibold, design: .monospaced)
-    static let orbitSectionLabel: Font = .system(size: 9)
+    /// Tracked-out micro headers like `OUTPUT` / `ERROR` (`.chat-result-label`): 10.5.
+    static let orbitSectionLabel: Font = .system(size: 10.5)
     static let orbitMeta: Font = .system(size: OrbitTokens.TypeSize.meta)
     /// A row's one quiet line under its title (a held task's): 11pt.
     static let orbitRowNote: Font = .system(size: 11)

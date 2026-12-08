@@ -781,10 +781,16 @@ struct ThinkingView: View {
     /// opening it was worth it; this states how long the stretch took and how much it came to.
     private func rowLabel(_ now: Date) -> some View {
         Label(rowText(now: now), systemImage: "brain")
-            .font(.orbitLabel).foregroundStyle(.secondary)
+            .font(rowLabelFont).foregroundStyle(.secondary)
             .lineLimit(1)
             .monospacedDigit()
     }
+
+    #if os(macOS)
+    private var rowLabelFont: Font { .orbitNote }
+    #else
+    private var rowLabelFont: Font { .orbitLabel }
+    #endif
 
     private func rowText(now: Date) -> String {
         block.isFinalized

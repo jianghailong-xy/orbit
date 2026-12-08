@@ -188,6 +188,8 @@ extension OrbitTokens.TypeSize {
     /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
     /// generator does not resolve.
     static let inlineCode: CGFloat = 12.3
+    /// Monospace tool names, commands, diffs and output (`.chat-tool-row`, `.chat-pre`, `.chat-diff`): 12.5.
+    static let mono: CGFloat = 12.5
 }
 
 extension OrbitTokens.Space {

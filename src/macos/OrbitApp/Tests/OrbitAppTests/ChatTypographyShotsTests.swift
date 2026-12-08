@@ -299,4 +299,63 @@ final class ChatTypographyShotsTests: XCTestCase {
         try write("chat-chinese-light", view, width: 1100, scheme: .light)
         try write("chat-chinese-dark", view, width: 1100, scheme: .dark)
     }
+
+    func testRenderLiveStepsAndToolTypographyLightAndDark() throws {
+        let userBubble = UserBubble(
+            id: "u-live",
+            text: "https://example.com/project/167507/event-analysis/result/abc123\n\ndebug it",
+            ts: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-180)),
+            turnId: "turn-1",
+            pending: false
+        )
+
+        let settled = TranscriptItem.toolCall(ToolCard(
+            id: "t-done",
+            name: "Bash",
+            input: .object([
+                "description": .string("Inspect failing query"),
+                "command": .string("ls -la src/"),
+            ]),
+            result: "exit status 1",
+            status: .error,
+            inputSeq: 2,
+            resultSeq: 3
+        ))
+        let running = TranscriptItem.toolCall(ToolCard(
+            id: "t-live",
+            name: "Bash",
+            input: .object([
+                "description": .string("Check action values for Editpilot vip_function_details"),
+                "command": .string("printf '%s\\n' \"SELECT string_params['action'] AS action, count() AS c FROM events WHERE app_id=167507 GROUP BY action ORDER BY c DESC LIMIT 20\""),
+            ]),
+            result: nil,
+            status: .running,
+            inputSeq: 4,
+            resultSeq: nil
+        ))
+        let store = AttachmentImageStore(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
+
+        let view = VStack(alignment: .leading, spacing: 12) {
+            Text("Debug event analysis result page")
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            UserBubbleView(bubble: userBubble)
+            StepsRowView(items: [settled, running], live: true)
+            ToolCardView(card: ToolCard(
+                id: "t-read",
+                name: "Read",
+                input: .object(["file_path": .string("src/macos/OrbitApp/Sources/OrbitApp/Views/Typography.swift")]),
+                result: "static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)",
+                status: .ok,
+                inputSeq: 5,
+                resultSeq: 6
+            ))
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.vertical, 16)
+        .environment(store)
+
+        try write("chat-steps-live-light", view, width: 1100, scheme: .light)
+        try write("chat-steps-live-dark", view, width: 1100, scheme: .dark)
+    }
 }
