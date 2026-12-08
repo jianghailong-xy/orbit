@@ -1330,16 +1330,21 @@ struct MacPagePanel: View {
     }
 
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
-    /// draw a "Select a …" placeholder for. The Wiki's page, Drive's chat, a machine's page and Admin's user always
-    /// stand beside their lists, as before; Settings and Skills have no detail.
+    /// draw a "Select a …" placeholder for. A workspace's session list always keeps its detail pane beside it so
+    /// `AgentConsoleDetail` renders the new-session draft when no session is selected, matching web. The Wiki's
+    /// page, Drive's chat, a machine's page and Admin's user always stand beside their lists, as before; Settings
+    /// and Skills have no detail.
     private var showsDetail: Bool {
         if model.taskOverPageID != nil { return true }
         if settingsNav != nil { return false }
         switch section {
         case .agents:
+            let hasWorkspace = model.consoleRegistry != nil
+                && (model.folderColumn?.agentID ?? model.selectedAgentID)
+                    .flatMap { model.agents?.agent($0) } != nil
             return model.guestSessionID != nil || model.machineDraftRunnerID != nil
                 || model.composingAgentSession || model.selectedAgentSessionID != nil
-                || model.macProjectColumnAddress != nil
+                || model.macProjectColumnAddress != nil || hasWorkspace
         case .projects:
             return model.selectedProjectID != nil
                 || (model.nav.taskDetailOnTop != nil && model.nav.projectBeneathTask != nil)

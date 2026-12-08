@@ -1803,29 +1803,46 @@ struct AgentConsoleDetail: View {
     }
     #endif
 
-    /// Whether the pane shows the new-session draft: the one ✎ or ⌘N put on the stack, and on iOS the
-    /// pane's root as well. An iPad's detail column is always on screen, so an empty pane would leave
-    /// half of it saying "Select a session" — web's right pane composes when nothing is selected. The
-    /// pane is at its root with nothing on the stack, or only a folder's frame, which is the column's
-    /// page rather than the pane's (§3.3). It is this view's reading of the root rather than a
-    /// `.compose` frame the model pushes: both shells share the stack, and a frame pushed for this one
-    /// would open the phone's on a draft instead of its list once the window narrows. macOS keeps its
-    /// placeholder.
+    /// Whether the pane shows the new-session draft: the one ✎ / New session / ⌘N put on the stack,
+    /// and the pane's root on both iPad and macOS as well. The detail column is on screen beside the
+    /// session list, and web's right pane composes when no session is selected. The pane is at its
+    /// root with nothing on the stack, or only a folder's frame, which is the column's page rather
+    /// than the pane's (§3.3) — and on macOS also when a folded project column leaves no session open.
+    /// It is this view's reading of the root rather than a `.compose` frame the model pushes: both
+    /// iOS shells share the stack, and a frame pushed for the wide one would open the phone's on a
+    /// draft instead of its list once the window narrows.
     private var showsDraft: Bool {
         #if os(iOS)
         return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
         #else
-        return app.composingAgentSession
+        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
+            || (app.guestSessionID == nil && app.machineDraftRunnerID == nil
+                && app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil)
         #endif
     }
 
-    /// The folder the draft files its session in: the one its frame names (✎ on a folder's page) or,
-    /// for the draft drawn at the pane's root, the folder whose page the column shows — the draft that
-    /// page's ✎ opens, so pressing it focuses this one instead of starting another.
-    private var draftFolderID: String? {
-        #if os(iOS)
-        if !app.composingAgentSession { return app.folderPage?.folderID }
+    /// The workspace the draft runs in — matching `AgentContentColumn.workspaceList` so an open
+    /// folder's draft always resolves the same workspace as its session list.
+    private var draftAgentID: String? {
+        #if os(macOS)
+        return app.folderColumn?.agentID ?? app.selectedAgentID
+        #else
+        return app.selectedAgentID
         #endif
+    }
+
+    /// The folder the draft files its session in: the one its frame names (✎ / New session on a
+    /// folder's page) or, for the draft drawn at the pane's root, the folder whose page the column
+    /// shows — the draft that page's New session opens, so pressing it focuses this one instead of
+    /// starting another.
+    private var draftFolderID: String? {
+        if !app.composingAgentSession {
+            #if os(macOS)
+            return app.folderPage?.folderID ?? app.folderColumn?.folderID
+            #else
+            return app.folderPage?.folderID
+            #endif
+        }
         return app.composingFolderID
     }
 
@@ -1870,7 +1887,7 @@ struct AgentConsoleDetail: View {
             MachineDraftPage(runnerID: runnerID)
                 .id(runnerID)
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
-                  let id = app.selectedAgentID, let agent = agents.agent(id) {
+                  let id = draftAgentID, let agent = agents.agent(id) {
             // Draft compose state: the same ComposerView a live console uses, but its send creates a
             // new session, after which we open that session's console. One branch for both drafts, so
             // ✎ over the root's keeps what was typed — and only the one asked for takes focus: a
