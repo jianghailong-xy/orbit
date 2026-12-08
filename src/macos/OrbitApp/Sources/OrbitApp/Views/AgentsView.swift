@@ -1621,15 +1621,12 @@ struct AgentPanes: View {
     }
 }
 
-/// A titled section of a session list — the workspace list's and a folder page's. On iOS the title
-/// is the section's first row rather than its header: a plain list pins its section headers, so
-/// "Today" / "Yesterday" / Pinned stuck under the title bar as the rows scrolled, on a glass band of
-/// their own. The owner (2026-11-16): the titles need not stick — they scroll away with their rows,
-/// and the only glass at the top is the title area's own soft edge (`softTopEdgeEffect`), which the
-/// rows pass under. The title row is styled as the system header it replaces, carries no separator
-/// and cannot be selected.
-///
-/// The Mac's list draws its section headers in the sidebar's own way, so there it stays a header.
+/// A titled section of a session list — the workspace list's, a folder page's, and a project
+/// page's. The title is the section's first row rather than a `Section` header on both platforms:
+/// a plain list pins its section headers (`NSTableView` floating group rows on macOS, sticky
+/// headers on iOS), so "Pinned" / "Today" / "Yesterday" stuck at the top as the rows scrolled.
+/// Neither web (`SessionListWindow`) nor iOS sticks section titles — they scroll away with their
+/// rows. The title row carries no separator, cannot be selected, and keeps heading semantics.
 struct TitledListSection<Rows: View, Title: View>: View {
     let rows: Rows
     let title: Title
@@ -1654,10 +1651,11 @@ struct TitledListSection<Rows: View, Title: View>: View {
         }
         #else
         // The web's day headers (`.session-section-head`: 12 semibold in `--text-4`,
-        // `padding: 12px 2px 4px` inside the 20pt pane gutter, opaque sticky fill, no divider).
-        Section {
-            rows
-        } header: {
+        // `padding: 12px 2px 4px` inside the 20pt pane gutter, no divider). Emitted directly via
+        // `Group` rather than `Section` — on macOS `List(.plain)`, even a headerless `Section`
+        // emits an implicit floating AppKit group row (`isGroupRowStyle == true`), whereas flat
+        // rows let Pinned, Needs you, and date headings scroll away like web's `SessionListWindow`.
+        Group {
             title
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text4)
@@ -1665,10 +1663,13 @@ struct TitledListSection<Rows: View, Title: View>: View {
                 .padding(.top, 12)
                 .padding(.bottom, 4)
                 .padding(.horizontal, OrbitTokens.Space.paneGutter + 2)
-                .background(OrbitTokens.Palette.bgBase)
                 .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
+                .accessibilityAddTraits(.isHeader)
+            rows
         }
-        .listSectionSeparator(.hidden)
         #endif
     }
 }

@@ -55,8 +55,14 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                       "macOS section headers use --text-4")
         XCTAssertTrue(mac.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter + 2)"),
                       "macOS section headers align with paneGutter + 2pt like web")
-        XCTAssertTrue(mac.contains(".listSectionSeparator(.hidden)"),
-                      "macOS section headers draw no AppKit separator line")
+        XCTAssertFalse(mac.contains("Section {"),
+                       "macOS TitledListSection must not wrap in Section, which emits an implicit floating AppKit group row in List(.plain)")
+        XCTAssertFalse(mac.contains("header:"),
+                       "macOS section titles draw as rows so Pinned and date headings scroll away like web")
+        XCTAssertTrue(mac.contains(".selectionDisabled()"),
+                      "macOS section title rows are not selectable")
+        XCTAssertTrue(mac.contains(".listRowSeparator(.hidden)"),
+                      "macOS section title rows draw no row separator")
     }
 
     func testMacSessionRowChromeDrawsWebHoverFillAndFullWidthFaintHairline() throws {
