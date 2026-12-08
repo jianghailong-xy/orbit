@@ -5674,7 +5674,8 @@ export type SandboxPurgeReason =
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
-  kind?: 'LINUX' | 'ANDROID';
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
+  /** An Android or Windows machine's curated profile (`api36-phone`, `win2025-dev`, …); null for Linux. */
   profile?: string | null;
   id: string;
   state: SandboxState;

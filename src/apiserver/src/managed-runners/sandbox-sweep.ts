@@ -7,6 +7,7 @@ import { sessionHasEnded } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
+import { isEphemeralSandbox } from './managed-sandbox-capacity';
 import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
@@ -115,6 +116,7 @@ export class SandboxSweep {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
       void this.readiness.refreshAndroid();
+      void this.readiness.refreshWindows();
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
     } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
@@ -279,6 +281,7 @@ export class SandboxSweep {
     const now = this.now();
     await this.lifecycle.note(row, { networkBreachAt: now });
     if (row.kind === 'ANDROID') this.readiness?.androidBreached(row.id, targets);
+    else if (row.kind === 'WINDOWS') this.readiness?.windowsBreached(row.windowsProfile, row.id, targets);
     else this.readiness?.breached(row.id, targets);
     this.log.error(
       `NETWORK_UNCONFINED: sandbox ${row.id} (account ${row.accountId}) reached ${targets.join(', ')} at its supervisor's re-probe. `
@@ -299,7 +302,8 @@ export class SandboxSweep {
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
   private async warn(row: ManagedSandbox, lastActiveAt: Date, now: Date): Promise<void> {
     if (!row.runsForSessionId) return;
-    const retention = row.kind === 'ANDROID' ? 'The device is discarded on stop.' : 'Its files are kept.';
+    const ephemeral = isEphemeralSandbox(row.kind);
+    const retention = row.kind === 'ANDROID' ? 'The device is discarded on stop.' : ephemeral ? 'The machine is discarded on stop.' : 'Its files are kept.';
     const idleStop = new Date(lastActiveAt.getTime() + SANDBOX_IDLE_MS);
     const ttlStop = row.stopsAt;
     // The sooner of the two is the stop that will happen.
@@ -307,7 +311,7 @@ export class SandboxSweep {
       const cap = new Date(row.runStartedAt!.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
       const extend = ttlStop < cap
         ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
-        : row.kind === 'ANDROID' ? 'Create a new device for another run.' : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
+        : row.kind === 'ANDROID' ? 'Create a new device for another run.' : ephemeral ? 'Create a new sandbox for another run.' : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
       await this.tell(row, `ttl:${ttlStop.getTime()}`,
         `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. ${retention} ${extend}`);
       return;
@@ -315,7 +319,7 @@ export class SandboxSweep {
     if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
       await this.tell(row, `idle:${lastActiveAt.getTime()}`,
         `Sandbox ${uuidToBase62(row.id)} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
-        + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. ${row.kind === 'ANDROID' ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
+        + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. ${ephemeral ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
     }
   }
 
@@ -341,8 +345,8 @@ export class SandboxSweep {
       // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
       await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
-    } else if (row.kind === 'ANDROID') {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `Android sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
+    } else if (isEphemeralSandbox(row.kind)) {
+      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `

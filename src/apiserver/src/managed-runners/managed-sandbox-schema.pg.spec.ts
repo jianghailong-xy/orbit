@@ -132,6 +132,26 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     }
   });
 
+  await t.test('2262 leaves the Linux and Android rows written before it as they were', async () => {
+    const accountId = await makeUser('kinds-before');
+    const linux = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'STOPPED', hasRun: true, reservedDiskGiB: 20 }) });
+    const android = await db.managedSandbox.create({ data: { ...sandboxData(accountId), kind: 'ANDROID', diskGiB: 0, pvcName: null, androidProfile: 'api36-tablet' } });
+    const read = () => db.managedSandbox.findMany({ where: { id: { in: [linux.id, android.id] } }, orderBy: { createdAt: 'asc' } });
+    const before = await read();
+    // As on a database that had them before 2262: no Windows profile column, and 2227's two-branch CHECK. This runs
+    // before any Windows row is written, as on such a database.
+    await sql.query('ALTER TABLE managed_sandbox DROP CONSTRAINT managed_sandbox_kind_shape');
+    await sql.query('ALTER TABLE managed_sandbox DROP COLUMN windows_profile');
+    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2227_'))!, 'utf8'));
+    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2262_'))!, 'utf8'));
+    assert.deepEqual(await read(), before);
+    const check = (await sql.query<{ def: string; validated: boolean }>(
+      `SELECT pg_get_constraintdef(oid) AS def, convalidated AS validated FROM pg_constraint WHERE conname = 'managed_sandbox_kind_shape'`)).rows;
+    assert.equal(check.length, 1);
+    assert.ok(check[0].validated, 'the CHECK is validated over the rows already there');
+    assert.match(check[0].def, /'WINDOWS'/);
+  });
+
   await t.test('2262: Windows rows are ephemeral, take a curated profile and may be seeded', async () => {
     const accountId = await makeUser('windows');
     const data = { ...sandboxData(accountId), kind: 'WINDOWS' as const, diskGiB: 0, pvcName: null, windowsProfile: 'win2025-dev' };
@@ -144,25 +164,6 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     }
     // A Linux row cannot carry a Windows profile either.
     await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { windowsProfile: 'win2025-dev' }) }), /managed_sandbox_kind_shape/);
-  });
-
-  await t.test('2262 leaves the Linux and Android rows written before it as they were', async () => {
-    const accountId = await makeUser('kinds-before');
-    const linux = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'STOPPED', hasRun: true, reservedDiskGiB: 20 }) });
-    const android = await db.managedSandbox.create({ data: { ...sandboxData(accountId), kind: 'ANDROID', diskGiB: 0, pvcName: null, androidProfile: 'api36-tablet' } });
-    const read = () => db.managedSandbox.findMany({ where: { id: { in: [linux.id, android.id] } }, orderBy: { createdAt: 'asc' } });
-    const before = await read();
-    // As on a database that had them before 2262: no Windows profile column, and 2227's two-branch CHECK.
-    await sql.query('ALTER TABLE managed_sandbox DROP CONSTRAINT managed_sandbox_kind_shape');
-    await sql.query('ALTER TABLE managed_sandbox DROP COLUMN windows_profile');
-    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2227_'))!, 'utf8'));
-    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2262_'))!, 'utf8'));
-    assert.deepEqual(await read(), before);
-    const check = (await sql.query<{ def: string; validated: boolean }>(
-      `SELECT pg_get_constraintdef(oid) AS def, convalidated AS validated FROM pg_constraint WHERE conname = 'managed_sandbox_kind_shape'`)).rows;
-    assert.equal(check.length, 1);
-    assert.ok(check[0].validated, 'the CHECK is validated over the rows already there');
-    assert.match(check[0].def, /'WINDOWS'/);
   });
 
   await t.test('(3) a deployment\'s PVC name is one row, and a command goes with its sandbox', async () => {

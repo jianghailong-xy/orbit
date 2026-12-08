@@ -4,11 +4,12 @@ import { Logger } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 
 import { buildAndroidCanaryPod } from './managed-sandbox-pods';
-import { androidProfiles, type AndroidConfig, type AndroidProfileName } from './android-sandbox-profile';
+import { androidProfiles, type AndroidProfileName } from './android-sandbox-profile';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
 import { quotaRefused, schedulerMessage, unschedulableAt } from './sandbox-queue';
+import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 
 /**
  * Runtime readiness (docs/sandbox-design.md §3): a live fact of this apiserver, checked by behaviour and not only by
@@ -36,6 +37,10 @@ import { quotaRefused, schedulerMessage, unschedulableAt } from './sandbox-queue
  * failure logs. While it waits, creates and wakes are queued at the call (`waitingForRoom`), and a queue pass runs the
  * canary before it tries any queued sandbox (sandbox-lifecycle.ts). SANDBOX_NETWORK_UNPROVEN keeps what it means: a
  * canary that ran and failed, a breach, or an apiserver whose first canary has not been asked for yet. Those refuse.
+ *
+ * Android and Windows (docs/windows-sandbox-design.md §5) keep readiness of their own, per profile: their KVM Node,
+ * their canary and their breaches. Neither the Linux checks nor the other KVM kind authorize or refuse them, and
+ * their canaries run one at a time, so that two never hold the KVM slots and the CPU quota at once.
  */
 
 export const SANDBOX_RUNTIME_MISSING = 'SANDBOX_RUNTIME_MISSING';
@@ -60,8 +65,31 @@ type Check = { ok: true } | { ok: false; why: string };
 
 export type AndroidRefusal = { code: 'ANDROID_SANDBOX_DISABLED' | 'ANDROID_PROFILE_INVALID' | 'ANDROID_PROFILE_UNKNOWN'
   | 'ANDROID_KVM_UNAVAILABLE' | 'ANDROID_READINESS_UNPROVEN'; message: string };
+export type WindowsRefusal = { code: 'WINDOWS_SANDBOX_DISABLED' | 'WINDOWS_PROFILE_INVALID' | 'WINDOWS_PROFILE_UNKNOWN'
+  | 'WINDOWS_KVM_UNAVAILABLE' | 'WINDOWS_READINESS_UNPROVEN'; message: string };
 
-type ReadinessOptions = { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void> };
+/** The Pod of one Windows profile's canary: the Windows Pod builder's (W5). */
+export type WindowsCanaryPodBuilder = (id: string, deploymentId: string, sandbox: ManagedRunnerSandboxProfile, config: WindowsConfig, profile: WindowsProfileName) => Pod;
+
+type ReadinessOptions = {
+  now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void>;
+  /** Absent: this server builds no Windows canary, and Windows stays unproven. */
+  windowsCanaryPod?: WindowsCanaryPodBuilder;
+};
+
+/** One KVM profile's canary: an Android or a Windows image, proven and breached on its own. */
+interface KvmProbe {
+  kind: 'ANDROID' | 'WINDOWS';
+  name: AndroidProfileName | WindowsProfileName;
+  /** How the log names it: "api36-phone Android canary". */
+  subject: string;
+  code: 'ANDROID_READINESS_UNPROVEN' | 'WINDOWS_READINESS_UNPROVEN';
+  intervalSeconds: number;
+  deadlineSeconds: number;
+  pod: () => Pod;
+  /** Runs the canary after any other KVM canary this process runs. */
+  serially: (run: () => Promise<void>) => Promise<void>;
+}
 
 /** The proof, retry and capacity state of a single canary image. */
 class SandboxCanary {
@@ -87,7 +115,7 @@ class SandboxCanary {
     protected readonly sandbox: ManagedRunnerSandboxProfile,
     private readonly deploymentId: string,
     options: ReadinessOptions = {},
-    private readonly androidProbe?: { config: AndroidConfig; name: AndroidProfileName },
+    private readonly kvmProbe?: KvmProbe,
   ) {
     this.now = options.now ?? (() => new Date());
     this.log = options.log ?? new Logger('Sandboxes');
@@ -101,10 +129,14 @@ class SandboxCanary {
       if (!this.untested || !this.waiting) {
         return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
       }
-      if (!this.androidProbe) return null;
+      if (!this.kvmProbe) return null;
     }
+    const probe = this.kvmProbe;
     const breach = await this.prisma.managedSandbox.findFirst({
-      where: { deploymentId: this.deploymentId, kind: this.androidProbe ? 'ANDROID' : 'LINUX', networkBreachAt: this.canaryPassedAt ? { gt: this.canaryPassedAt } : { not: null } },
+      where: {
+        deploymentId: this.deploymentId, kind: probe?.kind ?? 'LINUX', ...(probe?.kind === 'WINDOWS' && { windowsProfile: probe.name }),
+        networkBreachAt: this.canaryPassedAt ? { gt: this.canaryPassedAt } : { not: null },
+      },
       orderBy: { networkBreachAt: 'desc' },
       select: { id: true, networkBreachAt: true },
     });
@@ -138,7 +170,7 @@ class SandboxCanary {
   canaryIsDue(): boolean {
     if (this.running) return false;
     if (this.canaryDue || !this.canaryStartedAt) return true;
-    return this.now().getTime() - this.canaryStartedAt.getTime() >= (this.androidProbe ? this.androidProbe.config.canary.intervalSeconds * 1000 : SANDBOX_CANARY_EVERY_MS);
+    return this.now().getTime() - this.canaryStartedAt.getTime() >= (this.kvmProbe ? this.kvmProbe.intervalSeconds * 1000 : SANDBOX_CANARY_EVERY_MS);
   }
 
   /**
@@ -153,7 +185,7 @@ class SandboxCanary {
 
   /** Start a canary unless one runs; the promise ends with it. Never rejects: a failure is the network unproven. */
   startCanary(): Promise<void> {
-    this.running ??= this.canary().finally(() => {
+    this.running ??= (this.kvmProbe ? this.kvmProbe.serially(() => this.canary()) : this.canary()).finally(() => {
       this.running = undefined;
     });
     return this.running;
@@ -168,9 +200,18 @@ class SandboxCanary {
     const startedAt = this.now();
     this.canaryStartedAt = startedAt;
     this.canaryDue = false;
-    const pod = this.androidProbe
-      ? buildAndroidCanaryPod(randomUUID(), this.deploymentId, this.sandbox, this.androidProbe.config, this.androidProbe.name)
-      : buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
+    let pod: Pod;
+    try {
+      pod = this.kvmProbe ? this.kvmProbe.pod() : buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
+    } catch (error) {
+      // Nothing ran, and the canary stays due; a sweep's `void refresh…()` must never see it reject.
+      const built: Check = { ok: false, why: `the canary Pod could not be built: ${(error as Error).message}` };
+      this.say(this.network, built, this.kvmProbe?.subject ?? 'the sandbox network', this.kvmProbe?.code ?? SANDBOX_NETWORK_UNPROVEN);
+      this.network = built;
+      this.untested = false;
+      this.canaryDue = true;
+      return;
+    }
     const name = pod.metadata.name;
     let outcome: Check;
     let noRoom = false;
@@ -197,7 +238,7 @@ class SandboxCanary {
     if (noRoom) {
       // Waiting, not failed (§16.6): what the network was found to be stands, and the canary stays due.
       if (!this.waiting) {
-        const subject = this.androidProbe ? this.androidProbe.name + ' Android canary' : 'Linux canary';
+        const subject = this.kvmProbe ? this.kvmProbe.subject : 'Linux canary';
         this.log.log(`sandbox readiness: the ${subject} is waiting for room in the namespace`);
       }
       this.waiting = true;
@@ -211,8 +252,7 @@ class SandboxCanary {
       this.canaryDue = true;
       return;
     }
-    const profile = this.androidProbe?.name;
-    this.say(this.network, outcome, profile ? profile + ' Android canary' : 'the sandbox network', profile ? 'ANDROID_READINESS_UNPROVEN' : SANDBOX_NETWORK_UNPROVEN);
+    this.say(this.network, outcome, this.kvmProbe?.subject ?? 'the sandbox network', this.kvmProbe?.code ?? SANDBOX_NETWORK_UNPROVEN);
     this.network = outcome;
     if (outcome.ok) this.canaryPassedAt = startedAt;
     else this.canaryDue = true;
@@ -224,7 +264,7 @@ class SandboxCanary {
    * quota refuses is (§16.6): `no-room`, and the scheduler's message goes to the operator's log.
    */
   private async awaitCanary(name: string): Promise<Check | 'no-room'> {
-    const waitMs = this.androidProbe ? (this.androidProbe.config.canary.deadlineSeconds + 60) * 1000 : CANARY_WAIT_MS;
+    const waitMs = this.kvmProbe ? (this.kvmProbe.deadlineSeconds + 60) * 1000 : CANARY_WAIT_MS;
     const until = Date.now() + waitMs;
     for (;;) {
       const pod = await this.kube.pods.get(name);
@@ -243,7 +283,7 @@ class SandboxCanary {
   /** One log line when a check changes: an operator reads why sandboxes stopped or started being accepted. */
   protected say(before: Check, after: Check, what: string, code: string): void {
     if (after.ok && !before.ok) this.log.log(`sandbox readiness: ${what} is ready`);
-    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${this.androidProbe ? this.androidProbe.name + ': ' : ''}${after.why}`);
+    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${this.kvmProbe ? this.kvmProbe.name + ': ' : ''}${after.why}`);
   }
 }
 
@@ -251,6 +291,12 @@ export class SandboxReadiness extends SandboxCanary {
   private readonly androidChecks = new Map<AndroidProfileName, SandboxCanary>();
   private kvm: Check = { ok: false, why: 'the selected Node has not been checked' };
   private androidSweep?: Promise<void>;
+  private readonly windowsChecks = new Map<WindowsProfileName, SandboxCanary>();
+  private windowsKvm: Check = { ok: false, why: 'the selected Node has not been checked' };
+  private windowsSweep?: Promise<void>;
+  private readonly windowsCanaryPod?: WindowsCanaryPodBuilder;
+  /** The KVM canary this process runs, or the last one: the next waits for it. */
+  private kvmCanary: Promise<void> = Promise.resolve();
   private runtime: Check = { ok: false, why: 'it has not been checked since this server started' };
   private storage: Check = { ok: false, why: 'it has not been checked since this server started' };
 
@@ -259,9 +305,32 @@ export class SandboxReadiness extends SandboxCanary {
     if (sandbox.android?.enabled === false && sandbox.android.error) {
       (options.log ?? new Logger('Sandboxes')).warn(sandbox.android.error);
     }
-    if (sandbox.android?.enabled) {
+    const serially = (run: () => Promise<void>) => {
+      const next = this.kvmCanary.then(run);
+      this.kvmCanary = next.catch(() => undefined);
+      return next;
+    };
+    const android = sandbox.android;
+    if (android?.enabled) {
       for (const name of androidProfiles) {
-        this.androidChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, { config: sandbox.android, name }));
+        this.androidChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, {
+          kind: 'ANDROID', name, subject: name + ' Android canary', code: 'ANDROID_READINESS_UNPROVEN',
+          intervalSeconds: android.canary.intervalSeconds, deadlineSeconds: android.canary.deadlineSeconds,
+          pod: () => buildAndroidCanaryPod(randomUUID(), deploymentId, sandbox, android, name), serially,
+        }));
+      }
+    }
+    const windows = sandbox.windows;
+    if (windows?.enabled === false && windows.error) (options.log ?? new Logger('Sandboxes')).warn(windows.error);
+    this.windowsCanaryPod = options.windowsCanaryPod;
+    const build = options.windowsCanaryPod;
+    if (windows?.enabled && build) {
+      for (const name of windowsProfiles) {
+        this.windowsChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, {
+          kind: 'WINDOWS', name, subject: name + ' Windows canary', code: 'WINDOWS_READINESS_UNPROVEN',
+          intervalSeconds: windows.canary.intervalSeconds, deadlineSeconds: windows.canary.deadlineSeconds,
+          pod: () => build(randomUUID(), deploymentId, sandbox, windows, name), serially,
+        }));
       }
     }
   }
@@ -296,13 +365,69 @@ export class SandboxReadiness extends SandboxCanary {
     for (const check of this.androidChecks.values()) check.breached(id, targets);
   }
 
+  /**
+   * Why a Windows create of this profile is refused now, or null (docs/windows-sandbox-design.md §5). Only the
+   * Windows configuration, its KVM Node and this profile's canary and breaches decide it: never Linux or Android.
+   */
+  async windowsRefusal(name: string = WINDOWS_DEFAULT_PROFILE): Promise<WindowsRefusal | null> {
+    if (!windowsProfiles.some(known => known === name)) return { code: 'WINDOWS_PROFILE_UNKNOWN', message: 'Windows profiles are win2025-dev and win11-dev.' };
+    const profile = name as WindowsProfileName;
+    const config = this.sandbox.windows;
+    if (!config?.enabled) {
+      if (config?.error) return { code: 'WINDOWS_PROFILE_INVALID', message: `Windows sandboxes are misconfigured: ${config.error}.` };
+      return { code: 'WINDOWS_SANDBOX_DISABLED', message: 'Windows sandboxes are turned off on this deployment.' };
+    }
+    if (!this.windowsKvm.ok) return { code: 'WINDOWS_KVM_UNAVAILABLE', message: `No KVM node is available for Windows sandboxes: ${this.windowsKvm.why}` };
+    const check = this.windowsChecks.get(profile);
+    if (!check) return { code: 'WINDOWS_READINESS_UNPROVEN', message: `Windows sandboxes are not proven safe right now: ${profile}: this server cannot run the Windows canary.` };
+    const reason = await check.networkRefusal();
+    return reason && { code: 'WINDOWS_READINESS_UNPROVEN', message: `Windows sandboxes are not proven safe right now: ${profile}: ${reason.message}` };
+  }
+
+  windowsCanaryPending(name: WindowsProfileName): boolean {
+    const check = this.windowsChecks.get(name);
+    if (check?.canaryIsDueForQueue()) {
+      void this.refreshWindows();
+      return true;
+    }
+    return !!check?.canaryRun();
+  }
+
+  windowsWaitingForRoom(name: WindowsProfileName): boolean {
+    return this.windowsChecks.get(name)?.waitingForRoom() ?? false;
+  }
+
+  /** A Windows machine reached a blocked address: its profile is unproven until its canary passes again. */
+  windowsBreached(name: string | null, id: string, targets: string[]): void {
+    const checks = name !== null && this.windowsChecks.has(name as WindowsProfileName) ? [this.windowsChecks.get(name as WindowsProfileName)!] : [...this.windowsChecks.values()];
+    for (const check of checks) check.breached(id, targets);
+  }
+
   ownsCanary(name: string): boolean {
-    return this.currentCanaryPod === name || [...this.androidChecks.values()].some(check => check.currentCanaryPod === name);
+    return this.currentCanaryPod === name || [...this.androidChecks.values(), ...this.windowsChecks.values()].some(check => check.currentCanaryPod === name);
   }
 
   async refreshAndroid(): Promise<void> {
     const config = this.sandbox.android;
     if (!config?.enabled) return;
+    this.kvm = await this.kvmNode(config, 'Android');
+    if (!this.kvm.ok) return;
+    this.androidSweep ??= this.runAndroidCanaries().finally(() => { this.androidSweep = undefined; });
+    await this.androidSweep;
+  }
+
+  /** The Windows Node check, every minute, and each Windows profile's canary when it is due. */
+  async refreshWindows(): Promise<void> {
+    const config = this.sandbox.windows;
+    if (!config?.enabled) return;
+    this.windowsKvm = await this.kvmNode(config, 'Windows');
+    if (!this.windowsKvm.ok) return;
+    this.windowsSweep ??= this.runWindowsCanaries().finally(() => { this.windowsSweep = undefined; });
+    await this.windowsSweep;
+  }
+
+  /** Whether the KVM kind's Node is Ready, carries its selector's labels and has its device to allocate. */
+  private async kvmNode(config: { nodeSelector: Record<string, string>; kvmResourceName: string }, kind: string): Promise<Check> {
     const hostname = config.nodeSelector['kubernetes.io/hostname'];
     try {
       const node = await this.kube.getNode(hostname);
@@ -310,14 +435,11 @@ export class SandboxReadiness extends SandboxCanary {
       const labelsMatch = Object.entries(config.nodeSelector).every(([k, v]) => node?.metadata.labels?.[k] === v);
       const count = node?.status?.allocatable?.[config.kvmResourceName];
       if (!ready || !labelsMatch || !count || !/^[0-9]+$/.test(count) || Number(count) <= 0) {
-        this.kvm = { ok: false, why: `Node ${hostname} must be Ready with the configured labels and allocatable ${config.kvmResourceName}.` };
-        return;
+        return { ok: false, why: `Node ${hostname} must be Ready with the configured labels and allocatable ${config.kvmResourceName}.` };
       }
-      this.kvm = { ok: true };
-      this.androidSweep ??= this.runAndroidCanaries().finally(() => { this.androidSweep = undefined; });
-      await this.androidSweep;
+      return { ok: true };
     } catch (error) {
-      this.kvm = { ok: false, why: `Android readiness could not be checked: ${(error as Error).message}` };
+      return { ok: false, why: `${kind} readiness could not be checked: ${(error as Error).message}` };
     }
   }
 
@@ -338,6 +460,12 @@ export class SandboxReadiness extends SandboxCanary {
   private async runAndroidCanaries(): Promise<void> {
     for (const check of this.androidChecks.values()) {
       if (this.kvm.ok && check.canaryIsDue()) await check.startCanary();
+    }
+  }
+
+  private async runWindowsCanaries(): Promise<void> {
+    for (const check of this.windowsChecks.values()) {
+      if (this.windowsKvm.ok && check.canaryIsDue()) await check.startCanary();
     }
   }
 
