@@ -175,6 +175,14 @@ extension Font {
     static let orbitFine: Font = .system(size: 11.5)
     /// A row's badge and its task count: 11.
     static let orbitBadge: Font = .system(size: 11)
+    // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.
+    static let orbitMenuItem: Font = .system(size: 15)
+    static let orbitMenuIcon: Font = .system(size: 16, weight: .regular)
+    static let orbitMenuTrailing: Font = .system(size: 13)
+    static let orbitMenuChevron: Font = .system(size: 12, weight: .medium)
+    static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
+    static let orbitMenuGroupLabel: Font = .system(size: 12.5)
+    static let orbitMenuSubtitle: Font = .system(size: 12)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
