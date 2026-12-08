@@ -173,6 +173,7 @@ import {
   credentialIsAnthropicBound,
   type WikiChatContext,
   type DriveChatContext,
+  type SchedulePageChatContext,
   type TranslationActionResponse,
   type TranslationLanguage,
   type ApprovalTranslation,
@@ -275,9 +276,10 @@ import { SourceResolutionRefusal } from '../projects/source-selector';
 import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
+import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../schedules/schedule-page-chat-note';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
-import { chatFiledItsOpening } from './chat-opening';
+import { chatFiledItsOpening, sessionChatOrigin } from './chat-opening';
 import {
   LANDING_FIX_TURN_KEY_PREFIX,
   deterministicTurnAttachmentCopyId,
@@ -1537,6 +1539,12 @@ export class SessionsService {
         candidateCommitSha: string;
       };
       /**
+       * This session is the Scheduled page's chat (docs/scheduled-chat-design.md §4.3). Internal: set only by its door
+       * (schedules/schedule-page-chat.ts). `session.schedule_chat_at` is written in the row's own INSERT, and 2246's
+       * guard refuses every later write of it; the session is otherwise an ordinary MANUAL one.
+       */
+      scheduleChat?: boolean;
+      /**
        * The run this session replaces: its task's run the reaper kept held for its lost runner, whose retry is spent
        * (sessions/lost-runner-run.ts). Released by `releaseLostRun` in the transaction that inserts this session, after
        * its run request's fence and before the insert, so the task has one live session throughout and the old run is
@@ -2141,6 +2149,8 @@ export class SessionsService {
             scheduleChangeOpening: opts.changeSchedule.opening as Prisma.InputJsonValue,
           }
           : {}),
+        // The page chat for its whole life, from this statement (migration 2246); the guard refuses every later write.
+        ...(opts?.scheduleChat ? { scheduleChatAt: new Date() } : {}),
         startsTaskWork: opts?.startsTaskWork ?? false,
         // A task session must remain discoverable in Open even if an internal caller
         // accidentally asks for the legacy "system" provenance.
@@ -5567,6 +5577,10 @@ export class SessionsService {
       lastUserFromSessionId: string | null;
       lastUserFromTitle: string | null;
       lastUserFromOrbit: Prisma.JsonValue | null;
+      // Which chat door opened it (`sessionChatOrigin`): read, never spread.
+      wikiChatSpaceId: string | null;
+      openedBy: string;
+      scheduleChatAt: Date | null;
       lastUserFromExternalSource: string | null;
       lastUserFromExternalName: string | null;
       // The rolling recap and when it was written (0418): the line the list prefers to the raw
@@ -5696,6 +5710,10 @@ export class SessionsService {
         s.effort,
         s.fast_mode       AS "fastMode",
         s.run_source      AS "runSource",
+        -- The chat door that opened it, for the row's origin tag (From Wiki, From Drive, From Scheduled).
+        s.wiki_chat_space_id AS "wikiChatSpaceId",
+        s.opened_by       AS "openedBy",
+        s.schedule_chat_at AS "scheduleChatAt",
         left(s.last_assistant_text, ${SessionsService.PREVIEW_LEN}::int) AS "lastAssistantText",
         s.last_tool_use   AS "lastToolUse",
         left(s.last_user_text, ${SessionsService.PREVIEW_LEN}::int) AS "lastUserText",
@@ -5963,6 +5981,8 @@ export class SessionsService {
         effort: r.effort,
         fastMode: r.fastMode,
         runSource: r.runSource,
+        // Which chat door opened it, for the row's origin tag (@orbit/shared SESSION_ORIGIN_TAGS); null for the rest.
+        chatOrigin: sessionChatOrigin(r),
         lastAssistantText: r.lastAssistantText,
         lastToolUse: r.lastToolUse,
         lastUserText: r.lastUserText,
@@ -6421,8 +6441,8 @@ export class SessionsService {
     const detail = withSessionCapabilities({
       ...rest,
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
-      // Drive); null for every other session. `openedBy` itself stays internal.
-      chatOrigin: rest.wikiChatSpaceId ? 'WIKI_CHAT' : openedBy === 'DRIVE_CHAT' ? 'DRIVE_CHAT' : null,
+      // Drive, From Scheduled); null for every other session. `openedBy` itself stays internal.
+      chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
       engine,
       // What its Trash note says when a file is keeping it there past the 30 days.
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,
@@ -8665,6 +8685,8 @@ export class SessionsService {
       assertEngineSessionRow(session);
       if (wikiContext && !session.wikiChatSpaceId) throw wikiContextOutsideChat();
       if (driveContext && session.openedBy !== 'DRIVE_CHAT') throw driveContextOutsideChat();
+      // A page chat's view; any other session ignores it.
+      const scheduleContext = session.scheduleChatAt ? readSchedulePageChatContext(dto.context) : null;
       turnRunnerId = session.assignedRunnerId;
       // A committed operation owns its key even after its Session later ends or moves to Trash.
       // Check the durable receipt while holding the Session lock before any lifecycle, attachment
@@ -8720,6 +8742,7 @@ export class SessionsService {
             && existing.requestFingerprint !== opts?.requestFingerprint)
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
+          || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
         ) {
           throw new ConflictException(
             'clientTurnId was already used with a different turn payload',
@@ -8746,7 +8769,7 @@ export class SessionsService {
       if (translateFrom && dto.content) {
         return {
           turn: await this.insertHeldTurnLocked(
-            tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, opts?.clearSettledWorktreeState === true,
+            tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, scheduleContext, opts?.clearSettledWorktreeState === true,
             opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
@@ -8936,6 +8959,7 @@ export class SessionsService {
         ...senderClientColumns(opts?.senderClient),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);
       await opts?.onTurnWritten?.(tx, turn);
@@ -9068,6 +9092,7 @@ export class SessionsService {
     intent: SessionTurnIntent | undefined,
     wikiContext: WikiChatContext | null,
     driveContext: DriveChatContext | null,
+    scheduleContext: SchedulePageChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
     // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
@@ -9085,6 +9110,7 @@ export class SessionsService {
       ...(intent === 'NEXT_TURN' ? { sendIntent: 'NEXT_TURN' as const } : {}),
       ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+      ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
       ...heldTurnColumns(content, from),
       ...externalSenderColumns(externalSender),
     });
@@ -12313,6 +12339,7 @@ export class SessionsService {
     if (!session) throw new NotFoundException('session not found');
     if (wikiContext && !session.wikiChatSpaceId) throw wikiContextOutsideChat();
     if (driveContext && session.openedBy !== 'DRIVE_CHAT') throw driveContextOutsideChat();
+    const scheduleContext = session.scheduleChatAt ? readSchedulePageChatContext(dto.context) : null;
     // Reviving is an engine door: the platform's landing container has nothing to revive (§2.9 LS6).
     assertEngineSessionRow(session);
     // The run this request may stop is an engine door too, named in the body rather than the path.
@@ -12622,6 +12649,7 @@ export class SessionsService {
           )
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
+          || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
         ) {
           throw new ConflictException(
             'clientTurnId was already used with a different resume payload',
@@ -12728,6 +12756,7 @@ export class SessionsService {
         ...externalSenderColumns(opts?.externalSender),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
         ...(reviveHeldFrom && dto.content ? heldTurnColumns(dto.content, reviveHeldFrom) : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);

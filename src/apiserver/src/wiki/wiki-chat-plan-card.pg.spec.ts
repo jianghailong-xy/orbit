@@ -38,7 +38,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
-import { toUuid, uuidToBase62, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
+import { toUuid, uuidToBase62, WIKI_REPO_INDEX_VERSION, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -287,7 +287,7 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
           const held = await prisma.wikiRepoSnapshot.findFirst({ where: { sha: SHA }, select: { sha: true } });
           result = op.input.skipSha === SHA && held
             ? { sha: SHA, skipped: true }
-            : { sha: SHA, index: JSON.stringify({ sha: SHA, files: Object.entries(FILES).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [SHA] }) };
+            : { sha: SHA, index: JSON.stringify({ sha: SHA, files: Object.entries(FILES).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [SHA] }), indexVersion: WIKI_REPO_INDEX_VERSION };
         } else {
           const items = ((op.input.items as Array<{ path: string }>) ?? []).map(readOne);
           result = { read: { sha: op.input.sha, items, chars: items.reduce((sum, one) => sum + (one.chars as number), 0) } };

@@ -196,18 +196,23 @@ test('a prerequisite finishing does not start a task scheduled for later', async
   assert.deepEqual(executed, [OTHER_TASK_ID]);
   // Exactly one CHAIN read, found by what it selects rather than by position. This is the read that
   // must not multiply: the old spelling evaluated a function of every row of `task_dependency` —
-  // 40s of pool-holding scan per completion. The pass also reclaims failed runs on the completed
-  // task once (`reclaimFailedRuns`, one statement) and reads the MATERIALISATION BUDGET before its
-  // loop (the sweep's own two aggregate statements, so that this edge refuses in the world the
+  // 40s of pool-holding scan per completion. The pass also reads the MATERIALISATION BUDGET before
+  // its loop (the sweep's own two aggregate statements, so that this edge refuses in the world the
   // sweep refuses in) — a fixed cost of the pass rather than a per-candidate one, which is what the
   // total pins: a budget read inside the loop would be N statements for N released dependents, and
-  // this fixture releases two.
+  // this fixture releases two. Before the pass, the completion edge files the finished task's
+  // released failed runs (`reclaimFailedTaskSessions`, one statement): a fixed cost too.
   const chainReads = raw.statements.filter((s) => /WITH RECURSIVE chain AS \(/.test(s.text));
   assert.equal(chainReads.length, 1, 'one chain read finds every released dependent');
   assert.equal(
+    raw.statements.filter((s) => /^\s*WITH handled AS \(/.test(s.text)).length,
+    1,
+    'the finished task\'s released failed runs are filed once',
+  );
+  assert.equal(
     raw.statements.length,
     4,
-    'the pass reclaims failed runs once, reads the budget once (two statements), and walks the dependency chain once',
+    'the edge files the failed runs once, reads the budget once (two statements) and walks the dependency chain once',
   );
   const chain = chainReads[0];
   // The relation is resolved the other way round now — which names resolve to this completion,

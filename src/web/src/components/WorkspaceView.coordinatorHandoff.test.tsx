@@ -432,7 +432,8 @@ describe('Compact and Start a new coordinator', { timeout: 120_000 }, () => {
     expect(document.body.textContent).not.toContain('From Orbit · handoff note');
     expect(document.body.textContent).not.toContain('The owner is handing this project over');
     // Nor an empty bubble with the queue's line and a Cancel: of the two Orbit queued, only the wake has a row in the tail.
-    const tail = [...mounted().querySelectorAll('.chat-queued-meta')].map((meta) => meta.closest('[class*="chat-"]')?.parentElement?.textContent ?? '');
+    // Orbit wrote the wake, so its row is the From Orbit line (OrbitEventLine), with the queue's line under it.
+    const tail = [...mounted().querySelectorAll('.chat-queued-meta')].map((meta) => meta.closest('.orbitwake')?.textContent ?? '');
     expect(tail).toHaveLength(1);
     expect(tail[0]).toContain('Orbit wake: a job finished');
   });

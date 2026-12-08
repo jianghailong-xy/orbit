@@ -38,6 +38,7 @@ import {
   type WikiRepoOps,
   type WikiRepoOpWait,
   type WikiRepoOpWake,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -473,8 +474,8 @@ function gitWildcard(path: string): boolean {
  */
 async function snapshotRepo(context: WikiJobContext, deps: WikiDocsBuildJobDeps, wholeFile: boolean): Promise<WikiDocsSnapshotRepo> {
   const { job } = context;
-  const held = await deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } });
-  const settled = await operation(context, deps, 'snapshot', { skipSha: held?.sha ?? null }, 'the snapshot of the default branch');
+  const skipSha = await wikiRepoSnapshotSkipSha(deps.prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+  const settled = await operation(context, deps, 'snapshot', { skipSha }, 'the snapshot of the default branch');
   if (settled.state !== 'succeeded') {
     throw new WikiJobInfraError(`REPO_OP_FAILED: the snapshot of the default branch ${settled.state}: ${settled.error ?? ''}`);
   }
