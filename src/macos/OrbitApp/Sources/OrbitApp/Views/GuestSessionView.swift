@@ -27,7 +27,7 @@ final class GuestConversationModel {
     @ObservationIgnored private let stream: GuestStreaming
     @ObservationIgnored private let myName: () -> String?
     /// The view's guest-door image store: a finished upload seeds it, so the sent bubble needs no fetch.
-    @ObservationIgnored private let attachments: AttachmentImageStore
+    @ObservationIgnored let attachments: AttachmentImageStore
 
     private(set) var phase: Phase = .loading
     private(set) var title = ""
@@ -43,6 +43,7 @@ final class GuestConversationModel {
     /// it is picked (the owner's composer chips, `PendingAttachment`).
     private(set) var images: [PendingAttachment] = []
     @ObservationIgnored private var uploads: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var stagedUploadingImages: [String: PlatformImage] = [:]
     private(set) var sendError: String?
     private(set) var loadingOlder = false
 
@@ -417,10 +418,16 @@ final class GuestConversationModel {
         }
         sendError = nil
         let uid = UUID().uuidString
+        if let fullImage = PlatformImage(data: data) {
+            stagedUploadingImages[uid] = fullImage
+        }
         images.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mimeType,
                                         byteCount: data.count, previewImageData: composerThumbnail(from: data)))
         uploads[uid] = Task {
-            defer { uploads[uid] = nil }
+            defer {
+                uploads[uid] = nil
+                stagedUploadingImages[uid] = nil
+            }
             do {
                 let id = try await api.uploadGuestAttachment(sessionID, filename: filename,
                                                              mimeType: mimeType, data: data)
@@ -456,6 +463,14 @@ final class GuestConversationModel {
 
     func removeImage(_ image: PendingAttachment) {
         images.removeAll { $0.id == image.id }
+        stagedUploadingImages[image.id] = nil
+    }
+
+    func stagedPreviewImage(for att: PendingAttachment) -> PlatformImage? {
+        if let id = att.remoteID, let cached = attachments.image(for: id) {
+            return cached
+        }
+        return stagedUploadingImages[att.id]
     }
 
     /// A tool card the door clipped, fetched whole when it is opened.
@@ -540,6 +555,8 @@ private struct GuestConversationPage: View {
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
     private let bottomID = "guest-bottom"
+    @Namespace private var composerPreviewNS
+    @State private var composerPreviewTarget: ImagePreviewTarget?
     #if os(macOS)
     @State private var pasteMonitor: Any?
     @State private var pasteFocus = GuestPasteFocus()
@@ -786,9 +803,12 @@ private struct GuestConversationPage: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !conversation.images.isEmpty {
+                    let previews = composerPreviewImages
                     HStack(spacing: 8) {
-                        ForEach(conversation.images) { imageChip($0) }
+                        ForEach(conversation.images) { imageChip($0, previews: previews) }
                     }
+                    .imagePreview($composerPreviewTarget, images: previews, ns: composerPreviewNS,
+                                  store: conversation.attachments)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     attachButton
@@ -895,9 +915,24 @@ private struct GuestConversationPage: View {
             .foregroundStyle(.secondary)
     }
 
-    /// A staged image: its 48² thumbnail, dimmed with a spinner while it uploads, and a corner ✕.
-    private func imageChip(_ image: PendingAttachment) -> some View {
-        Group {
+    private var composerPreviewImages: [PreviewImage] {
+        conversation.images.compactMap { att in
+            guard let data = att.previewImageData, let thumb = PlatformImage(data: data) else { return nil }
+            if let full = conversation.stagedPreviewImage(for: att) {
+                return PreviewImage.inline(id: att.id, image: full, title: att.filename)
+            }
+            if let remoteID = att.remoteID {
+                return PreviewImage.attachment(id: att.id, attachmentID: remoteID, title: att.filename)
+            }
+            return PreviewImage.inline(id: att.id, image: thumb, title: att.filename)
+        }
+    }
+
+    /// A staged image: its 48² thumbnail, dimmed with a spinner while it uploads, click-to-preview,
+    /// and a corner ✕.
+    private func imageChip(_ image: PendingAttachment, previews: [PreviewImage]) -> some View {
+        let index = previews.firstIndex { $0.id == image.id } ?? 0
+        return Group {
             if let data = image.previewImageData, let thumb = PlatformImage(data: data) {
                 Image(platformImage: thumb).resizable().scaledToFill()
             } else {
@@ -913,6 +948,14 @@ private struct GuestConversationPage: View {
                 ProgressView().controlSize(.small).tint(.white)
             }
         }
+        .imageTap({
+            composerPreviewTarget = ImagePreviewTarget(index: index, id: image.id)
+        }, sourceID: image.id, ns: composerPreviewNS)
+        #if os(macOS)
+        .help("Preview image")
+        #endif
+        .accessibilityLabel("Preview \(image.filename)")
+        .accessibilityAddTraits(.isButton)
         .overlay(alignment: .topTrailing) {
             Button { conversation.removeImage(image) } label: {
                 Image(systemName: "xmark.circle.fill")
