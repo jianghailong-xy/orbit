@@ -731,6 +731,20 @@ class ComposerModelTest {
         assertNotNull(failed.state.value.catalog); assertNull(failed.state.value.catalogError)
     }
 
+    @Test fun subsequentLoadCatalogKeepsExistingCatalogDuringRefreshAndOnTransientFailure() = runTest {
+        val rig = Rig(this); val model = rig.start()
+        model.loadCatalog(); runCurrent()
+        val loaded = model.state.value.catalog!!
+        rig.failRunners = 3
+        model.loadCatalog()
+        assertSame("existing catalog stays visible immediately when refresh starts", loaded, model.state.value.catalog)
+        assertTrue(model.state.value.catalogLoading)
+        advanceTimeBy(1_000); runCurrent()
+        assertSame("existing catalog survives a transient refresh failure", loaded, model.state.value.catalog)
+        assertNull("no blocking catalog error over a valid cached catalog", model.state.value.catalogError)
+        assertFalse(model.state.value.catalogLoading)
+    }
+
     /** A07-19 (a) (iOS e6295abe7/6f3083272 `providerSwitchNote`): a provider picked for a session says by the credentials' names what
      * it will do, and when — over a session still going, the turn in flight finishes on the one it is on — for as long as the pick
      * stands: until the next message goes. A draft's pick is the session being made, and says nothing of the kind. */

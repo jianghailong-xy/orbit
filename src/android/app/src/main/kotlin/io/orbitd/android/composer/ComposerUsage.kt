@@ -197,7 +197,7 @@ internal fun ComposerUsageSheetContent(
                         SheetDivider()
                     }
                 }
-                if (state.catalogLoading) CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
+                if (state.catalogLoading && catalog == null) CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
                 state.catalogError?.let { Text(it, color = Ink.muted); TextButton(onClick = model::loadCatalog) { Text("Retry usage") } }
                 if (usage == null && !state.catalogLoading) Text("No quota reported for this account.", color = Ink.muted)
                 if (provider == ProviderEngines.CURSOR) usage?.text("planName")?.let { Text(CursorCopy.plan(it), style = MaterialTheme.typography.bodyMedium) }
