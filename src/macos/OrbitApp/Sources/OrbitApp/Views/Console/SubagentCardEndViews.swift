@@ -169,8 +169,13 @@ struct SubagentEndBlock: View {
 }
 
 /// Each SubAgent end turn still on the queue, by run id: its `Don't send`.
-struct SubagentQueuedWakes {
+struct SubagentQueuedWakes: Equatable {
     let dontSend: [String: @MainActor () -> Void]
+    var consoleID: ObjectIdentifier? = nil
+
+    static func == (lhs: SubagentQueuedWakes, rhs: SubagentQueuedWakes) -> Bool {
+        lhs.consoleID == rhs.consoleID && Set(lhs.dontSend.keys) == Set(rhs.dontSend.keys)
+    }
 }
 
 private struct SubagentWakesKey: EnvironmentKey {

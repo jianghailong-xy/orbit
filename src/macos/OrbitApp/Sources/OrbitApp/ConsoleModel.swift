@@ -483,6 +483,11 @@ final class ConsoleModel {
     /// (auto-scroll, sticky-header recompute) observe this O(1) counter instead of an
     /// `onChange(of: state.items)` that Equatable-compares the whole item array every publish.
     private(set) var stateRevision = 0
+    /// Bumped only when a published `state` snapshot changed structurally (not a pure top-level
+    /// `text_delta` / `thinking_delta` publish without window trimming), so derived caches that only
+    /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
+    @ObservationIgnored private var structuralStateRevision = 0
+    @ObservationIgnored private var pendingDeltaOnlyPublish = false
     /// The rows' clocks for the `state` published at `stateRevision` (`ReceiptAnchor.Clocks`). The
     /// console's body places records on every update — `TranscriptRows.build` and the needs-you bar
     /// both — and reading every row's clock again for each was the idle console's main cost; a
@@ -1788,7 +1793,9 @@ final class ConsoleModel {
                             foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
                             noteModeRefusals([ev])
                             reducer.apply(ev)
-                            scheduleStatePublish()
+                            let isStreamingDelta = (ev.type == .textDelta || ev.type == .thinkingDelta)
+                                && (ev.payload["parentToolUseId"]?.stringValue ?? "").isEmpty
+                            scheduleStatePublish(deltaOnly: isStreamingDelta)
                             reconnectPolicy.noteHealthy()   // a healthy connection resets the backoff ramp
                         }
                         return .ended
@@ -1995,15 +2002,19 @@ final class ConsoleModel {
     // cadence alone kept the CPU pegged for a whole watched turn — a top battery/heat hotspot.
     // 200ms still reads as live typing.)
     private var publishScheduled = false
-    private func scheduleStatePublish() {
+    private func scheduleStatePublish(deltaOnly: Bool = false) {
+        if !deltaOnly { pendingDeltaOnlyPublish = false }
         guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
+        pendingDeltaOnlyPublish = deltaOnly
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
             guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
-            self.publishStateNow()
+            let isDeltaOnly = self.pendingDeltaOnlyPublish
+            self.pendingDeltaOnlyPublish = false
+            self.publishStateNow(deltaOnly: isDeltaOnly)
         }
     }
 
@@ -2020,14 +2031,21 @@ final class ConsoleModel {
         }
     }
     @ObservationIgnored private var heldPublish = false
-    private func publishStateNow() {
+    private func publishStateNow(deltaOnly: Bool = false) {
         publishScheduled = false
-        trimWindow()
-        reconcileUnsent()
+        pendingDeltaOnlyPublish = false
+        let trimmed = trimWindow()
+        let structural = !deltaOnly || trimmed
+        if structural {
+            reconcileUnsent()
+            structuralStateRevision &+= 1
+        }
         stateRevision &+= 1
         state = reducer.state
-        keepQuestionTranslations()
-        refreshSubagentRunsIfNeeded()
+        if structural {
+            keepQuestionTranslations()
+            refreshSubagentRunsIfNeeded()
+        }
         clearAwaitingReplyIfSatisfied()
         reconcileReplyContext()
         followPendingWaitingCard()
@@ -2284,14 +2302,28 @@ final class ConsoleModel {
     /// once, and only once a group is opened (`wantExchangeTree`): a conversation nobody opens a group
     /// in costs no request.
     private(set) var exchangeGraph: ProjectDependencyGraph?
+    @ObservationIgnored private var exchangeGraphRevision = 0
+    @ObservationIgnored private var exchangeUpstreamCache: (revision: Int, lookup: ExchangeTreeLookup)?
     private var exchangeGraphAsked = false
+
+    /// Cached `OrbitExchangeFold.upstream(from: exchangeGraph)` for expanded exchange groups; reads
+    /// `exchangeGraph` so SwiftUI still observes its arrival once requested.
+    var exchangeUpstream: ExchangeTreeLookup {
+        let graph = exchangeGraph
+        if let cached = exchangeUpstreamCache, cached.revision == exchangeGraphRevision { return cached.lookup }
+        let lookup = OrbitExchangeFold.upstream(from: graph)
+        exchangeUpstreamCache = (exchangeGraphRevision, lookup)
+        return lookup
+    }
 
     func wantExchangeTree(projectID: String?) {
         guard !exchangeGraphAsked, let projectID, !projectID.isEmpty else { return }
         exchangeGraphAsked = true
         Task { @MainActor [weak self, api] in
             let graph = try? await api.projectDependencyGraph(projectID)
-            self?.exchangeGraph = graph
+            guard let self else { return }
+            self.exchangeGraphRevision &+= 1
+            self.exchangeGraph = graph
         }
     }
 
@@ -2352,26 +2384,44 @@ final class ConsoleModel {
         }
         let api = self.api
         let sessionID = self.sessionID
-        return JobCardHost(procs: procs, wakes: BgJobCard.wakes(state.items), dontSend: dontSend,
+        return JobCardHost(procs: procs, wakes: jobWakes, dontSend: dontSend,
                            live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
     }
 
+    @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
+    private var jobWakes: [String: [BgJobCard.WakeSeen]] {
+        if let cached = jobWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
+        let wakes = BgJobCard.wakes(state.items)
+        jobWakesCache = (structuralStateRevision, wakes)
+        return wakes
+    }
+
     /// Each SubAgent end turn loaded, by run id: its card draws the end and keeps the block the agent read
     /// (`SubagentCardEnd.wakes`), so the turn itself draws nothing.
-    var subagentWakes: [String: SubagentCardEnd.WakeSeen] { SubagentCardEnd.wakes(state.items) }
+    @ObservationIgnored private var subagentWakesCache: (revision: Int, wakes: [String: SubagentCardEnd.WakeSeen])?
+    var subagentWakes: [String: SubagentCardEnd.WakeSeen] {
+        if let cached = subagentWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
+        let wakes = SubagentCardEnd.wakes(state.items)
+        subagentWakesCache = (structuralStateRevision, wakes)
+        return wakes
+    }
 
     /// Each SubAgent end turn still on the queue, by run id: its card says the agent has not read it yet,
     /// and its `Don't send` takes the turn off the queue, as the queue's own Cancel did.
+    @ObservationIgnored private var subagentQueuedWakesCache: (revision: Int, wakes: SubagentQueuedWakes)?
     var subagentQueuedWakes: SubagentQueuedWakes {
+        if let cached = subagentQueuedWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
         var out: [String: @MainActor () -> Void] = [:]
         for bubble in state.queued {
             for runId in SubagentCardEnd.queuedWake(bubble)?.runIds ?? [] {
                 out[runId] = { [weak self] in Task { await self?.cancelQueued(bubble) } }
             }
         }
-        return SubagentQueuedWakes(dontSend: out)
+        let wakes = SubagentQueuedWakes(dontSend: out, consoleID: ObjectIdentifier(self))
+        subagentQueuedWakesCache = (structuralStateRevision, wakes)
+        return wakes
     }
 
     /// The transcript scrolled to the record's row: mark it for a moment, and consume the request so a
@@ -4861,10 +4911,26 @@ final class ConsoleModel {
     /// Where each of this session's requests' ending turns stands, by request id, for the request's card
     /// to say — the turn waits there rather than in the tray (`OwnerRequests.resolutionTurns`;
     /// docs/mocks/owner-request-ended-turn, A) — and its Send now, the tray's Steer for that turn.
+    @ObservationIgnored private var resolutionTurnsCache: (
+        revision: Int,
+        steering: Set<String>,
+        steerOffered: Bool,
+        progress: [String: ResolutionProgress]
+    )?
     func resolutionTurns(turnRunning: Bool) -> ResolutionTurnsHost {
-        let progress = OwnerRequests.resolutionTurns(
-            state: state, steering: steeringTurns,
-            steerOffered: turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine))
+        let steerOffered = turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine)
+        let progress: [String: ResolutionProgress]
+        if let cached = resolutionTurnsCache,
+           cached.revision == structuralStateRevision,
+           cached.steering == steeringTurns,
+           cached.steerOffered == steerOffered {
+            progress = cached.progress
+        } else {
+            let computed = OwnerRequests.resolutionTurns(
+                state: state, steering: steeringTurns, steerOffered: steerOffered)
+            resolutionTurnsCache = (structuralStateRevision, steeringTurns, steerOffered, computed)
+            progress = computed
+        }
         return ResolutionTurnsHost(progress: progress, consoleID: ObjectIdentifier(self)) { [weak self] turnId in
             guard let self, let bubble = self.state.queued.first(where: { $0.turnId == turnId }) else { return }
             Task { await self.steerQueued(bubble) }

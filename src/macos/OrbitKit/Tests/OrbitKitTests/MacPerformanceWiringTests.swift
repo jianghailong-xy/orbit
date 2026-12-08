@@ -96,4 +96,41 @@ final class MacPerformanceWiringTests: XCTestCase {
                       && tokenStore.contains("cachedTokens.removeValue(forKey: key)"),
                       "KeychainTokenStore must cache non-nil reads and invalidate on writes for TokenNotStoredError read-back")
     }
+
+    func testMainViewSessionIsolationResizeChurnAndTranscriptCaches() throws {
+        let mainView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        XCTAssertTrue(mainView.contains("TaskSidebarSyncObserver(roomy: taskSidebarRoomy)"),
+                      "MainView.body must isolate task-sidebar session observation in TaskSidebarSyncObserver")
+        XCTAssertFalse(mainView.contains("@State private var panelWidth: CGFloat"),
+                       "MacPagePanel must derive clamped dockedSidebarWidth inside onGeometryChange instead of storing raw panelWidth")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("@ObservationIgnored private var macProjectColumnDetailWidth: Double?")
+                      && appModel.contains("private var macProjectColumnCrowds = false"),
+                      "AppModel must keep raw resize widths @ObservationIgnored and publish only the boolean crowds transition")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertFalse(agentsView.contains("@State private var detailWidth: CGFloat"),
+                       "AgentConsoleDetail must not churn @State detailWidth on every resize pixel when no overlay is open")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(consoleModel.contains("private var structuralStateRevision = 0")
+                      && consoleModel.contains("private var subagentWakesCache:")
+                      && consoleModel.contains("private var jobWakesCache:")
+                      && consoleModel.contains("private var resolutionTurnsCache:")
+                      && consoleModel.contains("private var exchangeUpstreamCache:"),
+                      "ConsoleModel must cache transcript wakes, resolution turns, and exchange upstream per structural revision")
+
+        let subagentEnd = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SubagentCardEndViews.swift")
+        XCTAssertTrue(subagentEnd.contains("struct SubagentQueuedWakes: Equatable"),
+                      "SubagentQueuedWakes environment value must conform to Equatable")
+
+        let exchangeFold = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/OrbitExchangeFoldView.swift")
+        XCTAssertTrue(exchangeFold.contains("let lookup: () -> ExchangeTreeLookup"),
+                      "OrbitExchangeFoldView must evaluate ExchangeTreeLookup lazily only when expanded")
+
+        let driveLogic = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/DriveLogic.swift")
+        XCTAssertFalse(driveLogic.contains("DateFormatter()"),
+                       "DriveLogic must reuse RelativeTime.formatDate instead of allocating DateFormatter per row")
+    }
 }
