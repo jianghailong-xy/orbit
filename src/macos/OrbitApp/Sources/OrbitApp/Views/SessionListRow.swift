@@ -223,6 +223,7 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             .onHover { hovering = $0 }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
             .orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
+            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
     }

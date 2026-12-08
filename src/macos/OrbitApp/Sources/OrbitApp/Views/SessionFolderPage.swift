@@ -159,6 +159,7 @@ private struct MacFolderRowHighlight: ViewModifier {
                 if !inside { hoveringMore = false }
             }
             .orbitListRow(selected: false, hovered: hovering)
+            .environment(\.orbitListRowHorizontalInset, -6)
     }
 }
 #endif

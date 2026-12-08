@@ -598,11 +598,11 @@ private struct OrbitListRowHoverModifier: ViewModifier {
     }
 }
 
-/// Horizontal inset of the macOS `orbitListRow` background pill from the list's edges.
-/// Defaults to `OrbitTokens.Space.listInset` (8pt); the session list sets `OrbitTokens.Space.paneGutter` (20pt)
-/// so its row pills align flush with its header controls.
+/// Horizontal inset of the macOS `orbitListRow` background pill from the row content's edges.
+/// Defaults to `-6` for rows using `List`'s default cell insets; full-bleed rows (`.listRowInsets(EdgeInsets())`)
+/// such as the session list set `OrbitTokens.Space.paneGutter` (20pt) so their pills align flush with header controls.
 private struct OrbitListRowInsetKey: EnvironmentKey {
-    static let defaultValue: CGFloat = OrbitTokens.Space.listInset
+    static let defaultValue: CGFloat = -6
 }
 
 extension EnvironmentValues {
@@ -614,6 +614,12 @@ extension EnvironmentValues {
 
 /// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
 /// `--bg-hover`) on macOS.
+///
+/// Drawn with `.background(...)` inside the cell rather than `.listRowBackground(...)`: on macOS
+/// `NSTableView`-backed `List`s, `.listRowBackground` is a row-level trait cached on `NSTableRowView`
+/// and does not re-render when a row's local `@State` hover flag toggles, which left the row body
+/// white while only the hover `⋯` overlay appeared. Keeping `.listRowBackground(Color.clear)` static
+/// and painting the pill in `.background(...)` updates it in the same frame as hover overlays.
 private struct OrbitListRowBackgroundModifier: ViewModifier {
     @Environment(\.orbitListRowHorizontalInset) private var horizontalInset
     let selected: Bool
@@ -624,13 +630,14 @@ private struct OrbitListRowBackgroundModifier: ViewModifier {
         content
             .font(.orbitListTitle)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
-            .contentShape(Rectangle())
-            .listRowBackground(
+            .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                     .fill(Self.fill(selected: selected, hovered: hovered))
                     .padding(.horizontal, horizontalInset)
                     .padding(.vertical, 1)
             )
+            .contentShape(Rectangle())
+            .listRowBackground(Color.clear)
     }
 
     private static func fill(selected: Bool, hovered: Bool) -> Color {
