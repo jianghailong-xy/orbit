@@ -103,8 +103,10 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
 
 /** iOS `CompactShell`: the drawer stays put at the leading edge and the page slides right off it as a card — corners rounding and
  * its shadow growing in with the peek — kept fully bright, with no scrim. A press on the page's peek, a drag back or Back closes it;
- * a horizontal drag anywhere opens it, past halfway or with a fling. Closed, the drawer is moved one width off screen, where
- * Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
+ * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, and a 200 dp
+ * left-edge strip takes Android's system Back for the drawer. On pushed pages ([gesturesEnabled] = false), both the open drag and
+ * the edge exclusion stay off so the left edge and horizontal drags belong to Back and the page's own content. Closed, the drawer is
+ * moved one width off screen, where Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
 fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -112,6 +114,8 @@ fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, d
     val surface = LocalOrbitColors.current.drawer
     val page = MaterialTheme.colorScheme.background
     val fling = with(density) { 400.dp.toPx() }
+    // If gestures turn off mid-drag (e.g. a pushed page arrives while pulling the drawer), settle back closed.
+    LaunchedEffect(gesturesEnabled) { if (!gesturesEnabled && !state.isOpen && state.offset > 0f) state.close() }
     BoxWithConstraints(Modifier.fillMaxSize().background(surface).draggable(state.drag, Orientation.Horizontal,
         enabled = gesturesEnabled,
         onDragStopped = { velocity ->
@@ -144,9 +148,10 @@ fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, d
                 .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
         }
-        // Closed, the left edge's swipe opens the drawer instead of going Back. Android honours at most 200 dp of exclusion per
-        // edge, so a 200 dp strip mid-height takes it; the edge above and below still goes Back.
-        if (!shown) {
+        // Closed at a destination root (`gesturesEnabled`), the left edge's swipe opens the drawer instead of going Back. Android
+        // honours at most 200 dp of exclusion per edge, so a 200 dp strip mid-height takes it; the edge above and below still goes
+        // Back. On pushed pages (`!gesturesEnabled`) the exclusion is omitted so the whole left edge belongs to system Back.
+        if (gesturesEnabled && !shown) {
             val edge = max(with(density) { WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr).toDp() }, 24.dp)
             Box(Modifier.align(Alignment.CenterStart).width(edge).height(200.dp).testTag("drawer-edge").systemGestureExclusion())
         }

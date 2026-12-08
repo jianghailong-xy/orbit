@@ -67,12 +67,17 @@ class NavigationIncrementDeviceTest {
                 compose.onNodeWithTag("task:$task").performClick()
                 await { exists(hasTestTag("task-runs-with")) }
                 capture("02-task-page")
-                // The destination already showing: its row is the selected one, and pressing it only closes the drawer.
+                // Pushed pages reserve horizontal edge swipes for Back, never opening the drawer.
+                compose.onRoot().performTouchInput { swipeRight() }; settle()
+                assertFalse("swiping right on a pushed page must not open the drawer", exists(hasTestTag("drawer-scrim")))
+                compose.onNodeWithContentDescription("Back").performClick(); settle()
+                await { exists(hasTestTag("task:$task")) }
+                // At Tasks root, its row is the selected one, and pressing it only closes the drawer.
                 openDrawer(); compose.onNode(row("Tasks")).assertIsSelected()
                 capture("03-drawer-tasks-selected")
                 compose.onNode(row("Tasks")).performClick(); settle()
-                assertTrue("the task page stays", exists(hasTestTag("task-runs-with")))
-                compose.onNodeWithContentDescription("Back").assertExists()
+                assertTrue("Tasks root stays", exists(hasTestTag("task:$task")))
+                compose.onNodeWithContentDescription("Back").assertDoesNotExist()
                 capture("04-current-row-only-closes")
                 // Another destination lands on its root; back to Tasks is the list, not the task left there.
                 openDrawer(); compose.onNode(row("Alpha")).performClick(); settle()
