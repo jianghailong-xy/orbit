@@ -13,6 +13,7 @@ import io.orbitd.android.composer.ComposerShellTest
 import io.orbitd.android.perf.OrbitPerf
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -74,15 +75,16 @@ class LastPageMarkTest : ComposerShellTest() {
         conversation()
         val page = CompletableDeferred<Unit>().also { ComposerShell.pageGate = it }
         signIn(); openWorkspace()
-        // The loading line's spinner never lets Compose idle: its frames are driven by hand until the page lands.
+        // Drive frames by hand until the page lands so we can assert no loading line and no mark while the fetch is in flight.
         compose.mainClock.autoAdvance = false
         val up = SystemClock.uptimeMillis()
         tapRow(up)
         step(20)
         val start = lines("p02_start").single()
         assertTrue(start, start.matches(Regex("v=1 ev=p02_start sid8=$sid8 via=list inputMono=${up * 1_000_000} rt=\\d+ mono=\\d+")))
-        // The page is still on its way: the loading line, and no mark however many frames are drawn.
-        assertTrue(shows("Loading messages…"))
+        // The page is still on its way: no loading line (iOS `TranscriptView` parity), no message yet, and no mark however many frames are drawn.
+        assertFalse(shows("Loading messages…"))
+        assertFalse(shows("Latest answer 3"))
         repeat(3) { drawFrame(); step(1) }
         assertEquals(emptyList<String>(), lines("p02_ready"))
         page.complete(Unit)

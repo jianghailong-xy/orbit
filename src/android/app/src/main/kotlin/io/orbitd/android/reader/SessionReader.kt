@@ -272,7 +272,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // The record a jump landed on, held there like the opened card: the line's seq and the offset it was placed at.
     var recordHeld by remember(model) { mutableStateOf<Pair<Long, Int>?>(null) }
     val recordAt = remember(model) { LongArray(1) }
-    // Rows start after the items the list draws ahead of them ("loading", "head-cards", "older", "handoff-note", "created-workspace");
+    // Rows start after the items the list draws ahead of them ("head-cards", "older", "handoff-note", "created-workspace");
     // the list's builder writes each anchor index so jumps, focus and readerSide always count what is actually emitted.
     val headCardsIndex = remember(model) { IntArray(1) { 0 } }
     val olderItemIndex = remember(model) { IntArray(1) { 0 } }
@@ -1047,7 +1047,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // Capture all lazy intervals in this composition, preserving A05's measurement fix.
                 val displayedRows = shownRows
                 val displayedWindow = state.window
-                val hasLocalTail = displayedWindow.newerAfter == null && (sentShown != null || pendingShown != null)
                 // Inside the row it follows, so no list index moves: the reader's jumps count rows.
                 val ownerPlaced = remember(displayedRows, ownerRequests) { OwnerRequests.place(displayedRows.map { it.event.ts }, ownerRequests) }
                 val crossingPlaced = remember(displayedRows, crossingBatches) { CrossingCards.place(displayedRows.map { it.event.ts }, crossingBatches) }
@@ -1126,7 +1125,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // iOS `rowInsets`: 16 at the sides, 6 above and below every row, so 12 between two.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var itemIdx = 0
-                    if (!displayedWindow.seeded && !hasLocalTail) { item(key = "loading") { LoadingMessage("Loading messages…") }; itemIdx++ }
+                    // iOS `TranscriptView` shows no "Loading messages…" row while the first page is in flight: the transcript stays clean
+                    // until its messages land.
                     // Records since conversation creation that predate the loaded window lead at the HEAD, above `loadOlder` (iOS `TranscriptRows`).
                     headCardsIndex[0] = itemIdx
                     if (hasHeadDecisionCards) {
