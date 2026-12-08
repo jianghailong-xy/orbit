@@ -58,7 +58,7 @@ struct MarkdownView: View, Equatable {
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
         // uses, and a card then stands closer to the bubble's edge than the text beside it.
         #if os(macOS)
-        let spacing: CGFloat = inBubble && hasCards ? 5 : 10
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 12
         #else
         let spacing: CGFloat = inBubble && hasCards ? 5 : 8
         #endif
@@ -116,8 +116,11 @@ struct MarkdownView: View, Equatable {
             ForEach(blocks.indices, id: \.self) { i in
                 switch blocks[i] {
                 case .markdown(let block):
+                    let isHeading: Bool = { if case .heading = block { return true }; return false }()
                     MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth,
                                       tail: tailInline && i == blocks.count - 1 ? tail : nil)
+                        .padding(.top, isHeading && i > 0 ? 10 : 0)
+                        .padding(.bottom, isHeading && i < blocks.count - 1 ? -4 : 0)
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
@@ -472,7 +475,7 @@ private struct MarkdownBlockView: View {
 
         case .list(let items):
             #if os(macOS)
-            let itemSpacing: CGFloat = 8
+            let itemSpacing: CGFloat = 9
             #else
             let itemSpacing: CGFloat = 6
             #endif
@@ -480,7 +483,11 @@ private struct MarkdownBlockView: View {
                 ForEach(items.indices, id: \.self) { i in
                     let rendered = inlineMarkdownRendered(items[i].text)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        #if os(macOS)
+                        marker(items[i])
+                        #else
                         marker(items[i]).foregroundStyle(.secondary)
+                        #endif
                         (rendered.text + (i == items.count - 1 ? tailText : Text("")))
                             .proseChipped(active: rendered.hasChips)
                             .fixedSize(horizontal: false, vertical: true)

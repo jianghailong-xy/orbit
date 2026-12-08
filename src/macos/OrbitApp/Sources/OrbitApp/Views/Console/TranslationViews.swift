@@ -153,6 +153,7 @@ struct InterleavedReplyView: View {
                     pairView(pair, last: i == runs.count - 1)
                         .padding(.leading, CGFloat(pair.depth) * Self.indentStep)
                         .padding(.top, pair.kind == .heading && i > 0 ? Self.headingExtraTop : 0)
+                        .padding(.bottom, pair.kind == .heading && i < runs.count - 1 ? Self.headingBottomTighten : 0)
                 }
             }
             // The reply ends in a task list, or in a pair with no original (code, a table).
@@ -176,11 +177,13 @@ struct InterleavedReplyView: View {
     private static let pairSpacing: CGFloat = 12
     private static let withinPairSpacing: CGFloat = 5
     private static let headingExtraTop: CGFloat = 10
+    private static let headingBottomTighten: CGFloat = -4
     #else
     private static let indentStep: CGFloat = 16
     private static let pairSpacing: CGFloat = 8
     private static let withinPairSpacing: CGFloat = 2
     private static let headingExtraTop: CGFloat = 4
+    private static let headingBottomTighten: CGFloat = 0
     #endif
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
@@ -192,7 +195,11 @@ struct InterleavedReplyView: View {
             // The marker drawn here, as MarkdownView draws a list's, so the original can sit under
             // the item's words rather than under its bullet.
             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                #if os(macOS)
+                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit()
+                #else
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
+                #endif
                 words(pair, last: last)
             }
         case .quote:
