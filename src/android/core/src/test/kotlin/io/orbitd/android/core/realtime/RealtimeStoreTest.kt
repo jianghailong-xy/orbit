@@ -1339,4 +1339,28 @@ class RealtimeStoreTest {
         advanceTimeBy(1); runCurrent()
         assertNull(store.state.value.openListStatus)
     }
+
+    /** A session previously seeded while empty (resumeSeq == 0) seeds from the tail on reopen instead of issuing after=0 catch-up. */
+    @Test fun emptySeededSessionReseedsFromTailOnReopen() = runTest {
+        val rig = Rig(this)
+        rig.rows = emptyList()
+        val (_, store) = rig.start()
+        assertTrue(store.state.value.session!!.transcript.seeded)
+        assertEquals(0L, store.state.value.session!!.transcript.resumeSeq)
+        advanceTimeBy(101); runCurrent()
+        store.close(); runCurrent()
+
+        rig.rows = (1L..300L).map { rig.row(it) }
+        val auth = rig.client()
+        auth.restore()
+        val reopened = RealtimeStore(auth, backgroundScope)
+        val start = rig.reads.size
+        reopened.setNetwork(true); reopened.setForeground(true); runCurrent()
+        val stream = rig.streams.session()
+        assertTrue("no after=0 catch-up before tail seed: ${rig.pages(start, stream.readsBefore)}", rig.pages(start, stream.readsBefore).isEmpty())
+        assertEquals(1, rig.reads.subList(start, stream.readsBefore).count { it.api.query.toMap()["tail"] == "200" })
+        assertEquals(101L, reopened.state.value.session!!.transcript.events.first().seq)
+        assertEquals(300L, reopened.state.value.session!!.transcript.events.last().seq)
+        reopened.close(); runCurrent()
+    }
 }

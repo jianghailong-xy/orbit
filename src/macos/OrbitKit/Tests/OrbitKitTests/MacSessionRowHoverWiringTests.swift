@@ -63,7 +63,7 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         let highlight = try slice(row, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains(".onHover { hovering = $0 }"))
-        XCTAssertTrue(highlight.contains(".orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"))
+        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"))
         XCTAssertTrue(highlight.contains("if hovering {"),
                       "the hover ⋯ menu must only mount while the row is hovered")
         XCTAssertTrue(highlight.contains("LazyContextMenu(build: menu)"),

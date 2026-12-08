@@ -57,6 +57,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
@@ -163,7 +166,43 @@ internal fun cardSession(): Pair<OrbitApplication, SessionState>? {
  * copies; and the doors' fences restored. A04 is the only live-state owner; these re-read behind its snapshot reads. */
 @Composable
 fun SessionCardsReads(cards: SessionCardsModel) {
-    val (app, session) = cardSession() ?: return
+    val resources = LocalReaderResources.current ?: return
+    val app = LocalContext.current.applicationContext as OrbitApplication
+    val auth by resources.auth.state.collectAsState()
+    val realtime by app.realtime.state.collectAsState()
+    if ((auth as? AuthState.SignedIn)?.handle !== resources.handle || realtime.handle !== resources.handle) return
+    val sessionId = resources.sessionId ?: return
+    val liveSession = realtime.session?.takeIf { it.id == sessionId }
+    if (liveSession?.accessDenied == true) return
+    // The session's created tasks (`GET /sessions/:id/created-tasks`): start immediately on open
+    // from `LocalReaderResources` (alongside `subagents` and `WorktreeBar`), without waiting for
+    // `RealtimeStore` to publish `realtime.session` or finish `RealtimeRest.session`'s serial
+    // project/confirmation waterfall (`session.fresh`, which also saturates OkHttp's per-host
+    // connections on a project session). Subsequent `snapshotReads` re-read once per snapshot
+    // (never on unrelated sessions, docs/list-freshness-design.md §4 R5), keeping the last good
+    // snapshot across transient failures.
+    LaunchedEffect(cards.handle, sessionId) {
+        val api = CardAuthority(app.session, cards.handle)
+        suspend fun readCreated(): Boolean {
+            val next = try { api.get(listOf("sessions", sessionId, "created-tasks")) as? JsonObject }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            if (next != null) cards.created = next
+            return next != null
+        }
+        val initialOk = readCreated()
+        val startReads = app.realtime.state.value.session?.takeIf { it.id == sessionId }?.snapshotReads ?: 0L
+        var lastReads = if (!initialOk && startReads == 0L) 0L else maxOf(1L, startReads)
+        app.realtime.state
+            .map { it.session?.takeIf { s -> s.id == sessionId && !s.accessDenied && s.fresh }?.snapshotReads ?: 0L }
+            .distinctUntilChanged()
+            .filter { it > lastReads }
+            .collect { reads ->
+                lastReads = reads
+                readCreated()
+            }
+    }
+    val session = liveSession ?: return
     val current = remember(session.snapshot) { session.snapshot?.let { CardCatalog.session(session.id, it) }.orEmpty() }
     val project = session.snapshot?.detail?.text("projectId") ?: session.snapshot?.detail?.obj("project")?.text("id")
     val wantsPlan = current.any { it.family == CardFamily.START }
@@ -176,10 +215,8 @@ fun SessionCardsReads(cards: SessionCardsModel) {
         suspend fun read(path: List<String>, query: List<Pair<String, String>> = emptyList()): JsonElement? = try { api.get(path, query) }
             catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         coroutineScope {
-            val tasks = async { read(listOf("sessions", session.id, "created-tasks")) }
             val receipts = async { project?.let { read(listOf("projects", it, "promotions", "merged")) } }
             val plan = async { if (wantsPlan) project?.let { read(listOf("projects", it, "dependency-graph")) } else null }
-            cards.created = tasks.await() as? JsonObject
             cards.merged = (receipts.await() as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             cards.graph = plan.await() as? JsonObject
         }

@@ -98,6 +98,8 @@ import io.orbitd.android.cards.resolutionTurns
 import io.orbitd.android.composer.canCompose
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
+import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.cards.SessionCardItem
@@ -661,13 +663,27 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     val oldestSeq = state.window.events.firstOrNull()?.seq
     val awaitingCards = ontoWaitingCard && !placedAtCards && route.recordId == null
-    LaunchedEffect(model, olderVisible, state.window.hasOlder, oldestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick) {
+    LaunchedEffect(model, olderVisible, state.window.hasOlder, oldestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick, state.loading, state.error) {
         if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
-        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.error != null || state.denied) return@LaunchedEffect
         withFrameNanos { }
         if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
-        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.error != null || state.denied) return@LaunchedEffect
         model.older()
+    }
+    // Mirror iOS `ConsoleView` (.bottom when detached): scrolling the bottom spinner into view
+    // pulls the next newer history page automatically once placement and any pending re-pin settle.
+    val newerVisible by remember(list) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "newer" } }
+    }
+    val newestSeq = state.window.events.lastOrNull()?.seq
+    LaunchedEffect(model, newerVisible, state.window.newerAfter, newestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick) {
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!newerVisible || state.window.newerAfter == null || state.loading || state.denied) return@LaunchedEffect
+        withFrameNanos { }
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!newerVisible || state.window.newerAfter == null || state.loading || state.denied) return@LaunchedEffect
+        model.newer()
     }
     // A state the side reads, so a request or inline exception that arrives after the first composition steers it too.
     val firstBelowHost by rememberUpdatedState(belowRows.firstOrNull()?.rowId?.let(cardHostIndex))
@@ -837,22 +853,23 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val taskActivity = remember(transcript?.taskProgress, state.window.events, background) {
         TaskActivity.of(transcript?.taskProgress, state.window.events, background.orEmpty())
     }
-    // The SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which each SubAgent block draws its tier, model, duration,
-    // cost and Why from: read again when a delegate call starts or ends (iOS `refreshSubagentRunsIfNeeded`). A session that never
-    // delegated reads nothing, and a failed read is left alone until the transcript moves again.
-    // So are the session's Orbit workflows (GET /sessions/:id/workflows), read with the runs whenever a workflow, or one of its calls, moves
-    // (`WorkflowRuns.signature`); a workflow's calls' runs are among the SubAgent runs, under `<workflow call>#<callIndex>`.
+    // The SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which both the composer band's Agents row
+    // (`SessionAgentsCard`) and each SubAgent block draw from: read immediately on open (so long sessions whose `delegate` calls
+    // scrolled above the loaded tail window still render the Agents bar), and re-read whenever a delegate call, wake turn,
+    // background agent, workflow, or running SubAgent count moves. Never wipes `subagentRuns` when the loaded tail window holds
+    // no delegate calls; only the server's answer replaces it.
+    // The session's Orbit workflows (GET /sessions/:id/workflows) are read beside it whenever a workflow is visible in the window.
     val delegateSignature = remember(state.window.events, background) { SubagentRuns.signature(state.window.events, background.orEmpty()) }
     val workflowSignature = remember(state.window.events, background) { WorkflowRuns.signature(state.window.events, background.orEmpty()) }
+    val runningSubagentCount = sessionDetail?.let(WorktreeBarLogic::runningSubagents)
     var subagentRuns by remember(handle, route.id) { mutableStateOf<Map<String, SubagentRun>>(emptyMap()) }
     var workflowRuns by remember(handle, route.id) { mutableStateOf<Map<String, WorkflowRun>>(emptyMap()) }
-    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature) {
-        if (delegateSignature.isEmpty() && workflowSignature.isEmpty()) { subagentRuns = emptyMap(); workflowRuns = emptyMap(); return@LaunchedEffect }
+    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount) {
         suspend fun rows(path: String) = (Wire.decode(app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", route.id!!, path))).body,
             JsonElement.serializer()) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         try {
             subagentRuns = SubagentRun.byCall(rows("subagents"))
-            if (workflowSignature.isNotEmpty()) workflowRuns = WorkflowRun.byCall(rows("workflows"))
+            workflowRuns = if (workflowSignature.isNotEmpty()) WorkflowRun.byCall(rows("workflows")) else emptyMap()
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
     }
     val landingCandidateHost = rememberLandingCandidateHost(app, handle, route.id, state.window.events, sessionDetail)
@@ -923,6 +940,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val jobJump: (String) -> (() -> Unit)? = { jobId ->
         jobCalls[jobId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
+    // An Agent's row in the opened Agents list scrolls the conversation to its `delegate` block when drawn.
+    val delegateCalls = remember(state.window.events) {
+        state.window.events.filter { it.type == "tool_use" && it.parent() == null &&
+            (it.fields.string("name") ?: it.fields.string("toolName")) == SubagentBlock.TOOL_NAME }
+            .mapNotNull { e -> e.toolId()?.let { it to e.seq } }.toMap()
+    }
+    val agentJump: (String) -> Unit = { toolUseId ->
+        delegateCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let(model::show)
+    }
     // A workflow's finished strip points back at its block, when that block is drawn.
     val workflowCalls = remember(state.window.events) {
         state.window.events.filter { it.type == "tool_use" && it.parent() == null && it.fields.string("name") == WorkflowBlock.TOOL_NAME }
@@ -931,7 +957,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val workflowJump: (String) -> (() -> Unit)? = { toolUseId ->
         workflowCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
-    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries,
+    var sessionSandboxes by remember(route.id) { mutableStateOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>>(emptyMap()) }
+    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
@@ -1090,7 +1117,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // A turn running now, read at the live tail: only there is the window's newest head the turn in hand. Not a run that is
                 // merely live: a turn stopped without a `turn_end` would count up for as long as the session waits (iOS reads `.running` too).
                 val sessionLive = live != null && (worktreeState.detail ?: snapshotDetail)?.let(::resolvedRunState) == "RUNNING"
-                val displayedLoading = state.loading
                 // The message a runner update holds: the last one the reader sent, whose foot row says why (board 2 ⑤). None while the
                 // session is not held by an update, and none off the live tail.
                 // A turn on the queued tail the update holds says so on its own line instead (docs/mocks/queued-card-runner-updating ②).
@@ -1329,7 +1355,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                         itemIdx++
                     }
-                    item(key = "newer") { if (displayedWindow.newerAfter != null) TextButton(enabled = !displayedLoading, onClick = model::newer) { Text("Load newer messages") } }
+                    item(key = "newer") {
+                        if (displayedWindow.newerAfter != null) Box(
+                            // Extra bottom padding clears the floating jump-to-latest disc (30..70 dp above bottom) so the spinner stays visible while loading.
+                            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 36.dp)
+                                .testTag("transcript-load-newer")
+                                .semantics { contentDescription = "Loading newer messages…" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     itemIdx++
                     tailCardsIndex[0] = itemIdx
                     item(key = "interaction-cards") {
@@ -1411,12 +1451,28 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                 }
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                // Every Agent this session started (iOS `AgentsBandRow`, web `SessionAgentsStrip`): one line that opens their list.
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
+                    SessionAgentsCard(
+                        sessionId = route.id!!,
+                        runs = subagentRuns.values.toList(),
+                        parentEngine = sessionDetail?.string("engine") ?: console.engine,
+                        parentModel = sessionDetail?.string("model"),
+                        liveLine = { toolUseId ->
+                            rows.firstOrNull { it.event.toolId() == toolUseId }?.children?.let { SubagentLiveLine.of(it) }
+                        },
+                        onReveal = agentJump,
+                    )
+                }
                 // The session's sandboxes with Stop on a running one (docs/sandbox-design.md §9; web
-                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the tasks card, where the Agents row
-                // stands on the other clients. A 404 says this server has sandboxes off: it then draws nothing and
-                // does not retry.
+                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the Agents row. A 404 says
+                // this server has sandboxes off: it then draws nothing and does not retry.
                 val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
+                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) { list ->
+                        sessionSandboxes = list.associateBy { ObjectId.toPublic(it.id) }
+                    }
+                }
                 // The composer's send in flight holds Merge as a queued turn does (A06-14, iOS `console.sending`).
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { Column(Modifier.padding(horizontal = 16.dp)) {
                     // The main checkout's standing state, in Worktree and Shared sessions alike (board 01⑤, 02④).

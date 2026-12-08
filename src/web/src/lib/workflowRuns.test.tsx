@@ -245,4 +245,20 @@ describe('a session\'s workflows on the web', () => {
     expect(subagentReads).toHaveLength(2);
     for (const view of [seenBy.a, seenBy.b, seenBy.w?.calls]) expect(view?.get(`${WF}#0`)?.status).toBe('DONE');
   });
+
+  it('reads /subagents on open even when the loaded tail page holds no delegate calls', async () => {
+    let delegateSeen: ReturnType<typeof useSubagentRuns> = new Map();
+    function TailOnly({ events }: { events: readonly RunEvent[] }) {
+      delegateSeen = useSubagentRuns('s1', events);
+      return null;
+    }
+    const olderRun = { ...run(0, { status: 'DONE', endedAt: '2026-11-19T10:00:09.000Z' }), toolUseId: 'toolu_above_tail', workflowRunId: null, callIndex: null, label: null, phase: null };
+    server.runs = [olderRun];
+    await act(async () => {
+      root.render(<TailOnly events={[ev(500, 'assistant', { text: 'Latest reply well past the delegate calls.' })]} />);
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(reads).toEqual(['/api/sessions/s1/subagents']);
+    expect(delegateSeen.get('toolu_above_tail')?.status).toBe('DONE');
+  });
 });

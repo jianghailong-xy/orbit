@@ -79,6 +79,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
         .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu))
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
         #else
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
@@ -209,7 +212,7 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     func body(content: Content) -> some View {
         let selected = isSelected
         content
-            .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
+            .orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
             .overlay(alignment: .trailing) {
                 if hovering {
                     hoverMenu(selected: selected)
@@ -225,10 +228,6 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            .orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
-            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
     }
 
     private func hoverMenu(selected: Bool) -> some View {
@@ -320,9 +319,9 @@ struct SessionListEntryRow: View {
             dragTitle: project?.title ?? session.title ?? "Untitled session",
             content: {
                 if let project {
-                    SessionProjectRowView(row: project)
+                    SessionProjectRowView(row: project).equatable()
                 } else {
-                    AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark)
+                    AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark).equatable()
                 }
             },
             menu: {
@@ -357,7 +356,6 @@ struct SessionListEntryRow: View {
                 draggable: SessionFolderDrag.draggable(session, view: view, hasProjectMark: mark != nil,
                                                        dropTargets: dropTargets),
                 drag: drag)
-                .equatable()
         }
         #endif
     }

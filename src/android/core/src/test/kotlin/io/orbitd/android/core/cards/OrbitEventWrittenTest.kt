@@ -66,4 +66,70 @@ class OrbitEventWrittenTest {
         assertEquals(OrbitEventTone.WARN, OrbitEvent.writtenTone("Nobody has this: Fix the claim"))
         assertEquals(OrbitEventTone.NEUTRAL, OrbitEvent.writtenTone("handoff note"))
     }
+
+    @Test
+    fun writtenNoticeReconcilesStoppedAndroidAndLinuxSandboxes() {
+        val androidText = "Sandbox 75CHP4WrmhsOyviO4Mp58v is running, 10.66.0.3:30500/orbit-android-api36-phone@sha256:495b " +
+            "(sha256:495b), until 2026-12-08T09:21:00.000Z."
+
+        val stoppedAndroid = OrbitEvent.parseWrittenNotice(androidText) {
+            SessionSandbox(
+                id = "75CHP4WrmhsOyviO4Mp58v", state = "PURGED", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = "AGENT",
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 0,
+                kind = "ANDROID",
+            )
+        }!!
+        assertEquals("Sandbox stopped", stoppedAndroid.title)
+        assertEquals(OrbitEventTone.NEUTRAL, stoppedAndroid.tone)
+        assertEquals("orbit-android-api36-phone · stopped by an agent", stoppedAndroid.summary)
+        assertEquals(OrbitEventFact("Status", "Stopped: stopped by an agent · device discarded"), stoppedAndroid.facts.first())
+
+        val stillRunning = OrbitEvent.parseWrittenNotice(androidText) {
+            SessionSandbox(
+                id = "75CHP4WrmhsOyviO4Mp58v", state = "RUNNING", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = null,
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 0,
+                kind = "ANDROID",
+            )
+        }!!
+        assertEquals("Sandbox running", stillRunning.title)
+        assertEquals(OrbitEventTone.OK, stillRunning.tone)
+
+        val stoppedLinux = OrbitEvent.parseWrittenNotice(sandbox) {
+            SessionSandbox(
+                id = "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state = "STOPPED", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = "IDLE",
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 10,
+                kind = "LINUX",
+            )
+        }!!
+        assertEquals("Sandbox stopped", stoppedLinux.title)
+        assertEquals(OrbitEventTone.NEUTRAL, stoppedLinux.tone)
+        assertEquals("orbit-sandbox · idle for 15 minutes", stoppedLinux.summary)
+
+        val deletedLinux = OrbitEvent.parseWrittenNotice(sandbox) {
+            SessionSandbox(
+                id = "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state = "PURGED", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = null,
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 10,
+                kind = "LINUX",
+            )
+        }!!
+        assertEquals("Sandbox deleted", deletedLinux.title)
+        assertEquals(OrbitEventTone.NEUTRAL, deletedLinux.tone)
+        assertEquals("orbit-sandbox", deletedLinux.summary)
+
+        val failedSandbox = OrbitEvent.parseWrittenNotice(sandbox) {
+            SessionSandbox(
+                id = "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state = "FAILED", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = null,
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 10,
+                kind = "LINUX", failure = "STARTING: pod evicted.",
+            )
+        }!!
+        assertEquals("Sandbox failed", failedSandbox.title)
+        assertEquals(OrbitEventTone.ERROR, failedSandbox.tone)
+        assertEquals("orbit-sandbox · pod evicted", failedSandbox.summary)
+    }
 }

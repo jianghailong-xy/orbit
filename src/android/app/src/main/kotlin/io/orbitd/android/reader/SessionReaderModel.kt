@@ -60,10 +60,14 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             if (restoreSaved) {
                 bookmark = saved; following = saved.following
                 restored = RestoredPosition(saved.seq, saved.offset, saved.following)
-                mutable.value = ReadingState(window = saved.window, ready = true,
+                // Repair bookmarks persisted with hasOlder=false mid-history (mirroring OrbitKit `reopenUnsettledOlderEdge`).
+                val restoredWindow = saved.window.let { w ->
+                    if (!w.hasOlder && (w.events.firstOrNull()?.seq ?: 0L) > 1L) w.copy(hasOlder = true) else w
+                }
+                mutable.value = ReadingState(window = restoredWindow, ready = true,
                     targetSeq = saved.seq.takeIf { !saved.following }, targetOffset = saved.offset, targetTick = 1,
-                    firstSeed = ReadingSource.CACHE.takeIf { saved.window.seeded })
-                if (!saved.following && !saved.window.seeded) restore(saved.seq, saved.offset)
+                    firstSeed = ReadingSource.CACHE.takeIf { restoredWindow.seeded })
+                if (!saved.following && !restoredWindow.seeded) restore(saved.seq, saved.offset)
             } else mutable.value = ReadingState(ready = true, denied = access.denied)
             if (record != null && !restoreSaved && !access.denied) openRecord(record)
             var previousEvents: List<RunEvent>? = null
@@ -150,8 +154,17 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         val after = mutable.value.window.newerAfter ?: return
         page { old ->
             val loaded = read { api.page("after" to "$after") }
-            old.copy(window = old.window.newer(loaded), targetSeq = bookmark.seq.takeIf { it > 0 },
-                targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
+            val prevFirst = old.window.events.firstOrNull()?.seq
+            val next = old.window.newer(loaded)
+            val trimmedHead = prevFirst != null && next.events.firstOrNull()?.seq != prevFirst
+            val anchorSeq = if (trimmedHead) bookmark.seq.takeIf { it > 0 } ?: after else null
+            val anchorOffset = if (anchorSeq != null && bookmark.seq > 0) bookmark.offset else 0
+            old.copy(
+                window = next,
+                targetSeq = anchorSeq,
+                targetOffset = anchorOffset,
+                targetTick = if (trimmedHead) old.targetTick + 1 else old.targetTick,
+            )
         }
     }
     fun show(seq: Long, highlight: Boolean = true) {

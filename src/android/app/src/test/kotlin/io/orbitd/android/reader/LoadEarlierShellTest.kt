@@ -115,4 +115,41 @@ class LoadEarlierShellTest : ComposerShellTest() {
         await { has(hasTestTag("event:1")) }
         assertFalse("spinner disappears once the start of history is loaded", has(hasTestTag("transcript-load-older")))
     }
+
+    @Test fun retryAfterFailedOlderFetchResumesLoadingWhileAtTop() {
+        var failNextBefore = true
+        ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/events/page"] = {
+            val last = ComposerShell.calls.last()
+            when {
+                last.contains("before=51") && failNextBefore -> {
+                    failNextBefore = false
+                    ApiResponse(503, """{"error":"temporary"}""".encodeToByteArray())
+                }
+                last.contains("before=51") -> ApiResponse(200, pageJson(1, 50, hasMore = false).encodeToByteArray())
+                else -> ApiResponse(200, pageJson(51, 80, hasMore = true).encodeToByteArray())
+            }
+        }
+
+        signIn()
+        openSession()
+        await { has(hasTestTag("event:80")) }
+        repeat(3) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+
+        compose.onNodeWithTag("transcript-list").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 300f))
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("transcript-load-older"))
+
+        await { beforeCalls().size == 1 && has(hasText("Couldn't load messages")) }
+        repeat(3) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        assertEquals("failed older fetch does not loop without user retry", 1, beforeCalls().size)
+
+        compose.onNodeWithText("Retry").performClick()
+        await { beforeCalls().size == 2 && !has(hasTestTag("transcript-load-older")) }
+        compose.onNodeWithTag("transcript-list").performScrollToIndex(0)
+        await { has(hasTestTag("event:1")) }
+    }
 }

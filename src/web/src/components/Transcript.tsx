@@ -127,7 +127,8 @@ import {
   SubagentWakesCtx,
 } from './SubagentCardEnd';
 import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
-import { orbitWrittenTone, parseOrbitWrittenNotice } from '../lib/orbitWrittenNotice';
+import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
 import { InlineLandingCard } from './InlineLandingCard';
@@ -391,6 +392,61 @@ export interface SandboxFixHelp {
   starting: boolean;
 }
 export const SandboxFixCtx = createContext<SandboxFixHelp | null>(null);
+
+const NO_SESSION_SANDBOXES: ReadonlyMap<string, SandboxLiveStatus> = new Map();
+/** The session's live sandboxes by public id, used so a "Sandbox running" notice reflects when it stopped. */
+export const SessionSandboxesCtx = createContext<ReadonlyMap<string, SandboxLiveStatus>>(NO_SESSION_SANDBOXES);
+
+function OrbitWrittenNoticeLine({
+  text,
+  note,
+  seq,
+  ts,
+  undelivered,
+  steer,
+  queued,
+}: {
+  text: string;
+  note?: string;
+  seq?: number;
+  ts?: string;
+  undelivered?: boolean;
+  steer?: string;
+  queued?: ReactNode;
+}) {
+  const sandboxes = useContext(SessionSandboxesCtx);
+  const parsed = parseOrbitWrittenNotice(
+    text,
+    (iso) => {
+      const at = new Date(iso);
+      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+    },
+    sandboxes.size > 0
+      ? (id) => {
+          const direct = sandboxes.get(id);
+          if (direct) return direct;
+          const normalized = routeId(id);
+          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+        }
+      : undefined,
+  );
+  const fallbackName = parsed ? undefined : orbitWrittenName(text);
+  return (
+    <OrbitEventLine
+      note={note ? `${text}${note}` : text}
+      title={parsed?.title}
+      name={parsed ? parsed.summary : fallbackName}
+      tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
+      kind={parsed ? parsed.kind : 'orbit'}
+      facts={parsed?.facts}
+      seq={seq}
+      ts={ts}
+      undelivered={undelivered}
+      steer={steer}
+      queued={queued}
+    />
+  );
+}
 
 /** The action under the sandbox warning: the agent at work, the one that finished, or the button. */
 function SandboxFixAction({ seq }: { seq: number }) {
@@ -3072,19 +3128,10 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       }
       if (orbitWrittenTurn(node)) {
         const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
-        const parsed = parseOrbitWrittenNotice(node.text, (iso) => {
-          const at = new Date(iso);
-          return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
-        });
-        const fallbackName = parsed ? undefined : orbitWrittenName(node.text);
         return (
-          <OrbitEventLine
-            note={node.note ? `${node.text}${node.note}` : node.text}
-            title={parsed?.title}
-            name={parsed ? parsed.summary : fallbackName}
-            tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
-            kind={parsed ? parsed.kind : 'orbit'}
-            facts={parsed?.facts}
+          <OrbitWrittenNoticeLine
+            text={node.text}
+            note={node.note}
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}

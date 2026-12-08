@@ -543,7 +543,7 @@ class RealtimeStore(
                 transcript = it.transcript.withoutLive()) }
             var failed = false
             try {
-                if (reseed || state.value.session?.transcript?.seeded != true) {
+                if (reseed || state.value.session?.transcript?.let { !it.seeded || it.resumeSeq == 0L } != false) {
                     seedTail()
                     reseed = false
                 } else {

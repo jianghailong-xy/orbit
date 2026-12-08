@@ -79,7 +79,13 @@ internal object SandboxesCopy {
  * sandbox is between states, else every 30 s, and right after a Stop.
  */
 @Composable
-internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean = false, clock: () -> Instant = { Instant.now() }) {
+internal fun SandboxesTray(
+    door: SandboxDoor,
+    sessionId: String,
+    folded: Boolean = false,
+    clock: () -> Instant = { Instant.now() },
+    onRows: (List<SessionSandbox>) -> Unit = {},
+) {
     var rows by remember(sessionId) { mutableStateOf<List<SessionSandbox>>(emptyList()) }
     var off by remember(sessionId) { mutableStateOf(false) }
     var tick by remember(sessionId) { mutableIntStateOf(0) }
@@ -88,8 +94,9 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
         while (true) {
             try {
                 val list = door.list()
-                if (list == null) { off = true; return@LaunchedEffect }
+                if (list == null) { off = true; onRows(emptyList()); return@LaunchedEffect }
                 rows = SessionSandbox.ordered(list.map(SessionSandbox::of), sessionId)
+                onRows(rows)
                 now = clock()
             } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {}
             delay(if (rows.any { it.transitioning }) 3_000L else 30_000L)

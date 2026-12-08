@@ -70,11 +70,26 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         let actions = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionRowActions.swift")
         XCTAssertTrue(actions.contains("struct SessionPick: Equatable"))
         XCTAssertTrue(actions.contains("extension SessionRow: Equatable"))
-        let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
-        XCTAssertTrue(shell.contains("SessionRow(") && shell.contains(".equatable()"))
+        XCTAssertTrue(actions.contains("AgentSessionRow(session: session, deleted: isTrash, projectMark: projectMark).equatable()"),
+                      "SessionRow must wrap inner AgentSessionRow content in .equatable(), not the outer List row")
+        let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agents.contains("extension AgentSessionRow: Equatable"))
         let project = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
+        XCTAssertTrue(project.contains("extension SessionProjectRowView: Equatable"))
+        XCTAssertTrue(project.contains("SessionProjectRowView(row: row).equatable()"),
+                      "SessionProjectListRow must wrap inner SessionProjectRowView content in .equatable()")
+        let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        let entryBody = try slice(shell, from: "struct SessionListEntryRow: View {", to: "extension SessionListEntryRow: Equatable")
+        XCTAssertTrue(entryBody.contains("SessionProjectRowView(row: project).equatable()"))
+        XCTAssertTrue(entryBody.contains("AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark).equatable()"))
+        // Wrapping outer List rows in `.equatable()` swallows List row traits (`listRowBackground`,
+        // `listRowInsets`, `listRowSeparator`, `swipeActions`) on both macOS and iOS.
         let projectSessionRow = try slice(project, from: "private func sessionRow(", to: "\n    }")
-        XCTAssertTrue(projectSessionRow.contains(".equatable()"))
+        XCTAssertFalse(projectSessionRow.contains(".equatable()"),
+                       "SessionProjectPage.sessionRow must not wrap the outer List row in .equatable()")
+        let iosEntryBranch = try slice(entryBody, from: "#else", to: "#endif")
+        XCTAssertFalse(iosEntryBranch.contains(".equatable()"),
+                       "SessionListEntryRow iOS branch must not wrap outer SessionRow in .equatable()")
     }
 
     func testDragScrollProbeIsHostedOncePerListNotPerRow() throws {
@@ -128,14 +143,16 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(timeSection.contains("if !folded.wrappedValue"),
                        "avoid Optional<ForEach> DynamicViewList inside timeSection")
         let agentsRow = try slice(agents, from: "@ViewBuilder private func listRow(_ s: Session,", to: "\n    }")
-        XCTAssertTrue(agentsRow.contains(".equatable()"))
+        XCTAssertFalse(agentsRow.contains(".equatable()"),
+                       "AgentsView.listRow must not wrap the outer List row in .equatable() (swallows List row traits)")
 
         let folder = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionFolderPage.swift")
         let folderSection = try slice(folder, from: "private func folderSection(", to: "/// One row, through the same builder")
         XCTAssertFalse(folderSection.contains("if !folded.wrappedValue"),
                        "avoid Optional<ForEach> DynamicViewList inside folderSection")
         let folderRow = try slice(folder, from: "@ViewBuilder private func listRow(_ s: Session,", to: "\n    }")
-        XCTAssertTrue(folderRow.contains(".equatable()"))
+        XCTAssertFalse(folderRow.contains(".equatable()"),
+                       "SessionFolderPage.listRow must not wrap the outer List row in .equatable() (swallows List row traits)")
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let rowsList = try slice(console, from: "private var rowsList: some View {", to: ".listStyle(.plain)")

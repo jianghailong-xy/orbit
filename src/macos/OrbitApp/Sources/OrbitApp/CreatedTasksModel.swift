@@ -71,6 +71,13 @@ final class CreatedTasksModel {
         }
     }
 
+    /// Re-read immediately on stream reconnect when the first read never landed or failed, instead
+    /// of waiting for the 15s poll or the control-plane reconnect nudge's 2s debounce.
+    func loadIfMissingOrFailed() async {
+        guard snapshot == nil || retryDue else { return }
+        await load()
+    }
+
     /// A task may have moved: read again shortly, once for a burst. Hidden, owed.
     func nudge() {
         guard !sessionID.isEmpty else { return }

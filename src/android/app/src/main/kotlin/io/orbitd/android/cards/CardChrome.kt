@@ -23,6 +23,9 @@ internal fun Modifier.dashedBorder(color: Color, radius: Dp = 8.dp) = drawBehind
  * (iOS `SteerDelivery`). Empty outside a conversation. */
 val LocalSteerDeliveries = compositionLocalOf<Map<String, String>> { emptyMap() }
 
+/** The open session's live sandboxes keyed by public id, so a "Sandbox running" notice reflects when it stops. */
+val LocalSessionSandboxes = compositionLocalOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>> { emptyMap() }
+
 /** A card in a conversation: [io.orbitd.android.core.cards.ConversationCardWidth.DP] at most, the whole column when that is narrower. */
 internal fun Modifier.conversationCard(): Modifier =
     widthIn(max = io.orbitd.android.core.cards.ConversationCardWidth.DP.dp).fillMaxWidth()

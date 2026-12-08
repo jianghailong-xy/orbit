@@ -5,6 +5,7 @@ struct SessionSandboxesBand: View {
     let sessionID: String
     let api: APIClient
     let paused: Bool
+    var onRows: (([SessionSandbox]) -> Void)? = nil
     @State private var rows: [SessionSandbox] = []
     @State private var now = Date()
     @State private var refresh = 0
@@ -26,6 +27,7 @@ struct SessionSandboxesBand: View {
                     let answer = try await api.sessionSandboxes(sessionID)
                     guard !Task.isCancelled else { return }
                     rows = answer ?? []
+                    onRows?(rows)
                     if answer == nil { disabled = true; return }
                 } catch {
                     if Task.isCancelled { return }
