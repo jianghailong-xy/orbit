@@ -1047,6 +1047,7 @@ type kimiServerDriver struct {
 	instructions   *kimiInstructionLedger
 	gauge          *kimiUsageGauge
 	ctxPing        contextPinger
+	compaction     *acpCompactionTracker
 
 	client    *kimiServerClient
 	sessionID string
@@ -1399,7 +1400,20 @@ func (d *kimiServerDriver) handleWSEvent(ev map[string]interface{}) {
 		}
 		return
 
-	case "turns", "task.list", "task", "goal", "agent", "session", "turn.updated", "item.removed", "turns.removed", "turns.failed":
+	case "agent":
+		if compacting, ok := ev["compacting"].(bool); ok {
+			if d.compaction == nil {
+				d.compaction = newACPUpdateCompactionTracker(d.emit)
+			}
+			if compacting {
+				d.compaction.start("", "")
+			} else {
+				d.compaction.clearIfActive()
+			}
+		}
+		return
+
+	case "turns", "task.list", "task", "goal", "session", "turn.updated", "item.removed", "turns.removed", "turns.failed":
 		return
 
 	case "notice":
@@ -1418,6 +1432,11 @@ func (d *kimiServerDriver) handleWSEvent(ev map[string]interface{}) {
 	case "interaction":
 		d.handleInteractionEvent(ev)
 		return
+
+	case "item.started", "item.ended":
+		if d.handleCompactionItem(kind, ev) {
+			return
+		}
 	}
 
 	turn := d.turn
@@ -1458,6 +1477,41 @@ func (d *kimiServerDriver) handleWSEvent(ev map[string]interface{}) {
 	default:
 		logUnhandledStreamKind("kimi-server", kind)
 	}
+}
+
+func (d *kimiServerDriver) handleCompactionItem(eventKind string, ev map[string]interface{}) bool {
+	item := mapValue(ev["item"])
+	if item == nil {
+		return false
+	}
+	if firstString(item, "type") != "system" || firstString(item, "kind") != "compaction" {
+		return false
+	}
+	if d.compaction == nil {
+		d.compaction = newACPUpdateCompactionTracker(d.emit)
+	}
+	if d.turn != nil {
+		d.turn.flushThought(d.observed)
+		d.turn.flushText(d.observed)
+	}
+	itemID := firstString(item, "item_id", "itemId", "id")
+	outcome := acpCompactionOutcomeFromMap(itemID, item)
+	status := strings.ToLower(firstString(item, "status"))
+	result := strings.ToLower(firstString(item, "outcome"))
+
+	if eventKind == "item.started" && status != "ended" && result == "" && outcome.Error == "" {
+		d.compaction.start(itemID, outcome.Trigger)
+		return true
+	}
+	switch {
+	case result == "failed" || outcome.Error != "":
+		d.compaction.terminate("failed", outcome)
+	case result == "cancelled" || result == "canceled":
+		d.compaction.terminate("cancelled", outcome)
+	default:
+		d.compaction.complete(outcome)
+	}
+	return true
 }
 
 func (d *kimiServerDriver) handleTodoEvent(ev map[string]interface{}) {
@@ -1936,6 +1990,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 
 	turn.flushThought(d.observed)
 	turn.flushText(d.observed)
+	d.compaction.clearIfActive()
 	if errorText != "" {
 		d.emit(evError, map[string]interface{}{"message": errorText})
 	}
@@ -2076,6 +2131,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		shellCalls:     shellCalls,
 		turns:          turns,
 		gauge:          &kimiUsageGauge{},
+		compaction:     newACPUpdateCompactionTracker(emit),
 		client:         client,
 		promptErrCh:    make(chan kimiServerPromptErr, 4),
 		steerSubmitCh:  make(chan kimiServerSteerReq, 8),
@@ -2107,6 +2163,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 
 	subRelay := startKimiSubRelay(ctx, kimiSessionDirIn(realHome, sessionID), scratchDir, emit)
 	defer subRelay.stop()
+	defer d.compaction.clearIfActive()
 
 	pollCtx, pollCancel := context.WithCancel(ctx)
 	defer pollCancel()

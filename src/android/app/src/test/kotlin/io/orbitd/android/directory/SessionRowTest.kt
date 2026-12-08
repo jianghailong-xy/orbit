@@ -188,18 +188,6 @@ class SessionRowTest {
         assertTrue("live indicator sits left of created tasks", live.boundsInRoot.right <= tasks.boundsInRoot.left)
     }
 
-    @Test fun scheduledFolderRunningDotSitsInTheTrailingSlot() {
-        compose.setContent {
-            OrbitTheme {
-                FolderRow(ScheduledRunsFolder.ID, ScheduledRunsFolderCopy.TITLE, FolderRowSummary(count = 3, needsYou = 0, running = true), {})
-            }
-        }
-        compose.waitForIdle()
-        val label = compose.onNodeWithText(ScheduledRunsFolderCopy.TITLE, useUnmergedTree = true).fetchSemanticsNode()
-        val dot = compose.onNodeWithTag("scheduled-folder-running", useUnmergedTree = true).fetchSemanticsNode()
-        assertTrue("running dot sits to the right of the folder title", dot.boundsInRoot.left >= label.boundsInRoot.right)
-    }
-
     @Test fun aTagsColourIsItsSixDigitsOrGrey() {
         assertEquals(Color(0xFFFF3B30), tagColor("#FF3B30"))
         assertEquals(Color.Gray, tagColor("red"))

@@ -397,7 +397,7 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
 | 6? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
 | 7? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
-| 8 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
+| 8 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done. Linux files are kept until the purge date. Android apps and data are discarded. |
 | 9? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.

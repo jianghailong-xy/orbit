@@ -99,7 +99,7 @@ func TestSandboxToolsCallTheRoutes(t *testing.T) {
 	}{
 		{"sandbox_create", map[string]interface{}{"purpose": "Run the pg specs", "cpu": 2, "seed": "checkout"}, "POST", "/api/runner/sandboxes", `{"cpu":2,"purpose":"Run the pg specs","seed":"checkout"}`},
 		{"sandbox_wake", map[string]interface{}{"id": "sb1", "cpu": 2.5, "ttlMinutes": 60}, "POST", "/api/runner/sandboxes/sb1/wake", `{"cpu":2.5,"ttlMinutes":60}`},
-		{"sandbox_list", map[string]interface{}{}, "GET", "/api/runner/sandboxes", ""},
+		{"sandbox_list", map[string]interface{}{}, "GET", "/api/runner/sandboxes/page", ""},
 		{"sandbox_extend", map[string]interface{}{"id": "sb1", "minutes": 30}, "POST", "/api/runner/sandboxes/sb1/extend", `{"minutes":30}`},
 		{"sandbox_stop", map[string]interface{}{"id": "sb1"}, "POST", "/api/runner/sandboxes/sb1/stop", `{}`},
 		{"sandbox_delete", map[string]interface{}{"id": "sb1"}, "DELETE", "/api/runner/sandboxes/sb1", ""},
@@ -410,7 +410,7 @@ func TestSandboxListShowsThePurpose(t *testing.T) {
 	if data.Sandboxes[0].Purpose == nil || *data.Sandboxes[0].Purpose != "Run the pg specs for the canary fix" || data.Sandboxes[1].Purpose != nil {
 		t.Errorf("purposes: %s", raw)
 	}
-	if text := sandboxResultText(result); !strings.Contains(text, `"purpose": "Run the pg specs for the canary fix"`) {
+	if text := sandboxResultText(result); !strings.Contains(text, `"purpose":"Run the pg specs for the canary fix"`) {
 		t.Errorf("the text an agent reads has no purpose: %s", text)
 	}
 }
@@ -441,7 +441,11 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 		if result["isError"] == true {
 			t.Errorf("%s: a queued sandbox is not an error: %s", name, text)
 		}
-		for _, part := range []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, message} {
+		wantParts := []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, message}
+		if name == "sandbox_list" {
+			wantParts = []string{`"state":"QUEUED"`, `"queuePosition":2`, `"queuedAt":"2026-12-05T14:02:00.000Z"`, message}
+		}
+		for _, part := range wantParts {
 			if !strings.Contains(text, part) {
 				t.Errorf("%s does not show %s: %s", name, part, text)
 			}
@@ -487,5 +491,180 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 	}
 	if rules := strings.Join(topic.Rules, "\n"); strings.Contains(rules, "stops waiting") || strings.Contains(rules, "30 minutes") {
 		t.Errorf("the sandbox topic still names a time the queue stops waiting: %s", rules)
+	}
+}
+
+func TestSandboxListSendsFiltersAndPaginationToPageRoute(t *testing.T) {
+	var seenPath, seenQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPath = r.URL.Path
+		seenQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[{"id":"sb1","state":"STOPPED","purpose":"Postgres pg specs","imageRef":"orbit-sandbox","imageDigest":"sha256:` + strings.Repeat("a", 64) + `","createdBySessionId":"sess-0","ttlMinutes":120,"stopsAt":null,"runsForSessionId":"sess-1","diskGiB":20}],"nextCursor":"cur-2","total":42}`))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+
+	result := s.callTool("sandbox_list", map[string]interface{}{
+		"query":  "postgres",
+		"state":  "wakeable",
+		"mine":   true,
+		"limit":  float64(15),
+		"cursor": "cur-1",
+	})
+	if result["isError"] == true {
+		t.Fatalf("sandbox_list error: %s", sandboxResultText(result))
+	}
+	if seenPath != "/api/runner/sandboxes/page" {
+		t.Fatalf("path = %q, want /api/runner/sandboxes/page", seenPath)
+	}
+	for _, part := range []string{"query=postgres", "state=wakeable", "mine=true", "limit=15", "cursor=cur-1"} {
+		if !strings.Contains(seenQuery, part) {
+			t.Errorf("query %q missing %q", seenQuery, part)
+		}
+	}
+	text := sandboxResultText(result)
+	if !strings.Contains(text, `Showing 1 of 42 sandbox(es)`) || !strings.Contains(text, `cursor="cur-2"`) {
+		t.Errorf("summary header missing count/cursor: %s", text)
+	}
+	// Summary omits bulky/redundant fields and nulls.
+	for _, omitted := range []string{"imageDigest", "createdBySessionId", "ttlMinutes", "stopsAt"} {
+		if strings.Contains(text, omitted) {
+			t.Errorf("summary text still includes %q: %s", omitted, text)
+		}
+	}
+	// summary=false returns the full record including imageDigest.
+	full := s.callTool("sandbox_list", map[string]interface{}{"summary": false, "limit": float64(5)})
+	if full["isError"] == true {
+		t.Fatalf("sandbox_list summary=false error: %s", sandboxResultText(full))
+	}
+	if !strings.Contains(sandboxResultText(full), `"imageDigest"`) {
+		t.Errorf("summary=false omitted imageDigest: %s", sandboxResultText(full))
+	}
+}
+
+func TestSandboxListFallsBackToLegacyRouteAndPagesClientSide(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path == "/api/runner/sandboxes/page" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"id":"sb-failed","state":"FAILED","purpose":"Old failed postgres","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","diskGiB":0},
+			{"id":"sb-stop1","state":"STOPPED","purpose":"Postgres integration 1","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","diskGiB":20},
+			{"id":"sb-stop2","state":"STOPPED","purpose":"Postgres integration 2","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","diskGiB":20},
+			{"id":"sb-mine","state":"RUNNING","purpose":"Postgres mine","imageRef":"orbit-sandbox","runsForSessionId":"sess-1","diskGiB":20},
+			{"id":"sb-other","state":"STOPPED","purpose":"Web vitest","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","diskGiB":10}
+		]`))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+
+	first := s.callTool("sandbox_list", map[string]interface{}{"query": "postgres", "limit": float64(2)})
+	if first["isError"] == true {
+		t.Fatalf("first page: %s", sandboxResultText(first))
+	}
+	if len(paths) != 2 || paths[0] != "/api/runner/sandboxes/page" || paths[1] != "/api/runner/sandboxes" {
+		t.Fatalf("paths = %v, want /page then legacy fallback", paths)
+	}
+	sc, _ := first["structuredContent"].(map[string]interface{})
+	rows, _ := sc["sandboxes"].([]any)
+	if sc["total"] != 4 || len(rows) != 2 {
+		t.Fatalf("first page total=%v len=%d", sc["total"], len(rows))
+	}
+	// Bucket order: mine first, then stopped, then failed.
+	if rows[0].(map[string]any)["id"] != "sb-mine" || rows[1].(map[string]any)["id"] != "sb-stop1" {
+		t.Fatalf("unexpected order on page 1: %#v", rows)
+	}
+	nextCursor, _ := sc["nextCursor"].(string)
+	if nextCursor == "" {
+		t.Fatalf("expected nextCursor on page 1")
+	}
+
+	second := s.callTool("sandbox_list", map[string]interface{}{"query": "postgres", "limit": float64(2), "cursor": nextCursor})
+	sc2, _ := second["structuredContent"].(map[string]interface{})
+	rows2, _ := sc2["sandboxes"].([]any)
+	if len(rows2) != 2 || rows2[0].(map[string]any)["id"] != "sb-stop2" || rows2[1].(map[string]any)["id"] != "sb-failed" {
+		t.Fatalf("unexpected page 2: %#v", rows2)
+	}
+	if _, hasMore := sc2["nextCursor"]; hasMore {
+		t.Errorf("last page still carried nextCursor: %v", sc2["nextCursor"])
+	}
+}
+
+func TestSandboxListSummaryShrinksToStayUnderBudget(t *testing.T) {
+	all := make([]map[string]interface{}, 100)
+	for i := range all {
+		all[i] = map[string]interface{}{
+			"id":               "sb-" + strings.Repeat("0", 3) + string(rune('a'+i%26)) + string(rune('a'+(i/26)%26)),
+			"state":            "STOPPED",
+			"purpose":          strings.Repeat("Run integration specs for service ", 5),
+			"imageRef":         "10.66.0.3:30500/orbit-sandbox@sha256:" + strings.Repeat("b", 64),
+			"cpuMillis":        2000,
+			"memoryMiB":        8192,
+			"diskGiB":          20,
+			"runsForSessionId": "sess-1",
+			"stopReason":       "AGENT",
+			"purgeAt":          "2027-01-06T00:00:00.000Z",
+			"createdAt":        "2026-12-07T00:00:00.000Z",
+		}
+	}
+	var limits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limits = append(limits, r.URL.Query().Get("limit"))
+		lim := 100
+		if v := r.URL.Query().Get("limit"); v != "" {
+			_ = json.Unmarshal([]byte(v), &lim)
+		}
+		if lim > len(all) {
+			lim = len(all)
+		}
+		var next interface{}
+		if lim < len(all) {
+			next = "next-page"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"items": all[:lim], "total": len(all), "nextCursor": next})
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+
+	result := s.callTool("sandbox_list", map[string]interface{}{"limit": float64(100)})
+	if result["isError"] == true {
+		t.Fatalf("budgeted sandbox_list error: %s", sandboxResultText(result))
+	}
+	text := sandboxResultText(result)
+	if len(text) > toolResultBudget {
+		t.Fatalf("sandbox_list summary = %d bytes, over budget %d", len(text), toolResultBudget)
+	}
+	if len(limits) < 2 {
+		t.Errorf("expected sandbox_list to shrink limit from 100, saw limits %v", limits)
+	}
+	if !strings.Contains(text, `cursor="next-page"`) {
+		t.Errorf("shrunk page missing nextCursor: %s", text[:200])
+	}
+}
+
+func TestSandboxListValidatesInputsBeforeSending(t *testing.T) {
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sent++ }))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+
+	for name, args := range map[string]map[string]interface{}{
+		"limit zero":  {"limit": float64(0)},
+		"limit huge":  {"limit": float64(101)},
+		"limit float": {"limit": 1.5},
+		"bad state":   {"state": "PURGED"},
+		"bad mine":    {"mine": "true"},
+		"long query":  {"query": strings.Repeat("x", maxSandboxListQuery+1)},
+	} {
+		res := s.callTool("sandbox_list", args)
+		if res["isError"] != true {
+			t.Errorf("%s: expected error, got %#v", name, res)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("invalid sandbox_list calls reached server %d times", sent)
 	}
 }

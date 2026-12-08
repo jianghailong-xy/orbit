@@ -28,14 +28,9 @@ final class AgentListLogicTests: XCTestCase {
             agent(#"{"id":"4","name":"d","runnerId":"r1"}"#),
             agent(#"{"id":"5","name":"e"}"#),
         ]
-        #if os(macOS)
-        // The macOS sidebar still groups by runner; shortcuts follow those rows.
-        XCTAssertEqual(AgentListLogic.ordered(agents).map(\.id), ["1", "4", "3", "2", "5"])
-        #else
-        // The iOS drawer follows the server's workspace order, even across runners. Only
+        // Every platform follows the web's flat workspace order, even across runners. Only
         // runner-less workspaces move to the bottom, retaining their relative order too.
         XCTAssertEqual(AgentListLogic.ordered(agents).map(\.id), ["1", "3", "4", "2", "5"])
-        #endif
         XCTAssertEqual(AgentListLogic.ordered([]).map(\.id), [])
     }
 
@@ -46,20 +41,29 @@ final class AgentListLogicTests: XCTestCase {
             agent(#"{"id":"3","name":"c","runnerId":"wikova"}"#),
             agent(#"{"id":"4","name":"d","runnerId":"macbook"}"#),
         ]
-        // The macOS sidebar orders runner groups by the persisted runner order.
         let groups = AgentListLogic.grouped(agents, runnerOrder: ["wikova", "macbook", "workstation"])
         XCTAssertEqual(groups.map(\.runnerId), ["wikova", "macbook", "workstation", nil])
-        #if os(macOS)
-        XCTAssertEqual(AgentListLogic.ordered(agents, runnerOrder: ["wikova", "macbook", "workstation"]).map(\.id),
-                       ["3", "4", "1", "2"])
-        #else
-        // A runner refresh must not reshuffle the iOS workspace list, including when the
-        // directory has not loaded yet or omits a runner.
+        // A runner refresh must not reshuffle the workspace list on macOS or iOS, including when
+        // the directory has not loaded yet or omits a runner.
         for runnerOrder in [[], ["wikova", "macbook", "workstation"], ["macbook", "wikova"]] {
             XCTAssertEqual(AgentListLogic.ordered(agents, runnerOrder: runnerOrder).map(\.id),
                            ["1", "3", "4", "2"])
         }
-        #endif
+    }
+
+    func testOrderedFollowsPositionThenCreatedAtAcrossRunnersWithHostLast() {
+        let agents = [
+            agent(#"{"id":"late","name":"late","runnerId":"r1","position":null,"createdAt":"2024-03-01T00:00:00Z"}"#),
+            agent(#"{"id":"shared","name":"shared","position":0,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"hpc","name":"hpc","runnerId":"r2","position":1,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"wikova","name":"wikova","runnerId":"r1","position":0,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"early","name":"early","runnerId":"r2","position":null,"createdAt":"2024-02-01T00:00:00Z"}"#),
+            agent(#"{"id":"workstation","name":"workstation","runnerId":"r3","position":2,"createdAt":"2024-01-01T00:00:00Z"}"#),
+        ]
+        XCTAssertEqual(
+            AgentListLogic.ordered(agents, runnerOrder: ["r3", "r2", "r1"]).map(\.id),
+            ["wikova", "hpc", "workstation", "early", "late", "shared"]
+        )
     }
 
     func testUnknownRunnersStayStableAfterKnownOnes() {
@@ -174,19 +178,32 @@ final class AgentListLogicTests: XCTestCase {
             .contains { $0.section == .scheduled })
     }
 
-    /// An open project row: its title and the drawer's one trailing mark, duplicate ids dropped.
-    func testSidebarProjectsCarryTheDrawersMarkPerRow() {
+    /// An open project row carries the two independent web marks: whether work is in flight (the
+    /// leading dot) and how many items wait on you (the trailing amber count), with duplicate ids
+    /// dropped. Both can be true/non-zero at once.
+    func testSidebarProjectsCarryWorkingAndNeedsYouIndependently() {
         let idle = ProjectSummary(id: "p1", title: "Quiet")
         let running = ProjectSummary(id: "p2", title: "Busy", buckets: ProjectBuckets(running: 2))
-        let rows = AgentListLogic.sidebarProjects([idle, running, idle], coordinators: [:])
-        XCTAssertEqual(rows.map(\.id), ["p1", "p2"])
-        XCTAssertEqual(rows.map(\.title), ["Quiet", "Busy"])
-        XCTAssertEqual(rows.map(\.mark), [.idle, .running])
-        // A coordinator working is the same running mark the drawer draws.
+        let both = ProjectSummary(
+            id: "p4", title: "BusyAndWaiting", buckets: ProjectBuckets(running: 1),
+            attention: ProjectListAttention(ownerItems: [
+                ProjectListOwnerItem(kind: .promotionApproval, count: 1, oldestWaitingSince: "2026-12-01T00:00:00Z"),
+                ProjectListOwnerItem(kind: .coordinatorQuestion, count: 2, oldestWaitingSince: "2026-12-01T00:10:00Z"),
+            ]))
+        let integrating = ProjectSummary(
+            id: "p5", title: "Landing",
+            integration: ProjectListIntegration(line: .projectBranch, ref: "project/p5", activeJobCount: 1))
+        let rows = AgentListLogic.sidebarProjects([idle, running, both, integrating, idle], coordinators: [:])
+        XCTAssertEqual(rows.map(\.id), ["p1", "p2", "p4", "p5"])
+        XCTAssertEqual(rows.map(\.title), ["Quiet", "Busy", "BusyAndWaiting", "Landing"])
+        XCTAssertEqual(rows.map(\.working), [false, true, true, true])
+        XCTAssertEqual(rows.map(\.needsYou), [0, 0, 3, 0])
+        // A live coordinator pulse drives the leading dot just like a running task.
         let coordinated = ProjectSummary(id: "p3", title: "Coord")
         let pulse = [PublicID.storageKey("p3"): ProjectCoordinatorPulse(working: true, lastTurnAt: nil)]
-        XCTAssertEqual(AgentListLogic.sidebarProjects([coordinated], coordinators: pulse).map(\.mark),
-                       [.running])
+        let coordRows = AgentListLogic.sidebarProjects([coordinated], coordinators: pulse)
+        XCTAssertEqual(coordRows.map(\.working), [true])
+        XCTAssertEqual(coordRows.map(\.needsYou), [0])
     }
 
     func testSidebarRowIDsAreUniqueAndKeepTheFirstRow() {

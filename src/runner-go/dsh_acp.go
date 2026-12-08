@@ -287,8 +287,13 @@ func (a *dshACPClient) decodeReply(method string, reply dshRPCReply) (map[string
 }
 
 func (a *dshACPClient) initialize(ctx context.Context) error {
-	result, err := a.call(ctx, "initialize", map[string]interface{}{"protocolVersion": 1,
-		"clientCapabilities": map[string]interface{}{}, "clientInfo": map[string]interface{}{"name": "orbit", "version": version}})
+	result, err := a.call(ctx, "initialize", map[string]interface{}{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]interface{}{
+			"session": map[string]interface{}{"compaction": map[string]interface{}{}},
+		},
+		"clientInfo": map[string]interface{}{"name": "orbit", "version": version},
+	})
 	if err == nil && toInt(result["protocolVersion"]) != 1 {
 		err = fmt.Errorf("dsh negotiated unsupported ACP protocol version")
 	}
@@ -653,6 +658,11 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	mapper.mu.Lock()
 	mapper.sessionID = sessionID
 	mapper.mu.Unlock()
+	stopCompaction := app.steer.subscribeCompaction(p.ctx, sessionID, mapper.handleCompaction)
+	defer func() {
+		stopCompaction()
+		mapper.compaction.clearIfActive()
+	}()
 	writeSessionMeta(p.scratchDir, p.job, p.execDir)
 	if err := app.configure(initCtx, sessionID, p.job.Agent); err != nil {
 		return fail(err.Error())

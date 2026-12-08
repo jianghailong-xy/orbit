@@ -267,7 +267,7 @@ func TestSandboxCallsCarryTheRunnerCredentialAndTheSessionOnlyInOne(t *testing.T
 			if _, present := listHeader["X-Orbit-Session-Id"]; present != (session != "") || listHeader.Get("X-Orbit-Session-Id") != session {
 				t.Errorf("list session header = %q (present %v), want %q", listHeader.Get("X-Orbit-Session-Id"), present, session)
 			}
-			if strings.TrimSpace(out.String()) != `{"sandboxes":[]}` {
+			if strings.TrimSpace(out.String()) != `{"sandboxes":[],"total":0}` {
 				t.Errorf("list printed %q", out.String())
 			}
 		})
@@ -950,7 +950,7 @@ func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 			t.Errorf("orbit sandbox list does not show %s: %s", part, list)
 		}
 	}
-	if got := run("list", "--json"); !sameJSONText(t, got, `{"sandboxes":[`+running+","+queued+"]}") {
+	if got := run("list", "--json"); !sameJSONText(t, got, `{"sandboxes":[`+running+","+queued+`],"total":2}`) {
 		t.Errorf("orbit sandbox list --json printed %q, want the server's fields", got)
 	}
 
@@ -962,6 +962,33 @@ func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 	}
 	if help := sandboxActionHelp["list"]; !strings.Contains(help, "QUEUED (position N)") {
 		t.Errorf("orbit sandbox list --help does not say how a queued sandbox shows: %s", help)
+	}
+}
+
+func TestSandboxListCLIFlagsReachPageRoute(t *testing.T) {
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		_, _ = io.WriteString(w, `{"items":[{"id":"sbx-1","state":"STOPPED","purpose":"Run pg specs"}],"nextCursor":"cur-next","total":3}`)
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	var out bytes.Buffer
+	err := runOrbitCLI([]string{"sandbox", "list", "--query", "pg specs", "--state", "wakeable", "--mine", "--limit", "10", "--cursor", "cur-prev", "--json"}, strings.NewReader(""), &out, io.Discard)
+	if err != nil {
+		t.Fatalf("list with flags: %v", err)
+	}
+	if gotPath != "/api/runner/sandboxes/page" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	for _, want := range []string{"query=pg+specs", "state=wakeable", "mine=true", "limit=10", "cursor=cur-prev"} {
+		if !strings.Contains(gotQuery, want) {
+			t.Errorf("query %q missing %q", gotQuery, want)
+		}
+	}
+	if !sameJSONText(t, out.String(), `{"sandboxes":[{"id":"sbx-1","state":"STOPPED","purpose":"Run pg specs"}],"total":3,"nextCursor":"cur-next"}`) {
+		t.Errorf("unexpected output: %s", out.String())
 	}
 }
 

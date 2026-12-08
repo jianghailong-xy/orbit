@@ -339,7 +339,10 @@ private fun cardHeaderIcon(card: InteractionCard): Int {
         CardFamily.EVIDENCE ->
             if (CardVerb.RESTART_TASK in card.actions || EvidenceRestart.offered(card.source)) R.drawable.ic_refresh
             else R.drawable.ic_check_circle
-        CardFamily.OWNER_CONFIRMATION, CardFamily.ACCEPTANCE -> R.drawable.ic_check_circle
+        CardFamily.OWNER_CONFIRMATION ->
+            if (card.context.text("ownerCard") == "receipt" && card.source.text("decision") != "CONFIRM") R.drawable.ic_back
+            else R.drawable.ic_check_circle
+        CardFamily.ACCEPTANCE -> R.drawable.ic_check_circle
         else -> R.drawable.ic_permission
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 import OrbitKit
 #if os(macOS)
 import AppKit
+import QuartzCore
 #endif
 
 /// The app shell: a three-column split mirroring the web AppShell — navigation/Workspaces, the
@@ -29,9 +30,16 @@ struct MainView: View {
     @State private var folded = false
     /// The window is taller than wide: an iPad turned to portrait, or a tall Stage Manager window.
     @State private var portrait = false
+    #if os(iOS)
+    /// The iPad window's width, used with `portrait` to decide whether a task run's right sidebar
+    /// opens by default (`TaskRunSidebarLayout.iPadRoomy`).
+    @State private var windowWidth: CGFloat = 0
+    #endif
     #if os(macOS)
     /// Settings and its machines are one full page on the web: its own sidebar, its own pages (`SettingsMacShell`).
     @State private var settingsNav = SettingsMacNav()
+    /// Whether `MacPagePanel` currently has room to dock the task right sidebar beside the conversation.
+    @State private var macTaskSidebarRoomy = false
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
@@ -58,12 +66,17 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
             } detail: {
                 // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to.
+                // its live transcript are exactly what closing returns to. Over an active conversation
+                // on a roomy iPad window, the task docks as a trailing column beside the conversation
+                // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
+                // the overlay here.
+                let dockedTask = iPadTaskSidebarDocked
                 ZStack {
                     SectionDetail(section: model.selectedSection)
+                        .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
                         .orbitPaneBackground()
-                        .accessibilityHidden(model.taskOverPageID != nil)
-                    if model.taskOverPageID != nil { TaskOverPagePanel() }
+                        .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+                    if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
                 }
             }
             #else
@@ -82,7 +95,13 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
                                                     max: OrbitTokens.Sidebar.maxWidth)
             } detail: {
-                MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                HStack(spacing: 0) {
+                    if columnVisibility != .all && !inSettings {
+                        CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
+                    }
+                    MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
+                                 taskSidebarRoomy: $macTaskSidebarRoomy)
+                }
             }
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
@@ -117,6 +136,9 @@ struct MainView: View {
             refold()
         }
         #endif
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        #endif
         .onAppear {
             columnVisibility = sidebarVisible ? .all : .doubleColumn
             refold()
@@ -127,7 +149,7 @@ struct MainView: View {
             // that is not the reader's choice, so put back what they had instead of saving it. A
             // fold the shell wants (a turn to portrait under the viewer) still goes through.
             if FullScreenCoverHold.shared.holding {
-                let open = folded ? !(wikiChatColumn || portrait) : sidebarVisible
+                let open = folded ? !(wikiChatColumn || taskSidebarColumn || portrait) : sidebarVisible
                 let kept: NavigationSplitViewVisibility = open ? .all : .doubleColumn
                 if now != kept {
                     columnVisibility = kept
@@ -140,6 +162,12 @@ struct MainView: View {
             if !folded { sidebarVisible = (now == .all) }
         }
         .onChange(of: wikiChatColumn) { _, _ in refold() }
+        .onChange(of: taskSidebarColumn) { _, _ in refold() }
+        .onChange(of: taskSidebarSyncKey, initial: true) { old, now in
+            guard model.selectedSection == .agents else { return }
+            let sessionChanged = old.sessionID.map(PublicID.storageKey) != now.sessionID.map(PublicID.storageKey)
+            model.syncTaskRunSidebar(sessionID: now.sessionID, roomy: now.roomy, sessionChanged: sessionChanged)
+        }
         // Stream lifecycle: start exactly the focused session's SSE and stop any other, from the
         // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
         .onChange(of: model.focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
@@ -156,16 +184,79 @@ struct MainView: View {
     }
     #endif
 
-    /// Folds an open first column while the chat column or a portrait window wants the width, and brings it back once
-    /// neither does — only if the shell folded it; one hidden by hand stays hidden.
+    /// Folds an open first column while the chat column, task right sidebar, or a portrait window
+    /// wants the width, and brings it back once none does — only if the shell folded it; one hidden
+    /// by hand stays hidden.
     private func refold() {
-        let wantsFold = wikiChatColumn || portrait
+        let wantsFold = wikiChatColumn || portrait || taskSidebarColumn
         if wantsFold, columnVisibility == .all {
             folded = true
             columnVisibility = .doubleColumn
         } else if !wantsFold, folded {
             columnVisibility = .all
         }
+    }
+
+    /// The active session conversation shown in the Agents detail pane, or nil when composing,
+    /// viewing a guest/machine draft, or on another section.
+    private var activeConversationSessionID: String? {
+        guard model.selectedSection == .agents,
+              !model.composingAgentSession,
+              model.guestSessionID == nil,
+              model.machineDraftRunnerID == nil else { return nil }
+        return model.selectedAgentSessionID
+    }
+
+    #if os(iOS)
+    /// Width of the docked right sidebar beside an iPad conversation, or `nil` when not docked
+    /// (portrait, narrow Split View, non-conversation page, or no task open).
+    private var iPadTaskSidebarWidth: CGFloat? {
+        guard activeConversationSessionID != nil, model.taskOverPageID != nil,
+              let width = TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: Double(windowWidth), isPortrait: portrait)
+        else { return nil }
+        return CGFloat(width)
+    }
+
+    /// Whether the task panel is docked as a trailing column beside the iPad conversation.
+    private var iPadTaskSidebarDocked: Bool {
+        iPadTaskSidebarWidth != nil
+    }
+    #endif
+
+    /// The task right sidebar open as a trailing column beside an iPad conversation, folding the
+    /// leftmost rail like `wikiChatColumn` so the conversation keeps its width.
+    private var taskSidebarColumn: Bool {
+        #if os(iOS)
+        return iPadTaskSidebarDocked
+        #else
+        return false
+        #endif
+    }
+
+    private struct TaskSidebarSyncKey: Equatable {
+        let sessionID: String?
+        let taskID: String?
+        let trashed: Bool
+        let roomy: Bool
+    }
+
+    private var taskSidebarRoomy: Bool {
+        #if os(iOS)
+        TaskRunSidebarLayout.iPadRoomy(windowWidth: Double(windowWidth), isPortrait: portrait)
+        #else
+        macTaskSidebarRoomy
+        #endif
+    }
+
+    private var taskSidebarSyncKey: TaskSidebarSyncKey {
+        let sid = activeConversationSessionID
+        let session = sid.flatMap { model.session(id: $0) }
+        return TaskSidebarSyncKey(
+            sessionID: sid,
+            taskID: session?.taskId,
+            trashed: session?.effectiveLifecycleState == .trash,
+            roomy: taskSidebarRoomy
+        )
     }
 
     /// The wiki chat open as a column beside the Wiki's page — the inspector, not a phone's sheet.
@@ -405,6 +496,13 @@ struct SectionSidebar: View {
                 model.openMachineDraft(runnerID)
             case .project(let id):
                 model.openProjectSessions(id, inColumn: true)
+                // Wide-screen sidebar lights the coordinator's workspace, not the project row
+                // (web TasksSidePanel, owner 2026-11-14). Sync immediately when the workspace did not change.
+                let resolved = modelSelection
+                if selection != resolved {
+                    applied = resolved
+                    selection = resolved
+                }
             case .guestSession(let id):
                 model.openGuestSession(id)
             case .none:
@@ -500,7 +598,7 @@ struct SectionSidebar: View {
         }
     }
 
-    /// The Workspaces one line each, in the drawer's runner-stable order, then a Set up row per machine
+    /// The Workspaces one line each, in the web's global workspace order, then a Set up row per machine
     /// with no workspace. One flat ForEach over `AgentListLogic.sidebarRows`, one view per row. Each row shows
     /// its ⌘1…⌘9 the whole time, as the web's rail shows its shortcut hints (owner ruling 4: the Mac's real ones).
     private func workspaceRows(shortcutIndex: [String: Int]) -> some View {
@@ -565,9 +663,8 @@ struct SectionSidebar: View {
         }
     }
 
-    /// The workspace's own session list, off any project's sessions page or folder page that covered it.
+    /// The workspace's own session list, off any folder page that covered it.
     private func openWorkspace(_ id: String) {
-        if model.selectedAgentID == id, model.projectSessionsColumn != nil { model.leaveProjectSessions() }
         if model.selectedAgentID == id, model.folderColumn != nil { model.leaveFolder() }
         model.openAgent(id)
     }
@@ -589,21 +686,16 @@ struct SectionSidebar: View {
         }
     }
 
-    /// An open project: its title, and the drawer's one trailing mark — what waits on you, or its work
-    /// in flight. Drawn from the snapshot's row, one view per row.
+    /// An open project: the web's `ProjectRow` — a status dot centred in the icon column (grey when
+    /// idle, breathing brand blue while work is in flight), the title, and the amber count at the far
+    /// end when items wait on you. Both can show at once.
     private func projectRow(_ row: SidebarProjectRow) -> some View {
         HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-            SidebarIcon(systemImage: AppSection.projects.systemImage, selected: selection == .project(row.id))
+            SidebarProjectDot(working: row.working)
             Text(row.title).lineLimit(1)
             Spacer(minLength: 6)
-            switch row.mark {
-            case .needsYou(let count):
-                NeedsYouCountCapsule(count: count)
-            case .running:
-                SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Running")
-            case .idle:
-                EmptyView()
+            if row.needsYou > 0 {
+                NeedsYouCountCapsule(count: row.needsYou)
             }
         }
         .sidebarRow(.project(row.id), selection: $selection)
@@ -644,6 +736,161 @@ private struct SidebarIcon: View {
             .font(.orbitSidebarIcon)
             .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
             .frame(width: 20)
+    }
+}
+
+/// A sidebar project row's leading status dot (`.tp-project-mark` / `.tp-list-dot` on the web):
+/// 7pt circle centred in the 20pt icon column so project titles align with the rows above. Static
+/// `--dot-idle` when quiet; `--brand` with a GPU-composited pulse while work is in flight.
+private struct SidebarProjectDot: View {
+    let working: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.liveRowCues) private var liveRowCues
+
+    var body: some View {
+        Group {
+            if working && !reduceMotion && liveRowCues {
+                MacPulsingDotView(color: OrbitTokens.Palette.brand, period: 1.4)
+            } else {
+                Circle()
+                    .fill(working ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .help(working ? "Work in flight" : "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(working ? "Work in flight" : "")
+        .accessibilityHidden(!working)
+    }
+}
+
+/// GPU-composited CoreAnimation pulsing dot for macOS (`.tp-list-dot.running` / `tp-list-dot-pulse`):
+/// avoids `TimelineView(.animation)` waking SwiftUI on every frame.
+private struct MacPulsingDotView: NSViewRepresentable {
+    let color: Color
+    let period: Double
+
+    func makeNSView(context: Context) -> PulsingDotNSView {
+        PulsingDotNSView(color: color, period: period)
+    }
+
+    func updateNSView(_ view: PulsingDotNSView, context: Context) {
+        view.update(color: color, period: period)
+    }
+
+    final class PulsingDotNSView: NSView {
+        private let haloLayer = CALayer()
+        private let dotLayer = CALayer()
+        private var currentColor: Color
+        private var currentNSColor: NSColor
+        private var period: Double
+
+        override var intrinsicContentSize: NSSize { NSSize(width: 20, height: 20) }
+
+        init(color: Color, period: Double) {
+            self.currentColor = color
+            self.currentNSColor = NSColor(color)
+            self.period = period
+            super.init(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+            wantsLayer = true
+            layer?.masksToBounds = false
+
+            haloLayer.opacity = 0
+            for sub in [haloLayer, dotLayer] {
+                sub.bounds = CGRect(x: 0, y: 0, width: 7, height: 7)
+                sub.cornerRadius = 3.5
+                sub.position = CGPoint(x: 10, y: 10)
+                sub.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer?.addSublayer(sub)
+            }
+            applyColor()
+            ensurePulseAnimation()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            haloLayer.position = center
+            dotLayer.position = center
+            CATransaction.commit()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyColor()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                applyColor()
+                ensurePulseAnimation()
+            }
+        }
+
+        func update(color: Color, period: Double) {
+            if color != currentColor {
+                currentColor = color
+                currentNSColor = NSColor(color)
+                applyColor()
+            }
+            if period != self.period {
+                self.period = period
+                haloLayer.removeAnimation(forKey: "pulse")
+                dotLayer.removeAnimation(forKey: "pulse")
+            }
+            ensurePulseAnimation()
+        }
+
+        private func applyColor() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                let cg = self.currentNSColor.cgColor
+                self.haloLayer.backgroundColor = cg
+                self.dotLayer.backgroundColor = cg
+                CATransaction.commit()
+            }
+        }
+
+        private func ensurePulseAnimation() {
+            let offset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+            if haloLayer.animation(forKey: "pulse") == nil {
+                let scale = CABasicAnimation(keyPath: "transform.scale")
+                scale.fromValue = 1.0
+                scale.toValue = 15.0 / 7.0
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0.5
+                fade.toValue = 0.0
+                let group = CAAnimationGroup()
+                group.animations = [scale, fade]
+                group.duration = period / 2.0
+                group.autoreverses = true
+                group.repeatCount = .infinity
+                group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                group.isRemovedOnCompletion = false
+                group.timeOffset = offset
+                haloLayer.add(group, forKey: "pulse")
+            }
+            if dotLayer.animation(forKey: "pulse") == nil {
+                let breath = CABasicAnimation(keyPath: "opacity")
+                breath.fromValue = 1.0
+                breath.toValue = 0.6
+                breath.duration = period / 2.0
+                breath.autoreverses = true
+                breath.repeatCount = .infinity
+                breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                breath.isRemovedOnCompletion = false
+                breath.timeOffset = offset
+                dotLayer.add(breath, forKey: "pulse")
+            }
+        }
     }
 }
 
@@ -789,6 +1036,7 @@ extension SectionSidebar {
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
     let isAdmin: Bool
+    var collapsed: Bool = false
     @State private var hovering = false
 
     var body: some View {
@@ -803,17 +1051,21 @@ struct AccountFooter: View {
                     accountActions
                 }
             } label: {
-                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium.
+                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: 10) {
+                    if collapsed { Spacer(minLength: 0) }
                     AccountAvatar(name: display)
-                    Text(display ?? "Account")
-                        .font(.orbitSidebarLabel.weight(.medium))
-                        .lineLimit(1)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    if !collapsed {
+                        Text(display ?? "Account")
+                            .font(.orbitSidebarLabel.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                    }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight, alignment: .leading)
+                .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
+                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight,
+                       alignment: collapsed ? .center : .leading)
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                         .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
@@ -826,6 +1078,7 @@ struct AccountFooter: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .onHover { hovering = $0 }
+            .help(collapsed ? (display ?? "Account") : "")
         }
         .padding(OrbitTokens.Space.sidebarInset)
     }
@@ -851,8 +1104,12 @@ struct MacPagePanel: View {
     let section: AppSection
     /// Set while Settings or a machine is open: the panel is then the web's settings page, with no list and no detail.
     var settingsNav: SettingsMacNav? = nil
+    /// Reports whether this panel currently has room to dock a task right sidebar beside the conversation.
+    @Binding var taskSidebarRoomy: Bool
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
+    /// Measured total width available to the main panel and an optional docked right sidebar.
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
         let detail = showsDetail
@@ -861,46 +1118,72 @@ struct MacPagePanel: View {
             && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
-        HStack(spacing: 0) {
-            if !pageOnly {
-                VStack(spacing: 0) {
-                    if let settingsNav {
-                        SettingsMacContent(nav: settingsNav)
-                    } else {
-                        MacPageHeader(section: section)
-                        SectionContent(section: section)
-                            .frame(maxHeight: .infinity)
+        let activeConversation = section == .agents
+            && !model.composingAgentSession
+            && model.guestSessionID == nil
+            && model.machineDraftRunnerID == nil
+            && model.selectedAgentSessionID != nil
+        let availableDetailWidth = Double(panelWidth - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+        let dockedSidebarWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: availableDetailWidth)
+        let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
+        HStack(spacing: OrbitTokens.Space.panelGap) {
+            HStack(spacing: 0) {
+                if !pageOnly {
+                    VStack(spacing: 0) {
+                        if let settingsNav {
+                            SettingsMacContent(nav: settingsNav)
+                        } else {
+                            MacPageHeader(section: section)
+                            SectionContent(section: section)
+                                .frame(maxHeight: .infinity)
+                        }
                     }
+                    .frame(width: detail && fixedDetail == nil ? width : nil)
+                    .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
                 }
-                .frame(width: detail && fixedDetail == nil ? width : nil)
-                .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
+                if detail {
+                    if let fixedDetail {
+                        if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+                    } else if !pageOnly {
+                        ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
+                                                         set: { listWidths[section] = $0 }),
+                                          range: range.min...range.max)
+                    }
+                    // The page is kept mounted under the task, so the conversation's scroll position and
+                    // its live transcript are exactly what closing returns to. When docked beside a
+                    // conversation, the task renders in the trailing panel instead of covering this pane.
+                    ZStack {
+                        SectionDetail(section: section)
+                            .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+                        if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+                    }
+                    .frame(width: fixedDetail, alignment: .leading)
+                    .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
+                    .clipped()
+                }
             }
-            if detail {
-                if let fixedDetail {
-                    if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
-                } else if !pageOnly {
-                    ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
-                                                     set: { listWidths[section] = $0 }),
-                                      range: range.min...range.max)
-                }
-                // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to.
-                ZStack {
-                    SectionDetail(section: section)
-                        .accessibilityHidden(model.taskOverPageID != nil)
-                    if model.taskOverPageID != nil { TaskOverPagePanel() }
-                }
-                .frame(width: fixedDetail, alignment: .leading)
-                .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
-                .clipped()
+            // The rows scroll under the panel's bottom corners, not past them.
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                                              bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+            .background { panelSurface }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if dockedTask, let dockedSidebarWidth {
+                TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
+                    .frame(width: CGFloat(dockedSidebarWidth))
+                    .frame(maxHeight: .infinity)
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                                                      bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+                    .background { panelSurface }
             }
         }
-        // The rows scroll under the panel's bottom corners, not past them.
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
-                                          bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
-        .background { panel }
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+        .onChange(of: dockedSidebarWidth != nil, initial: true) { _, roomy in
+            taskSidebarRoomy = roomy
+        }
     }
 
     /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in
@@ -913,10 +1196,10 @@ struct MacPagePanel: View {
         return model.drive?.selection.count == 1 ? 280 : 0
     }
 
-    /// `.app-shell .app-main > .app-view`: white, a 1pt `--border-subtle` edge, 12pt corners, a faint shadow, the
-    /// canvas showing 8pt around it (none on the sidebar's side, where `.app-main` has no left padding). It runs up
-    /// under the window's see-through toolbar to 8pt below the window's top, as the web's panel starts.
-    private var panel: some View {
+    /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt
+    /// `--border-subtle` edge, 12pt corners, a faint shadow, running up under the window's
+    /// see-through toolbar to 8pt below the window's top, as the web's panels start.
+    private var panelSurface: some View {
         RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
             .fill(OrbitTokens.Palette.bgBase)
             .overlay(
@@ -925,10 +1208,7 @@ struct MacPagePanel: View {
             )
             .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
             .padding(.top, OrbitTokens.Space.panelGap)
-            .padding(.bottom, OrbitTokens.Space.panelGap)
-            .padding(.trailing, OrbitTokens.Space.panelGap)
             .ignoresSafeArea(.container, edges: .top)
-            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
     }
 
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
@@ -941,6 +1221,7 @@ struct MacPagePanel: View {
         case .agents:
             return model.guestSessionID != nil || model.machineDraftRunnerID != nil
                 || model.composingAgentSession || model.selectedAgentSessionID != nil
+                || model.macProjectColumnAddress != nil
         case .projects:
             return model.selectedProjectID != nil
                 || (model.nav.taskDetailOnTop != nil && model.nav.projectBeneathTask != nil)
@@ -1002,10 +1283,9 @@ private struct MacPageHeader: View {
     private var title: String? {
         switch section {
         case .agents:
-            // A workspace's own list heads itself, with its view menu, New session and search beside the name
-            // (`AgentPanes.macListHeader`); a project's or a folder's page in the column keeps this one.
-            if model.projectSessionsColumn == nil, model.folderColumn == nil { return nil }
-            return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
+            // A workspace's list and its folders' pages head themselves (`AgentPanes.macListHeader`),
+            // and a project's sessions page stands in the right-hand column with its own header.
+            return nil
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil
         case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
@@ -1029,10 +1309,12 @@ private struct MacPageHeader: View {
     }
 }
 
-/// The line between a page's list and its detail: 1pt `--border-subtle`, dragged to resize the list.
-private struct ListColumnDivider: View {
+/// The line between a page's list and its detail (or a conversation and a trailing column): 1pt
+/// `--border-subtle`, dragged to resize the adjacent column.
+struct ListColumnDivider: View {
     @Binding var width: CGFloat
     let range: ClosedRange<CGFloat>
+    var invertDrag: Bool = false
     @State private var dragStart: CGFloat?
 
     var body: some View {
@@ -1051,7 +1333,8 @@ private struct ListColumnDivider: View {
                             .onChanged { value in
                                 let start = dragStart ?? width
                                 if dragStart == nil { dragStart = width }
-                                width = min(max(start + value.translation.width, range.lowerBound), range.upperBound)
+                                let delta = invertDrag ? -value.translation.width : value.translation.width
+                                width = min(max(start + delta, range.lowerBound), range.upperBound)
                             }
                             .onEnded { _ in dragStart = nil }
                     )
@@ -1252,35 +1535,45 @@ struct ComingSoon: View {
 /// the reader back exactly where they were.
 struct TaskOverPagePanel: View {
     @Environment(AppModel.self) private var model
+    /// Docked as a right sidebar beside a conversation (`docs/task-run-sidebar-design.md`).
+    var docked = false
+    /// The conversation beside which this task is docked, if any.
+    var hereSessionID: String? = nil
 
     var body: some View {
         if let taskID = model.taskOverPageID {
-            #if os(iOS)
-            // The task page's own actions (⋯, Share, Delete) are toolbar items, so the phone's
-            // panel gives them the bar they live in, with Close beside them.
-            NavigationStack {
-                TaskDetailPage(taskID: taskID, overPage: true)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { closeButton }
-                    }
-            }
-            .background(.background)
-            #else
-            // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
-            // the panel's own bar carries the one control the page does not: Close.
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    closeButton
+            if docked {
+                TaskDetailPage(taskID: taskID, overPage: true, docked: true, hereSessionID: hereSessionID) {
+                    model.closeTaskOverPageFromUser(inSessionID: hereSessionID)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.bar)
-                Divider()
-                TaskDetailPage(taskID: taskID, overPage: true)
+            } else {
+                #if os(iOS)
+                // The task page's own actions (⋯, Share, Delete) are toolbar items, so the phone's
+                // panel gives them the bar they live in, with Close beside them.
+                NavigationStack {
+                    TaskDetailPage(taskID: taskID, overPage: true)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { closeButton }
+                        }
+                }
+                .background(.background)
+                #else
+                // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
+                // the panel's own bar carries the one control the page does not: Close.
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        closeButton
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar)
+                    Divider()
+                    TaskDetailPage(taskID: taskID, overPage: true)
+                }
+                .background(.background)
+                #endif
             }
-            .background(.background)
-            #endif
         }
     }
 
@@ -1293,3 +1586,17 @@ struct TaskOverPagePanel: View {
         .keyboardShortcut(.cancelAction)
     }
 }
+
+#if os(iOS)
+private struct IPadTaskSidebarWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// Width of the docked Task right sidebar beside an iPad conversation, or `nil` when not docked.
+    var iPadTaskSidebarWidth: CGFloat? {
+        get { self[IPadTaskSidebarWidthKey.self] }
+        set { self[IPadTaskSidebarWidthKey.self] = newValue }
+    }
+}
+#endif

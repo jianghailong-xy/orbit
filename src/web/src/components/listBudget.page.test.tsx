@@ -321,8 +321,7 @@ describe('W5: a page load reads the Open list once', () => {
     expect(calls.filter((call) => isOpenList(call.path)).map((call) => call.path)).toEqual([
       `/sessions?runnerId=${RUNNER_ID}&workspaceId=${WORKSPACE_ID}&view=open&limit=40`,
     ]);
-    expect(calls.filter((call) => isScheduledRuns(call.path)).map((call) => call.path), 'the Scheduled runs row reads once')
-      .toEqual([`/sessions?runnerId=${RUNNER_ID}&workspaceId=${WORKSPACE_ID}&view=open&scheduled=1`]);
+    expect(calls.filter((call) => isScheduledRuns(call.path)), 'the list never reads scheduled=1').toEqual([]);
   }, 30_000);
 
   it('on a reload of a session’s page', async () => {
@@ -330,8 +329,8 @@ describe('W5: a page load reads the Open list once', () => {
     sidebarProjects = [SIDEBAR_PROJECT];
     await load(`/sessions/${LOOSE.id}`);
     const lists = calls.filter((call) => (call.path.startsWith('/sessions?') || call.path.startsWith('/sessions/listing?'))
-      && !call.path.includes('projectId=') && !isScheduledRuns(call.path));
-    expect(calls.filter((call) => isScheduledRuns(call.path)), 'the Scheduled runs row reads once').toHaveLength(1);
+      && !call.path.includes('projectId='));
+    expect(calls.filter((call) => isScheduledRuns(call.path)), 'the list never reads scheduled=1').toEqual([]);
     expect(lists.map((call) => call.path), 'the session page read a list it does not show, or its own twice').toHaveLength(1);
     expect(isFirstListingPage(lists[0].path)).toBe(true);
   }, 30_000);

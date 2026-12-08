@@ -381,10 +381,9 @@ class SessionListPageShellTest {
         compose.onAllNodes(hasContentDescription("Folder view", substring = true)).assertCountEquals(0)
     }
 
-    @Test fun scheduledRunsKeepTheirFolderAndViewWhenReturningFromTheSession() {
+    @Test fun scheduledRunsAreNotShownAtTheTopOfTheSessionList() {
         val run = NavShell.row(NavShell.RUN, "Completed run", fields = ""","runSource":"SCHEDULE"""")
         NavShell.lifecycle = NavShell.lifecycle + (NavShell.RUN to "COMPLETED")
-        NavShell.scheduled = mapOf("completed" to listOf(run))
         NavShell.extra = mapOf("completed" to listOf(run))
         signIn()
         val folder = hasTestTag("folder-row:scheduled")
@@ -392,31 +391,15 @@ class SessionListPageShellTest {
         await { exists(review) }
         compose.onNode(folder).assertDoesNotExist()
         compose.pickFromSessionOptions("Completed")
-        await { exists(folder) }
+        await { exists(hasText("No completed sessions")) }
+        compose.onNode(folder).assertDoesNotExist()
         compose.onNode(session).assertDoesNotExist()
-        compose.onNode(folder).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick)).performClick()
-        await { exists(session) }
-        compose.onNode(hasText("Scheduled runs") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
-        compose.onNode(hasText("Alpha · Completed") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
-        // Scheduled runs' menu is the view alone (iOS): nobody renames or tags it.
-        compose.onNodeWithContentDescription("Session view, Completed").performClick()
-        compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).assertDoesNotExist()
-        compose.onNode(hasText("Completed") and hasAnyAncestor(isPopup())).performClick()   // the view it is in: closes the menu
-        compose.onNode(session).performClick()
-        await { exists(hasContentDescription("Session actions")) }
-        compose.onNodeWithContentDescription("Back").performClick()
-        await { exists(session) }
-
-        NavShell.scheduled = emptyMap()
-        app().realtime.refreshDirectory()
-        await { exists(hasText("No scheduled runs here.")) }
+        assertFalse(NavShell.calls.any { it.contains("scheduled=1") })
     }
 
-    @Test fun scheduleHistoryOpensTheSessionInItsOwnWorkspacesScheduledRunsFolder() {
+    @Test fun scheduleHistoryOpensTheSessionDirectlyAndBackReturnsToScheduled() {
         NavShell.scheduleHistory = true
         NavShell.lifecycle = NavShell.lifecycle + (NavShell.RUN to "COMPLETED")
-        NavShell.scheduled = mapOf("completed" to listOf(NavShell.row(
-            NavShell.RUN, "Completed run", fields = ""","runSource":"SCHEDULE"""")))
         signIn()
         await { exists(review) }
         openDrawer()
@@ -427,20 +410,9 @@ class SessionListPageShellTest {
         await { exists(hasTestTag("schedule-history-run")) }
         compose.onNodeWithTag("schedule-history-run").performClick()
         await { exists(hasContentDescription("Session actions")) && ObjectId.same(app().realtime.state.value.session?.id, NavShell.RUN) }
-        // The folder under the session is put there once its detail is read (its workspace and lifecycle); a Back before that goes to
-        // the schedule, so the detail is what Back waits for, however long a loaded host takes to answer it.
-        await { app().realtime.state.value.session?.takeIf { ObjectId.same(it.id, NavShell.RUN) }?.snapshot?.detail != null }
-        // Pushed pages carry back and their own actions, not a trailing drawer button (as on iOS): Back lands in the
-        // workspace's Scheduled runs folder, and Back again on that workspace's list, where the leading drawer opens on it.
         compose.onNodeWithContentDescription("Back").performClick()
-        await { exists(hasRowMenu("Options for Completed run")) }
-        compose.onNode(hasText("Scheduled runs") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
-        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
-        compose.onNodeWithContentDescription("Back").performClick()
-        await { exists(hasContentDescription("Open navigation")) }
-        openDrawer()
-        await { exists(drawerRow("Alpha") and isSelected()) }
-        compose.onNodeWithTag("drawer:scheduled").assertIsNotSelected()
+        await { exists(schedule) }
+        assertFalse(NavShell.calls.any { it.contains("scheduled=1") })
     }
 
     /** A filed session opened by a link from outside the app (or a push, a share) lands with its folder's page under it: Back reaches its row, and

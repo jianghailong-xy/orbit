@@ -170,7 +170,7 @@ class DshStackDeviceTest {
         compose.waitUntil(60_000) { has(hasText("Allow") and hasClickAction()) && has(hasText("Deny") and hasClickAction()) }
         assertFalse("no Allow & remember on Harness", has(hasText("Allow & remember", substring = true)))
         // The card's head — the tool and its command — then its doors: the transcript's viewport holds one at a time here.
-        reveal(hasText("Decisions and requests"))
+        reveal(hasTestTag("interaction-cards"))
         capture("a07d-stack-approval-card")
         scrollTo(hasText("Deny") and hasClickAction())
         capture("a07d-stack-approval-doors")
