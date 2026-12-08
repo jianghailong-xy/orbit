@@ -1,6 +1,6 @@
 # Agent-First Landing: Policy-Governed Verification Over Thin Platform Primitives
 
-> Status: approved design, **Revision 2** (owner ruled on R1–R6 and D1–D6 on 2026-12-07; revised same day to incorporate Gemini 4 Carbon's codebase-grounded red-team review `35ARK5bYtCXkE9aexkFUw`; ready for Phase 1 implementation — nothing here is built yet).
+> Status: **implemented** (Revision 2, owner rulings R1–R6 and D1–D6 locked on 2026-12-07; Phases 1–3 shipped on 2026-12-08 including migrations `2230`–`2231`, `2235`–`2236`, and `2254_retire_v1_landing_checks`, three-client UI parity, and archival of superseded v1 contract sections).
 > Date: 2026-12-07.
 > Previews (attachments from design session): Settings before/after (`35AOgHpEPO8uit0tUn1DN`), Start Card (`35AOgI7YgHfibr3rHMxZA`), Landings live & receipt (`35AOgIP0QpGDnYZ3Byc1E`), Failure & escalation (`35AOgIdpDaehx6jV32wnz`), Coordinator chat inline live card (`35ASIkB105PSmCgytKV7f`).
 > Builds on:

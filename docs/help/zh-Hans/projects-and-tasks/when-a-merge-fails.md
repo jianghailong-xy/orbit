@@ -1,30 +1,28 @@
 ---
 title: 任务无法合并到 main
-summary: 合入冲突或合并检查失败意味着什么，以及如何让工作合入。
+summary: 合入冲突或 Policy Agent 验收失败意味着什么，以及如何让工作合入。
 ---
 
-合入会把任务的工作与最新代码合并，并在合并后的代码树上运行合并检查。任一步失败时，什么都不会被推送，任务保留它的工作。
+候选代码树进入 `main` 之前，Orbit 会先准备组合树，再由独立的 Policy Agent 对照你的 **Landing policy** 进行验收（包括 Shell 检查与运行时 Verifier）。任一步冲突或失败时，什么都不会被推送，目标分支保持原样。
 
-## 任务会显示什么
+## 合入记录会显示什么
 
 | 状态 | 发生了什么 |
 | --- | --- |
-| **Landing conflict**（“Could not merge · conflict”） | 任务的改动和更新的改动碰到了相同的行。 |
-| **Landing checks failed**（“checks failed · exit N after …”） | 合并成功了，但合并检查在合并后的代码树上失败。 |
-| **A check timed out on the combined tree** | 检查超过了时间限制。 |
+| **Landing conflict**（“Could not merge · conflict”） | 候选改动与 `main` 上的新提交碰到了相同的行。 |
+| **Landing checks failed**（“checks failed · exit N after …”） | Shell 命令或运行时 Verifier 步骤失败，或 Policy Agent 签字 `FAIL`。 |
+| **Step stalled** | Shell 检查超过静默上限无任何输出，已被平台中止。 |
 | **Landing error**（“Stopped with an error”） | 其他原因让它停止，例如机器掉线。 |
 
-合入页面还会说明是否有内容被推送。“Nothing was pushed” 表示 main 未被改动。
+合入回执还会确认是否有内容被推送。“Nothing was pushed” 表示 `main` 未被改动。
 
 ## 怎么做
 
-1. 从任务或项目的 **Landings** 窗口打开这次合入并阅读失败原因。检查失败时，输出会显示哪个测试坏了。
-2. 选择一个操作：
-   - **Retry** 重新运行合入，例如在测试偶发失败或机器恢复之后。
-   - **Re-run the check** 结束本次检查，并在同一个候选上排队下一次检查。
-   - **Abandon** 只是结束它；工作回到你手上。
-3. 对于冲突或真正的测试失败，修复方式是新的工作：让任务的会话或项目的协调者 rebase 到最新 main 并修复。用 **Open Task** 或 **Open Coordinator** 过去。
+1. 从协调者对话、任务页或项目的 **Landings** 窗口打开这次合入，查看 Policy Agent 摘要、失败日志尾部或 Verifier 截图。
+2. 单任务失败时，Orbit 会自动把失败回执交回原任务会话，让它在自己的分支上修复。
+3. 批次冲突或跨任务失败时，项目协调者会收到完整回执并决定修复、拆分或升级。
+4. 你可以点击 **Cancel** 中止进行中的落地，或通过 **Open Task** / **Open Coordinator** 直接介入。
 
-协调者会自己处理冲突和失败的检查；你会看到 **Coordinator is resolving it**。它处理不了时，卡片会显示 **It is yours**。
+协调者处理失败时，界面会显示 **Coordinator is resolving it**。若需要人工判断或协调者失去响应，事项会直接出现在 **Needs you** 中。
 
 完整指南：[合并到 main](orbit:/help/projects-and-tasks/merging-to-main) 和 [Onboarding, step 7](../../../onboarding.md#7-recovery-when-a-run-stops)。
