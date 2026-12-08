@@ -36,6 +36,20 @@ export const WIKI_REPO_OP_FOLDER_CAPABILITY = 'wiki-repo-op-folder/v1';
  */
 export const WIKI_REPO_OP_PROBE_CAPABILITY = 'wiki-repo-op-probe/v1';
 
+/**
+ * The version of the snapshot index a current runner builds (contract `repoOps.indexVersion`; 1: the eight languages'
+ * symbols, T13/T14). Its Go twin is `wikiRepoIndexVersion` in `src/runner-go/wiki_repo_ops.go`. A runner reports it with
+ * every snapshot it builds and the server keeps it on the snapshot; one kept before that, or by a runner that reports
+ * none, is 0. A snapshot below this is not held for skipping (`wikiRepoSnapshotIsCurrent`): the next job asks for the
+ * same commit again and its new index replaces the old.
+ */
+export const WIKI_REPO_INDEX_VERSION = 1;
+
+/** Whether a snapshot built at `indexVersion` may be skipped by commit: it is the current index, or a newer one. */
+export function wikiRepoSnapshotIsCurrent(indexVersion: number | null | undefined): boolean {
+  return typeof indexVersion === 'number' && indexVersion >= WIKI_REPO_INDEX_VERSION;
+}
+
 /** What the health line says of a folder that is not git when the runner cannot read folders yet (design §4.3). */
 export const WIKI_REPO_UPGRADE_TO_READ_FOLDERS = 'Upgrade the runner to read folders';
 

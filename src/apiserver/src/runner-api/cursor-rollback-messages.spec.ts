@@ -289,6 +289,7 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
     [AgentProvider.OPENCODE, OPENCODE_RUNNER_UPGRADE_ERROR],
     [AgentProvider.ANTIGRAVITY, ANTIGRAVITY_RUNNER_UPGRADE_ERROR],
     [AgentProvider.DSH, DSH_RUNNER_UPGRADE_ERROR],
+    // 2227's Grok Build, gated the same way.
     [AgentProvider.GROK, GROK_RUNNER_UPGRADE_ERROR],
     [AgentProvider.CURSOR, CURSOR_RUNNER_UPGRADE_ERROR],
   ]);

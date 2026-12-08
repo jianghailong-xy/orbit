@@ -76,6 +76,7 @@ import {
   type WikiRepoOps,
   type WikiRepoOpWake,
   type WikiRepoSnapshotRead,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -505,7 +506,8 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     const opId = wikiPlanOpId(`wiki-plan-snapshot:${job.id}:${job.attempts}`);
     try {
       if (!(await readWikiRepoOp(prisma, { id: opId, ownerId: job.ownerId }))) {
-        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha: held?.sha ?? null } });
+        const skipSha = await wikiRepoSnapshotSkipSha(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha } });
       }
       const settled = await waitForWikiRepoOp(prisma, {
         id: opId,

@@ -32,6 +32,7 @@ import {
   WikiRepoOpWaitTimedOut,
   type WikiRepoOps,
   type WikiRepoOpWake,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -238,8 +239,8 @@ class WikiImportRun {
       const opId = wikiImportSnapshotOpId(job.id);
       try {
         if (!(await readWikiRepoOp(prisma, { id: opId, ownerId: job.ownerId }))) {
-          const held = await readWikiRepoSnapshot(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
-          await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha: held?.sha ?? null } });
+          const skipSha = await wikiRepoSnapshotSkipSha(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+          await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha } });
         }
         const settled = await waitForWikiRepoOp(prisma, {
           id: opId,

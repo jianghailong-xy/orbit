@@ -324,6 +324,11 @@ export interface ChatHostStore {
   closed: string;
   open: string;
   width: string;
+  /**
+   * A host whose panel opens only on a press of the page's own button (Scheduled's header Chat): whether it was left
+   * open, per scope on the device (local storage). Absent on a host that opens by default where it docks.
+   */
+  shown?: string;
 }
 
 export const WIKI_CHAT_STORE: ChatHostStore = {
@@ -355,6 +360,18 @@ export function writeWikiChatClosed(spaceSlug: string, closed: boolean, key: str
   } catch {
     // Storage refused: the panel opens by default again next time, which is the lesser loss.
   }
+}
+
+/**
+ * Whether the panel was left open on this device, for a host that opens only on a press (`ChatHostStore.shown`): kept
+ * across tabs and restarts until the button or ✕ closes it. Not set, it is closed: such a panel never opens by itself.
+ */
+export function readChatHostShown(scope: string, key: string): boolean {
+  return readWikiChatClosed(scope, key);
+}
+
+export function writeChatHostShown(scope: string, shown: boolean, key: string): void {
+  writeWikiChatClosed(scope, shown, key);
 }
 
 /**
@@ -425,13 +442,21 @@ export function wikiChatPanelWidth(
   dragged: number | null,
   windowWidth: number,
   fixed: number | null = null,
+  range: ChatPanelRange | null = null,
 ): number | null {
   const { share, initial, cap, min } = WIKI_CHAT_WIDTH.panel;
   if (layout === 'sheet') return null;
   if (layout !== 'wide' || dragged === null || !Number.isFinite(dragged)) {
     return fixed ?? Math.min(cap, Math.max(initial, Math.round(windowWidth * share)));
   }
-  return Math.min(wikiChatPanelMax(windowWidth), Math.max(min, Math.round(dragged)));
+  const bounds = range ?? { min, max: wikiChatPanelMax(windowWidth) };
+  return Math.min(bounds.max, Math.max(bounds.min, Math.round(dragged)));
+}
+
+/** Where a host holds its panel's drag (Scheduled: 400 to 480, design §6); absent, 320 to half the window. */
+export interface ChatPanelRange {
+  min: number;
+  max: number;
 }
 
 /** Whether the open panel pushes the page over (it docks) rather than lying over it. */
@@ -553,6 +578,16 @@ export interface WikiChatAttachments {
   files?: WikiChatFiles | null;
   /** The owner crossed the files out of this message. */
   filesCrossed?: boolean;
+  /** Scheduled: the row selected in the list, as one chip that follows the selection (design §2.4). */
+  schedule?: WikiChatSchedule | null;
+  /** The owner crossed the schedule out of this message. */
+  scheduleCrossed?: boolean;
+}
+
+/** The schedule selected on the Scheduled page: its id and the title the chip shows. */
+export interface WikiChatSchedule {
+  id: string;
+  title: string;
 }
 
 /** The rows selected in Drive's list: their entry ids and names, in list order. */
@@ -565,6 +600,8 @@ export type WikiChatAttachAction =
   | { type: 'follow'; page: WikiChatPage | null }
   | { type: 'files'; files: WikiChatFiles | null }
   | { type: 'crossFiles' }
+  | { type: 'schedule'; schedule: WikiChatSchedule | null }
+  | { type: 'crossSchedule' }
   | { type: 'crossPage' }
   | { type: 'quote'; quote: WikiChatQuote }
   | { type: 'crossQuote' }
@@ -584,6 +621,12 @@ export function wikiChatAttach(state: WikiChatAttachments, action: WikiChatAttac
     case 'files':
       if (JSON.stringify(state.files ?? null) === JSON.stringify(action.files)) return state;
       return { ...state, files: action.files, filesCrossed: false };
+    case 'schedule':
+      if (JSON.stringify(state.schedule ?? null) === JSON.stringify(action.schedule)) return state;
+      // Selecting another row swaps the chip, and a swapped-in chip is on again.
+      return { ...state, schedule: action.schedule, scheduleCrossed: false };
+    case 'crossSchedule':
+      return { ...state, scheduleCrossed: true };
     case 'crossFiles':
       return { ...state, filesCrossed: true };
     case 'crossPage':
@@ -593,7 +636,7 @@ export function wikiChatAttach(state: WikiChatAttachments, action: WikiChatAttac
     case 'crossQuote':
       return { ...state, quote: null };
     case 'sent':
-      return { page: state.page, pageCrossed: false, quote: null, files: state.files ?? null, filesCrossed: false };
+      return { page: state.page, pageCrossed: false, quote: null, files: state.files ?? null, filesCrossed: false, schedule: state.schedule ?? null, scheduleCrossed: false };
   }
 }
 
@@ -640,6 +683,11 @@ export function wikiChatPageSection(state: WikiChatReading, slug: string, keys: 
 /** The files chip the composer shows: the selection, unless crossed out. */
 export function wikiChatShownFiles(state: WikiChatAttachments): WikiChatFiles | null {
   return state.filesCrossed || !state.files || state.files.ids.length === 0 ? null : state.files;
+}
+
+/** The schedule chip the composer shows: the selected row, unless crossed out. */
+export function wikiChatShownSchedule(state: WikiChatAttachments): WikiChatSchedule | null {
+  return state.scheduleCrossed ? null : state.schedule ?? null;
 }
 
 /** What the composer shows, which is exactly what the message sends. */

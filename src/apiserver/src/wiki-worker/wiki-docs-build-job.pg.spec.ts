@@ -43,7 +43,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient } from '@prisma/client';
-import { toUuid, WIKI_DOCS_BUILD_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
+import { toUuid, WIKI_DOCS_BUILD_JOB, WIKI_REPO_INDEX_VERSION, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -362,7 +362,7 @@ function playRunner(h: Harness, runnerId: string, tree: () => Tree, hold: { read
           const held = await h.prisma.wikiRepoSnapshot.findFirst({ where: { sha: at.sha }, select: { sha: true } });
           result = op.input.skipSha === at.sha && held
             ? { sha: at.sha, skipped: true }
-            : { sha: at.sha, index: JSON.stringify({ sha: at.sha, files: Object.entries(at.files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [at.sha] }) };
+            : { sha: at.sha, index: JSON.stringify({ sha: at.sha, files: Object.entries(at.files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [at.sha] }), indexVersion: WIKI_REPO_INDEX_VERSION };
         } else {
           const items = (op.input.items as Array<{ path: string; maxChars?: number }>) ?? [];
           let chars = 0;
