@@ -25,8 +25,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.orbitd.android.ui.LocalOrbitColors
 import org.commonmark.node.*
 import org.commonmark.node.Text as MarkdownLiteral
 import org.commonmark.parser.Parser
@@ -89,17 +91,18 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
     val sessionId = LocalReaderResources.current?.sessionId
     val docImages = remember(nodes, sessionId) { collectMarkdownImages(nodes, sessionId) }
     val tailNode = (blocks.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { takesTail(it) }
+    val resolvedStyle = if (bodyStyle.color == Color.Unspecified) bodyStyle.copy(color = LocalOrbitColors.current.transcriptInk) else bodyStyle
     CompositionLocalProvider(LocalMarkdownImages provides docImages) {
         SelectionContainer(modifier) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                blocks.forEach { block ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                blocks.forEachIndexed { index, block ->
                     when (block) {
-                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, bodyStyle)
+                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, resolvedStyle, isFirst = index == 0)
                         is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
                         is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
                     }
                 }
-                if (tailNode == null) tail?.let { Text(it, style = bodyStyle) }
+                if (tailNode == null) tail?.let { Text(it, style = resolvedStyle) }
             }
         }
     }
@@ -114,26 +117,30 @@ private fun takesTail(node: Node): Boolean = when (node) {
 
 @Composable
 private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedString? = null,
-    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge, isFirst: Boolean = false) {
     when (node) {
         is Heading -> Text(if (tail != null) inline(node, open) + tail else inline(node, open), style = when (node.level) {
-            1 -> MaterialTheme.typography.headlineLarge
-            2 -> MaterialTheme.typography.headlineMedium
+            1 -> MaterialTheme.typography.headlineMedium
+            2 -> MaterialTheme.typography.titleLarge
             else -> MaterialTheme.typography.titleMedium
-        }, modifier = Modifier.semantics { heading() })
+        }.let { if (bodyStyle.color != Color.Unspecified) it.copy(color = bodyStyle.color) else it },
+            modifier = Modifier.padding(top = if (isFirst) 0.dp else 6.dp).semantics { heading() })
         is FencedCodeBlock -> CodeText(node.literal.trimEnd('\n'), node.info.substringBefore(' '))
         is IndentedCodeBlock -> CodeText(node.literal.trimEnd('\n'))
         is ThematicBreak -> HorizontalDivider()
         is BlockQuote -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle) } }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle, isFirst = true) } }
         }
-        is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            node.children().forEachIndexed { index, child ->
-                Row {
-                    Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp), style = bodyStyle)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val items = node.children()
-                        child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle) }
+        is BulletList, is OrderedList -> {
+            val markerColor = LocalOrbitColors.current.transcriptInk.copy(alpha = 0.72f)
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                node.children().forEachIndexed { index, child ->
+                    Row {
+                        Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp), style = bodyStyle, color = markerColor)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val items = node.children()
+                            child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle, isFirst = true) }
+                        }
                     }
                 }
             }
@@ -221,22 +228,31 @@ private fun inline(node: Node, open: (String) -> Unit): AnnotatedString {
 }
 
 @Composable
-private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedString {
+private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
-    val background = MaterialTheme.colorScheme.surfaceVariant
+    val orbitColors = LocalOrbitColors.current
+    val background = if (bilingual) orbitColors.bilingualCodeBg else orbitColors.codeChipBg
+    val strongWeight = if (bilingual) FontWeight.Medium else FontWeight.SemiBold
     val resources = LocalReaderResources.current
     val findHighlight = LocalFindHighlight.current
-    val base = remember(nodes, color, background, open, resources) { buildAnnotatedString {
+    val base = remember(nodes, color, background, strongWeight, bilingual, open, resources) { buildAnnotatedString {
+        fun isQuietBilingualFileLink(dest: String): Boolean {
+            if (!bilingual) return false
+            if (dest.startsWith("orbit-attachment:") || dest.startsWith("file://")) return true
+            return !dest.contains("://") && !dest.startsWith("orbit-") && !dest.startsWith("mailto:")
+        }
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
                 is MarkdownLiteral -> append(n.literal)
                 is SoftLineBreak, is HardLineBreak -> append("\n")
-                is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { children() }
+                is StrongEmphasis -> withStyle(SpanStyle(fontWeight = strongWeight)) { children() }
                 is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children() }
                 is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { children() }
-                is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = background)) { append(n.literal) }
-                is Link -> {
+                is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em, background = background)) { append(n.literal) }
+                is Link -> if (isQuietBilingualFileLink(n.destination)) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
+                } else {
                     val dest = n.destination
                     val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
                     withLink(LinkAnnotation.Clickable(dest,
@@ -272,9 +288,9 @@ internal fun markdownInline(source: String, open: (String) -> Unit = {}): Annota
 
 /** Inline-only Markdown (code spans, emphasis, strikethrough, links) with line breaks kept (iOS `BilingualEnglishView.inline`). */
 @Composable
-internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}): AnnotatedString {
+internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}, bilingual: Boolean = false): AnnotatedString {
     val nodes = remember(source) { inlineOnlyParser.parse(mendCjkMarkdown(source)).children() }
-    val parts = nodes.map { inlineNodes(listOf(it), open) }
+    val parts = nodes.map { inlineNodes(listOf(it), open, bilingual = bilingual) }
     return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
 }
 
