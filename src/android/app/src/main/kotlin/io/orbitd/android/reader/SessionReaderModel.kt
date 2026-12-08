@@ -150,8 +150,17 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         val after = mutable.value.window.newerAfter ?: return
         page { old ->
             val loaded = read { api.page("after" to "$after") }
-            old.copy(window = old.window.newer(loaded), targetSeq = bookmark.seq.takeIf { it > 0 },
-                targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
+            val prevFirst = old.window.events.firstOrNull()?.seq
+            val next = old.window.newer(loaded)
+            val trimmedHead = prevFirst != null && next.events.firstOrNull()?.seq != prevFirst
+            val anchorSeq = if (trimmedHead) bookmark.seq.takeIf { it > 0 } ?: after else null
+            val anchorOffset = if (anchorSeq != null && bookmark.seq > 0) bookmark.offset else 0
+            old.copy(
+                window = next,
+                targetSeq = anchorSeq,
+                targetOffset = anchorOffset,
+                targetTick = if (trimmedHead) old.targetTick + 1 else old.targetTick,
+            )
         }
     }
     fun show(seq: Long, highlight: Boolean = true) {

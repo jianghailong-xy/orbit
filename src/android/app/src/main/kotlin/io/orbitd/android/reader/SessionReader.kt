@@ -669,6 +669,20 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
         model.older()
     }
+    // Mirror iOS `ConsoleView` (.bottom when detached): scrolling the bottom spinner into view
+    // pulls the next newer history page automatically once placement and any pending re-pin settle.
+    val newerVisible by remember(list) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "newer" } }
+    }
+    val newestSeq = state.window.events.lastOrNull()?.seq
+    LaunchedEffect(model, newerVisible, state.window.newerAfter, newestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick) {
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!newerVisible || state.window.newerAfter == null || state.loading || state.denied) return@LaunchedEffect
+        withFrameNanos { }
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!newerVisible || state.window.newerAfter == null || state.loading || state.denied) return@LaunchedEffect
+        model.newer()
+    }
     // A state the side reads, so a request or inline exception that arrives after the first composition steers it too.
     val firstBelowHost by rememberUpdatedState(belowRows.firstOrNull()?.rowId?.let(cardHostIndex))
     val readerSide by remember(list) { derivedStateOf {
@@ -1088,7 +1102,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // A turn running now, read at the live tail: only there is the window's newest head the turn in hand. Not a run that is
                 // merely live: a turn stopped without a `turn_end` would count up for as long as the session waits (iOS reads `.running` too).
                 val sessionLive = live != null && (worktreeState.detail ?: snapshotDetail)?.let(::resolvedRunState) == "RUNNING"
-                val displayedLoading = state.loading
                 // The message a runner update holds: the last one the reader sent, whose foot row says why (board 2 ⑤). None while the
                 // session is not held by an update, and none off the live tail.
                 // A turn on the queued tail the update holds says so on its own line instead (docs/mocks/queued-card-runner-updating ②).
@@ -1327,7 +1340,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                         itemIdx++
                     }
-                    item(key = "newer") { if (displayedWindow.newerAfter != null) TextButton(enabled = !displayedLoading, onClick = model::newer) { Text("Load newer messages") } }
+                    item(key = "newer") {
+                        if (displayedWindow.newerAfter != null) Box(
+                            // Extra bottom padding clears the floating jump-to-latest disc (30..70 dp above bottom) so the spinner stays visible while loading.
+                            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 36.dp)
+                                .testTag("transcript-load-newer")
+                                .semantics { contentDescription = "Loading newer messages…" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     itemIdx++
                     tailCardsIndex[0] = itemIdx
                     item(key = "interaction-cards") {
