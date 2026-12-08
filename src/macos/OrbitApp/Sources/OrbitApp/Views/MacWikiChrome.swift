@@ -67,14 +67,25 @@ private struct MacWikiCrumbLink: View {
 /// `--bg-hover` on hover and `--brand-tint` when active.
 struct MacWikiTocButton<Label: View>: View {
     let active: Bool
-    var height: CGFloat = 32
-    var leadingPadding: CGFloat = 8
-    var trailingPadding: CGFloat = 8
-    var showsActiveBackground: Bool = true
+    var height: CGFloat
+    var leadingPadding: CGFloat
+    var trailingPadding: CGFloat
+    var showsActiveBackground: Bool
     let action: () -> Void
-    @ViewBuilder let label: () -> Label
+    let label: Label
 
     @State private var hovering = false
+
+    init(active: Bool, height: CGFloat = 32, leadingPadding: CGFloat = 8, trailingPadding: CGFloat = 8,
+         showsActiveBackground: Bool = true, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.active = active
+        self.height = height
+        self.leadingPadding = leadingPadding
+        self.trailingPadding = trailingPadding
+        self.showsActiveBackground = showsActiveBackground
+        self.action = action
+        self.label = label()
+    }
 
     private var fill: Color {
         if active && showsActiveBackground {
@@ -85,7 +96,7 @@ struct MacWikiTocButton<Label: View>: View {
 
     var body: some View {
         Button(action: action) {
-            label()
+            label
                 .padding(.leading, leadingPadding)
                 .padding(.trailing, trailingPadding)
                 .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
@@ -99,11 +110,15 @@ struct MacWikiTocButton<Label: View>: View {
 
 /// Hover highlight for the space picker trigger in the directory column's top bar (`.wk-name-title .wk-select`).
 struct MacWikiSpaceTrigger<Label: View>: View {
-    @ViewBuilder let label: () -> Label
+    let label: Label
     @State private var hovering = false
 
+    init(@ViewBuilder label: () -> Label) {
+        self.label = label()
+    }
+
     var body: some View {
-        label()
+        label
             .padding(.horizontal, 6)
             .frame(height: 32)
             .background(hovering ? OrbitTokens.Palette.bgHover : Color.clear,
@@ -116,12 +131,20 @@ struct MacWikiSpaceTrigger<Label: View>: View {
 /// A bordered desktop Wiki card (`.wk-home > .wk-pl-cat`, `.wk-card`, `.wk-settings-card`): white surface,
 /// 1pt `--border-subtle` edge, 10pt corners.
 struct MacWikiCard<Content: View>: View {
-    var borderColor: Color = OrbitTokens.Palette.borderSubtle
-    var backgroundColor: Color = OrbitTokens.Palette.bgBase
-    @ViewBuilder let content: () -> Content
+    var borderColor: Color
+    var backgroundColor: Color
+    let content: Content
+
+    init(borderColor: Color = OrbitTokens.Palette.borderSubtle,
+         backgroundColor: Color = OrbitTokens.Palette.bgBase,
+         @ViewBuilder content: () -> Content) {
+        self.borderColor = borderColor
+        self.backgroundColor = backgroundColor
+        self.content = content()
+    }
 
     var body: some View {
-        content()
+        content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(backgroundColor, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
             .overlay(
@@ -133,24 +156,24 @@ struct MacWikiCard<Content: View>: View {
 
 /// A hoverable clickable list row inside a desktop Wiki card.
 struct MacWikiHoverRow<Content: View>: View {
-    var verticalPadding: CGFloat = 10
-    var horizontalPadding: CGFloat = 18
+    var verticalPadding: CGFloat
+    var horizontalPadding: CGFloat
     let action: () -> Void
-    @ViewBuilder let label: () -> Content
+    let label: Content
 
     @State private var hovering = false
 
     init(verticalPadding: CGFloat = 10, horizontalPadding: CGFloat = 18,
-         action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Content) {
+         action: @escaping () -> Void, @ViewBuilder label: () -> Content) {
         self.verticalPadding = verticalPadding
         self.horizontalPadding = horizontalPadding
         self.action = action
-        self.label = label
+        self.label = label()
     }
 
     var body: some View {
         Button(action: action) {
-            label()
+            label
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
