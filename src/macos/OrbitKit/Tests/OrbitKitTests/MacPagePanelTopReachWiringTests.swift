@@ -57,6 +57,24 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         )
     }
 
+    func testMacShellDrawsFlatSidebarOnCanvasWithoutNavigationSplitViewGlassCard() throws {
+        let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        let macShell = try slice(main, from: "#else\n            // The web's shell", to: ".tint(OrbitTokens.Palette.brand)")
+
+        XCTAssertFalse(
+            macShell.contains("NavigationSplitView("),
+            "macOS shell must not use NavigationSplitView so macOS 26 does not wrap the sidebar in a floating glass card"
+        )
+        XCTAssertTrue(
+            macShell.contains("SidebarResizeHandle("),
+            "flat macOS sidebar keeps drag-to-resize on its trailing seam"
+        )
+        XCTAssertTrue(
+            macShell.contains(".background(OrbitTokens.Palette.canvas.ignoresSafeArea())"),
+            "macOS shell paints the flat canvas behind the sidebar and panel"
+        )
+    }
+
     func testWindowAndDetailChromeClearsToolbarBackdropAndSplitSeparators() throws {
         let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
         XCTAssertTrue(platform.contains("window.styleMask.insert(.fullSizeContentView)"))

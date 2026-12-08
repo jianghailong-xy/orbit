@@ -77,6 +77,14 @@ struct OrbitApp: App {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
+            // ⌥⌘S → toggle the flat Mac sidebar (replaces NavigationSplitView's built-in sidebar menu item).
+            CommandGroup(replacing: .sidebar) {
+                Button("Toggle Sidebar") {
+                    NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(!model.signedIn)
+            }
             // ⌘⇧F → toggle the main window in/out of full screen. macOS's built-in "Enter Full
             // Screen" lives in the View menu under ⌃⌘F; this adds the ⌘⇧F combo as well and keeps
             // it next to the system item.

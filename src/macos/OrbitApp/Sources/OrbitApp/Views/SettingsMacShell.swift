@@ -62,7 +62,8 @@ struct SettingsMacSidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(OrbitTokens.Palette.canvas)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
         .task { await model.agents?.loadOwnKeys() }
