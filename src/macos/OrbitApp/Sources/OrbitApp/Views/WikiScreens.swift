@@ -231,6 +231,21 @@ struct WikiDetailPane: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        #if os(macOS)
+        if let id = model.selectedWikiEntryID {
+            drawerOverUnderlying { WikiEntryView(entryID: id).id(id) }
+        } else if let run = model.nav.selectedWikiRunID {
+            drawerOverUnderlying { WikiRunView(changesetID: run).id(run) }
+        } else {
+            standardPane
+        }
+        #else
+        standardPane
+        #endif
+    }
+
+    @ViewBuilder
+    private var standardPane: some View {
         if let id = model.selectedWikiEntryID {
             WikiEntryView(entryID: id).id(id)
         } else if model.nav.wikiReviewOnTop {
@@ -261,6 +276,54 @@ struct WikiDetailPane: View {
             WikiHomeView(rowNavigation: .selection)
         }
     }
+
+    #if os(macOS)
+    /// Web `.wk-with-drawer`: keeps the underlying page visible behind a subtle scrim and slides a 560pt
+    /// drawer over its trailing edge, dismissed by clicking the scrim, pressing Esc, or the drawer's `×`.
+    private func drawerOverUnderlying<Drawer: View>(@ViewBuilder _ drawer: () -> Drawer) -> some View {
+        ZStack(alignment: .trailing) {
+            underlyingView
+                .allowsHitTesting(false)
+            Color.black.opacity(0.18)
+                .ignoresSafeArea()
+                .onTapGesture { model.nav.pop() }
+            drawer()
+                .frame(maxWidth: 560, maxHeight: .infinity)
+                .background(OrbitTokens.Palette.bgBase)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 16, x: -4, y: 0)
+        }
+        .onExitCommand { model.nav.pop() }
+    }
+
+    /// The page beneath the top `.wikiEntry` or `.wikiRun` frame (mirroring `EntryRoute` & `RunRoute`).
+    @ViewBuilder
+    private var underlyingView: some View {
+        let beneath = model.nav.path.dropLast().last
+        switch beneath {
+        case .wikiActivity?:
+            WikiActivityView()
+        case .wikiDoc(let slug, let section)?:
+            WikiDocScreen(address: WikiDocAddress(slug: slug, section: section)).id(WikiDocAddress(slug: slug, section: section))
+        case .wikiArticle(let topic, let part)?:
+            WikiArticleScreen(address: WikiArticleAddress(topic: topic, part: part)).id(WikiArticleAddress(topic: topic, part: part))
+        case .wikiBrowse?:
+            WikiBrowseScreen()
+        case .wikiIndex?:
+            WikiIndexScreen()
+        case .wikiPlan(let version)?:
+            WikiPlanScreen(address: WikiPlanAddress(version: version)).id(WikiPlanAddress(version: version))
+        case .wikiPlanDoc(let slug, let version)?:
+            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug)).id(WikiPlanAddress(version: version, doc: slug))
+        case .wikiPlanSection(let slug, let index, let version)?:
+            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug, section: index)).id(WikiPlanAddress(version: version, doc: slug, section: index))
+        default:
+            WikiHomeView(rowNavigation: .selection)
+        }
+    }
+    #endif
 }
 
 /// The Wiki section reached on an account the server has not switched the wiki on for — a link, or a
@@ -404,6 +467,14 @@ struct WikiTopicEntriesPage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiTopicEntriesPage(title: title, entries: entries, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 Text(title)

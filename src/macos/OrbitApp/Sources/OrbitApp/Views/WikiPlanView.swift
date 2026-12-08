@@ -68,6 +68,15 @@ struct WikiPlanPage: View {
     private var inForce: Bool { shown?.status == .confirmed && state.confirmed?.version == shown?.version }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiPlanPage(state: state, shown: shown, base: base, versions: versions, jobCard: jobCard,
+                        written: written, busy: busy, refused: refused, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             ForEach(WikiPlanLogic.PageSection.allCases, id: \.self) { section in
                 self.section(section)
@@ -775,6 +784,14 @@ struct WikiPlanDocPage: View {
     @State private var allCovers = false
 
     var body: some View {
+        #if os(macOS)
+        MacWikiPlanDocPage(shown: shown, doc: doc, canEdit: canEdit, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             ForEach(WikiPlanLogic.DocSection.allCases, id: \.self) { section in
                 self.section(section)
@@ -929,6 +946,14 @@ struct WikiPlanSectionPage: View {
     private var section: WikiPlanLogic.ShownSection { doc.sections[index] }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiPlanSectionPage(shown: shown, doc: doc, index: index, canEdit: canEdit, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             ForEach(WikiPlanLogic.SectionSection.allCases, id: \.self) { part in
                 self.part(part)

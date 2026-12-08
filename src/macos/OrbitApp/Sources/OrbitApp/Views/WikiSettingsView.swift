@@ -60,6 +60,15 @@ struct WikiSettingsPage: View {
     private var maintenance: WikiMaintenanceSettings { space.settings?.maintenance ?? .default }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiSettingsPage(space: space, workspaces: workspaces, workspaceLabel: workspaceLabel,
+                            server: server, trashed: trashed, health: health, now: now, busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         Form {
             Section {
                 Text([space.slug, space.repoUrlNorm].compactMap { $0 }.joined(separator: " · "))
