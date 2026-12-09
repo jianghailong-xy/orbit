@@ -27,10 +27,12 @@ import (
 // stream, claims the row with it and falls back. A claim waits for the apiserver's answer before the
 // run loop does anything else, so a claim is never processed after a later relay attach.
 
-// directFirstWait is the wait before trying again after a failure or a loss. Tests shorten it.
-var directFirstWait = 10 * time.Second
+// directFirstWait is the wait before trying again after a failure or a loss. Tests shorten it; the
+// direct-path lab (sandbox_mount_lab_test.go) puts directRetryWait back.
+var directFirstWait = directRetryWait
 
 const (
+	directRetryWait  = 10 * time.Second
 	directDialBudget = 5 * time.Second // the new NetworkPolicy reaches the node meanwhile (0.17-1.7 s measured)
 	directDialEvery  = 200 * time.Millisecond
 	directMaxWait    = 5 * time.Minute
