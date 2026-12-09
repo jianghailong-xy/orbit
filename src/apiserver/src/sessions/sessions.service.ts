@@ -4424,7 +4424,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld, capacityHeld] = await Promise.all([
+    const [active, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4433,6 +4433,7 @@ export class SessionsService {
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
+      this.pausedCoordinatorEndedWorkspaces(ownerId),
     ]);
     const counts = new Map<
       string,
@@ -4449,6 +4450,10 @@ export class SessionsService {
       if (session.workspaceId) row(session.workspaceId).active = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
+    for (const { workspaceId, coordinatorId } of coordinatorEnded) {
+      if (coordinatorId && tallies.needsYou.has(coordinatorId)) continue;
+      row(workspaceId).needsYou += 1;
+    }
     for (const session of tallies.running) row(session.workspaceId).running += 1;
     for (const session of tallies.jobs) {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
@@ -4658,9 +4663,38 @@ export class SessionsService {
     return { needsYou, running: runningHere, jobs: jobsHere };
   }
 
+  /** Open projects paused because their coordinator ended (`COORDINATOR_ENDED`): their project rows sit in
+   *  Needs you so the workspace rail counts them too. */
+  private async pausedCoordinatorEndedWorkspaces(
+    ownerId: string,
+  ): Promise<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>> {
+    return this.prisma.$queryRaw<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>>(Prisma.sql`
+      SELECT p.id::text AS "projectId",
+             COALESCE(c.workspace_id, m.workspace_id)::text AS "workspaceId",
+             c.id::text AS "coordinatorId"
+        FROM project p
+        LEFT JOIN session c ON c.id = p.coordinator_session_id AND c.deleted_at IS NULL
+        LEFT JOIN LATERAL (
+          SELECT s.workspace_id
+            FROM session s
+           WHERE s.owner_id = p.owner_id
+             AND s.completed_at IS NULL AND s.archived_at IS NULL AND s.deleted_at IS NULL
+             AND s.workspace_id IS NOT NULL
+             AND s.kind = 'CONVERSATION'
+             AND (${sessionProjectMembershipSql('s')} ->> 'projectId')::uuid = p.id
+           LIMIT 1
+        ) m ON true
+       WHERE p.owner_id = ${ownerId}::uuid
+         AND p.paused_at IS NOT NULL
+         AND p.paused_reason = 'COORDINATOR_ENDED'
+         AND p.status = 'OPEN'
+         AND COALESCE(c.workspace_id, m.workspace_id) IS NOT NULL`);
+  }
+
   /** Of these sessions, the ones the workspace list folds into a project row rather than listing
-   *  (`workspaceSessionCounts`): a member of a project whose coordinator is not known to run in another
-   *  workspace than the session's own. */
+   *  (`workspaceSessionCounts`): a non-coordinator member of a project whose coordinator is not known to run
+   *  in another workspace than the session's own. A failed coordinator puts its own project row in Needs you,
+   *  so it is never folded out. */
   private async foldedFailures(ids: readonly string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -4670,7 +4704,8 @@ export class SessionsService {
       ) m
       JOIN project p ON p.id = m.project_id::uuid
       LEFT JOIN session c ON c.id = p.coordinator_session_id
-      WHERE c.workspace_id IS NULL OR c.workspace_id = m.workspace_id`);
+      WHERE (c.workspace_id IS NULL OR c.workspace_id = m.workspace_id)
+        AND (p.coordinator_session_id IS NULL OR m.id <> p.coordinator_session_id)`);
     return new Set(rows.map((row) => row.id));
   }
 
@@ -5389,8 +5424,11 @@ export class SessionsService {
     // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
     // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
     const [found, tallied] = await Promise.all([
-      projectIds.length === 0 ? [] : this.prisma.$queryRaw<Array<{ projectId: string } & Partial<ListingCoordinator>>>(Prisma.sql`
-        SELECT p.id AS "projectId", c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
+      projectIds.length === 0 ? [] : this.prisma.$queryRaw<
+        Array<{ projectId: string; pausedAt: Date | null; pausedReason: string | null } & Partial<ListingCoordinator>>
+      >(Prisma.sql`
+        SELECT p.id AS "projectId", p.paused_at AS "pausedAt", p.paused_reason AS "pausedReason",
+               c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
           FROM project p
           LEFT JOIN LATERAL (
@@ -5406,6 +5444,9 @@ export class SessionsService {
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
     ]);
     const coordinators = new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null]));
+    const pausedCoordinatorEnded = new Set(
+      found.filter((row) => row.pausedAt != null && row.pausedReason === 'COORDINATOR_ENDED').map((row) => row.projectId),
+    );
     // The filed sessions running a task they created: a folder row lights for them too. Read with the tallies only,
     // so only where folder rows are built, and only for the sessions filed in a folder.
     const filedIds = folders.length === 0 ? [] : sessions.filter((session) => session.folderId).map((session) => session.id);
@@ -5420,6 +5461,7 @@ export class SessionsService {
       sessions,
       coordinators,
       folders,
+      pausedCoordinatorEnded,
       activity: activity && {
         needsYou: new Set(activity.needsYou.keys()),
         running: new Set(activity.running.map((session) => session.id)),
