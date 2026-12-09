@@ -57,6 +57,13 @@ struct ConsoleView: View {
     /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu
     /// or the Mac toolbar.
     @State private var settingsSession: Session?
+    #if os(macOS)
+    /// The transcript's jump-up pill, which the header draws in its row (`MacJumpUp`).
+    @State private var jumpUp = MacJumpUp()
+    /// The header row's width, inside its gutters: the pill is centred on it and the title stops
+    /// short of the pill's half (web `.workspace-header.has-jump .workspace-header-main`).
+    @State private var headerRowWidth: CGFloat = 0
+    #endif
     /// The ⋯ menu's Rename… (web double-clicks its header title). Seeded from the session's own
     /// title — not `SessionHeader.title`, whose agent-name fallback would otherwise be typed in as if
     /// it were the name. The menu is the phone's nav bar's and the Mac header's (`macHeader`).
@@ -190,11 +197,16 @@ struct ConsoleView: View {
         #else
         let showsStatusBar = true
         #endif
-        let transcript = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
-                                        reviewingCard: approvalReview != nil || promotionReview != nil,
-                                        questionWidth: navTitleWidth,
-                                        readingBack: $readingBack, bandFolded: foldsBand(console),
-                                        bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
+        let base = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
+                                  reviewingCard: approvalReview != nil || promotionReview != nil,
+                                  questionWidth: navTitleWidth,
+                                  readingBack: $readingBack, bandFolded: foldsBand(console),
+                                  bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
+        #if os(macOS)
+        let transcript = base.reportingJumpUp(to: jumpUp)
+        #else
+        let transcript = base
+        #endif
         #if os(iOS)
         if #available(iOS 26.0, *) {
             VStack(spacing: 0) {
@@ -221,6 +233,17 @@ struct ConsoleView: View {
         VStack(spacing: 0) {
             macHeader
             transcript
+                // The web's wide header has no rule: the conversation fades out as it scrolls up to
+                // the title row, the way it fades into the composer, and keeps the fade's room clear
+                // at its top (docs/mocks/session-header-compact).
+                .contentMargins(.top, Self.headerFade, for: .scrollContent)
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [OrbitTokens.Palette.bgBase, OrbitTokens.Palette.bgBase.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.headerFade)
+                        .padding(.trailing, 16)   // the scrollbar knob stays clear, as under the composer fade
+                        .allowsHitTesting(false)
+                }
             composerBand(console)
         }
         #endif
@@ -233,17 +256,18 @@ struct ConsoleView: View {
     /// the title's row alone (owner, 2026-11-26); the list's row and Session settings carry them.
     @ViewBuilder private var macHeader: some View {
         let session = appModel.session(id: sessionID)
+        let pillShown = jumpUp.reading.draws
         HStack(spacing: 8) {
-            Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
-                .font(.orbitHeader)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityAddTraits(.isHeader)
-            if let session { SessionCoordinatorBadge(session: session) }
-            if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
-                macTaskBadge(session)
+            HStack(spacing: 8) {
+                macHeaderTitle(session)
+                if let session { SessionCoordinatorBadge(session: session) }
+                if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                    macTaskBadge(session)
+                }
             }
+            // With the pill in the row, the title stops short of its half (web: `calc(50% - 210px - 12px)`).
+            .frame(maxWidth: pillShown ? max(0, headerRowWidth / 2 - Self.headerPillMaxWidth / 2 - 12) : nil,
+                   alignment: .leading)
             Spacer(minLength: 8)
             if let session {
                 HStack(spacing: 12) {
@@ -277,10 +301,47 @@ struct ConsoleView: View {
         }
         // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel.
         .frame(height: 24)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
+        // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
+        // the owner 2026-12-09: in the title bar rather than over the messages).
+        .overlay {
+            if pillShown {
+                MacJumpUpPill(jumpUp: jumpUp)
+                    .frame(maxWidth: Self.headerPillMaxWidth)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: pillShown)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
         .padding(.top, 20)
-        .padding(.bottom, 10)
+        // The web's 4px under the row; the transcript's fade (`headerFade`) is the rest of the gap.
+        .padding(.bottom, 4)
+    }
+
+    /// The fade under the header row (web `.workspace-sessions { padding-top: 16px }` and its mask).
+    private static let headerFade: CGFloat = 16
+
+    /// The pill's widest in the header row (web `.workspace-header-jump { max-width: 420px }`).
+    private static let headerPillMaxWidth: CGFloat = 420
+
+    /// The session's title, which opens its settings as the web's title does (`.workspace-name-button`,
+    /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
+    @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
+        let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+            .font(.orbitHeader)
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        if let session, session.effectiveLifecycleState != .trash, session.isLanding != true {
+            Button { settingsSession = session } label: { title.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Session settings")
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            title.accessibilityAddTraits(.isHeader)
+        }
     }
 
     /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`
@@ -1364,6 +1425,10 @@ struct TranscriptView: View {
     /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
     /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
     var showsStatusBar = true
+    #if os(macOS)
+    /// Where the jump-up pill's state goes: the console's header draws it, as the web's header row does.
+    var jumpUp: MacJumpUp? = nil
+    #endif
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
@@ -1990,17 +2055,20 @@ struct TranscriptView: View {
         #endif
         #if os(macOS)
         // No band of the question (docs/mocks/macos-web-alignment, ruling 3): the web's pill instead
-        // (`jumpUpPill`, the owner 2026-11-25), floating over the top of the transcript while the
-        // reader is off the live tail.
-        .overlay(alignment: .top) {
-            if !hidesStickyQuestion, !atBottom || console.detached {
-                jumpUpPill(proxy)
-                    .padding(.top, 8)
-                    .padding(.horizontal, 16)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+        // (`jumpUpPill`, the owner 2026-11-25), drawn in the header row (`ConsoleView.macHeader`, the
+        // owner 2026-12-09: in the title bar, as the web's wide window has it). The transcript knows
+        // where the reader is, so it says what the pill shows and does what it asks.
+        // The actions are handed over with each reading, so they act on the transcript as it is
+        // now: this view is kept across a session switch, its console swapped under it.
+        .onChange(of: jumpUpReading, initial: true) { _, reading in
+            guard let jumpUp else { return }
+            jumpUp.reading = reading
+            jumpUp.toQuestion = { id in
+                landing = nil   // the reader's own jump: a row held in place lets go
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
             }
+            jumpUp.toStart = { jumpToStart(proxy) }
         }
-        .animation(.easeOut(duration: 0.15), value: stuckID == nil)
         #endif
         .animation(.easeOut(duration: 0.15), value: atBottom)
         .animation(.easeOut(duration: 0.15), value: stranded)
@@ -2525,54 +2593,14 @@ struct TranscriptView: View {
     #endif
 
     #if os(macOS)
-    /// The way back up while the reader is off the tail, as the web's header pill (`jumpUpPill` in
-    /// WorkspaceView.tsx): the person's last question above the fold first — a press lands it at the
-    /// top — and the way back to the beginning beside it as an icon. With no question of theirs above,
-    /// the way back alone, while there is history left to page in.
-    @ViewBuilder private func jumpUpPill(_ proxy: ScrollViewProxy) -> some View {
-        if let q = stuckBubble {
-            let shown = SessionTranslation.shownUserText(q.text, q.translation, flipped: false)
-            HStack(spacing: 0) {
-                Button {
-                    landing = nil   // the reader's own jump: a row held in place lets go
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(q.id, anchor: .top) }
-                } label: {
-                    Text(shown)
-                        .font(.orbitSubtext.weight(.medium)).foregroundStyle(.primary)
-                        .lineLimit(1).truncationMode(.tail)
-                        .padding(.leading, 14).padding(.trailing, 10)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to your last question")
-                .help(shown)
-                Divider()
-                Button { jumpToStart(proxy) } label: {
-                    Image(systemName: "chevron.up.2")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                        .frame(width: 36)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to the beginning")
-                .help("Jump to the beginning")
-            }
-            .frame(height: 30)
-            .jumpUpCapsule()
-            .frame(maxWidth: 560)
-        } else if console.state.hasMoreOlder {
-            Button { jumpToStart(proxy) } label: {
-                Label("Jump to the beginning", systemImage: "arrow.up")
-                    .font(.orbitSubtext).foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(JumpUpSegmentStyle())
-            .jumpUpCapsule()
+    /// What the header's jump-up pill shows (`MacJumpUpPill`): off the live tail, the person's last
+    /// question above the fold, and whether there is history left to page in.
+    private var jumpUpReading: MacJumpUp.Reading {
+        guard !hidesStickyQuestion, !atBottom || console.detached else { return .hidden }
+        let question = stuckBubble.map {
+            MacJumpUp.Question(id: $0.id, text: SessionTranslation.shownUserText($0.text, $0.translation, flipped: false))
         }
+        return MacJumpUp.Reading(shown: true, question: question, hasMoreOlder: console.state.hasMoreOlder)
     }
 
     /// Back to the conversation's first message: page the history in (at most `jumpToStartPages`
@@ -3507,6 +3535,17 @@ private struct RecapVisit: Equatable {
 // `WikiChatViews.swift`: a custom init in another file leaves the private `@State` default-value
 // expressions unresolved at link time under Xcode 27.0's Swift 6.4 IRGen (the symbol is emitted
 // file-private but referenced from the other file).
+#if os(macOS)
+extension TranscriptView {
+    /// This transcript, saying what the header's jump-up pill shows (`MacJumpUp`).
+    func reportingJumpUp(to jumpUp: MacJumpUp) -> TranscriptView {
+        var copy = self
+        copy.jumpUp = jumpUp
+        return copy
+    }
+}
+#endif
+
 extension TranscriptView {
     init(wikiChat console: ConsoleModel) {
         self.console = console
@@ -3562,6 +3601,71 @@ private struct MacProjectSessionsHeaderButton: View {
 #endif
 
 #if os(macOS)
+/// The jump-up pill between the transcript, which knows where the reader is and can scroll, and the
+/// header, which draws the pill in its row as the web's wide window does (`.workspace-header-jump`).
+@MainActor @Observable final class MacJumpUp {
+    struct Question: Equatable { let id: String; let text: String }
+    struct Reading: Equatable {
+        var shown: Bool
+        var question: Question?
+        var hasMoreOlder: Bool
+        static let hidden = Reading(shown: false, question: nil, hasMoreOlder: false)
+        /// Drawn at all: with a question above, or alone as the way back while history is left.
+        var draws: Bool { shown && (question != nil || hasMoreOlder) }
+    }
+    var reading = Reading.hidden
+    @ObservationIgnored var toQuestion: ((String) -> Void)?
+    @ObservationIgnored var toStart: (() -> Void)?
+}
+
+/// The pill itself (web `jumpUpPill`): the person's last question first — a press lands it at the top —
+/// and the way back to the beginning beside it as a double chevron; with no question, the way back alone.
+struct MacJumpUpPill: View {
+    let jumpUp: MacJumpUp
+
+    var body: some View {
+        let reading = jumpUp.reading
+        if let q = reading.question {
+            HStack(spacing: 0) {
+                Button { jumpUp.toQuestion?(q.id) } label: {
+                    Text(q.text)
+                        .font(.orbitSubtext.weight(.medium)).foregroundStyle(.primary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .padding(.leading, 14).padding(.trailing, 10)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(JumpUpSegmentStyle())
+                .accessibilityLabel("Jump to your last question")
+                .help(q.text)
+                Divider()
+                Button { jumpUp.toStart?() } label: {
+                    Image(systemName: "chevron.up.2")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        .frame(width: 36)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(JumpUpSegmentStyle())
+                .accessibilityLabel("Jump to the beginning")
+                .help("Jump to the beginning")
+            }
+            .frame(height: 30)
+            .jumpUpCapsule()
+        } else if reading.hasMoreOlder {
+            Button { jumpUp.toStart?() } label: {
+                Label("Jump to the beginning", systemImage: "arrow.up")
+                    .font(.orbitSubtext).foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(JumpUpSegmentStyle())
+            .jumpUpCapsule()
+        }
+    }
+}
+
 /// One segment of the jump-up pill: a hover and press wash, as the web's `.chat-older-mine:hover`.
 private struct JumpUpSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
