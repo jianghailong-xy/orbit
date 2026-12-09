@@ -546,13 +546,7 @@ private struct WebWindowChrome: NSViewRepresentable {
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
             if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: Self.unifiedToolbarID)
-                toolbar.displayMode = .iconOnly
-                toolbar.showsBaselineSeparator = false
-                toolbar.allowsUserCustomization = false
-                window.toolbar = toolbar
-            } else if window.toolbar?.showsBaselineSeparator == true {
+            if window.toolbar?.showsBaselineSeparator == true {
                 window.toolbar?.showsBaselineSeparator = false
             }
             if configuredWindow !== window {
