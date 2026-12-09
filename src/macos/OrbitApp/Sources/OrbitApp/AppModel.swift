@@ -68,6 +68,24 @@ final class AppModel {
     private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
+            if let single = pendingSingleRowReplacement {
+                pendingSingleRowReplacement = nil
+                if single.old.id != single.new.id {
+                    sessionsByID.removeValue(forKey: single.old.id)
+                    if let oldCell = observedSessionCells[single.old.id], oldCell.session != nil {
+                        oldCell.session = nil
+                    }
+                }
+                sessionsByID[single.new.id] = single.new
+                if let cell = observedSessionCells[single.new.id], cell.session != single.new {
+                    cell.session = single.new
+                }
+                if single.old.projectMembership != nil || single.new.projectMembership != nil {
+                    let projectRows = sessions.filter { $0.projectMembership != nil }
+                    if projectRows != openProjectSessions { openProjectSessions = projectRows }
+                }
+                return
+            }
             var index: [String: Session] = Dictionary(minimumCapacity: sessions.count)
             for s in sessions { index[s.id] = s }
             sessionsByID = index
@@ -79,6 +97,9 @@ final class AppModel {
             if projectRows != openProjectSessions { openProjectSessions = projectRows }
         }
     }
+    /// Hint set by `applySessionRow` around a single in-place replacement so `sessions.didSet`
+    /// patches one index entry and one observation cell in O(1) instead of scanning all N rows.
+    @ObservationIgnored private var pendingSingleRowReplacement: (old: Session, new: Session)? = nil
     /// O(1) lookup mirror of `sessions`, kept in sync by `didSet` so `session(id:)` never scans
     /// the whole account list repeatedly during a console or list render.
     @ObservationIgnored private var sessionsByID: [String: Session] = [:]
@@ -2418,7 +2439,12 @@ final class AppModel {
         // Every other row is unchanged, so this row's diff is the whole list's.
         post(SessionDelta.diff(previous: [old], current: [row],
                                focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+        // Drop `lastSnapshot`'s shared CoW reference before mutating `sessions` in place, and
+        // signal `sessions.didSet` to take the O(1) single-row patch path.
+        lastSnapshot = nil
+        pendingSingleRowReplacement = (old, row)
         sessions[index] = row
+        pendingSingleRowReplacement = nil
         lastSnapshot = sessions
         // The ids are the same, so `filedSessions` keeps every entry it had.
         sessionDetails.reconcile(with: [row])
@@ -2440,7 +2466,8 @@ final class AppModel {
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
-        agents?.applyOpenRow(sessions, workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
+        agents?.applyOpenRow(sessions, old: old, new: row,
+                             workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
         if old.confirmationUnderReview?.dueAt != row.confirmationUnderReview?.dueAt {
             scheduleReviewDueRefresh(sessions)
         }

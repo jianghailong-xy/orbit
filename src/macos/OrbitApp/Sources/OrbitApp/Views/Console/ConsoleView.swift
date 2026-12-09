@@ -810,6 +810,8 @@ struct ConsoleView: View {
             // Platform work has no transcript to hydrate, and a console model for one would write
             // an empty store beside a page that never shows it.
             guard appModel.session(id: sessionID)?.isLanding != true else { return }
+            await registry.preloadOffMain(sessionID)
+            guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
         }
         .onChange(of: sessionID) { _, _ in

@@ -57,6 +57,11 @@ final class ConsoleRegistry {
     /// Monotonic counter bumped on `reset()` and `discardMissing(_:)` so an in-flight off-main
     /// `preloadOffMain(_:)` cannot deposit a stale or signed-out transcript after the await resumes.
     @ObservationIgnored private var preloadGeneration: UInt64 = 0
+    /// In-flight off-main transcript decode tasks keyed by session ID so concurrent callers
+    /// (`focus(_:)` and `ConsoleView`'s `.task(id:)`) share one disk read and JSON decode.
+    @ObservationIgnored private var inFlightPreloads: [String: Task<TranscriptReducer?, Never>] = [:]
+    /// Active off-main hydration task for the currently focused session on a cold cache miss.
+    @ObservationIgnored private var focusHydrateTask: Task<Void, Never>?
     /// The one session whose SSE stream is currently running (at most one), or nil when no console is
     /// focused. Driven by `focus(_:agentID:)` off the app's focus state.
     @ObservationIgnored private var streamingSessionID: String?
@@ -113,14 +118,26 @@ final class ConsoleRegistry {
     }
 
     /// Pre-decodes `sessionID`'s saved transcript off the main actor so an imminent `model(for:)`
-    /// hydrates without blocking Main Thread on disk read + JSON decoding.
+    /// hydrates without blocking Main Thread on disk read + JSON decoding. Concurrent calls for the
+    /// same `sessionID` share one in-flight decode task.
     func preloadOffMain(_ sessionID: String) async {
         guard models[sessionID] == nil, preloadedReducers[sessionID] == nil else { return }
         let generation = preloadGeneration
-        let store = self.store
-        let loaded = await Task.detached(priority: .userInitiated) {
-            store.load(sessionID: sessionID)
-        }.value
+        let task: Task<TranscriptReducer?, Never>
+        if let existing = inFlightPreloads[sessionID] {
+            task = existing
+        } else {
+            let store = self.store
+            let created = Task.detached(priority: .userInitiated) {
+                store.load(sessionID: sessionID)
+            }
+            inFlightPreloads[sessionID] = created
+            task = created
+        }
+        let loaded = await task.value
+        if inFlightPreloads[sessionID] == task {
+            inFlightPreloads.removeValue(forKey: sessionID)
+        }
         guard !Task.isCancelled, preloadGeneration == generation,
               models[sessionID] == nil, let loaded else { return }
         preloadedReducers[sessionID] = loaded
@@ -266,10 +283,34 @@ final class ConsoleRegistry {
     /// can't linger. Mutates the cache; call from an event handler, never a view `body`.
     func focus(_ sessionID: String?, agentID: String? = nil) {
         guard sessionID != streamingSessionID else { return }
-        if let prev = streamingSessionID { models[prev]?.stopStreaming() }
+        focusHydrateTask?.cancel()
+        focusHydrateTask = nil
+        if let prev = streamingSessionID {
+            models[prev]?.stopStreaming()
+            preloadedReducers.removeValue(forKey: prev)
+        }
         streamingSessionID = sessionID
         guard let sessionID else { return }
-        model(for: sessionID, agentID: agentID).startStreaming()   // hydrate + mark MRU, then stream
+        // Fast synchronous path when the console is already warm or its transcript was pre-decoded.
+        if models[sessionID] != nil || preloadedReducers[sessionID] != nil {
+            model(for: sessionID, agentID: agentID).startStreaming()
+            return
+        }
+        // Cold miss: decode `FileTranscriptStore.load` off-main before creating the `ConsoleModel`
+        // so opening an uncached or evicted session never blocks Main Thread on disk/JSON I/O.
+        let generation = preloadGeneration
+        focusHydrateTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.preloadOffMain(sessionID)
+            guard !Task.isCancelled,
+                  self.preloadGeneration == generation,
+                  self.streamingSessionID == sessionID else {
+                self.dropPreloaded(sessionID)
+                return
+            }
+            self.focusHydrateTask = nil
+            self.model(for: sessionID, agentID: agentID).startStreaming()
+        }
     }
 
     /// Persist a session's transcript if it changed since the last write. Called for the focused
@@ -326,6 +367,10 @@ final class ConsoleRegistry {
     func reset() {
         persistAll()
         for model in models.values { model.stopStreaming() }
+        focusHydrateTask?.cancel()
+        focusHydrateTask = nil
+        for task in inFlightPreloads.values { task.cancel() }
+        inFlightPreloads.removeAll()
         streamingSessionID = nil
         preloadGeneration &+= 1
         models.removeAll()
@@ -348,6 +393,12 @@ final class ConsoleRegistry {
         models[sessionID]?.stopStreaming()
         if streamingSessionID == sessionID { streamingSessionID = nil }
         preloadGeneration &+= 1
+        if streamingSessionID == sessionID {
+            focusHydrateTask?.cancel()
+            focusHydrateTask = nil
+            streamingSessionID = nil
+        }
+        inFlightPreloads.removeValue(forKey: sessionID)?.cancel()
         models[sessionID] = nil
         observedCells[sessionID]?.model = nil
         preloadedReducers.removeValue(forKey: sessionID)
