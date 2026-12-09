@@ -372,11 +372,11 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       expect(fold).toHaveBeenCalledTimes(1);
     });
 
-    it('Esc goes back one level, to the project column', async () => {
+    it('leaves the docked task open on Esc', async () => {
       windowWidth(DOCK_WIDTH);
       await open(`/sessions/${OTHER_SESSION}`);
       await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-      expect(new URLSearchParams(search).get('task')).toBeNull();
+      expect(new URLSearchParams(search).get('task')).toBe(TASK);
       expect(fold).not.toHaveBeenCalled();
     });
 
@@ -387,11 +387,13 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       expect(JSON.parse(store.get('orbit.taskRunSidebarClosed') ?? '[]')).toEqual([RUN]);
     });
 
-    it('lying over a page, it is the task alone: no way back drawn', async () => {
+    it('lying over a page, it is the task alone: no way back drawn, and Esc still closes it', async () => {
       windowWidth(DOCK_WIDTH - 1);
       await open(`/sessions/${OTHER_SESSION}`);
       expect(back()).toBeNull();
       expect(host.contains(panel())).toBe(false);
+      await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      expect(new URLSearchParams(search).get('task')).toBeNull();
     });
   });
 

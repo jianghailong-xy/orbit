@@ -1072,7 +1072,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     expect(button().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('folds the column on Esc, but not while focus is in a field', async () => {
+  it('leaves the column open on Esc', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
@@ -1083,8 +1083,9 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     expect(column()).not.toBeNull();
     await act(async () => composer!.blur());
     await pressEscape();
-    await until(() => expect(column()).toBeNull());
-    expect(button().getAttribute('aria-pressed')).toBe('false');
+    expect(column()).not.toBeNull();
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
     expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
   });
 
@@ -1216,7 +1217,7 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
-    // Esc is the task's (its panel goes back one level); the column under it is not folded.
+    // Esc does not fold the column under a docked task.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();
     expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');

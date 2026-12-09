@@ -855,7 +855,7 @@ export function TaskDetailPanel({
   /** The conversation the panel sits beside: its run row says so instead of linking to itself. */
   hereSessionId?: string | null;
   /** The project column the docked panel stands in for (docs/mocks/right-panel-stack): its head leads back
-   *  to it, and Esc goes back there rather than closing the right side. */
+   *  to it. */
   backTo?: { label: string; onBack: () => void } | null;
 }) {
   const qc = useQueryClient();
@@ -1196,15 +1196,15 @@ export function TaskDetailPanel({
   // The run whose Why is open, if any.
   const [whyOpen, setWhyOpen] = useState<string | null>(null);
 
-  // Esc closes the panel; over a project column it goes back to that column, one level at a time.
-  const onEscape = backTo?.onBack ?? onClose;
+  // Esc closes the overlay panel; docked in the right sidebar it does not respond to Esc.
   useEffect(() => {
+    if (docked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onEscape();
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onEscape]);
+  }, [docked, onClose]);
 
   // Tell the user which mentioned workspaces got triggered (those bound to a runner can
   // actually run; the rest are recorded on the comment but not started).

@@ -540,6 +540,38 @@ struct MacWikiEntryDrawer: View {
                     }
                     Spacer(minLength: 8)
                     HStack(spacing: 6) {
+                        if WikiModeLogic.answerable(status: entry.status, trust: entry.trust) {
+                            if WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust) {
+                                Button(action: actions.confirm) {
+                                    Label(WikiModeCopy.confirm, systemImage: "checkmark")
+                                }
+                                .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
+                                .disabled(busy)
+                            }
+                            Menu {
+                                Section(WikiModeCopy.rejectOnRecord) {
+                                    ForEach(WikiRejectReason.allCases, id: \.self) { reason in
+                                        Button(WikiCopy.rejectReasonLabel(reason)) { actions.reject(reason) }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(WikiCopy.reject)
+                                    Image(systemName: "chevron.down").font(.orbitChevronFine)
+                                }
+                                .font(.orbitLabel)
+                                .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                                .padding(.horizontal, 8)
+                                .frame(height: 24)
+                                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                    .strokeBorder(OrbitTokens.Palette.errorSolid.opacity(0.4), lineWidth: 1))
+                                .contentShape(Rectangle())
+                            }
+                            .menuStyle(.button)
+                            .buttonStyle(.plain)
+                            .menuIndicator(.hidden)
+                            .disabled(busy)
+                        }
                         Button(WikiCopy.edit, action: actions.edit)
                             .buttonStyle(MacWebButtonStyle(kind: .bordered, small: true))
                             .disabled(busy)
@@ -591,40 +623,6 @@ struct MacWikiEntryDrawer: View {
                     }
                     if entry.pinned == true { WikiBadge(text: WikiCopy.pinned, tone: .muted) }
                     if entry.tainted == true { WikiBadge(text: WikiCopy.webDerived, tone: .amber) }
-                }
-                if WikiModeLogic.answerable(status: entry.status, trust: entry.trust) {
-                    HStack(spacing: 8) {
-                        if WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust) {
-                            Button(action: actions.confirm) {
-                                Label(WikiModeCopy.confirm, systemImage: "checkmark")
-                            }
-                            .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
-                        }
-                        Menu {
-                            Section(WikiModeCopy.rejectOnRecord) {
-                                ForEach(WikiRejectReason.allCases, id: \.self) { reason in
-                                    Button(WikiCopy.rejectReasonLabel(reason)) { actions.reject(reason) }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(WikiCopy.reject)
-                                Image(systemName: "chevron.down").font(.orbitChevronFine)
-                            }
-                            .font(.orbitLabel)
-                            .foregroundStyle(OrbitTokens.Palette.errorSolid)
-                            .padding(.horizontal, 8)
-                            .frame(height: 24)
-                            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                                .strokeBorder(OrbitTokens.Palette.errorSolid.opacity(0.4), lineWidth: 1))
-                            .contentShape(Rectangle())
-                        }
-                        .menuStyle(.button)
-                        .buttonStyle(.plain)
-                        .menuIndicator(.hidden)
-                    }
-                    .disabled(busy)
-                    .padding(.top, 2)
                 }
             }
             .padding(.horizontal, 20)

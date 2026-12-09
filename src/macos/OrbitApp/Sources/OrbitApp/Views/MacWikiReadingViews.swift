@@ -426,7 +426,10 @@ struct MacWikiDocPage: View {
             for segment in WikiArticleLogic.segments(sentence.text) {
                 var run = AttributedString(segment.text)
                 switch segment.kind {
-                case .code:   run.inlinePresentationIntent = .code
+                case .code:
+                    run.inlinePresentationIntent = .code
+                    run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitWikiCode
+                    run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.bgSunken
                 case .strong: run.inlinePresentationIntent = .stronglyEmphasized
                 case .text:   break
                 }
@@ -737,7 +740,7 @@ struct MacWikiArticlePage: View {
                                     .padding(.top, 18)
                                     .padding(.bottom, 6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+                                    .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                             }
                             Text(paragraph(block, index: index))
                                 .font(.orbitWikiProse)
@@ -862,7 +865,10 @@ struct MacWikiArticlePage: View {
             for segment in WikiArticleLogic.segments(sentence.text) {
                 var run = AttributedString(segment.text)
                 switch segment.kind {
-                case .code:   run.inlinePresentationIntent = .code
+                case .code:
+                    run.inlinePresentationIntent = .code
+                    run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitWikiCode
+                    run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.bgSunken
                 case .strong: run.inlinePresentationIntent = .stronglyEmphasized
                 case .text:   break
                 }
@@ -1107,7 +1113,7 @@ struct MacWikiDocsBrowsePage: View {
             }
         }
         .padding(.vertical, 12)
-        .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 }
 
@@ -1191,7 +1197,7 @@ struct MacWikiArticlesBrowsePage: View {
                                 }
                             }
                             .padding(.vertical, 12)
-                            .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+                            .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                         }
                     }
                 }
@@ -1436,8 +1442,7 @@ private struct MacWikiAZBar: View {
                     Text(letter)
                         .font(.orbitNote.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text4)
-                        .frame(minWidth: 26, minHeight: 26)
-                        .padding(.horizontal, 4)
+                        .frame(width: 26, height: 26)
                         .background(OrbitTokens.Palette.bgSunken,
                                     in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
@@ -1458,8 +1463,7 @@ private struct MacWikiAZChip: View {
             Text(letter)
                 .font(.orbitNote.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.brand)
-                .frame(minWidth: 26, minHeight: 26)
-                .padding(.horizontal, 4)
+                .frame(width: 26, height: 26)
                 .background(hovering ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgBase,
                             in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
@@ -1492,7 +1496,7 @@ private struct MacWikiAZRow: View {
                     .lineLimit(1)
             }
             .padding(.vertical, 6)
-            .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+            .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1685,7 +1689,7 @@ struct MacWikiPlanPage: View {
                                         }
                                     }
                                 }
-                                .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+                                .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                             }
                         }
                     }
@@ -1875,7 +1879,7 @@ struct MacWikiPlanDocPage: View {
                                     .foregroundStyle(OrbitTokens.Palette.text4)
                             }
                         }
-                        .overlay(alignment: .bottom) { Divider().overlay(OrbitTokens.Palette.borderSubtle) }
+                        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                     }
                 }
             }

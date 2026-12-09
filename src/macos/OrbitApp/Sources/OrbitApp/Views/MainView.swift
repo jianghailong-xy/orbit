@@ -1788,16 +1788,19 @@ struct ListColumnDivider: View {
     let range: ClosedRange<CGFloat>
     var invertDrag: Bool = false
     @State private var dragStart: CGFloat?
+    @State private var hovering = false
 
     var body: some View {
         Rectangle()
             .fill(OrbitTokens.Palette.borderSubtle)
             .frame(width: 1)
             .overlay {
-                Color.clear
-                    .frame(width: 7)
+                Rectangle()
+                    .fill((hovering || dragStart != nil) ? OrbitTokens.Palette.brand.opacity(0.12) : Color.clear)
+                    .frame(width: 6)
                     .contentShape(Rectangle())
                     .onHover { inside in
+                        hovering = inside
                         if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
                     }
                     .gesture(
