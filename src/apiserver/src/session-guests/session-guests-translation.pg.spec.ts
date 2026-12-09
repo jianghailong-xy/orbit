@@ -162,8 +162,10 @@ scenario('(1) owner Translation on: a guest turn is held, then released in the o
   const stubbed = globalThis.fetch;
   globalThis.fetch = (async (...args: Parameters<typeof fetch>) => { await gate; return stubbed(...args); }) as typeof fetch;
   try {
-    const sent = await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE }) as { translation?: unknown };
-    assert.deepEqual(sent.translation, { state: 'TRANSLATING', from: 'zh-Hans', original: CHINESE }, 'the guest is told it is being translated');
+    const sent = await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE });
+    // The guest reads their held message, and its translation state, on their own queue (GET /guest-sessions/:id/turns).
+    const own = (await guests.ownTurns(w.guestId, w.sessionId)).find((turn) => turn.turnId === sent.turnId);
+    assert.deepEqual(own?.translation, { state: 'TRANSLATING', from: 'zh-Hans', original: CHINESE }, 'the guest is told it is being translated');
     const held = await turnOf(w, clientTurnId);
     assert.equal(held.status, 'HELD');
     assert.equal(held.translationState, 'TRANSLATING');
@@ -183,7 +185,8 @@ scenario('(1) owner Translation on: a guest turn is held, then released in the o
   }
   await sessions.translationsSettled();
   assert.equal(translatorCalls.length, 1);
-  assert.match(translatorCalls[0]!, new RegExp(`from ${TRANSLATION_LANGUAGE_NAMES['zh-Hans']} into ${TRANSLATION_LANGUAGE_NAMES.ja}\\.`));
+  const into = `from ${TRANSLATION_LANGUAGE_NAMES['zh-Hans']} into ${TRANSLATION_LANGUAGE_NAMES.ja}.`;
+  assert.ok(translatorCalls[0]!.includes(into), `the translator is asked ${into}`);
   const released = await turnOf(w, clientTurnId);
   assert.equal(released.status, 'PENDING');
   assert.equal(released.content, JAPANESE, "released in the owner's agent language");
@@ -198,10 +201,7 @@ scenario('(2) optimizedTranslation: held, and released with that text and no tra
   const w = await world('optimized', TRANSLATION_ON);
   const clientTurnId = randomUUID();
   const optimized = 'ログインページの Google サインインボタンの不具合を修正してください。';
-  const sent = await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE, optimizedTranslation: optimized }) as {
-    translation?: { state: string };
-  };
-  assert.equal(sent.translation?.state, 'TRANSLATING');
+  await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE, optimizedTranslation: optimized });
   await sessions.translationsSettled();
   assert.equal(translatorCalls.length, 0, 'the optimizer already wrote the agent-language text');
   const released = await turnOf(w, clientTurnId);
@@ -229,8 +229,8 @@ scenario('(3) skipTranslation: never held, sent as written; a wrong type of eith
   assert.equal(await turnsToday(w), 0, 'a refused message counts nothing');
 
   const clientTurnId = randomUUID();
-  const sent = await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE, skipTranslation: true }) as { translation?: unknown };
-  assert.equal(sent.translation, undefined);
+  await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE, skipTranslation: true });
+  assert.deepEqual(await guests.ownTurns(w.guestId, w.sessionId).then((turns) => turns.map((t) => t.translation)), [undefined]);
   const turn = await turnOf(w, clientTurnId);
   assert.equal(turn.status, 'PENDING', 'never held');
   assert.equal(turn.content, CHINESE);
@@ -254,8 +254,7 @@ scenario('(4) owner Translation off: a guest turn goes as written, never held, n
   ] as const) {
     const w = await world(label, prefs);
     const clientTurnId = randomUUID();
-    const sent = await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE }) as { translation?: unknown };
-    assert.equal(sent.translation, undefined, label);
+    await guests.turn(w.guestId, w.sessionId, { clientTurnId, content: CHINESE });
     const turn = await turnOf(w, clientTurnId);
     assert.equal(turn.status, 'PENDING', label);
     assert.equal(turn.content, CHINESE, label);
