@@ -278,8 +278,9 @@ func TestControlFloodIsAViolation(t *testing.T) {
 	}
 }
 
-// The agent ignores an open that reuses a stream ID and late frames for streams it has finished.
-func TestAcceptorIgnoresReuseAndLateFrames(t *testing.T) {
+// The agent ignores an open of a stream that is open and late frames for streams it has finished. It accepts a lower
+// ID than one it has seen: after a restore, a new PID 1 counts from 1 again.
+func TestAcceptorIgnoresOpenStreamsAndLateFrames(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
@@ -292,15 +293,14 @@ func TestAcceptorIgnoresReuseAndLateFrames(t *testing.T) {
 	go func() {
 		_, _ = a.Write(open(2))
 		_, _ = a.Write(open(2))
-		_, _ = a.Write(open(1))
 		_, _ = a.Write(wire.AppendFrame(nil, wire.Frame{Stream: 7, Kind: wire.KindStdin, Payload: []byte("late")}))
-		_, _ = a.Write(open(3))
+		_, _ = a.Write(open(1))
 	}()
 	if s := accept(t, agent); s.ID() != 2 {
 		t.Fatalf("first stream %d", s.ID())
 	}
-	if s := accept(t, agent); s.ID() != 3 {
-		t.Fatalf("second stream %d, want 3: a reused ID was accepted", s.ID())
+	if s := accept(t, agent); s.ID() != 1 {
+		t.Fatalf("second stream %d, want 1: an open of an open stream was accepted", s.ID())
 	}
 	if agent.Err() != nil {
 		t.Fatal(agent.Err())
