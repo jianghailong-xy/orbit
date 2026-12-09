@@ -1,0 +1,48 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "runner-mount-direct",
+    "namespace": "__MANAGED_RUNNER_NAMESPACE__",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-cloud-runner"
+    }
+  },
+  "spec": {
+    "podSelector": {
+      "matchExpressions": [
+        {
+          "key": "orbit.dev/runner-id",
+          "operator": "Exists"
+        }
+      ]
+    },
+    "policyTypes": [
+      "Egress"
+    ],
+    "egress": [
+      {
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "orbit-cloud-sandboxes"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "orbit.dev/sandbox-pod": "run"
+              }
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 7420
+          }
+        ]
+      }
+    ]
+  }
+}
