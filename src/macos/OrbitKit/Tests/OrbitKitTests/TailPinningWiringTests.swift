@@ -128,27 +128,52 @@ final class TailPinningWiringTests: XCTestCase {
                        "no band of the newest question over the Mac's transcript")
     }
 
-    /// The Mac's way back up is the web's pill (`jumpUpPill`, the owner 2026-11-25): off the live tail,
-    /// the person's last question above the fold, which lands it at the top, and the double chevron
-    /// back to the beginning beside it; with no question, the way back alone while history is left.
-    func testTheMacsPillIsTheWebsJumpUp() throws {
+    /// The Mac's way back up is the web's pill (`jumpUpPill`, the owner 2026-11-25), in the header row as the
+    /// web's wide window has it (the owner 2026-12-09): off the live tail, the person's last question above the
+    /// fold, which lands it at the top, and the double chevron back to the beginning; with no question, the way
+    /// back alone while history is left. The title stops short of the pill's half.
+    func testTheMacsPillIsTheWebsJumpUpInTheHeaderRow() throws {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        // The transcript decides it: off the live tail, as the jump-to-latest disc.
+        let reading = try section(source, from: "private var jumpUpReading: MacJumpUp.Reading {",
+                                  to: "/// Back to the conversation's first message:")
+        XCTAssertTrue(reading.contains("guard !hidesStickyQuestion, !atBottom || console.detached else { return .hidden }"))
+        XCTAssertTrue(reading.contains("stuckBubble.map"), "it names the question above the fold")
         let chrome = try section(source, from: "private func chrome(_ content: some View, _ proxy: ScrollViewProxy)",
                                  to: "private func recomputeStuck()")
-        XCTAssertTrue(chrome.contains("if !hidesStickyQuestion, !atBottom || console.detached {\n                jumpUpPill(proxy)"),
-                      "the pill waits for the reader to leave the live tail, as the jump-to-latest disc does")
-        let pill = try section(source, from: "@ViewBuilder private func jumpUpPill(_ proxy: ScrollViewProxy)",
-                               to: "private static let jumpToStartPages")
-        XCTAssertTrue(pill.contains("if let q = stuckBubble {"), "it names the question above the fold")
-        XCTAssertTrue(pill.contains("proxy.scrollTo(q.id, anchor: .top)"), "and lands it at the top")
+        XCTAssertTrue(chrome.contains("jumpUp.reading = reading"), "and hands it to the header")
+        XCTAssertTrue(chrome.contains("proxy.scrollTo(id, anchor: .top)"), "a press lands the question at the top")
+        XCTAssertTrue(chrome.contains("jumpUp.toStart = { jumpToStart(proxy) }"))
+        XCTAssertFalse(chrome.contains("MacJumpUpPill("), "nothing floats over the messages")
+        // The header draws it, centred in its row, the title giving way.
+        let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
+        XCTAssertTrue(header.contains("MacJumpUpPill(jumpUp: jumpUp)"), "the pill is in the title row")
+        XCTAssertTrue(header.contains("headerRowWidth / 2 - Self.headerPillMaxWidth / 2 - 12"),
+                      "the title stops short of the pill's half, as the web's calc(50% - 210px - 12px)")
+        XCTAssertTrue(source.contains("private static let headerPillMaxWidth: CGFloat = 420"))
+        let pill = try section(source, from: "struct MacJumpUpPill: View {", to: "private struct JumpUpSegmentStyle")
         XCTAssertTrue(pill.contains("Image(systemName: \"chevron.up.2\")"), "the way back is the double chevron")
-        XCTAssertTrue(pill.contains("} else if console.state.hasMoreOlder {"), "alone, only while history is left")
-        XCTAssertTrue(pill.contains("await console.loadOlder()"), "the way back pages the history in")
-        XCTAssertTrue(source.contains("private static let jumpToStartPages = 30"), "as many pages as the web's walk")
+        XCTAssertTrue(pill.contains("} else if reading.hasMoreOlder {"), "alone, only while history is left")
+        let walk = try section(source, from: "private func jumpToStart(_ proxy: ScrollViewProxy) {",
+                               to: "private static let jumpToStartPages = 30")
+        XCTAssertTrue(walk.contains("await console.loadOlder()"), "the way back pages the history in")
         // The question is decided on the Mac too, not only on the phone.
         let recompute = try section(source, from: "private func recomputeStuck() {", to: "if found != stuckID { stuckID = found }")
         XCTAssertEqual(recompute.components(separatedBy: "#endif").count - 1, 1,
                        "only the needs-you report is the phone's; the question is both platforms'")
+    }
+
+    /// The Mac's title row is the web's: the title opens Session settings (`.workspace-name-button`), and the
+    /// conversation fades out under the row instead of meeting a rule (docs/mocks/session-header-compact).
+    func testTheMacTitleRowIsTheWebs() throws {
+        let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let title = try section(source, from: "@ViewBuilder private func macHeaderTitle(_ session: Session?)",
+                                to: "/// The `Task ›` pill beside")
+        XCTAssertTrue(title.contains("Button { settingsSession = session }"), "the title opens the session's settings")
+        XCTAssertTrue(title.contains(".buttonStyle(.plain)"), "and looks the same hovered as at rest")
+        let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
+        XCTAssertTrue(band.contains(".contentMargins(.top, Self.headerFade, for: .scrollContent)"))
+        XCTAssertTrue(source.contains("private static let headerFade: CGFloat = 16"), "the web's 16px fade")
     }
 
     /// No scroll-edge effect at the top of the transcript. With the capsule in the bar the phone
