@@ -335,8 +335,12 @@ test('session guests: the guest door shows only what the public link may, and th
     // The guest door's page is the public link's page, field for field, plus who shared it.
     const [, publicRoot] = publicAnswers[0]!;
     const fieldsOf = (json: Json) => Object.keys(json).sort();
-    const { ownerName: _ownerName, ...guestPage } = page.json;
+    // D3 (project 3504qZwKVUy7ccEQYo3HR): the guest composer's read-only limits line reads the session's permission mode, and nothing else of the owner's limits.
+    const { ownerName: _ownerName, permissionMode: _permissionMode, ...guestPage } = page.json;
     assert.equal(typeof page.json.waitingOnOwner, 'boolean', 'the guest page says only whether the agent waits on the owner');
+    assert.equal(page.json.permissionMode, 'acceptEdits', "the guest page's permission mode is the session's mode word");
+    const [, guestAfter] = guestAnswers[4]!;
+    assert.equal(guestAfter.json.permissionMode, 'acceptEdits', "the guest's events-after answer carries the session's mode word");
     assert.deepEqual(
       fieldsOf(guestPage).filter((f) => !fieldsOf(publicRoot.json).includes(f)),
       [],
