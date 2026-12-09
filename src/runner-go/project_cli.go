@@ -979,6 +979,7 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	landingCheck := fs.String("landing-check-command", "", "the project landing check (empty falls back to the merge check)")
 	landingTimeout := fs.Int("landing-check-timeout-seconds", 0, "the landing check budget in seconds")
 	mergeCheckTimeout := fs.Int("merge-check-timeout-seconds", 0, "that check's budget in seconds")
+	landingPolicy := fs.String("landing-policy", "", "the landing policy as a JSON object: {policyText, authority?, hardGuardrails?, upstreamRef?}")
 	why := fs.String("why", "", "one sentence, shown to the owner on the card")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(rest); err != nil {
@@ -1016,6 +1017,10 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	}
 	if flagWasSet(fs, "landing-check-timeout-seconds") {
 		fields["landingCheckTimeoutSeconds"] = *landingTimeout
+	}
+	if flagWasSet(fs, "landing-policy") {
+		// A JSON string, which projectStartRequestBody parses and checks as it does the tool's.
+		fields["landingPolicy"] = *landingPolicy
 	}
 	body, err := projectStartRequestBody(fields)
 	if err != nil {
