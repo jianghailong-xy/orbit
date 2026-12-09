@@ -51,6 +51,11 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains("MagnificationGesture()"), "trackpad pinch zooms the preview")
         XCTAssertTrue(sheet.contains(".onTapGesture(count: 2)"), "double-click toggles zoom")
         XCTAssertTrue(sheet.contains("NSPasteboard.general.writeObjects([image])"), "context menu can copy the image")
+        XCTAssertTrue(sheet.contains(".modifier(FillParentWindowSizing())"),
+                      "the preview opens over nearly the whole window, not at the sheet's minimum")
+        XCTAssertTrue(sheet.contains(".presentationSizing(.fitted)"), "macOS 15 opens the sheet at its ideal size")
+        XCTAssertTrue(sheet.contains("ZStack(alignment: .top) {"), "the top bar floats over the image")
+        XCTAssertFalse(sheet.contains("VStack(spacing: 0) {\n            topBar"), "the top bar no longer takes its own row")
     }
 
     func testComposerAttachmentsUseFullResAndPlaceRemoveButtonAbovePreviewTap() throws {

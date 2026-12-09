@@ -22,7 +22,6 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macWindowFullScreen) private var isFullScreen
     let nav: SettingsMacNav
     @State private var addingRunner = false
 
@@ -35,7 +34,9 @@ struct SettingsMacSidebar: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.top, isFullScreen ? 16 : 48)
+            // Always starts at y = 52pt below the unified chrome band so it never collides with
+            // `● ● ● [◧]` in windowed mode or `[◧]` at x = 20pt in fullscreen mode.
+            .padding(.horizontal, 20).padding(.top, MacChromeLayout.sidebarTopBarHeight)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -199,36 +200,40 @@ struct SettingsMacSidebar: View {
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let nav: SettingsMacNav
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
-        if model.selectedSection == .runners {
-            if model.selectedRunnerID != nil {
-                RunnerDetailView()
-                    .padding(.top, macSidebarCollapsed ? 24 : 0)
+        Group {
+            if model.selectedSection == .runners {
+                if model.selectedRunnerID != nil {
+                    RunnerDetailView()
+                        .centered()
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
+                        RunnersListView()
+                    }
                     .centered()
+                }
+            } else if let id = nav.workspaceID {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let workspace = model.agents?.agent(id) {
+                        head(workspace.name, SettingsMacWorkspacePage.headline(workspace, runners: model.runners?.runners ?? []))
+                    }
+                    SettingsMacWorkspacePage(workspaceID: id)
+                }
+                .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
-                    RunnersListView()
+                    head(nav.page.title, nav.page.subtitle)
+                    page
                 }
                 .centered()
             }
-        } else if let id = nav.workspaceID {
-            VStack(alignment: .leading, spacing: 0) {
-                if let workspace = model.agents?.agent(id) {
-                    head(workspace.name, SettingsMacWorkspacePage.headline(workspace, runners: model.runners?.runners ?? []))
-                }
-                SettingsMacWorkspacePage(workspaceID: id)
-            }
-            .centered()
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                head(nav.page.title, nav.page.subtitle)
-                page
-            }
-            .centered()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
     }
 
     /// The pages of their own; the rest are sections of the one Settings form, as before.
@@ -247,15 +252,27 @@ struct SettingsMacContent: View {
     }
 
     private func head(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
+        let innerPadding = OrbitTokens.Space.paneGutter + 16
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: panelWidth,
+            maxColumnWidth: 860,
+            horizontalPadding: 0,
+            innerLeading: innerPadding
+        )
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.orbitSettingsTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .padding(.leading, extraLeading)
             if !subtitle.isEmpty {
                 Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, macSidebarCollapsed ? 44 : 28).padding(.bottom, 6)
+        .padding(.horizontal, innerPadding)
+        .padding(.top, 8).padding(.bottom, 6)
     }
 }
 

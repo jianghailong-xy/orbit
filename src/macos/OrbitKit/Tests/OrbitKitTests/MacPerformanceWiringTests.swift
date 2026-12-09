@@ -211,5 +211,9 @@ final class MacPerformanceWiringTests: XCTestCase {
                        "RunnerPageFormat must reuse RelativeTime.formatDate instead of allocating DateFormatter per call")
         XCTAssertTrue(runnerFormat.contains("RelativeTime.formatDate("),
                       "RunnerPageFormat must format dates through RelativeTime.formatDate")
+
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("apply()\n            if cachedTable == nil, window != nil"),
+                      "TableHighlightRemover must configure selectionHighlightStyle synchronously in viewDidMoveToWindow before falling back to async")
     }
 }

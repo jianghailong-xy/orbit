@@ -737,6 +737,8 @@ final class WikiDocsCopyParityTests: XCTestCase {
         assertSays(nativeDiagram, "WikiDiagramWeb(source: source, dark: colorScheme == .dark, room: room)", in: "WikiDiagram.swift")
         assertSays(nativeDiagram, ".onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = max(0, ($0 - 24).rounded(.down)) }",
                    in: "WikiDiagram.swift")
+        // The drawing ends in a line comment, so it is handed to WebKit with a line break after it, or it never parses.
+        assertSays(nativeDiagram, "view.callAsyncJavaScript(WikiDiagramPage.draw + \"\\n\", arguments:", in: "WikiDiagram.swift")
         assertSays(nativeDiagram, "arguments: [\"source\": drawing.source, \"dark\": drawing.dark, \"room\": Double(drawing.room)]", in: "WikiDiagram.swift")
         assertSays(webDiagram, "aria-label={WIKI_DOC_DIAGRAM}", in: Self.diagram)
         assertSays(nativeDiagram, ".accessibilityLabel(WikiDocCopy.diagram)", in: "WikiDiagram.swift")

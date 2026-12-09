@@ -275,12 +275,11 @@ struct ConsoleView: View {
                 }
             }
         }
-        // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel.
-        .frame(height: 24)
+        // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
+        // level with `AgentsView.macListHeader` and the window chrome with zero vertical shift on sidebar toggle.
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        .padding(.top, 20)
-        .padding(.bottom, 10)
     }
 
     /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`

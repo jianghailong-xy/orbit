@@ -7,7 +7,7 @@ import { measureElement, observeElementRect, useVirtualizer, type Range, type Vi
 // any height lay out as they did; the ones never drawn are placed at an estimate until they are.
 
 /** A row's height before it is measured: one session row (`.session-row`'s min-height). */
-const ROW_ESTIMATE = 64;
+const ROW_ESTIMATE = 52;
 
 /** The rows drawn beyond the viewport each way: half the column's height in rows, so it mounts about two
  *  screens of rows in all wherever it is scrolled to. */

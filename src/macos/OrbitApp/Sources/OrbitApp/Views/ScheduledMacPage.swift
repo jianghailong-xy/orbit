@@ -15,6 +15,7 @@ private typealias SC = ScheduleCopy
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -87,7 +88,6 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, macSidebarCollapsed ? 44 : 24)
             .padding(.bottom, 28)
         }
         .task {
@@ -126,7 +126,15 @@ struct ScheduledMacPage: View {
 
     /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).
     private func header(_ scheduled: ScheduledModel) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let extraLeading = max(
+            0,
+            MacChromeLayout.headerLeading(
+                collapsed: macSidebarCollapsed,
+                fullScreen: macWindowFullScreen,
+                natural: 44
+            ) - 44
+        )
+        return HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
                 .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.brand)
@@ -136,6 +144,8 @@ struct ScheduledMacPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.leading, extraLeading)
     }
 
     /// The workspace filter (web board ① ④).
