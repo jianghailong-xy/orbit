@@ -286,6 +286,12 @@ final class AgentsStackWiringTests: XCTestCase {
         let composer = code(try appSource("Views/ComposerView.swift"))
         XCTAssertTrue(composer.contains(".onChange(of: autoFocus) { _, now in"),
                       "✎ turns focus on for a field that is already showing")
+        XCTAssertTrue(composer.contains("if autoFocus { DispatchQueue.main.async { requestFocus() } }"),
+                      "on macOS a draft inserted by ⌘N takes the caret once its field is in the window")
+        XCTAssertTrue(draft.contains(".onChange(of: app.newSessionFocusRequests)"),
+                      "⌘N over a draft already showing puts the caret back in its box")
+        XCTAssertTrue(try appSource("AppModel.swift").contains("newSessionFocusRequests &+= 1"),
+                      "every New session asks for that focus")
 
         let landing = code(try slice(try appSource("AppModel.swift"),
                                      from: "private func resolveDefaultLanding() {", to: "\n    }"))
