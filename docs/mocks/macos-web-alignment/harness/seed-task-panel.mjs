@@ -180,10 +180,18 @@ const failedRun = await makeSession(webWs, studio, {
     ],
   }],
 });
-const checkKey = `system:task-acceptance:v1:rerun:${randomUUID()}:0`;
-await sessions.resume(ownerId, failedRun.id,
-  { clientTurnId: checkKey, kind: 'shell', content: 'go test ./ledger/smoke' });
-const [shell] = await db.conversationTurn.findMany({ where: { sessionId: failedRun.id, clientTurnId: checkKey } });
+// A server that queues the check itself when the brief's turn completes has written it already (run
+// 48219448999); an older one waits for the resume door. Either way the check is the acceptance door's shell turn.
+const acceptanceTurns = () => db.conversationTurn.findMany({
+  where: { sessionId: failedRun.id, kind: 'shell', clientTurnId: { startsWith: 'system:task-acceptance:v1:' } } });
+let [shell] = await acceptanceTurns();
+for (let i = 0; !shell && i < 10; i++) { await new Promise((r) => setTimeout(r, 300)); [shell] = await acceptanceTurns(); }
+if (!shell) {
+  const checkKey = `system:task-acceptance:v1:rerun:${randomUUID()}:0`;
+  await sessions.resume(ownerId, failedRun.id,
+    { clientTurnId: checkKey, kind: 'shell', content: 'go test ./ledger/smoke' });
+  [shell] = await db.conversationTurn.findMany({ where: { sessionId: failedRun.id, clientTurnId: checkKey } });
+}
 if (!shell) throw new Error('the check turn was not written');
 const delivered = await runnerApi.inbox({ id: studio.id }, failedRun.id, await sessionLease(failedRun.id));
 if (delivered?.turnId !== shell.id) {
