@@ -324,6 +324,7 @@ final class OrbitTooltipController {
     }
 
     func pointerEntered(anchor: NSView, config: OrbitTooltipConfig) {
+        guard !isSuppressedByMenu(for: anchor) else { return }
         pruneDeadEntries()
         if let idx = hovered.firstIndex(where: { $0.view === anchor }) {
             hovered[idx].config = config
@@ -402,7 +403,7 @@ final class OrbitTooltipController {
     /// Shows the tooltip immediately for `anchor` (used both by the delay timer and by snapshot tests).
     @discardableResult
     func showImmediately(for anchor: NSView, config: OrbitTooltipConfig, animated: Bool = true) -> OrbitTooltipPlacement? {
-        guard !config.isEmpty, let window = anchor.window else {
+        guard !config.isEmpty, let window = anchor.window, !isSuppressedByMenu(for: anchor) else {
             dismissPanelOnly()
             return nil
         }
@@ -476,6 +477,12 @@ final class OrbitTooltipController {
 
     // MARK: - Private
 
+    /// Tooltips on the main window stay silent while a floating `OrbitMenu` is open, matching
+    /// native `NSMenu` and web `Menu` (so hovering adjacent header buttons never covers the menu).
+    private func isSuppressedByMenu(for anchor: NSView) -> Bool {
+        MacOrbitMenuController.isAnyMenuOpen && !MacOrbitMenuController.owns(window: anchor.window)
+    }
+
     private func pruneDeadEntries() {
         hovered.removeAll { $0.view == nil || $0.view?.window == nil }
     }
@@ -539,7 +546,7 @@ final class OrbitTooltipController {
             }
             guard let self, let anchor, !Task.isCancelled else { return }
             guard self.pendingAnchor === anchor else { return }
-            guard self.isPointerStillInside(anchor) else {
+            guard self.isPointerStillInside(anchor), !self.isSuppressedByMenu(for: anchor) else {
                 self.hovered.removeAll { $0.view === anchor }
                 self.cancelPending()
                 return

@@ -547,8 +547,14 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #else
-            groupedSections(folderListing: folderListing, timeSections: timeSections,
-                            projectRows: projectRows, projectMarks: projectMarks)
+            if groupByTag {
+                ForEach(SessionTagGrouping.sections(folderListing.sessions)) { section in
+                    tagGroupSection(section)
+                }
+            } else {
+                groupedSections(folderListing: folderListing, timeSections: timeSections,
+                                projectRows: projectRows, projectMarks: projectMarks)
+            }
             #endif
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
@@ -599,7 +605,21 @@ struct AgentPanes: View {
                 }
                 #endif
             } else if folder != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
-                ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
+                if let activeTag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+                    ContentUnavailableView {
+                        Label("No sessions tagged “\(activeTag.name)”", systemImage: "tag")
+                    } actions: {
+                        Button("Clear filter") { tagFilter = nil }
+                    }
+                } else {
+                    ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
+                }
+            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
+                ContentUnavailableView {
+                    Label("No sessions with this tag", systemImage: "tag")
+                } actions: {
+                    Button("Clear filter") { tagFilter = nil }
+                }
             } else if folder == nil, agents.agentSessions.isEmpty {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
@@ -695,6 +715,8 @@ struct AgentPanes: View {
         .onChange(of: view) { _, _ in picked = [] }
         .onChange(of: folder, initial: true) { _, next in
             picked = []
+            tagFilter = nil
+            groupByTag = false
             if let next, app.sessionListView(for: agent.id) != next.view {
                 app.setSessionListView(next.view, for: agent.id)
             }
@@ -1090,14 +1112,41 @@ struct AgentPanes: View {
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
-    /// The web's view menu at the head's right edge: Open, Completed or Trash, then (at the workspace root) New
-    /// Folder… where folders show and the workspace's settings.
+    /// The web's view menu at the head's right edge (`.session-scope-menu` / `.session-scope-popup`):
+    /// Open, Completed or Trash with quiet trailing checkmarks, optional Filter by Tag / Group by Tag
+    /// when tags exist, then (at the workspace root) New Folder… where folders show and workspace settings.
     private var scopeMenu: some View {
-        OrbitMenu(align: .trailing, minWidth: 200) {
+        let activeTag = app.sessionTags.first { $0.id == tagFilter }
+        let isScoped = view != .open || tagFilter != nil || groupByTag
+        return OrbitMenu(align: .trailing, minWidth: 0) {
             OrbitMenuSection {
                 for option in SessionView.pickerCases {
-                    OrbitMenuAction(option.title, selected: view == option) {
+                    OrbitMenuAction(option.title, trailing: .check(view == option)) {
                         viewSelection.wrappedValue = option
+                    }
+                }
+            }
+            if !app.sessionTags.isEmpty {
+                OrbitMenuSection {
+                    OrbitMenuSubmenu(
+                        "Filter by Tag",
+                        trailing: activeTag.map { .colorDotText(Color(tagHex: $0.color), $0.name) }
+                    ) {
+                        OrbitMenuAction("All", icon: .colorDot(.clear), trailing: .check(tagFilter == nil)) {
+                            tagFilter = nil
+                        }
+                        for tag in app.sessionTags {
+                            OrbitMenuAction(
+                                tag.name,
+                                icon: .colorDot(Color(tagHex: tag.color)),
+                                trailing: .check(tagFilter == tag.id)
+                            ) {
+                                tagFilter = tagFilter == tag.id ? nil : tag.id
+                            }
+                        }
+                    }
+                    OrbitMenuAction("Group by Tag", trailing: .check(groupByTag)) {
+                        groupByTag.toggle()
                     }
                 }
             }
@@ -1113,11 +1162,13 @@ struct AgentPanes: View {
                     }
                 }
             }
-        } label: {
-            MacScopeMenuLabel(title: view.title)
+        } label: { isOpen in
+            MacScopeMenuLabel(title: view.title, isActive: isScoped, isOpen: isOpen)
         }
         .accessibilityLabel("Session view, \(view.title)")
-        .help(folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
+        .help(app.sessionTags.isEmpty
+              ? (folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
+              : "Switch view, filter and group")
     }
     #endif
 
@@ -1768,23 +1819,32 @@ private struct MacSessionSearchButton: View {
 }
 
 /// The session column's view menu trigger (`.session-scope-menu`): takes `--bg-sunken` and
-/// `--text-2` under the pointer, matching web.
+/// `--text-2` under the pointer or while open, and `--brand` / `--brand-tint` once scoped
+/// outside Open or narrowed/grouped by tag, matching web.
 private struct MacScopeMenuLabel: View {
     let title: String
+    var isActive: Bool = false
+    var isOpen: Bool = false
     @State private var hovering = false
 
     var body: some View {
+        let highlighted = hovering || isOpen
         HStack(spacing: 4) {
             Text(title)
-            Image(systemName: "chevron.down").font(.orbitMeta)
+                .foregroundStyle(isActive ? OrbitTokens.Palette.brand
+                                 : (highlighted ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3))
+            Image(systemName: "chevron.down")
+                .font(.orbitScopeChevron)
+                .foregroundStyle(isActive ? OrbitTokens.Palette.brand
+                                 : (highlighted ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text4))
         }
         .font(.orbitListSubtitle)
-        .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(
             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .fill(hovering ? OrbitTokens.Palette.bgSunken : Color.clear)
+                .fill(isActive ? OrbitTokens.Palette.brandTint
+                      : (highlighted ? OrbitTokens.Palette.bgSunken : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

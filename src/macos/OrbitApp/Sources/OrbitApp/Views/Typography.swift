@@ -185,6 +185,8 @@ extension Font {
     static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
     static let orbitMenuGroupLabel: Font = .system(size: 12.5)
     static let orbitMenuSubtitle: Font = .system(size: 12)
+    /// `.session-scope-menu .anticon`: compact 10pt disclosure chevron beside the view label.
+    static let orbitScopeChevron: Font = .system(size: 10, weight: .medium)
     // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
     /// Directory column row label (`.wk-toc-item`): 13.5.
     static let orbitWikiTocLabel: Font = .system(size: 13.5)

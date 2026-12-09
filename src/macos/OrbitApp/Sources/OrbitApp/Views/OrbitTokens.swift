@@ -276,6 +276,8 @@ extension OrbitTokens {
         static let itemGap: CGFloat = 12
         static let iconSlotWidth: CGFloat = 18
         static let checkSlotWidth: CGFloat = 14
+        /// `.scope-menu-check`: fixed trailing check slot for quiet choice rows.
+        static let scopeCheckSlotWidth: CGFloat = 12
         static let separatorMarginV: CGFloat = 6
         static let separatorMarginH: CGFloat = 12
         static let groupLabelPaddingV: CGFloat = 5
@@ -284,7 +286,7 @@ extension OrbitTokens {
         static let statusDotGap: CGFloat = 5
         static let trailingGap: CGFloat = 16
         static let chevronGap: CGFloat = 8
-        static let anchorGap: CGFloat = 6
+        static let anchorGap: CGFloat = 4
         static let submenuOverlap: CGFloat = 4
         static let shadowInset: CGFloat = 24
         static let defaultMinWidth: CGFloat = 180
