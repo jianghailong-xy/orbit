@@ -353,7 +353,7 @@ class Bench:
                 base = self.scratch[side]
                 x = os.path.join(base, "untar")
                 os.makedirs(x)
-                self.row("9. tar xf 2,000-file source archive", side, lambda b: sh(f"tar xf {q(archive)} -C {q(x)}")[0], rep)
+                self.row("9. tar xf 2,000-file source archive", side, lambda b: sh(f"tar xf {q(archive)} --no-same-owner -C {q(x)}")[0], rep)
                 files = sorted(os.path.join(d, n) for d, _, ns in os.walk(x) for n in ns)[:500]
                 self.row("9. rewrite 500 files (O_TRUNC, write, close)", side, lambda b: self.rewrite(files), rep)
                 shutil.rmtree(x, ignore_errors=True)
@@ -363,6 +363,8 @@ class Bench:
                 else:
                     self.not_run["9. rsync -a"] = "rsync is not installed in the sandbox image and could not be installed"
                 shutil.rmtree(r, ignore_errors=True)
+        self.notes["9. tar xf"] = ("--no-same-owner, as a user's tar does: tar running as root otherwise chowns "
+                                   "every file, which the mount refuses (EPERM), so it exits 2.")
 
     @staticmethod
     def rewrite(files):
