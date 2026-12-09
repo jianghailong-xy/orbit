@@ -508,8 +508,13 @@ enum Board {
     @MainActor
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
         guard let window = mainWindow else { log("settings: no window"); return false }
-        let searchY = CGFloat(Double(arg("-board.searchY") ?? "161") ?? 161)
-        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "229") ?? 229)
+        // Where the search field is drawn, read from the field itself: the sidebar's top moved 39 pt up when main's
+        // sidebar header changed (e142a2cff4), and fixed 161/229 then missed every row (run 48238228449). The first
+        // row sits 68 pt under the field's middle, as it did at those two numbers.
+        let field = textField(placeholder: "Search settings", in: window.contentView?.superview ?? window.contentView)
+        let fieldY = field.map { window.frame.height - $0.convert($0.bounds, to: nil).midY } ?? 161
+        let searchY = CGFloat(Double(arg("-board.searchY") ?? "") ?? Double(fieldY))
+        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "") ?? Double(fieldY + 68))
         guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
         let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
