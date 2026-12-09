@@ -154,6 +154,7 @@ flag protects Orbit's own commit against a manager this list does not name.
 | The image's own code, packages a command installs, anything fetched from the internet and run | Same | The sandbox reaches the public internet (S6) and runs any public image (S5) |
 | **Every session of the account** | `orbit sandbox exec`, `bg_run {sandbox}` and `cp` on any sandbox of the account (S9) | A session's token is its runner's; no per-session boundary is enforceable |
 | **The owner's web terminal** (v1.1, design §9) and the owner's CLI (S17) | The same exec WebSocket | The owner's own door |
+| The mounting runner's Pod, and no other Pod (§6.13) | TCP 7420 of the run Pod, which one NetworkPolicy per mount opens to that Pod alone; TLS with keys from K, then the mount's proof | A Cloud runner's direct path. The sandbox still reaches no runner: the runner dials in |
 | Another account | Nothing: every sandbox route is 404 | design §11 |
 
 The mounting session is the only one whose runner serves the mount, and the only one whose worktree is exposed. Every
@@ -724,6 +725,9 @@ So every hop carries at most 1 MiB per frame. v2's 256 KiB frame rested on a mis
   0.54–0.68 s against 0.41 s alone at the Cloud profile, a `touch` beside a cold `grep -r` 58 ms against 52–54 ms,
   and freshness (§6.3.8) held no request. A mount holds one of the sandbox's 8 attachments, and the id table's rules
   (§6.4.2) rest on that one ordered stream.
+- **A Cloud runner in the sandbox's cluster** may carry that one stream over a direct TLS connection to the daemon
+  instead of the three hops, attached and given up as any reattach is (§6.13). The relay is its fallback, and the only
+  path for a runner on a user's machine.
 
 #### 6.3.2 Messages
 
@@ -1409,8 +1413,9 @@ spec and on the walk. The .3 walk
   (`sandbox-lifecycle.ts:981`), and neither counts a mount. So a mount, attached or not, does not keep a sandbox from
   idling; commands that read it count as commands. An idle stop ends the mount with the run.
 - **The ops.** `op=mount` (the mounting session, on its runner; §6.2.3's checks; the row, then `ctl mount <id>`),
-  `op=mount-attach` (the mounting session only; the row must be `RUNNING`), `op=unmount` (any session of the account,
-  or the owner: `ctl unmount <id>`). The relay closes with 1000 when `ctl` reports the mount over (no reattach), 1011
+  `op=mount-attach` (the mounting session only; the row must be `RUNNING`), `op=mount-direct` (the mounting session
+  on a Cloud runner, with the deployment's switch on: the grant of §6.13.3, whose socket holds the row while the
+  runner is direct), `op=unmount` (any session of the account, or the owner: `ctl unmount <id>`). The relay closes with 1000 when `ctl` reports the mount over (no reattach), 1011
   when the `pods/exec` stream is lost, and 1012 when the apiserver stops, as for commands (`sandbox-exec.ts:275`,
   `:580`).
 
@@ -2075,6 +2080,165 @@ The figures in the guide are the lab's, rounded: about 48 and 77 ms a file (238 
 daemon's answer to the repeated truncate; 364 s and 570 s without it, which is the "10 minutes"), and B1c's 47 and
 75 ms per MiB. If WALK's timings on .3 differ by more than half, DOCS changes the guide's figures to WALK's and says
 so in its evidence; S22's sentence gives ranges wide enough to stand.
+
+### 6.13 The direct path: a Cloud runner straight to the sandbox (T1)
+
+Project "Sandbox worktree mount performance", task T1 of the optimization plan (§3.3, Phase 2). The owner's condition
+(2026-12-09): a direct path only if the architecture is elegant and robust: **the relay stays the fallback, the
+existing mount proof authenticates it, and losing it mid-run never fails a command.** Phase 0 measured what the relay
+costs from a Cloud runner (run 1): a round trip of 11–13 ms, 500 small files created in 14.55 s, 100 MiB written with
+`fsync` in 5.37 s. A Cloud runner's Pod and the sandbox's run Pod are in one cluster, one network hop apart; the relay
+sends every message through the apiserver and `pods/exec` instead (§6.3.1).
+
+#### 6.13.1 The idea: one more way to reattach
+
+The direct path adds **no protocol**. It is a second transport for §6.5's reattach:
+
+- The daemon listens on TCP port **7420** inside the run Pod. Every connection there gets the rendezvous's treatment:
+  HELLO, PROVE, ACCEPT, under the same bound of 4 unproven connections and the same 5 s and 10 s deadlines. The bytes
+  are §6.3.1's local framing (a u32 length, then the message), inside TLS (§6.13.4).
+- **Going direct is a reattach** with the next epoch; **falling back is another reattach**, through the relay
+  (`op=mount-attach`), exactly as after any lost relay. Everything §6.4 and §6.5 promise across a reattach holds
+  because it is one: the daemon's waiting requests are sent again in id order, the runner answers a mutating request
+  it has answered before from its id table and never runs it twice, the floor and the table go on, and the change
+  stream resumes after the daemon's seq. Nothing new decides what an answer means.
+- **One stream at a time** (§6.3.1, §6.4.2): the mount's stream is the relay's or the direct one, never both. A switch
+  is the attach that takes the stream over, so the id table's rules, which rest on one ordered stream, are untouched.
+- **K travels only in OPEN** (§6.5). The first stream is always the relay's: `ctl mount` hands K to the daemon. The
+  direct path never carries K, and nothing new is issued: no certificate authority, no token, no second secret.
+
+#### 6.13.2 Who does what
+
+| Piece | Its part |
+| --- | --- |
+| Apiserver | **Setup and authorization only.** `op=mount` as before. `op=mount-direct` grants the direct path (§6.13.3): it checks the caller, writes the mount's NetworkPolicy, asks the daemon to listen and answers the address. While the runner is direct, the grant's socket holds the mount's row (§6.6.3): it beats it and is told when the mount ends. No mount message crosses it |
+| `ctl mount-direct <id>` | Run by the apiserver through `pods/exec`, once per grant: asks the daemon, over its control socket `@orbit-mount-direct/<id>`, to open its TCP listener if it has none, and prints the port |
+| The daemon | One TLS listener for the rest of the mount's life, opened at the first grant. Takes the connections into the rendezvous's handshake and bound |
+| The runner's mount client | Relay first. When the apiserver offers the direct path, goes direct once the tree is loaded; falls back to the relay on any loss; tries direct again after a backoff (§6.13.5) |
+| NetworkPolicy | Per mount, in the sandbox namespace: TCP 7420 of that sandbox's run Pod, from the Pod of the runner that mounted and from nothing else (§6.13.6) |
+
+Runners on users' machines are not in the cluster: for them the relay is the only path, as before.
+
+#### 6.13.3 Going direct, step by step
+
+1. `op=mount` makes the mount through the relay (§6.2.2, §6.2.3). The apiserver's `mounted` control says
+   `direct: true` when the deployment's switch is on (§6.13.7) and the caller is a runner Pod of this deployment's
+   cluster; otherwise the runner never asks.
+2. Once the tree is loaded (§6.3.8), the runner opens a second exec WebSocket, `op=mount-direct&id=<mount id>`. It is
+   a control socket: kind 3 both ways, never kind 4.
+3. The apiserver checks that the caller is the mounting session (403 `SANDBOX_MOUNT_NOT_YOURS`), that the mount's row
+   is `RUNNING` (409 `SANDBOX_MOUNT_ENDED`), that the switch is on (409 `SANDBOX_MOUNT_DIRECT_OFF`) and that the
+   caller is a Cloud runner whose Pod carries its id (409 `SANDBOX_MOUNT_DIRECT_UNAVAILABLE`). It writes the
+   NetworkPolicy, then runs `ctl mount-direct <id>`, then reads the run Pod's IP, and answers
+   `{type: "direct", address, port}`. An older base image without the subcommand exits 2: the answer is 409
+   `SANDBOX_MOUNT_DIRECT_UNSUPPORTED`.
+4. The runner dials the address, retrying every 200 ms for up to 5 s while the policy reaches the node (the sandbox
+   egress policy took 0.17–1.7 s to reach a new Pod, design §4.3), then runs TLS 1.3 (§6.13.4) and the
+   handshake with the next epoch. The relay carries the mount meanwhile.
+5. On ACCEPT the daemon takes the direct stream and closes the relay's. The runner's file server drops the relay's
+   link; its WebSocket closes, `ctl` exits, the apiserver closes the `pods/exec`. Messages still crossing the relay
+   are dropped by both ends and sent again by the reattach's rules (§6.4.2, §6.5).
+6. The runner sends `{type: "direct-attached"}` on the control socket. The apiserver takes the mount's row over for
+   that socket (`mount_holder` up by one, as `op=mount-attach` does), and the socket beats the row every 30 s.
+
+**Make before break**: the relay holds the mount until step 5 succeeds. A refused grant, a dial that never connects,
+a TLS failure or a refused proof leave the relay as it was, and the commands notice nothing.
+
+#### 6.13.4 How each end knows the other, and why TLS
+
+- **Keys from K.** Both ends derive two Ed25519 key pairs from K and the mount id:
+  `seed_d = HMAC-SHA256(K, "orbit-mount/1 tls daemon" ‖ id)` and `seed_r = HMAC-SHA256(K, "orbit-mount/1 tls
+  runner" ‖ id)`. The daemon presents a self-signed certificate of the first, the runner one of the second, and each
+  accepts exactly the other's public key: no names, no dates, no authority. TLS 1.3 only, ALPN `orbit-mount/1`.
+- **The proof runs inside, unchanged**: the same HELLO, PROVE and ACCEPT, the same MACs and the same epoch rule as on
+  the rendezvous. So the existing mount proof is what admits a stream, and TLS adds what the proof does not give.
+- **Why the proof alone is not enough.** HELLO/PROVE/ACCEPT shows who is at each end when the stream attaches; it does
+  not protect the bytes that follow. On the relay every hop is TLS or local (§6.5). Pod-to-pod traffic in the cluster
+  is not encrypted (k3s's default flannel backend, VXLAN, sends it in the clear between nodes), and the stream carries
+  the worktree's contents, `.env` included. TLS keyed from K gives the direct stream what the relay's hops give it:
+  nothing on the path reads it, and nothing can take a stream over after its handshake. TLS 1.3 adds forward secrecy.
+- **A peer without K** cannot finish TLS: the daemon requires the runner's key and the runner the daemon's. The daemon
+  closes the connection and keeps its current stream; the runner treats a daemon that cannot prove its key as a failed
+  attempt (§6.13.5), not a bad proof, so a stranger cannot spend the mount's 3 bad proofs. A Pod that got the run
+  Pod's address after it was stopped cannot pose as the daemon for the same reason.
+- **A peer with K.** §2.2 assumes root in the sandbox can read K. With it a command can finish TLS and the proof on
+  the direct listener as it can on the rendezvous today, which gives it nothing the mount does not (§6.5: hygiene,
+  not a boundary; F8). Every rule stays on the runner (§2.3).
+
+#### 6.13.5 Losing it
+
+- **What counts as lost**: the TCP connection closes or resets, TLS fails, or nothing, not even a PING, arrives for
+  **3 s** (the daemon pings every 250 ms). The relay's 10 s (§6.5) allows a slow relay a whole TREE chunk; an
+  in-cluster connection that brings nothing for 3 s is gone, and every file operation in the sandbox waits on it.
+- **Fall back at once**: the runner reattaches through the relay (`op=mount-attach`) on §6.5's schedule: at once,
+  then 100 ms doubling to 1 s, until L. That attach takes the row over from the control socket, which the apiserver
+  closes as superseded. A command sees a pause of a reattach, typically a few tenths of a second, never an error
+  while it is under L; requests that need fresh data wait meanwhile (§6.3.8), as during any reattach.
+- **Direct again later**: after 10 s, doubling to 5 min; a direct stream that lasted 10 min resets the wait. After
+  **3 attempts in a row that never reached ACCEPT** (refused grant, no connection, TLS refused, proof refused), the
+  runner stays on the relay for the rest of the mount: something between the two Pods is not what the design
+  expects, and the relay works. A grant refused as off, unavailable or unsupported stops the attempts at once.
+- **The control socket lost while the stream is direct** (an apiserver deploy closes it with 1012): the direct stream
+  does not depend on it. The runner opens it again on §6.5's schedule; a new grant finds the listener open and the
+  policy in place, and `direct-attached` takes the row back. **A deploy no longer pauses a direct mount.**
+- **The mount ending** reaches the runner as before: the daemon's END on its stream (an unmount, §6.6.4), or a
+  refused reattach (409) once the row has ended. A stopped sandbox's Pod takes the direct connection with it, and the
+  fallback's `op=mount-attach` is refused.
+
+#### 6.13.6 The network policy: only the mount's own peer
+
+- **The sandbox side, per mount**: `mount-peer-<sandbox id>` in the sandbox namespace. It selects the sandbox's run
+  Pod (`orbit.dev/sandbox=<id>`, `orbit.dev/sandbox-pod=run`), is `Ingress` only, and has one rule: TCP 7420 from Pods
+  of the runner namespace labelled `orbit.dev/runner-id=<the mounting runner's id>`. The run Pod owns it
+  (`ownerReferences`), so a stop takes it with the Pod. The next grant in the sandbox replaces it, and the settle pass
+  deletes one whose sandbox has no `RUNNING` mount. The apiserver writes it before it asks the daemon to listen, so a
+  listener never exists without the policy that names its peer.
+- **Runner Pods** carry `orbit.dev/runner-id` as a label (it was an annotation only). A Pod made before the label is
+  selected by nothing: its dial never connects, and the runner stays on the relay (§6.13.5).
+- **The runner side, static**: the runner namespace's `runner-egress` refuses every private address. The direct path
+  needs one more policy there, `runner-mount-direct`: egress to the sandbox namespace's run Pods on TCP 7420, nothing
+  else. Every runner Pod may try; each run Pod lets in only its own mount's runner; a connection needs both, so
+  together they allow only the mount's own peer.
+- **Unchanged**: the sandbox still reaches only public IPv4. Nothing in the sandbox can open a connection to a runner:
+  the runner dials in, and the replies ride that connection (NetworkPolicy is stateful). The runner Pod gets no new
+  ingress.
+- **The manager's new right, and its limit.** The sandbox manager gets NetworkPolicy get, list, create, update and
+  delete in the sandbox namespace, which alone could delete `sandbox-egress`. So the sandbox namespace's admission
+  webhook (deploy/managed-runner/admission) judges NetworkPolicies too: from the manager it admits only
+  `mount-peer-<id>` of a sandbox whose mount row is `RUNNING`, only exactly as the apiserver builds it from that row and
+  the runner that mounted, and a delete only of a `mount-peer-` policy. Everything else from the manager is refused,
+  `sandbox-egress` included.
+
+#### 6.13.7 The switch, and older pieces
+
+- The profile's `sandbox.mountDirect`, **off by default**. Off: no grant, no listener, no policy, no new label read;
+  every mount is as before. Turning it on is the operator's statement that runner Pods and sandbox Pods share one pod
+  network, made after applying the three kits it needs: the manager's NetworkPolicy rights, the webhook's
+  NetworkPolicy rule and `runner-mount-direct` (deploy/managed-runner/sandbox/README.md).
+- An older base image has no `ctl mount-direct` (409 `SANDBOX_MOUNT_DIRECT_UNSUPPORTED`; the mount stays on the
+  relay). An older runner never asks. A runner on a user's machine is never offered the path and is refused if it
+  asks (409 `SANDBOX_MOUNT_DIRECT_UNAVAILABLE`).
+- A command that binds port 7420 in the sandbox before the daemon does leaves that mount without a direct path: the
+  grant says so and the relay goes on.
+
+#### 6.13.8 What it changes in the threat model
+
+§2.1 has one row more: the mount's own runner Pod reaches TCP 7420 of the run Pod, and only it. §2.2 and §2.3 are
+unchanged: a hostile root in the sandbox gains no route to the runner (the runner dials, never listens), no new secret
+and no rule; the daemon stays untrusted, and every check is the runner's. What the deployment trusts more is the
+sandbox manager, by the NetworkPolicy rights the admission webhook bounds (§6.13.6). The relay's byte count, a second
+line beside the runner's caps (§2.3), does not see a direct stream; the runner's own counts were always the caps.
+
+#### 6.13.9 Tests
+
+| Test | What it shows |
+| --- | --- |
+| `src/sandbox-init`: a peer without the runner's key, and one with a wrong key | TLS refused, the daemon's current stream untouched, the unproven bound shared with the rendezvous |
+| `src/sandbox-init`: a takeover and a cut | The daemon moves to the direct stream, then back to a rendezvous reattach, its waiting requests resent in id order |
+| `src/runner-go`: a daemon without K's key behind the granted address | The runner refuses it, stays on the relay and counts no bad proof |
+| `src/runner-go`: the direct stream cut in the middle of a workload | The client falls back through `op=mount-attach`; every request is answered once, the id table answers the resent mutating ones, the worktree holds each write once |
+| The real-FUSE lab (`scripts/mount-bench/direct-lab`) | The Phase 0 benchmark's create and write rows run while the direct connection is cut; the benchmark exits 0 and its files match the runner's |
+| `src/apiserver`: the grant, `direct-attached`, the policy and the webhook | Who may ask, what is written, what the webhook admits |
 
 ## 7. Open questions
 
