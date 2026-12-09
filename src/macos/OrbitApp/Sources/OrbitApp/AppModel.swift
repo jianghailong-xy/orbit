@@ -2730,7 +2730,13 @@ final class AppModel {
         #if os(iOS)
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
-        selectedSection = .settings
+        switch place.page {
+        case .sandboxes:     openSettings(page: .sandboxes)
+        case .notifications: openSettings(page: .notifications)
+        case .general:       openSettings(page: .general)
+        case nil where place.key == "theme": openSettings(page: .appearance)
+        default:             selectedSection = .settings
+        }
         #endif
     }
 
