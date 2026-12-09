@@ -161,6 +161,17 @@ class OwnerRequestMultiSecretTest {
             put("state", state); put("exposure", "ENV"); put("expiresAt", Instant.now().plusSeconds(7 * 86_400).toString())
             put("runnerOnline", true); put("keyCount", 2); extra()
         } }
+        // While the runner drops the key it did receive, the card already says which failed, and takes no keys yet.
+        replace(JsonObject(OwnerRequestFixture.keyPair() + mapOf("secretGrant" to grant("REMOVING") {
+            put("endReason", "DELIVERY_FAILED"); put("removalNote", "The runner could not hold the key."); put("failedKey", "R2_SECRET_ACCESS_KEY")
+        })))
+        show()
+        says("$tag:failed", "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered")
+        says("$tag:failed", "The runner could not hold the key. You can enter both again once HPC confirms the one it received is gone.")
+        assertTrue(compose.onAllNodesWithTag("$tag:key:0", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        primary().assertIsNotEnabled()
+        shot("multi-secret-failed-removing")
+
         replace(JsonObject(OwnerRequestFixture.keyPair() + mapOf("secretGrant" to grant("REMOVED") {
             put("endReason", "DELIVERY_FAILED"); put("removalNote", "The runner could not hold the key."); put("failedKey", "R2_SECRET_ACCESS_KEY")
         })))

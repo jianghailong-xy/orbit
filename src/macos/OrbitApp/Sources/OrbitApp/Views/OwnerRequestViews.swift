@@ -395,6 +395,18 @@ struct OwnerRequestCard: View {
 
     /// A request asking for several keys (docs/mocks/owner-request-multi-secret): every key in one box, one
     /// notice for all of them, and the keys delivered together or not at all.
+    /// The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do.
+    private func keysFailed(_ grant: OwnerRequestSecretGrant, _ count: Int, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count)).bold()
+            Text(detail)
+        }
+        .font(.orbitLabel).foregroundStyle(.red)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     @ViewBuilder private func secretKeys(_ keys: [OwnerRequestSecretKey]) -> some View {
         if let grant, grant.state == .pendingDelivery {
             VStack(alignment: .leading, spacing: 4) {
@@ -403,6 +415,9 @@ struct OwnerRequestCard: View {
                     Text(OwnerRequests.runnerOfflineKeys(runner)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+        } else if let grant, grant.state == .removing, grant.endReason == "DELIVERY_FAILED" {
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedWhileRemoving(grant, runner: runner, count: keys.count))
         } else if let grant, grant.state == .removing {
             VStack(alignment: .leading, spacing: 4) {
                 Label(OwnerRequests.grantLine(grant, runner: runner) ?? "", systemImage: "clock").font(.orbitSubtext)
@@ -411,14 +426,7 @@ struct OwnerRequestCard: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if let grant, grant.state == .removed, grant.endReason == "DELIVERY_FAILED" {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: keys.count)).bold()
-                        Text(OwnerRequests.keysDeliveryFailedDetail(grant, count: keys.count))
-                    }
-                    .font(.orbitLabel).foregroundStyle(.red)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedDetail(grant, count: keys.count))
                 } else if OwnerRequests.removalToTell(grant), let grant {
                     Text(OwnerRequests.grantLine(grant, runner: runner) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }

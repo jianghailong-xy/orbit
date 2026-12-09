@@ -200,6 +200,17 @@ describe('a SECRET request for several keys', () => {
     expect(keyBlocks()).toHaveLength(0);
     act(() => root?.unmount());
 
+    // While the runner drops the key it did receive, the card already says which failed (as the server answers it).
+    await mount(<OwnerRequestCard now={NOW} request={request({ secretGrant: grant({
+      state: 'REMOVING', endReason: 'DELIVERY_FAILED', removalNote: 'The runner could not hold the key.', failedKey: 'R2_SECRET_ACCESS_KEY',
+    }) })} />);
+    expect(host.textContent).toContain('R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered');
+    expect(host.textContent).toContain('The runner could not hold the key. You can enter both again once HPC confirms the one it received is gone.');
+    expect(host.textContent).not.toContain('Removal pending');
+    expect(keyBlocks()).toHaveLength(0);
+    expect(button('Provide 2 keys').disabled).toBe(true);
+    act(() => root?.unmount());
+
     await mount(<OwnerRequestCard now={NOW} request={request({ secretGrant: grant({
       state: 'REMOVED', endReason: 'DELIVERY_FAILED', removalNote: 'The runner could not hold the key.', failedKey: 'R2_SECRET_ACCESS_KEY',
     }) })} />);

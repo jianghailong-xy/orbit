@@ -316,11 +316,14 @@ object OwnerRequests {
     /** The server's note on a key not delivered only because another key of its request failed. */
     private const val SIBLING_NOT_DELIVERED = "Not delivered: another key of this request did not reach the runner."
     /** The line under that: the failed key's own reason, then what to do. */
-    fun keysFailedDetail(grant: OwnerRequestSecretGrant, count: Int): String {
-        val again = "Enter ${if (count == 2) "both" else "them all"} again."
-        val note = grant.removalNote?.trim()?.takeIf { it.isNotEmpty() && it != SIBLING_NOT_DELIVERED } ?: return again
-        return "$note $again"
-    }
+    fun keysFailedDetail(grant: OwnerRequestSecretGrant, count: Int): String =
+        failureNote(grant) + "Enter ${if (count == 2) "both" else "them all"} again."
+    /** The same line while the runner still drops the key it did receive (REMOVING): the keys go in again once it confirms. */
+    fun keysFailedWhileRemoving(grant: OwnerRequestSecretGrant, runner: String, count: Int): String =
+        failureNote(grant) + "You can enter ${if (count == 2) "both" else "them all"} again once $runner confirms the one it received is gone."
+    /** The runner's reason and a space, when it gave one (a sibling's own note says only that another key failed). */
+    private fun failureNote(grant: OwnerRequestSecretGrant): String =
+        grant.removalNote?.trim()?.takeIf { it.isNotEmpty() && it != SIBLING_NOT_DELIVERED }?.let { "$it " } ?: ""
 
     /** One key's draft on a multi-key card: held in the card's state only, like the single key's. */
     data class SecretKeyDraft(val saveAs: String, val value: String = "", val save: Boolean = false, val savedId: String? = null) {

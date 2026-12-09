@@ -40,6 +40,7 @@ import io.orbitd.android.core.cards.GitIdentityCopy
 import io.orbitd.android.core.cards.GitIdentityRequest
 import io.orbitd.android.core.cards.OwnerCardTranslation
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.cards.OwnerRequestSecretGrant
 import io.orbitd.android.core.cards.OwnerRequestSecretKey
 import io.orbitd.android.core.cards.OwnerRequestStep
 import io.orbitd.android.core.cards.OwnerRequests
@@ -228,17 +229,16 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 if (grant?.runnerOnline == false) Text(OwnerRequests.offlineKeys(runnerName, request.expiresAt?.let { OwnerReview.receiptTime(it, now) }),
                     style = MaterialTheme.typography.bodySmall, color = secondary)
             }
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            removing && grant?.endReason == "DELIVERY_FAILED" -> KeysFailed(grant, runnerName, keys.size,
+                OwnerRequests.keysFailedWhileRemoving(grant, runnerName, keys.size), "$tag:failed")
             removing -> {
                 grant?.let { OwnerRequests.grantLine(it, runnerName, now) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text(OwnerRequests.enterKeysAgain(runnerName), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             else -> {
-                if (failed && grant != null) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(10.dp))
-                    .padding(10.dp).testTag("$tag:failed")) {
-                    Text(OwnerRequests.keysDidNotReach(grant.failedKey, runnerName, keys.size), style = MaterialTheme.typography.bodySmall
-                        .copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onErrorContainer)
-                    Text(OwnerRequests.keysFailedDetail(grant, keys.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                } else if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now) }?.let {
+                if (failed && grant != null) KeysFailed(grant, runnerName, keys.size, OwnerRequests.keysFailedDetail(grant, keys.size), "$tag:failed")
+                else if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now) }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
                 Column(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
@@ -370,6 +370,16 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             Text(AnnotatedString(OwnerRequests.ifNobodyAnswers + " " + it), Modifier.testTag("$tag:if-unanswered"),
                 style = MaterialTheme.typography.bodySmall, color = secondary)
         }
+    }
+}
+
+/** The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do. */
+@Composable
+private fun KeysFailed(grant: OwnerRequestSecretGrant, runner: String, count: Int, detail: String, tag: String) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(10.dp)).padding(10.dp).testTag(tag)) {
+        Text(OwnerRequests.keysDidNotReach(grant.failedKey, runner, count), style = MaterialTheme.typography.bodySmall
+            .copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
     }
 }
 
