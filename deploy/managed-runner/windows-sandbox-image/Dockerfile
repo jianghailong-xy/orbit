@@ -1,0 +1,39 @@
+# Build with deploy/two-stage/publish-windows-sandbox-images.sh. The build context is a git archive of one commit; the
+# device target also takes the named context "orbit-windows-base", the profile's bake (bake.sh).
+FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5 AS build
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOARCH=amd64
+ARG REVISION=unknown
+WORKDIR /src
+COPY src/win-init/ ./
+RUN GOOS=linux go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o /out/orbit-win-init ./cmd/orbit-win-init \
+ && GOOS=windows go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui -X main.version=${REVISION}" \
+    -o /out/orbit-win-agent.exe ./cmd/orbit-win-agent
+
+# QEMU, OVMF, passt and swtpm from the dated snapshot, each file checked against image.lock before it is installed.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
+COPY deploy/managed-runner/windows-sandbox-image/image.lock /opt/orbit/image.lock
+COPY deploy/managed-runner/windows-sandbox-image/install-debs.sh /usr/local/sbin/install-debs
+RUN install-debs deb \
+ && awk '$1 == "ovmf" { print $3 "  /usr/share/OVMF/" $2 }' /opt/orbit/image.lock | sha256sum --check --strict --quiet \
+ && mkdir /scratch && chown 10001:10001 /scratch
+ENV HOME=/scratch TMPDIR=/scratch/run
+
+# Each published image ends with /tmp in the Pod's /scratch, its only writable place.
+FROM runtime AS baker
+RUN install-debs baker-deb && rmdir /tmp && ln -s /scratch/run /tmp
+COPY --from=build /out/orbit-win-init /out/orbit-win-agent.exe /.orbit/
+USER 10001:10001
+WORKDIR /scratch
+
+# The checkpoint first, then PID 1: a new orbit-win-init rebuilds only the small layers above the 20 GB one.
+FROM runtime AS device
+COPY --from=orbit-windows-base / /opt/orbit/base/
+COPY --from=build /out/orbit-win-init /.orbit/orbit-win-init
+RUN cd /opt/orbit && sha256sum /.orbit/orbit-win-init /usr/bin/qemu-system-x86_64 /usr/bin/qemu-img /usr/bin/passt \
+    /usr/bin/swtpm /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.secboot.fd base/disk.qcow2 \
+    base/clean.state base/vars.fd base/vm.json base/toolchain.json > build.sha256 \
+ && dpkg-query -W > packages.tsv && rmdir /tmp && ln -s /scratch/run /tmp
+USER 10001:10001
+WORKDIR /scratch
+ENTRYPOINT ["/.orbit/orbit-win-init"]
+CMD ["serve"]

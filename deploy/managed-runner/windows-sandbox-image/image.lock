@@ -1,0 +1,117 @@
+# Every input of the Windows sandbox images (docs/windows-sandbox-design.md §2). A change to any line is a new image,
+# and a change to the machine, the CPU model, QEMU, OVMF, swtpm or the guest is a new bake.
+#
+#   fact      NAME VALUE                  what the bake and every restore of it share
+#   image     NAME REFERENCE@DIGEST       the build images
+#   iso       NAME SHA256 SIZE URL        installation media, mounted read-only in the bake Pod
+#   tool      NAME SHA256 URL             the O5 toolchain's installers, on the bake's cfg ISO
+#   deb       FILE SHA256 URL             what the runtime image installs, from the dated snapshot
+#   baker-deb FILE SHA256 URL             what the baker adds (xorriso, for the cfg ISO)
+#   ovmf      FILE SHA256                 the firmware files the ovmf package must carry
+#
+# The machine: QEMU 10.0's q35 alias, and the newest named CPU model that .3 (workstation, Intel Core i5-10210U,
+# family 6 model 142 stepping 12, Comet Lake; lscpu read on .3 on 2026-12-09) runs without a missing feature:
+# QEMU 10.0.13 under KVM there reports nothing unavailable for Skylake-Client-v4, and avx512 is missing for every
+# Server, Cascadelake, Cooperlake and Icelake model. Never "host": a checkpoint must restore on the same model.
+fact machine pc-q35-10.0
+fact cpu Skylake-Client-v4
+fact node-cpu Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz, family 6 model 142 stepping 12
+fact node-flags fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb invpcid_single ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow vnmi flexpriority ept vpid ept_ad fsgsbase tsc_adjust sgx bmi1 avx2 smep bmi2 erms invpcid mpx rdseed adx smap clflushopt intel_pt xsaveopt xsavec xgetbv1 xsaves dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp md_clear flush_l1d arch_capabilities ibpb_exit_to_user
+fact debian-snapshot 20261201T000000Z
+fact packages qemu-system-x86=1:10.0.13+ds-0+deb13u1 qemu-utils=1:10.0.13+ds-0+deb13u1 ovmf=2025.02-8+deb13u1 passt=0.0~git20250503.587980c-2+deb13u1 swtpm=0.7.1-1.5
+fact baker-packages xorriso=1.5.6-1.2+b1
+#
+image golang golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5
+image debian debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#
+# Windows Server 2025 Datacenter Evaluation 26100.32230 and Windows 11 Enterprise Evaluation 26300.9457 (en-US), and
+# the virtio-win drivers (viostor, NetKVM, vioserial, pvpanic and the guest tools MSI).
+iso win2025-dev 7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51 8152356864 https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso
+iso win11-dev bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38 8225329152 https://software-static.download.prss.microsoft.com/dbazure/26300.9457.260913-1737.26h2_ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso
+iso virtio-win 303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d 877373440 https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
+#
+# O5. Go is the newest 1.26 patch, for src/runner-go/go.mod's go 1.26.0; Node is the Lithium LTS. The Build Tools
+# bootstrapper is Microsoft's fixed URL for this build (aka.ms/vs/17/release/vs_BuildTools.exe moves): it installs
+# VCTools and the Windows SDK from Microsoft's signed channel, and the bake records the version it installed.
+tool git.exe 4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe
+tool go.msi 47ac1290b561f78be0fc94e2c4df39f3836c65e5b86b1ad49502efd467661587 https://go.dev/dl/go1.26.11.windows-amd64.msi
+tool node.msi 15733229f9d24a1f152926ec7fe0ecde91060df53f260eef24ddcb24767237c5 https://nodejs.org/dist/v26.14.0/node-v26.14.0-x64.msi
+tool python.exe 92480239264744fe0386a1bd8275786fefa126e3129e56a68e22b52c73329965 https://www.python.org/ftp/python/3.14.10/python-3.14.10-amd64.exe
+tool pwsh.zip 7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/PowerShell-7.7.0-win-x64.zip
+tool 7zip.msi 0ba639b6dacdf573d847c911bd147c6384381a54dac082b1e8c77bc73d58958b https://www.7-zip.org/a/7z2301-x64.msi
+tool vs_BuildTools.exe 93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96 https://download.visualstudio.microsoft.com/download/pr/b56fea77-2133-4e37-9404-fb00a1e401b8/93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96/vs_BuildTools.exe
+tool SDelete.zip c6b2518d217c8619f11543d59ed014d57c0afacafef453af56db9daf287edede https://download.sysinternals.com/files/SDelete.zip
+#
+# The runtime image's packages: qemu-system-x86, qemu-utils, ovmf, passt and swtpm at the versions above, installed
+# with --no-install-recommends on debian:trixie-slim. The build fails unless apt fetches exactly these files.
+deb adduser_3.152_all.deb e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/a/adduser/adduser_3.152_all.deb
+deb ipxe-qemu_1.21.1+git20250501.dad20602+dfsg-1_all.deb b3b799d90b87ef2d6defa925cd48cf1691a19806f08041733a4f884d4a218b17 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/i/ipxe/ipxe-qemu_1.21.1%2bgit20250501.dad20602%2bdfsg-1_all.deb
+deb libaio1t64_0.3.113-8+b1_amd64.deb 490c8a2d116001a5f3b0a6d7a7aabf6a7b629366590dc5c3f75b078e931dd129 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/liba/libaio/libaio1t64_0.3.113-8%2bb1_amd64.deb
+deb libasound2-data_1.2.14-1+deb13u1_all.deb 04688afdff3769c0f685541daed7b2f6f0cb946799ddf1d5847ddf11fe245559 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/a/alsa-lib/libasound2-data_1.2.14-1%2bdeb13u1_all.deb
+deb libasound2t64_1.2.14-1+deb13u1_amd64.deb 5495496142d57e5ad6d581ac5456ec3c87f872c109a2bfb815d154b673eebc67 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/a/alsa-lib/libasound2t64_1.2.14-1%2bdeb13u1_amd64.deb
+deb libatomic1_14.2.0-19_amd64.deb 212b399aae2f7299203d261a57e49372e09565a9a5ea971905f94a3960366c05 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/g/gcc-14/libatomic1_14.2.0-19_amd64.deb
+deb libbpf1_1%3a1.5.0-3_amd64.deb 04c96ead3024888d80d08c8d08cc8cf4589f4614627acc69519f87ffb5adc1c2 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libb/libbpf/libbpf1_1.5.0-3_amd64.deb
+deb libbrlapi0.8_6.7-3.1+deb13u5_amd64.deb 5eaf998063001c599a4a8619332b9014528f317d43b169ef3b5033c1879c92c5 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/b/brltty/libbrlapi0.8_6.7-3.1%2bdeb13u5_amd64.deb
+deb libcacard0_1%3a2.8.0-3+b2_amd64.deb 1d6a8d17b893e54dfea8fe78df16c9a8ab4a6e626f9312881784592d480d9317 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libc/libcacard/libcacard0_2.8.0-3%2bb2_amd64.deb
+deb libcapstone5_5.0.7-1~deb13u1_amd64.deb 775187a7be26bb0b076d1979a02163b943dbc13eb4adb0efc503223a03c75422 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/c/capstone/libcapstone5_5.0.7-1%7edeb13u1_amd64.deb
+deb libdaxctl1_81-1_amd64.deb 6296eb5c976743ba0defb7a061ef081238ca072cf569c6bb96fd3f9095c58a30 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/ndctl/libdaxctl1_81-1_amd64.deb
+deb libelf1t64_0.192-4_amd64.deb 94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb
+deb libexecs1_1.4-2+b2_amd64.deb 05b578fead365a81141fe834c3b3b6df89d17a050784a237f736489fbd426105 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libe/libexecs/libexecs1_1.4-2%2bb2_amd64.deb
+deb libfdt1_1.7.2-2+b1_amd64.deb 8e37034d7864807ae2063efcc82fc79aad59069546212e6e0908ed67f9f7e107 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/d/device-tree-compiler/libfdt1_1.7.2-2%2bb1_amd64.deb
+deb libffi8_3.4.8-2_amd64.deb 0ebdc340de33333639c3c63874cd4b15ac2e83dfa1ef3053b7eefaf4919f4f68 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb
+deb libfuse3-4_3.17.2-3_amd64.deb 92e2d521ff872755a13aa69dba7b24025a7dc0f0f5aa708c9a86cd3565f570da http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/f/fuse3/libfuse3-4_3.17.2-3_amd64.deb
+deb libglib2.0-0t64_2.84.4-3~deb13u5_amd64.deb e2baf92c57d1db1753e5781a61450d9a01e7833c7bd2dfe87776a6811c11ecc2 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3%7edeb13u5_amd64.deb
+deb libgnutls30t64_3.8.9-3+deb13u4_amd64.deb 18a8bdfd91c7e3bcb01719d55a2b56849c7160b34f1f52b1c4fdfdd41bf1352b http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3%2bdeb13u4_amd64.deb
+deb libibverbs1_56.1-1_amd64.deb 4c3b889607586e6328964a5f98e01ef01daa415be24334d743d6654aab4c47a4 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/r/rdma-core/libibverbs1_56.1-1_amd64.deb
+deb libidn2-0_2.3.8-2_amd64.deb 90b039bcdc4578f8e1c4935adf8dbb525e36a164deefdbbb8c45bac347d48278 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libi/libidn2/libidn2-0_2.3.8-2_amd64.deb
+deb libjpeg62-turbo_1%3a2.1.5-4_amd64.deb 5504299ad0e3c0a9ca9f962a68a650a040db52f9f416a109e74df48d55601d3f http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_amd64.deb
+deb libkmod2_34.2-2_amd64.deb ee6c50ebac79aa9795e8bf9aa01d94c99984d09d22598c66be0f8ba917b62179 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/k/kmod/libkmod2_34.2-2_amd64.deb
+deb libncursesw6_6.5+20250216-2_amd64.deb 47baa2e11579583654583a066b69bd5a5d2f22423081f707ed6c0c3ba6d538b7 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/ncurses/libncursesw6_6.5%2b20250216-2_amd64.deb
+deb libndctl6_81-1_amd64.deb fe60a05d42e61cb9f49a90b872aa5ca569363b13459ee0d405243c37a7de7c93 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/ndctl/libndctl6_81-1_amd64.deb
+deb libnl-3-200_3.7.0-2_amd64.deb ce5c153953016be42def7b105f37d55eae07a9608d1dfe6bcb03cc017fc384cb http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libn/libnl3/libnl-3-200_3.7.0-2_amd64.deb
+deb libnl-route-3-200_3.7.0-2_amd64.deb 1c8c95542688996cff8e954583642b10a3bd78b69954f565fda62144c2bc3897 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libn/libnl3/libnl-route-3-200_3.7.0-2_amd64.deb
+deb libnspr4_2%3a4.36-1_amd64.deb 87fc2039ee89cff2b8010fa9535706b1def40031acfc52bf12197dcb3cb7b064 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/nspr/libnspr4_4.36-1_amd64.deb
+deb libnss3_2%3a3.110-1+deb13u5_amd64.deb 7059839165c39e734ff59c712fde83ef5ea01328872819dfbabd1c08e75f3116 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/nss/libnss3_3.110-1%2bdeb13u5_amd64.deb
+deb libnuma1_2.0.19-1_amd64.deb e578583f73f8208564e5035b18aa729c441fc7ecb389c666923552e123f4d655 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/n/numactl/libnuma1_2.0.19-1_amd64.deb
+deb libp11-kit0_0.25.5-3_amd64.deb 784bf2063e166c8bc851a32623b74ebd85c499043a9d57c5bbd64fa63447f45a http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_amd64.deb
+deb libpcsclite1_2.3.3-1_amd64.deb a8bc4725549060d1e696d358e32a3699d947d5381871553a290389830bebccbd http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/p/pcsc-lite/libpcsclite1_2.3.3-1_amd64.deb
+deb libpixman-1-0_0.44.0-3_amd64.deb 3862c87596f6b4b60fc916395fd69aa10af28a875a8e5c081a8cf30ddd120bd6 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/p/pixman/libpixman-1-0_0.44.0-3_amd64.deb
+deb libpmem1_1.13.1-1.1+b1_amd64.deb 7d972d6958e915ce602e4b90debc6b4b91a01dfea1fe003d0b013756e7d9d863 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/p/pmdk/libpmem1_1.13.1-1.1%2bb1_amd64.deb
+deb libpng16-16t64_1.6.48-1+deb13u6_amd64.deb 0f8034d1c2547760430c81e8d87e5d6acd533a3493c80cf76dbecd0343b6773c http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1%2bdeb13u6_amd64.deb
+deb librdmacm1t64_56.1-1_amd64.deb 5b56911725905b8e2a8389c99416ca078395c4ca8ce0d516bc758d5be0134687 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/r/rdma-core/librdmacm1t64_56.1-1_amd64.deb
+deb libsasl2-2_2.1.28+dfsg1-9_amd64.deb 66e49d7ae026811b49a0050f18b0325960a2625ffd1ff60d91b7844a815fa9d2 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28%2bdfsg1-9_amd64.deb
+deb libsasl2-modules-db_2.1.28+dfsg1-9_amd64.deb a5c38659fbd62c33c6d9bfa2be43e75a572d1818531aad32dd74d0a58cc4bd19 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28%2bdfsg1-9_amd64.deb
+deb libslirp0_4.8.0-1+deb13u1_amd64.deb 6125698173f8be0d0de01ff897a0df3c5e50fb09f70238b26dd6574aaa0934e1 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libs/libslirp/libslirp0_4.8.0-1%2bdeb13u1_amd64.deb
+deb libtasn1-6_4.20.0-2+deb13u1_amd64.deb 23fec6e06583ce2bad9b2c04c9b485e90440e259b1abf8677cd80d3ce60831ad http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2%2bdeb13u1_amd64.deb
+deb libtpms0_0.9.2-3.2_amd64.deb 6748109482aeabfa564b33ddd158aab8e26dabf5943389b372d9dd6c7d5564d4 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libt/libtpms/libtpms0_0.9.2-3.2_amd64.deb
+deb libunistring5_1.3-2_amd64.deb 6dd3490bef06ea1096f32d10766b7e016cf579bfae8451d1b7df15ce05b8aa46 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libu/libunistring/libunistring5_1.3-2_amd64.deb
+deb liburing2_2.9-1_amd64.deb 4b589c00c7a51172aace2cb2fb3d3ff32daf86c644023126dcfcaa840cc941ea http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libu/liburing/liburing2_2.9-1_amd64.deb
+deb libusb-1.0-0_2%3a1.0.28-1_amd64.deb bb6467a002915c4ac464aa1b22204907951a30e43bcb86596ebd3539e84458e9 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.28-1_amd64.deb
+deb libusbredirparser1t64_0.15.0-1_amd64.deb 4b039802dac140bae5a6f3fb6341eeeb9ea8c3e4d7b95ad36a07a8c28572f177 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/u/usbredir/libusbredirparser1t64_0.15.0-1_amd64.deb
+deb libvdeplug2t64_4.0.1-5.1+b1_amd64.deb 01291e2c8e28e91eac6b59c983a3a44e29ad0ddb8622699fbb84cbd5f26334a4 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/v/vdeplug4/libvdeplug2t64_4.0.1-5.1%2bb1_amd64.deb
+deb openssl_3.5.9-1~deb13u1_amd64.deb faf53a993766c81f94f35b6a31202f0dcd936e1529791790a393aa59f41c0993 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/o/openssl/openssl_3.5.9-1%7edeb13u1_amd64.deb
+deb ovmf_2025.02-8+deb13u1_all.deb 78e0d54df11fc77406cb7a0bc9a39e5bca6d1cbe06556b91d9a73491c52decdf http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/e/edk2/ovmf_2025.02-8%2bdeb13u1_all.deb
+deb passt_0.0~git20250503.587980c-2+deb13u1_amd64.deb dfbca023b20c84a3345e36bbbe182c18bf262583d31386fc7e3050a708850f0d http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/p/passt/passt_0.0%7egit20250503.587980c-2%2bdeb13u1_amd64.deb
+deb qemu-system-common_1%3a10.0.13+ds-0+deb13u1_amd64.deb 3a99dc23c42c66bb7e96dc1f2ba12b1797d154a472fbdb1cfcd822d9fb69e85b http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/q/qemu/qemu-system-common_10.0.13%2bds-0%2bdeb13u1_amd64.deb
+deb qemu-system-data_1%3a10.0.13+ds-0+deb13u1_all.deb a0e03c526cc09d4c2ab20aa19a8c12e916cdc49a170acb16a6563c28f70eafd3 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/q/qemu/qemu-system-data_10.0.13%2bds-0%2bdeb13u1_all.deb
+deb qemu-system-x86_1%3a10.0.13+ds-0+deb13u1_amd64.deb 5e841d0723a657fd8bc2e9e1a085d24f47fcb3e4a0f94762e6c38b429f22fbb1 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/q/qemu/qemu-system-x86_10.0.13%2bds-0%2bdeb13u1_amd64.deb
+deb qemu-utils_1%3a10.0.13+ds-0+deb13u1_amd64.deb 6d31339b1630153fe7c5f8a51426b8fa6ce35731aeb015a84f2d333c4e4dca30 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/q/qemu/qemu-utils_10.0.13%2bds-0%2bdeb13u1_amd64.deb
+deb seabios_1.16.3-2_all.deb 2b590534250b940f43222eeab9a8f57f337a9d9a73fc412a43ab8cd07a7e56f6 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/s/seabios/seabios_1.16.3-2_all.deb
+deb swtpm-libs_0.7.1-1.5_amd64.deb 3b5a5d896f53e8fa1ac80eba2b0eff757e9752850d2724ce0bf107b9906950fa http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/s/swtpm/swtpm-libs_0.7.1-1.5_amd64.deb
+deb swtpm_0.7.1-1.5_amd64.deb 7a65c5254cdc592394751f10516b13aa26737b3fc3d79c6b12a8f6b4b12cc828 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/s/swtpm/swtpm_0.7.1-1.5_amd64.deb
+#
+# The baker adds xorriso and what it needs.
+baker-deb libburn4t64_1.5.6-1.1+b1_amd64.deb 59edae2bc41ec2319d1569157b82c49f54b64e7459ce57c7ff443029fa8bb82f http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libb/libburn/libburn4t64_1.5.6-1.1%2bb1_amd64.deb
+baker-deb libisoburn1t64_1.5.6-1.2+b1_amd64.deb b80bb60269492aaf4a7dd316b238db0e1fc34647f59bc0d86aeb9d298089931d http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libi/libisoburn/libisoburn1t64_1.5.6-1.2%2bb1_amd64.deb
+baker-deb libisofs6t64_1.5.6.pl01-1.1+b1_amd64.deb 52e9b19b888ff9af70299068ccd2bad790583da54ef8b6b6d8cb16b55d16aa88 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libi/libisofs/libisofs6t64_1.5.6.pl01-1.1%2bb1_amd64.deb
+baker-deb libjte2_1.22-4+b2_amd64.deb 2e7799a28deac613ffaa75bb131046e8f9311fc211b747a10cf6760f15f0c4ae http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/j/jigit/libjte2_1.22-4%2bb2_amd64.deb
+baker-deb libreadline8t64_8.2-6_amd64.deb eeadf2b5e755c9f183883feea2d9b5b28560284275d5f54d3e55d0923b1d0967 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/r/readline/libreadline8t64_8.2-6_amd64.deb
+baker-deb readline-common_8.2-6_all.deb f77e8aa0bf0de618f11cb0b21658a4ed60f177d63b3cf26d7fc3706b6d0eaaa9 http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/r/readline/readline-common_8.2-6_all.deb
+baker-deb xorriso_1.5.6-1.2+b1_amd64.deb 9ee40b0f45479283c1c69e5d914f69c44051c61b6efb3f86994238a62ceddd1a http://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/libi/libisoburn/xorriso_1.5.6-1.2%2bb1_amd64.deb
+#
+# OVMF 2025.02-8+deb13u1: the 4M firmware the profiles use (config.go) and their variable templates. Secure Boot
+# code is the same file as .ms.fd; VARS_4M.ms.fd has the Microsoft keys enrolled.
+ovmf OVMF_CODE_4M.fd 624e06de18b4fa535e90db7160d00d3d07d206422b89999bf1e27d920264e4e0
+ovmf OVMF_CODE_4M.secboot.fd 1a46295574430cfb7f825ee3e4dc64b052acbef08e310377ed7c64cb757a9dc1
+ovmf OVMF_VARS_4M.fd 5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e
+ovmf OVMF_VARS_4M.ms.fd 0d12f9839018a68f4b13c9819cbf607b8b62d566f9c9dd7966550d93335f06b2
