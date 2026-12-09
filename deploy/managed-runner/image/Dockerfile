@@ -37,12 +37,12 @@ RUN test "$(node --version)" = v26.10.0 \
       /opt/claude/bin/claude
 
 FROM node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS opencode
-# The platform package's native binary, as for Codex. On x64 the baseline build, which needs no AVX2:
-# the image runs on whatever host a channel schedules it on.
+# The platform package's native binary from OpenCode 2.x (@opencode/cli), as for Codex.
+# On x64 we install the baseline package so the image runs on any host a channel schedules it on.
 ARG TARGETARCH
 RUN test "$(node --version)" = v26.10.0 \
- && case "$TARGETARCH" in amd64) package=opencode-linux-x64-baseline ;; arm64) package=opencode-linux-arm64 ;; *) exit 1 ;; esac \
- && npm install --prefix /tmp/opencode --ignore-scripts --no-audit --no-fund "$package@1.19.6" \
+ && case "$TARGETARCH" in amd64) package=@opencode/cli-linux-x64-baseline ;; arm64) package=@opencode/cli-linux-arm64 ;; *) exit 1 ;; esac \
+ && npm install --prefix /tmp/opencode --ignore-scripts --no-audit --no-fund "$package@2.4.6" \
  && install -D -m 0755 "/tmp/opencode/node_modules/$package/bin/opencode" /opt/opencode/bin/opencode
 
 FROM node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS dsh
@@ -251,7 +251,7 @@ if platform.machine() == 'x86_64':
     actual['cursor'] = version(str(store / 'cursor/versions/2026.10.14-941492e/cursor-agent'), '--version')
     actual['dsh'] = version(str(store / 'engines/dsh/0.2.0-rc.2/node_modules/.bin/dsh'), '--version')
 expected_versions = {'go': 'go1.27.1', 'node': 'v26.10.0', 'codex': 'codex-cli 0.174.0',
-                     'claude': '2.1.337 (Claude Code)', 'opencode': '1.19.6', 'kimi': '2.9.1', 'agy': '1.5.26'}
+                     'claude': '2.1.337 (Claude Code)', 'opencode': 'opencode v2.4.6', 'kimi': '2.9.1', 'agy': '1.5.26'}
 expected_versions.update(chromium='Chromium 154.0.8037.57 built on Debian GNU/Linux 13 (trixie)',
                          xvfb='2:21.1.16-1.3+deb13u4', x11vnc='x11vnc: 0.9.17 lastmod: 2025-04-11',
                          xclip='0.13-4', xdotool='1:3.20160805.1-5.1',

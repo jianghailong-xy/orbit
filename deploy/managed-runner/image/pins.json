@@ -10,7 +10,7 @@
   "debianSnapshot": "20260928T000000Z",
   "codexPackage": "@openai/codex@0.174.0",
   "claudeCodePackage": "@anthropic-ai/claude-code@2.1.337",
-  "openCodePackage": "opencode-linux-x64-baseline@1.19.6 (amd64), opencode-linux-arm64@1.19.6 (arm64)",
+  "openCodePackage": "@opencode/cli-linux-x64-baseline@2.4.6 (amd64), @opencode/cli-linux-arm64@2.4.6 (arm64)",
   "kimiCode": {
     "version": "2.9.1",
     "sha256": {
@@ -63,7 +63,7 @@
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
     "playwrightMcp": "https://registry.npmjs.org/@playwright/mcp/0.0.85",
-    "openCode": "https://registry.npmjs.org/opencode-ai/1.19.6",
+    "openCode": "https://registry.npmjs.org/@opencode/cli/2.4.6",
     "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.9.1/manifest.json",
     "antigravityCli": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
     "cursorCli": "https://downloads.cursor.com/lab/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"
