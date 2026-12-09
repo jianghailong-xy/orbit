@@ -123,7 +123,7 @@ function win(o) {
   const title = o.title || 'Settings order · group by how often each section is opened';
   // The code's sizing (MacJumpUp.pillWidth / titleWidth): row = the main column less its 14 pt gutters.
   const row = (o.narrow ? 790 : 1100) - 190 - 28, acts = 104;
-  const pillW = Math.min(420, row - 2 * (Math.max(acts, 80) + 12));
+  const pillW = Math.min(420, row - 2 * (Math.max(acts, 150) + 12));
   const titleW = row / 2 - pillW / 2 - 12;
   const head = o.today
     ? `<div class="w-head ruled"><span class="tl"><span class="t">${title}</span></span><span class="sp"></span><span class="acts"><span class="btn">⋯</span><span class="btn">Share</span></span></div>`
