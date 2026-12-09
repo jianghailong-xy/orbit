@@ -181,6 +181,9 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
+	ChangedPaths       []string
+	DiffStat           string
+	DiffExcerpt        string
 	Checks             []IntegrationCheckResult
 	Conflicts          []string
 	ErrorCode          string
@@ -2911,6 +2914,9 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		SourceOnUpstream:     result.SourceOnUpstream,
 		SourceFullyApplied:   result.SourceFullyApplied,
 		FilesChanged:         result.FilesChanged,
+		ChangedPaths:         result.ChangedPaths,
+		DiffStat:             result.DiffStat,
+		DiffExcerpt:          result.DiffExcerpt,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,
 		Conflicts:            result.Conflicts,

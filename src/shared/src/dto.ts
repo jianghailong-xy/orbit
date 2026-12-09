@@ -5573,6 +5573,12 @@ export interface IntegrationJobResultRequest {
   sourceFullyApplied?: boolean | null;
   /** How many files the merge would change, for the card the owner reads (§3.2). */
   filesChanged?: number | null;
+  /** With PREPARE_CANDIDATE READY: repo-relative changed file paths between baseSha and candidateCommitSha. */
+  changedPaths?: string[];
+  /** With PREPARE_CANDIDATE READY: bounded git diff --stat summary. */
+  diffStat?: string | null;
+  /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
+  diffExcerpt?: string | null;
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
