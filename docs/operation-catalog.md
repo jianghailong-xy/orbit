@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `5a921dd02fdc256a762772475b805f8a3eb314a4713c03211f7c021f0b31ecaa`.
+> Content hash: `ade996b39df23b9d69655f44be7abcd6133eb0c74a4fe6304ef4b965da220bf2`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -24,6 +24,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `task-list` | R1.12 | `tasklist_list`? → `tasklist_create` → `tasklist_update`? | Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions. |
 | `agent` | R1.13 | `agent_list` → `agent_update`? → `agent_create`? | Choose where work runs and under which identity, or change an agent's defaults. |
 | `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `sandbox_mount`? → `bg_run` → `sandbox_extend`? → `sandbox_unmount`? → `sandbox_stop` → `sandbox_delete`? | Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job. |
+| `owner-request` | — | `request_owner_action` → `withdraw_owner_request`? | Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn. |
 | `finish-task` | — | `task_get` → `task_progress_report` → `bg_run`? → `task_evidence_submit` → `task_comment`? | Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by. |
 
 | Operation | Object | Risk | Writes | Approval | Destructive | Idempotency | Plan | MCP | CLI | Intent |
@@ -104,7 +105,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create a Linux sandbox for builds and services, or an Android emulator for APK testing with orbit sandbox adb, screenshot and reset. |
 | `sandbox_delete` | sandbox | high | yes | none | yes | none | refused | always | always — `orbit sandbox delete` | Delete a sandbox and its storage, stopping it first if it runs. |
 | `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox extend` | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
-| `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List the account's sandboxes, running and stopped. |
+| `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List or search the account's sandboxes (paginated, filterable by query, state or mine). |
 | `sandbox_mount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox mount` | Mount this session's worktree in a running sandbox. |
 | `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded. |
 | `sandbox_unmount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox unmount` | End a sandbox's worktree mount. |

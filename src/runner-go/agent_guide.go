@@ -370,6 +370,28 @@ var guideTopics = []guideTopic{
 		Related: []string{"finish-task"},
 	},
 	{
+		ID:     "owner-request",
+		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token."},
+		Intent: "Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn.",
+		Steps: []guideStep{
+			{Op: "request_owner_action", Why: "File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card.",
+				Example: map[string]interface{}{"kind": "SECRET", "title": "Cloudflare R2 keys for the backup bucket", "why": "The nightly backup uploads to R2.",
+					"secretSpecs": []interface{}{
+						map[string]interface{}{"name": "Access key ID", "envVar": "R2_ACCESS_KEY_ID"},
+						map[string]interface{}{"name": "Secret access key", "envVar": "R2_SECRET_ACCESS_KEY"},
+					}}},
+			{Op: "withdraw_owner_request", Optional: true, Why: "Withdraw it once you no longer need it, or release a delivered key."},
+		},
+		Rules: []string{
+			"A credential that comes in parts (an access key ID and its secret) is ONE SECRET request: list every part in secretSpecs. Never file one request per part: the owner would answer twice and could give one part and decline the other.",
+			"Each key in secretSpecs has its own name and its own envVar or filePath. They go to this session's runner, are delivered together or not at all, and are removed together when the task or session ends or after 7 days.",
+			"An env-var key is never in your own environment. Once the outcome arrives, run the command that needs the keys as `orbit secret exec NAME1 NAME2 -- <command>` (or that line with bg_run).",
+			"Never ask for a secret in chat, in notify or in a task comment.",
+		},
+		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.",
+		Related: []string{"finish-task"},
+	},
+	{
 		ID:     "finish-task",
 		Asks:   []string{"Finish the task you are running and submit its evidence."},
 		Intent: "Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by.",

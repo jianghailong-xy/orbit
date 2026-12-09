@@ -1037,10 +1037,8 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		// The destination is checked here, on the machine it names, before the owner is asked for anything: a path
 		// the runner would refuse to write is a request that could only fail (secret_path.go).
-		if spec, ok := body["secretSpec"]; ok {
-			if err := checkSecretSpec(spec); err != nil {
-				return toolResult("request owner action refused: "+err.Error(), true)
-			}
+		if err := checkSecretSpecs(body); err != nil {
+			return toolResult("request owner action refused: "+err.Error(), true)
 		}
 		raw, err := s.t.fileOwnerRequest(s.sessionID, body)
 		if err != nil {
@@ -3829,7 +3827,7 @@ func ownerRequestBody(args map[string]interface{}, now time.Time) (map[string]in
 	} else if kind != "WIKI_CREATE" {
 		return nil, errors.New("title is required for every kind but WIKI_CREATE")
 	}
-	copyIfPresent(body, args, "ifUnanswered", "steps", "secretSpec", "options", "recommendedOption", "clientRequestId")
+	copyIfPresent(body, args, "ifUnanswered", "steps", "secretSpec", "secretSpecs", "options", "recommendedOption", "clientRequestId")
 	change, err := ownerRequestChange(kind, args)
 	if err != nil {
 		return nil, err

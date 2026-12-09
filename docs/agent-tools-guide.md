@@ -424,6 +424,17 @@ A runner update or restart, a dead daemon or a relay outage longer than 60 s end
 
 Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.
 
+### `owner-request` — Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn
+
+Try asking: *"I need the R2 access key ID and its secret from the owner."* · *"Ask the owner for the API token."*
+
+| Step | MCP | CLI | Approval | Why |
+| --- | --- | --- | --- | --- |
+| 1 | `request_owner_action` | `orbit owner-request` | owner | File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card. |
+| 2? | `withdraw_owner_request` | — | none | Withdraw it once you no longer need it, or release a delivered key. |
+
+**Done when:** The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.
+
 ### `finish-task` — Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by
 
 Try asking: *"Finish the task you are running and submit its evidence."*

@@ -109,6 +109,7 @@ func ownerRequestCLIArgs(args []string, resolveRunner func(string) string) (map[
 	ifUnanswered := fs.String("if-unanswered", "", "what happens if nobody answers")
 	steps := fs.String("steps", "", "MANUAL_STEP only: JSON array")
 	secretSpec := fs.String("secret-spec", "", "SECRET only: JSON object")
+	secretSpecs := fs.String("secret-specs", "", "SECRET only: JSON array, several keys on one card")
 	options := fs.String("options", "", "DECISION only: JSON array")
 	recommended := fs.Int("recommended-option", 0, "DECISION only: index into options")
 	expiresIn := fs.Int("expires-in", 0, "seconds until the request expires")
@@ -150,7 +151,8 @@ func ownerRequestCLIArgs(args []string, resolveRunner func(string) string) (map[
 		out["recommendedOption"] = float64(*recommended)
 	}
 	for _, j := range []struct{ flag, key, value string }{
-		{"steps", "steps", *steps}, {"secret-spec", "secretSpec", *secretSpec}, {"options", "options", *options},
+		{"steps", "steps", *steps}, {"secret-spec", "secretSpec", *secretSpec}, {"secret-specs", "secretSpecs", *secretSpecs},
+		{"options", "options", *options},
 	} {
 		if !flagWasSet(fs, j.flag) {
 			continue
@@ -181,10 +183,8 @@ func cmdOwnerRequestCLI(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if spec, ok := body["secretSpec"]; ok {
-		if err := checkSecretSpec(spec); err != nil {
-			return fmt.Errorf("owner-request refused: %w", err)
-		}
+	if err := checkSecretSpecs(body); err != nil {
+		return fmt.Errorf("owner-request refused: %w", err)
 	}
 	t, err := cliTransport()
 	if err != nil {
