@@ -97,6 +97,85 @@ public enum OwnerRequests {
         return "\(where_) Use a key you can revoke."
     }
 
+    // MARK: a request asking for several keys (docs/mocks/owner-request-multi-secret)
+
+    /// The keys of a SECRET request asking for several; nil for a single-key one, which keeps its own card.
+    public static func multiSecretKeys(_ request: OwnerRequest) -> [OwnerRequestSecretKey]? {
+        guard request.kind == .secret, let keys = request.secretSpecs, keys.count > 1 else { return nil }
+        return keys
+    }
+
+    /// "Provide 2 keys".
+    public static func provideKeys(_ count: Int) -> String { "Provide \(count) keys" }
+
+    /// Where every key goes, "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C".
+    static func keysTargets(_ keys: [OwnerRequestSecretKey], separator: (Int) -> String) -> String {
+        var out = ""
+        for (index, key) in keys.enumerated() {
+            if index > 0 { out += separator(index) }
+            if let path = key.filePath {
+                out += "at \(path)"
+            } else {
+                let afterEnv = index > 0 && keys[index - 1].filePath == nil
+                out += afterEnv ? (key.envVar ?? key.name) : "as \(key.envVar ?? key.name)"
+            }
+        }
+        return out
+    }
+
+    /// The Delivered to fact: "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY".
+    public static func keysDestination(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
+        "Runner \(runner) \(keysTargets(keys) { _ in ", " })"
+    }
+
+    /// The outcome line: "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY".
+    public static func keysDelivered(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
+        "Delivered to \(runner) \(keysTargets(keys) { $0 == keys.count - 1 ? " and " : ", " })"
+    }
+
+    /// The one notice under a multi-key card's keys.
+    public static func secretKeysNotice(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
+        let where_ = keys.contains { $0.filePath != nil }
+            ? "Goes straight to \(runner). Orbit keeps these keys out of this conversation, but any program running as the runner’s user on \(runner) can read a key written to a file until it is removed."
+            : "Goes straight to \(runner). Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them."
+        return "\(where_) Use keys you can revoke."
+    }
+
+    public static func keysOnItsWay(_ count: Int, runner: String) -> String { "\(count) keys are on their way to \(runner)." }
+    public static func runnerOfflineKeys(_ runner: String) -> String {
+        "\(runner) is offline. Orbit will deliver these when it comes back."
+    }
+    public static func reenterKeysAfterRemoval(_ runner: String) -> String {
+        "You can enter the keys again once \(runner) confirms the earlier ones are gone."
+    }
+    /// "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered".
+    public static func keysDeliveryFailed(_ failedKey: String?, runner: String, count: Int) -> String {
+        "\(failedKey ?? "A key") did not reach \(runner), so \(count == 2 ? "neither key was" : "none of the keys were") delivered"
+    }
+    /// The server's note on a key not delivered only because another key of its request failed.
+    static let siblingNotDelivered = "Not delivered: another key of this request did not reach the runner."
+    /// The line under that: the failed key's own reason, then what to do.
+    public static func keysDeliveryFailedDetail(_ grant: OwnerRequestSecretGrant, count: Int) -> String {
+        let again = "Enter \(count == 2 ? "both" : "them all") again."
+        guard let note = grant.removalNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty,
+              note != siblingNotDelivered else { return again }
+        return "\(note) \(again)"
+    }
+
+    /// A multi-key Provide's body, by the names the agent filed the keys under, or nil until every key is filled.
+    public static func keysBody(_ keys: [OwnerRequestSecretKey], drafts: [SecretDraft]) -> OwnerRequestSecretBody? {
+        guard drafts.count == keys.count else { return nil }
+        var parts: [OwnerRequestSecretKeyBody] = []
+        for (key, draft) in zip(keys, drafts) {
+            switch draft.body {
+            case let .value(value, saveAs): parts.append(OwnerRequestSecretKeyBody(name: key.name, value: value, saveAs: saveAs))
+            case let .saved(id): parts.append(OwnerRequestSecretKeyBody(name: key.name, savedSecretId: id))
+            case .keys, nil: return nil
+            }
+        }
+        return .keys(parts)
+    }
+
     public static let keyPlaceholder = "Paste the key"
     public static let saveToAccount = "Save to my account secrets for later runs"
     public static let saveAsPlaceholder = "Name to save it under"
@@ -196,6 +275,8 @@ public enum OwnerRequests {
 
     public static func usingSaved(_ label: String) -> String { "Using saved “\(label)”" }
     public static func useSaved(_ label: String) -> String { "Use saved “\(label)”" }
+    /// The lead before a multi-key card's saved-secret chips under each key.
+    public static let useSavedPrefix = "Use saved:"
     public static func verifyHint(_ hint: String) -> String { "How to check: \(hint)" }
     public static func onItsWay(_ runner: String) -> String { "Key is on its way to \(runner)." }
     public static func runnerOffline(_ runner: String) -> String {
@@ -214,6 +295,7 @@ public enum OwnerRequests {
         public var saveAs: String
         public var savedID: String?
         public init(spec: OwnerRequestSecretSpec?) { saveAs = spec?.name ?? "" }
+        public init(name: String) { saveAs = name }
 
         /// The body a press sends, or nil while there is nothing to send.
         public var body: OwnerRequestSecretBody? {
@@ -229,10 +311,13 @@ public enum OwnerRequests {
     /// an option or words, a git identity a usable name and email; the rest only need to be pending and
     /// inside their deadline.
     public static func canSubmit(_ request: OwnerRequest, draft: SecretDraft, option: Int?, text: String,
-                                 identity: OwnerRequestGitIdentityBody? = nil, now: Date = Date()) -> Bool {
+                                 identity: OwnerRequestGitIdentityBody? = nil, keyDrafts: [SecretDraft] = [],
+                                 now: Date = Date()) -> Bool {
         guard request.state == .pending, !pastDeadline(request, now: now) else { return false }
         switch request.kind {
-        case .secret:   return draft.body != nil
+        case .secret:
+            if let keys = multiSecretKeys(request) { return keysBody(keys, drafts: keyDrafts) != nil }
+            return draft.body != nil
         case .decision: return option != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen, .landingPolicyChange: return true
         case .gitIdentity: return identity != nil
@@ -267,6 +352,7 @@ public enum OwnerRequests {
         case .withdrawn: return note.map { $0.isEmpty ? "Withdrawn" : "Withdrawn: “\($0)”" } ?? "Withdrawn"
         case .pending, .done: break
         }
+        if let keys = multiSecretKeys(request) { return keysDelivered(keys, runner: runner) }
         if request.kind == .secret, let spec = request.secretSpec {
             return "Delivered to \(runner) \(spec.filePath != nil ? "at" : "as") \(spec.filePath ?? spec.envVar ?? spec.name)"
         }
@@ -341,7 +427,7 @@ public enum OwnerRequests {
         let at = { (iso: String) in EvidenceDecisions.receiptTime(iso, now: now) }
         switch grant.state {
         case .active:
-            return "Key is in · expires \(at(grant.expiresAt))"
+            return "\((grant.keyCount ?? 1) > 1 ? "Keys are" : "Key is") in · expires \(at(grant.expiresAt))"
         case .removing:
             if !grant.runnerOnline, let seen = grant.runnerLastSeenAt {
                 return "Removal pending: \(runner) has not been online since \(at(seen))"
