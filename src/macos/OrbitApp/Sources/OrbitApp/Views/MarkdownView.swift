@@ -1133,7 +1133,11 @@ private struct MarkdownFileLinkView: View {
 
     private var imageCaption: String {
         let kind = ref.isImage ? (fileName as NSString).pathExtension.uppercased() + " image" : "Image"
+        #if os(macOS)
+        return kind + " · Click to preview"
+        #else
         return kind + " · Tap to preview"
+        #endif
     }
 
     private func openImage(_ image: PlatformImage) {

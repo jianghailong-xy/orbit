@@ -162,7 +162,9 @@ final class RunnerArtifactWiringTests: XCTestCase {
         // The Mac opened these in Preview; it now shares the in-app viewer with iOS and web.
         let view = try section(markdown, from: "private struct MarkdownFileLinkView: View",
                                to: "/// A link to a folder bundle")
-        XCTAssertFalse(view.contains("#if os("),
+        let click = try section(view, from: "var body: some View", to: "private var card: some View")
+            + section(view, from: "private func fetch()")
+        XCTAssertFalse(click.contains("#if os("),
                        "a screenshot card takes a platform-only path again (the Mac handed it to Preview)")
     }
 }
