@@ -217,6 +217,9 @@ describe('a SECRET request for several keys', () => {
     expect(host.textContent).toContain('R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered');
     expect(host.textContent).toContain('The runner could not hold the key. Enter both again.');
     expect(keyBlocks()).toHaveLength(2);
+    // The red box sits above the keys it asks for again (board frame 6).
+    const failure = [...host.querySelectorAll('[role="alert"]')].find((n) => n.textContent?.includes('did not reach HPC'))!;
+    expect(failure.compareDocumentPosition(keyBlocks()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button('Provide 2 keys').disabled).toBe(true);
   });
 
