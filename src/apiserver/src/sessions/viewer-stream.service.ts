@@ -92,10 +92,11 @@ export class ViewerStreamService {
     sessionId: string,
     audience: ViewerAudience,
     access: ViewerAccess,
-    opts: { sinceSeq?: string; maxPayload?: number; ownTurns?: () => Promise<unknown> },
+    opts: { sinceSeq?: string; maxPayload?: number; ownTurns?: () => Promise<unknown>; head?: () => Promise<Head> },
   ): Observable<MessageEvent> {
     const key = `${audience.kind}:${sessionId}`;
-    const readHead = (): Promise<Head> => this.sessions.sharedHead(sessionId);
+    // The door's own `events?after=` header when it says more than the shared one (the guest's permission mode).
+    const readHead = opts.head ?? ((): Promise<Head> => this.sessions.sharedHead(sessionId));
     const poke = () => this.poke(key);
 
     const since = Number(opts.sinceSeq);

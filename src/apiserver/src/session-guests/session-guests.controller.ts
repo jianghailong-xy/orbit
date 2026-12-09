@@ -115,7 +115,8 @@ export class GuestSessionsController {
    * The guest page's stream (docs/session-viewer-stream-design.md §3–§4), shaped like the owner's `/sessions/:id/events`:
    * `sinceSeq` replays the gap after it, `maxPayload` trims bulky tool bodies. EventSource cannot send a header, so
    * the sign-in may ride `access_token` as on the owner's stream. The invitation is checked before anything is read
-   * (GuestInvitationGuard). The projection is the guest page's: tool output on, and head frames with `waitingOnOwner`;
+   * (GuestInvitationGuard). The projection is the guest page's: tool output on, and head frames with `waitingOnOwner`
+   * and the session's `permissionMode` (D3), as its `events?after=` header says them;
    * and, to this guest alone, `guest_turns_changed` when their own `GET :id/turns` would answer differently.
    */
   @AllowQueryToken()
@@ -136,7 +137,13 @@ export class GuestSessionsController {
         check: async () => ((await this.guests.isInvited(user.userId, id)) ? { until: null } : null),
       },
       // The caller's own messages, re-read on a queue change: a change to them alone is said, as guest_turns_changed.
-      { sinceSeq, maxPayload: parseMaxPayload(maxPayload), ownTurns: () => this.guests.readOwnTurns(user.userId, id) },
+      // Its head is its `events?after=` header, the session's permission mode included (D3).
+      {
+        sinceSeq,
+        maxPayload: parseMaxPayload(maxPayload),
+        ownTurns: () => this.guests.readOwnTurns(user.userId, id),
+        head: () => this.guests.streamHead(id),
+      },
     );
   }
 
