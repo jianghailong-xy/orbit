@@ -100,18 +100,17 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
         return value
     }
 
+    private func cachedTokenLookup(_ key: String) -> String?? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = cachedTokens[key] { return .some(hit) }
+        if missingTokens.contains(key) { return .some(nil) }
+        return nil
+    }
+
     public func tokenAsync(for serverURL: URL) async -> String? {
         let key = account(serverURL)
-        lock.lock()
-        if let hit = cachedTokens[key] {
-            lock.unlock()
-            return hit
-        }
-        if missingTokens.contains(key) {
-            lock.unlock()
-            return nil
-        }
-        lock.unlock()
+        if let cached = cachedTokenLookup(key) { return cached }
         // Run cold Keychain IPC on a dedicated serial queue so blocking `SecItemCopyMatching`
         // calls never starve the Swift Concurrency cooperative thread pool.
         return await withCheckedContinuation { continuation in
