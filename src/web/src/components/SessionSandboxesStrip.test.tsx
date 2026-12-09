@@ -7,6 +7,7 @@ import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
+import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
 import { historyTime, imageLine, purposeLine, stateLine, timeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
@@ -441,5 +442,94 @@ describe('Android sandboxes in the session panel', () => {
     await show('purged');
     expect(container.textContent).toContain('Stopped: its time ran out · Device discarded');
     expect(rows().every((row) => !row.querySelector('button'))).toBe(true);
+  });
+});
+
+/**
+ * Windows machines, as the apiserver answered for one session (src/test/sandboxWindowsPayloads.json, written by
+ * windows-sandbox-wire.pg.spec.ts): win2025-dev and win11-dev, running and queued, then resetting and stopping, and two
+ * discarded with their stop reasons.
+ */
+describe('Windows sandboxes in the session panel', () => {
+  type Scene = keyof Omit<typeof windowsPayloads, 'sessionId'>;
+  const byPurpose = (session: SandboxView[], purpose: string) => session.find((row) => row.purpose === purpose)!;
+  async function show(scene: Scene) {
+    const session = windowsPayloads[scene].session as SandboxView[];
+    vi.mocked(listSandboxes).mockResolvedValue(session);
+    vi.setSystemTime(new Date(windowsPayloads[scene].usage.asOf));
+    await mount(windowsPayloads.sessionId);
+    await open();
+    expect(rows()).toHaveLength(session.length);
+    for (const row of rows()) {
+      expect(row.textContent).toMatch(/Windows · win(2025|11)-dev/);
+      expect(row.textContent).not.toMatch(/@|GB disk|Disk kept until|Wake|30 days|windows/);
+    }
+    return session;
+  }
+  const rowOf = (sandbox: SandboxView) => rows().find((row) => row.textContent!.startsWith(sandbox.purpose!))!;
+
+  it('labels both profiles, keeps Stop, and says stopping deletes its files and installed programs', async () => {
+    const session = await show('runningAndQueued');
+    const live = byPurpose(session, 'Run the runner-go tests on Windows');
+    const row = rowOf(live);
+    expect(row.dataset.sandboxState).toBe('RUNNING');
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win2025-dev · (\d+h )?\d+m left$/);
+    await act(async () => row.querySelector('button')!.click());
+    const popup = document.body.querySelector('.orbit-popconfirm')!;
+    expect(popup.textContent).toContain('Stopping this Windows sandbox deletes its files and installed programs.');
+    expect(popup.textContent).not.toMatch(/30 days|woken/);
+    await act(async () => [...popup.querySelectorAll('button')].find((button) => button.textContent === 'Stop')!.click());
+    await settle();
+    expect(stopSandbox).toHaveBeenCalledWith(live.id);
+  });
+
+  it('says Queued with its position, behind another account\'s request, and offers Stop waiting', async () => {
+    const session = await show('runningAndQueued');
+    const queued = byPurpose(session, 'Reproduce the installer crash on Windows 11');
+    expect(queued.queuePosition).toBe(2);
+    const row = rowOf(queued);
+    expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · Waiting for room · position 2 · since \d\d:\d\d$/);
+    expect(row.querySelector('button')?.textContent).toBe('Stop waiting');
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running · 1 queued');
+  });
+
+  it('says Resetting for a reset and Stopping for a stop, with no Stop on either', async () => {
+    const session = await show('resettingAndStopping');
+    const resetting = rowOf(byPurpose(session, 'Reproduce the installer crash on Windows 11'));
+    const stopping = rowOf(byPurpose(session, 'Run the runner-go tests on Windows'));
+    expect([resetting.dataset.sandboxState, stopping.dataset.sandboxState]).toEqual(['STOPPING', 'STOPPING']);
+    expect(resetting.querySelector('.sandbox-state')!.textContent).toBe('Resetting');
+    expect(stopping.querySelector('.sandbox-state')!.textContent).toBe('Stopping');
+    expect(resetting.querySelector('button')).toBeNull();
+    expect(stopping.querySelector('button')).toBeNull();
+  });
+
+  it.each(['runningAndQueued', 'resettingAndStopping'] as const)('keeps discarded machines (%s) with their stop reason and that their files were deleted', async (scene) => {
+    const session = await show(scene);
+    const ttl = rowOf(byPurpose(session, 'Build the installer on Windows'));
+    const owner = rowOf(byPurpose(session, 'Check the Edge WebView2 login page'));
+    expect(ttl.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: its time ran out · Files deleted \d+(m|h) ago$/);
+    expect(owner.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: stopped by you · Files deleted \d+(m|h) ago$/);
+    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win2025-dev');
+    expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
+    expect([ttl, owner].every((row) => !row.querySelector('button'))).toBe(true);
+  });
+});
+
+describe('a payload from an apiserver before kinds', () => {
+  it('still renders as Linux: image, digest, disk and its 30 days', async () => {
+    const old = captured.list.map(({ kind: _kind, profile: _profile, ...row }) => row as SandboxView);
+    expect(old.every((row) => !('kind' in row))).toBe(true);
+    vi.mocked(listSandboxes).mockResolvedValue(old);
+    await mount();
+    await open();
+    const [first, last] = rows();
+    expect(first.textContent).toContain('orbit-sandbox @');
+    expect(first.textContent).toContain('1.2 GB of 10 GB');
+    expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
+    expect(container.textContent).not.toMatch(/Windows|Android|Files deleted/);
+    await act(async () => first.querySelector('button')!.click());
+    expect(document.body.querySelector('.orbit-popconfirm')!.textContent).toContain('Its disk is kept for 30 days');
   });
 });

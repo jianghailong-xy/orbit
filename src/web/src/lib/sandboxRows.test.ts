@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
+import type { AccountSandboxView, SandboxEventView, SandboxView } from '@orbit/shared';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
+import windowsPayloads from '../test/sandboxWindowsPayloads.json';
+import linuxPayloads from '../test/sandboxPayloads.json';
 import payloads from '../test/sandboxSettingsPayloads.json';
 import {
   chartNumber,
@@ -17,6 +19,7 @@ import {
   failureLine,
   groupRank,
   historyLine,
+  machineLabel,
   monthLabel,
   queuedLine,
   runningNowLine,
@@ -269,5 +272,60 @@ describe('Android sandbox rows from the apiserver', () => {
   it('separates the stop behavior of Android and Linux when turning sandboxes off', () => {
     const copy = turnOffQuestion(2, 1).description;
     expect(copy).toContain('Android devices are discarded. Linux disks are kept for 30 days.');
+  });
+});
+
+describe('Windows sandbox rows from the apiserver', () => {
+  const all = [...windowsPayloads.runningAndQueued.all.items, ...windowsPayloads.resettingAndStopping.all.items] as AccountSandboxView[];
+  const of = (state: string, stopReason: string | null = null) => all.find((row) => row.state === state && row.stopReason === stopReason)!;
+
+  it('names both profiles, with no image, disk or retention', () => {
+    expect(new Set(all.map(machineLabel))).toEqual(new Set(['Windows · win2025-dev', 'Windows · win11-dev']));
+    for (const row of all) {
+      expect(accountDiskLine(row)).toBeNull();
+      expect(sandboxSizeLine(row)).toBe('2 cores · 8 GB');
+      expect(billName({ ...row, purpose: null })).toMatch(/^Windows · win(2025|11)-dev, made /);
+    }
+  });
+
+  it('says each state: queued, running, resetting, stopping, and discarded with its stop reason', () => {
+    expect(stateLine(of('QUEUED'))).toBe('Queued');
+    expect(stateLine(of('RUNNING'))).toBe('Running');
+    expect(stateLine(of('STOPPING'))).toBe('Resetting');
+    expect(stateLine(of('STOPPING', 'AGENT'))).toBe('Stopping');
+    expect(stateLine(of('PURGED', 'TTL'))).toBe('Stopped: its time ran out · Files deleted');
+    expect(stateLine(of('PURGED', 'OWNER'))).toBe('Stopped: stopped by you · Files deleted');
+    expect(stateLine({ ...of('PURGED', 'TTL'), stopReason: null })).toBe('Stopped · Files deleted');
+    expect(deletedLine(of('PURGED', 'TTL'))).toMatch(/^Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4}$/);
+    expect(timeLine(of('PURGED', 'TTL'), Date.parse(of('PURGED', 'TTL').purgedAt!))).toBeNull();
+  });
+
+  it('says an Android reset is Resetting too (owner, 2026-12-09)', () => {
+    const device = androidPayloads.running.session[0] as SandboxView;
+    expect(stateLine({ ...device, state: 'STOPPING', stopReason: null })).toBe('Resetting');
+    expect(stateLine({ ...device, state: 'STOPPING', stopReason: 'AGENT' })).toBe('Stopping');
+  });
+
+  it('separates Windows, Android and Linux when turning sandboxes off', () => {
+    expect(turnOffQuestion(1, 0, 1).description).toBe(
+      '1 sandbox will stop. Windows sandboxes are discarded with their files and installed programs. '
+      + 'Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.',
+    );
+    expect(turnOffQuestion(3, 1, 1).description).toContain(
+      'Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days.',
+    );
+  });
+});
+
+describe('a Linux row from an apiserver before kinds', () => {
+  it('reads as Linux: no machine label, its disk, and Stopping for any stop', () => {
+    const rows = (linuxPayloads.list as SandboxView[]).map(({ kind: _kind, profile: _profile, ...row }) => row as SandboxView);
+    for (const row of rows) {
+      expect(machineLabel(row)).toBeNull();
+      expect(accountDiskLine(row)).toMatch(/GB/);
+      expect(stateLine({ ...row, state: 'STOPPING', stopReason: null })).toBe('Stopping');
+    }
+    const stopped = rows.find((row) => row.state === 'STOPPED')!;
+    expect(timeLine(stopped, Date.parse(stopped.createdAt))).toMatch(/^Disk kept until /);
   });
 });

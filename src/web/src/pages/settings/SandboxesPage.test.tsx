@@ -8,6 +8,7 @@ import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@
 import payloads from '../../test/sandboxSettingsPayloads.json';
 import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
+import windowsPayloads from '../../test/sandboxWindowsPayloads.json';
 import { chartNumber, coreHoursLine, dayLabel, groupRank, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
@@ -700,5 +701,93 @@ describe('Android sandboxes in Settings', () => {
       expect(text(row)).not.toMatch(/@|GB disk|Disk kept until|30 days/);
       expect(offered(row)).toEqual([]);
     }
+  });
+});
+
+/**
+ * Windows machines as the apiserver answered Settings' reads (src/test/sandboxWindowsPayloads.json): its active page,
+ * its first page of All sandboxes and usage, served as they were, for two scenes of the same account.
+ */
+describe('Windows sandboxes in Settings', () => {
+  type Scene = keyof Omit<typeof windowsPayloads, 'sessionId'>;
+  const show = async (scene: Scene) => {
+    const answered = windowsPayloads[scene];
+    vi.setSystemTime(new Date(answered.usage.asOf));
+    vi.mocked(listAccountSandboxesPage).mockReset().mockImplementation(async (params) =>
+      (params?.scope === 'active' ? answered.active : answered.all) as AccountSandboxPage);
+    vi.mocked(sandboxUsage).mockResolvedValue(answered.usage as SandboxUsageView);
+    await mount();
+    return (answered.all as AccountSandboxPage).items;
+  };
+  const byPurpose = (rows: AccountSandboxView[], purpose: string) => rows.find((row) => row.purpose === purpose)!;
+
+  it('bills a running win2025-dev machine by CPU and memory only, and its Stop says what is deleted', async () => {
+    const rows = await show('runningAndQueued');
+    const live = byPurpose(rows, 'Run the runner-go tests on Windows');
+    const row = billOf(live);
+    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win2025-dev · Running · (\d+h )?\d+m left · for /);
+    expect(row.querySelector('[data-resource="cpu"]')).not.toBeNull();
+    expect(row.querySelector('[data-resource="memory"]')).not.toBeNull();
+    expect(row.querySelector('[data-resource="disk"]')).toBeNull();
+    expect(offered(row)).toEqual(['Stop']);
+    await click(button(row, 'Stop'));
+    expect(text(popup())).toContain('It stops adding core-hours. Stopping this Windows sandbox deletes its files and installed programs.');
+    expect(text(popup())).not.toMatch(/30 days|woken/);
+    await click(button(popup()!, 'Stop'));
+    expect(stopSandbox).toHaveBeenCalledWith(live.id);
+  });
+
+  it('asks before turning sandboxes off that Windows sandboxes are discarded, not kept', async () => {
+    await show('runningAndQueued');
+    await click(theSwitch());
+    expect(text(popup())).toBe(
+      'Turn sandboxes off?2 sandboxes will stop. Windows sandboxes are discarded with their files and installed programs. '
+      + 'Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.CancelTurn off',
+    );
+  });
+
+  it('says Resetting for a reset and Stopping for a stop, with no Stop on either', async () => {
+    const rows = await show('resettingAndStopping');
+    const resetting = billOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11'));
+    const stopping = billOf(byPurpose(rows, 'Run the runner-go tests on Windows'));
+    expect(text(resetting.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Resetting · for /);
+    expect(text(stopping.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win2025-dev · Stopping · for /);
+    expect(offered(resetting)).toEqual([]);
+    expect(offered(stopping)).toEqual([]);
+  });
+
+  it.each(['runningAndQueued', 'resettingAndStopping'] as const)('lists every machine of %s under All sandboxes with its profile and no disk, digest or Wake', async (scene) => {
+    const rows = await show(scene);
+    await openAllSandboxes();
+    expect(rows).toHaveLength(4);
+    for (const sandbox of rows) {
+      const row = rowOf(sandbox);
+      expect(text(row)).toContain(`Windows · ${sandbox.profile}`);
+      expect(text(row)).not.toMatch(/@|GB disk|Disk kept until|30 days|windows/);
+      expect(offered(row)).toEqual([]);
+    }
+    expect(text(rowOf(byPurpose(rows, 'Build the installer on Windows')))).toMatch(/Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win2025-dev/);
+    expect(text(rowOf(byPurpose(rows, 'Check the Edge WebView2 login page')))).toMatch(/Stopped: stopped by you · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win11-dev/);
+    if (scene === 'runningAndQueued') {
+      expect(text(rowOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11')).querySelector('.sandbox-account-facts'))).toMatch(/^Queued: waiting for room since \d\d:\d\d · Windows · win11-dev$/);
+    }
+  });
+});
+
+describe('Settings over a payload from an apiserver before kinds', () => {
+  it('still bills and lists a Linux sandbox with its image, disk and 30 days', async () => {
+    const old = captured.sandboxes.map(({ kind: _kind, profile: _profile, ...row }) => row as AccountSandboxView);
+    expect(old.every((row) => !('kind' in row))).toBe(true);
+    mockAccountPages(old);
+    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    await mount();
+    const row = billOf(live);
+    expect(row.querySelector('[data-resource="disk"]')).not.toBeNull();
+    await click(button(row, 'Stop'));
+    expect(text(popup())).toContain('Its disk is kept for 30 days');
+    await click(button(popup()!, 'Cancel'));
+    await openAllSandboxes();
+    expect(text(rowOf(kept))).toMatch(/Disk kept until .* · .*GB.* · .*@/);
+    expect(container.textContent).not.toMatch(/Windows ·|Android ·|Files deleted/);
   });
 });
