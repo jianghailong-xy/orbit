@@ -121,12 +121,12 @@ struct SettingsMacRow<Control: View>: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: small ? 3 : 2) {
                 Text(title)
-                    .font(small ? .system(size: 13) : .orbitListTitle)
+                    .font(small ? .orbitSubtext : .orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: small ? 21 : webLineHeights ? 22 : nil, alignment: .leading)
                 if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
                     line
-                        .font(small ? .system(size: 12) : .orbitNote)
+                        .font(small ? .orbitLabel : .orbitNote)
                         .foregroundStyle(small ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
                         // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
                         // 15 pt line, 2 pt above and below, 6 pt between lines).
@@ -1434,7 +1434,7 @@ struct SettingsMacWorkspacePage: View {
                     // label on a 21 pt line 6 pt above the Select, and its 12 px hint in 18 pt lines 6 pt under it.
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Compact Claude Code sessions at")
-                            .font(.system(size: 13)).foregroundStyle(OrbitTokens.Palette.text1)
+                            .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text1)
                             .frame(minHeight: 21, alignment: .leading)
                         MacWebSelect(label: "Compact Claude Code sessions at",
                                      options: SessionSettingsPanel.compactOptions(current: compact).map { MacWebSelect<String>.Option(value: $0.value, label: $0.label) },
@@ -1444,7 +1444,7 @@ struct SettingsMacWorkspacePage: View {
                                      }),
                                      fills: true)
                         Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
-                            .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                            .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                             .lineSpacing(3)
                             .padding(.vertical, 1.5)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1589,7 +1589,7 @@ private struct SettingsMacSubagentsGroup: View {
         let blocked = app.user?.preferences?.subagentBlockedProviders ?? []
         VStack(alignment: .leading, spacing: 0) {
             Text(SubagentSettings.groupTitle.uppercased())
-                .font(webLineHeights ? .system(size: 11, weight: .semibold) : .orbitSectionLabel)
+                .font(webLineHeights ? .orbitCaps : .orbitSectionLabel)
                 .kerning(0.6)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(minHeight: webLineHeights ? 17 : nil)
