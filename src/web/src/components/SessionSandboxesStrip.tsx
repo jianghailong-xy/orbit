@@ -5,10 +5,10 @@ import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit
 import { ApiError, listSandboxes, stopSandbox } from '../api';
 import {
   accountDiskLine,
-  androidLabel,
-  ANDROID_STOP_COPY,
+  ephemeralStopCopy,
   historyTime,
   imageLine,
+  machineLabel,
   orderSandboxes,
   purposeLine,
   queuedCountLine,
@@ -29,7 +29,7 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
  * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
- * is no Delete here: Android devices are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * is no Delete here: Android and Windows machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
@@ -130,7 +130,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
 function asBackgroundItem(row: SandboxView): BackgroundRowInput {
   return {
     shellId: row.id,
-    command: androidLabel(row) ?? imageLine(row).image,
+    command: machineLabel(row) ?? imageLine(row).image,
     description: purposeLine(row) ?? undefined,
     startedSeq: Date.parse(row.createdAt),
     status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
@@ -149,8 +149,8 @@ function SandboxRow({
 }) {
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
-  const android = androidLabel(row);
-  const imageText = android ?? (
+  const machine = machineLabel(row);
+  const imageText = machine ?? (
     <>
       {image}
       {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
@@ -180,7 +180,7 @@ function SandboxRow({
         {row.state === 'RUNNING' && (
           <Popconfirm
             title="Stop this sandbox?"
-            description={android ? ANDROID_STOP_COPY : "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."}
+            description={ephemeralStopCopy(row) ?? "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."}
             confirmText="Stop"
             danger
             onConfirm={onStop}
