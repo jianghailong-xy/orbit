@@ -63,6 +63,8 @@ struct ConsoleView: View {
     /// The header row's width, inside its gutters: the pill is centred on it and the title stops
     /// short of the pill's half (web `.workspace-header.has-jump .workspace-header-main`).
     @State private var headerRowWidth: CGFloat = 0
+    /// The header's buttons at the right (Project sessions, ⋯, Share): the centred pill keeps clear of them.
+    @State private var headerActionsWidth: CGFloat = 0
     #endif
     /// The ⋯ menu's Rename… (web double-clicks its header title). Seeded from the session's own
     /// title — not `SessionHeader.title`, whose agent-name fallback would otherwise be typed in as if
@@ -256,7 +258,8 @@ struct ConsoleView: View {
     /// the title's row alone (owner, 2026-11-26); the list's row and Session settings carry them.
     @ViewBuilder private var macHeader: some View {
         let session = appModel.session(id: sessionID)
-        let pillShown = jumpUp.reading.draws
+        let pillWidth = MacJumpUp.pillWidth(row: headerRowWidth, actions: headerActionsWidth)
+        let pillShown = jumpUp.reading.draws && pillWidth != nil
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 macHeaderTitle(session)
@@ -266,7 +269,7 @@ struct ConsoleView: View {
                 }
             }
             // With the pill in the row, the title stops short of its half (web: `calc(50% - 210px - 12px)`).
-            .frame(maxWidth: pillShown ? max(0, headerRowWidth / 2 - Self.headerPillMaxWidth / 2 - 12) : nil,
+            .frame(maxWidth: pillShown ? MacJumpUp.titleWidth(row: headerRowWidth, pill: pillWidth ?? 0) : nil,
                    alignment: .leading)
             Spacer(minLength: 8)
             if let session {
@@ -297,6 +300,8 @@ struct ConsoleView: View {
                         }
                     }
                 }
+                // What the pill must stay clear of on its right, and so (centred) on its left.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
         // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
@@ -308,7 +313,7 @@ struct ConsoleView: View {
         .overlay {
             if pillShown {
                 MacJumpUpPill(jumpUp: jumpUp)
-                    .frame(maxWidth: Self.headerPillMaxWidth)
+                    .frame(maxWidth: pillWidth)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
@@ -320,9 +325,6 @@ struct ConsoleView: View {
 
     /// The fade under the header row (web `.workspace-sessions { padding-top: 16px }` and its mask).
     private static let headerFade: CGFloat = 16
-
-    /// The pill's widest in the header row (web `.workspace-header-jump { max-width: 420px }`).
-    private static let headerPillMaxWidth: CGFloat = 420
 
     /// The session's title, which opens its settings as the web's title does (`.workspace-name-button`,
     /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
@@ -3616,6 +3618,29 @@ private struct MacProjectSessionsHeaderButton: View {
         var draws: Bool { shown && (question != nil || hasMoreOlder) }
     }
     var reading = Reading.hidden
+
+    /// The pill's widest in the header row (web `.workspace-header-jump { max-width: 420px }`).
+    static let pillMaxWidth: CGFloat = 420
+    /// Less than this and the row has no room for it: the pill stays away rather than cover the buttons.
+    static let pillMinWidth: CGFloat = 160
+    /// What the row keeps for the title at the least, beside the pill.
+    static let titleMinWidth: CGFloat = 80
+    /// The gap between the pill and what sits beside it (web: the `12px` in `calc(50% - 210px - 12px)`).
+    static let pillGap: CGFloat = 12
+
+    /// How wide the pill is, centred in a row `row` wide whose buttons take `actions` at the right: up to
+    /// 420, and never over the buttons (nor, mirrored, over the least of the title). Nil: no room.
+    static func pillWidth(row: CGFloat, actions: CGFloat) -> CGFloat? {
+        let side = max(actions, titleMinWidth) + pillGap
+        let width = min(pillMaxWidth, row - 2 * side)
+        return width >= pillMinWidth ? width : nil
+    }
+
+    /// The title's widest beside a centred pill `pill` wide: it stops short of the pill's half.
+    static func titleWidth(row: CGFloat, pill: CGFloat) -> CGFloat {
+        max(0, row / 2 - pill / 2 - pillGap)
+    }
+
     @ObservationIgnored var toQuestion: ((String) -> Void)?
     @ObservationIgnored var toStart: (() -> Void)?
 }

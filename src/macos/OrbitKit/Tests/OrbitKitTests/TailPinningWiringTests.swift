@@ -148,9 +148,17 @@ final class TailPinningWiringTests: XCTestCase {
         // The header draws it, centred in its row, the title giving way.
         let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
         XCTAssertTrue(header.contains("MacJumpUpPill(jumpUp: jumpUp)"), "the pill is in the title row")
-        XCTAssertTrue(header.contains("headerRowWidth / 2 - Self.headerPillMaxWidth / 2 - 12"),
+        XCTAssertTrue(header.contains("MacJumpUp.pillWidth(row: headerRowWidth, actions: headerActionsWidth)"),
+                      "the pill is sized to the row, clear of the buttons")
+        XCTAssertTrue(header.contains("MacJumpUp.titleWidth(row: headerRowWidth, pill: pillWidth ?? 0)"),
                       "the title stops short of the pill's half, as the web's calc(50% - 210px - 12px)")
-        XCTAssertTrue(source.contains("private static let headerPillMaxWidth: CGFloat = 420"))
+        XCTAssertTrue(header.contains("let pillShown = jumpUp.reading.draws && pillWidth != nil"),
+                      "with no room, no pill rather than one over ⋯ and Share")
+        let sizing = try section(source, from: "static func pillWidth(row: CGFloat, actions: CGFloat) -> CGFloat? {",
+                                 to: "@ObservationIgnored var toQuestion")
+        XCTAssertTrue(sizing.contains("let side = max(actions, titleMinWidth) + pillGap"))
+        XCTAssertTrue(sizing.contains("min(pillMaxWidth, row - 2 * side)"))
+        XCTAssertTrue(source.contains("static let pillMaxWidth: CGFloat = 420"), "the web's 420")
         let pill = try section(source, from: "struct MacJumpUpPill: View {", to: "private struct JumpUpSegmentStyle")
         XCTAssertTrue(pill.contains("Image(systemName: \"chevron.up.2\")"), "the way back is the double chevron")
         XCTAssertTrue(pill.contains("} else if reading.hasMoreOlder {"), "alone, only while history is left")
