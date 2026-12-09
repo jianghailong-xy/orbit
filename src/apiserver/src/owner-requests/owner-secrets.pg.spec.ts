@@ -33,7 +33,13 @@
  *       runner as REMOVED / RUNNER_DELETED under the runner's recorded name, removed ones only when asked and only
  *       for 30 days; a copy waiting for delivery says why (RUNNER_OFFLINE, NOT_FETCHED, FETCHED_NOT_ACKED) and since
  *       when; the label is the owner's translated title when there is one; Revoke by grant removes an ACTIVE copy,
- *       cancels an undelivered one, and is 409 on an ended one.
+ *       cancels an undelivered one, and is 409 on an ended one;
+ *   (l) several keys on one request (board docs/mocks/owner-request-multi-secret): secretSpecs files one card with one
+ *       grant per key on the session's runner; a submit needs every key, and an older client's single value is
+ *       refused; a key acknowledged first waits, unusable, until the last one is (409 SECRET_GRANT_WAITING), then all
+ *       are ACTIVE and the request DONE with one resolution naming both; a failed delivery of either key delivers
+ *       neither; the session's end removes both; neither value is in the request read-back, the copies list, the
+ *       resolution turn, the request row or anything logged.
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to its own accounts.
  */
@@ -50,6 +56,7 @@ import { lastValueFrom, of } from 'rxjs';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { ownerRequestResolutionTurn } from './owner-request';
 import { OwnerRequestsService } from './owner-requests.service';
 import { OwnerSecretsService } from './owner-secrets.service';
 import { SECRET_IN_TEXT, SecretWriteDoorInterceptor } from './secret-write-door.interceptor';
@@ -124,7 +131,7 @@ test('owner request secrets: one runner, removed when the scope ends', { skip, c
       kind: 'SECRET', title: 'DeepSeek key', why: 'the experiment calls the API',
       secretSpec: { name: 'DeepSeek API key', ...spec } as never, ...(expiresAt ? { expiresAt } : {}),
     });
-  const grantOf = (requestId: string) => db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId } });
+  const grantOf = (requestId: string) => db.ownerRequestSecret.findFirstOrThrow({ where: { requestId } });
   /** Submit, fetch and ack: a delivered key. */
   const deliver = async (sessionId: string, value = canary()) => {
     const request = await fileSecret(sessionId);
@@ -646,7 +653,7 @@ test('owner request secrets: one runner, removed when the scope ends', { skip, c
       requests.file(k.ownerId, sessionId, {
         kind: 'SECRET', title, why: 'the run calls the API', secretSpec: { name: 'K key', ...spec } as never,
       });
-    const grantK = (requestId: string) => db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId } });
+    const grantK = (requestId: string) => db.ownerRequestSecret.findFirstOrThrow({ where: { requestId } });
     const values: string[] = [];
     const submitK = async (sessionId: string, title: string, spec?: Record<string, string>) => {
       const request = await fileK(sessionId, title, spec);
@@ -805,6 +812,178 @@ test('owner request secrets: one runner, removed when the scope ends', { skip, c
     assert.equal((await grantK(fetched.request.id)).state, 'REMOVING', 'a fetched, unacknowledged copy waits for its runner');
     for (const ended of [removed, removing, orphan, active]) {
       await assert.rejects(secrets.revokeGrant(k.ownerId, ended.grant.id), ConflictException, 'an ended copy is 409');
+    }
+  });
+
+  await t.test('(l) several keys on one request: one card, all or none, removed together, never shown', async () => {
+    const R2 = [
+      { name: 'Access key ID', envVar: 'R2_ACCESS_KEY_ID' },
+      { name: 'Secret access key', envVar: 'R2_SECRET_ACCESS_KEY' },
+    ];
+    const filePair = (sessionId: string) => requests.file(a.ownerId, sessionId, {
+      kind: 'SECRET', title: 'Cloudflare R2 keys', why: 'the nightly backup uploads to R2', secretSpecs: R2 as never,
+    });
+    const grantsOf = (requestId: string) => db.ownerRequestSecret.findMany({ where: { requestId }, orderBy: { keyIndex: 'asc' } });
+    // Everything written to stdout and stderr while the keys are in play: the apiserver's logs.
+    const logged: string[] = [];
+    const out = process.stdout.write.bind(process.stdout);
+    const err = process.stderr.write.bind(process.stderr);
+    process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => { logged.push(String(chunk)); return (out as (...x: unknown[]) => boolean)(chunk, ...rest); }) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => { logged.push(String(chunk)); return (err as (...x: unknown[]) => boolean)(chunk, ...rest); }) as typeof process.stderr.write;
+    const values: string[] = [];
+    try {
+      // Filing: one request, both keys, the session's runner.
+      const sessionId = await a.session();
+      const request = await filePair(sessionId);
+      const read = await requests.get(a.ownerId, request.id);
+      assert.deepEqual(read.secretSpecs, R2, 'the read-back lists both keys in order');
+      assert.deepEqual(read.secretSpec, { name: 'Access key ID', runnerId: a.runnerId, envVar: 'R2_ACCESS_KEY_ID' },
+        'secretSpec reads as it always has: the first key, with the runner');
+      // Names and env vars are unique, every key goes to one runner, and the two forms are not mixed.
+      for (const bad of [
+        { secretSpecs: [R2[0], { ...R2[1], envVar: 'R2_ACCESS_KEY_ID' }] },
+        { secretSpecs: [R2[0], { ...R2[1], name: 'Access key ID' }] },
+        { secretSpecs: [{ ...R2[0], runnerId: a.runnerId }, { ...R2[1], runnerId: a.secondRunnerId }] },
+        { secretSpecs: [R2[0], { ...R2[1], runnerId: a.secondRunnerId }] },
+        { secretSpec: R2[0], secretSpecs: R2 },
+        { secretSpecs: [R2[0], { name: 'Bad', envVar: 'PATH' }] },
+      ]) {
+        await assert.rejects(requests.file(a.ownerId, sessionId, {
+          kind: 'SECRET', title: 'Cloudflare R2 keys', why: 'backup', ...(bad as object),
+        } as never), BadRequestException, JSON.stringify(bad));
+      }
+
+      // A submit needs every key; an older client's single value, a missing key or an unknown one stores nothing.
+      const [accessKey, secretKey] = [canary(), canary()];
+      values.push(accessKey, secretKey);
+      await assert.rejects(secrets.submit(a.ownerId, request.id, { value: accessKey }), (e: unknown) => e instanceof BadRequestException
+        && (e.getResponse() as { code?: string }).code === 'SECRET_KEYS_REQUIRED');
+      await assert.rejects(secrets.submit(a.ownerId, request.id, { keys: [{ name: 'Access key ID', value: accessKey }] }),
+        /missing: Secret access key/);
+      await assert.rejects(secrets.submit(a.ownerId, request.id, {
+        keys: [{ name: 'Access key ID', value: accessKey }, { name: 'Region', value: secretKey }],
+      }), BadRequestException);
+      assert.equal((await grantsOf(request.id)).length, 0, 'a refused submit stores no key');
+      await secrets.submit(a.ownerId, request.id, {
+        keys: [{ name: 'Secret access key', value: secretKey }, { name: 'Access key ID', value: accessKey }],
+      });
+      const [g0, g1] = await grantsOf(request.id);
+      assert.deepEqual([g0.name, g0.keyIndex, g1.name, g1.keyIndex], ['R2_ACCESS_KEY_ID', 0, 'R2_SECRET_ACCESS_KEY', 1]);
+      assert.equal(g0.runnerId, a.runnerId);
+      assert.equal(g1.runnerId, a.runnerId);
+      assert.equal(g0.expiresAt.getTime(), g1.expiresAt.getTime(), 'one removal rule');
+      assert.equal((await requests.get(a.ownerId, request.id)).secretGrant?.state, 'PENDING_DELIVERY');
+
+      // The runner holds both: the heartbeat lists both, the fetch hands each to it with its own env var.
+      const listed = (await secrets.reconcileFor(a.runnerId)).secretGrants.map((g) => g.id);
+      assert.ok(listed.includes(g0.id) && listed.includes(g1.id));
+      const fetched0 = await secrets.fetch(runnerA, g0.id);
+      const fetched1 = await secrets.fetch(runnerA, g1.id);
+      assert.deepEqual([fetched0.name, fetched0.value, fetched1.name, fetched1.value],
+        ['R2_ACCESS_KEY_ID', accessKey, 'R2_SECRET_ACCESS_KEY', secretKey]);
+      assert.equal(fetched0.sessionId, sessionId);
+
+      // The first ack waits, unusable: the request stays PENDING and the key PENDING_DELIVERY.
+      await assert.rejects(secrets.ack(runnerA, g0.id, 'DELIVERED', undefined, undefined), (e: unknown) => e instanceof ConflictException
+        && (e.getResponse() as { code?: string }).code === 'SECRET_GRANT_WAITING');
+      await assert.rejects(secrets.ack(runnerA, g0.id, 'DELIVERED', undefined, undefined), ConflictException, 'still waiting');
+      assert.equal((await requests.get(a.ownerId, request.id)).state, 'PENDING');
+      assert.equal((await db.ownerRequestSecret.findUniqueOrThrow({ where: { id: g0.id } })).state, 'PENDING_DELIVERY');
+      // The last ack makes both ACTIVE and the request DONE, with one resolution; the first key's repeat is a no-op.
+      assert.deepEqual(await secrets.ack(runnerA, g1.id, 'DELIVERED', undefined, undefined), { state: 'ACTIVE' });
+      assert.deepEqual(await secrets.ack(runnerA, g0.id, 'DELIVERED', undefined, undefined), { state: 'ACTIVE' });
+      assert.deepEqual((await grantsOf(request.id)).map((g) => g.state), ['ACTIVE', 'ACTIVE']);
+      const done = await requests.get(a.ownerId, request.id);
+      assert.equal(done.state, 'DONE');
+      assert.equal(done.secretGrant?.state, 'ACTIVE');
+      assert.equal(done.secretGrant?.keyCount, 2);
+      const { rows } = await sql.query(`SELECT 1 FROM "watch_delivery" WHERE "owner_request_id" = $1`, [request.id]);
+      assert.equal(rows.length, 1, 'one resolution for the whole card');
+
+      // The agent's turn: both keys and how to use them together, and neither value.
+      const ended = await db.ownerRequest.findUniqueOrThrow({
+        where: { id: request.id },
+        select: {
+          id: true, kind: true, state: true, title: true, options: true, secretSpec: true, answer: true, resolutionNote: true,
+          resolvedAt: true, secretGrants: { select: { exposure: true, expiresAt: true }, orderBy: { keyIndex: 'asc' } },
+        },
+      });
+      const turn = ownerRequestResolutionTurn(ended);
+      assert.match(turn, /orbit secret exec R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY -- <command>/);
+      assert.match(turn, /"envVar": "R2_SECRET_ACCESS_KEY"/);
+
+      // The session's end removes both: REMOVING, listed for removal, no longer held, then REMOVED on the runner's word.
+      await db.session.update({ where: { id: sessionId }, data: { completedAt: new Date() } });
+      await secrets.sweep();
+      const after = await grantsOf(request.id);
+      assert.deepEqual(after.map((g) => [g.state, g.endReason, g.valueEnc]),
+        [['REMOVING', 'SESSION_ENDED', null], ['REMOVING', 'SESSION_ENDED', null]]);
+      const reconcile = await secrets.reconcileFor(a.runnerId);
+      assert.equal(reconcile.secretGrants.some((g) => g.id === g0.id || g.id === g1.id), false);
+      assert.ok(reconcile.secretGrantsRemoving.includes(g0.id) && reconcile.secretGrantsRemoving.includes(g1.id));
+      await secrets.removed(runnerA, g0.id, undefined);
+      await secrets.removed(runnerA, g1.id, undefined);
+      assert.deepEqual((await grantsOf(request.id)).map((g) => g.state), ['REMOVED', 'REMOVED']);
+
+      // A failed delivery of either key delivers neither: the other, already acknowledged, goes too.
+      for (const failing of [1, 0]) {
+        const pair = await filePair(await a.session());
+        const typed = [canary(), canary()];
+        values.push(...typed);
+        await secrets.submit(a.ownerId, pair.id, {
+          keys: [{ name: 'Access key ID', value: typed[0] }, { name: 'Secret access key', value: typed[1], saveAs: `r2-secret-${failing}` }],
+        });
+        const grants = await grantsOf(pair.id);
+        for (const g of grants) await secrets.fetch(runnerA, g.id);
+        const other = 1 - failing;
+        if (failing === 1) {
+          await assert.rejects(secrets.ack(runnerA, grants[other].id, 'DELIVERED', undefined, undefined), ConflictException);
+        }
+        await secrets.ack(runnerA, grants[failing].id, 'FAILED', 'SECRET_HOLD_FAILED', 'the runner could not hold the key');
+        if (failing === 0) {
+          // The other key's ack after the failure finds nothing to deliver.
+          await assert.rejects(secrets.ack(runnerA, grants[other].id, 'DELIVERED', undefined, undefined), NotFoundException);
+        }
+        const [f0, f1] = await grantsOf(pair.id);
+        const byIndex = [f0, f1];
+        assert.deepEqual([byIndex[failing].state, byIndex[failing].endReason], ['REMOVED', 'DELIVERY_FAILED']);
+        assert.deepEqual([byIndex[other].state, byIndex[other].endReason, byIndex[other].valueEnc], ['REMOVING', 'DELIVERY_FAILED', null],
+          'the fetched sibling waits for its runner to drop it');
+        assert.ok((await secrets.reconcileFor(a.runnerId)).secretGrantsRemoving.includes(byIndex[other].id));
+        assert.equal((await secrets.reconcileFor(a.runnerId)).secretGrants.some((g) => g.id === byIndex[other].id), false);
+        const back = await requests.get(a.ownerId, pair.id);
+        assert.equal(back.state, 'PENDING', 'neither was delivered: the card is still waiting');
+        assert.equal(back.secretGrant?.failedKey, R2[failing].envVar);
+        assert.equal(back.secretGrant?.removalNote, 'SECRET_HOLD_FAILED: the runner could not hold the key');
+        const { rows: turns } = await sql.query(`SELECT 1 FROM "watch_delivery" WHERE "owner_request_id" = $1`, [pair.id]);
+        assert.equal(turns.length, 0, 'the agent hears nothing');
+        // Once the runner confirms the sibling is gone, the owner can enter both again.
+        await secrets.removed(runnerA, byIndex[other].id, undefined);
+        await secrets.submit(a.ownerId, pair.id, {
+          keys: [{ name: 'Access key ID', value: canary() }, { name: 'Secret access key', value: canary() }],
+        });
+        assert.deepEqual((await grantsOf(pair.id)).map((g) => g.state), ['PENDING_DELIVERY', 'PENDING_DELIVERY']);
+      }
+
+      // Neither value anywhere a person or the agent reads, or in the request's own row.
+      const shown = JSON.stringify([
+        await requests.get(a.ownerId, request.id),
+        await requests.list(a.ownerId, 'all'),
+        await secrets.listGrants(a.ownerId, true),
+        await secrets.listSaved(a.ownerId),
+        turn,
+      ]);
+      const { rows: requestRows } = await sql.query(`SELECT row_to_json(r)::text AS text FROM "owner_request" r WHERE "owner_id" = $1`, [a.ownerId]);
+      const { rows: grantRows } = await sql.query(`SELECT row_to_json(g)::text AS text FROM "owner_request_secret" g WHERE "owner_id" = $1`, [a.ownerId]);
+      for (const value of values) {
+        assert.equal(shown.includes(value), false, 'not in a read-back, the copies list or the resolution turn');
+        assert.equal(requestRows.some((row) => (row.text as string).includes(value)), false, 'not in a request row');
+        assert.equal(grantRows.some((row) => (row.text as string).includes(value)), false, 'only encrypted in a grant row');
+        assert.equal(logged.some((line) => line.includes(value)), false, 'not in anything logged');
+      }
+    } finally {
+      process.stdout.write = out as typeof process.stdout.write;
+      process.stderr.write = err as typeof process.stderr.write;
     }
   });
 });

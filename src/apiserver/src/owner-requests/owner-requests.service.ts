@@ -19,7 +19,13 @@ import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { WikiRefusalError, WikiService, normalizeRepoUrl } from '../wiki/wiki.service';
 import { isScheduleItemKind } from '../schedules/schedule-attention';
-import { OWNER_REQUEST_FIELDS, PROJECT_REOPEN_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
+import {
+  OWNER_REQUEST_FIELDS,
+  PROJECT_REOPEN_FIELDS,
+  SECRET_KEYS_REQUEST_FIELDS,
+  queueOwnerCardTranslation,
+  translatedInto,
+} from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { isConditionItemKind } from '../conditions/condition-attention';
@@ -102,11 +108,13 @@ import {
   WIKI_CREATE_LOOKBACK_DAYS,
   WIKI_CREATE_NO_REPOSITORY,
   normalizeOwnerRequest,
+  secretKeysOf,
   wikiCreateDeclinedMessage,
   wikiCreateTitle,
   wikiRepositoryName,
   type OwnerRequestFiling,
   type OwnerRequestOption,
+  type OwnerRequestSecretKey,
   type OwnerRequestState,
 } from './owner-request';
 
@@ -198,6 +206,8 @@ export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VI
   secretGrant?: OwnerSecretGrantView | null;
   /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED) or, for a session with no task, the session. */
   secretScope?: 'TASK' | 'SESSION';
+  /** SECRET: every key the request asks for, in order — one for a single-key request. They share `secretSpec.runnerId`. */
+  secretSpecs?: OwnerRequestSecretKey[];
   /** BROWSER_SIGN_IN and PROJECT_REOPEN: the asking session's title, which the card names ("From session …"); null
    *  when it has none. */
   askedBySessionTitle?: string | null;
@@ -308,8 +318,16 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       if (project === 0) throw new NotFoundException('projectId names a project this account does not have');
     }
     // The secret goes to the runner this session runs on, never one the caller names (design §4.1).
+    // A request asking for several keys keeps its first at the top level, as a single-key one does, and every key in
+    // order under `keys` (board docs/mocks/owner-request-multi-secret): they share this one runner.
     const secretSpec = request.secretSpec
-      ? { ...request.secretSpec, runnerId: await this.secrets.runnerForFiling(ownerId, askingSessionId, request.secretSpec.runnerId) }
+      ? {
+        ...request.secretSpec,
+        runnerId: await this.secrets.runnerForFiling(ownerId, askingSessionId, request.secretSpec.runnerId),
+        ...(request.secretSpecs
+          ? { keys: request.secretSpecs.map(({ runnerId: _runner, ...key }) => key) }
+          : {}),
+      }
       : undefined;
     const changeSpec = request.kind === 'CHANGE' ? await this.changeFiling(ownerId, request.change!) : undefined;
 
@@ -1207,10 +1225,20 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           where: { id: request.id, ownerId, state: 'PENDING' },
           select: {
             kind: true, title: true, why: true, ifUnanswered: true, options: true, steps: true, verifyHint: true,
-            payload: true, translation: true,
+            payload: true, translation: true, secretSpec: true,
           },
         });
         if (!row) return null;
+        // A SECRET request asking for several keys: each key's label is the agent's words too; its env var or path is
+        // not. A single-key card's label is drawn as filed, as it always has been.
+        const secretKeys = row.kind === 'SECRET' ? secretKeysOf(row.secretSpec) : [];
+        if (secretKeys.length > 1) {
+          return {
+            source: { ...row, secretKeys: secretKeys.map((key) => ({ name: key.name })) },
+            fields: SECRET_KEYS_REQUEST_FIELDS,
+            translation: row.translation,
+          };
+        }
         // A PROJECT_REOPEN's planned work is the agent's words too (design §4.1 step 6); its other payload fields are
         // Orbit's.
         if (row.kind === PROJECT_REOPEN) {
@@ -1271,7 +1299,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const grant = grants.get(r.id) ?? null;
       // The grant's own scope once there is one (it was fixed at submit); before that, the asking session's.
       const scoped = grant ? grant.taskScoped : Boolean(taskOf.get(r.askedBySessionId));
-      return { ...r, secretGrant: grant, secretScope: scoped ? 'TASK' : 'SESSION' };
+      // `secretSpec` reads as it always has (the first key); `secretSpecs` lists them all.
+      const { keys: _keys, ...secretSpec } = (r.secretSpec ?? {}) as Record<string, unknown>;
+      return {
+        ...r,
+        secretSpec: r.secretSpec ? (secretSpec as Prisma.JsonValue) : r.secretSpec,
+        secretSpecs: secretKeysOf(r.secretSpec),
+        secretGrant: grant,
+        secretScope: scoped ? 'TASK' : 'SESSION',
+      };
     });
   }
 
