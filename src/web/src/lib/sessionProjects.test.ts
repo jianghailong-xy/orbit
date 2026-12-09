@@ -847,8 +847,10 @@ describe('a project row whose coordinator is down, retrying, or ended (docs/mock
     }
   });
 
-  it('stays where it was: no needs-you of its own', () => {
-    expect(rowOf(released())).toMatchObject({ needsYou: false, indicator: null });
+  it('puts failed and coordinator-ended rows into Needs you while leaving retrying out', () => {
+    expect(rowOf(released())).toMatchObject({ needsYou: true, indicator: 'needs-you' });
+    expect(rowOf(ended(), endedPause)).toMatchObject({ needsYou: true, indicator: 'needs-you' });
+    expect(rowOf(released({ retryAt }))).toMatchObject({ needsYou: false, indicator: null });
   });
 
   it('is outranked by a question and by a pause, which keep the mark on the title line', () => {
