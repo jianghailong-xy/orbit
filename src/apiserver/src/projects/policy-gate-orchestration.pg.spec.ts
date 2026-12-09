@@ -859,4 +859,105 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     const landing3 = await prisma.projectLanding.findUniqueOrThrow({ where: { id: c3.landingId } });
     assert.equal(landing3.settledAs, 'CANCELLED');
   });
+
+  // ── (6) Parallel Stage 0 completion race: second advanceAfterStepFinished(0) returns WAIT while Stage 1 is RUNNING ──
+  await t.test('(6) parallel Stage 0 completion race keeps candidate VERIFYING while Stage 1 is RUNNING', async () => {
+    const c4 = await candidates.createCandidate({
+      ownerId,
+      projectId,
+      codebaseId,
+      sourceTaskIds: [taskId],
+    });
+    const prep4 = await candidates.onPrepareCompleted({
+      ownerId,
+      candidateId: c4.candidateId,
+      outcome: 'READY',
+      baseSha: SHA('a'),
+      candidateCommitSha: SHA('7'),
+      candidateTreeSha: SHA('6'),
+    });
+
+    const submitted = await policyGate.submitPlan({
+      ownerId,
+      projectId,
+      candidateId: c4.candidateId,
+      actingSessionId: prep4.policySessionId!,
+      rawPlan: {
+        riskLevel: 'MEDIUM',
+        rationale: 'Two parallel Stage 0 SHELL steps followed by a Stage 1 AGENT_CHECK verifier step.',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [],
+        stages: [
+          {
+            stageIndex: 0,
+            steps: [
+              {
+                kind: 'SHELL',
+                id: 'fast-gate-guardrail',
+                name: 'Fast gate floor',
+                command: 'npm run fast-gate',
+                why: 'Hard guardrail',
+              },
+              {
+                kind: 'SHELL',
+                id: 'web-vitest',
+                name: 'Web unit tests',
+                command: 'npm test -w @orbit/web',
+                why: 'Parallel Stage 0 unit tests',
+              },
+            ],
+          },
+          {
+            stageIndex: 1,
+            steps: [
+              {
+                kind: 'AGENT_CHECK',
+                id: 'verifier-stage-1',
+                name: 'Stage 1 verifier',
+                mode: 'CODE_REVIEW',
+                instructions: 'Review the candidate diff.',
+                expectedEvidence: 'Review notes',
+                why: 'Runs only after Stage 0 passes',
+              },
+            ],
+          },
+        ],
+        explicitlySkipped: [],
+      },
+    });
+    assert.equal(submitted.candidateState, 'VERIFYING');
+    assert.equal(submitted.launchedStageIndex, 0);
+
+    const stageSteps = await prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: c4.candidateId },
+      orderBy: [{ stageIndex: 'asc' }, { name: 'asc' }],
+    });
+    const stage0Steps = stageSteps.filter((s) => s.stageIndex === 0);
+    const stage1Step = stageSteps.find((s) => s.stageIndex === 1)!;
+    assert.equal(stage0Steps.length, 2);
+    assert.equal(stage1Step.status, 'PENDING');
+
+    // Simulate both parallel Stage 0 SHELL steps committing PASSED before either post-commit
+    // advanceAfterStepFinished callback runs.
+    const finishedAt = new Date();
+    await prisma.projectLandingPlanStep.updateMany({
+      where: { id: { in: stage0Steps.map((s) => s.id) } },
+      data: { status: 'PASSED', exitCode: 0, finishedAt },
+    });
+
+    // First Stage 0 callback advances Stage 1 PENDING -> RUNNING.
+    const firstAdvance = await policyGate.advanceAfterStepFinished(ownerId, c4.candidateId, 0);
+    assert.equal(firstAdvance.action, 'LAUNCHED_NEXT_STAGE');
+    assert.equal(firstAdvance.nextStageIndex, 1);
+
+    const stage1Running = await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: stage1Step.id } });
+    assert.equal(stage1Running.status, 'RUNNING');
+
+    // Second Stage 0 callback arrives while Stage 1 is RUNNING: must WAIT and NEVER transition to JUDGING.
+    const secondAdvance = await policyGate.advanceAfterStepFinished(ownerId, c4.candidateId, 0);
+    assert.equal(secondAdvance.action, 'WAIT');
+
+    const candStillVerifying = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c4.candidateId } });
+    assert.equal(candStillVerifying.state, 'VERIFYING');
+  });
 });
