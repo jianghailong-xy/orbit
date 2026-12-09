@@ -66,6 +66,11 @@ func (d *mountDirectDouble) grant(t *testing.T, conn *websocket.Conn) {
 			return
 		}
 	}
+	if refuse == "-" {
+		// The apiserver's own failure, which carries no code.
+		relayControl(conn, map[string]any{"type": "error", "message": "The mount's daemon did not open its direct listener."})
+		return
+	}
 	if refuse != "" {
 		relayControl(conn, map[string]any{"type": "error", "code": refuse, "message": "The direct path is not available."})
 		return
@@ -311,6 +316,7 @@ func TestMountDirectRefusals(t *testing.T) {
 	}{
 		{name: "daemon without the key", wrongKey: true, grants: directMaxTries},
 		{name: "unsupported image", refuse: "SANDBOX_MOUNT_DIRECT_UNSUPPORTED", grants: 1},
+		{name: "failure without a code", refuse: "-", grants: directMaxTries},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, d := newDirectRelay(t)

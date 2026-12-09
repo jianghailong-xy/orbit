@@ -123,7 +123,7 @@ type directRefused struct{ code, message string }
 func (e *directRefused) Error() string { return e.message }
 
 // directFinal is a grant refusal no later attempt changes: the path is off, unavailable for this
-// runner or this sandbox's image, or the mount or sandbox is gone.
+// runner or this sandbox's image (an error with a code), or the mount or sandbox is gone.
 func directFinal(err error) bool {
 	var refused *directRefused
 	var end *mountEnd
@@ -176,6 +176,10 @@ func (c *mountClient) grant(ctx, attempt context.Context) (*directControl, strin
 			return g, net.JoinHostPort(ip.String(), strconv.Itoa(a.Port)), nil
 		case "error":
 			ws.CloseNow()
+			if a.Code == "" {
+				// The apiserver failed to ask the daemon, or to record a claim: an ordinary failed attempt.
+				return nil, "", errors.New(a.Message)
+			}
 			return nil, "", &directRefused{code: a.Code, message: a.Message}
 		case "end":
 			ws.CloseNow()
