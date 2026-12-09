@@ -581,6 +581,9 @@ final class ConsoleModel {
 
     // composer
     var composerText = ""
+    /// Per-session composer prompt history store and shell-style `↑` / `↓` recall cursor.
+    @ObservationIgnored var composerHistoryStore = ComposerHistoryStore()
+    @ObservationIgnored private var composerHistory = ComposerHistoryNavigator()
     var modelID = AgentDefaults.defaultModelID
     /// Async context refreshes may replace only a pristine seed. This explicit revision catches a
     /// user who picks away and then returns to the same model, which a string comparison misses.
@@ -3634,6 +3637,40 @@ final class ConsoleModel {
     /// retry is nothing the user just typed, so it must not flash through the input field on its
     /// way out, nor take the draft they are part-way through typing with it — nor the attachments
     /// they have staged (a retry carries its own message's files; see `carried` below).
+    /// Prompt history available for shell-style `↑` / `↓` recall in this session (oldest first).
+    /// New-session drafts have no session ID and therefore no history to recall (web parity).
+    func composerHistoryEntries() -> [String] {
+        guard !isDraft, wikiChat?.create == nil, !sessionID.isEmpty else { return [] }
+        let stored = composerHistoryStore.load(sessionID: sessionID)
+        return ComposerHistory.entries(stored: stored, transcriptItems: reducer.state.items)
+    }
+
+    /// Steps composer history in `direction` when the caret is on the boundary line.
+    func stepComposerHistory(
+        _ direction: StepDirection,
+        caret: EditableTextCaret
+    ) -> ComposerHistoryNavigator.StepResult? {
+        let entries = composerHistoryEntries()
+        guard let result = composerHistory.step(
+            direction,
+            currentText: composerText,
+            caret: caret,
+            history: entries
+        ) else { return nil }
+        composerText = result.text
+        return result
+    }
+
+    /// Exits history recall when `composerText` diverges from the entry last placed by recall.
+    func noteComposerTextChanged(_ text: String) {
+        composerHistory.noteTextChanged(text)
+    }
+
+    /// Resets any active history recall cursor (on session switch, send, or suggestion accept).
+    func resetComposerHistoryNavigation() {
+        composerHistory.reset()
+    }
+
     func send(authoritative: RunStatus? = nil, overrideText: String? = nil,
               overrideAttachments: [TurnAttachment]? = nil, takesStagedAttachments: Bool = false,
               queueForNextTurn: Bool = false,
@@ -3678,7 +3715,7 @@ final class ConsoleModel {
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
-                if fromComposer { composerText = "" }
+                if fromComposer { composerText = ""; composerHistory.reset() }
                 return
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
@@ -3708,7 +3745,7 @@ final class ConsoleModel {
             // the bar armed rather than sending the context back with no question attached
             // (web: `if (!c) return`).
             if reply.target.needsText, text.isEmpty { return }
-            if fromComposer { composerText = "" }
+            if fromComposer { composerText = ""; composerHistory.reset() }
             replyContext = nil
             switch reply.target {
             // Resolve the pending approval as a deny+message, so claude reads the text as in-turn
@@ -3824,7 +3861,7 @@ final class ConsoleModel {
         awaitingReply = true
         publishStateNow()   // revision bump → the transcript auto-scrolls the new bubble into view
         localSendTick &+= 1 // …and force that scroll even if the user had scrolled up to read history
-        if fromComposer { composerText = "" }
+        if fromComposer { composerText = ""; composerHistory.reset() }
         if takesChips { pendingAttachments = [] }
 
         // Decide the endpoint once, before any retry: a replay has to be the same request, and the
@@ -3869,6 +3906,9 @@ final class ConsoleModel {
             }
             // The server has it: nothing is left to retry, put back or reload.
             forgetUnsent(clientTurnId)
+            if record.fromComposer || record.saved.stopsTurn == true {
+                composerHistoryStore.push(sessionID: sessionID, text: record.saved.text, shell: record.saved.shell)
+            }
             if record.fromComposer { promptOptimizer.sent() }
             // An earlier send's "Couldn't send" is not true any more.
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
@@ -4526,7 +4566,9 @@ final class ConsoleModel {
                 agent, prompt: text, shell: shell, attachmentIds: attachmentIds,
                 skipTranslation: skip, optimizedTranslation: optimizedTranslation))
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: text, shell: shell)
             composerText = ""
+            composerHistory.reset()
             pendingAttachments = []
             draftSessionCreated(session)
         } catch {
@@ -4613,6 +4655,7 @@ final class ConsoleModel {
                 try await self.retryingTransientFailures { try await self.api.createSession(request) }
             }
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: pending.text, shell: false)
             draftPending = nil
             draftSessionCreated(session)
         } catch {
@@ -4882,6 +4925,7 @@ final class ConsoleModel {
         publishStateNow()
         localSendTick &+= 1
         composerText = ""
+        composerHistory.reset()
         pendingAttachments = []
         // One request, so a refusal or no answer means nothing was queued: its bubble reads
         // `Not sent`, as any send's does.

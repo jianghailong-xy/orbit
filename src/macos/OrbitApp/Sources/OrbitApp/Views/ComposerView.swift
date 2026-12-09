@@ -597,6 +597,7 @@ struct ComposerView: View {
     private func acceptSuggestion() {
         guard let suggestion = offeredSuggestion else { return }
         console.composerText = suggestion
+        console.resetComposerHistoryNavigation()
         requestFocus()
     }
 
@@ -780,6 +781,7 @@ struct ComposerView: View {
                         if text.count > ComposerLogic.maxPromptChars {
                             console.composerText = String(text.prefix(ComposerLogic.maxPromptChars))
                         }
+                        console.noteComposerTextChanged(console.composerText)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 15)
@@ -888,10 +890,11 @@ struct ComposerView: View {
         .onDisappear {
             if let monitor = pasteMonitor { NSEvent.removeMonitor(monitor); pasteMonitor = nil }
         }
-        .onChange(of: inputFocused) { _, focused in pasteState.focused = focused }
+        .onChange(of: inputFocused, initial: true) { _, focused in pasteState.focused = focused }
         // Rebind the attach action to the *current* console — it swaps under this view on a session
         // switch; `initial` seeds it on first appearance.
         .onChange(of: console.sessionID, initial: true) { _, _ in
+            console.resetComposerHistoryNavigation()
             pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
         }
         #endif
@@ -919,6 +922,13 @@ struct ComposerView: View {
             .onSubmit { onReturn() }
             .onKeyPress(.upArrow) { moveSlash(-1) }
             .onKeyPress(.downArrow) { moveSlash(1) }
+            .onMacComposerHistoryArrow(
+                isFocused: { inputFocused },
+                isSuppressed: { showSlash },
+                onStep: { direction, caret in
+                    console.stepComposerHistory(direction, caret: caret)
+                }
+            )
             // Tab takes the offered suggestion, as on the web; with none on offer it moves focus as
             // it always has. The box is empty whenever one is offered, so no `/` menu is open.
             .onKeyPress(keys: [.tab]) { press in
