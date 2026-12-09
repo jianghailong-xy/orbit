@@ -142,7 +142,12 @@ PY
 
 # One verb of orbit-win-init's bake in its own Pod, its log saved in the work directory; fails with the verb. Read a
 # running bake with kubectl -n orbit-win-bake logs, and its screen in the work directory's shots.
-phase() { kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || echo Unknown; }
+phase() { # the Pod's phase; Gone once it was deleted, Unknown while the API server does not answer
+  local out
+  if out=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>&1); then echo "$out"
+  elif [[ "$out" == *NotFound* ]]; then echo Gone
+  else echo Unknown; fi
+}
 run() { # VERB DEADLINE_SECONDS
   kubectl -n "$ns" delete pod "$pod" --ignore-not-found --wait=true >/dev/null
   gate
