@@ -8,6 +8,7 @@ import OrbitKit
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    var runnerSnapshotOverride: MenuBarRunnerSnapshot? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -76,7 +77,11 @@ struct MenuBarContent: View {
             }
             .padding(.horizontal, 4)
 
-            if let control = model.runnerControl {
+            if let override = runnerSnapshotOverride {
+                RunnerTrayCard(snapshot: override, busy: false, onStart: {}, onStop: {}, onRestart: {}, onManage: {})
+                    .padding(.top, 10)
+                    .padding(.horizontal, 4)
+            } else if let control = model.runnerControl {
                 RunnerTraySection(control: control)
                     .padding(.top, 10)
                     .padding(.horizontal, 4)
@@ -285,6 +290,7 @@ struct MenuBarContent: View {
 private struct MenuActionLabel: View {
     let title: String
     let shortcut: String
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 8) {
@@ -293,7 +299,7 @@ private struct MenuActionLabel: View {
             Spacer(minLength: 12)
             Text(shortcut)
                 .font(.system(size: 11.5))
-                .foregroundStyle(OrbitTokens.Palette.text3)
+                .foregroundStyle(isEnabled ? OrbitTokens.Palette.text3 : OrbitTokens.Menu.disabledFg)
         }
     }
 }
@@ -395,6 +401,17 @@ private struct MenuCardActionButtonStyle: ButtonStyle {
 
 // MARK: - Local Runner Card
 
+/// Pure presentation snapshot for the local-runner card so `MenuBarContent` and macOS snapshot
+/// tests render the exact same card without invoking `launchctl`.
+struct MenuBarRunnerSnapshot {
+    let hasLocalRunner: Bool
+    let name: String
+    let serviceInstalled: Bool
+    let running: Bool
+    let installing: Bool
+    let tooltip: String
+}
+
 /// The local-runner card in the Mission Control popover: status + context-aware controls (Restart
 /// and Stop while running; Start Runner when stopped; Set up runner… when unenrolled) plus Manage ›
 /// for logs and enrollment. Refreshes its launchd/server state each time the menu opens.
@@ -403,24 +420,69 @@ private struct RunnerTraySection: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var actionBusy = false
+
+    var body: some View {
+        RunnerTrayCard(
+            snapshot: MenuBarRunnerSnapshot(
+                hasLocalRunner: control.hasLocalRunner,
+                name: control.config?.name ?? "Runner",
+                serviceInstalled: control.serviceInstalled,
+                running: control.status.running,
+                installing: control.installing,
+                tooltip: LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
+                                                installed: control.serviceInstalled,
+                                                status: control.status)
+            ),
+            busy: actionBusy,
+            onStart: { runAction { await control.start() } },
+            onStop: { runAction { await control.stop() } },
+            onRestart: { runAction { await control.restart() } },
+            onManage: openManager
+        )
+        .task { await control.refresh() }
+    }
+
+    private func runAction(_ work: @escaping () async -> Void) {
+        guard !actionBusy else { return }
+        actionBusy = true
+        Task {
+            await work()
+            actionBusy = false
+        }
+    }
+
+    private func openManager() {
+        dismiss()
+        openWindow(id: OrbitApp.runnerWindowID)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+private struct RunnerTrayCard: View {
+    let snapshot: MenuBarRunnerSnapshot
+    let busy: Bool
+    let onStart: () -> Void
+    let onStop: () -> Void
+    let onRestart: () -> Void
+    let onManage: () -> Void
     @State private var hoveringManage = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 statusDot
-                Text(control.hasLocalRunner ? (control.config?.name ?? "Runner") : "No runner on this Mac")
+                Text(snapshot.hasLocalRunner ? snapshot.name : "No runner on this Mac")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
-                if control.hasLocalRunner {
+                if snapshot.hasLocalRunner {
                     Text(statusWord)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(statusColor)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Button { openManager() } label: {
+                Button(action: onManage) {
                     HStack(spacing: 2) {
                         Text("Manage")
                         Image(systemName: "chevron.right")
@@ -432,50 +494,48 @@ private struct RunnerTraySection: View {
                 .buttonStyle(.plain)
                 .onHover { hoveringManage = $0 }
             }
-            .help(LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
-                                         installed: control.serviceInstalled,
-                                         status: control.status))
+            .help(snapshot.tooltip)
 
-            if control.hasLocalRunner {
-                if control.status.running {
+            if snapshot.hasLocalRunner {
+                if snapshot.running {
                     HStack(spacing: 6) {
-                        Button { runAction { await control.restart() } } label: {
+                        Button(action: onRestart) {
                             Label("Restart", systemImage: "arrow.clockwise")
                                 .font(.system(size: 11.5, weight: .medium))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 5)
                         }
                         .buttonStyle(MenuCardActionButtonStyle())
-                        .disabled(actionBusy)
+                        .disabled(busy)
 
-                        Button { runAction { await control.stop() } } label: {
+                        Button(action: onStop) {
                             Label("Stop", systemImage: "stop.fill")
                                 .font(.system(size: 11.5, weight: .medium))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 5)
                         }
                         .buttonStyle(MenuCardActionButtonStyle())
-                        .disabled(actionBusy)
+                        .disabled(busy)
                     }
                 } else {
-                    Button { runAction { await control.start() } } label: {
+                    Button(action: onStart) {
                         HStack(spacing: 5) {
-                            if control.installing || actionBusy {
+                            if snapshot.installing || busy {
                                 ProgressView().controlSize(.mini)
                             } else {
                                 Image(systemName: "play.fill").font(.system(size: 10))
                             }
-                            Text(control.installing ? "Installing…" : "Start Runner")
+                            Text(snapshot.installing ? "Installing…" : "Start Runner")
                                 .font(.system(size: 11.5, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5.5)
                     }
                     .buttonStyle(MenuCardActionButtonStyle(prominent: true))
-                    .disabled(control.installing || actionBusy)
+                    .disabled(snapshot.installing || busy)
                 }
             } else {
-                Button { openManager() } label: {
+                Button(action: onManage) {
                     Label("Set up runner…", systemImage: "desktopcomputer")
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
@@ -492,46 +552,30 @@ private struct RunnerTraySection: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(OrbitTokens.Menu.border, lineWidth: 0.6)
         )
-        .task { await control.refresh() }
     }
 
     private var statusDot: some View {
         ZStack {
-            if control.status.running {
+            if snapshot.running {
                 Circle()
                     .fill(OrbitTokens.Palette.successSolid.opacity(0.22))
                     .frame(width: 12, height: 12)
             }
             Circle()
-                .fill(control.status.running ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.dotIdle)
+                .fill(snapshot.running ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.dotIdle)
                 .frame(width: 7, height: 7)
         }
         .frame(width: 12, height: 12)
     }
 
     private var statusWord: String {
-        if control.installing { return "Installing…" }
-        if control.status.running { return "Running" }
-        return control.serviceInstalled ? "Stopped" : "Not installed"
+        if snapshot.installing { return "Installing…" }
+        if snapshot.running { return "Running" }
+        return snapshot.serviceInstalled ? "Stopped" : "Not installed"
     }
 
     private var statusColor: Color {
-        control.status.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
-    }
-
-    private func runAction(_ work: @escaping () async -> Void) {
-        guard !actionBusy else { return }
-        actionBusy = true
-        Task {
-            await work()
-            actionBusy = false
-        }
-    }
-
-    private func openManager() {
-        dismiss()
-        openWindow(id: OrbitApp.runnerWindowID)
-        NSApp.activate(ignoringOtherApps: true)
+        snapshot.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
     }
 }
 
