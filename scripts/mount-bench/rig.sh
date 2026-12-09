@@ -17,6 +17,8 @@
 # RIG_RUNNER_CPUS. COND=loaded runs `stress-ng --cpu 2x --vm 2` pinned to the runner's cores and,
 # unless RIG_RATE is set, a 4.8 MB/s relay (run 2's upstream rate). Every run starts from a remounted
 # worktree, so the runner's page cache for it is cold; nothing else on the host is dropped.
+# RIG_STRESS=0 makes COND=loaded the slow relay only, for a host where stress-ng is disabled (ws01);
+# a loaded run whose stress-ng does not start fails rather than report a load it never had.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -97,12 +99,16 @@ run() {
     echo "sandbox cpus=$SANDBOX_CPUS runner cpus=$RUNNER_CPUS host=$(hostname) kernel=$(uname -r)"
     echo "load before: $(cat /proc/loadavg)"
   } | tee "$out/rig.txt"
-  if [ "$cond" = loaded ]; then
+  if [ "$cond" = loaded ] && [ "${RIG_STRESS:-1}" = 0 ]; then
+    echo "load: none on the runner CPUs (RIG_STRESS=0); loaded means the ${rate} MB/s relay only" | tee -a "$out/rig.txt"
+  elif [ "$cond" = loaded ]; then
     local n
     n=$(taskset -c "$RUNNER_CPUS" nproc)
     taskset -c "$RUNNER_CPUS" stress-ng --cpu $((2 * n)) --vm 2 --vm-bytes 256M --quiet &
     stress=$!
     sleep 20
+    # A host may disable stress-ng (ws01 has a stub that exits 1): never call a run loaded that was not.
+    kill -0 "$stress" 2>/dev/null || { stress=""; echo "stress-ng is not running; set RIG_STRESS=0 for a relay-only loaded run"; exit 1; }
     echo "load with stress-ng --cpu $((2 * n)) --vm 2 on $RUNNER_CPUS: $(cat /proc/loadavg)" | tee -a "$out/rig.txt"
   fi
   ORBIT_MOUNT_RIG_SOCKET=$sock ORBIT_MOUNT_RIG_ROOT=$RIG/wt ORBIT_MOUNT_RIG_ID=$id ORBIT_MOUNT_RIG_STATS=$out/runner-stats.json \
