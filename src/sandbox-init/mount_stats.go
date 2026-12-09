@@ -72,6 +72,7 @@ type mountStats struct {
 	cacheHits, cacheMisses  uint64 // kernel READs answered from the contents cache, or not
 	notKept, dropped        uint64 // READ replies not kept (unsettled), dropped (revision)
 	bulkRequests, bulkNames uint64
+	handleHits, writesKept  uint64 // kernel READs answered from the handle's buffer; WRITEs kept (A7)
 	bytesUp, bytesDown      uint64 // whole messages to and from the runner
 	treeLoad                time.Duration
 	treeEntries             uint64
@@ -149,6 +150,9 @@ type mountStatsJSON struct {
 	CacheMisses      uint64                `json:"cacheMisses"`
 	ReadsNotKept     uint64                `json:"readsNotKept"`
 	ReadsDropped     uint64                `json:"readsDropped"`
+	HandleHits       uint64                `json:"handleHits"`
+	WritesKept       uint64                `json:"writesKept"`
+	DownRateBps      int64                 `json:"downRateBps"`
 	BulkRequests     uint64                `json:"bulkRequests"`
 	BulkNames        uint64                `json:"bulkNames"`
 	BytesUp          uint64                `json:"bytesUp"`
@@ -164,6 +168,7 @@ func (d *mountDaemon) statsJSON() mountStatsJSON {
 		Fuse: map[string]fuseTiming{}, Runner: map[string]rpcTiming{},
 		PongCount: s.pings, PongLapses: s.pingLapses, PongNs: int64(s.pingTime), PongMaxNs: int64(s.pingMax), PongHist: s.pingHist,
 		CacheHits: s.cacheHits, CacheMisses: s.cacheMisses, ReadsNotKept: s.notKept, ReadsDropped: s.dropped,
+		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps),
 		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown}
 	for op, t := range s.fuse {
 		if t.Count != 0 {

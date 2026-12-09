@@ -87,12 +87,15 @@ func childPath(parent mountPath, name string) (mountPath, unix.Errno) {
 }
 
 type mountHandle struct {
-	n        *mountNode
-	append   bool
-	dir      []dirName
-	nextRead uint64
-	ahead    int
-	dirBytes int64
+	n         *mountNode
+	append    bool
+	released  bool
+	dir       []dirName
+	nextRead  uint64
+	aheadNext uint64               // where this reader's read-ahead goes on from
+	ahead     map[uint64]*mountRPC // read-ahead in flight, by aheadSlot
+	held      []heldChunk          // replies only this handle may use (mount_read.go)
+	dirBytes  int64
 }
 
 type dirName struct {
@@ -117,6 +120,8 @@ func (d *mountDaemon) release(fh uint64) {
 		return
 	}
 	h.n.open--
+	h.released = true
+	d.dropHeld(h)
 	d.cache.treeBytes -= h.dirBytes
 	delete(d.handles, fh)
 	d.cache.collect(h.n)
@@ -331,7 +336,8 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		}
 		d.release(native.Uint64(p))
 		return nil, 0
-	case fLookup, fGetattr, fReadlink, fAccess, fOpendir, fReaddir, fOpen, fRead, fStatfs, fSetattr:
+	case fRead: // waits for freshness only to answer from what the daemon holds (mount_read.go)
+	case fLookup, fGetattr, fReadlink, fAccess, fOpendir, fReaddir, fOpen, fStatfs, fSetattr:
 		if !rootGetattrCached {
 			if e := d.fresh(k); e != 0 {
 				return nil, e
@@ -463,13 +469,8 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 			return nil, unix.EIO
 		}
 		b.Data, b.Append = p[40:], h.append
-		r, e := d.request(k, opWrite, b, rpcOptions{chunk: func(r *replyBody) {
-			d.cache.discard(n)
-			n.createTrunc = false
-			if !n.gone {
-				d.applyGeneration(n, r.GenAfter)
-			}
-		}})
+		at := d.now()
+		r, e := d.request(k, opWrite, b, rpcOptions{chunk: func(r *replyBody) { d.wrote(n, b, r, at) }})
 		if e != 0 {
 			return nil, e
 		}
