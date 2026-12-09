@@ -28,7 +28,7 @@ struct WikiContentsColumn: View {
                 if wiki.currentSpace != nil {
                     columnHead(wiki)
                         .padding(.horizontal, 16)
-                        .padding(.top, macSidebarCollapsed ? 38 : 16)
+                        .padding(.top, macSidebarCollapsed ? 38 : 30)
                         .padding(.bottom, 10)
                 }
                 ScrollView {

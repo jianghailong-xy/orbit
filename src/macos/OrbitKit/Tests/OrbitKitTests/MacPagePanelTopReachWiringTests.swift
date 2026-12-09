@@ -109,20 +109,21 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
     func testMacPagesSupplyExplicitTopPaddingInsteadOfRelyingOnToolbarBand() throws {
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
         let macListHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macListHeader.contains(".padding(.top, macSidebarCollapsed ? 44 : 20)"),
-                      "macListHeader should inset 20pt when open and 44pt when collapsed full-bleed to clear top-left chrome")
+        XCTAssertTrue(macListHeader.contains(".padding(.top, macSidebarCollapsed ? 38 : 30)"),
+                      "macListHeader keeps panelInset (8/0) + top padding constant at 38pt so collapsing causes zero vertical shift")
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let macHeader = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
-        XCTAssertTrue(macHeader.contains(".padding(.top, 20)"), "ConsoleView.macHeader stays flush at 20pt from the top of the panel")
+        XCTAssertTrue(macHeader.contains(".padding(.top, macSidebarCollapsed ? 38 : 30)"),
+                      "ConsoleView.macHeader stays level with macListHeader at 38pt from the window top in both expanded and collapsed states")
 
         let tasks = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacTasksTable.swift")
-        XCTAssertTrue(tasks.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
-                      "MacTasksTable should carry the web's 24pt top inset and clear top-left chrome when collapsed")
+        XCTAssertTrue(tasks.contains(".padding(.top, macSidebarCollapsed ? 38 : 30)"),
+                      "MacTasksTable keeps panelInset + top padding constant at 38pt across collapse/expand")
 
         let projects = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacProjectsPage.swift")
-        XCTAssertTrue(projects.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
-                      "MacProjectsPage should carry the web's 24pt top inset and clear top-left chrome when collapsed")
+        XCTAssertTrue(projects.contains(".padding(.top, macSidebarCollapsed ? 38 : 30)"),
+                      "MacProjectsPage keeps panelInset + top padding constant at 38pt across collapse/expand")
 
         let projectDetail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
         XCTAssertFalse(

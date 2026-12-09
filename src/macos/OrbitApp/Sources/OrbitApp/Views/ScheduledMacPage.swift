@@ -87,7 +87,7 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, macSidebarCollapsed ? 44 : 24)
+            .padding(.top, macSidebarCollapsed ? 38 : 30)
             .padding(.bottom, 28)
         }
         .task {

@@ -205,7 +205,7 @@ struct SettingsMacContent: View {
         if model.selectedSection == .runners {
             if model.selectedRunnerID != nil {
                 RunnerDetailView()
-                    .padding(.top, macSidebarCollapsed ? 24 : 0)
+                    .padding(.top, macSidebarCollapsed ? 8 : 0)
                     .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -255,7 +255,7 @@ struct SettingsMacContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, macSidebarCollapsed ? 44 : 28).padding(.bottom, 6)
+        .padding(.top, macSidebarCollapsed ? 38 : 30).padding(.bottom, 6)
     }
 }
 

@@ -715,7 +715,7 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, macSidebarCollapsed ? 44 : 24)
+            .padding(.top, macSidebarCollapsed ? 38 : 30)
             .padding(.bottom, 24)
         }
         #endif

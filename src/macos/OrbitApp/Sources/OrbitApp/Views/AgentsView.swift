@@ -1022,7 +1022,7 @@ struct AgentPanes: View {
             trashLine
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, macSidebarCollapsed ? 44 : 20)
+        .padding(.top, macSidebarCollapsed ? 38 : 30)
         .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }

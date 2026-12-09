@@ -27,10 +27,10 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The web's 24pt top inset inside `.app-view--doc` (44pt while collapsed full-bleed to clear
-            // the 38pt traffic-lights + toggle chrome band).
+            // Keep panelInset (8pt expanded / 0pt collapsed) + top padding constant at 38pt so collapsing
+            // clears the top-left chrome band with zero vertical shift.
             header
-                .padding(.top, macSidebarCollapsed ? 44 : 24)
+                .padding(.top, macSidebarCollapsed ? 38 : 30)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)

@@ -28,7 +28,7 @@ struct MacProjectsPage: View {
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
-                .padding(.top, macSidebarCollapsed ? 44 : 24)
+                .padding(.top, macSidebarCollapsed ? 38 : 30)
                 .padding(.bottom, 24)
             }
         }

@@ -436,7 +436,7 @@ private struct DriveListColumn: View {
             }
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, macSidebarCollapsed ? 44 : 16)
+        .padding(.top, macSidebarCollapsed ? 38 : 30)
         .padding(.bottom, 8)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
