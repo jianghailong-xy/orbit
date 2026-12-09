@@ -163,8 +163,12 @@ func secretHistoryObjects(repo, tip string, r *integrationOutputRedactor, exclud
 }
 
 // listPublishedObjects is every object reachable from tip and from none of exclude, in order, with the path
-// `git rev-list --objects` gives it ("" for commits and root trees). Exclude must be what the destination already
-// has: a ref this push or merge would itself publish hides exactly what it publishes.
+// `git rev-list --objects` gives it ("" for commits and root trees). Exclude must hold only what is published
+// already: the destination's tip, and, for a push that may carry upstream commits (a landing onto a project line,
+// its main sync), the upstream tip just fetched from origin (fetchedTip). Never a ref only this repository or the
+// source holds, a runner-local upstream included: a ref this push or merge would itself publish hides exactly what
+// it publishes. `--remotes=origin` is for the removal scan of a checkout only: it names every branch pushed to
+// origin, a landing's own source among them.
 func listPublishedObjects(repo, tip string, exclude ...string) ([]string, map[string]string, error) {
 	args := []string{"rev-list", "--objects", tip}
 	var not []string

@@ -736,8 +736,10 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	// a session's own "merge to main" moves, and the two must not interleave.
 	// A landing that would publish an owner-request secret is refused (secret_wire.go).
 	// The landed result and the source it was made from: a rebase rewrites the commits, so what the source holds is
-	// asked of the source too (secret_taint.go). Excluded is only what the target already has.
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, targetSha); refusal != "" {
+	// asked of the source too (secret_taint.go). Excluded is what the target already has, and the upstream tip this
+	// job fetched from origin: a landing onto a project line carries main's commits (J-S2's sync, or a source that
+	// merged main), and publishing what origin already has leaks nothing new.
+	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, targetSha, fetchedTip(upstreamSha, local)); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -946,8 +948,9 @@ func stageTaskHoldingRefOnce(stop context.Context, cmd IntegrationJobCommand, re
 	}); !ok {
 		return stopped
 	}
+	// Excluded too is the upstream tip fetched from origin: a task branch that merged main carries main's commits.
 	exclude := firstNonEmpty(targetSha, cmd.SessionBaseSha, upstreamSha)
-	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, exclude); refusal != "" {
+	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, exclude, fetchedTip(upstreamSha, local)); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1057,7 +1060,9 @@ func pushMainSync(stop context.Context, cmd IntegrationJobCommand, repoRoot, scr
 	}); !ok {
 		return stopped
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, targetSha); refusal != "" {
+	// The sync is the upstream tip or the line's merge of it: everything but that merge is on origin already, the
+	// line's commits at the target and main's at the upstream tip this job fetched (secret_wire.go).
+	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, targetSha, fetchedTip(result.UpstreamSha, local)); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -2672,6 +2677,15 @@ func integrationTip(repoRoot, remote, ref string, local bool) (string, error) {
 	branch := strings.TrimPrefix(ref, "refs/heads/")
 	return git(repoRoot, "rev-parse", "--verify", "--quiet",
 		"refs/remotes/"+remote+"/"+branch+"^{commit}")
+}
+
+// fetchedTip is a tip integrationTip read from the remote-tracking ref this job just fetched, for a secret scan to
+// exclude as what origin already publishes; "" for a runner-local ref, whose commits origin may never have had.
+func fetchedTip(sha string, local bool) string {
+	if local {
+		return ""
+	}
+	return sha
 }
 
 func isAncestor(dir, ancestor, descendant string) bool {
