@@ -21,13 +21,13 @@ The owner's side goes through the stack's HTTP API: `POST /auth/bootstrap`, `/ru
 states ③–⑤ these are the page's own clicks: typing, picking the saved key, pressing **Provide 2 keys**.
 
 The runner's side uses the production classes from `src/apiserver/dist`, as `owner-secrets.pg.spec.ts` uses them:
-- `QueueService.claimSessionForRunner` gives the session its runner;
+- `RunnerApiController.heartbeat` beats for HPC, and `QueueService.claimSessionForRunner` gives the session its runner;
 - `OwnerRequestsService.file` files the request with `secretSpecs`;
 - `OwnerSecretsService.fetch` and `.ack` play the runner's fetch and acknowledgement.
 
-Two runner facts are written directly, because the link that would report them is not part of this stack:
-- the `owner-secret/v1` capability snapshot;
-- HPC going offline (`status`, `lastHeartbeatAt`) before ⑤.
+The runner's heartbeat goes through `RunnerApiController.heartbeat` with the `owner-secret/v1` capabilities header a
+runner holding secrets sends. One runner fact is written directly, because the presence sweep that would write it is not
+part of this stack: HPC going offline (`status`, `lastHeartbeatAt`) before ⑤.
 
 `capture.mjs` writes the following to `<outDir>`:
 - one PNG per state;
