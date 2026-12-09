@@ -5,6 +5,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -277,11 +278,24 @@ type macVec struct {
 	Macr    string `json:"macr"`
 }
 
+// tlsKeyVec is the direct transport's key derivation (README §11): each seed, and the Ed25519
+// public key it makes.
+type tlsKeyVec struct {
+	Name         string `json:"name"`
+	K            string `json:"k"`
+	MountID      string `json:"mountId"`
+	DaemonSeed   string `json:"daemonSeed"`
+	DaemonPublic string `json:"daemonPublic"`
+	RunnerSeed   string `json:"runnerSeed"`
+	RunnerPublic string `json:"runnerPublic"`
+}
+
 type vectorFile struct {
 	Version        int          `json:"version"`
 	Messages       []messageVec `json:"messages"`
 	ProtocolErrors []errorVec   `json:"protocolErrors"`
 	MACVectors     []macVec     `json:"macVectors"`
+	TLSKeyVectors  []tlsKeyVec  `json:"tlsKeyVectors"`
 }
 
 func flagNames(flags uint32) []string {
@@ -880,6 +894,20 @@ func main() {
 		})
 	}
 
+	// ---- The direct transport's keys (README §11) ----
+	for i, k := range [][]byte{vecK, bytes32(0xa0)} {
+		ds, rs := keySeed(k, "orbit-mount/1 tls daemon", vecMountID), keySeed(k, "orbit-mount/1 tls runner", vecMountID)
+		vf.TLSKeyVectors = append(vf.TLSKeyVectors, tlsKeyVec{
+			Name:         fmt.Sprintf("tls-keys-%d", i+1),
+			K:            hex.EncodeToString(k),
+			MountID:      hex.EncodeToString(vecMountID),
+			DaemonSeed:   hex.EncodeToString(ds),
+			DaemonPublic: hex.EncodeToString(ed25519.NewKeyFromSeed(ds).Public().(ed25519.PublicKey)),
+			RunnerSeed:   hex.EncodeToString(rs),
+			RunnerPublic: hex.EncodeToString(ed25519.NewKeyFromSeed(rs).Public().(ed25519.PublicKey)),
+		})
+	}
+
 	out, err := json.MarshalIndent(vf, "", "  ")
 	if err != nil {
 		panic(err)
@@ -891,8 +919,16 @@ func main() {
 	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
 		panic(err)
 	}
-	fmt.Printf("wrote %s: %d messages, %d protocol errors, %d MAC vectors\n",
-		path, len(vf.Messages), len(vf.ProtocolErrors), len(vf.MACVectors))
+	fmt.Printf("wrote %s: %d messages, %d protocol errors, %d MAC vectors, %d TLS key vectors\n",
+		path, len(vf.Messages), len(vf.ProtocolErrors), len(vf.MACVectors), len(vf.TLSKeyVectors))
+}
+
+// keySeed computes HMAC-SHA256(K, label ‖ id), the seed of one end's Ed25519 key (README §11).
+func keySeed(k []byte, label string, id []byte) []byte {
+	h := hmac.New(sha256.New, k)
+	h.Write([]byte(label))
+	h.Write(id)
+	return h.Sum(nil)
 }
 
 // hmacSum computes HMAC-SHA256(K, label ‖ id ‖ epoch ‖ a ‖ b) with the epoch as a big-endian u64

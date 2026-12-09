@@ -2167,13 +2167,17 @@ a TLS failure or a refused proof leave the relay as it was, and the commands not
 
 #### 6.13.5 Losing it
 
-- **What counts as lost**: the TCP connection closes or resets, TLS fails, or nothing, not even a PING, arrives for
-  **3 s** (the daemon pings every 250 ms). The relay's 10 s (§6.5) allows a slow relay a whole TREE chunk; an
-  in-cluster connection that brings nothing for 3 s is gone, and every file operation in the sandbox waits on it.
+- **What counts as lost**: the TCP connection closes or resets, TLS fails, or the runner's kernel declares the
+  connection dead: TCP keepalive probes after 2 s idle, every 1 s, 3 unanswered; and data left unacknowledged for 5 s
+  (`TCP_USER_TIMEOUT`). So a path that drops everything is given up within about 5 s. §6.5's 10 s without a message
+  from the daemon applies as on any stream. A silence of the daemon is not taken as a loss sooner: the daemon stops
+  pinging while 4 of its PINGs (16 while the runner's messages arrive) wait for PONGs, which a busy runner delays, and
+  the kernel's probes are answered by the sandbox's TCP stack whatever the two programs are doing.
 - **Fall back at once**: the runner reattaches through the relay (`op=mount-attach`) on §6.5's schedule: at once,
   then 100 ms doubling to 1 s, until L. That attach takes the row over from the control socket, which the apiserver
-  closes as superseded. A command sees a pause of a reattach, typically a few tenths of a second, never an error
-  while it is under L; requests that need fresh data wait meanwhile (§6.3.8), as during any reattach.
+  closes as superseded. A command sees a pause, never an error while it is under L: a reattach's few tenths of a
+  second after a connection that closed, up to about 5 s more for a path that drops everything; requests that need
+  fresh data wait meanwhile (§6.3.8), as during any reattach.
 - **Direct again later**: after 10 s, doubling to 5 min; a direct stream that lasted 10 min resets the wait. After
   **3 attempts in a row that never reached ACCEPT** (refused grant, no connection, TLS refused, proof refused), the
   runner stays on the relay for the rest of the mount: something between the two Pods is not what the design

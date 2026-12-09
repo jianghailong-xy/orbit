@@ -80,6 +80,8 @@ type mountCtlOps interface {
 	start(string, *openBody, []byte) (*ctlMountStream, error)
 	attach(string) (net.Conn, error)
 	unmount(string) error
+	// direct asks the daemon for its direct listener's port, opening it first (plan §6.13).
+	direct(string) (int, error)
 }
 
 var errMountGone = errors.New("the mount is gone")
@@ -110,6 +112,18 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		return fail(fmt.Errorf("the mount id must be 32 lowercase hexadecimal digits"))
 	}
 	switch op {
+	case "mount-direct":
+		if len(args) != 1 {
+			return fail(fmt.Errorf("usage: ctl mount-direct ID"))
+		}
+		port, err := system.direct(id)
+		if err != nil {
+			return fail(err)
+		}
+		if err := mountControl(out, map[string]any{"direct": map[string]int{"port": port}}); err != nil {
+			return exitLost
+		}
+		return 0
 	case "mount-attach":
 		if len(args) != 1 {
 			return fail(fmt.Errorf("usage: ctl mount-attach ID"))

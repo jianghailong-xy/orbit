@@ -319,6 +319,7 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
   scenario (an id-table state and the incoming request; a TREE already served; the waiting PINGs) where it is in
   the state.
 - `macVectors`: K, the mount id, an epoch and both nonces, with the MACd and MACr they must produce (§7).
+- `tlsKeyVectors`: K and the mount id, with each end's key seed and the Ed25519 public key it makes (§11).
 
 `gen/` regenerates the file: `go run ./gen` from this directory. It is a third, independent encoder; the two
 modules' tests verify their own encoders and decoders against its bytes.
@@ -382,3 +383,29 @@ where §1–§9 and the plan leave a choice. The daemon reads the stream the sam
 18. **STATFS** counts blocks of 4,096 bytes.
 19. **Modes.** An entry's mode is the type bits and the permission bits as they are on the runner; the daemon shows
     every object as owned by 0:0 (§5.2 of the plan).
+
+## 11. The direct transport (plan §6.13, task T1)
+
+No layout above changes. A Cloud runner in the sandbox's cluster may carry a mount's stream over a TCP connection to
+the daemon instead of the relay. It is used only to reattach (§6.8–§6.11): OPEN, and so K, always crosses the relay.
+
+- **Where**: TCP port **7420** of the sandbox's run Pod. The daemon opens the listener when `ctl mount-direct <id>`
+  asks it to, over the abstract socket `@orbit-mount-direct/<id>`, which answers one JSON line, `{"port": 7420}` or
+  `{"error": "<English text>"}`, and closes.
+- **TLS 1.3 only**, ALPN `orbit-mount/1`, both ends authenticated by keys derived from K:
+  - `seed_d = HMAC-SHA256(K, "orbit-mount/1 tls daemon" ‖ id)` and `seed_r = HMAC-SHA256(K, "orbit-mount/1 tls
+    runner" ‖ id)`, the mount id as its 16 raw bytes, the labels ASCII;
+  - each seed is an Ed25519 private key's seed (RFC 8032). The daemon presents a self-signed X.509 certificate of
+    the key from `seed_d`, the runner one of the key from `seed_r`;
+  - each end accepts exactly one certificate, whose public key is the other end's derived key. Names, dates and
+    the signature chain are not read. A connection whose peer offers another key, or none, is closed before any
+    mount message.
+- **Inside TLS** the bytes are the daemon's local framing: a u32 length, then one whole message of at most
+  1 MiB + 64 KiB. There are no fragments (§1). The first message is HELLO, as on the rendezvous, and the
+  handshake (§6.8–§6.11) and every rule after it are the same.
+- **The daemon's bounds** are the rendezvous's, shared with it: 4 connections that have not finished the handshake,
+  the TLS handshake included; 5 s to HELLO; 10 s to ACCEPT.
+- **The runner** takes the stream as lost when the connection ends, when its kernel declares it dead (TCP
+  keepalive after 2 s idle, every 1 s, 3 probes; `TCP_USER_TIMEOUT` 5 s), or after §6.5's 10 s with no message from
+  the daemon, and reattaches through the relay. A daemon that fails the TLS key check is not a bad proof (§6.11): only a PROVE
+  that fails its MAC counts toward the three.
