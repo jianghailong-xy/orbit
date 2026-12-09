@@ -163,9 +163,9 @@ class CursorComposerTest {
     /** iOS 6 ①: every mode but Default, which the server refuses on Cursor CLI (D6); Bypass goes on a root runner, as on every engine. */
     @Test fun itKeepsEveryModeButDefault() {
         val catalog = ComposerCatalog(runner(), emptyList())
-        assertEquals(listOf("acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"), catalog.permissions("cursor", "cursor", "default"))
+        assertEquals(listOf("plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions"), catalog.permissions("cursor", "cursor", "default"))
         val root = ComposerCatalog(runner(extra = ",$catalogue,\"runsAsRoot\":true"), emptyList())
-        assertEquals(listOf("acceptEdits", "plan", "auto", "dontAsk"), root.permissions("cursor", "cursor", "claude-opus-5-5"))
+        assertEquals(listOf("plan", "acceptEdits", "auto", "dontAsk"), root.permissions("cursor", "cursor", "claude-opus-5-5"))
     }
 
     /** Cursor CLI lists its own slash commands, which the runner reports tagged with the engine; Claude Code's are not its. */
