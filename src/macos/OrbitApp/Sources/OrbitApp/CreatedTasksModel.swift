@@ -91,7 +91,7 @@ extension AppModel {
     /// task event or a reconnect can be about a task the card doesn't hold yet, so those always do.
     func nudgeCreatedTasks(taskID: String? = nil) {
         guard let id = focusedConsoleSessionID,
-              let createdTasks = consoleRegistry?.peek(id)?.createdTasks else { return }
+              let createdTasks = consoleRegistry?.existing(id)?.createdTasks else { return }
         if let taskID, createdTasks.snapshot?.draws(taskID: taskID) != true { return }
         createdTasks.nudge()
     }

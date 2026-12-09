@@ -426,8 +426,8 @@ struct AgentPanes: View {
         return currentFolder?.name ?? "Folder"
     }
     private var folderEmptyTitle: String {
-        let kind = view == .open ? "" : "\(view.title.lowercased()) "
-        return view == .open ? "Nothing in this folder" : "No \(kind)sessions in this folder"
+        let kind = view.isDrawnAsOpen ? "" : "\(view.title.lowercased()) "
+        return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
     @State private var showSettings = false
     #if os(macOS)
@@ -547,8 +547,14 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #else
-            groupedSections(folderListing: folderListing, timeSections: timeSections,
-                            projectRows: projectRows, projectMarks: projectMarks)
+            if groupByTag {
+                ForEach(SessionTagGrouping.sections(folderListing.sessions)) { section in
+                    tagGroupSection(section)
+                }
+            } else {
+                groupedSections(folderListing: folderListing, timeSections: timeSections,
+                                projectRows: projectRows, projectMarks: projectMarks)
+            }
             #endif
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
@@ -599,7 +605,21 @@ struct AgentPanes: View {
                 }
                 #endif
             } else if folder != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
-                ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
+                if let activeTag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+                    ContentUnavailableView {
+                        Label("No sessions tagged “\(activeTag.name)”", systemImage: "tag")
+                    } actions: {
+                        Button("Clear filter") { tagFilter = nil }
+                    }
+                } else {
+                    ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
+                }
+            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
+                ContentUnavailableView {
+                    Label("No sessions with this tag", systemImage: "tag")
+                } actions: {
+                    Button("Clear filter") { tagFilter = nil }
+                }
             } else if folder == nil, agents.agentSessions.isEmpty {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
@@ -695,6 +715,8 @@ struct AgentPanes: View {
         .onChange(of: view) { _, _ in picked = [] }
         .onChange(of: folder, initial: true) { _, next in
             picked = []
+            tagFilter = nil
+            groupByTag = false
             if let next, app.sessionListView(for: agent.id) != next.view {
                 app.setSessionListView(next.view, for: agent.id)
             }
@@ -951,7 +973,7 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            agents.sessionsLoading ? "Loading…" : "No \(view.title.lowercased()) sessions",
+            agents.sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1090,34 +1112,56 @@ struct AgentPanes: View {
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
-    /// The web's view menu at the head's right edge: Open, Completed or Trash, then (at the workspace root) New
-    /// Folder… where folders show and the workspace's settings.
+    /// The web's view menu at the head's right edge (`.session-scope-menu` / `.session-scope-popup`):
+    /// All, Open, Completed or Trash with quiet trailing checkmarks, Filter by Tag / Group by Tag
+    /// when tags exist, then (at the workspace root where folders show) New Folder….
     private var scopeMenu: some View {
-        OrbitMenu(align: .trailing, minWidth: 200) {
+        let activeTag = app.sessionTags.first { $0.id == tagFilter }
+        let isScoped = view != .open || tagFilter != nil || groupByTag
+        return OrbitMenu(align: .trailing, minWidth: 0) {
             OrbitMenuSection {
                 for option in SessionView.pickerCases {
-                    OrbitMenuAction(option.title, selected: view == option) {
+                    OrbitMenuAction(option.title, trailing: .check(view == option)) {
                         viewSelection.wrappedValue = option
                     }
                 }
             }
-            if folder == nil {
+            if !app.sessionTags.isEmpty {
                 OrbitMenuSection {
-                    if view != .trash {
-                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus") {
-                            namingFolder = true
+                    OrbitMenuSubmenu(
+                        "Filter by Tag",
+                        trailing: activeTag.map { .colorDotText(Color(tagHex: $0.color), $0.name) }
+                    ) {
+                        OrbitMenuAction("All", icon: .colorDot(.clear), trailing: .check(tagFilter == nil)) {
+                            tagFilter = nil
+                        }
+                        for tag in app.sessionTags {
+                            OrbitMenuAction(
+                                tag.name,
+                                icon: .colorDot(Color(tagHex: tag.color)),
+                                trailing: .check(tagFilter == tag.id)
+                            ) {
+                                tagFilter = tagFilter == tag.id ? nil : tag.id
+                            }
                         }
                     }
-                    OrbitMenuAction("Workspace Settings…", systemImage: "gearshape") {
-                        showSettings = true
+                    OrbitMenuAction("Group by Tag", trailing: .check(groupByTag)) {
+                        groupByTag.toggle()
+                    }
+                }
+            }
+            if folder == nil, listShowsFolders {
+                OrbitMenuSection {
+                    OrbitMenuAction(SessionFolderCopy.newFolder) {
+                        namingFolder = true
                     }
                 }
             }
         } label: {
-            MacScopeMenuLabel(title: view.title)
+            MacScopeMenuLabel(title: view.title, isActive: isScoped)
         }
         .accessibilityLabel("Session view, \(view.title)")
-        .help(folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
+        .help("Switch view, filter and group")
     }
     #endif
 
@@ -1221,10 +1265,13 @@ struct AgentPanes: View {
         guard !ids.isEmpty else { return }
         switch action {
         case .complete:
-            // A row that can't be completed stays out of it, said once; questions waiting are asked about once.
-            let ready = ids.filter { app.session(id: $0)?.capabilities?.canComplete != false }
-            if ready.count < ids.count {
-                app.showToast("\(AppModel.sessionCount(ids.count - ready.count)) can't be completed right now", tone: .info)
+            // In All, Complete applies only to Open picked rows; rows that can't be completed stay out.
+            let target = view == .all
+                ? ids.filter { app.session(id: $0)?.effectiveLifecycleState != .completed }
+                : ids
+            let ready = target.filter { app.session(id: $0)?.capabilities?.canComplete != false }
+            if ready.count < target.count {
+                app.showToast("\(AppModel.sessionCount(target.count - ready.count)) can't be completed right now", tone: .info)
             }
             guard !ready.isEmpty else { return }
             completeWithdrawing = app.sessionsWithWaitingQuestions(ready)
@@ -1238,8 +1285,11 @@ struct AgentPanes: View {
             picked = []
             app.deleteSessions(ids)
         case .restore:
+            let target = view == .all
+                ? ids.filter { app.session(id: $0)?.effectiveLifecycleState == .completed }
+                : ids
             picked = []
-            app.restoreSessions(ids)
+            if !target.isEmpty { app.restoreSessions(target) }
         case .purge:
             confirmPurgePicked = true
         }
@@ -1266,10 +1316,17 @@ struct AgentPanes: View {
                         Button("Delete…", role: .destructive) { runPicked(.purge) }
                             .tint(.red)
                     } else {
-                        if view == .completed {
-                            Button("Move to Open") { runPicked(.restore) }
-                        } else {
+                        let hasOpen = view == .open || (view == .all && pickedSessionIDs.contains {
+                            app.session(id: $0)?.effectiveLifecycleState != .completed
+                        })
+                        let hasCompleted = view == .completed || (view == .all && pickedSessionIDs.contains {
+                            app.session(id: $0)?.effectiveLifecycleState == .completed
+                        })
+                        if hasOpen {
                             Button("Complete") { runPicked(.complete) }
+                        }
+                        if hasCompleted {
+                            Button("Move to Open") { runPicked(.restore) }
                         }
                         Button("Move to Trash", role: .destructive) { runPicked(.trash) }
                             .tint(.red)
@@ -1429,8 +1486,8 @@ struct AgentPanes: View {
     /// rendered without its title (see the list body). Over what is left after the folders take
     /// theirs — a session inside a folder is drawn behind its row, not here (§3.3).
     private static func timeSections(_ folderListing: SessionFolderListing, _ inputs: SessionListInputs) -> [SessionTimeSection] {
-        SessionTimeGrouping.sections(folderListing.sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,
-                                     attention: inputs.view == .open)
+        SessionTimeGrouping.sections(folderListing.sessions, pinnedFirst: inputs.view.isDrawnAsOpen && inputs.tagFilter == nil,
+                                     attention: inputs.view.isDrawnAsOpen)
     }
 
     /// This workspace's list, split by folder (§3.3): the folder rows the list draws at its top,
@@ -1768,23 +1825,30 @@ private struct MacSessionSearchButton: View {
 }
 
 /// The session column's view menu trigger (`.session-scope-menu`): takes `--bg-sunken` and
-/// `--text-2` under the pointer, matching web.
+/// `--text-2` under the pointer, and `--brand` / `--brand-tint` once scoped outside Open or
+/// narrowed/grouped by tag, matching web.
 private struct MacScopeMenuLabel: View {
     let title: String
+    var isActive: Bool = false
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 4) {
             Text(title)
-            Image(systemName: "chevron.down").font(.orbitMeta)
+                .foregroundStyle(isActive ? OrbitTokens.Palette.brand
+                                 : (hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3))
+            Image(systemName: "chevron.down")
+                .font(.orbitScopeChevron)
+                .foregroundStyle(isActive ? OrbitTokens.Palette.brand
+                                 : (hovering ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text4))
         }
         .font(.orbitListSubtitle)
-        .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(
             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .fill(hovering ? OrbitTokens.Palette.bgSunken : Color.clear)
+                .fill(isActive ? OrbitTokens.Palette.brandTint
+                      : (hovering ? OrbitTokens.Palette.bgSunken : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -2581,6 +2645,9 @@ struct AgentSessionRow: View {
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
     /// Trash is directly resumable. The status glyph remains the run's actual outcome.
     var deleted: Bool = false
+    /// True for a Completed session inside the mixed `All` scope (`docs/mocks/session-scope-all`):
+    /// steps the title back to `--text-2` and shows a quiet green `✓ Completed` pill beside it.
+    var showCompletedMark: Bool = false
     /// The project this row belongs to where the list has no row for that project (owner 2026-11-07,
     /// option A): its abbreviation leads the second line, on the Mac as on iOS (owner 2026-11-29).
     var projectMark: SessionProjectMark? = nil
@@ -2630,9 +2697,22 @@ struct AgentSessionRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(session.title ?? "Untitled session")
-                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .foregroundStyle(showCompletedMark ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
                             .lineLimit(1)
                         SessionOriginTagView(session: session)
+                        if showCompletedMark {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark")
+                                    .font(.orbitCompletedMarkIcon)
+                                Text("Completed")
+                                    .font(.orbitCompletedMark)
+                            }
+                            .foregroundStyle(OrbitTokens.Menu.successFg)
+                            .padding(.horizontal, 6)
+                            .frame(height: 18)
+                            .background(OrbitTokens.Menu.successBg, in: Capsule())
+                            .fixedSize()
+                        }
                         Spacer(minLength: 4)
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
@@ -2795,6 +2875,7 @@ extension AgentSessionRow: Equatable {
     static func == (lhs: AgentSessionRow, rhs: AgentSessionRow) -> Bool {
         lhs.session == rhs.session
             && lhs.deleted == rhs.deleted
+            && lhs.showCompletedMark == rhs.showCompletedMark
             && lhs.projectMark == rhs.projectMark
     }
 }

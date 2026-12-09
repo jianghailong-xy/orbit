@@ -250,10 +250,17 @@ export class RunnersService {
     // Each account says how many sessions are at work on it, so that a client's "starts on" is the server's.
     const atWork = await activeSessionsOn(this.prisma, runners, new Date(now));
     const used = runners.map((runner) => engineHealthWithActiveSessions(usedRunnerEngines(runner), atWork.get(runner.id)));
-    // The runner's local auth probe cannot see keys Orbit injects at session dispatch.
-    const openCodeNoKeyEntries = used.flatMap((engines) => engines?.filter((entry) => entry.openCodeNoKey) ?? []);
-    if (openCodeNoKeyEntries.length && (await openCodeKeyRows(this.prisma, where.ownerId)).some(runsOnOpenCode)) {
-      for (const entry of openCodeNoKeyEntries) delete entry.openCodeNoKey;
+    // The runner's local auth probe cannot see keys Orbit injects at session dispatch: when the owner
+    // has any enabled key OpenCode can run on, clear the local no-key note and mark Orbit-key readiness
+    // while keeping `auth` strictly about local `opencode auth` (draft fallback / picker semantics).
+    const openCodeEntries = used.flatMap(
+      (engines) => engines?.filter((entry) => entry.engine === 'opencode' && entry.installed && entry.auth !== 'yes') ?? [],
+    );
+    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, where.ownerId)).some(runsOnOpenCode)) {
+      for (const entry of openCodeEntries) {
+        delete entry.openCodeNoKey;
+        entry.openCodeOrbitKeys = true;
+      }
     }
     const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
     const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners);

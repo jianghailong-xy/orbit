@@ -1052,6 +1052,11 @@ type IntegrationJobResultRequest struct {
 	// from an older runner, which the control plane reads as "not measured".
 	SourceFullyApplied *bool                    `json:"sourceFullyApplied,omitempty"`
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
+	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
+	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
+	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
+	DiffStat           string                   `json:"diffStat,omitempty"`
+	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
 	Checks             []IntegrationCheckResult `json:"checks,omitempty"`
 	Conflicts          []string                 `json:"conflicts,omitempty"`
 	ErrorCode          string                   `json:"errorCode,omitempty"`
