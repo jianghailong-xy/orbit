@@ -185,7 +185,7 @@ RUN install -d -o root -g root -m 0755 /var/lib/orbit && ln -s /home/orbit /var/
 # them and rebuilds only the runner binary, the entrypoint and the version record. A build argument
 # reaches every RUN after its ARG, so the source SHA must not be declared any earlier.
 COPY --from=orbit-build --chmod=0755 /out/orbit /usr/local/bin/orbit
-COPY --chmod=0755 deploy/managed-runner/image/entrypoint.py /usr/local/bin/orbit-container
+RUN ln -s /usr/local/bin/orbit /usr/local/bin/orbit-container
 ARG ORBIT_SOURCE_SHA
 ARG ORBIT_RELEASE_VERSION=
 # The version label is empty on an image built without a release version, which the Docker channel reports as none.
@@ -303,5 +303,5 @@ SH
 WORKDIR /home/orbit
 USER 10001:10001
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/orbit-container"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/orbit", "container"]
 CMD ["run"]
