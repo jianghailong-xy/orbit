@@ -110,7 +110,14 @@ class OwnerRequestMultiSecretTest {
     private fun says(t: String, words: String) =
         compose.onNode(hasText(words, substring = true) and hasAnyAncestor(hasTestTag(t)), useUnmergedTree = true).assertExists()
 
-    private fun replace(row: JsonObject) { fixture.hold(row); load(); compose.waitForIdle() }
+    /** Serves [row] and waits for the store to hold it: the reload is asynchronous, and the old row is found at once. */
+    private fun replace(row: JsonObject) {
+        fixture.hold(row); load()
+        val state = row["state"]?.jsonPrimitive?.content ?: "PENDING"
+        val grant = (row["secretGrant"] as? JsonObject)?.get("state")?.jsonPrimitive?.content
+        compose.waitUntil(10_000) { store.state.value.find(id)?.let { it.state == state && it.secretGrant?.state == grant } == true }
+        compose.waitForIdle()
+    }
 
     @Test fun oneCardTwoKeysProvideWaitsForBothAndSendsThemTogether() {
         show()
@@ -158,6 +165,8 @@ class OwnerRequestMultiSecretTest {
             put("endReason", "DELIVERY_FAILED"); put("removalNote", "The runner could not hold the key."); put("failedKey", "R2_SECRET_ACCESS_KEY")
         })))
         show()
+        // The saved secrets load beside the card: the inputs come back with their chips, as the board draws them.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:key:1:saved:a2", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         says("$tag:failed", "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered")
         says("$tag:failed", "The runner could not hold the key. Enter both again.")
         node("$tag:key:0").assertExists(); node("$tag:key:1").assertExists()
