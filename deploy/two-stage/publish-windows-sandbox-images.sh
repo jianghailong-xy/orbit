@@ -8,9 +8,12 @@
 # Run as root on workstation (.3) itself: a bake needs that node's CPU (image.lock's model), one of its KVM slots and its
 # security profiles (bake.sh). Everything is read from the commit through git archive, never the working tree. An image of
 # the commit that is in the registry already is kept, and a bake resumes where it stopped, so running this again is safe.
-# Each image's labels record what it was made of: the revision, the profile, image.lock's SHA-256, the QEMU, OVMF, swtpm
-# and passt packages, the firmware, the virtio-win and installation ISOs, the bake's vm.json and the installed toolchain.
-# Ends with the profiles' sandbox.windows.profiles entries as JSON, read back from the registry.
+# Each image's labels record what it was made of: the revision, the bake's revision, the profile, image.lock's SHA-256, the
+# QEMU, OVMF, swtpm and passt packages, the firmware, the virtio-win and installation ISOs, the bake's vm.json and the
+# installed toolchain. Ends with the profiles' sandbox.windows.profiles entries as JSON, read back from the registry.
+#
+# ORBIT_WINDOWS_BAKE_REVISION=<earlier commit> wraps that commit's bake, still on this node, with this commit's PID 1
+# instead of baking again: the guest, its agent and the checkpoint stay as they were. image.lock must not have changed.
 set -euo pipefail
 umask 022
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -26,24 +29,33 @@ REGISTRY=${ORBIT_REGISTRY:?Set the private OCI registry host and optional port, 
 [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "Invalid registry." >&2; exit 2; }
 recipe=deploy/managed-runner/windows-sandbox-image
 git cat-file -e "$commit:$recipe/bake.sh" 2>/dev/null || { echo "$commit has no $recipe/bake.sh." >&2; exit 1; }
+bake_commit=$(git rev-parse --verify "${ORBIT_WINDOWS_BAKE_REVISION:-$commit}^{commit}")
 context=$(mktemp -d)
 trap 'rm -rf -- "$context"' EXIT
-git archive "$commit" src/win-init "$recipe" deploy/two-stage/registry.sh | tar -x -C "$context"
+for revision in "$commit" "$bake_commit"; do
+  [[ ! -d "$context/$revision" ]] || continue
+  mkdir "$context/$revision"
+  git archive "$revision" src/win-init "$recipe" deploy/two-stage/registry.sh | tar -x -C "$context/$revision"
+done
 # shellcheck source=deploy/two-stage/registry.sh
-source "$context/deploy/two-stage/registry.sh"
-src=$context/$recipe
+source "$context/$commit/deploy/two-stage/registry.sh"
+src=$context/$commit/$recipe
 lock=$src/image.lock
 lock_sha=$(sha256sum < "$lock" | cut -d' ' -f1)
+cmp -s "$lock" "$context/$bake_commit/$recipe/image.lock" ||
+  { echo "image.lock changed since $bake_commit: QEMU, OVMF, the machine or the guest differ, so bake again." >&2; exit 1; }
 export ORBIT_WINDOWS_BAKE_DIR=${ORBIT_WINDOWS_BAKE_DIR:-/var/lib/orbit-windows-bake}
 
-baker=$REGISTRY/orbit-windows-baker:$commit
+# The baker, its agent and the bake are the bake revision's.
+baker=$REGISTRY/orbit-windows-baker:$bake_commit
 baker_pin=""
 prepare_baker() {
   [[ -z "$baker_pin" ]] || return 0
   if ! in_registry "$baker"; then
     push_preflight
-    docker build --progress=plain --provenance=false --target baker --build-arg "REVISION=$commit" \
-      --label "org.opencontainers.image.revision=$commit" -f "$src/Dockerfile" -t "$baker" "$context"
+    docker build --progress=plain --provenance=false --target baker --build-arg "REVISION=$bake_commit" \
+      --label "org.opencontainers.image.revision=$bake_commit" -f "$context/$bake_commit/$recipe/Dockerfile" -t "$baker" \
+      "$context/$bake_commit"
     docker push "$baker"
   fi
   baker_pin=$(registry_digest "$baker")
@@ -59,13 +71,14 @@ for profile in "$@"; do
   image=$REGISTRY/orbit-windows-$profile:$commit
   if ! in_registry "$image"; then
     prepare_baker
-    "$src/bake.sh" "$profile" "$baker_pin" "$commit"
-    base=$ORBIT_WINDOWS_BAKE_DIR/$commit/$profile/base
+    "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit"
+    base=$ORBIT_WINDOWS_BAKE_DIR/$bake_commit/$profile/base
     code=OVMF_CODE_4M.fd
     [[ "$profile" != win11-dev ]] || code=OVMF_CODE_4M.secboot.fd
     docker build --progress=plain --provenance=false --target device --build-arg "REVISION=$commit" \
       --build-context "orbit-windows-base=$base" \
       --label "org.opencontainers.image.revision=$commit" \
+      --label "dev.orbit.windows.bake-revision=$bake_commit" \
       --label "dev.orbit.windows.profile=$profile" \
       --label "dev.orbit.windows.image-lock=sha256:$lock_sha" \
       --label "dev.orbit.windows.qemu=$(deb qemu-system-x86)" \
@@ -78,12 +91,12 @@ for profile in "$@"; do
       --label "dev.orbit.windows.installation-media=$(pinned iso "$profile")" \
       --label "dev.orbit.windows.vm=$(compact "$base/vm.json")" \
       --label "dev.orbit.windows.toolchain=$(compact "$base/toolchain.json")" \
-      -f "$src/Dockerfile" -t "$image" "$context"
+      -f "$src/Dockerfile" -t "$image" "$context/$commit"
     docker push "$image"
-    # The registry's copy is the one kept: the local image, the build's ~40 GB of cache and the bake go.
+    # The registry's copy is the one kept: the local image and the build's ~40 GB of cache go. The bake stays for a
+    # rewrap until its directory is deleted.
     docker image rm "$image" >/dev/null
     docker builder prune -f --filter 'description~=orbit-windows-base' >/dev/null
-    rm -rf -- "${ORBIT_WINDOWS_BAKE_DIR:?}/$commit/$profile"
   fi
   echo "$profile $(registry_digest "$image")" >> "$published"
 done
@@ -103,9 +116,9 @@ for line in open(published).read().splitlines():
         labels = (json.load(answer).get("config") or {}).get("Labels") or {}
     vm = json.loads(labels.get("dev.orbit.windows.vm") or "{}")
     got = [labels.get("org.opencontainers.image.revision"), labels.get("dev.orbit.windows.profile"),
-           labels.get("dev.orbit.windows.image-lock"), vm.get("profile"), vm.get("agentVersion")]
-    if got != [commit, profile, "sha256:" + lock, profile, commit]:
-        sys.exit(f"{pin} is not {commit}'s bake of {profile}: revision, profile, image.lock, baked profile and agent are {got}.")
+           labels.get("dev.orbit.windows.image-lock"), vm.get("profile")]
+    if got != [commit, profile, "sha256:" + lock, profile]:
+        sys.exit(f"{pin} is not {commit}'s {profile}: its revision, profile, image.lock and baked profile are {got}.")
     print(f"==> {pin}, {sum(layer['size'] for layer in manifest['layers'])} bytes compressed", file=sys.stderr)
     for key in sorted(labels):
         print(f"    {key}={labels[key]}", file=sys.stderr)
