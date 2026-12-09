@@ -719,14 +719,29 @@ public enum SessionProviderChoices {
     public static func draftFallback(remembered: EngineChoice, engines: [EngineChoice],
                                      engineHealth: [RunnerEngineHealth]?) -> EnginePick? {
         guard remembered.unavailable != nil else { return nil }
-        let runs = { (choice: EngineChoice) in choice.provider != nil && choice.unavailable == nil }
+        let openCodeSignedIn = engineHealth?.contains { $0.engine == "opencode" && $0.auth == "yes" } == true
+        let usableProvider: (EngineChoice?) -> ProviderChoice? = { choice in
+            guard let choice else { return nil }
+            if let provider = choice.provider, choice.unavailable == nil,
+               provider.kind != .opencode || openCodeSignedIn {
+                return provider
+            }
+            let ready = choice.providers.filter { $0.unavailable == nil && ($0.kind != .opencode || openCodeSignedIn) }
+            return ready.first { !$0.inPool } ?? ready.first
+        }
         let installed = { (choice: EngineChoice) in
             engineHealth?.contains { $0.engine == choice.slug && $0.installed == true } == true
         }
-        let to = engines.first { $0.slug == remembered.slug && runs($0) }
-            ?? engines.first { $0.slug != remembered.slug && runs($0) && installed($0) }
-        guard let to, let provider = to.provider else { return nil }
-        return EnginePick(engine: to.slug, provider: provider.slug)
+        if let same = engines.first(where: { $0.slug == remembered.slug }),
+           let provider = usableProvider(same) {
+            return EnginePick(engine: same.slug, provider: provider.slug)
+        }
+        for choice in engines where choice.slug != remembered.slug && installed(choice) {
+            if let provider = usableProvider(choice) {
+                return EnginePick(engine: choice.slug, provider: provider.slug)
+            }
+        }
+        return nil
     }
 
     /// What the new-session hero says when the draft moved off what the workspace last ran on (board

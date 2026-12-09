@@ -9708,7 +9708,7 @@ export function WorkspaceView({
       !send.isPending &&
       !uploading &&
       runnerTakesWork &&
-      !draftCantRun &&
+      !(draftCantRun && !trialOffer) &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
       !selectedMissing &&
@@ -13882,7 +13882,7 @@ export function WorkspaceView({
                   engines={draftEngines}
                   fellBackFrom={fallback ? rememberedDraftEngine : null}
                   machine={machineName(runner)}
-                  cantRun={draftCantRun}
+                  cantRun={draftCantRun && !trialOffer}
                   onPick={pickDraft}
                   runnerId={runner.id}
                   currentModelLabel={shownModelLabel}

@@ -1182,4 +1182,24 @@ describe('draftFallback: a new session’s default that can run here', () => {
   it('does not move on what nobody has checked: a runner that reported nothing', () => {
     expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [deepseek] })).toBeNull();
   });
+
+  it('does not fall back silently onto keyless OpenCode when no login engine is signed in', () => {
+    const claudeOut = { engine: 'claude' as const, installed: true, auth: 'no' as const };
+    const openCodeKeyless = { engine: 'opencode' as const, installed: true, auth: 'unknown' as const, openCodeNoKey: true as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [], engineHealth: [claudeOut, openCodeKeyless] })).toBeNull();
+  });
+
+  it('falls back onto OpenCode when OpenCode is signed in or backed by a configured key', () => {
+    const claudeOut = { engine: 'claude' as const, installed: true, auth: 'no' as const };
+    const openCodeIn = { engine: 'opencode' as const, installed: true, auth: 'yes' as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [], engineHealth: [claudeOut, openCodeIn] })).toEqual({
+      engine: OPENCODE,
+      provider: OPENCODE,
+    });
+    const openCodeKeyless = { engine: 'opencode' as const, installed: true, auth: 'unknown' as const, openCodeNoKey: true as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [moonshot], engineHealth: [claudeOut, openCodeKeyless] })).toEqual({
+      engine: OPENCODE,
+      provider: 'moonshot',
+    });
+  });
 });

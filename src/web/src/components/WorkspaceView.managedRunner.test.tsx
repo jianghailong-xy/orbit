@@ -433,6 +433,22 @@ describe('a managed workspace in the console', () => {
     expect(document.body.textContent).not.toContain('DeepSeek V4.1 Flash');
   });
 
+  it('no signed-in runtime and keyless OpenCode on Orbit Cloud: does not silently fall back to OpenCode', async () => {
+    server = {
+      capabilities: capability('switched on'),
+      statuses: [state('model unavailable: started without a signed-in runtime')],
+      lastProvider: 'claude',
+      managedOnline: true,
+      managedAuth: 'no',
+      trial: { eligible: false, reason: 'MANAGED_RUNNER', consented: false, models: [], defaultModel: 'opencode/deepseek-v4.1-flash-free' },
+    };
+    await open(MANAGED_WORKSPACE);
+    await waitForUi(() => expect(noticeTitle()).toBe('Orbit Cloud needs a model'));
+    expect(mounted().querySelector('.np-card')?.getAttribute('aria-label')).toBe('Engine: Claude Code');
+    await type('hello');
+    expect(sendButton().disabled).toBe(true);
+  });
+
   it('failed: Retry calls the server’s retry with the revision it read, and the console follows the answer', async () => {
     server = { capabilities: capability('switched on'), statuses: [state('failed: retryable')], lastProvider: 'claude' };
     await open(MANAGED_WORKSPACE);
