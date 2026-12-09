@@ -175,7 +175,9 @@ extension View {
     /// (`ConsoleView.transcriptAndBand`), so the card is Liquid Glass — the faint fill would let the
     /// rows passing behind read straight through it. Elsewhere it stands on the bare content backdrop
     /// as it always has: a faint fill and a hairline.
-    @ViewBuilder func composerBandCard(cornerRadius: CGFloat = 8) -> some View {
+    /// `raised` is web's message tray (`.pending-tray`): white like the composer, under the stronger
+    /// `--border`, rather than a strip's `--bg-subtle`. Mac only; iOS draws every card the same.
+    @ViewBuilder func composerBandCard(cornerRadius: CGFloat = 8, raised: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         #if os(iOS)
         if #available(iOS 26.0, *) {
@@ -187,8 +189,8 @@ extension View {
         #else
         // Web's strip surface (`.wt-bar`, `.bg-tray`): `--bg-subtle` under a `--border-subtle` hairline,
         // near-white on the white panel. The primary-opacity wash read as a grey block.
-        background(OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
-            .overlay(shape.strokeBorder(OrbitTokens.Palette.borderSubtle))
+        background(raised ? OrbitTokens.Palette.bgRaised : OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
+            .overlay(shape.strokeBorder(raised ? OrbitTokens.Palette.border : OrbitTokens.Palette.borderSubtle))
         #endif
     }
 

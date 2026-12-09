@@ -37,7 +37,7 @@ final class PendingTrayWiringTests: XCTestCase {
         XCTAssertEqual(console.components(separatedBy: "PendingTrayView(").count - 1, 1, "drawn once")
 
         let view = try source(app + "Views/Console/PendingTrayView.swift")
-        XCTAssertTrue(view.contains(".composerBandCard(cornerRadius: 12)"), "one of the band's cards, glass where it floats")
+        XCTAssertTrue(view.contains(".composerBandCard(cornerRadius: 12, raised: true)"), "one of the band's cards, glass where it floats, white like web's tray on the Mac")
     }
 
     func testEachRowActsThroughTheConsole() throws {

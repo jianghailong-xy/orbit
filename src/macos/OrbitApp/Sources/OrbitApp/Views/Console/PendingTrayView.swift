@@ -45,7 +45,7 @@ struct PendingTrayView: View {
                         .padding(.vertical, 8)
                 }
             }
-            .composerBandCard(cornerRadius: 12)
+            .composerBandCard(cornerRadius: 12, raised: true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Messages not read yet")
             .padding(.bottom, .composerBandGap)
