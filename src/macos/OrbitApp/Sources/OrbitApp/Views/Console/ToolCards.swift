@@ -929,7 +929,7 @@ extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
-        case .exec:  return .teal
+        case .exec:  return OrbitTokens.Palette.toneExec
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
@@ -1090,12 +1090,13 @@ struct CollapsibleMono: View {
 }
 
 /// The one glyph a tool row ends on. Shared by a single call and by a folded run of them, so the
-/// two can never drift into saying "done" in two different shapes.
+/// two can never drift into saying "done" in two different shapes. The spinner is self-drawn:
+/// `ProgressView` renders blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
 struct ToolStatusGlyph: View {
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: ProgressView().controlSize(.small)
+        case .running: SpinnerGlyph(color: OrbitTokens.Palette.brand).accessibilityLabel("running")
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }

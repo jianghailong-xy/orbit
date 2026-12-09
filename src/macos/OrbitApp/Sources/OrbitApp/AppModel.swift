@@ -593,6 +593,23 @@ final class AppModel {
         openListReader = OpenListReader(api: api)
         ownerRequests = OwnerRequestsModel(api: api)
     }
+
+    /// Test-only: wire an isolated transport and on-disk snapshot store so `OrbitAppTests` can
+    /// exercise `persistLaunchSnapshot`, `willTerminateNotification`, `adoptLaunchSnapshot`, and
+    /// `loadAgentsThenLand` end-to-end without touching the host's real server or Application Support.
+    func seedLaunchSnapshotForTesting(api: APIClient, store: LaunchSnapshotStore, user: User? = nil) {
+        self.api = api
+        self.signedIn = true
+        self.user = user
+        self.agents = AgentsModel(api: api)
+        self.openListReader = OpenListReader(api: api)
+        self.launchSnapshots = store
+    }
+
+    func restoreLaunchSnapshotForTesting() async {
+        guard let store = launchSnapshots, let snapshot = await store.loadOffMain() else { return }
+        adoptLaunchSnapshot(snapshot)
+    }
 #endif
 
     init() {

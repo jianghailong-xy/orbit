@@ -325,7 +325,12 @@ struct WikiChatPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             head
+            #if os(macOS)
+            // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
+            OrbitTokens.Palette.borderSubtle.frame(height: 1)
+            #else
             Divider()
+            #endif
             if chat.history != nil {
                 WikiChatHistoryList(chat: chat)
             } else if let asking = chat.asking {
@@ -342,6 +347,10 @@ struct WikiChatPanel: View {
             }
         }
         .environment(\.inWikiChatPanel, true)
+        #if os(macOS)
+        // The web's `.wk-chat-panel` is `--bg-raised` (white in light), not the inspector's grey.
+        .background(OrbitTokens.Palette.bgRaised)
+        #endif
         .sheet(item: Binding(get: { chat.presented ? chat.seeChanges : nil }, set: { chat.seeChanges = $0 })) { target in
             WikiSeeChangesSheet(target: target, chat: chat)
         }
@@ -362,7 +371,7 @@ struct WikiChatPanel: View {
     }
 
     private var head: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: headGap) {
             if compact { historyMenu } else { historyTitle }
             Spacer(minLength: 8)
             if !compact {
@@ -385,24 +394,36 @@ struct WikiChatPanel: View {
             // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
             headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
         }
+        #if os(macOS)
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 9)
+        #else
         .padding(.horizontal, 16)
         .padding(.top, compact ? 18 : 12)
         .padding(.bottom, 10)
+        #endif
     }
+
+    #if os(macOS)
+    private var headGap: CGFloat { 4 }
+    #else
+    private var headGap: CGFloat { 10 }
+    #endif
 
     /// The third column's title (board 45 ④, Q3 A): pressed, the space's chats over the whole panel, and back.
     private var historyTitle: some View {
         Button {
             chat.toggleHistory()
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: titleGap) {
                 Text(title)
-                    .font(.headline)
+                    .font(titleFont)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Image(systemName: chat.history != nil ? "chevron.up" : "chevron.down")
-                    .font(.orbitMeta.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(caretFont)
+                    .foregroundStyle(caretColor)
             }
             .contentShape(Rectangle())
         }
@@ -411,6 +432,19 @@ struct WikiChatPanel: View {
         .accessibilityLabel(title)
         .accessibilityHint(chat.copy.history)
     }
+
+    #if os(macOS)
+    // The web's `.wk-chat-title`: 14 semibold, its caret 10 in `--text-3`, 7 apart.
+    private var titleGap: CGFloat { 7 }
+    private var titleFont: Font { .system(size: 14, weight: .semibold) }
+    private var caretFont: Font { .system(size: 10, weight: .semibold) }
+    private var caretColor: Color { OrbitTokens.Palette.text3 }
+    #else
+    private var titleGap: CGFloat { 4 }
+    private var titleFont: Font { .headline }
+    private var caretFont: Font { .orbitMeta.weight(.semibold) }
+    private var caretColor: Color { Color.secondary }
+    #endif
 
     /// A phone's sheet keeps the title's menu of chats.
     private var historyMenu: some View {
@@ -458,11 +492,18 @@ struct WikiChatPanel: View {
     private func headButton(_ symbol: String, _ label: String, disabled: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
+            #if os(macOS)
+            // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
+            MacMenuIconTrigger(systemImage: symbol, isOpen: false, size: 28, cornerRadius: 6,
+                               font: .system(size: 14, weight: .regular),
+                               foreground: disabled ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text2)
+            #else
             Image(systemName: symbol)
                 .font(.orbitBarGlyph)
                 .foregroundStyle(disabled ? Color.secondary.opacity(0.5) : Color.secondary)
                 .frame(width: 30, height: 30)
                 .background(Color.secondary.opacity(0.12), in: Circle())
+            #endif
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -741,7 +782,7 @@ private struct WikiChatNewBody: View {
                     case .chosen?, nil:
                         (Text(chat.copy.emptyHint ?? "") + Text("\n") + Text(chat.copy.emptyNote ?? ""))
                             .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(emptyColor)
                             .accessibilityIdentifier("wiki-chat-empty")
                         // Examples while the box is empty: a press fills it and sends nothing (the Scheduled chat's
                         // opening, §4.1; Drive's stand over its own composer, DriveChatNewBody).
@@ -758,10 +799,18 @@ private struct WikiChatNewBody: View {
                         }
                     }
                 }
+                #if os(macOS)
+                // The web's `.wk-chat-empty` inside `.wk-chat-body`: 13.5 in `--text-2` at a 1.7 line, 46 from the top.
+                .font(.system(size: 13.5))
+                .lineSpacing(6)
+                .padding(.horizontal, 30)
+                .padding(.vertical, 46)
+                #else
                 .font(.orbitSubtext)
                 .lineSpacing(3)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 22)
+                #endif
                 .frame(maxWidth: .infinity)
             }
             if case .chosen(let workspace, _, _)? = runsIn {
@@ -773,9 +822,9 @@ private struct WikiChatNewBody: View {
 
     /// `Runs in  orbit-develop · HPC ▾`: the remembered workspace, or the one picked here.
     private func runsInLine(_ workspace: WikiChatWorkspace, choices: [WikiChatWorkspace]) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: runsInGap) {
             Text(WikiChatCopy.runsIn)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(runsInKey)
             OrbitMenu(align: .leading, minWidth: 200) {
                 for choice in choices {
                     OrbitMenuAction(WikiChatLogic.workspaceName(choice), selected: choice.id == workspace.id) {
@@ -788,17 +837,50 @@ private struct WikiChatNewBody: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
+                        #if os(macOS)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        #else
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        #endif
                 }
+                #if os(macOS)
+                // The web's `.wk-chat-pick`: a 24-high box, outlined in `--border`, filled `--bg-raised`.
+                .padding(.horizontal, 6)
+                .frame(height: 24)
+                .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+                #endif
             }
             .accessibilityLabel(WikiChatCopy.workspace)
             Spacer(minLength: 0)
         }
         .font(.orbitLabel)
+        #if os(macOS)
+        // The web's `.wk-chat-run`: 7 by 14, a `--border-subtle` line under it.
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .overlay(alignment: .bottom) { OrbitTokens.Palette.borderSubtle.frame(height: 1) }
+        #else
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        #endif
     }
+
+    #if os(macOS)
+    private var emptyColor: Color { OrbitTokens.Palette.text2 }
+    #else
+    private var emptyColor: Color { Color.secondary }
+    #endif
+
+    #if os(macOS)
+    private var runsInGap: CGFloat { 5 }
+    private var runsInKey: Color { OrbitTokens.Palette.text3 }
+    #else
+    private var runsInGap: CGFloat { 8 }
+    private var runsInKey: Color { Color.secondary }
+    #endif
 
     private func choose(_ choices: [WikiChatWorkspace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
