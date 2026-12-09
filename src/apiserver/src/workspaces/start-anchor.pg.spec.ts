@@ -103,6 +103,9 @@ test('project work follows its coordinator, not a person’s one-off Codex conve
   async function pairOf(id: string) {
     return prisma.session.findUniqueOrThrow({ where: { id }, select: { engine: true, provider: true } });
   }
+  async function targetOf(id: string) {
+    return prisma.session.findUniqueOrThrow({ where: { id }, select: { engine: true, provider: true, model: true } });
+  }
   async function task(title: string, projectId: string | null): Promise<string> {
     return (await prisma.task.create({
       data: {
@@ -137,8 +140,9 @@ test('project work follows its coordinator, not a person’s one-off Codex conve
     const opened = await projects.coordinator(ownerId, projectId, workspaceId);
     assert.equal(opened.created, true);
     coordinatorId = opened.sessionId;
+    await prisma.session.update({ where: { id: coordinatorId }, data: { model: 'claude-opus-5-5' } });
     await newest(coordinatorId);
-    assert.deepEqual(await pairOf(coordinatorId), CLAUDE);
+    assert.deepEqual(await targetOf(coordinatorId), { ...CLAUDE, model: 'claude-opus-5-5' });
     const other = await projects.coordinator(ownerId, trashedId, workspaceId);
     assert.equal(other.created, true);
     assert.deepEqual(await pairOf(other.sessionId), CLAUDE);
@@ -152,30 +156,30 @@ test('project work follows its coordinator, not a person’s one-off Codex conve
       'the seed itself moved — every start below would read Codex if it read the seed');
   });
 
-  await t.test('the project’s next unpinned task run starts on the coordinator’s claude/claude', async () => {
+  await t.test('the project’s next unpinned task run starts on the coordinator’s claude/claude and model', async () => {
     const unpinned = await task('the next unpinned task', projectId);
     assert.deepEqual(await quotaGatePlan(unpinned), { provider: 'claude', login: true },
       'the quota gate plans the run on the coordinator’s credential');
     const sessionId = await run(unpinned);
-    assert.deepEqual(await pairOf(sessionId), CLAUDE);
+    assert.deepEqual(await targetOf(sessionId), { ...CLAUDE, model: 'claude-opus-5-5' });
   });
 
   /** The routing baseline of a fresh task of this project, with smart model selection on. */
-  async function routingBaseline(project: string): Promise<{ engine: unknown; provider: unknown }> {
+  async function routingBaseline(project: string): Promise<{ engine: unknown; provider: unknown; model: unknown }> {
     await prisma.user.update({ where: { id: ownerId }, data: { preferences: { modelRouting: true, optimizeFor: 'cost' } } });
     try {
       const routed = await task('a routed task', project);
       const subject = await prisma.task.findUniqueOrThrow({ where: { id: routed } });
       const route = routeOfPlan(await planTaskRunRoute(taskRouteReads(db, ownerId), subject, { id: workspaceId, runnerId }, 'go'));
       assert.ok(route, 'routing is on, so a route is planned');
-      return { engine: route.baseline.engine, provider: route.baseline.provider };
+      return { engine: route.baseline.engine, provider: route.baseline.provider, model: route.baseline.model };
     } finally {
       await prisma.user.update({ where: { id: ownerId }, data: { preferences: {} } });
     }
   }
 
-  await t.test('with smart model selection on, routing starts from the coordinator’s pair', async () => {
-    assert.deepEqual(await routingBaseline(projectId), CLAUDE);
+  await t.test('with smart model selection on, routing starts from the coordinator’s pair and model', async () => {
+    assert.deepEqual(await routingBaseline(projectId), { ...CLAUDE, model: 'claude-opus-5-5' });
   });
 
   await t.test('an MCP child of the coordinator, naming no engine, starts on claude/claude', async () => {

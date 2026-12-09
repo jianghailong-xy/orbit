@@ -3494,6 +3494,7 @@ export class SessionsService {
       projectId?: string | null;
       engine?: string | null;
       provider?: string | null;
+      model?: string | null;
       workspaceId?: string | null;
     },
   ): Promise<TaskRunsWith> {
@@ -3504,6 +3505,7 @@ export class SessionsService {
     const target = {
       engine: task.engine,
       provider: task.provider,
+      model: task.model,
       workspaceId: task.workspaceId,
       anchor: projectId !== undefined
         ? (projectId ? () => projectTaskRunAnchor(this.prisma, projectId) : undefined)
@@ -3518,6 +3520,7 @@ export class SessionsService {
       const resolved = await this.startResolution(ownerId, target, (read) => { seed = read; });
       return {
         engine: resolved.engine, provider: resolved.provider, providerBuiltin: resolved.providerBuiltin,
+        model: resolved.model ?? null,
         ...source(), refusal: null,
       };
     } catch (e) {
@@ -3530,6 +3533,7 @@ export class SessionsService {
         engine: task.engine ?? seed?.engine ?? null,
         provider: task.provider ?? seed?.provider ?? null,
         providerBuiltin: !task.provider && (seed?.providerBuiltin ?? false),
+        model: task.model ?? (seed?.anchor?.inheritModel ? (seed.model ?? null) : null),
         ...source(),
         refusal,
       };
