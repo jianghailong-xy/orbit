@@ -228,12 +228,19 @@ final class MacPerformanceWiringTests: XCTestCase {
 
         let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
         XCTAssertTrue(registry.contains("@ObservationIgnored private var models: [String: ConsoleModel]")
-                      && registry.contains("private final class ObservedConsoleCell")
-                      && registry.contains("func preloadOffMain(_ sessionID: String) async"),
-                      "ConsoleRegistry must isolate peek observation per session and support off-main transcript preloading")
+                      && registry.contains("fileprivate final class ObservedConsoleCell")
+                      && registry.contains("func preloadOffMain(_ sessionID: String) async")
+                      && registry.contains("preloadGeneration == generation"),
+                      "ConsoleRegistry must isolate peek observation per session and guard off-main transcript preloading")
 
         let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
-        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(newest.id)"),
-                      "AppModel.restoreLaunchSnapshot must pre-decode the provisional session transcript off-main")
+        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(preloadedID)")
+                      && appModel.contains("self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)"),
+                      "AppModel.restoreLaunchSnapshot must adopt sidebar rows before pre-decoding the provisional transcript off-main")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private static let ioQueue = DispatchQueue")
+                      && tokenStore.contains("public func tokenAsync(for serverURL: URL) async -> String?"),
+                      "KeychainTokenStore must single-flight cold reads on a dedicated DispatchQueue instead of blocking the cooperative pool")
     }
 }
