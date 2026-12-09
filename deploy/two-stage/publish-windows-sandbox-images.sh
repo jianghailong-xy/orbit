@@ -10,7 +10,8 @@
 # the commit that is in the registry already is kept, and a bake resumes where it stopped, so running this again is safe.
 # Each image's labels record what it was made of: the revision, the bake's revision, the profile, image.lock's SHA-256, the
 # QEMU, OVMF, swtpm and passt packages, the firmware, the virtio-win and installation ISOs, the bake's vm.json and the
-# installed toolchain. Ends with the profiles' sandbox.windows.profiles entries as JSON, read back from the registry.
+# installed toolchain. Its stdout is only the profiles' sandbox.windows.profiles entries as JSON, read back from the
+# registry at the end; the bake, the builds and the pushes report on stderr.
 #
 # ORBIT_WINDOWS_BAKE_REVISION=<earlier commit> wraps that commit's bake, still on this node, with this commit's PID 1
 # instead of baking again: the guest, its agent and the checkpoint stay as they were. image.lock must not have changed.
@@ -56,7 +57,7 @@ prepare_baker() {
     docker build --progress=plain --provenance=false --target baker --build-arg "REVISION=$bake_commit" \
       --label "org.opencontainers.image.revision=$bake_commit" -f "$context/$bake_commit/$recipe/Dockerfile" -t "$baker" \
       "$context/$bake_commit"
-    docker push "$baker"
+    docker push "$baker" >&2
   fi
   baker_pin=$(registry_digest "$baker")
 }
@@ -71,7 +72,7 @@ for profile in "$@"; do
   image=$REGISTRY/orbit-windows-$profile:$commit
   if ! in_registry "$image"; then
     prepare_baker
-    "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit"
+    "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit" >&2
     base=$ORBIT_WINDOWS_BAKE_DIR/$bake_commit/$profile/base
     code=OVMF_CODE_4M.fd
     [[ "$profile" != win11-dev ]] || code=OVMF_CODE_4M.secboot.fd
@@ -92,7 +93,7 @@ for profile in "$@"; do
       --label "dev.orbit.windows.vm=$(compact "$base/vm.json")" \
       --label "dev.orbit.windows.toolchain=$(compact "$base/toolchain.json")" \
       -f "$src/Dockerfile" -t "$image" "$context/$commit"
-    docker push "$image"
+    docker push "$image" >&2
     # The registry's copy is the one kept: the local image and the build's ~40 GB of cache go. The bake stays for a
     # rewrap until its directory is deleted.
     docker image rm "$image" >/dev/null
