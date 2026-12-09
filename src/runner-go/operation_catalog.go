@@ -1198,11 +1198,11 @@ func buildOperationCatalog() []*operation {
 				"in flight carries `landingSessionId`, and a criterion waiting on a landing says so " +
 				"through its landing reason; that id is the LANDING session recording the attempt — " +
 				"open it with session_get rather than reading the integration tables yourself. " +
-				"`integration.landingCheck` says what runs before a task lands on the project branch — " +
-				"command (a command, NONE for no landing check, or null to fall back to the merge check) " +
-				"— and who set it last and when: setBy OWNER, CARD, START (the owner started the project " +
-				"with the value its coordinator proposed) or COORDINATOR, setAt, and setBySessionId for a " +
-				"coordinator's cardless write. " +
+				"`landingPolicy` is the ruler its work is verified and landed by (Agent-First Landing): " +
+				"policyRevision, authority (AUTOMATIC or ASK_OWNER), policyText, hardGuardrails, upstreamRef, " +
+				"confirmedAt and updatedAt, or null when the project has none. Read it before proposing a " +
+				"change with landing_policy_propose_change; the retired v1 landing check fields under " +
+				"`integration` (landingCheck, landingCheckCommand, mergeCheckCommand) always read null. " +
 				"Returns the " +
 				"shape of the project, not its tasks: use task_list for those. Reads the projects " +
 				"of the account this runner belongs to; write these same fields with " +
@@ -1220,8 +1220,10 @@ func buildOperationCatalog() []*operation {
 		{
 			"name": "project_integration_get",
 			"description": "Read one project's integration line — where its finished work lands and what " +
-				"is happening to it right now. Returns the queue (every QUEUED and RUNNING job across " +
-				"all three kinds: a task landing, a merge candidate's check, and a merge into main), why " +
+				"is happening to it right now. Returns the queue (every QUEUED and RUNNING job of every " +
+				"kind: a task staged (STAGE_TASK) or landed (LAND_TASK), a landing candidate's preparation " +
+				"(PREPARE_CANDIDATE), shell verification steps (LANDING_STEP_SHELL) and landing " +
+				"(LAND_CANDIDATE), and a promotion's check and merge into main), why " +
 				"each waits or where it stopped (blockingReason), every current generation with its " +
 				"jobId, generation, state, phase, errorCode, round and the check it is running, each " +
 				"task's newest landing through the same read model the task page uses, and each live or " +
@@ -1235,7 +1237,8 @@ func buildOperationCatalog() []*operation {
 				"one attempt and serves what its checks printed under `log` and its timeline under " +
 				"`timeline`; claim, round and check narrow either page, cursor continues the log " +
 				"page and timelineCursor continues the timeline page. Without jobId the line is " +
-				"served as it always was.",
+				"served as it always was. A landing candidate's plan, step results and gate verdict are " +
+				"read with project_landing_get.",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": map[string]interface{}{
 					"type":        "string",
@@ -1411,7 +1414,9 @@ func buildOperationCatalog() []*operation {
 				"that task's project; propose a project only for a separate undertaking. The " +
 				"project starts OPEN and holds no tasks — file them afterwards with task_create / " +
 				"task_create_batch passing its projectId, which is what connects the work to what " +
-				"it is for. Created from inside a session, the project is bound to THIS session " +
+				"it is for. How its work is verified before it lands is not set here either: suggest a " +
+				"landingPolicy with project_request_start once the plan is filed, and the owner seals it " +
+				"at Start. Created from inside a session, the project is bound to THIS session " +
 				"as its coordinator, in the same write that creates it, along with the workspace " +
 				"this session runs in — so opening the project's coordinator later comes back to " +
 				"this conversation rather than starting a fresh one that knows none of it. There " +
@@ -1525,39 +1530,19 @@ func buildOperationCatalog() []*operation {
 				},
 				"integration": map[string]interface{}{
 					"type": "object",
-					"description": "Where this project's finished tasks land, and what is " +
-						"checked before they do, as {line: MAIN | PROJECT_BRANCH, " +
-						"projectBranchName, upstreamRef, mergeCheckCommand, " +
-						"mergeCheckTimeoutSeconds, landingCheckCommand, landingCheckTimeoutSeconds, landingCheck, landingCheckReason}. " +
-						"Landing settings fall back to the merge settings when null; landingCheck: NONE runs no landing " +
-						"check at all, so a task landing on the project branch runs only its own acceptance, and sending " +
-						"landingCheckCommand later (a command, or null) lifts it. The two halves are not the same decision. " +
+					"description": "Where this project's finished tasks land, as {line: MAIN | PROJECT_BRANCH, " +
+						"projectBranchName, upstreamRef}. What is checked before work lands is no longer set " +
+						"here: it is the project's landingPolicy (project_get), sealed by the owner at Start " +
+						"and changed with landing_policy_propose_change. The retired v1 check fields " +
+						"(mergeCheckCommand, mergeCheckTimeoutSeconds, landingCheckCommand, " +
+						"landingCheckTimeoutSeconds, landingCheck, landingCheckReason) are still accepted " +
+						"for older callers and change nothing on the server. " +
 						"THE LINE — line, projectBranchName, upstreamRef — is the account owner's " +
 						"to choose, and a request carrying one is refused whenever this tool is " +
 						"called from inside a session, which is every call you make: read it back " +
 						"from project_get, which carries it as `integration`, and say what you would " +
-						"change rather than changing it. THE MERGE CHECK — mergeCheckCommand, " +
-						"mergeCheckTimeoutSeconds, landingCheckCommand, landingCheckTimeoutSeconds — " +
-						"are yours to propose: this call first puts the " +
-						"project, what the check is now and what it would become on a confirmation " +
-						"card and BLOCKS until the owner answers, and the change takes effect only " +
-						"if they approve it. Nothing is written if they decline, and a second " +
-						"change is a second question — an approval covers the exact command and " +
-						"timeout it named and nothing else. Send mergeCheckCommand: null to remove " +
-						"the check. One exception needs no card: when this session is the project's " +
-						"coordinator, the line is PROJECT_BRANCH and a merge check is configured, a " +
-						"request whose integration names only landingCheckCommand, " +
-						"landingCheckTimeoutSeconds or landingCheck is written at once, because the " +
-						"merge check still guards main. It still needs the card on a MAIN line, with no " +
-						"merge check, from any other session, and once the owner has set the landing " +
-						"check themselves or through a card; project_get shows who set it last as " +
-						"integration.landingCheck {command, setBy: OWNER | CARD | START | COORDINATOR, " +
-						"setBySessionId, setAt}: a value the owner confirmed on the start card as you " +
-						"proposed it (START) stays yours to change, one they wrote themselves (OWNER) or " +
-						"approved on a card (CARD) does not. A card-less write also needs landingCheckReason, at most 280 " +
-						"characters: Orbit records it with the old and new value, your session and the time, " +
-						"project_get lists the records newest first as settingChanges, and the owner can put one " +
-						"back, after which that field needs the card again. The merge check itself always needs the card. Once a project has started integrating the line is locked, and " +
+						"change rather than changing it. A request naming a retired check field may " +
+						"still be put on a confirmation card, and nothing it names is applied. Once a project has started integrating the line is locked, and " +
 						"a request to move it is refused even from the owner: to change it, its " +
 						"project branch reaches main first.",
 				},

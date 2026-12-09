@@ -270,6 +270,20 @@ Try asking: *"Set up the billing migration as a project, with what settles it."*
 
 **Done when:** The project_create receipt reads ok: true and outcome: written, with the project's id. Name it as [title](orbit-project:<id>).
 
+### `landing` — Verify and land a project's finished work by its landing policy (Agent-First Landing)
+
+Try asking: *"How does this project's work get verified and landed?"* · *"Land tasks A and B together."*
+
+| Step | MCP | CLI | Approval | Why |
+| --- | --- | --- | --- | --- |
+| 1 | `project_get` | `orbit project get` | none | Read landingPolicy first: the sealed policyText, authority, hardGuardrails and policyRevision the Policy Gate judges by, or null when the project has none yet. |
+| 2? | `project_request_start` | `orbit project request-start` | owner | Before Start: suggest a landingPolicy with the start request; the owner reviews it on the card and seals it when they press Start. |
+| 3? | `landing_policy_propose_change` | `orbit project landing-propose` | owner | After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it. |
+| 4? | `landing_submit_candidate` | `orbit project landing-submit` | none | Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first. |
+| 5? | `project_landing_get` | `orbit project landings` | none | Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy. |
+
+**Done when:** project_landing_get shows the candidate LANDED with its landedSha, or a terminal state with the gate's summary saying why.
+
 ### `task-start` — Run work now: recorded work on its assignee, or new work created and started on one card
 
 Try asking: *"Run the recorded migration task now."* · *"Fix this now: file it and start it."*
@@ -310,7 +324,7 @@ Try asking: *"What is still open in the agent-contract project?"* · *"Where is 
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
-| 1? | `project_get` | `orbit project get` | none | A project's goal, acceptance criteria, instructions, blockers and task counts. |
+| 1? | `project_get` | `orbit project get` | none | A project's goal, acceptance criteria, instructions, blockers, task counts and landingPolicy. |
 | 2 | `task_get` | `orbit task get` | none | One task in full, with its comments and sessions; with no id, the task this session runs. |
 | 3? | `task_list` | `orbit task list` | none | Tasks filtered by project, status, list or label, as compact rows. |
 | 4? | `session_get` | `orbit session get` | none | One session's record: over when `released`; failed when released with `lastTurnOutcome` FAILED and no endReason; working when `phase` is RUNNING; `waitingOn` names what holds it. |
