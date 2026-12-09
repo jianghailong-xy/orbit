@@ -183,6 +183,8 @@ final class KeyboardStepLogicTests: XCTestCase {
 
         let platform = try appSource("Platform.swift")
         XCTAssertTrue(platform.contains("enum MacArrowKeyHandling"))
+        XCTAssertTrue(platform.contains("selectableListTableIdentifier"))
+        XCTAssertTrue(platform.contains("table.identifier == selectableListTableIdentifier"))
         XCTAssertTrue(platform.contains("NSEvent.addLocalMonitorForEvents(matching: .keyDown)"))
         XCTAssertTrue(platform.contains("NSEvent.removeMonitor(monitor)"))
     }

@@ -699,17 +699,24 @@ private struct TableHighlightRemover: NSViewRepresentable {
         func apply() {
             guard window != nil else { return }
             if let table = cachedTable {
-                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                configure(table)
                 return
             }
             var ancestor = superview
             while let view = ancestor {
                 if let table = Self.firstTable(in: view) {
                     cachedTable = table
-                    if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                    configure(table)
                     return
                 }
                 ancestor = view.superview
+            }
+        }
+
+        private func configure(_ table: NSTableView) {
+            if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+            if table.identifier != MacArrowKeyHandling.selectableListTableIdentifier {
+                table.identifier = MacArrowKeyHandling.selectableListTableIdentifier
             }
         }
 
@@ -803,6 +810,11 @@ enum MacArrowKeyHandling {
     /// which AppKit always sets on arrow-key events.
     static let relevantModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
+    /// Identifier set by `TableHighlightRemover` on `NSTableView`s backing selectable
+    /// `List(selection:)` columns, distinguishing them from non-selectable `List`-backed views
+    /// like `ConsoleView`'s chat transcript so clicking the transcript does not steal bare `↑` / `↓`.
+    static let selectableListTableIdentifier = NSUserInterfaceItemIdentifier("orbit.selectableList")
+
     /// Extracts the step direction from a `keyDown` event whose relevant modifiers equal `requiredModifiers`.
     static func direction(
         for event: NSEvent,
@@ -844,8 +856,9 @@ enum MacArrowKeyHandling {
     }
 
     /// Whether bare `↑` / `↓` belongs to `firstResponder` instead of the session list: true for
-    /// editable text inputs, native controls that consume arrows, and any other `NSTableView`
+    /// editable text inputs, native controls that consume arrows, and other *selectable* `NSTableView`s
     /// (such as the right-hand project sessions column when the user explicitly clicked inside it).
+    /// Non-selectable `List`-backed views like `ConsoleView`'s chat transcript are not deferred.
     @MainActor
     static func shouldDeferSessionArrow(
         firstResponder: NSResponder?,
@@ -859,6 +872,7 @@ enum MacArrowKeyHandling {
             return true
         }
         if let table = firstResponder as? NSTableView,
+           table.identifier == selectableListTableIdentifier,
            let ownTableView,
            table !== ownTableView {
             return true
