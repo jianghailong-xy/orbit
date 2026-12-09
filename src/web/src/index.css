@@ -11469,19 +11469,24 @@ button.chat-jump-start:hover {
 .file-preview-code {
   display: flex;
   flex: 1 0 auto;
+  min-width: max-content;
   padding: 16px 0;
   font: 13px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 .file-preview-code pre {
   margin: 0;
+  overflow: visible;
   font: inherit;
   white-space: pre;
   tab-size: 4;
 }
 .file-preview-lines {
+  position: sticky;
+  left: 0;
   flex: none;
   min-width: 48px;
   padding: 0 16px 0 12px;
+  background: var(--bg-raised);
   color: var(--text-4);
   text-align: right;
   user-select: none;
@@ -11490,11 +11495,13 @@ button.chat-jump-start:hover {
   flex: 1;
   padding-right: 24px;
 }
+.file-preview-source code,
 .file-preview-source code.hljs {
   display: inline;
   padding: 0;
   overflow: visible;
   background: transparent;
+  font: inherit;
 }
 .file-preview-markdown {
   flex: 1 0 auto;
