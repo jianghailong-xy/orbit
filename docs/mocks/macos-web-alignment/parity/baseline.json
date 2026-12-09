@@ -474,6 +474,54 @@
       "text": "No Import Claude Code history / Imported conversations rows.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "G. Beside a run’s conversation the Mac laid the full task panel over the page. Now from a 1640 pt window (the web’s TASK_COLUMN_QUERY) it docks the compact run card in a 420 pt column, as the web does at 1800; under 1640 (1600, 1100) the panel floats over the page on both.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "The docked card’s head has ⤢ (open the full page) before ⋯ and ✕; the web’s has ⋮ and ✕.",
+      "by": "task panel 358ZIbjt",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "With the project column open the web docks the card inside that column (is-in-column); the Mac always docks it as its own 420 pt column.",
+      "by": "task panel 358ZIbjt",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "H. The Mac had its own Close strip, a full-width “Open the run” bar and “Runs with” as one line. Now the panel is the web’s floating card (clamp(460, 52% of the window, 780) wide, 8 pt from the top and the right) with one top row: project · Open the run · ⋮ · ✕, and Runs with as chips.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "I. The Now block was a plain row with a relative time. Now the web’s tinted box (brand tint, brand border, 10 pt corners; 61 pt tall against the web’s 62 to 63) reading “Started Dec 9, 5:54 AM · Opus 5.5”; Followed by (N) is the web’s watch card with Follow task at its right, and Activity leads each row with the web’s clock time (“Dec 7, 5:54 AM”).",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "The panel’s composer is the Mac’s pill (“To the run ⌄” in the field, a send arrow); the web’s is a To the run | Comment switch, a field and a Send button.",
+      "by": "task panel 358ZIbjt",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "task-panel-failed",
+      "text": "H. A failed task’s Retry is the web’s button in the top row, and its failed run sits on the error tint, as the web’s.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-project",
+      "text": "J. A task’s own address replaced the project page with the task’s full page. Now it opens the project page with the panel over it, as the web does; ✕ takes the panel down and leaves the project page, and Back on the page returns where the web’s does.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
     }
   ]
 }
