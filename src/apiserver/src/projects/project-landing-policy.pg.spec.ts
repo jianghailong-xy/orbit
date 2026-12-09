@@ -351,6 +351,13 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.equal(startReq.status, 201, startReq.text);
     const requestId = startReq.json.itemId as string;
     assert.ok(requestId);
+    assert.deepEqual(startReq.json.warnings, [], 'a start with a landing policy carries no missing-check warning');
+
+    // The card's line names the landing policy rather than "no merge check".
+    const items = await http('GET', `/projects/${uuidToBase62(startProjectId)}/open-items`, { bearer: login });
+    assert.equal(items.status, 200, items.text);
+    const startRequest = (items.json as { startRequest?: { detailLine?: string } }).startRequest;
+    assert.equal(startRequest?.detailLine, 'Directly into main · 2 tasks at a time · landing policy (Automatic)');
 
     // Before Start, policy is still unsealed (authority defaults to ASK_OWNER).
     const before = await http('GET', `/projects/${uuidToBase62(startProjectId)}/landing-policy`, { bearer: login });
