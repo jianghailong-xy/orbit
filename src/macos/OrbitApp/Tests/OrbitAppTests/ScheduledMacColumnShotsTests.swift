@@ -84,7 +84,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
             """#
         }
         let session = #"""
-        {"id":"S-run","title":"Engine version bump","status":"COMPLETED","agentId":"ws1","engine":"codex","provider":"codex",
+        {"id":"S-run","title":"Engine version bump","status":"SUCCEEDED","agentId":"ws1","engine":"codex","provider":"codex",
          "model":"gpt-5.5","createdAt":"\#(planned)","updatedAt":"\#(planned)"}
         """#
         let events = [
@@ -100,6 +100,8 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
             "/api/schedules/sch-bump/change": Data(opening(bump, "Every day at 06:00 · \(zone)", "Edit and land on main").utf8),
             "/api/schedules/sch-pg/change": Data(opening(check, "Every day at 08:00 · \(zone)", "Check only").utf8),
             "/api/sessions/S-run": Data(session.utf8),
+            // The workspace the change conversation's composer drafts in.
+            "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"}]"#.utf8),
             "/api/sessions/S-run/events/page": Data(#"{"events":[\#(events)],"hasMore":false}"#.utf8),
         ]
     }
@@ -113,6 +115,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         let app = AppModel()
         app.configureForShots(url)
         let scheduled = try XCTUnwrap(app.scheduled)
+        await app.agents?.load()
         await scheduled.load()
         for s in scheduled.schedules { await scheduled.loadDetail(s.id) }
         XCTAssertEqual(scheduled.schedules.count, 2, "the stub's list was read")
