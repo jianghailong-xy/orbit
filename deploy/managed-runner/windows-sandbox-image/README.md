@@ -9,8 +9,8 @@ The two images behind Windows sandboxes ([design](../../../docs/windows-sandbox-
   `vars.fd`, the TPM state (`win11-dev` only), `vm.json` and `toolchain.json`.
 - `/opt/orbit/image.lock`, `/opt/orbit/build.sha256` (the binaries, firmware and base files) and `/opt/orbit/packages.tsv`.
 
-Labels on each image record its revision, its profile, `image.lock`'s SHA-256, the QEMU, OVMF, swtpm and passt packages,
-the firmware, the virtio-win and installation ISOs, the bake's `vm.json` and the installed toolchain.
+Labels on each image record its revision, the bake's revision, its profile, `image.lock`'s SHA-256, the QEMU, OVMF, swtpm
+and passt packages, the firmware, the virtio-win and installation ISOs, the bake's `vm.json` and the installed toolchain.
 
 | File | What it is |
 | --- | --- |
@@ -38,12 +38,17 @@ captured with.
    ```
 
    It builds and pushes `orbit-windows-baker:<commit>`, bakes each profile that the registry lacks, builds the device
-   image over the bake, pushes `orbit-windows-<profile>:<commit>`, then deletes the local image, the build's cache and the
-   bake. Finally it reads both images back from the registry, checks their labels against the commit, and prints their
+   image over the bake, pushes `orbit-windows-<profile>:<commit>`, then deletes the local image and the build's cache.
+   Finally it reads both images back from the registry, checks their labels against the commit, and prints their
    `sandbox.windows.profiles` entries.
 3. Pre-pull both digests on .3 before the profile names them (§9). Keep at most two revisions per profile.
+4. Delete `/var/lib/orbit-windows-bake/<commit>` (about 20 GiB a profile) once no rewrap of that bake is planned.
 
 Running it again is safe. An image already in the registry is kept, and a bake resumes where it stopped.
+
+**Rewrapping a bake.** A change to `orbit-win-init` alone needs no new bake.
+`ORBIT_WINDOWS_BAKE_REVISION=<earlier commit>` puts that commit's bake, still on the node, under this commit's PID 1.
+The guest, its agent and the checkpoint stay as they were. The publisher refuses if `image.lock` changed in between.
 
 ## The bake
 

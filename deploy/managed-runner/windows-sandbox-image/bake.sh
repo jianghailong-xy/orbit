@@ -31,6 +31,10 @@ machine=$(fact machine)
 cpu=$(fact cpu)
 [[ -n "$machine" && -n "$cpu" ]] || die "image.lock names no machine or CPU model."
 
+if [[ -s "$work/base/vm.json" ]]; then
+  echo "$(ts) $profile of $commit is baked already: $work/base"
+  exit 0
+fi
 # W1's guard rules: the one pinned node, and the node profiles every Windows Pod names (node/node-profiles.sh).
 grep -qE '^node-name:[[:space:]]*workstation[[:space:]]*$' /etc/rancher/k3s/config.yaml.d/90-node-name.yaml ||
   die "k3s's node-name is not pinned to workstation."
@@ -39,10 +43,6 @@ cmp -s "$here/node/orbit-win-passt.json" /var/lib/kubelet/seccomp/profiles/orbit
   cmp -s "$here/node/orbit-win-passt" /etc/apparmor.d/orbit-win-passt &&
   grep -q '^orbit-win-passt ' /sys/kernel/security/apparmor/profiles ||
   die "The node lacks this revision's security profiles: run node/node-profiles.sh install first."
-if [[ -s "$work/base/vm.json" ]]; then
-  echo "$(ts) $profile of $commit is baked already: $work/base"
-  exit 0
-fi
 # Checkpoints stay on / (local NVMe, §9), never on the data pool, and the bake leaves / under 80 %.
 mkdir -p "$root"
 [[ $(stat -c %d "$root") == $(stat -c %d /) ]] || die "$root is not on /: keep the bake on the node's NVMe."
@@ -230,8 +230,9 @@ if [[ ! -s "$work/toolchain.json" ]]; then
   run install 25200
 fi
 run capture 10800
-rm -f -- "$work/cfg.iso"
 [[ -s "$work/base/vm.json" ]] || die "The capture left no vm.json."
+# The base holds all the device image needs; the bake's own disk, firmware variables and TPM state go (its logs stay).
+rm -rf -- "$work/cfg.iso" "$work/disk.qcow2" "$work/vars.fd" "$work/run/tpm"
 echo "$(ts) $profile of $commit is baked: $work/base"
 cat "$work/base/vm.json"
 du -h --apparent-size "$work/base"/* | sed 's/^/  logical /'
