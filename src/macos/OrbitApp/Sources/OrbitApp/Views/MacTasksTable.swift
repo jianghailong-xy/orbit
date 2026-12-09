@@ -8,6 +8,7 @@ import OrbitKit
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -27,10 +28,7 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The web's 24pt top inset inside `.app-view--doc` (44pt while collapsed full-bleed to clear
-            // the 38pt traffic-lights + toggle chrome band).
             header
-                .padding(.top, macSidebarCollapsed ? 44 : 24)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)
@@ -52,7 +50,15 @@ struct MacTasksTable<Banners: View>: View {
     // MARK: header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let extraLeading = max(
+            0,
+            MacChromeLayout.headerLeading(
+                collapsed: macSidebarCollapsed,
+                fullScreen: macWindowFullScreen,
+                natural: OrbitTokens.Space.pageSide
+            ) - OrbitTokens.Space.pageSide
+        )
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 scopeMenu
                 if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
@@ -68,6 +74,8 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 Spacer(minLength: 0)
             }
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.leading, extraLeading)
             if tasks.overview.total > 0 {
                 progress
                     .padding(.top, 14)

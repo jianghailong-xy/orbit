@@ -674,6 +674,16 @@ func agySoftDenied(turn *agyTurn, result map[string]interface{}) bool {
 	return strings.Contains(text, "denied permission") || strings.Contains(text, "permission check failed")
 }
 
+// agyEntityNotFound is Google answering one of a turn's model requests with a 404, partway through the turn
+// (production 2026-12-09: three Orbit Cloud runs, each after earlier requests of the same turn had been answered,
+// on the same agy, account and endpoint as the runs around them that finished). Sending again carried on.
+const agyEntityNotFound = "NOT_FOUND (code 404): Requested entity was not found."
+
+// agyEntityNotFoundText is what the transcript shows for it: Google's words, and what to do. Not re-sent
+// automatically: tools may already have run in the turn.
+const agyEntityNotFoundText = "Google's server stopped this turn partway, answering a model request with " +
+	agyEntityNotFound + " It has been a passing fault on Google's side: send a message to carry on."
+
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
 // key reads as the sign-in failure it is (isAuthErrorText in @orbit/shared).
 func antigravityErrorText(report *agyErrorReport, resultError string) string {
@@ -683,6 +693,9 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	}
 	if text == "" {
 		return "Antigravity reported an error"
+	}
+	if text == agyEntityNotFound {
+		return agyEntityNotFoundText
 	}
 	if strings.Contains(text, "API_KEY_INVALID") || strings.Contains(text, "API key not valid") ||
 		(report != nil && (report.ErrorCode == 401 || report.Status == "UNAUTHENTICATED")) {

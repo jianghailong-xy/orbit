@@ -1217,10 +1217,8 @@ struct SessionProjectPage: View {
                 action: onClose)
                 .padding(.trailing, -6)
         }
-        .frame(minHeight: 40)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 20)
-        .padding(.bottom, 4)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif

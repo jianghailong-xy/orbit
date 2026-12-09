@@ -224,6 +224,7 @@ var catalogMCPExemptions = map[string]string{
 	"session_import": "imports a Claude Code transcript from this machine's disk as a session: a runner's local work, not a control-plane call",
 	"wiki_import":    "imports a file or directory tree from this machine into the wiki: a runner's local read, not a control-plane call",
 	"wiki_verify":    "runs a model over a wiki entry on this runner: a runner's work, not a tool call",
+	"project_landing_policy_get": "the full policy view a person reads at a terminal; an agent reads the same policy as landingPolicy on project_get",
 	"login":          "signs this machine's account in; a person's own terminal act",
 	"logout":         "signs this machine's account out; a person's own terminal act",
 	"whoami":         "tells the person who this process acts as; there is no agent-session equivalent",
@@ -266,9 +267,6 @@ var catalogCLIExemptions = map[string]string{
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_observe":             "asks for an observation as the project's coordinator session: a terminal outside one is refused by the server",
-	"landing_policy_propose_change":   "proposes a landing policy edit as the project's coordinator session: a terminal outside one is refused by the server",
-	"landing_submit_candidate":        "submits a landing candidate as the project's coordinator session: a terminal outside one is refused by the server",
-	"project_landing_get":             "reads live landing candidates, plans and receipts as a session; a person reads them in the Landings window",
 	"policy_gate_submit_plan":         "submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session",
 	"policy_gate_record_verdict":      "records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session",
 	"verifier_report_step_result":     "reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session",
@@ -290,9 +288,6 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"integration_abandon":             true,
 	"integration_observe":             true,
 	"integration_retry":               true,
-	"landing_policy_propose_change":   true,
-	"landing_submit_candidate":        true,
-	"project_landing_get":             false,
 	"policy_gate_submit_plan":         true,
 	"policy_gate_record_verdict":      true,
 	"verifier_report_step_result":     true,
@@ -1203,11 +1198,11 @@ func buildOperationCatalog() []*operation {
 				"in flight carries `landingSessionId`, and a criterion waiting on a landing says so " +
 				"through its landing reason; that id is the LANDING session recording the attempt — " +
 				"open it with session_get rather than reading the integration tables yourself. " +
-				"`integration.landingCheck` says what runs before a task lands on the project branch — " +
-				"command (a command, NONE for no landing check, or null to fall back to the merge check) " +
-				"— and who set it last and when: setBy OWNER, CARD, START (the owner started the project " +
-				"with the value its coordinator proposed) or COORDINATOR, setAt, and setBySessionId for a " +
-				"coordinator's cardless write. " +
+				"`landingPolicy` is the ruler its work is verified and landed by (Agent-First Landing): " +
+				"policyRevision, authority (AUTOMATIC or ASK_OWNER), policyText, hardGuardrails, upstreamRef, " +
+				"confirmedAt and updatedAt, or null when the project has none. Read it before proposing a " +
+				"change with landing_policy_propose_change; the retired v1 landing check fields under " +
+				"`integration` (landingCheck, landingCheckCommand, mergeCheckCommand) always read null. " +
 				"Returns the " +
 				"shape of the project, not its tasks: use task_list for those. Reads the projects " +
 				"of the account this runner belongs to; write these same fields with " +
@@ -1225,8 +1220,10 @@ func buildOperationCatalog() []*operation {
 		{
 			"name": "project_integration_get",
 			"description": "Read one project's integration line — where its finished work lands and what " +
-				"is happening to it right now. Returns the queue (every QUEUED and RUNNING job across " +
-				"all three kinds: a task landing, a merge candidate's check, and a merge into main), why " +
+				"is happening to it right now. Returns the queue (every QUEUED and RUNNING job of every " +
+				"kind: a task staged (STAGE_TASK) or landed (LAND_TASK), a landing candidate's preparation " +
+				"(PREPARE_CANDIDATE), shell verification steps (LANDING_STEP_SHELL) and landing " +
+				"(LAND_CANDIDATE), and a promotion's check and merge into main), why " +
 				"each waits or where it stopped (blockingReason), every current generation with its " +
 				"jobId, generation, state, phase, errorCode, round and the check it is running, each " +
 				"task's newest landing through the same read model the task page uses, and each live or " +
@@ -1240,7 +1237,8 @@ func buildOperationCatalog() []*operation {
 				"one attempt and serves what its checks printed under `log` and its timeline under " +
 				"`timeline`; claim, round and check narrow either page, cursor continues the log " +
 				"page and timelineCursor continues the timeline page. Without jobId the line is " +
-				"served as it always was.",
+				"served as it always was. A landing candidate's plan, step results and gate verdict are " +
+				"read with project_landing_get.",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": map[string]interface{}{
 					"type":        "string",
@@ -1416,7 +1414,9 @@ func buildOperationCatalog() []*operation {
 				"that task's project; propose a project only for a separate undertaking. The " +
 				"project starts OPEN and holds no tasks — file them afterwards with task_create / " +
 				"task_create_batch passing its projectId, which is what connects the work to what " +
-				"it is for. Created from inside a session, the project is bound to THIS session " +
+				"it is for. How its work is verified before it lands is not set here either: suggest a " +
+				"landingPolicy with project_request_start once the plan is filed, and the owner seals it " +
+				"at Start. Created from inside a session, the project is bound to THIS session " +
 				"as its coordinator, in the same write that creates it, along with the workspace " +
 				"this session runs in — so opening the project's coordinator later comes back to " +
 				"this conversation rather than starting a fresh one that knows none of it. There " +
@@ -1530,39 +1530,19 @@ func buildOperationCatalog() []*operation {
 				},
 				"integration": map[string]interface{}{
 					"type": "object",
-					"description": "Where this project's finished tasks land, and what is " +
-						"checked before they do, as {line: MAIN | PROJECT_BRANCH, " +
-						"projectBranchName, upstreamRef, mergeCheckCommand, " +
-						"mergeCheckTimeoutSeconds, landingCheckCommand, landingCheckTimeoutSeconds, landingCheck, landingCheckReason}. " +
-						"Landing settings fall back to the merge settings when null; landingCheck: NONE runs no landing " +
-						"check at all, so a task landing on the project branch runs only its own acceptance, and sending " +
-						"landingCheckCommand later (a command, or null) lifts it. The two halves are not the same decision. " +
+					"description": "Where this project's finished tasks land, as {line: MAIN | PROJECT_BRANCH, " +
+						"projectBranchName, upstreamRef}. What is checked before work lands is no longer set " +
+						"here: it is the project's landingPolicy (project_get), sealed by the owner at Start " +
+						"and changed with landing_policy_propose_change. The retired v1 check fields " +
+						"(mergeCheckCommand, mergeCheckTimeoutSeconds, landingCheckCommand, " +
+						"landingCheckTimeoutSeconds, landingCheck, landingCheckReason) are still accepted " +
+						"for older callers and change nothing on the server. " +
 						"THE LINE — line, projectBranchName, upstreamRef — is the account owner's " +
 						"to choose, and a request carrying one is refused whenever this tool is " +
 						"called from inside a session, which is every call you make: read it back " +
 						"from project_get, which carries it as `integration`, and say what you would " +
-						"change rather than changing it. THE MERGE CHECK — mergeCheckCommand, " +
-						"mergeCheckTimeoutSeconds, landingCheckCommand, landingCheckTimeoutSeconds — " +
-						"are yours to propose: this call first puts the " +
-						"project, what the check is now and what it would become on a confirmation " +
-						"card and BLOCKS until the owner answers, and the change takes effect only " +
-						"if they approve it. Nothing is written if they decline, and a second " +
-						"change is a second question — an approval covers the exact command and " +
-						"timeout it named and nothing else. Send mergeCheckCommand: null to remove " +
-						"the check. One exception needs no card: when this session is the project's " +
-						"coordinator, the line is PROJECT_BRANCH and a merge check is configured, a " +
-						"request whose integration names only landingCheckCommand, " +
-						"landingCheckTimeoutSeconds or landingCheck is written at once, because the " +
-						"merge check still guards main. It still needs the card on a MAIN line, with no " +
-						"merge check, from any other session, and once the owner has set the landing " +
-						"check themselves or through a card; project_get shows who set it last as " +
-						"integration.landingCheck {command, setBy: OWNER | CARD | START | COORDINATOR, " +
-						"setBySessionId, setAt}: a value the owner confirmed on the start card as you " +
-						"proposed it (START) stays yours to change, one they wrote themselves (OWNER) or " +
-						"approved on a card (CARD) does not. A card-less write also needs landingCheckReason, at most 280 " +
-						"characters: Orbit records it with the old and new value, your session and the time, " +
-						"project_get lists the records newest first as settingChanges, and the owner can put one " +
-						"back, after which that field needs the card again. The merge check itself always needs the card. Once a project has started integrating the line is locked, and " +
+						"change rather than changing it. A request naming a retired check field may " +
+						"still be put on a confirmation card, and nothing it names is applied. Once a project has started integrating the line is locked, and " +
 						"a request to move it is refused even from the owner: to change it, its " +
 						"project branch reaches main first.",
 				},
@@ -1855,7 +1835,12 @@ func buildOperationCatalog() []*operation {
 				"ONCE — it does not wait for the owner — with the request's itemId and any warnings: " +
 				"tasks set to start by hand (autoRunWhenReady=false), and a project branch with no " +
 				"merge check. The warnings are yours: the owner's card does not show " +
-				"them, so act on the ones that are right and leave the rest. The owner then sees a \"Start this project?\" card " +
+				"them, so act on the ones that are right and leave the rest. For a repository-backed project, " +
+				"send a landingPolicy: a short plain-English policyText saying what has to be verified before " +
+				"work lands (read the Repo Wiki with wiki_search for how this repository is checked), the " +
+				"authority to land with, and any hardGuardrails that must pass — the owner reviews it on the " +
+				"card and seals it at Start, and Orbit's Policy Gate then lands by it. It replaces the legacy " +
+				"mergeCheckCommand, which is still accepted. The owner then sees a \"Start this project?\" card " +
 				"with your settings as suggestions, may change any of " +
 				"them, and presses Start; you are told when the project starts. Suggest what you would " +
 				"choose and say why in one sentence. Asking " +
@@ -1911,6 +1896,43 @@ func buildOperationCatalog() []*operation {
 				},
 				"landingCheckTimeoutSeconds": map[string]interface{}{
 					"type": "integer", "minimum": 1, "description": "Landing check budget in seconds; null falls back to the merge check budget.",
+				},
+				"landingPolicy": map[string]interface{}{
+					"type": "object",
+					"description": "The landing policy you suggest for a repository-backed project, shown on " +
+						"the owner's Start card and sealed when they press Start; after that it is the owner's, " +
+						"and a change is proposed with landing_policy_propose_change.",
+					"properties": map[string]interface{}{
+						"policyText": map[string]interface{}{
+							"type": "string",
+							"description": "Required: what has to be verified before this project's work lands, " +
+								"in a few plain-English sentences.",
+						},
+						"authority": map[string]interface{}{
+							"type": "string",
+							"enum": []string{"AUTOMATIC", "ASK_OWNER"},
+							"description": "AUTOMATIC: land when the policy passes. ASK_OWNER: ask the owner " +
+								"before merging. Leave it out for ASK_OWNER.",
+						},
+						"hardGuardrails": map[string]interface{}{
+							"type":        "array",
+							"description": "Checks that must pass whatever the policy says.",
+							"items": map[string]interface{}{
+								"type": "object",
+								"properties": map[string]interface{}{
+									"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
+									"name":    map[string]interface{}{"type": "string", "description": "SHELL: its display name."},
+									"command": map[string]interface{}{"type": "string", "description": "SHELL: the command to run."},
+								},
+								"required": []string{"kind"},
+							},
+						},
+						"upstreamRef": map[string]interface{}{
+							"type":        "string",
+							"description": "The branch the policy lands into, as a full ref (refs/heads/…).",
+						},
+					},
+					"required": []string{"policyText"},
 				},
 				"mergeCheckTimeoutSeconds": map[string]interface{}{
 					"type":    "integer",
@@ -2735,9 +2757,12 @@ func buildOperationCatalog() []*operation {
 				"not on this list is refused with \"provider not available\". With `workspace` (one of this account's " +
 				"workspaces, by name or id) it answers instead for that workspace's runner: every provider × engine with " +
 				"`usable` true or false as SubAgent routing judges it (installed, signed in, quota, the SubAgent block " +
-				"list), a one-line `reason` when false, and the models usable there; the pair its sessions start on is " +
-				"marked `default`. Call it this way before delegate(workspace) or session_create on another workspace, " +
-				"to learn whether that machine can run what you mean to ask of it.",
+				"list), a one-line `reason` when false, the models usable there (`models`), and `withheld` " +
+				"(`[{model, reason}]`) for catalog models on a usable pair that are currently refused (for example, out " +
+				"of quota or unhealthy) so you can tell \"in the catalog but out of quota now\" from \"not in the " +
+				"catalog\"; the pair its sessions start on is marked `default`. Call it this way before " +
+				"delegate(workspace) or session_create on another workspace, to learn whether that machine can run what " +
+				"you mean to ask of it.",
 			"inputSchema": obj(map[string]interface{}{
 				"workspace": map[string]interface{}{"type": "string", "description": "A workspace of this account, by name or id: judge every provider × engine against its runner instead of listing them."},
 			}),
@@ -4219,13 +4244,27 @@ var projectCLICapabilities = []cliCapabilitySpec{
 	{Tool: "project_blocker_resolve", Argv: []string{"orbit", "project", "resolve-blocker"}, Usage: "orbit project resolve-blocker PROJECT_ID --blocker-id ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--blocker-id <id> (required; as 'orbit project get' spells it in blockers.open[].id)", "--reason <text> (required; why this no longer blocks)", "--json"}, Description: "End one of a project's open blockers, saying why it no longer blocks — the write half of what `orbit project get` shows in blockers.open. Run from inside a session it first puts the blocker and your reason on a confirmation card and waits for the account owner's answer: nothing is written if they decline, and the reason they give says what they want instead. Typed at a terminal outside a session there is nobody to ask and the resolution is written straight away, because that caller is the owner. Resolve one when you can say what changed — the work landed, the question was answered elsewhere, the condition no longer holds — and not to get past a wait you disagree with: a HUMAN_DECISION_REQUIRED blocker is the project asking for a judgment, and the card is where you argue for it rather than a formality around it. An agent's resolution records resolved_by = COORDINATOR with the reason it gave; a resolution is final, so an already-resolved blocker is refused rather than restated, and a condition that returns raises a new episode.", Mutates: true},
 	{Tool: "integration_request_promotion", Argv: []string{"orbit", "project", "request-promotion"}, Usage: "orbit project request-promotion PROJECT_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--reason <text> (required; why this promotion is needed now)", "--json"}, Description: "Request a promotion as the project's current coordinator conversation. Consumed once a candidate is created; normal checks and merge authorization still apply.", Mutates: true, SessionOnly: true},
 	{Tool: "integration_skip_merge_check", Argv: []string{"orbit", "project", "skip-merge-check"}, Usage: "orbit project skip-merge-check PROJECT_ID TASK_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "[task-id] (required; the DONE task whose failed landing should go on without the project's merge check)", "--reason <text> (required; why this check should not hold up this landing)", "--json"}, Description: "Queue ONE landing of a DONE task again with the project's merge check NOT RUN — skipped, never passed — and only with the account owner's yes. For the red that is about the check rather than the delivery: a command that cannot pass where the runner runs it. Every other door is wrong for that red: integration_retry runs the same command against the same machine and is red again by construction, task_reopen sends back work that is not at fault, and the check COMMAND is the owner's to change. Inside a session it first puts the project, the task, the check command and your reason on a confirmation card and waits for the owner's answer: a decline queues nothing and the landing stands as it failed. Typed at a terminal as yourself (`orbit login`) there is no card, because you are the person it would ask, and the row records you as the one who approved it. Only a landing that stopped on a check qualifies; a conflict is the branch's and an integration error is the machinery's (integration_retry answers those). The project's mergeCheckCommand setting is untouched: the next landing and every merge into main are checked as before, and the generation this queues records the skipped check, the reason and who approved it. Only the conversation the project is coordinated from may ask, and only where the failure is still the coordinator's to decide.", Mutates: true},
-	{Tool: "project_request_start", Argv: []string{"orbit", "project", "request-start"}, Usage: "orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]", Arguments: []string{"[project-id] (required)", "--line <PROJECT_BRANCH|MAIN> (leave it out to start with no line and no repository; the project lands on its own branch once a task commits)", "--project-branch-name <ref> (PROJECT_BRANCH only; a full refs/heads/... ref)", "--upstream-ref <ref> (the project's main branch, a full refs/heads/... ref and a suggestion: leave it out when project get shows integration.lastMainBranch; when that is null, read `git symbolic-ref --short refs/remotes/origin/HEAD` and pass origin/<name> as refs/heads/<name>)", "--max-concurrent-tasks <n> (required, 1-100)", "--merge-check-command <text>", "--merge-check-timeout-seconds <n> (that check's budget in seconds; leave it out for the one-hour default)", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--why <text> (required; shown to the owner on the card)", "--json"}, Description: "Ask the account owner to start the project this session coordinates. Until they start it, task_start is refused for its tasks; run this once the plan is written — the criteria stated, the work filed as tasks under the project, and every acceptance criterion served by at least one task. Orbit checks the plan first: a plan that is not ready is refused (START_REQUEST_NOT_READY) with every reason at once and what to do about each — no criteria or no tasks, a criterion no task serves, a task whose assignee is not on a runner, a project branch with no repository — and nothing is filed. A ready plan is filed and the command returns at once with the request's itemId and any warnings (tasks set to start by hand, a project branch with no merge check) — the coordinator's to act on, which the owner's card does not show; the owner sees a \"Start this project?\" card with the settings as suggestions, and the coordinator is told when the project starts. Asking again replaces the open request; changing the plan before the start voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
+	{Tool: "project_request_start", Argv: []string{"orbit", "project", "request-start"}, Usage: "orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]", Arguments: []string{"[project-id] (required)", "--line <PROJECT_BRANCH|MAIN> (leave it out to start with no line and no repository; the project lands on its own branch once a task commits)", "--project-branch-name <ref> (PROJECT_BRANCH only; a full refs/heads/... ref)", "--upstream-ref <ref> (the project's main branch, a full refs/heads/... ref and a suggestion: leave it out when project get shows integration.lastMainBranch; when that is null, read `git symbolic-ref --short refs/remotes/origin/HEAD` and pass origin/<name> as refs/heads/<name>)", "--max-concurrent-tasks <n> (required, 1-100)", "--merge-check-command <text>", "--merge-check-timeout-seconds <n> (that check's budget in seconds; leave it out for the one-hour default)", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--landing-policy <json object> | --landing-policy-file <path|-> ({policyText, authority?, hardGuardrails?, upstreamRef?}: the landing policy the owner seals at Start; for a repository-backed project, in place of --merge-check-command)", "--why <text> (required; shown to the owner on the card)", "--json"}, Description: "Ask the account owner to start the project this session coordinates. Until they start it, task_start is refused for its tasks; run this once the plan is written — the criteria stated, the work filed as tasks under the project, and every acceptance criterion served by at least one task. Orbit checks the plan first: a plan that is not ready is refused (START_REQUEST_NOT_READY) with every reason at once and what to do about each — no criteria or no tasks, a criterion no task serves, a task whose assignee is not on a runner, a project branch with no repository — and nothing is filed. A ready plan is filed and the command returns at once with the request's itemId and any warnings (tasks set to start by hand, a project branch with no merge check) — the coordinator's to act on, which the owner's card does not show; the owner sees a \"Start this project?\" card with the settings as suggestions, and the coordinator is told when the project starts. Asking again replaces the open request; changing the plan before the start voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
 	{Tool: "project_request_done", Argv: []string{"orbit", "project", "request-done"}, Usage: "orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]", Arguments: []string{"[project-id] (required)", "--judgment <text> (required; your call, shown first on the card)", "--gaps <json array> | --gaps-file - (required; one {criterionKey, title, whyNotProven, coordinatorChecked, evidenceRefs} per thing Orbit cannot prove, [] for none)", "--json"}, Description: "Ask the account owner to record the project this session coordinates done. Orbit records a project done by itself when it can prove every criterion; run this when it cannot and you have checked the project is done anyway, with your call in a sentence or two and one gap per thing Orbit cannot prove — the criterion's key, why Orbit cannot prove it, what you checked instead, and where that evidence is. Orbit checks the project first: one that is not ready is refused (DONE_REQUEST_NOT_READY) with every reason at once and what to do about each — a criterion its work has not met, a task running, queued or IN_PROGRESS, an item waiting on the owner, a landing or a merge into main in flight — and nothing is filed. A ready project is filed and the command returns at once with the request's itemId and a warning for every criterion not landed on main, with why; the owner sees an \"Is this project done?\" card and records the project done on it. Asking again replaces the open request; the project moving before the owner answers voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
 	{Tool: "project_request_reopen", Argv: []string{"orbit", "project", "request-reopen"}, Usage: "orbit project request-reopen PROJECT_ID --why TEXT --planned-work TEXT [--json]", Arguments: []string{"[project-id] (required)", "--why <text> (required; why the project should be reopened, shown on the card)", "--planned-work <text> (required; what you will do once it is reopened)", "--json"}, Description: "Ask the account owner to reopen a DONE or CANCELLED project. Run it when a write was refused with PROJECT_REOPEN_REQUIRED and the work changes that project's acceptance criteria. It returns at once. When the owner answers you are told: on Reopen, retry your write; on a decline, do not ask again; tell the person.", Mutates: true, SessionOnly: true},
 	{Tool: "project_merge_evidence", Argv: []string{"orbit", "project", "merge-evidence"}, Usage: "orbit project merge-evidence PROJECT_ID --requirement-id ID --target-branch REF --content-hash SHA256 [options]", Arguments: []string{"[project-id] (required)", "--requirement-id <text> (required)", "--target-branch <ref> (required)", "--content-hash <sha256> (required, 64 hex characters)", "--source <text>", "--detail <json> | --detail-file -", "--json"}, Description: "Record what a target branch was observed to CONTAIN — the merge half of a project's acceptance evidence. Hash the content you actually read (a normalized `git grep` result, a blob or tree digest, a rendered diff), never `git branch --contains`: after a squash merge that answer is a guaranteed false negative while the content is plainly there. Same content as the last observation and only the observation time moves; different content writes a new row one refGeneration up and advances the evidence version automatically. Nothing judges the observation: migration 0229 removed the project acceptance judgment, so this records what was seen and stops there.", Mutates: true},
 	{Tool: "project_create", Argv: []string{"orbit", "project", "create"}, Usage: "orbit project create --title TITLE [options]", Arguments: []string{"--title <text> (required)", "--goal <text> | --goal-file - (what the work is trying to achieve; max 4,000 characters)", "--acceptance-criteria-items <json array> | --acceptance-criteria-items-file - (every item requires text + verificationMethod)", "--instructions <text> | --instructions-file - (how the work is to be done; max 10,000 characters)", "--workspace-id <id> (open the coordinator in this workspace instead of in the calling session; needs orchestration enabled)", "--integration-line <MAIN|PROJECT_BRANCH>", "--project-branch <ref>", "--upstream-ref <ref>", "--merge-check-command <text>", "--merge-check-timeout-seconds <n>", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--escalate-after-seconds <n>", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Description: "Create a project under this runner's owner — the durable context a body of work is carried out from, as opposed to a task, which is one piece of that work. Use --acceptance-criteria-items for project outcomes; each item requires assertion text and a reader-facing verificationMethod. Nothing in Orbit evaluates them: migration 0229 removed the project acceptance judgment, so a criterion is a stated condition and no more. Inside a session it first puts a confirmation card in front of the user and waits for the answer: nothing is created if they decline. The project starts OPEN and holds no tasks; file them with `orbit task create --project-id <id>` afterwards. Inside a session the project is also bound to that session as its coordinator, and to the workspace it runs in, in the same write that creates it — so opening the coordinator later returns to this conversation rather than starting another; one session coordinates at most one project — record a second from the same conversation and it is refused ALREADY_COORDINATING, naming the project this session coordinates and carrying childSessionPrompt: unless that project is the one being created, ask the user, and on a yes `orbit session create --prompt-file -` with that prompt opens the child that records it and coordinates it (without session create, the user starts that session by hand) — and headless there is no session and so no such binding. --workspace-id says the coordinator belongs elsewhere: it OPENS the conversation there, since a project that names a coordination workspace has a coordinator, and it needs orchestration enabled because it names a workspace rather than inheriting one. The whole integration object — the line (where this project's finished tasks land, with the project branch and upstream as full refs), the merge check run on the combined tree before a landing, and the window an exception waits on the coordinator — is the account owner's at creation, so it is accepted at a terminal and refused for an agent session: a merge-check card names the project it changes and this one does not exist yet, and the line is decided at the first integration and locked from then on. A session sets the merge check afterwards with `orbit project update --merge-check-command`, which asks the owner first.", Mutates: true},
 	{Tool: "project_update", Argv: []string{"orbit", "project", "update"}, Usage: "orbit project update PROJECT_ID [options]", Arguments: []string{"[project-id] (required)", "--title <text>", "--goal <text> | --goal-file - | --clear-goal", "--acceptance-criteria-items <json array> | --acceptance-criteria-items-file - (structured whole replacement; text + verificationMethod required; only a tightening lands immediately, and [] drops every criterion, which is held)", "--instructions <text> | --instructions-file - | --clear-instructions", "--status <OPEN|DONE|CANCELLED>", "--integration-line <MAIN|PROJECT_BRANCH>", "--project-branch <ref>", "--upstream-ref <ref>", "--merge-check-command <text>", "--merge-check-timeout-seconds <n>", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--delivery-mode <PLATFORM|AGENT_PUSH>", "--expected-config-revision <n>", "--json"}, Description: "Update a project you own. The integration settings are two decisions in one object. THE LINE — --integration-line, --project-branch, --upstream-ref — is where this project's finished tasks land (MAIN, or a project branch that reaches main later), and it is the account owner's to choose: accepted at a terminal, refused for an agent session. Unchosen, it is decided at the first integration (code tasks that depend on one another go through a project branch) and locked from then on. --delivery-mode (PLATFORM: Orbit lands finished work; AGENT_PUSH: the agents push it to main themselves, MAIN line only) is the owner's in the same way, and stays changeable after the line locks. THE MERGE CHECK — --merge-check-command, --merge-check-timeout-seconds — is what runs on the combined tree before a landing, and inside a session it is yours to PROPOSE: this command first puts the project, the check as it stands and the check you are asking for on a confirmation card and waits for the account owner, and the change takes effect only if they approve it; nothing is written if they decline, and a second change is a second question, because an approval covers the exact command and timeout it named. At a terminal there is nobody to ask and the write goes straight through. Structured acceptance items are a whole-collection replacement, and only a tightening edit lands immediately — adding an item, reordering, or stepping an item's verificationMethod up the HUMAN → VERIFICATION → EXECUTABLE ladder. Any other edit (dropping an item, rewriting an item's text, or rewording verificationMethod any other way) is held as a proposal for the account owner to decide, reported as acceptanceCriteriaHold with the criteria left as they were; so [] drops every criterion rather than clearing the collection, and is held whenever there is one to drop. Every item requires text and verificationMethod; preserve ids from project_get to retain identity, omit id to add. Nothing evaluates them. At least one flag is required, and --expected-config-revision does not count as one. Only one --*-file flag per invocation, since they all read the same stdin.", Mutates: true},
 	{Tool: "project_delete", Argv: []string{"orbit", "project", "delete"}, Usage: "orbit project delete PROJECT_ID [--json]", Arguments: []string{"[project-id] (required)", "--json"}, Description: "Permanently delete an empty project in the account this runner belongs to. This cannot be undone. A project that still holds tasks is refused without deleting or detaching any of them, because a task's project records what that task is for; move those tasks to another project or delete them first.", Mutates: true},
+	{Tool: "project_landing_get", Argv: []string{"orbit", "project", "landings"}, Usage: "orbit project landings PROJECT_ID [--candidate-id ID] [--state STATE] [--json]", Arguments: []string{"[project-id] (required)", "--candidate-id <id> (read one candidate)", "--state <state> (only candidates in that state, such as AWAITING_OWNER or LANDED)", "--json"}},
+	{Tool: "project_landing_policy_get", Argv: []string{"orbit", "project", "landing-policy"}, Usage: "orbit project landing-policy PROJECT_ID [--json]", Arguments: []string{"[project-id] (required)", "--json"},
+		// No MCP tool stands beside it (catalogMCPExemptions), so its own flags are its schema.
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"project-id": map[string]interface{}{"type": "string", "description": "The project whose landing policy to read."},
+			},
+			"required":             []string{"project-id"},
+			"additionalProperties": false,
+		},
+		Description: "Read the landing policy a project's work is verified and landed by: policyRevision, authority (AUTOMATIC or ASK_OWNER), policyText, hardGuardrails, upstreamRef and confirmedAt. Logged in as yourself it is the full view from GET /projects/:id/landing-policy; inside a session it is the landingPolicy project_get serves, null when the project has none. Read it before proposing a change with `orbit project landing-propose`."},
+	{Tool: "landing_policy_propose_change", Argv: []string{"orbit", "project", "landing-propose"}, Usage: "orbit project landing-propose PROJECT_ID (--policy-text TEXT | --policy-text-file -) --reason TEXT [--authority AUTOMATIC|ASK_OWNER] [--hard-guardrails JSON] [--json]", Arguments: []string{"[project-id] (required)", "--policy-text <text> | --policy-text-file - (required; the proposed replacement policy text)", "--reason <text> (required; why the policy should change, shown to the owner)", "--authority <AUTOMATIC|ASK_OWNER>", "--hard-guardrails <json array> ({kind: SHELL, name, command} or {kind: REQUIRE_GITHUB_PR})", "--json"}, Mutates: true, SessionOnly: true},
+	{Tool: "landing_submit_candidate", Argv: []string{"orbit", "project", "landing-submit"}, Usage: "orbit project landing-submit PROJECT_ID (--task-ids ID1,ID2 | --commits JSON) [--note TEXT] [--json]", Arguments: []string{"[project-id] (required)", "--task-ids <id,id> (the DONE tasks to land together, comma-separated)", "--commits <json array> ({sha, taskId?, ref?} explicit source commits, instead of --task-ids)", "--note <text> (why this batch is ready to land)", "--json"}, Mutates: true, SessionOnly: true},
 }
 
 var notifyCLICapabilities = []cliCapabilitySpec{
@@ -5218,6 +5257,10 @@ var catalogMetadata = map[string]operationMeta{
 	"project_landing_get": {
 		Object: objectProject,
 		Intent: "Read a project's landing candidates, inspection plans, step liveness, and receipts.",
+	},
+	"project_landing_policy_get": {
+		Object: objectProject,
+		Intent: "Read the landing policy a project's work is verified and landed by.",
 	},
 	"policy_gate_submit_plan": {
 		Object: objectProject,

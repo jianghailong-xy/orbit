@@ -2703,8 +2703,12 @@ export interface RunnerEngineHealth {
   kimiRegion?: KimiRegion;
   /** OpenCode only: `opencode auth list` listed no provider key, neither in its auth store nor in its
    *  environment. `auth` stays `unknown`: OpenCode runs its own free models without a key, and a key in
-   *  its config file is not listed. Absent otherwise, and from an older runner. */
+   *  its config file is not listed. Absent otherwise, when the owner has Orbit keys that run on OpenCode,
+   *  and from an older runner. */
   openCodeNoKey?: true;
+  /** OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
+   *  (set by the server on runner views when local `auth` is not `yes`; never sent by runners or stored). */
+  openCodeOrbitKeys?: true;
   /** Codex, Claude Code, Antigravity, Kimi Code and Cursor CLI: the Default the owner removed from
    *  Orbit on this runner (`DELETE /runners/:id/accounts/:engine/default`), which `POST
    *  /runners/:id/accounts/:engine/default/restore` brings back. Present only while the runner reports
@@ -5573,6 +5577,12 @@ export interface IntegrationJobResultRequest {
   sourceFullyApplied?: boolean | null;
   /** How many files the merge would change, for the card the owner reads (§3.2). */
   filesChanged?: number | null;
+  /** With PREPARE_CANDIDATE READY: repo-relative changed file paths between baseSha and candidateCommitSha. */
+  changedPaths?: string[];
+  /** With PREPARE_CANDIDATE READY: bounded git diff --stat summary. */
+  diffStat?: string | null;
+  /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
+  diffExcerpt?: string | null;
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
@@ -5928,6 +5938,22 @@ export interface ProjectLandingPolicyDto {
   updatedAt: string | null;
 }
 
+/**
+ * The project's landing policy row as `project_get` and `project_landing_get` serve it beside
+ * their own facts: null when the project has no `ProjectLandingPolicy` row. `confirmedAt` null is
+ * a draft not yet sealed at Start. The full view stays on `GET /projects/:id/landing-policy`.
+ */
+export interface ProjectLandingPolicySummary {
+  policyRevision: number;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Effective upstream ref, resolved as `ProjectLandingPolicyDto.upstreamRef` is. */
+  upstreamRef: string;
+  confirmedAt: string | null;
+  updatedAt: string;
+}
+
 /** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
 export interface ShellInspectionStep {
   kind: 'SHELL';
@@ -6070,6 +6096,8 @@ export interface DeclineOrCancelLandingCandidateBody {
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {
   projectId: string;
+  /** The project's current landing policy, the ruler these candidates are judged against. */
+  landingPolicy: ProjectLandingPolicySummary | null;
   candidates: ProjectLandingCandidateDto[];
 }
 

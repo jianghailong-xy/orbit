@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,6 +64,16 @@ func TestAntigravityFailureRulesFromRecordedReports(t *testing.T) {
 	// A 401 without a recorded report keeps today's sign-in sentence and stays unclassified.
 	if got := antigravityTurnFailureOf(&agyErrorReport{ShortError: "Request had invalid authentication credentials.", ErrorCode: 401, Status: "UNAUTHENTICATED"}, "", now); got.Kind != "" || !isAuthError(got.Text) {
 		t.Fatalf("got %+v", got)
+	}
+	// Google's mid-turn 404 (production 2026-12-09) reads as what happened and what to do, with Google's words kept,
+	// from the report and from the ACP path's bare error alike; it stays unclassified and is no sign-in failure.
+	for _, got := range []engineFailure{
+		antigravityTurnFailureOf(&agyErrorReport{ShortError: agyEntityNotFound, ErrorCode: 404, Status: "NOT_FOUND"}, "", now),
+		antigravityTurnFailureOf(nil, " "+agyEntityNotFound+"\n", now),
+	} {
+		if got.Kind != "" || got.Text != agyEntityNotFoundText || !strings.Contains(got.Text, agyEntityNotFound) || isAuthError(got.Text) {
+			t.Fatalf("404 = %+v", got)
+		}
 	}
 }
 

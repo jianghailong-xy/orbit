@@ -110,6 +110,13 @@ class EngineErrorsTest {
         assertFalse(EngineErrors.isDroppedConnectionErrorText(null))
     }
 
+    /** Antigravity refusing a model and effort Google's model list briefly left out is retried (production 2026-12-09). */
+    @Test fun anAntigravityRefusedEffortIsRetried() {
+        val refused = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
+        assertTrue(EngineErrors.isRetryableApiErrorText(refused))
+        assertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"$refused\"."))
+    }
+
     @Test fun autoRetryRowsAreTitledAsTheCardIs() {
         assertEquals("Provider unavailable", EngineErrors.autoRetryTitle(false, "API Error: 529"))
         assertEquals("Connection dropped", EngineErrors.autoRetryTitle(false, "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"))

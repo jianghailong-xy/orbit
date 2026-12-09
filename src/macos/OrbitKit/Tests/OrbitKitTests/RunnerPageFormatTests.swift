@@ -344,8 +344,9 @@ final class RunnerPageFormatTests: XCTestCase {
                        RunnerPageFormat.Status(text: "Signed in", tone: .ok))
         XCTAssertEqual(RunnerPageFormat.engineStatus(try engine(wikova, "codex")),
                        RunnerPageFormat.Status(text: "2 accounts signed in", tone: .ok))
-        XCTAssertNil(RunnerPageFormat.engineStatus(try engine(wikova, "opencode")),
-                     "OpenCode's sign-in is its provider's, so the row says nothing about one")
+        XCTAssertEqual(RunnerPageFormat.engineStatus(try engine(wikova, "opencode")),
+                       RunnerPageFormat.Status(text: "Signed in", tone: .ok),
+                       "OpenCode with local credentials says Signed in")
 
         let mini = try macMini()
         XCTAssertEqual(RunnerPageFormat.engineStatus(try engine(mini, "claude")),

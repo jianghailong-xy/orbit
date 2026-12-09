@@ -2106,6 +2106,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// can be empty in it, so the probe that finds it signed in — after a sign-in from the web or one
 	// made in a terminal here — has the list re-read now, not at the next hourly tick.
 	engineHealth.onSignIn = func() { go refreshModelCatalog() }
+	// The third: an Antigravity account changing plans, which changes the list it may run. The
+	// probe's /usage read every five minutes carries the plan in its bucket set (a free account has
+	// its weekly bucket; a Pro one adds the 5-hour and third-party groups), so when that set is not
+	// the last reading's the account changed plans — re-read now rather than up to an hour from now.
+	engineHealth.onPlanChange = func() { go refreshModelCatalog() }
 	// The other way the catalog goes stale: this runner installs a newer engine, whose point is
 	// often a model the old CLI did not have. Every path that updates one ends in updateEngine, so
 	// they all report a version that really moved — the periodic pass, the idle retry, and the Engines

@@ -129,6 +129,10 @@ struct OrbitApp: App {
                 .environmentObject(updater)
                 .preferredColorScheme(model.preferredColorScheme)
                 .frame(width: 480, height: 560)
+                .onMacEscape(isEnabled: { true }) { window in
+                    window.close()
+                    return true
+                }
         }
 
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —

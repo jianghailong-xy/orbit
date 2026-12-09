@@ -11,7 +11,7 @@ const RUNNER_ORDER = [
   { id: 'runner-4', position: 3 },
 ];
 
-test('runner views hide the OpenCode no-key flag only when the owner can spend an Orbit key', async (t) => {
+test('runner views replace the OpenCode no-key flag with openCodeOrbitKeys when the owner can spend an Orbit key', async (t) => {
   const secretKey = process.env.PROVIDER_SECRET_KEY;
   process.env.PROVIDER_SECRET_KEY = 'test-master-key';
   t.after(() => {
@@ -20,8 +20,13 @@ test('runner views hide the OpenCode no-key flag only when the owner can spend a
   });
 
   const openCode = { engine: 'opencode', installed: true, version: '1.19.6', auth: 'unknown' };
-  const reported = { ...openCode, openCodeNoKey: true };
-  const runners = RUNNER_ORDER.slice(0, 2).map(({ id }) => ({ id, status: 'OFFLINE', engines: [reported] }));
+  const reportedNoKey = { ...openCode, openCodeNoKey: true };
+  const reportedProbeFailed = { ...openCode };
+  const withOrbitKeys = { ...openCode, openCodeOrbitKeys: true };
+  const runners = [
+    { id: 'runner-1', status: 'OFFLINE', engines: [reportedNoKey] },
+    { id: 'runner-2', status: 'OFFLINE', engines: [reportedProbeFailed] },
+  ];
   const keys = [
     { runtime: 'claude', enabled: true, apiKeyEnc: encryptSecret('sk-ant-oat01-test') },
   ];
@@ -48,14 +53,21 @@ test('runner views hide the OpenCode no-key flag only when the owner can spend a
   } as unknown as PrismaService;
   const service = new RunnersService(prisma);
 
-  assert.deepEqual((await service.listRunners('owner-1')).map(({ engines }) => engines), [[reported], [reported]]);
+  assert.deepEqual(
+    (await service.listRunners('owner-1')).map(({ engines }) => engines),
+    [[reportedNoKey], [reportedProbeFailed]],
+  );
   assert.equal(findKeys.mock.callCount(), 1);
 
   keys.push({ runtime: 'claude', enabled: true, apiKeyEnc: encryptSecret('sk-deepseek-test') });
-  assert.deepEqual((await service.listRunners('owner-1')).map(({ engines }) => engines), [[openCode], [openCode]]);
+  assert.deepEqual(
+    (await service.listRunners('owner-1')).map(({ engines }) => engines),
+    [[withOrbitKeys], [withOrbitKeys]],
+  );
   assert.equal(findKeys.mock.callCount(), 2);
-  assert.deepEqual((await service.getRunner('owner-1', 'runner-1')).engines, [openCode]);
-  assert.equal(reported.openCodeNoKey, true);
+  assert.deepEqual((await service.getRunner('owner-1', 'runner-1')).engines, [withOrbitKeys]);
+  assert.equal(reportedNoKey.openCodeNoKey, true);
+  assert.equal('openCodeOrbitKeys' in reportedNoKey, false);
 });
 
 test('reorderRunners handles workspaceless runners, filters invalid ids, and appends omissions', async () => {

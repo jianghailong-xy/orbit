@@ -7,6 +7,7 @@ import { DSH_KEY_ONLY_HINT, DSH_STATE_HINT, DSH_STATE_LABEL, dshRunnerState } fr
 import { encodeId } from '../lib/idCodec';
 import { runnersQuery } from '../lib/queries';
 import { engineVersionNumber, updateNoteOf } from '../lib/runnerEngines';
+import { RUNNER_ENGINE_USES_API_KEYS } from '../lib/runnerCopy';
 import { useToast } from '../lib/toast';
 import { EngineTile } from './ProviderGallery';
 import type { Runner } from './TasksSidePanel';
@@ -43,7 +44,7 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
   const status = installing
     ? { tone: 'blue' as const, label: 'Installing…' }
     : state === 'ready'
-      ? { tone: 'default' as const, label: 'Uses API keys' }
+      ? { tone: 'default' as const, label: RUNNER_ENGINE_USES_API_KEYS }
       : { tone: state === 'updateRunner' || state === 'unsupportedVersion' ? ('orange' as const) : ('default' as const), label: DSH_STATE_LABEL[state] };
   return (
     <div className="re-row" data-engine={AgentProvider.DSH}>

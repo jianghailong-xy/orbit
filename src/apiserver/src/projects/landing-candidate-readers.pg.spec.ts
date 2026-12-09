@@ -1,6 +1,6 @@
 /**
  * Agent-First Landing P1d (§7.3, §12 Phase 1): End-to-end PostgreSQL verification of all 16
- * project and landing readers wired to `ProjectLandingCandidate`:
+ * project and landing readers wired to `ProjectLandingCandidate`, plus `project_landing_get`:
  *
  *   1. in-flight-job-states.ts
  *   2. criterion-landing-reason.ts
@@ -18,6 +18,7 @@
  *  14. open-item-escalation.service.ts (X-E5 lease alarm for silent candidate job)
  *  15. managed-runner-work.ts (`INTEGRATION_JOB` for queued candidate job with null sessionId)
  *  16. push.service.ts (`needsYouSessions` for `AWAITING_OWNER`)
+ *  17. landing-candidate.service.ts (`GET /projects/:id/landings` serves `landingPolicy` beside `candidates`)
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-readers.pg.spec.ts
  */
@@ -55,6 +56,7 @@ import {
   IN_FLIGHT_CANDIDATE_STATES,
   isInFlightCandidateState,
 } from './in-flight-job-states';
+import { LandingCandidateService } from './landing-candidate.service';
 import { ensureLandingSession } from './landing-session';
 import { readLandingTimeline, sectionTitle } from './landing-timeline';
 import { readLandingView } from './landing-view';
@@ -550,4 +552,45 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
     where: { projectId, integrationJobId: landJobId, kind: 'LANDING_LEASE_EXPIRED', state: 'OPEN' },
   });
   assert.ok(leaseItem, 'LANDING_LEASE_EXPIRED open item must be persisted for the silent candidate job');
+
+  // ── 17. project_landing_get serves the project's landingPolicy beside its candidates ─────────
+  // listLandings reads only Prisma; the gate and verifier collaborators are never touched here.
+  const landings = new LandingCandidateService(db, {} as never, {} as never);
+  const noPolicy = await landings.listLandings({ ownerId, projectId });
+  assert.equal(noPolicy.landingPolicy, null, 'no ProjectLandingPolicy row reads as null');
+  assert.ok(noPolicy.candidates.some((c) => c.id === candidateId));
+
+  const sealedAt = new Date('2026-12-01T00:00:00.000Z');
+  const policyRow = await prisma.projectLandingPolicy.create({
+    data: {
+      projectId,
+      ownerId,
+      authority: 'AUTOMATIC',
+      policyText: 'Run the unit suite; escalate migrations to the Postgres specs.',
+      hardGuardrails: [{ kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' }],
+      policyRevision: 3,
+      confirmedAt: sealedAt,
+      confirmedByUserId: ownerId,
+    },
+  });
+  const expectedPolicy = {
+    policyRevision: 3,
+    authority: 'AUTOMATIC',
+    policyText: 'Run the unit suite; escalate migrations to the Postgres specs.',
+    hardGuardrails: [{ kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' }],
+    upstreamRef: 'refs/heads/main',
+    confirmedAt: sealedAt.toISOString(),
+    updatedAt: policyRow.updatedAt.toISOString(),
+  };
+  const owned = await landings.listLandings({ ownerId, projectId });
+  assert.deepEqual(owned.landingPolicy, expectedPolicy);
+  assert.ok(owned.candidates.some((c) => c.id === candidateId));
+  // A filter that matches no candidate still serves the policy (the empty-list early return).
+  const filtered = await landings.listLandings({ ownerId, projectId, state: 'LANDED' });
+  assert.deepEqual(filtered.candidates, []);
+  assert.deepEqual(filtered.landingPolicy, expectedPolicy);
+  // The runner door (`GET /runner/projects/:id/landings`) answers the same for a session of the project.
+  const agent = await landings.listLandingsForAgent({ ownerId, projectId, sessionId: coordinatorSessionId });
+  assert.deepEqual(agent.landingPolicy, expectedPolicy);
+  assert.ok(agent.candidates.some((c) => c.id === candidateId));
 });

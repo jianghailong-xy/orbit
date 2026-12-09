@@ -22,6 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
@@ -256,8 +258,11 @@ extension OrbitTokens {
         static let disabledFg = Color(light: Color.black.opacity(0.25), dark: Color.white.opacity(0.25))
 
         // MARK: Semantic tones (status dots, trailing notes, badges)
-        /// `--success`: Connected / healthy status text.
+        /// `--success`: Connected / healthy status text and Completed row pill ink.
         static let successFg = Color(light: OrbitTokens.hex(0x1A7F37), dark: OrbitTokens.hex(0x4AC26B))
+        /// `--success-bg`: Completed row pill fill in the `All` session list.
+        static let successBg = Color(light: OrbitTokens.hex(0xE8F6EC),
+                                     dark: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.18))
         /// `--error`: Not connected / error status text.
         static let errorFg = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
         /// `--warning`: Warning / amber status text.
@@ -274,6 +279,8 @@ extension OrbitTokens {
         static let itemGap: CGFloat = 12
         static let iconSlotWidth: CGFloat = 18
         static let checkSlotWidth: CGFloat = 14
+        /// `.scope-menu-check`: fixed trailing check slot for quiet choice rows.
+        static let scopeCheckSlotWidth: CGFloat = 12
         static let separatorMarginV: CGFloat = 6
         static let separatorMarginH: CGFloat = 12
         static let groupLabelPaddingV: CGFloat = 5
@@ -282,7 +289,7 @@ extension OrbitTokens {
         static let statusDotGap: CGFloat = 5
         static let trailingGap: CGFloat = 16
         static let chevronGap: CGFloat = 8
-        static let anchorGap: CGFloat = 6
+        static let anchorGap: CGFloat = 4
         static let submenuOverlap: CGFloat = 4
         static let shadowInset: CGFloat = 24
         static let defaultMinWidth: CGFloat = 180

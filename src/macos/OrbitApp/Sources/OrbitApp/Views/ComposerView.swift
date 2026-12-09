@@ -185,8 +185,9 @@ extension View {
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
         }
         #else
-        background(Color.primary.opacity(0.04), in: shape).clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+        // Web's `--bg-subtle` fill and `--border-subtle` edge (`.bg-tray`, `.wt-bar`), not a grey wash.
+        background(OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
+            .overlay(shape.strokeBorder(OrbitTokens.Palette.borderSubtle))
         #endif
     }
 
@@ -851,8 +852,10 @@ struct ComposerView: View {
         // the keystroke here: when the composer is focused and the clipboard holds an image, attach
         // it (web parity) and swallow the paste; anything else falls through to normal text paste.
         .onAppear {
-            if autoFocus { requestFocus() }
             #if os(macOS)
+            // A field just inserted is not in the window yet, and a focus set now is dropped (⌘N
+            // from a session opened a draft whose box never took the caret): ask on the next turn.
+            if autoFocus { DispatchQueue.main.async { requestFocus() } }
             guard pasteMonitor == nil else { return }
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
@@ -866,6 +869,8 @@ struct ComposerView: View {
                 attach(png)
                 return nil
             }
+            #else
+            if autoFocus { requestFocus() }
             #endif
         }
         .onChange(of: autoFocus) { _, now in

@@ -37,6 +37,13 @@ enum OrbitMenuTrailing: Equatable {
     case text(String, tone: OrbitMenuTone = .quiet)
     case status(String, tone: OrbitMenuTone)
     case badge(String, tone: OrbitMenuTone = .quiet)
+    /// Web `.scope-menu-check`: fixed-width trailing checkmark in `--text-2` (`12pt`), keeping
+    /// normal row ink and background rather than a blue selection pill. Always reserves its width
+    /// so switching selection never resizes the menu.
+    case check(Bool)
+    /// Web `.scope-menu-value` with a swatch dot: colored dot + truncated quiet label (e.g. the
+    /// active tag shown beside `Filter by Tag`).
+    case colorDotText(Color, String)
 }
 
 /// One node in an `OrbitMenu`: an action row, a cascading submenu, a section (with optional header
@@ -459,15 +466,16 @@ private struct OrbitMenuNativeNodes: View {
 
     @ViewBuilder
     private func nativeActionLabel(_ action: OrbitMenuAction) -> some View {
+        let isQuietChecked = action.trailing == .check(true)
         if let subtitle = action.subtitle, !subtitle.isEmpty {
             Text(action.title)
             Text(subtitle)
-            if action.selected {
+            if action.selected || isQuietChecked {
                 Image(systemName: "checkmark")
             } else if case let .system(name, _) = action.icon {
                 Image(systemName: name)
             }
-        } else if action.selected && action.checked == nil {
+        } else if (action.selected || isQuietChecked) && action.checked == nil {
             Label(action.title, systemImage: "checkmark")
         } else if case let .system(name, _) = action.icon {
             Label(action.title, systemImage: name)
@@ -482,6 +490,7 @@ private struct OrbitMenuNativeNodes: View {
             if case let .text(value, _) = sub.trailing { return value }
             if case let .status(value, _) = sub.trailing { return value }
             if case let .badge(value, _) = sub.trailing { return value }
+            if case let .colorDotText(_, value) = sub.trailing { return value }
             return nil
         }()
         if let trailingText, !trailingText.isEmpty {
@@ -584,6 +593,15 @@ final class MacOrbitMenuLevelState {
 final class MacOrbitMenuController {
     private static weak var activeController: MacOrbitMenuController?
 
+    /// Whether any floating `OrbitMenu` is currently open across the app.
+    static var isAnyMenuOpen: Bool { activeController?.isOpen == true }
+
+    /// Whether `window` is one of the currently open `OrbitMenu` panels.
+    static func owns(window: NSWindow?) -> Bool {
+        guard let window, let active = activeController else { return false }
+        return active.levels.contains { $0.panel === window }
+    }
+
     private final class Level {
         let depth: Int
         let panel: MacOrbitMenuPanel
@@ -644,6 +662,7 @@ final class MacOrbitMenuController {
             existing.close()
         }
         close()
+        OrbitTooltipController.shared.hide()
 
         guard let parentWindow = anchorView.window else {
             onClose()
@@ -960,7 +979,7 @@ final class MacOrbitMenuController {
 
         let (subSize, scrollable) = measureCard(
             entries: children,
-            minWidth: 160,
+            minWidth: 0,
             maxWidth: maxSubWidth,
             maxHeight: maxSubHeight,
             compact: parentLevel.compact,
@@ -1450,7 +1469,7 @@ private struct MacOrbitMenuActionRow: View {
         }
         .buttonStyle(.plain)
         .disabled(action.disabled)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits((isSelected || action.trailing == .check(true)) ? .isSelected : [])
     }
 }
 
@@ -1591,6 +1610,24 @@ private struct OrbitMenuTrailingView: View {
                 .padding(.vertical, 2)
                 .background(OrbitTokens.Palette.fillMuted, in: Capsule())
                 .fixedSize()
+        case let .check(isOn):
+            Image(systemName: "checkmark")
+                .font(.orbitMenuChevron)
+                .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Palette.text2)
+                .frame(width: OrbitTokens.Menu.scopeCheckSlotWidth)
+                .opacity(isOn ? 1 : 0)
+        case let .colorDotText(color, text):
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(disabled ? OrbitTokens.Menu.disabledFg : color)
+                    .frame(width: OrbitTokens.Menu.statusDotSize, height: OrbitTokens.Menu.statusDotSize)
+                Text(text)
+                    .font(.orbitMenuTrailing)
+                    .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Palette.text4)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: 113, alignment: .trailing)
         }
     }
 }
