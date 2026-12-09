@@ -23,12 +23,13 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { GUEST_PROMPT_OPTIMIZER_DAILY_USES, RunEventType } from '@orbit/shared';
-import { type PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { GUEST_PROMPT_OPTIMIZER_DAILY_USES, RunEventType, RunStatus } from '@orbit/shared';
+import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
+import { turnStateOfWord } from '../sessions/session-turn-state';
 import { GUEST_SESSION_NOT_SHARED } from './session-guests.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -92,7 +93,7 @@ test('guest ✦ Optimize: shared turns only, the door\'s 404, the guest\'s switc
       data: {
         id, ownerId: owner.id, creatorId: owner.id, workspaceId, assignedRunnerId: runnerId, title, prompt: title,
         provider: 'claude', providerBuiltin: true, model: 'claude-opus-4-1', permissionMode: 'acceptEdits',
-        dispatchOrigin: SessionDispatchOrigin.USER, status: RunStatus.AWAITING_INPUT, numTurns: 1, engineTurnActive: false,
+        dispatchOrigin: SessionDispatchOrigin.USER, turnState: turnStateOfWord(RunStatus.AWAITING_INPUT), numTurns: 1, engineTurnActive: false,
         runtimeSessionId: randomUUID(), startedAt: new Date(), recapText: RECAP,
       },
     });
