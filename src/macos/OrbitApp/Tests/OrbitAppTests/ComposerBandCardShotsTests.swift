@@ -7,7 +7,8 @@ import OrbitKit
 /// The composer band's card surface (`composerBandCard`: the Background row, the git bar, the Agents row…)
 /// drawn by the real Background tray on the console's white backdrop, light and dark, to set beside web's
 /// `.bg-tray` / `.wt-bar` (`--bg-subtle` fill, `--border-subtle` edge). PNGs land in
-/// `src/macos/build/evidence/composer-band-card/`; each frame's fill is printed as hex.
+/// `src/macos/build/evidence/composer-band-card/`; read their pixels off the PNG bytes (an sRGB
+/// conversion of `colorAt` shifts the dark values).
 @MainActor
 final class ComposerBandCardShotsTests: XCTestCase {
     private var dir: URL {
@@ -48,14 +49,6 @@ final class ComposerBandCardShotsTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: rep)
         let name = scheme == .dark ? "mac-dark" : "mac-light"
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("\(name).png"))
-        // Sample the backdrop and the card's fill well inside its edge (pixels, so scale the points).
-        let scale = CGFloat(rep.pixelsWide) / host.bounds.width
-        func hex(_ x: CGFloat, _ y: CGFloat) -> String {
-            guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return "?" }
-            return String(format: "%02x%02x%02x", Int(round(c.redComponent * 255)),
-                          Int(round(c.greenComponent * 255)), Int(round(c.blueComponent * 255)))
-        }
-        print("BAND-CARD \(name): backdrop=\(hex(4, 4)) fill=\(hex(400, 16 + 15)) edge-top=\(hex(400, 16))")
     }
 
     func testFrames() throws {
