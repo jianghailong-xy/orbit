@@ -282,13 +282,13 @@ describe('the wiki chat says the mode the session is actually running in', { tim
     expect(configs).toEqual([{ model: 'claude-haiku-4-5' }]);
   });
 
-  it('a pick travelling to the engine reads as switching, not as a gap that lasts', async () => {
+  it('a pick travelling to the engine is no gap: the capsule reads the mode picked (01-web-07)', async () => {
     await mount('S1chat', 'Auto');
     // The server stores the pick at once; the engine has not reported it yet.
     detail = { ...detail, permissionMode: 'plan' };
     await pickMode('Plan');
-    await waitForCapsule('Auto → Plan');
-    expect(capsule()?.dataset.modeGap).toBe('switching');
+    await waitForCapsule('Plan');
+    expect(capsule()?.dataset.modeGap).toBe('none');
     expect(configs).toEqual([{ permissionMode: 'plan' }]);
   });
 
