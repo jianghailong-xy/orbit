@@ -1621,8 +1621,10 @@ struct MacPagePanel: View {
     @AppStorage("orbit.scheduledChatWidth") private var scheduledChatWidth: Double = 400
     /// Dragged width of the Drive Chat right sidebar (`320...half window`, default `400`).
     @AppStorage("orbit.driveChatWidth") private var driveChatWidth: Double = DriveChatLogic.panelWidth
-    /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay is
-    /// visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
+    /// Width of the right-hand file preview panel, persisted across launches (web `orbit.htmlColWidth`).
+    @AppStorage(FilePreviewLogic.columnWidthKey) private var filePreviewColWidth: Double = FilePreviewLogic.columnDefaultWidth
+    /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay or
+    /// right-hand file preview is visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
     @State private var overlayDetailWidth: CGFloat?
     /// Measured outer panel width tracked ONLY while a floating right-sidebar overlay is visible.
     @State private var overlayContainerWidth: CGFloat?
@@ -1732,12 +1734,33 @@ struct MacPagePanel: View {
             && model.guestSessionID == nil
             && model.machineDraftRunnerID == nil
         let activeConversation = showsProjectColumnHost && model.selectedAgentSessionID != nil
+        let openFilePreview: FilePreviewRequest? = model.macFilePreviewPanelAvailable ? model.macFilePreview : nil
+        let filePreviewExpanded = openFilePreview != nil && model.macFilePreviewExpanded
+        let filePreviewLayout: FilePreviewLogic.PanelLayout? = openFilePreview.map { _ in
+            FilePreviewLogic.panelLayout(
+                availableDetailWidth: overlayDetailWidth.map(Double.init) ?? model.macProjectColumnLastDetailWidth,
+                savedWidth: filePreviewColWidth,
+                gap: Double(OrbitTokens.Space.panelGap)
+            )
+        }
+        let dockedFilePreview = openFilePreview != nil && (filePreviewExpanded || filePreviewLayout?.crowds == false)
+        let overlayFilePreview = openFilePreview != nil && !filePreviewExpanded && filePreviewLayout?.crowds == true
         let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
         let overlayTask = model.taskOverPageID != nil && !dockedTask
         let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && !model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
+        let filePreviewBack: FilePreviewBackTarget? = (openFilePreview != nil && model.macProjectColumnAddress != nil)
+            ? FilePreviewBackTarget(label: model.macProjectColumnTitle, onBack: { model.closeMacFilePreview() })
+            : nil
+        let filePreviewOnClose: () -> Void = {
+            if model.macProjectColumnAddress != nil {
+                model.closeMacFilePreviewAndProjectColumn()
+            } else {
+                model.closeMacFilePreview()
+            }
+        }
         let wikiChatOpen: (chat: WikiChatModel, space: WikiSpace)? = {
             guard section == .wiki,
                   let chat = model.wikiChat, chat.presented,
@@ -1754,7 +1777,8 @@ struct MacPagePanel: View {
         let driveRoot = section == .drive && model.drive?.place == .drive
         let driveChatOpen: WikiChatModel? = (driveRoot && model.driveChat?.presented == true) ? model.driveChat : nil
         let driveChatPlacement = driveChatOpen.map { MacRightSidebarLayout.chatPlacement(windowWidth: Double($0.windowWidth)) }
-        let hasRightSidebarOverlay = overlayTask
+        let hasRightSidebarOverlay = overlayFilePreview
+            || overlayTask
             || overlayProjectAddress != nil
             || wikiChatPlacement == .overlay
             || scheduledChatPlacement == .overlay
@@ -1779,31 +1803,70 @@ struct MacPagePanel: View {
                            maxWidth: detail ? nil : .infinity)
                 }
                 if detail {
-                    if !pageOnly {
+                    if !pageOnly && !filePreviewExpanded {
                         ListColumnDivider(width: Binding(get: { (listWidths[section] ?? range.ideal) + extraListWidth },
                                                          set: { listWidths[section] = max(range.min, $0 - extraListWidth) }),
                                           range: (range.min + extraListWidth)...(range.max + extraListWidth))
                     }
                     SectionDetail(section: section)
+                        .accessibilityHidden(filePreviewExpanded)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: filePreviewExpanded ? 0 : nil)
+                        .opacity(filePreviewExpanded ? 0 : 1)
+                        .allowsHitTesting(!filePreviewExpanded)
                         .clipped()
                 }
             }
             // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
             // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
-            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(width: filePreviewExpanded && !pageOnly ? width : nil, alignment: .leading)
+            .frame(minWidth: filePreviewExpanded && !pageOnly ? nil : 0,
+                   maxWidth: filePreviewExpanded && !pageOnly ? nil : .infinity,
+                   maxHeight: .infinity, alignment: .leading)
             // Content and column dividers always clip cleanly inside all four 12pt rounded corners of the card.
             .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
             .background { MacPanelSurface(radius: panelRadius) }
 
             // Shared docked right-sidebar shell: every macOS right sidebar renders as a separate
             // 12pt rounded card separated by the 8pt canvas gap (fixed spacer or PanelGapDivider).
-            if dockedTask {
+            if dockedFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+                if filePreviewExpanded {
+                    Spacer().frame(width: OrbitTokens.Space.panelGap)
+                    FilePreviewPanel(
+                        file: file,
+                        back: filePreviewBack,
+                        expanded: true,
+                        onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                        onClose: filePreviewOnClose
+                    )
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+                    .background { MacPanelSurface(radius: panelRadius) }
+                } else {
+                    let maxDocked = CGFloat(max(FilePreviewLogic.columnMinWidth, layout.maxDockedWidth))
+                    let widthBinding = Binding<CGFloat>(
+                        get: { CGFloat(layout.width) },
+                        set: { next in filePreviewColWidth = Double(next) }
+                    )
+                    MacRightSidebarDocked(
+                        sizing: .resizable(width: widthBinding, range: CGFloat(FilePreviewLogic.columnMinWidth)...maxDocked),
+                        radius: panelRadius
+                    ) {
+                        FilePreviewPanel(
+                            file: file,
+                            back: filePreviewBack,
+                            expanded: false,
+                            onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                            onClose: filePreviewOnClose
+                        )
+                    }
+                }
+            } else if openFilePreview == nil, dockedTask {
                 MacRightSidebarDocked(sizing: .resizable(width: taskSidebarWidthBinding, range: taskSidebarRange),
                                       radius: panelRadius) {
                     TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                 }
-            } else if let address = dockedProjectAddress {
+            } else if openFilePreview == nil, let address = dockedProjectAddress {
                 MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480),
                                       radius: panelRadius) {
                     SessionProjectPage(address: address, rowNavigation: .selection,
@@ -1846,7 +1909,18 @@ struct MacPagePanel: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
             // Shared narrow-window floating overlay shell (`MacFloatingPanelSurface`).
-            if overlayTask {
+            if overlayFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+                MacRightSidebarOverlay(width: max(0, CGFloat(layout.width)), radius: panelRadius,
+                                       onDismiss: { model.closeMacFilePreview() }) {
+                    FilePreviewPanel(
+                        file: file,
+                        back: filePreviewBack,
+                        expanded: false,
+                        onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                        onClose: filePreviewOnClose
+                    )
+                }
+            } else if openFilePreview == nil, overlayTask {
                 let desired = taskDetailWidth > 0 ? taskDetailWidth : 420
                 let available = Double(overlayContainerWidth ?? 0)
                 let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
@@ -1858,7 +1932,7 @@ struct MacPagePanel: View {
                                        onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
                     TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)
                 }
-            } else if let address = overlayProjectAddress {
+            } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
                 let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
                     desired: Double(projectColWidthBinding.wrappedValue),
@@ -1918,8 +1992,22 @@ struct MacPagePanel: View {
             if overlayContainerWidth != next { overlayContainerWidth = next }
         }
         .onExitCommand {
-            if showsProjectColumnHost, !dockedTask, !overlayTask, model.macProjectColumnAddress != nil {
+            if openFilePreview != nil {
+                model.closeMacFilePreview()
+            } else if showsProjectColumnHost, !dockedTask, !overlayTask, model.macProjectColumnAddress != nil {
                 model.setMacProjectColumnFolded(true)
+            }
+        }
+        .onChange(of: model.selectedAgentSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.selectedSection) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.composingAgentSession) { _, composing in if composing { model.closeMacFilePreview() } }
+        .onChange(of: model.guestSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.macFilePreview?.key) { _, key in
+            if key != nil, let last = model.macProjectColumnLastDetailWidth, last > 0 {
+                let measured = CGFloat(last)
+                if overlayDetailWidth != measured { overlayDetailWidth = measured }
+            } else if key == nil && !model.macProjectColumnOverlay && overlayDetailWidth != nil {
+                overlayDetailWidth = nil
             }
         }
         .padding(.top, panelInset)
@@ -1988,7 +2076,7 @@ struct MacPagePanel: View {
     private func applyDetailWidth(_ detailWidth: CGFloat) {
         model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                            columnWidth: Double(projectColWidthBinding.wrappedValue))
-        if model.macProjectColumnOverlay {
+        if model.macProjectColumnOverlay || model.macFilePreview != nil {
             if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
         } else if overlayDetailWidth != nil {
             overlayDetailWidth = nil

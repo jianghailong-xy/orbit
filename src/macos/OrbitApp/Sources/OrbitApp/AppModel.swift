@@ -189,6 +189,14 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    #if os(macOS)
+    /// The file currently open in the Mac's right-hand preview column beside a conversation
+    /// (mirrors web `lib/htmlFilePanel.ts` / `WorkspaceView.tsx`). Takes priority in the right
+    /// column slot over a docked task or project sessions column.
+    var macFilePreview: FilePreviewRequest?
+    /// Whether the right-hand file preview panel is expanded over the conversation pane.
+    var macFilePreviewExpanded = false
+    #endif
     /// The Settings row an `orbit-settings:` link asked to be shown: its page scrolls to it and flashes it, then
     /// clears this (`SettingsAnchorScroll`).
     var settingsAnchor: String?
@@ -4688,8 +4696,64 @@ final class AppModel {
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
+        if macFilePreview != nil { return false }
         guard let shown = macProjectColumnAddress else { return false }
         return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
+    }
+
+    /// Title of the project whose sessions column sits behind the file preview panel, for the
+    /// panel's `"‹ <Project>"` back button.
+    var macProjectColumnTitle: String {
+        guard let address = macProjectColumnAddress else { return "Project" }
+        let project = projects?.sidebarProjects.first { $0.id == address.projectID }
+            ?? projects?.project(address.projectID)
+        return project?.title
+            ?? projectSessions.first?.projectMembership?.projectTitle
+            ?? selectedAgentSessionID.flatMap { session(id: $0)?.projectMembership?.projectTitle }
+            ?? "Project"
+    }
+
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
+    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    var macFilePreviewPanelAvailable: Bool {
+        guard selectedSection == .agents,
+              !composingAgentSession,
+              guestSessionID == nil,
+              machineDraftRunnerID == nil,
+              let sid = selectedAgentSessionID else { return false }
+        return session(id: sid)?.effectiveLifecycleState != .trash
+    }
+
+    /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
+    /// already open (toggle behavior matching web `PreviewFileChip`).
+    func openMacFilePreview(_ request: FilePreviewRequest) {
+        if macFilePreview?.key == request.key {
+            closeMacFilePreview()
+            return
+        }
+        macFilePreview = request
+        if taskOverPageID != nil {
+            closeTaskOverPage()
+        }
+    }
+
+    /// Close the Mac's right-hand file preview column and reset its expanded state.
+    func closeMacFilePreview() {
+        if macFilePreview != nil { macFilePreview = nil }
+        if macFilePreviewExpanded { macFilePreviewExpanded = false }
+    }
+
+    /// Close button (`✕`) on the file preview column: closes the file and also folds an underlying
+    /// Project Sessions column, matching web `WorkspaceView.tsx` (`onClose`).
+    func closeMacFilePreviewAndProjectColumn() {
+        closeMacFilePreview()
+        if macProjectColumnAddress != nil {
+            setMacProjectColumnFolded(true)
+        }
+    }
+
+    func isMacFilePreviewOpen(key: String) -> Bool {
+        macFilePreview?.key == key
     }
 
     /// The address the Mac's conversation header button reads and toggles for `projectID`.
@@ -4702,9 +4766,15 @@ final class AppModel {
     /// conversation's project (floating on demand when narrow), or opens it if another (or no)
     /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
+        let wasShowingFile = macFilePreview != nil
+        closeMacFilePreview()
         if let current = nav.projectSessionsColumn,
            PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
-            setMacProjectColumnFolded(macProjectColumnVisibility.open)
+            if wasShowingFile {
+                setMacProjectColumnFolded(false)
+            } else {
+                setMacProjectColumnFolded(macProjectColumnVisibility.open)
+            }
         } else {
             nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
             setMacProjectColumnFolded(false)
@@ -5388,6 +5458,9 @@ final class AppModel {
     /// link was pressed in — never a section switch, so closing it is the page as it was. The Tasks
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
+        #if os(macOS)
+        closeMacFilePreview()
+        #endif
         if selectedSection == .agents, let sid = selectedAgentSessionID,
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
@@ -5465,12 +5538,18 @@ final class AppModel {
             closed: closed
         )
         if sessionChanged {
+            #if os(macOS)
+            closeMacFilePreview()
+            #endif
             if let taskID = autoTask {
                 openTaskOverPage(PublicID.toPublic(taskID))
             } else {
                 closeTaskOverPage()
             }
         } else if taskOverPageID == nil, let taskID = autoTask {
+            #if os(macOS)
+            guard macFilePreview == nil else { return }
+            #endif
             openTaskOverPage(PublicID.toPublic(taskID))
         }
     }

@@ -986,16 +986,41 @@ private struct MarkdownFileLinkView: View {
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
+    #if os(macOS)
+    @State private var macFallbackPreview: FilePreviewRequest?
+    #endif
     /// The bundle this link opens, once the folder route has said so; nil while unread, for a single
     /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
     @State private var folder: AttachmentFolder?
 
     private var attachmentID: String? { AttachmentLink.attachmentID(source: ref.href) }
     private var artifactPath: String? {
-        guard let sessionID = sessionPreview?.sessionID,
-              let url = URL(string: ref.href) else { return nil }
-        return AttachmentLink.runnerArtifactPath(url, sessionID: sessionID)
+        guard let sessionID = sessionPreview?.sessionID else { return nil }
+        if let url = URL(string: ref.href),
+           let legacy = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID) {
+            return legacy
+        }
+        return AttachmentLink.checkoutRelativeFilePath(ref.href)
     }
+    #if os(macOS)
+    private var previewRequest: FilePreviewRequest? {
+        guard !ref.isImage, expired == nil,
+              let kind = FilePreviewLogic.previewKind(name: fileName) else { return nil }
+        if let id = attachmentID {
+            return FilePreviewRequest(key: "attachment:\(id)", name: fileName, path: nil,
+                                      source: .attachment(id: id), kind: kind)
+        }
+        if let path = artifactPath, let sessionID = sessionPreview?.sessionID {
+            return FilePreviewRequest(key: "artifact:\(path)", name: fileName, path: path,
+                                      source: .artifact(sessionID: sessionID, path: path), kind: kind)
+        }
+        return nil
+    }
+
+    private var isOpenInPanel: Bool {
+        previewRequest.map { app?.isMacFilePreviewOpen(key: $0.key) == true } ?? false
+    }
+    #endif
     private var fileName: String { ref.fileName }
     private var label: String { ref.label.isEmpty ? fileName : ref.label }
     private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
@@ -1027,6 +1052,9 @@ private struct MarkdownFileLinkView: View {
                     .disabled(fetching)
                     .accessibilityLabel(fileName)
                     .accessibilityHint("Preview or open this file")
+                    #if os(macOS)
+                    .help(isOpenInPanel ? "Close \(fileName)" : (previewRequest != nil ? "Preview \(fileName)" : "Open \(fileName)"))
+                    #endif
             } else if let expired {
                 card
                     .accessibilityLabel(fileName)
@@ -1055,10 +1083,28 @@ private struct MarkdownFileLinkView: View {
                 }
             }
         )
+        #if os(macOS)
+        .sheet(item: $macFallbackPreview) { target in
+            FilePreviewDialogSheet(file: target)
+        }
+        #endif
     }
 
     private var card: some View {
-        VStack(spacing: 0) {
+        #if os(macOS)
+        let activeOpen = isOpenInPanel && image == nil
+        let cardFill = activeOpen ? OrbitTokens.Palette.brandTint : Color.editorSurface
+        let cardStroke: Color = image != nil ? Color.primary.opacity(0.10)
+            : expired != nil ? Color.secondary.opacity(0.6)
+            : activeOpen ? OrbitTokens.Palette.brandBorder
+            : canFetch ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.13)
+        #else
+        let cardFill = Color.editorSurface
+        let cardStroke: Color = image != nil ? Color.primary.opacity(0.10)
+            : expired != nil ? Color.secondary.opacity(0.6)
+            : canFetch ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.13)
+        #endif
+        return VStack(spacing: 0) {
             if let image {
                 Image(platformImage: image)
                     .resizable().scaledToFit()
@@ -1079,14 +1125,12 @@ private struct MarkdownFileLinkView: View {
             fileDetails
         }
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Color.editorSurface)
+        .background(cardFill)
         .clipShape(RoundedRectangle(cornerRadius: image == nil ? 9 : 14))
         .overlay {
             RoundedRectangle(cornerRadius: image == nil ? 9 : 14)
-                .strokeBorder(image != nil ? Color.primary.opacity(0.10)
-                    : expired != nil ? Color.secondary.opacity(0.6)
-                    : canFetch ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.13),
-                    style: StrokeStyle(lineWidth: 1, dash: expired != nil ? [3, 3] : []))
+                .strokeBorder(cardStroke,
+                              style: StrokeStyle(lineWidth: 1, dash: expired != nil ? [3, 3] : []))
         }
         .contentShape(Rectangle())
     }
@@ -1109,6 +1153,9 @@ private struct MarkdownFileLinkView: View {
                 Text(label)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    #if os(macOS)
+                    .foregroundStyle(isOpenInPanel && image == nil ? OrbitTokens.Palette.brand : Color.primary)
+                    #endif
                 if let expired {
                     Text(EvidenceFiles.expiredLine(expired.expiredAt))
                         .font(.orbitMeta)
@@ -1184,6 +1231,16 @@ private struct MarkdownFileLinkView: View {
     }
 
     private func fetch() {
+        #if os(macOS)
+        if let request = previewRequest {
+            if app?.macFilePreviewPanelAvailable == true {
+                app?.openMacFilePreview(request)
+            } else {
+                macFallbackPreview = request
+            }
+            return
+        }
+        #endif
         guard !fetching, let store else { return }
         fetching = true
         let id = attachmentID
