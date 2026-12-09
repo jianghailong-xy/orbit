@@ -26,14 +26,16 @@ struct WikiContentsColumn: View {
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
                     // `MacPagePanel.listLift` starts the column 7pt above the title bar's band; this puts the space
-                    // switcher's frame back at 38, wholly under the band (owner ruling E, 2026-12-03).
+                    // switcher's frame back at 38, wholly under the band (owner ruling E, 2026-12-03). The rows under
+                    // it stay on the web's (Home 82.5 down the window), so the gap below the switcher is 3pt.
                     columnHead(wiki)
                         .padding(.horizontal, 16)
                         .padding(.top, 7)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 3)
                 }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
