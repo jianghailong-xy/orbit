@@ -54,6 +54,8 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains(".modifier(FillParentWindowSizing())"),
                       "the preview opens over nearly the whole window, not at the sheet's minimum")
         XCTAssertTrue(sheet.contains(".presentationSizing(.fitted)"), "macOS 15 opens the sheet at its ideal size")
+        XCTAssertTrue(sheet.contains("?.contentLayoutRect.size ?? .zero"),
+                      "the preview takes the window's whole content area, edge to edge")
         XCTAssertTrue(sheet.contains("ZStack(alignment: .top) {"), "the top bar floats over the image")
         XCTAssertFalse(sheet.contains("VStack(spacing: 0) {\n            topBar"), "the top bar no longer takes its own row")
     }

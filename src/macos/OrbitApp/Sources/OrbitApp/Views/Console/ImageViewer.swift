@@ -917,29 +917,31 @@ struct MacImagePreviewSheet: View {
     }
 }
 
-/// Opens the preview over nearly the whole window it belongs to, as the web's lightbox covers its
-/// page, rather than at the sheet's 720×560 minimum, which left a wide screenshot unreadably small.
-/// A sheet reads its ideal size only at its first layout, so the parent window is read as it is built.
+/// Opens the preview over the whole of the window it belongs to, edge to edge, as the web's lightbox
+/// covers its page, rather than at the sheet's 720×560 minimum, which left a wide screenshot unreadably
+/// small. A sheet hangs from under the title bar and toolbar, so the room it can take is the window's
+/// content layout rect, not its frame. A sheet reads its ideal size only at its first layout, so the
+/// parent window is read as it is built.
 private struct FillParentWindowSizing: ViewModifier {
     @State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow
-        ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil })?.frame.size ?? .zero
-
-    private static let margin: CGFloat = 24
+        ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.size ?? .zero
 
     func body(content: Content) -> some View {
-        let width = max(720, parent.width - 2 * Self.margin)
-        let height = max(560, parent.height - 2 * Self.margin)
+        let known = parent != .zero
+        // A window smaller than the old minimum still gets a sheet that fits inside it.
+        let minWidth = known ? min(720, parent.width) : 720
+        let minHeight = known ? min(560, parent.height) : 560
         return Group {
             if #available(macOS 15.0, *) {
                 content
-                    .frame(minWidth: 720, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
-                           minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
+                    .frame(minWidth: minWidth, idealWidth: known ? parent.width : nil, maxWidth: .infinity,
+                           minHeight: minHeight, idealHeight: known ? parent.height : nil, maxHeight: .infinity)
                     .presentationSizing(.fitted)
             } else {
                 // macOS 14 has no fitted sizing: the sheet opens at its minimum, so that is the window's size.
                 content
-                    .frame(minWidth: parent == .zero ? 720 : width, maxWidth: .infinity,
-                           minHeight: parent == .zero ? 560 : height, maxHeight: .infinity)
+                    .frame(minWidth: known ? parent.width : 720, maxWidth: .infinity,
+                           minHeight: known ? parent.height : 560, maxHeight: .infinity)
             }
         }
     }
