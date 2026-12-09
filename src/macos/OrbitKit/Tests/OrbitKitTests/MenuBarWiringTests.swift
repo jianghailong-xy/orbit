@@ -30,9 +30,10 @@ final class MenuBarWiringTests: XCTestCase {
                       "MenuBarContent must render the Need you / All clear and Running KPI tiles")
         XCTAssertTrue(content.contains("NeedsYouLogic.banner(waiting: model.needsYouSessions)"),
                       "Need you tile must jump to the oldest waiting session or owner item")
-        XCTAssertTrue(content.contains("Open Orbit") && content.contains("New Session…")
-                      && content.contains("Search Sessions…") && content.contains("Quit Orbit"),
-                      "MenuBarContent must expose the core Mission Control launch and quit actions")
+        XCTAssertTrue(content.contains("Text(\"Orbitd\")")
+                      && content.contains("Open Orbitd") && content.contains("New Session…")
+                      && content.contains("Search Sessions…") && content.contains("Quit Orbitd"),
+                      "MenuBarContent must expose the Orbitd brand title and core launch/quit actions")
         XCTAssertTrue(content.contains("Start Runner") && content.contains("Restart") && content.contains("Stop"),
                       "RunnerTraySection must expose context-aware runner controls")
         XCTAssertTrue(content.contains("private enum MenuBarPalette"),
