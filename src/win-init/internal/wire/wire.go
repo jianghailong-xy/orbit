@@ -30,7 +30,8 @@ const (
 
 	FrameHeader       = 9 // stream, kind, length
 	MaxDataPayload    = 64 << 10
-	MaxControlPayload = 16 << 10
+	MaxControlPayload = 16 << 10  // what PID 1 takes from the guest
+	MaxOpenPayload    = 80 << 10  // what the agent takes from PID 1: an open carries a run request of up to MaxRunRequest
 	InitialCredit     = 256 << 10 // each direction of each stream starts with this much data credit
 	MaxStreams        = 32        // open streams at once, counted by PID 1
 )
@@ -42,6 +43,24 @@ const (
 	KilledSandboxStop = "SANDBOX_STOPPED"
 	KilledReset       = "SANDBOX_RESET"
 )
+
+// ValidID reports whether id is a command ID in the Linux format: 16 lowercase hex digits.
+func ValidID(id string) bool { return lowerHex(id, 16) }
+
+// ValidResetID reports whether r is a reset ID: 32 lowercase hex digits.
+func ValidResetID(r string) bool { return lowerHex(r, 32) }
+
+func lowerHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // WriteRecord writes one record in a single Write.
 func WriteRecord(w io.Writer, kind byte, p []byte) error {
@@ -94,8 +113,9 @@ type FrameError struct{ Msg string }
 
 func (e *FrameError) Error() string { return e.Msg }
 
-// ReadFrame reads one frame and checks its kind and size. io.EOF means the channel ended between frames.
-func ReadFrame(r io.Reader) (Frame, error) {
+// ReadFrame reads one frame and checks its kind and size, with control payloads of at most maxControl. io.EOF means
+// the channel ended between frames.
+func ReadFrame(r io.Reader, maxControl int) (Frame, error) {
 	var h [FrameHeader]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -108,9 +128,9 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	switch {
 	case f.Kind > KindControl:
 		return Frame{}, &FrameError{fmt.Sprintf("a frame of unknown kind %d", f.Kind)}
-	case f.Kind == KindControl && n > MaxControlPayload:
-		return Frame{}, &FrameError{fmt.Sprintf("a control frame of %d bytes is over the limit of %d", n, MaxControlPayload)}
-	case n > MaxDataPayload:
+	case f.Kind == KindControl && int64(n) > int64(maxControl):
+		return Frame{}, &FrameError{fmt.Sprintf("a control frame of %d bytes is over the limit of %d", n, maxControl)}
+	case f.Kind != KindControl && n > MaxDataPayload:
 		return Frame{}, &FrameError{fmt.Sprintf("a data frame of %d bytes is over the limit of %d", n, MaxDataPayload)}
 	}
 	f.Payload = make([]byte, n)
@@ -216,6 +236,9 @@ type Hello struct {
 	Proto        int    `json:"proto"`
 	Profile      string `json:"profile,omitempty"`
 	AgentVersion string `json:"agentVersion,omitempty"`
+	// Session is PID 1's nonce for this connection, which the agent's reply carries back. An agent hello with
+	// another session, or none, after the first is an agent that started again.
+	Session string `json:"session,omitempty"`
 }
 
 const Proto = 1

@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,11 +28,6 @@ const (
 	outputDrainAfterExit = time.Second
 	capNoticeRoom        = 256
 )
-
-var commandID = regexp.MustCompile(`^[0-9a-f]{16}$`)
-
-// ValidID reports whether id is a command ID in the Linux format.
-func ValidID(id string) bool { return commandID.MatchString(id) }
 
 type command struct {
 	id        string
@@ -269,7 +263,7 @@ func (a *Agent) finish(c *command, st exitStatus) {
 }
 
 func (a *Agent) lookup(id string) *command {
-	if !ValidID(id) {
+	if !wire.ValidID(id) {
 		return nil
 	}
 	a.mu.Lock()

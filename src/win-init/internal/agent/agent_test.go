@@ -294,10 +294,10 @@ func TestStreamZero(t *testing.T) {
 			return wire.Check{OK: true, Detail: strings.Join(nc.Blocked, ",")}
 		}
 	})
-	if err := h.c.SendControl(wire.Agent{Hello: &wire.Hello{Proto: wire.Proto}}); err != nil {
+	if err := h.c.SendControl(wire.Agent{Hello: &wire.Hello{Proto: wire.Proto, Session: "s1"}}); err != nil {
 		t.Fatal(err)
 	}
-	if m := h.control(); m.Hello == nil || m.Hello.AgentVersion != "test" {
+	if m := h.control(); m.Hello == nil || m.Hello.AgentVersion != "test" || m.Hello.Session != "s1" {
 		t.Fatalf("a hello got %+v", m)
 	}
 	if err := h.c.SendControl(wire.Agent{Ping: &wire.Ping{Seq: 41}}); err != nil {
@@ -345,7 +345,7 @@ func TestStreamZero(t *testing.T) {
 func TestRunRecordsAndExit(t *testing.T) {
 	h := newHarness(t, nil)
 	r := h.do(helperRun("print"))
-	if r.err != "" || r.started == nil || !ValidID(r.started.ID) || r.started.Offset != 0 {
+	if r.err != "" || r.started == nil || !wire.ValidID(r.started.ID) || r.started.Offset != 0 {
 		t.Fatalf("run got %+v", r)
 	}
 	if got := r.text(wire.KindStdout); got != "out\n" {
