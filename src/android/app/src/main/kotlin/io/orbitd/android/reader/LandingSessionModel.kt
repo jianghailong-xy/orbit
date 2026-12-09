@@ -615,8 +615,9 @@ object LandingSessionModel {
                 " · ${LandingSessionCopy.NOTHING_PUSHED_CLAUSE}"
             attempt.state == "CONFLICT" -> "${LandingSessionCopy.COULD_NOT_MERGE} · ${LandingSessionCopy.CONFLICT}"
             attempt.state == "ERROR" -> "${LandingSessionCopy.STOPPED_WITH_AN_ERROR} · ${LandingSessionCopy.NOTHING_PUSHED_CLAUSE}"
-            // A merge check that ended READY passed and waits for the owner: nothing stopped it.
-            attempt.kind == "CHECK_PROMOTION" && attempt.state == "READY" -> null
+            // A non-pushing check/prepare stage that ended READY passed: nothing stopped it.
+            attempt.kind in setOf("CHECK_PROMOTION", "PREPARE_CANDIDATE", "LANDING_STEP_SHELL") && attempt.state == "READY" -> null
+            attempt.state in setOf("LANDED", "ALREADY_LANDED", "NOTHING_TO_LAND") -> null
             else -> LandingSessionCopy.STOPPED_NOT_LANDED
         }
         val ready = attempt.state == "READY"
@@ -802,7 +803,8 @@ object LandingSessionModel {
     fun entryOk(entry: LandingEntry, jobKind: String): Boolean = when (entry.kind) {
         "CHECK_FINISHED" -> checkPassed(entry)
         "RESULT", "RESULT_FALLBACK" -> entry.data?.text("state").let { state ->
-            state in setOf("LANDED", "ALREADY_LANDED", "NOTHING_TO_LAND") || (jobKind == "CHECK_PROMOTION" && state == "READY")
+            state in setOf("LANDED", "ALREADY_LANDED", "NOTHING_TO_LAND") ||
+                (jobKind in setOf("CHECK_PROMOTION", "PREPARE_CANDIDATE", "LANDING_STEP_SHELL") && (state == "READY" || state == "PASSED"))
         }
         else -> false
     }

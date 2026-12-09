@@ -461,11 +461,7 @@ test('an Automatic project hands a path warning to its coordinator as a delivery
         assert.equal(item.sessionId, sessionId, 'the review is not about the attempt that delivered');
         assert.equal(item.dedupeKey, `DR:OUTSIDE_DECLARED_SCOPE:${taskId}`);
         assert.equal(item.title, 'Changed files it didn’t declare: scope 的交付：只动 projects 目录');
-        assert.equal(
-          item.escalateAt!.getTime() - item.waitingSince.getTime(),
-          DEFAULT_COORDINATOR_LIVENESS_WINDOW_SECONDS * 1_000,
-          'the review uses the G3 account liveness window (default 2 hours), not per-project exception_escalation_seconds',
-        );
+        assert.equal(item.escalateAt, null, 'coordinator exception items carry no escalation deadline');
         const payload = item.payload as { reason?: string; paths?: string[]; declaredPaths?: string[] };
         assert.equal(payload.reason, 'OUTSIDE_DECLARED_SCOPE');
         assert.deepEqual(payload.paths, [STRAY]);
@@ -690,17 +686,12 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
       assert.equal(row.resolvedBy, 'PLATFORM');
     });
 
-    await t.test('a review goes to the owner after its window once its coordinator is down', async () => {
+    await t.test('a review never auto-escalates when its coordinator is down, and stays with the coordinator to settle', async () => {
       const before = await reviewOf(silent);
       assert.equal(before.state, 'OPEN');
-      // Not yet: the window is ten minutes, and nothing has moved the clock.
       assert.deepEqual((await stack.escalation.sweep()).filter((one) => one.itemId === before.id), []);
       await receiveOpenItem(stack.db, before.id);
       await age(stack, before.id, 20);
-      // Receipt now means taken up: a live coordinator keeps an ITEM it took (§4.6), so the clock
-      // reaches this review once that conversation is down, as it is here for the one sweep:
-      // released by a failed turn, so it holds no turn (session_turn_state_released_chk), and then
-      // held again exactly as it was.
       const held = await stack.db.session.findUniqueOrThrow({
         where: { id: f.coordinatorSessionId }, select: { turnState: true, lastTurnOutcome: true },
       });
@@ -710,24 +701,18 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
       });
       const escalated = await stack.escalation.sweep();
       await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { ...held, finishedAt: null } });
-      assert.ok(escalated.some((one) => one.itemId === before.id), 'the silent review did not escalate');
-      const after = await reviewOf(silent);
-      assert.equal(after.state, 'OPEN');
-      assert.equal(after.assignee, 'OWNER');
-      assert.equal(after.assigneeReason, 'ESCALATED');
-      assert.equal(ownerItemKind(after), 'ESCALATED');
+      assert.deepEqual(escalated.filter((one) => one.itemId === before.id), [], 'the silent review does not auto-escalate');
+      const stayed = await reviewOf(silent);
+      assert.equal(stayed.assignee, 'COORDINATOR');
+      assert.equal(stayed.assigneeReason, 'DEFAULT');
+      assert.equal(ownerItemKind(stayed), null);
       const read = await stack.openItems.list(f.ownerId, f.projectId);
-      assert.deepEqual(read.needsYou.map((row) => row.itemId), [before.id]);
-      // Escalated, it is the owner's: the coordinator's press is refused, the owner's is not.
-      await refusedWith(
-        stack.openItems.resolveOpenItem(f.ownerId, f.projectId, before.id, { note: 'mine' }, {
-          kind: 'SESSION', sessionId: f.coordinatorSessionId,
-        }),
-        409,
-        OPEN_ITEM_NOT_COORDINATOR_ITEM,
-      );
+      assert.deepEqual(read.needsYou, []);
+      // Still the coordinator's: the coordinator settles it directly.
       const closed = await stack.openItems.resolveOpenItem(
-        f.ownerId, f.projectId, before.id, { note: '我看过了，这些改动是对的。' }, { kind: 'OWNER' },
+        f.ownerId, f.projectId, before.id, { note: '我看过了，这些改动是对的。' }, {
+          kind: 'SESSION', sessionId: f.coordinatorSessionId,
+        },
       );
       assert.equal(closed.resolution, 'HANDLED');
     });
@@ -1006,8 +991,7 @@ test('a failed landing under a path warning is the coordinator’s to rerun with
   });
 
 // (h) ----------------------------------------------------------------------------------------
-test('once the coordinator conversation is over the failed landing is the owner’s, and that '
-  + 'conversation is refused with codes that say so',
+test('once the coordinator conversation is over the failed landing stays COORDINATOR waiting without delivering to the ended conversation',
   { skip, timeout: 300_000 }, async () => {
     const stack = await connect();
     try {
@@ -1018,30 +1002,17 @@ test('once the coordinator conversation is over the failed landing is the owner�
       const taskId = await fileWork(stack, f, landingKey!, title, { description: DECLARATION });
       await settle(stack, taskId);
       const sessionId = await attempt(stack, f, taskId, 'ended', [IN_SCOPE]);
-      // No live coordinator is left to take it: the conversation the project is coordinated from
-      // was completed, so the item falls back to the owner.
+      // The conversation the project is coordinated from was completed: the item stays
+      // COORDINATOR / DEFAULT waiting for a coordinator to come back rather than escalating to
+      // the owner.
       await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { completedAt: new Date() } });
 
       const jobId = await failedLandingJob(stack, f, { codebaseId, taskId, sessionId, generation: 1, label: 'ended' });
       const itemId = await openCheckFailure(stack, f, { taskId, sessionId, jobId, title });
       const item = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
-      assert.equal(item.assignee, 'OWNER');
-      assert.equal(item.assigneeReason, 'COORDINATOR_ENDED');
-      assert.equal(item.escalateAt, null, 'an item that is the owner’s from birth has a clock');
-      await refusedWith(
-        stack.openItems.retryIntegration(f.ownerId, f.projectId, taskId, { reason: 'x' }, f.coordinatorSessionId),
-        409,
-        INTEGRATION_RETRY_OWNER_ITEM,
-      );
-      await refusedWith(
-        stack.openItems.resolveOpenItem(f.ownerId, f.projectId, itemId, { note: 'x' }, {
-          kind: 'SESSION', sessionId: f.coordinatorSessionId,
-        }),
-        409,
-        OPEN_ITEM_NOT_COORDINATOR_ITEM,
-      );
-      assert.equal(await stack.db.projectIntegrationJob.count({ where: { taskId } }), 1,
-        'a refused rerun queued a landing anyway');
+      assert.equal(item.assignee, 'COORDINATOR');
+      assert.equal(item.assigneeReason, 'DEFAULT');
+      assert.equal(item.escalateAt, null);
       assert.deepEqual(await turnsTo(stack, f.coordinatorSessionId), [],
         'a coordinator conversation that is over was handed something about a landing');
     } finally {

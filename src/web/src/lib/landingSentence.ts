@@ -24,6 +24,8 @@ export const LANDING_SENTENCE_COPY = {
   AND_NOTHING_WAS_PUSHED: 'and nothing was pushed',
   STOPPED_LANDING: 'Stopped landing',
   LANDING: 'Landing',
+  READY_TO_LAND: 'Ready to land',
+  AWAITING_YOUR_APPROVAL: 'awaiting your approval',
   STEPS: 'steps',
   STEP: 'step',
   GENERATION: 'Generation',
@@ -38,7 +40,7 @@ export interface SentencePart {
 }
 
 /** How a landing stands, for its sentence. */
-export type SentenceKind = 'LANDED' | 'ALREADY_LANDED' | 'NOTHING_TO_LAND' | 'MERGED' | 'NOT_LANDED' | 'STOPPED' | 'RUNNING';
+export type SentenceKind = 'LANDED' | 'ALREADY_LANDED' | 'NOTHING_TO_LAND' | 'MERGED' | 'NOT_LANDED' | 'STOPPED' | 'RUNNING' | 'AWAITING_OWNER';
 
 export interface SentenceFacts {
   kind: SentenceKind;
@@ -97,6 +99,8 @@ export function landingSentence(facts: SentenceFacts): SentencePart[] {
     }
     case 'STOPPED':
       return [plain(`${C.STOPPED_LANDING} `), strong(facts.task), plain('.')];
+    case 'AWAITING_OWNER':
+      return [plain(`${C.READY_TO_LAND} `), strong(facts.task), ...where(), plain(` · ${C.AWAITING_YOUR_APPROVAL}.`)];
     case 'RUNNING':
       return [plain(`${C.LANDING} `), strong(facts.task), ...(facts.line ? [plain(` ${C.ON} `), code(facts.line)] : []), plain('…')];
   }
@@ -124,14 +128,40 @@ function lastResult(landing: SessionLandingView): IntegrationTimelineEntry | nul
   return null;
 }
 
-/** The kind a settled landing's `settledAs` says. */
-export function settledSentenceKind(settledAs: string | null | undefined): SentenceKind {
+const CANDIDATE_SECTION_KINDS = new Set<string>([
+  'PREPARE_CANDIDATE',
+  'LANDING_STEP_SHELL',
+  'LAND_CANDIDATE',
+]);
+
+/** The kind a settled landing's `settledAs` (or Agent-First candidate state) says. */
+export function settledSentenceKind(
+  settledAs: string | null | undefined,
+  candidateState?: string | null,
+): SentenceKind {
   switch (settledAs) {
     case 'LANDED': return 'LANDED';
     case 'MERGED': return 'MERGED';
     case 'ALREADY_LANDED': return 'ALREADY_LANDED';
     case 'NOTHING_TO_LAND': return 'NOTHING_TO_LAND';
-    default: return 'STOPPED';
+    case 'AWAITING_OWNER': return 'AWAITING_OWNER';
+    default:
+      switch (candidateState) {
+        case 'LANDED': return 'LANDED';
+        case 'AWAITING_OWNER': return 'AWAITING_OWNER';
+        case 'PREPARING':
+        case 'PLANNING':
+        case 'VERIFYING':
+        case 'JUDGING':
+        case 'LANDING':
+        case 'PULL_REQUEST':
+          return 'RUNNING';
+        case 'FAILED':
+        case 'CONFLICT':
+          return 'NOT_LANDED';
+        default:
+          return 'STOPPED';
+      }
   }
 }
 
@@ -147,15 +177,22 @@ export function sentenceFacts(input: {
   const landing = input.landing;
   const result = landing ? lastResult(landing) : null;
   const sha = typeof result?.data?.landedSha === 'string' ? result.data.landedSha
-    : typeof result?.data?.targetShaBefore === 'string' ? result.data.targetShaBefore : null;
-  const targetRef = landing?.currentAttempt?.targetRef ?? null;
+    : typeof result?.data?.targetShaBefore === 'string' ? result.data.targetShaBefore
+      : landing?.candidate?.landedSha ?? null;
+  const targetRef = landing?.currentAttempt?.targetRef ?? landing?.candidate?.upstreamRef ?? null;
   const promotion = input.promotion ?? null;
+  const sections = landing?.timeline?.sections ?? [];
+  const isCandidate = landing?.subject === 'CANDIDATE'
+    || sections.some((section) => CANDIDATE_SECTION_KINDS.has(section.kind));
+  const tries = isCandidate
+    ? Math.max(1, sections.filter((section) => section.kind === 'LAND_CANDIDATE').length)
+    : (sections.length || 1);
   return {
     kind: input.kind,
     task: input.task,
     line: targetRef ? mainBranchName(targetRef) : null,
     sha: sha ? sha.slice(0, 7) : null,
-    tries: landing?.timeline?.sections.length ?? 1,
+    tries,
     merge: promotion ? {
       tasks: promotion.taskIds.length,
       sha: promotion.merged ? promotion.merged.sha.slice(0, 7) : null,

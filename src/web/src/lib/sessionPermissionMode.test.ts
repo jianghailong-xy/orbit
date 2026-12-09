@@ -148,8 +148,8 @@ describe('the transcript line for a mode change (B1), one per cause', () => {
     );
     expect(said(lines)).toEqual([
       'Mode set to [Auto] by you, on the web',
-      'Mode set to [Accept Edits] by you, on iOS',
-      'Mode set to [Plan] by you, on the Mac',
+      'Mode set to [Accept Edits] by you, on iPhone',
+      'Mode set to [Plan] by you, on Mac',
       'Mode set to [Auto] by you, on Android',
       'Mode set to [Plan] by you, in the terminal',
       'Mode set to [Auto] by you',

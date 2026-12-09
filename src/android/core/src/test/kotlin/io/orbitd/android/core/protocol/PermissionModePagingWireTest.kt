@@ -91,7 +91,7 @@ class PermissionModePagingWireTest {
         // first claim, in the mode asked for, says nothing.
         assertEquals(6 + 52, lines.size)
         assertEquals(lines.size, lines.map { it.key }.toSet().size)
-        assertEquals(listOf(", on the web", ", on iOS", ", on Android", ", on the web", ", on iOS", ", on Android").map { " by you$it" },
+        assertEquals(listOf(", on the web", ", on iPhone", ", on Android", ", on the web", ", on iPhone", ", on Android").map { " by you$it" },
             lines.subList(0, 6).map { it.after })
         assertTrue(lines.drop(6).all { it.text == "Mode set back to Auto by the runner — Claude had started in Default" })
         // Placed among rows by their moment: every line goes somewhere, once.

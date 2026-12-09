@@ -544,6 +544,7 @@ export interface StepJudgingReceipt {
 
 /** Render the mandatory Turn 2 (`JUDGING`) prompt reviewing every executed step receipt (D2). */
 export function renderPolicyGateJudgingPrompt(input: {
+  projectId: string;
   candidateId: string;
   candidateCommitSha: string;
   candidateTreeSha: string;
@@ -559,6 +560,7 @@ export function renderPolicyGateJudgingPrompt(input: {
     'Watch for false-green exit-0 runs (e.g. 0 tests executed, skipped suites) or missing/weak evidence.',
     'Then sign your verdict by calling `policy_gate_record_verdict` with verdict `PASS`, `FAIL`, or `NEEDS_OWNER`.',
     '',
+    `Project: ${input.projectId}`,
     `Candidate: ${input.candidateId}`,
     `candidateCommitSha: ${input.candidateCommitSha}`,
     `candidateTreeSha: ${input.candidateTreeSha}`,

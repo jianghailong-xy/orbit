@@ -168,9 +168,9 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         case scheduleRunStrip(runID: String)
         /// What that run reported, after its last event: placed at the run's end.
         case scheduleRunReport(runID: String)
-        case permissionModeChange(SessionPermissionModeChange)
-        /// A correction Claude refused (`PermissionModeRefusal`), placed at the runner's report.
-        case permissionModeRefusal(PermissionModeRefusal)
+        /// A line recording a change of the session's permission mode, or a correction Claude refused
+        /// (`PermissionModeLine.lines`), placed at its moment.
+        case permissionModeLine(PermissionModeLine)
 
         /// Historical records obey the conversation's creation boundary when placed by moment.
         /// A promotion approval placed by moment is a blocked candidate's record.
@@ -178,7 +178,7 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
             switch self {
             case .criteriaDecisionReceipt, .evidenceDecisionReceipt,
                  .acceptanceConfirmationReceipt, .ownerDecisionReceipt, .promotionReceipt,
-                 .coordinatorQuestionRecord, .promotionApproval, .permissionModeChange, .permissionModeRefusal:
+                 .coordinatorQuestionRecord, .promotionApproval, .permissionModeLine:
                 return true
             default:
                 return false
@@ -295,8 +295,7 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         case .scheduleChangeOpening:              return "schedule-change-opening"
         case .scheduleRunStrip(let runID):        return "schedule-run-strip-\(PublicID.storageKey(runID))"
         case .scheduleRunReport(let runID):       return "schedule-run-report-\(PublicID.storageKey(runID))"
-        case .permissionModeChange(let change): return change.rowID
-        case .permissionModeRefusal(let refusal): return refusal.rowID
+        case .permissionModeLine(let line):       return line.id
         }
     }
 }
@@ -464,7 +463,7 @@ public enum DeliveryAnchor {
              .promotionApproval, .promotionReceipt, .coordinatorQuestion,
              .coordinatorQuestionRecord, .escalatedItem, .fusePause, .ownerRequest, .crossingBatch,
              .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport,
-             .permissionModeChange, .permissionModeRefusal:
+             .permissionModeLine:
             return items.last?.id
         }
     }

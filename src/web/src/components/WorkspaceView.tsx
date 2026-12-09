@@ -87,6 +87,12 @@ import {
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
+import { replaceProjectCoordinator } from './CoordinatorChange';
+import {
+  CoordinatorWaitingStrip,
+  buildCoordinatorWaitingEntries,
+  type CoordinatorWaitingMode,
+} from './CoordinatorWaitingStrip';
 import {
   NEAR_BOTTOM,
   READER_INPUT_GRACE_MS,
@@ -1973,7 +1979,7 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
             <SidebarNavIcon name="projects" />
             {project.indicator && (
               <span
-                className={`session-project-status ${project.indicator}`}
+                className={`session-project-status ${project.indicator}${project.indicator === 'needs-you' && project.coordinatorDown === 'failed' && project.line.tone === 'failed' ? ' is-failed' : ''}`}
                 data-state={project.indicator}
                 aria-label="Waiting for you"
               />
@@ -9907,6 +9913,54 @@ export function WorkspaceView({
     if (!projectId || !selectedId || handoffAction.isPending) return;
     handoffAction.mutate({ projectId, action, sessionId: selectedId, successor });
   };
+  // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
+  const replaceCoordinatorMutation = useMutation({
+    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    onSuccess: (res) => {
+      refreshSessionLists();
+      qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
+      if (coordinatedProjectId) {
+        qc.invalidateQueries({ queryKey: ['projectOpenItems', coordinatedProjectId] });
+      }
+      if (res.sessionId) navigate(sessionPath(res.sessionId));
+    },
+    onError: (e: Error) => message.error('Could not start a new coordinator', e.message),
+  });
+  const coordinatedProject = coordinatedProjectId
+    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId) ?? null
+    : null;
+  const coordinatorWaitingMode: CoordinatorWaitingMode | null = useMemo(() => {
+    if (!selectedId || !coordinatedProjectId || selectedTrashed || coordinatorHandedOver) return null;
+    if (handoffRow?.projectMembership?.role && handoffRow.projectMembership.role !== 'COORDINATOR') return null;
+    if (coordinatedProject?.pausedAt && coordinatedProject.pausedReason === 'COORDINATOR_ENDED') return 'ended';
+    if (
+      handoffRow?.released === true
+      && !handoffRow.endReason
+      && handoffRow.lastTurnOutcome === 'FAILED'
+      && !handoffRow.retryAt
+    ) {
+      return 'failed';
+    }
+    return null;
+  }, [
+    selectedId,
+    coordinatedProjectId,
+    selectedTrashed,
+    coordinatorHandedOver,
+    handoffRow?.projectMembership?.role,
+    handoffRow?.released,
+    handoffRow?.endReason,
+    handoffRow?.lastTurnOutcome,
+    handoffRow?.retryAt,
+    coordinatedProject?.pausedAt,
+    coordinatedProject?.pausedReason,
+  ]);
+  const coordinatorWaitingEntries = useMemo(
+    () => coordinatorWaitingMode
+      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
+      : [],
+    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator],
+  );
   useEffect(() => {
     if (!followHandoff || followHandoff !== selectedId) return;
     if (coordinatorHandoff?.state === 'COMPLETED' && coordinatorHandoff.handedOverToSessionId) {
@@ -13946,6 +14000,19 @@ export function WorkspaceView({
           rows={pendingTrayRows}
           note={selectedEngine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null}
         />
+        {selectedId && coordinatorWaitingMode && (
+          <CoordinatorWaitingStrip
+            key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
+            mode={coordinatorWaitingMode}
+            entries={coordinatorWaitingEntries}
+            onStartNewCoordinator={
+              coordinatorWaitingMode === 'ended' && coordinatedProjectId
+                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                : undefined
+            }
+            startingCoordinator={replaceCoordinatorMutation.isPending}
+          />
+        )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
             waking, failed (with Retry), removed. */}
         {managed && managed.display.kind !== 'available' && !(bareMachine && managedSetup) && (

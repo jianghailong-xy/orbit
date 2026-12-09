@@ -170,3 +170,49 @@ test('a folder waits when a session in it is held by a full runner (board queue-
   // Without the set (an older caller), no folder waits.
   assert.deepEqual(build(), [['quiet', false], ['release', false]]);
 });
+
+test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED lands in Needs you', () => {
+  const older = new Date('2026-12-01T00:00:00Z');
+  const newer = new Date('2026-12-02T00:00:00Z');
+  const coord = (id: string, projectId: string, folderId: string | null, row: ListingRowFacts): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: older, createdAt: older, lastTurnAt: older, projectId, completedAt: null, row,
+  });
+  const worker = (id: string, projectId: string): ListingSession => ({
+    id, folderId: null, pinnedAt: null, listedAt: older, createdAt: older, lastTurnAt: older, projectId, completedAt: null,
+    row: FIXTURE.rows.none,
+  });
+  const plain: ListingSession = {
+    id: 'plain-newer', folderId: null, pinnedAt: null, listedAt: newer, createdAt: newer, lastTurnAt: newer,
+    projectId: null, completedAt: null, row: FIXTURE.rows.none,
+  };
+  const failedRow: ListingRowFacts = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null };
+  const retryingRow: ListingRowFacts = { ...failedRow, retryAt: new Date('2026-12-09T12:00:00Z'), status: 'FAILED' };
+  const built = buildSessionListing({
+    view: 'open',
+    workspaceId: 'here',
+    folderId: null,
+    sessions: [
+      plain,
+      coord('c-failed', 'p-failed', null, failedRow),
+      worker('w-failed', 'p-failed'),
+      coord('c-retrying', 'p-retrying', null, retryingRow),
+      worker('w-ended', 'p-ended'),
+      worker('w-ended-folder', 'p-ended-folder'),
+    ],
+    coordinators: new Map<string, ListingCoordinator | null>([
+      ['p-failed', { id: 'c-failed', workspaceId: 'here', folderId: null, pinnedAt: null, createdAt: older }],
+      ['p-retrying', { id: 'c-retrying', workspaceId: 'here', folderId: null, pinnedAt: null, createdAt: older }],
+      ['p-ended', { id: 'c-ended', workspaceId: 'here', folderId: null, pinnedAt: null, createdAt: older }],
+      ['p-ended-folder', { id: 'c-ended-folder', workspaceId: 'here', folderId: 'f1', pinnedAt: null, createdAt: older }],
+    ]),
+    folders: [{ id: 'f1', name: 'Ops' }],
+    pausedCoordinatorEnded: new Set(['p-ended', 'p-ended-folder']),
+    activity: { needsYou: new Set(), running: new Set(), jobs: new Set() },
+  });
+  const byId = new Map(built.entries.map((e) => [e.id, e.section]));
+  assert.equal(byId.get('p-failed'), 1, 'failed coordinator project lands in Needs you');
+  assert.equal(byId.get('p-ended'), 1, 'COORDINATOR_ENDED paused project lands in Needs you');
+  assert.equal(byId.get('p-retrying'), 3, 'retrying coordinator stays out of Needs you');
+  assert.equal(byId.get('plain-newer'), 3, 'healthy newer plain session stays in Today behind Needs you');
+  assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 1, 'folder tallies COORDINATOR_ENDED project');
+});

@@ -554,11 +554,11 @@ test('1. immediate semantic escalations (ask_owner, open_item_hand_over, GateVer
     }
   });
 
-test('2. crashed (FAILED), ended, and deleted coordinators trigger Dead-Man’s Switch immediately for landing and non-landing items with zero agent work',
+test('2. crashed (FAILED), ended, and deleted coordinators stay with COORDINATOR (never auto-escalated by sweep or tick)',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // 2a. Crashed (FAILED) coordinator: landing + TASK_FAILED + DELIVERY_REVIEW escalate immediately despite 24h project setting.
+      // 2a. Crashed (FAILED) coordinator: landing + TASK_FAILED + DELIVERY_REVIEW stay COORDINATOR.
       const wFailed = await world(stack, 'coord-failed', { projectEscalationSeconds: 86_400 });
       const taskFail = await openTaskFailedItem(stack, wFailed, 'failed-coord');
       const review = await openDeliveryReviewItem(stack, wFailed, 'failed-coord');
@@ -570,79 +570,53 @@ test('2. crashed (FAILED), ended, and deleted coordinators trigger Dead-Man’s 
       });
 
       const workBefore = await agentWork(stack.db);
+      const pushesBefore = stack.push.ownerItemIds.length;
       await stack.escalation.tick();
       const workAfter = await agentWork(stack.db);
-      await waitForPushes(stack.push, 3);
 
-      assert.deepEqual(workAfter, workBefore, 'G3: Dead-Man’s Switch writes zero turns, sessions, wakes, or deliveries');
+      assert.deepEqual(workAfter, workBefore, 'tick writes zero turns, sessions, wakes, or deliveries');
+      assert.equal(stack.push.ownerItemIds.length, pushesBefore, 'no owner escalation push sent');
 
       const expectedIds = [taskFail.itemId, review.itemId, landingFail.itemId].sort();
       const list = await stack.openItems.list(wFailed.ownerId, wFailed.projectId);
-      assert.deepEqual(list.needsYou.map((r) => r.itemId).sort(), expectedIds);
-      assert.equal(list.withCoordinator.length, 0);
-      for (const row of list.needsYou) {
-        assert.equal(row.assignee, 'OWNER');
-        assert.equal(row.assigneeReason, 'ESCALATED');
-        assert.equal(row.coordinatorHealthReason, 'COORDINATOR_SESSION_FAILED');
-        assert.equal(row.coordinatorHealthDetail, 'Coordinator session failed');
-        assert.equal(row.deadMansSwitch?.reason, 'COORDINATOR_SESSION_FAILED');
+      assert.deepEqual(list.needsYou, []);
+      assert.deepEqual(list.withCoordinator.map((r) => r.itemId).sort(), expectedIds);
+      for (const row of list.withCoordinator) {
+        assert.equal(row.assignee, 'COORDINATOR');
+        assert.equal(row.assigneeReason, 'DEFAULT');
+        assert.equal(row.escalateAt, null);
       }
+      assert.deepEqual(await stack.escalation.sweep(), []);
 
-      const signals = await readOwnerDecisionSignals(stack.db, wFailed.ownerId, { sessionIds: [wFailed.coordinatorSessionId] });
-      const signalItems = signals.flatMap((s) => s.items ?? []);
-      assert.deepEqual(signalItems.map((i) => i.itemId).sort(), expectedIds);
-      for (const item of signalItems) {
-        assert.equal(item.coordinatorHealthReason, 'COORDINATOR_SESSION_FAILED');
-        assert.equal(item.coordinatorHealthDetail, 'Coordinator session failed');
-      }
-
-      for (const id of expectedIds) {
-        const pushEntry = stack.push.ownerAlerts.find((entry) => entry.itemId === id);
-        assert.ok(pushEntry?.alert, `push sent for ${id}`);
-        assert.equal(pushEntry!.alert!.title, 'Now yours — coordinator session failed');
-      }
-
-      // Idempotent second tick writes nothing and sends no duplicate push.
-      const pushesBeforeSecond = stack.push.ownerItemIds.length;
-      const second = await stack.escalation.sweep();
-      assert.deepEqual(second, []);
-      assert.equal(stack.push.ownerItemIds.length, pushesBeforeSecond);
-
-      // 2b. Ended coordinator (`completedAt`) triggers COORDINATOR_SESSION_ENDED immediately.
+      // 2b. Ended coordinator (`completedAt`) stays COORDINATOR (handled by coordinator-ended pause).
       const wEnded = await world(stack, 'coord-ended', { projectEscalationSeconds: 86_400 });
       const endedItem = await openTaskFailedItem(stack, wEnded, 'ended-coord');
       await stack.db.session.update({
         where: { id: wEnded.coordinatorSessionId },
         data: { turnState: null, completedAt: new Date(), finishedAt: new Date(), endReason: 'user_completed' },
       });
-      const endedSwept = await stack.escalation.sweep();
-      assert.equal(endedSwept.length, 1);
-      assert.equal(endedSwept[0]!.itemId, endedItem.itemId);
-      assert.equal(endedSwept[0]!.healthReason, 'COORDINATOR_SESSION_ENDED');
-      await stack.push.service.notifyOwnerItem(endedItem.itemId);
-      const endedAlert = stack.push.ownerAlerts.find((entry) => entry.itemId === endedItem.itemId);
-      assert.equal(endedAlert?.alert?.title, 'Now yours — the coordinator conversation ended');
+      assert.deepEqual(await stack.escalation.sweep(), []);
+      const endedRow = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: endedItem.itemId } });
+      assert.equal(endedRow.assignee, 'COORDINATOR');
+      assert.equal(endedRow.assigneeReason, 'DEFAULT');
 
-      // 2c. Deleted coordinator (`deletedAt`) triggers COORDINATOR_SESSION_DELETED immediately.
+      // 2c. Deleted coordinator (`deletedAt`) stays COORDINATOR.
       const wDeleted = await world(stack, 'coord-deleted', { projectEscalationSeconds: 86_400 });
       const deletedItem = await openDeliveryReviewItem(stack, wDeleted, 'deleted-coord');
       await stack.db.session.update({
         where: { id: wDeleted.coordinatorSessionId },
         data: { deletedAt: new Date() },
       });
-      const deletedSwept = await stack.escalation.sweep();
-      assert.equal(deletedSwept.length, 1);
-      assert.equal(deletedSwept[0]!.itemId, deletedItem.itemId);
-      assert.equal(deletedSwept[0]!.healthReason, 'COORDINATOR_SESSION_DELETED');
-      await stack.push.service.notifyOwnerItem(deletedItem.itemId);
-      const deletedAlert = stack.push.ownerAlerts.find((entry) => entry.itemId === deletedItem.itemId);
-      assert.equal(deletedAlert?.alert?.title, 'Now yours — coordinator session was deleted');
+      assert.deepEqual(await stack.escalation.sweep(), []);
+      const deletedRow = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: deletedItem.itemId } });
+      assert.equal(deletedRow.assignee, 'COORDINATOR');
+      assert.equal(deletedRow.assigneeReason, 'DEFAULT');
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('3. coordinator runner offline >15m triggers COORDINATOR_RUNNER_OFFLINE immediately (and <=15m does not)',
+test('3. coordinator runner offline >15m stays with COORDINATOR and never auto-escalates',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -651,105 +625,120 @@ test('3. coordinator runner offline >15m triggers COORDINATOR_RUNNER_OFFLINE imm
       const review = await openDeliveryReviewItem(stack, w, 'offline-runner');
       const conflict = await openLandingFailureItem(stack, w, 'offline-runner', 'CONFLICT');
 
-      // Offline 10 minutes (<= 15m threshold): must NOT trigger yet.
-      await stack.db.runner.update({
-        where: { id: w.runnerId },
-        data: { status: RunnerStatus.OFFLINE, lastHeartbeatAt: new Date(Date.now() - 10 * MINUTE) },
-      });
-      assert.deepEqual(await stack.escalation.sweep(), [], 'runner offline 10m (<=15m) must not escalate');
-
-      // Offline 16 minutes (> 15m threshold): triggers immediately for all three items.
       await stack.db.runner.update({
         where: { id: w.runnerId },
         data: { status: RunnerStatus.OFFLINE, lastHeartbeatAt: new Date(Date.now() - 16 * MINUTE) },
       });
       const workBefore = await agentWork(stack.db);
+      const pushesBefore = stack.push.ownerItemIds.length;
       await stack.escalation.tick();
       const workAfter = await agentWork(stack.db);
-      await waitForPushes(stack.push, 3);
 
-      assert.deepEqual(workAfter, workBefore, 'G3: runner-offline sweep writes zero agent work');
+      assert.deepEqual(workAfter, workBefore);
+      assert.equal(stack.push.ownerItemIds.length, pushesBefore);
 
       const ids = [taskFail.itemId, review.itemId, conflict.itemId].sort();
       const list = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual(list.needsYou.map((r) => r.itemId).sort(), ids);
-      for (const row of list.needsYou) {
-        assert.equal(row.coordinatorHealthReason, 'COORDINATOR_RUNNER_OFFLINE');
-        assert.equal(row.coordinatorHealthDetail, 'Coordinator runner has been offline for more than 15 minutes');
-      }
-      for (const id of ids) {
-        const entry = stack.push.ownerAlerts.find((a) => a.itemId === id);
-        assert.equal(entry?.alert?.title, 'Now yours — coordinator runner offline >15m');
+      assert.deepEqual(list.needsYou, []);
+      const rows = await stack.db.projectOpenItem.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, assignee: true, assigneeReason: true, escalateAt: true },
+      });
+      assert.deepEqual(rows.map((r) => r.id).sort(), ids);
+      for (const row of rows) {
+        assert.equal(row.assignee, 'COORDINATOR');
+        assert.equal(row.assigneeReason, 'DEFAULT');
+        assert.equal(row.escalateAt, null);
       }
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('4. idle coordinator with zero activity escalates past platform/account liveness window and ignores per-project exception_escalation_seconds',
+test('4. idle coordinator never auto-escalates; legacy auto-escalated rows are reclaimed to COORDINATOR while explicit HANDED_OVER stays OWNER',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // 4a. Per-project exception_escalation_seconds = 300s is ignored; default 2h account window governs.
-      const wDefault = await world(stack, 'idle-default-2h', { projectEscalationSeconds: 300 });
-      const taskFail = await openTaskFailedItem(stack, wDefault, 'idle-2h');
-      const review = await openDeliveryReviewItem(stack, wDefault, 'idle-2h');
-      const landingFail = await openLandingFailureItem(stack, wDefault, 'idle-2h', 'CHECK_FAILED');
+      const w = await world(stack, 'idle-and-reclaim', { projectEscalationSeconds: 300 });
+      const taskFail = await openTaskFailedItem(stack, w, 'idle-2h');
+      const review = await openDeliveryReviewItem(stack, w, 'idle-2h');
+      const landingFail = await openLandingFailureItem(stack, w, 'idle-2h', 'CHECK_FAILED');
 
       for (const id of [taskFail.itemId, review.itemId, landingFail.itemId]) {
-        await ageItem(stack.db, id, 15 * MINUTE);
+        await ageItem(stack.db, id, 3 * HOUR);
       }
-      assert.deepEqual(
-        await stack.escalation.sweep(),
-        [],
-        '15m > per-project 5m timer, but < 2h platform default: must NOT escalate',
-      );
-
-      // Age past 2 hours (2h + 1m) with zero coordinator turns or tool activity -> escalates.
-      for (const id of [taskFail.itemId, review.itemId, landingFail.itemId]) {
-        await ageItem(stack.db, id, 2 * HOUR);
-      }
-      const workBefore = await agentWork(stack.db);
+      const pushesBefore = stack.push.ownerItemIds.length;
       await stack.escalation.tick();
-      const workAfter = await agentWork(stack.db);
-      await waitForPushes(stack.push, 3);
-      assert.deepEqual(workAfter, workBefore);
-
-      const listDefault = await stack.openItems.list(wDefault.ownerId, wDefault.projectId);
-      assert.deepEqual(
-        listDefault.needsYou.map((r) => r.itemId).sort(),
-        [taskFail.itemId, review.itemId, landingFail.itemId].sort(),
-      );
-      for (const row of listDefault.needsYou) {
-        assert.equal(row.coordinatorHealthReason, 'COORDINATOR_IDLE_NO_ACTIVITY');
-        assert.equal(row.coordinatorHealthDetail, 'No coordinator turns or tool activity for 2h');
-      }
-      for (const id of [taskFail.itemId, review.itemId, landingFail.itemId]) {
-        const entry = stack.push.ownerAlerts.find((a) => a.itemId === id);
-        assert.equal(entry?.alert?.title, 'Now yours — coordinator idle with no activity for 2h');
-      }
-
-      // 4b. Optional account-level setting (`User.preferences.coordinatorLivenessWindowSeconds = 600`)
-      // overrides the 2h default even when per-project exception_escalation_seconds is 86400 (24h).
-      const wAccount = await world(stack, 'idle-account-10m', {
-        projectEscalationSeconds: 86_400,
-        accountLivenessWindowSeconds: 600,
+      assert.equal(stack.push.ownerItemIds.length, pushesBefore);
+      const listAfterIdle = await stack.openItems.list(w.ownerId, w.projectId);
+      assert.deepEqual(listAfterIdle.needsYou, []);
+      const idleRows = await stack.db.projectOpenItem.findMany({
+        where: { id: { in: [taskFail.itemId, review.itemId, landingFail.itemId] } },
+        select: { id: true, assignee: true, assigneeReason: true },
       });
-      const acctItem = await openTaskFailedItem(stack, wAccount, 'acct-10m');
+      assert.equal(idleRows.length, 3);
+      for (const row of idleRows) {
+        assert.equal(row.assignee, 'COORDINATOR');
+        assert.equal(row.assigneeReason, 'DEFAULT');
+      }
 
-      await ageItem(stack.db, acctItem.itemId, 5 * MINUTE);
-      assert.deepEqual(await stack.escalation.sweep(), [], '5m < account 10m window');
+      // Seed legacy auto-escalated OWNER rows (as older builds or replicas could leave open)
+      // alongside one deliberate coordinator HANDED_OVER row.
+      await stack.db.projectOpenItem.update({
+        where: { id: taskFail.itemId },
+        data: {
+          assignee: 'OWNER',
+          assigneeReason: 'ESCALATED',
+          escalatedAt: new Date(Date.now() - HOUR),
+          payload: {
+            how: 'SESSION_FAILED',
+            deadMansSwitch: {
+              reason: 'COORDINATOR_IDLE_NO_ACTIVITY',
+              detail: 'No coordinator turns or tool activity for 2h',
+              livenessWindowSeconds: 7200,
+              triggeredAt: new Date().toISOString(),
+            },
+          },
+        },
+      });
+      await stack.db.projectOpenItem.update({
+        where: { id: review.itemId },
+        data: { assignee: 'OWNER', assigneeReason: 'COORDINATOR_ENDED', escalatedAt: null, escalateAt: null },
+      });
+      await stack.openItems.handOver(w.ownerId, w.projectId, landingFail.itemId, {
+        note: 'Needs owner credentials on the build host',
+      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
 
-      await ageItem(stack.db, acctItem.itemId, 6 * MINUTE);
-      const acctSwept = await stack.escalation.sweep();
-      assert.equal(acctSwept.length, 1);
-      assert.equal(acctSwept[0]!.itemId, acctItem.itemId);
-      assert.equal(acctSwept[0]!.healthReason, 'COORDINATOR_IDLE_NO_ACTIVITY');
-      assert.equal(acctSwept[0]!.healthDetail, 'No coordinator turns or tool activity for 10m');
+      const reclaimed = await stack.escalation.reclaimAutoEscalated();
+      assert.deepEqual(
+        reclaimed.filter((r) => r.projectId === w.projectId).map((r) => r.itemId).sort(),
+        [taskFail.itemId, review.itemId].sort(),
+        'only auto-escalated rows are reclaimed back to COORDINATOR',
+      );
+      const listAfterReclaim = await stack.openItems.list(w.ownerId, w.projectId);
+      assert.deepEqual(listAfterReclaim.needsYou.map((r) => r.itemId), [landingFail.itemId],
+        'explicit HANDED_OVER stays with OWNER');
+      const reclaimedRows = await stack.db.projectOpenItem.findMany({
+        where: { id: { in: [taskFail.itemId, review.itemId] } },
+        select: { id: true, assignee: true, assigneeReason: true, escalatedAt: true, escalateAt: true, payload: true },
+      });
+      assert.equal(reclaimedRows.length, 2);
+      for (const row of reclaimedRows) {
+        assert.equal(row.assignee, 'COORDINATOR');
+        assert.equal(row.assigneeReason, 'DEFAULT');
+        assert.equal(row.escalatedAt, null);
+        assert.equal(row.escalateAt, null);
+      }
+      const reclaimedTask = reclaimedRows.find((r) => r.id === taskFail.itemId)!;
+      assert.equal((reclaimedTask.payload as Record<string, unknown>)?.deadMansSwitch, undefined);
 
-      await stack.push.service.notifyOwnerItem(acctItem.itemId);
-      const acctAlert = stack.push.ownerAlerts.find((a) => a.itemId === acctItem.itemId);
-      assert.equal(acctAlert?.alert?.title, 'Now yours — coordinator idle with no activity for 10m');
+      // Once the coordinator is idle between turns, deliverToIdleCoordinators hands it both reclaimed items.
+      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null } });
+      await stack.openItems.deliverToIdleCoordinators();
+      const deliveries = await stack.db.projectOpenItemDelivery.findMany({
+        where: { itemId: { in: [taskFail.itemId, review.itemId] }, sessionId: w.coordinatorSessionId, returnedAt: null },
+      });
+      assert.equal(deliveries.length, 2, 'deliverToIdleCoordinators delivered both reclaimed items');
     } finally {
       await stack.db.$disconnect();
     }

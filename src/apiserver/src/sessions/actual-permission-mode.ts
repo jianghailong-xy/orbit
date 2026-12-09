@@ -173,13 +173,16 @@ export async function recordCorrectionRefusal(
  *    the mode they were handed, which the claim recorded already;
  *  - a runner's own correction (`permission_mode_corrected`, carrying `mode`): RUNNER_CORRECTION;
  *  - a correction Claude refused (`permission_mode_correction_failed`): onto the report it answers.
+ * Returns whether any of it was written: the session's mode and its changes then read differently, which no event
+ * of the batch says to a client holding its detail, so the batch announces the row (IngestOutcome.sessionUpdated).
  */
 export async function recordEngineReportedModes(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   sessionId: string,
   events: ReadonlyArray<{ type: string; seq: number; payload?: unknown }>,
-): Promise<void> {
+): Promise<boolean> {
   let respawned = false;
+  let written = false;
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.type !== RunEventType.SYSTEM) continue;
     const payload = (e.payload ?? {}) as {
@@ -190,13 +193,16 @@ export async function recordEngineReportedModes(
     } else if (payload.subtype === 'agent_tools') {
       const report = payload.agentTools as { engine?: unknown; permissionMode?: unknown } | null | undefined;
       if (report?.engine !== CLAUDE_REPORT_ENGINE) continue;
-      await recordActualPermissionMode(db, sessionId, report.permissionMode, respawned ? 'RESPAWN' : 'ENGINE_REPORT');
+      if (await recordActualPermissionMode(db, sessionId, report.permissionMode, respawned ? 'RESPAWN' : 'ENGINE_REPORT')) {
+        written = true;
+      }
     } else if (payload.subtype === PERMISSION_MODE_CORRECTED_EVENT_SUBTYPE) {
-      await recordActualPermissionMode(db, sessionId, payload.mode, 'RUNNER_CORRECTION');
+      if (await recordActualPermissionMode(db, sessionId, payload.mode, 'RUNNER_CORRECTION')) written = true;
     } else if (payload.subtype === PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE) {
-      await recordCorrectionRefusal(db, sessionId, payload);
+      if (await recordCorrectionRefusal(db, sessionId, payload)) written = true;
     }
   }
+  return written;
 }
 
 /** The engine name a Claude Code Agent Tools report carries (runner-go providerClaude). */

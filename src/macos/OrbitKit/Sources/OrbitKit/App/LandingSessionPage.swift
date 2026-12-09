@@ -577,8 +577,10 @@ public extension LandingPageCopy {
             failure = "\(LandingPageCopy.couldNotMerge) · \(LandingPageCopy.conflict)"
         } else if attempt.state == "ERROR" {
             failure = "\(LandingPageCopy.stoppedWithAnError) · \(LandingPageCopy.nothingPushedClause)"
-        } else if attempt.kind == "CHECK_PROMOTION" && attempt.state == "READY" {
-            // A merge check that ended READY passed and waits for the owner: nothing stopped it.
+        } else if ["CHECK_PROMOTION", "PREPARE_CANDIDATE", "LANDING_STEP_SHELL"].contains(attempt.kind) && attempt.state == "READY" {
+            // A non-pushing check/prepare stage that ended READY passed: nothing stopped it.
+            failure = nil
+        } else if ["LANDED", "ALREADY_LANDED", "NOTHING_TO_LAND"].contains(attempt.state) {
             failure = nil
         } else {
             failure = LandingPageCopy.stoppedNotLanded

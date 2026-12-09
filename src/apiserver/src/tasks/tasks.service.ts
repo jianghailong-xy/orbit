@@ -2969,6 +2969,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       .then(() => this.runIdle?.tick())
       .then(() => this.lineBlocked?.tick())
       .then(() => this.evidenceQueue?.deliverToIdleCoordinators())
+      .then(() => this.openItems?.deliverToIdleCoordinators())
       .then(() => this.evidenceReviews?.deliverOwedTo())
       .then(() => this.evidenceReviews?.deliverSendBacksOwedTo())
       .then(() => this.confirmationReviews?.deliverOwedTo())

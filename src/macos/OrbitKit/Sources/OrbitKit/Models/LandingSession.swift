@@ -317,8 +317,9 @@ public struct IntegrationTimelineEntry: Codable, Equatable, Sendable {
             return checkPassed
         case "RESULT", "RESULT_FALLBACK":
             guard let state = data?["state"]?.stringValue else { return false }
+            let readyOkKinds = ["CHECK_PROMOTION", "PREPARE_CANDIDATE", "LANDING_STEP_SHELL"]
             return ["LANDED", "ALREADY_LANDED", "NOTHING_TO_LAND"].contains(state)
-                || (jobKind == "CHECK_PROMOTION" && state == "READY")
+                || (readyOkKinds.contains(jobKind) && (state == "READY" || state == "PASSED"))
         default:
             return false
         }
