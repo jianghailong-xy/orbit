@@ -353,6 +353,7 @@ struct SettingsMacSandboxesPage: View {
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .lineLimit(1)
+                    .layoutPriority(1)
                 Button { openSession(sessionID) } label: {
                     Text(label)
                         .font(.orbitNote)
@@ -393,6 +394,11 @@ struct SettingsMacSandboxesPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Keep 3-column grid alignment with Linux rows above (matching web `.sandbox-meters`).
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: 1)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 12)
