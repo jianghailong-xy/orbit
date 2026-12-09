@@ -130,7 +130,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         row.open()
     }
 
-    private func shoot(_ app: AppModel, _ name: String) throws {
+    private func shoot(_ app: AppModel, _ name: String) async throws {
         for scheme in [ColorScheme.light, .dark] {
             let content = HStack(spacing: 0) {
                 ScheduledMacPage().frame(width: 600)
@@ -150,7 +150,8 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
             // Long enough for the views' reads (detail, change, the run's session) to come back and draw.
             for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
-                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+                // Sleep, not spin the run loop: the views' reads resume on the main actor, which a spinning test holds.
+                try await Task.sleep(nanoseconds: 150_000_000)
             }
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
@@ -166,13 +167,13 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         let app = try await app(now: Date())
         // 01 ①: today's ticked run row.
         try click(app, group: .today, title: "Engine version bump")
-        try shoot(app, "1-today-run-row")
+        try await shoot(app, "1-today-run-row")
         let console = app.consoleRegistry?.peek("S-run")
         print("Run column: columnSessionID=\(app.scheduled?.columnSessionID ?? "nil") console=\(console != nil) "
               + "items=\(console?.state.items.count ?? -1) errorText=\(app.scheduled?.errorText ?? "nil")")
         // 02 ①: tomorrow's row of the same schedule.
         try click(app, group: .tomorrow, title: "Engine version bump")
-        try shoot(app, "2-tomorrow-schedule-row")
+        try await shoot(app, "2-tomorrow-schedule-row")
         print("Not started column: change=\(String(describing: app.scheduled?.changes["sch-bump"])) "
               + "errorText=\(app.scheduled?.errorText ?? "nil")")
         let direct = await app.scheduled?.changeConversation("sch-bump")
@@ -181,7 +182,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         print("Direct change read: \(String(describing: direct)) errorText=\(app.scheduled?.errorText ?? "nil")")
         // 02 ①: Schedule › swaps the column for the schedule's detail.
         app.scheduled?.inspectedAsSchedule = true
-        try shoot(app, "3-schedule-detail")
+        try await shoot(app, "3-schedule-detail")
         print("Shots written to \(dir.path); requests: \(server?.requests ?? [])")
     }
 }
