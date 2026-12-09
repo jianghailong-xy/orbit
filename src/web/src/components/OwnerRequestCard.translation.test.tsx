@@ -94,6 +94,38 @@ describe('an owner request in the owner’s language', () => {
     expect(h.text()).not.toContain('Open the console');
   });
 
+  it('translates each key’s label on a multi-key SECRET, and sends every key by the name it was filed under', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/runners') return [{ id: 'run1', name: 'hpc-01', displayName: 'HPC' }] as never;
+      if (path === '/account-secrets') return { secrets: [] } as never;
+      return undefined as never;
+    });
+    await draw(request({
+      kind: 'SECRET',
+      options: null,
+      recommendedOption: null,
+      secretSpec: { name: 'Access key ID', runnerId: 'run1', envVar: 'R2_ACCESS_KEY_ID' },
+      secretSpecs: [
+        { name: 'Access key ID', envVar: 'R2_ACCESS_KEY_ID' },
+        { name: 'Secret access key', envVar: 'R2_SECRET_ACCESS_KEY' },
+      ],
+      translation: { lang: OWNER_LANG, secretKeys: [{ name: 'ID de clé d’accès' }, { name: 'Clé d’accès secrète' }] },
+    }));
+    expect(h.text()).toContain('ID de clé d’accès R2_ACCESS_KEY_ID');
+    expect(h.text()).toContain('Clé d’accès secrète R2_SECRET_ACCESS_KEY');
+    const inputs = [...h.el().querySelectorAll<HTMLInputElement>('.owner-request-keys input[type="password"]')];
+    expect(inputs).toHaveLength(2);
+    for (const [index, value] of ['id-canary', 'secret-canary'].entries()) {
+      await h.type(value, `.owner-request-keys .owner-request-key:nth-child(${index + 1}) input[type="password"]`);
+    }
+    await h.press('Provide 2 keys');
+    const post = apiMock.mock.calls.find(([p]) => String(p) === '/owner-requests/req1/secret');
+    expect(post?.[1]).toEqual({ method: 'POST', body: { keys: [
+      { name: 'Access key ID', value: 'id-canary' },
+      { name: 'Secret access key', value: 'secret-canary' },
+    ] } });
+  });
+
   it.each([
     ['no translation', request({ translation: null }), clientWithMe()],
     ['a failed translation', request({ translation: { lang: OWNER_LANG, failed: true } }), clientWithMe()],
