@@ -132,4 +132,35 @@ class OrbitEventWrittenTest {
         assertEquals(OrbitEventTone.ERROR, failedSandbox.tone)
         assertEquals("orbit-sandbox · pod evicted", failedSandbox.summary)
     }
+
+    @Test
+    fun writtenNoticeReconcilesQueuedSandboxesOnceTheyLeaveQueue() {
+        val queuedText = "Sandbox 3gV702ZoFMWO5M1Dh9i5Dx is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees."
+        fun live(state: String, failure: String? = null, stopReason: String? = null) = SessionSandbox(
+            id = "3gV702ZoFMWO5M1Dh9i5Dx", state = state, runsForSessionId = null, createdAt = "",
+            purpose = null, imageRef = "", imageDigest = null, stopReason = stopReason,
+            purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 20,
+            kind = "LINUX", failure = failure,
+        )
+
+        val stillQueued = OrbitEvent.parseWrittenNotice(queuedText) { live("QUEUED") }!!
+        assertEquals("Sandbox queued", stillQueued.title)
+        assertEquals("Position 1 · waiting for room", stillQueued.summary)
+
+        val starting = OrbitEvent.parseWrittenNotice(queuedText) { live("STARTING") }!!
+        assertEquals("Sandbox starting", starting.title)
+        assertEquals("Left queue · starting", starting.summary)
+        assertEquals(OrbitEventTone.NEUTRAL, starting.tone)
+        assertEquals(OrbitEventFact("Status", "Starting"), starting.facts.first())
+
+        val running = OrbitEvent.parseWrittenNotice(queuedText) { live("RUNNING") }!!
+        assertEquals("Sandbox running", running.title)
+        assertEquals("Left queue · running", running.summary)
+        assertEquals(OrbitEventTone.OK, running.tone)
+
+        val failed = OrbitEvent.parseWrittenNotice(queuedText) { live("FAILED", failure = "SANDBOX_NO_CAPACITY: too large.") }!!
+        assertEquals("Sandbox failed", failed.title)
+        assertEquals("too large", failed.summary)
+        assertEquals(OrbitEventTone.ERROR, failed.tone)
+    }
 }

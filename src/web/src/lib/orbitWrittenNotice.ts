@@ -35,7 +35,7 @@ export type OrbitWrittenNotice = {
   facts: OrbitEventFact[];
 };
 
-/** Live sandbox state used to reconcile a historical "Sandbox running" transcript card once the sandbox settles. */
+/** Live sandbox state used to reconcile historical "Sandbox running" and "Sandbox queued" transcript cards. */
 export type SandboxLiveStatus = {
   state: SandboxView['state'];
   kind?: SandboxView['kind'];
@@ -44,10 +44,11 @@ export type SandboxLiveStatus = {
 };
 
 const RUNNING_SANDBOX_STATES = new Set<SandboxView['state']>(['RUNNING', 'SEEDING']);
+const STARTING_SANDBOX_STATES = new Set<SandboxView['state']>(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING']);
 
-/** Quick check for whether an Orbit-written turn is a "Sandbox <id> is running, ..." notice. */
-export function isSandboxRunningNoticeText(text: string): boolean {
-  return /^Sandbox\s+[A-Za-z0-9-]+\s+is running,/i.test(text.trim());
+/** Quick check for whether an Orbit-written turn is a "Sandbox <id> is running/queued" notice that reconciles with live state. */
+export function isSandboxLiveNoticeText(text: string): boolean {
+  return /^Sandbox\s+[A-Za-z0-9-]+\s+(?:is running,|is queued:)/i.test(text.trim());
 }
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -179,6 +180,67 @@ export function parseSandboxNotice(
   // 2. Queued
   const queued = rest.match(/^is queued:\s*([\s\S]+)$/);
   if (queued) {
+    const live = lookupSandbox?.(id);
+    if (live && live.state !== 'QUEUED') {
+      const stopWord = live.stopReason ? (STOP_WORDS[live.stopReason] ?? live.stopReason) : null;
+      const failureReason = (live.failure ?? '').replace(/^[A-Z_]+:\s*/, '').trim();
+      let title: string;
+      let summary: string;
+      let tone: OrbitEventTone = 'neutral';
+      let statusFact: string;
+
+      if (STARTING_SANDBOX_STATES.has(live.state)) {
+        title = 'Sandbox starting';
+        summary = 'Left queue · starting';
+        statusFact = 'Starting';
+      } else if (live.state === 'WAKING') {
+        title = 'Sandbox waking';
+        summary = 'Left queue · waking';
+        statusFact = 'Waking';
+      } else if (live.state === 'SEEDING') {
+        title = 'Sandbox copying checkout';
+        summary = 'Left queue · copying checkout';
+        statusFact = 'Copying checkout';
+      } else if (live.state === 'RUNNING') {
+        title = 'Sandbox running';
+        summary = 'Left queue · running';
+        tone = 'ok';
+        statusFact = 'Running';
+      } else if (live.state === 'STOPPING') {
+        title = 'Sandbox stopping';
+        summary = 'Left queue · stopping';
+        statusFact = 'Stopping';
+      } else if (live.state === 'FAILED') {
+        title = 'Sandbox failed';
+        summary = failureReason ? firstSentence(failureReason) : 'Left queue · failed';
+        tone = 'error';
+        statusFact = failureReason ? `Failed: ${failureReason}` : 'Failed';
+      } else if (live.state === 'PURGED' && live.kind !== 'ANDROID') {
+        title = 'Sandbox deleted';
+        summary = 'Left queue · deleted';
+        statusFact = 'Deleted';
+      } else if (live.state === 'PURGED') {
+        title = 'Sandbox stopped';
+        summary = stopWord ? `Left queue · ${stopWord}` : 'Left queue · device discarded';
+        statusFact = stopWord ? `Stopped: ${stopWord} · device discarded` : 'Stopped · device discarded';
+      } else {
+        title = 'Sandbox stopped';
+        summary = stopWord ? `Left queue · ${stopWord}` : 'Left queue · stopped';
+        statusFact = stopWord ? `Stopped: ${stopWord}` : 'Stopped';
+      }
+
+      return {
+        title,
+        summary,
+        tone,
+        kind: 'sandbox',
+        facts: [
+          { label: 'Status', value: statusFact },
+          { label: 'Sandbox', value: id, mono: true },
+        ],
+      };
+    }
+
     const detail = queued[1]!.trim();
     const pos = detail.match(/Position\s+(\d+)\./)?.[1];
     const deadlineIso = detail.match(/still no room at\s+(\d{4}-\d{2}-\d{2}T\S+?),/)?.[1];

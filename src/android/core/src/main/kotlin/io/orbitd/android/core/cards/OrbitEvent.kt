@@ -112,6 +112,7 @@ object OrbitEvent {
     }
 
     private val runningSandboxStates = setOf("RUNNING", "SEEDING")
+    private val startingSandboxStates = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING")
 
     /** Parse any recognised Orbit-written prose notice into a clean structured presentation. */
     fun parseWrittenNotice(
@@ -218,6 +219,76 @@ object OrbitEvent {
         }
 
         queuedRegex.matchEntire(rest)?.let { m ->
+            val live = sandboxLookup?.invoke(id)
+            if (live != null && live.state != "QUEUED") {
+                val stopWord = live.stopReason?.let(SessionSandbox::stopReasonWord)
+                val failureReason = (live.failure ?: "").replace(Regex("""^[A-Z_]+:\s*"""), "").trim()
+                val title: String
+                val summary: String
+                var tone = OrbitEventTone.NEUTRAL
+                val statusFact: String
+
+                when {
+                    live.state in startingSandboxStates -> {
+                        title = "Sandbox starting"
+                        summary = "Left queue · starting"
+                        statusFact = "Starting"
+                    }
+                    live.state == "WAKING" -> {
+                        title = "Sandbox waking"
+                        summary = "Left queue · waking"
+                        statusFact = "Waking"
+                    }
+                    live.state == "SEEDING" -> {
+                        title = "Sandbox copying checkout"
+                        summary = "Left queue · copying checkout"
+                        statusFact = "Copying checkout"
+                    }
+                    live.state == "RUNNING" -> {
+                        title = "Sandbox running"
+                        summary = "Left queue · running"
+                        tone = OrbitEventTone.OK
+                        statusFact = "Running"
+                    }
+                    live.state == "STOPPING" -> {
+                        title = "Sandbox stopping"
+                        summary = "Left queue · stopping"
+                        statusFact = "Stopping"
+                    }
+                    live.state == "FAILED" -> {
+                        title = "Sandbox failed"
+                        summary = if (failureReason.isNotEmpty()) firstSentence(failureReason) else "Left queue · failed"
+                        tone = OrbitEventTone.ERROR
+                        statusFact = if (failureReason.isNotEmpty()) "Failed: $failureReason" else "Failed"
+                    }
+                    live.state == "PURGED" && live.kind != "ANDROID" -> {
+                        title = "Sandbox deleted"
+                        summary = "Left queue · deleted"
+                        statusFact = "Deleted"
+                    }
+                    live.state == "PURGED" -> {
+                        title = "Sandbox stopped"
+                        summary = if (stopWord != null) "Left queue · $stopWord" else "Left queue · device discarded"
+                        statusFact = if (stopWord != null) "Stopped: $stopWord · device discarded" else "Stopped · device discarded"
+                    }
+                    else -> {
+                        title = "Sandbox stopped"
+                        summary = if (stopWord != null) "Left queue · $stopWord" else "Left queue · stopped"
+                        statusFact = if (stopWord != null) "Stopped: $stopWord" else "Stopped"
+                    }
+                }
+                return OrbitWrittenNotice(
+                    title = title,
+                    summary = summary,
+                    tone = tone,
+                    kind = OrbitEventKind.SANDBOX,
+                    facts = listOf(
+                        OrbitEventFact("Status", statusFact),
+                        OrbitEventFact("Sandbox", id, mono = true),
+                    ),
+                )
+            }
+
             val detail = m.groupValues[1].trim()
             val pos = Regex("""Position\s+(\d+)\.""").find(detail)?.groupValues?.get(1)
             val deadlineIso = Regex("""still no room at\s+(\d{4}-\d{2}-\d{2}T\S+?),""").find(detail)?.groupValues?.get(1)

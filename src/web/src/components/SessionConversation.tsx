@@ -9,7 +9,7 @@ import { OrbitLinkCardsProvider } from './OrbitLinkCard';
 import { BgJobHostCtx, JobQueuedWakesCtx } from './JobCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { SubagentQueuedWakesCtx } from './SubagentCardEnd';
-import { isSandboxRunningNoticeText } from '../lib/orbitWrittenNotice';
+import { isSandboxLiveNoticeText } from '../lib/orbitWrittenNotice';
 import { useSessionSandboxes } from './SessionSandboxesStrip';
 import { WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import {
@@ -116,7 +116,7 @@ export function SessionConversation({
       stream.transcriptEvents.some((ev) => {
         if (ev.type !== 'user') return false;
         const p = ev.payload as { authoredByOrbit?: unknown; text?: unknown } | undefined;
-        return p?.authoredByOrbit === true && typeof p.text === 'string' && isSandboxRunningNoticeText(p.text);
+        return p?.authoredByOrbit === true && typeof p.text === 'string' && isSandboxLiveNoticeText(p.text);
       }),
     [stream.transcriptEvents],
   );
