@@ -100,7 +100,7 @@ The Orbit CLI is for what MCP does not do well: pipes and scripts, bulk input fr
 - --receipt prints the same receipt the MCP tool answers with, and the command exits 0 exactly when it wrote; --json prints the entity alone.
 - Never to get around a card, a refusal or a switch: the CLI reaches the same server under the same approvals, so a declined card or a missing switch there is the same answer.
 - Outside a session, a script files work as you, with a personal access token (ORBIT_USER_TOKEN): the runner's own credential has no card-free door.
-- The operations with no MCP tool are session_import, wiki_import, wiki_verify; the agent runs them at the CLI.
+- The operations with no MCP tool are project_landing_policy_get, session_import, wiki_import, wiki_verify; the agent runs them at the CLI.
 
 Try asking: *"File the 30 issues in issues.csv as tasks."* · *"Give me a command I can put in cron that files tomorrow's checklist."*
 

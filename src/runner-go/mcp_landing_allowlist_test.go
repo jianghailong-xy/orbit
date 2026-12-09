@@ -200,12 +200,13 @@ func TestMCPPolicyGateAllowlistGitReadOnlyCredentials(t *testing.T) {
 // ordinary sessions see coordinator/read tools without internal gate/verifier tools.
 func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
-	var lastMethod, lastPath, lastSession string
+	var lastMethod, lastPath, lastQuery, lastSession string
 	var lastBody map[string]interface{}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		lastMethod = r.Method
 		lastPath = r.URL.Path
+		lastQuery = r.URL.RawQuery
 		lastSession = r.Header.Get("X-Orbit-Session-Id")
 		lastBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&lastBody)
@@ -320,6 +321,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		args       map[string]interface{}
 		wantMethod string
 		wantPath   string
+		wantQuery  string
 	}{
 		{
 			tool: landingPolicyProposeChangeTool,
@@ -342,10 +344,12 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			wantPath:   "/api/runner/projects/proj-1/landings/candidates",
 		},
 		{
-			tool:       projectLandingGetTool,
-			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7"},
+			tool: projectLandingGetTool,
+			// The candidate is a query parameter: the server has no GET under /landings/:candidateId.
+			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7", "state": "LANDED"},
 			wantMethod: http.MethodGet,
-			wantPath:   "/api/runner/projects/proj-1/landings/cand-7",
+			wantPath:   "/api/runner/projects/proj-1/landings",
+			wantQuery:  "candidateId=cand-7&state=LANDED",
 		},
 	} {
 		resp := callMCPJSONRPC(ordinary, "tools/call", map[string]interface{}{"name": tc.tool, "arguments": tc.args})
@@ -353,8 +357,8 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		if res["isError"] == true {
 			t.Fatalf("%s failed: %+v", tc.tool, res)
 		}
-		if lastMethod != tc.wantMethod || lastPath != tc.wantPath {
-			t.Fatalf("%s hit %s %s, want %s %s", tc.tool, lastMethod, lastPath, tc.wantMethod, tc.wantPath)
+		if lastMethod != tc.wantMethod || lastPath != tc.wantPath || lastQuery != tc.wantQuery {
+			t.Fatalf("%s hit %s %s?%s, want %s %s?%s", tc.tool, lastMethod, lastPath, lastQuery, tc.wantMethod, tc.wantPath, tc.wantQuery)
 		}
 	}
 }

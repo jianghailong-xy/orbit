@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -247,6 +248,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema": obj(map[string]interface{}{
 				"projectId":   str("The project whose landings to read."),
 				"candidateId": str("Optional candidate ID to read one candidate in detail."),
+				"state":       str("Optional candidate state to filter by, such as AWAITING_OWNER or LANDED."),
 			}, "projectId"),
 		},
 		{
@@ -407,8 +409,7 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 		if projectID == "" {
 			return toolResult("projectId is required", true), true
 		}
-		candidateID := getString(args, "candidateId")
-		raw, err := s.t.getProjectLandings(s.sessionID, projectID, candidateID)
+		raw, err := s.t.getProjectLandings(s.sessionID, projectID, getString(args, "candidateId"), getString(args, "state"))
 		if err != nil {
 			return toolResult("project_landing_get failed: "+err.Error(), true), true
 		}
@@ -516,17 +517,13 @@ func (t *Transport) submitLandingCandidate(sessionID, projectID string, body map
 	return out, err
 }
 
-func (t *Transport) getProjectLandings(sessionID, projectID, candidateID string) (json.RawMessage, error) {
+// getProjectLandings reads GET /runner/projects/:id/landings. The candidate and the state are query
+// parameters: the server has no GET route under /landings/:candidateId.
+func (t *Transport) getProjectLandings(sessionID, projectID, candidateID, state string) (json.RawMessage, error) {
 	if err := validatePathSegmentID(projectID); err != nil {
 		return nil, err
 	}
-	path := "/runner/projects/" + url.PathEscape(projectID) + "/landings"
-	if candidateID != "" {
-		if err := validatePathSegmentID(candidateID); err != nil {
-			return nil, err
-		}
-		path += "/" + url.PathEscape(candidateID)
-	}
+	path := "/runner/projects/" + url.PathEscape(projectID) + "/landings" + landingsQuery(candidateID, state)
 	var out json.RawMessage
 	err := t.doHeaders(nil, "GET", path, nil, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
@@ -572,4 +569,48 @@ func (t *Transport) verifierReportStepResult(sessionID, projectID, candidateID, 
 	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/steps/"+url.PathEscape(stepID)+"/verifier-result",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
+}
+
+// landingsQuery is the ?candidateId=&state= suffix both landings doors take.
+func landingsQuery(candidateID, state string) string {
+	query := url.Values{}
+	if candidateID != "" {
+		query.Set("candidateId", candidateID)
+	}
+	if state != "" {
+		query.Set("state", state)
+	}
+	if encoded := query.Encode(); encoded != "" {
+		return "?" + encoded
+	}
+	return ""
+}
+
+// getProjectLandingPolicy reads the policy as a session reads it: the landingPolicy summary
+// project_get serves (GET /runner/projects/:id), or null when the project has none.
+func (t *Transport) getProjectLandingPolicy(id string) (json.RawMessage, error) {
+	raw, err := t.getProject(id)
+	if err != nil {
+		return nil, err
+	}
+	var project struct {
+		LandingPolicy json.RawMessage `json:"landingPolicy"`
+	}
+	if err := json.Unmarshal(raw, &project); err != nil {
+		return nil, err
+	}
+	if len(project.LandingPolicy) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return project.LandingPolicy, nil
+}
+
+// The person's doors: GET /projects/:id/landing-policy, the full policy view, and
+// GET /projects/:id/landings. Neither needs a session; the session id is ignored.
+func (u *userTransport) getProjectLandingPolicy(id string) (json.RawMessage, error) {
+	return u.at(http.MethodGet, "/projects", id, "/landing-policy", nil)
+}
+
+func (u *userTransport) getProjectLandings(_, id, candidateID, state string) (json.RawMessage, error) {
+	return u.at(http.MethodGet, "/projects", id, "/landings"+landingsQuery(candidateID, state), nil)
 }
