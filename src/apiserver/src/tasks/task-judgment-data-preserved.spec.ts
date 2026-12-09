@@ -3924,7 +3924,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
-      '2255_retire_v1_landing_checks'],
+      '2255_retire_v1_landing_checks',
+      // 2265 creates the new `feishu_setup_session` table (device-code staging for the Feishu setup handoff) with its
+      // CHECKs, five indexes and a foreign key to `user`. Pure addition: no existing relation is altered, no row is
+      // written, and no preserved relation, trigger, function or DONE fence is named.
+      '2265_feishu_setup_session',
+      // 2266 drops and re-adds `oauth_login_flow_provider_chk` in one ALTER so it admits 'apple' beside 'google'. Only
+      // that table's CHECK changes; no row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2266_apple_web_login_flow',
+      // 2271 lets a SECRET owner request hold one grant per key: `owner_request_secret` gains `key_index` (INTEGER NOT
+      // NULL DEFAULT 0) and the nullable `acked_at`, and its unique key moves from (request_id) to (request_id,
+      // key_index). Only that table is altered; no row is written, no function, trigger or type is created, replaced or
+      // dropped, and no preserved relation or DONE fence is named.
+      '2271_owner_request_secret_keys'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
