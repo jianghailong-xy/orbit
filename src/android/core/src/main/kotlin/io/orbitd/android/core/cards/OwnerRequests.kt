@@ -26,11 +26,19 @@ data class OwnerRequestStep(val text: String, val command: String? = null, val l
 @Serializable
 data class OwnerRequestSecretSpec(val name: String, val runnerId: String? = null, val envVar: String? = null, val filePath: String? = null)
 
+/** One key of a SECRET request: its label and where it goes. A request asking for several lists them in `secretSpecs`. */
+@Serializable
+data class OwnerRequestSecretKey(val name: String, val envVar: String? = null, val filePath: String? = null)
+
 /** The request's latest secret grant: where the key it delivered stands. Never the value or anything derived from it. */
 @Serializable
 data class OwnerRequestSecretGrant(val state: String, val endReason: String? = null, val exposure: String? = null,
     val expiresAt: String? = null, val deliveredAt: String? = null, val removedAt: String? = null, val removalNote: String? = null,
-    val runnerOnline: Boolean = false, val runnerLastSeenAt: String? = null)
+    val runnerOnline: Boolean = false, val runnerLastSeenAt: String? = null,
+    /** How many keys the owner entered: one grant per key, moving together. Absent from an older server. */
+    val keyCount: Int? = null,
+    /** A multi-key request whose delivery failed: the env var or path of the key that did not reach the runner. */
+    val failedKey: String? = null)
 
 @Serializable
 data class OwnerRequestAnswer(val option: Int? = null, val text: String? = null,
@@ -58,6 +66,8 @@ data class OwnerRequest(
     val recommendedOption: Int? = null,
     val steps: List<OwnerRequestStep>? = null,
     val secretSpec: OwnerRequestSecretSpec? = null,
+    /** SECRET: every key the request asks for, the first being [secretSpec]. More than one draws the multi-key card. */
+    val secretSpecs: List<OwnerRequestSecretKey>? = null,
     /** SECRET: what ends the key (design §6.1) — its task, or, for a session with no task, the session. */
     val secretScope: String? = null,
     val secretGrant: OwnerRequestSecretGrant? = null,
@@ -262,6 +272,64 @@ object OwnerRequests {
     fun removedFact(request: OwnerRequest) =
         if (request.secretScope == "SESSION") "When the session ends, or after 7 days" else "When the task ends, or after 7 days"
 
+    // A request asking for several keys (docs/mocks/owner-request-multi-secret).
+
+    /** The keys of a SECRET request asking for several; null for a single-key one, which keeps its own card. */
+    fun multiSecretKeys(request: OwnerRequest): List<OwnerRequestSecretKey>? =
+        request.secretSpecs?.takeIf { request.kind == SECRET && it.size > 1 }
+
+    fun provideKeys(count: Int) = "Provide $count keys"
+
+    /** Where every key goes, "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C". */
+    private fun keysTargets(keys: List<OwnerRequestSecretKey>, separator: (Int) -> String) = buildString {
+        keys.forEachIndexed { index, key ->
+            if (index > 0) append(separator(index))
+            append(when {
+                key.filePath != null -> "at ${key.filePath}"
+                index > 0 && keys[index - 1].filePath == null -> key.envVar ?: key.name
+                else -> "as ${key.envVar ?: key.name}"
+            })
+        }
+    }
+
+    /** The Delivered to fact: "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY". */
+    fun keysDestination(keys: List<OwnerRequestSecretKey>, runner: String) = "Runner $runner ${keysTargets(keys) { ", " }}"
+
+    /** The outcome line: "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY". */
+    fun keysDelivered(keys: List<OwnerRequestSecretKey>, runner: String) =
+        "Delivered to $runner ${keysTargets(keys) { if (it == keys.size - 1) " and " else ", " }}"
+
+    /** The one notice under a multi-key card's keys. */
+    fun secretKeysNotice(keys: List<OwnerRequestSecretKey>, runner: String): String {
+        val where = if (keys.any { it.filePath != null })
+            "Goes straight to $runner. Orbit keeps these keys out of this conversation, but any program running as the runner’s user on $runner can read a key written to a file until it is removed."
+        else "Goes straight to $runner. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them."
+        return "$where Use keys you can revoke."
+    }
+
+    fun keysOnItsWay(count: Int, runner: String) = "$count keys are on their way to $runner."
+    fun offlineKeys(runner: String, until: String?) = "$runner is offline. Orbit will deliver these when it comes back${until?.let { ", until $it" } ?: ""}."
+    fun enterKeysAgain(runner: String) = "You can enter the keys again once $runner confirms the earlier ones are gone."
+    /** "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered". */
+    fun keysDidNotReach(failedKey: String?, runner: String, count: Int) =
+        "${failedKey ?: "A key"} did not reach $runner, so ${if (count == 2) "neither key was" else "none of the keys were"} delivered"
+    /** The server's note on a key not delivered only because another key of its request failed. */
+    private const val SIBLING_NOT_DELIVERED = "Not delivered: another key of this request did not reach the runner."
+    /** The line under that: the failed key's own reason, then what to do. */
+    fun keysFailedDetail(grant: OwnerRequestSecretGrant, count: Int): String {
+        val again = "Enter ${if (count == 2) "both" else "them all"} again."
+        val note = grant.removalNote?.trim()?.takeIf { it.isNotEmpty() && it != SIBLING_NOT_DELIVERED } ?: return again
+        return "$note $again"
+    }
+
+    /** One key's draft on a multi-key card: held in the card's state only, like the single key's. */
+    data class SecretKeyDraft(val saveAs: String, val value: String = "", val save: Boolean = false, val savedId: String? = null) {
+        val ready get() = savedId != null || (value.isNotBlank() && (!save || saveAs.isNotBlank()))
+    }
+
+    /** Whether a multi-key Provide can be pressed: every key filled, typed or saved. */
+    fun keysReady(drafts: List<SecretKeyDraft>, count: Int) = drafts.size == count && drafts.all { it.ready }
+
     fun onItsWay(runner: String) = "Key is on its way to $runner."
     fun offline(runner: String, until: String?) = "$runner is offline. Orbit will deliver this when it comes back${until?.let { ", until $it" } ?: ""}."
     fun enterAgain(runner: String) = "You can enter a key again once $runner confirms the earlier one is gone."
@@ -288,6 +356,7 @@ object OwnerRequests {
             "EXPIRED" -> "Expired before anyone answered"
             "WITHDRAWN" -> note?.let { "Withdrawn: “$it”" } ?: "Withdrawn"
             else -> when {
+                multiSecretKeys(request) != null -> keysDelivered(multiSecretKeys(request)!!, runner)
                 request.kind == SECRET && request.secretSpec != null -> request.secretSpec.let {
                     "Delivered to $runner ${if (it.filePath != null) "at" else "as"} ${it.filePath ?: it.envVar.orEmpty()}"
                 }
@@ -355,7 +424,7 @@ object OwnerRequests {
     fun grantLine(grant: OwnerRequestSecretGrant, runner: String, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
         fun at(iso: String?) = iso?.let { OwnerReview.receiptTime(it, now, zone) }.orEmpty()
         return when (grant.state) {
-            "ACTIVE" -> "Key is in · expires ${at(grant.expiresAt)}"
+            "ACTIVE" -> "${if ((grant.keyCount ?: 1) > 1) "Keys are" else "Key is"} in · expires ${at(grant.expiresAt)}"
             "REMOVING" -> if (!grant.runnerOnline && grant.runnerLastSeenAt != null)
                 "Removal pending: $runner has not been online since ${at(grant.runnerLastSeenAt)}"
                 else "Removal pending: waiting for $runner to confirm"
@@ -504,6 +573,21 @@ class OwnerRequestsApi(private val api: OrbitApi, private val handle: SessionHan
     /** The key itself, optionally saved under [saveAs]. */
     suspend fun provide(id: String, value: String, saveAs: String? = null): OwnerRequest =
         post(id, listOf("secret"), buildJsonObject { put("value", value); saveAs?.let { put("saveAs", it) } })
+
+    /** Every key of a request asking for several at once, by the names the agent filed them under: each typed (optionally saved
+     * under a label) or a saved secret's id. */
+    suspend fun provideKeys(id: String, keys: List<Pair<String, OwnerRequests.SecretKeyDraft>>): OwnerRequest =
+        post(id, listOf("secret"), buildJsonObject {
+            putJsonArray("keys") {
+                keys.forEach { (name, draft) ->
+                    addJsonObject {
+                        put("name", name)
+                        if (draft.savedId != null) put("savedSecretId", draft.savedId)
+                        else { put("value", draft.value); if (draft.save) put("saveAs", draft.saveAs.trim()) }
+                    }
+                }
+            }
+        })
 
     /** A saved secret instead of a typed key. */
     suspend fun provideSaved(id: String, savedSecretId: String): OwnerRequest =

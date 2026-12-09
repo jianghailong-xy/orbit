@@ -34,6 +34,41 @@ class OwnerRequestsTest {
         assertFalse("saving needs a name", OwnerRequests.ready(secret, "sk", true, " ", null, null, ""))
     }
 
+    /** A SECRET request asking for several keys (docs/mocks/owner-request-multi-secret): the server's row read, the card's words, Provide
+     * waiting for every key, and the translated labels drawn while a press sends the filed names. */
+    @Test fun aKeyPairIsOneCardInThePlural() {
+        val pair = request("""{"id":"p1","kind":"SECRET","state":"PENDING","title":"R2 keys","why":"backup",
+            "secretSpec":{"name":"Access key ID","runnerId":"r","envVar":"R2_ACCESS_KEY_ID"},
+            "secretSpecs":[{"name":"Access key ID","envVar":"R2_ACCESS_KEY_ID"},{"name":"Secret access key","envVar":"R2_SECRET_ACCESS_KEY"}],
+            "secretGrant":{"state":"REMOVED","endReason":"DELIVERY_FAILED","exposure":"ENV","expiresAt":"2026-11-17T08:00:00Z",
+              "removalNote":"The runner could not hold the key.","runnerOnline":true,"taskScoped":true,"keyCount":2,"failedKey":"R2_SECRET_ACCESS_KEY"},
+            "translation":{"lang":"fr","secretKeys":[{"name":"ID de clé"},{"name":"Clé secrète"}]},
+            "createdAt":"2026-11-10T07:58:00Z"}""")
+        val keys = OwnerRequests.multiSecretKeys(pair)!!
+        assertNull("a single-key request keeps its own card", OwnerRequests.multiSecretKeys(secret))
+        assertEquals("Provide 2 keys", OwnerRequests.provideKeys(keys.size))
+        assertEquals("Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY", OwnerRequests.keysDestination(keys, "HPC"))
+        assertEquals("Goes straight to HPC. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent " +
+            "runs with them can use them. Use keys you can revoke.", OwnerRequests.secretKeysNotice(keys, "HPC"))
+        assertEquals("2 keys are on their way to HPC.", OwnerRequests.keysOnItsWay(2, "HPC"))
+        assertEquals("R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered", OwnerRequests.keysDidNotReach(pair.secretGrant!!.failedKey, "HPC", 2))
+        assertEquals("The runner could not hold the key. Enter both again.", OwnerRequests.keysFailedDetail(pair.secretGrant!!, 2))
+        assertEquals("Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY", OwnerRequests.outcomeLine(pair.copy(state = "DONE"), "HPC"))
+        assertEquals("Delivered to HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and at ~/r2/ca.pem",
+            OwnerRequests.keysDelivered(keys + OwnerRequestSecretKey("CA", filePath = "~/r2/ca.pem"), "HPC"))
+        assertTrue(OwnerRequests.grantLine(pair.secretGrant!!.copy(state = "ACTIVE"), "HPC", now, ZoneOffset.UTC)!!.startsWith("Keys are in · expires"))
+
+        val drafts = keys.map { OwnerRequests.SecretKeyDraft(saveAs = it.name) }
+        assertFalse(OwnerRequests.keysReady(drafts, 2))
+        assertFalse("one key is not enough", OwnerRequests.keysReady(listOf(drafts[0].copy(value = "AKIA"), drafts[1]), 2))
+        assertTrue(OwnerRequests.keysReady(listOf(drafts[0].copy(value = "AKIA"), drafts[1].copy(savedId = "a2")), 2))
+        assertFalse("saving needs a name", OwnerRequests.keysReady(listOf(drafts[0].copy(value = "AKIA"), drafts[1].copy(value = "s", save = true, saveAs = " ")), 2))
+
+        val shown = OwnerCardTranslation.ownerRequest(pair, "fr")!!
+        assertEquals(listOf("ID de clé", "Clé secrète"), shown.secretSpecs!!.map { it.name })
+        assertEquals(listOf("Access key ID", "Secret access key"), pair.secretSpecs!!.map { it.name })
+    }
+
     /** WIKI_CREATE (docs/wiki-explicit-creation-design.md §3.6): its repository and workspace are read off the card, and a DONE one names
      * the wiki it made. */
     @Test fun aWikiCreateCardReadsItsRepositoryAndNamesTheWikiItMade() {
