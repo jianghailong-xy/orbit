@@ -186,9 +186,9 @@ final class EngineFirstClientTests: XCTestCase {
     func testTheKeysPageSaysWhereItWorksAndWhatTurningItOffStops() {
         XCTAssertEqual(DeepSeekBalance.engines(of: deepseek), ["Claude Code", "OpenCode", "DeepSeek Harness"])
         XCTAssertEqual(DeepSeekBalance.turnOffNote(deepseek),
-                       "Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.")
+                       "Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.")
         XCTAssertEqual(DeepSeekBalance.turnOffNote(ConfiguredProvider(slug: "max", label: "Max", runtime: "claude", engines: ["claude"])),
-                       "Adding or changing a key happens on the web. Turning it off there stops it on Claude Code.")
+                       "Turning it off stops it on Claude Code.")
         XCTAssertEqual(DeepSeekBalance.worksWithFooter,
                        "Pick it for a session on any of these in the composer's model menu → Provider.")
         XCTAssertEqual(DeepSeekBalance.defaultModelName(deepseek), "DeepSeek V4 Pro")

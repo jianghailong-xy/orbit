@@ -30,7 +30,7 @@ import { CoordinatorDeliveryService } from './coordinator-delivery.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { CoordinatorWakeService } from './coordinator-wake.service';
 import { configureProjectIntegration, projectBranchRef } from './project-integration-line';
-import { PROJECT_MERGED_WAKE_COORDINATOR_DISABLED, ProjectMergedProducer } from './project-merged.producer';
+import { ProjectMergedProducer } from './project-merged.producer';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -67,7 +67,7 @@ async function connect() {
 type Stack = Awaited<ReturnType<typeof connect>>;
 
 /** A project with a standing coordinator conversation, and one promotion that merged its line. */
-async function mergedProject(stack: Stack, label: string, options: { coordinatorEnabled: boolean }) {
+async function mergedProject(stack: Stack, label: string) {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -103,7 +103,7 @@ async function mergedProject(stack: Stack, label: string, options: { coordinator
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'the work reaches main',
-      coordinatorEnabled: options.coordinatorEnabled, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -141,11 +141,6 @@ async function mergeWakes(db: PrismaClient, projectId: string) {
   });
 }
 
-/** The sessions Orbit opened for this owner besides the coordinator conversation: judgment sessions. */
-async function judgmentSessions(db: PrismaClient, ownerId: string, coordinatorSessionId: string) {
-  return db.session.findMany({ where: { ownerId, id: { not: coordinatorSessionId } }, select: { id: true } });
-}
-
 async function turns(db: PrismaClient, sessionId: string) {
   return db.conversationTurn.findMany({ where: { sessionId }, orderBy: { seq: 'asc' }, select: { content: true } });
 }
@@ -154,7 +149,7 @@ test('a merge into main tells the coordinator once, and a replay of the same res
   { skip, timeout: 120_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await mergedProject(stack, 'merged', { coordinatorEnabled: true });
+      const w = await mergedProject(stack, 'merged');
       await promotionMerged(stack, w.projectId, w.promotionId);
 
       const wakes = await mergeWakes(stack.db, w.projectId);
@@ -178,28 +173,10 @@ test('a merge into main tells the coordinator once, and a replay of the same res
     }
   });
 
-test('a merge under a switched-off coordinator is refused once and wakes nobody', { skip, timeout: 120_000 }, async () => {
-  const stack = await connect();
-  try {
-    const w = await mergedProject(stack, 'switched-off', { coordinatorEnabled: false });
-    await promotionMerged(stack, w.projectId, w.promotionId);
-
-    const wakes = await mergeWakes(stack.db, w.projectId);
-    assert.equal(wakes.length, 1, 'the fact reached the ledger');
-    assert.equal(wakes[0]!.status, 'REFUSED');
-    assert.equal(wakes[0]!.refusalCode, PROJECT_MERGED_WAKE_COORDINATOR_DISABLED);
-    assert.equal(wakes[0]!.sessionId, null);
-    assert.deepEqual(await judgmentSessions(stack.db, w.ownerId, w.coordinatorSessionId), [], 'no session was opened instead');
-    assert.equal((await turns(stack.db, w.coordinatorSessionId)).length, 1, 'nothing was written on its conversation');
-  } finally {
-    await stack.db.$disconnect();
-  }
-});
-
 test('a promotion that is not MERGED is no fact', { skip, timeout: 120_000 }, async () => {
   const stack = await connect();
   try {
-    const w = await mergedProject(stack, 'not-merged', { coordinatorEnabled: true });
+    const w = await mergedProject(stack, 'not-merged');
     const other = randomUUID();
     const codebase = await stack.db.projectCodebase.findFirstOrThrow({ where: { projectId: w.projectId }, select: { id: true, integrationRef: true } });
     const owner = await stack.db.project.findUniqueOrThrow({ where: { id: w.projectId }, select: { ownerId: true } });

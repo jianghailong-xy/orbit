@@ -268,6 +268,15 @@ for (const title of ['Renew the TLS certificate for status.example.com', 'Write 
 const looseLabels = ['ops', 'docs', 'payments', 'ops', 'payments', 'docs'];
 for (const [i, id] of looseTasks.entries()) await db.task.update({ where: { id }, data: { labels: [looseLabels[i]] } });
 
+// Three task runs sent to a subscription behind pace, so Settings → Model routing counts some on both clients. Only the
+// dispatcher writes a Route Decision; these name no session, and a task no page opens, so nothing else draws them.
+for (let i = 0; i < 3; i++) {
+  await db.taskRouteDecision.create({
+    data: { ownerId, taskId: looseTasks[0], requestToken: randomUUID(), applied: true, policyVersion: 9, level: 'M',
+      provider: 'codex', baseline: {}, features: { quotaPace: {} }, reasons: [], createdAt: ago((i + 1) * DAY) },
+  });
+}
+
 // ── the checkout session's last turn: the cards a run leaves (a question it asked, a task it filed,
 // the plan it kept, and links to Orbit objects, which both clients draw as cards) ───────────────
 const pubTask = (i) => uuidToBase62(taskIds[i]);

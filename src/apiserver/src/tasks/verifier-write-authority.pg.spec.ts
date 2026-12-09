@@ -112,7 +112,7 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
     const coordinator = await sessionOf(`coordinating ${title}`);
     await db.project.create({
       data: {
-        id, ownerId, title, coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator,
+        id, ownerId, title, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator,
         startedAt: new Date(),
       },
     });

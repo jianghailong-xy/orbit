@@ -97,7 +97,7 @@ test('T3 follow-up on PostgreSQL', { timeout: 600_000 }, async (t) => {
     } });
     await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: label, enabled: true } });
     await db.project.create({ data: {
-      id: projectId, ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: new Date(),
+      id: projectId, ownerId, title: label, maxConcurrentTasks: 10, startedAt: new Date(),
     } });
     await establishProjectContractForPgTest(db, ownerId, projectId, label);
     const prerequisite = await db.task.create({ data: {
@@ -234,8 +234,8 @@ test('T3 follow-up on PostgreSQL', { timeout: 600_000 }, async (t) => {
        VALUES ($1,$2,'crossing',$3,true,true)`, [workspaceId, ownerId, runnerId]);
     for (const id of [projectA, projectB]) {
       await sql.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,true,now())`, [id, ownerId, `crossing ${id.slice(0, 4)}`]);
+        `INSERT INTO "project" ("id","owner_id","title","updated_at")
+         VALUES ($1,$2,$3,now())`, [id, ownerId, `crossing ${id.slice(0, 4)}`]);
       await sql.query(
         `INSERT INTO "project_runtime" ("project_id","updated_at") VALUES ($1,now())
            ON CONFLICT ("project_id") DO NOTHING`, [id]);

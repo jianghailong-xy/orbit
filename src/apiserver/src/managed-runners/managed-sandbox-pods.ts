@@ -1,6 +1,7 @@
+import type { AndroidConfig, AndroidProfileName } from './android-sandbox-profile';
 import type { Pod } from './kube-client';
 import { SANDBOX_CLUSTER_DNS_DEFAULT, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { sandboxSizes } from './sandbox-sizes';
+import { sandboxSizes, scaledCpuMillis } from './sandbox-sizes';
 
 /**
  * The three Pod shapes of `orbit-cloud-sandboxes` (docs/sandbox-design.md §3, §4.1, §4.3), built from a
@@ -83,7 +84,7 @@ export function sandboxCanaryPodName(canaryId: string): string {
 
 /** Which sandbox Pod a name is, or null for a name no sandbox Pod has. */
 export function sandboxPodOfName(name: string | undefined): { kind: SandboxPodKind; id: string } | null {
-  const match = /^sandbox-(canary-)?([0-9a-f-]{36})(-unpack|-run)?$/.exec(name ?? '');
+  const match = /^sandbox-((?:android-)?canary-)?([0-9a-f-]{36})(-unpack|-run)?$/.exec(name ?? '');
   if (!match || !UUID.test(match[2])) return null;
   if (match[1] && !match[3]) return { kind: 'canary', id: match[2] };
   if (!match[1] && match[3]) return { kind: match[3] === '-run' ? 'run' : 'unpack', id: match[2] };
@@ -132,12 +133,14 @@ export function canonicalMiB(mib: number): string {
  * (managed-sandbox-capacity.ts) write that reservation from the profile's per-sandbox sizes (sandbox-sizes.ts), so a Pod
  * never requests more than was reserved for it.
  *
- *   requests   exactly the reservation: CPU, memory, ephemeral storage
+ *   requests   CPU is `cpuRequestFactor` × reserved CPU (allowing CPU overcommitment on the node), memory and ephemeral
+ *              storage are exactly the reservation
  *   memory     limit = request. gVisor charges the sandbox's file cache to the Pod's memory, so the Pod sits at its
  *              limit under I/O; and in the spike the sandbox with no request was the first the node's OOM killer took
  *              (§4.3). At the limit the cgroup's OOM kill takes gVisor's sentry and the whole sandbox with it (T1b):
  *              the manager records that as OUT_OF_MEMORY (sandbox-lifecycle.ts).
- *   CPU        limit = the profile's cpuLimitFactor (sandbox.sizes) × request, above it on purpose: it makes the Pod Burstable, never
+ *   CPU        request = `cpuRequestFactor` × reserved CPU (0.75 by default); limit = `cpuLimitFactor` × reserved CPU
+ *              (2 by default), above the request on purpose: it makes the Pod Burstable, never
  *              Guaranteed, so a sandbox never gets Guaranteed's oom_score_adj (-997), and node-pressure eviction never
  *              ranks it beside a Guaranteed runner. It does not by itself make a sandbox go before a Burstable runner:
  *              eviction takes first the Pods whose memory use exceeds their request, which a sandbox's never does,
@@ -147,11 +150,12 @@ export function canonicalMiB(mib: number): string {
  *              VOLUME content onto the node's disk (§4.3).
  */
 function rowResources(row: SandboxPodRow, sandbox: ManagedRunnerSandboxProfile): RequestsAndLimits {
+  const sizes = sandboxSizes(sandbox);
   const memory = canonicalMiB(row.reservedMemoryMiB);
   const ephemeral = canonicalMiB(row.reservedEphemeralMiB);
   return {
-    requests: { cpu: canonicalCpu(row.reservedCpu), memory, 'ephemeral-storage': ephemeral },
-    limits: { cpu: canonicalCpu(row.reservedCpu * sandboxSizes(sandbox).cpuLimitFactor), memory, 'ephemeral-storage': ephemeral },
+    requests: { cpu: canonicalCpu(scaledCpuMillis(row.reservedCpu, sizes.cpuRequestFactor)), memory, 'ephemeral-storage': ephemeral },
+    limits: { cpu: canonicalCpu(scaledCpuMillis(row.reservedCpu, sizes.cpuLimitFactor)), memory, 'ephemeral-storage': ephemeral },
   };
 }
 
@@ -361,4 +365,55 @@ export function sandboxPodDifference(actual: Pod, expected: Pod): string | null 
   if (labelsDiffer) return `${labelsDiffer} differs`;
   const specDiffers = firstDifference(plain(actual.spec), defaulted(expected.spec), 'spec');
   return specDiffers ? `${specDiffers} differs` : null;
+}
+
+function androidPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
+  config: AndroidConfig, name: AndroidProfileName, run: boolean): Pod {
+  const profile = config.profiles[name];
+  const resources = { memory: canonicalMiB(profile.memoryMiB), 'ephemeral-storage': canonicalMiB(profile.ephemeralMiB), [config.kvmResourceName]: '1' };
+  return {
+    apiVersion: 'v1', kind: 'Pod',
+    metadata: { name: run ? sandboxRunPodName(id) : 'sandbox-android-canary-' + id, namespace: sandbox.context.namespace, labels: {
+      'app.kubernetes.io/name': 'orbit-sandbox', 'orbit.dev/deployment': deployment,
+      'orbit.dev/sandbox-kind': 'android', 'orbit.dev/android-profile': name, 'orbit.dev/sandbox-pod': run ? 'run' : 'canary', ...(run ? { [SANDBOX_ID_LABEL]: id } : {}),
+    } },
+    spec: {
+      nodeSelector: config.nodeSelector, restartPolicy: 'Never', terminationGracePeriodSeconds: 30,
+      ...(run ? {} : { activeDeadlineSeconds: config.canary.deadlineSeconds }), automountServiceAccountToken: false, enableServiceLinks: false,
+      dnsPolicy: 'None', dnsConfig: { nameservers: sandbox.sandboxResolvers },
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001,
+        supplementalGroups: [config.kvmGid], seccompProfile: { type: 'RuntimeDefault' } },
+      containers: [{
+        name: 'emulator', image: profile.image, imagePullPolicy: 'IfNotPresent', command: ['/.orbit/orbit-emu-init', run ? 'serve' : 'canary'],
+        env: [
+          { name: 'ORBIT_SANDBOX_PROBE_TARGETS', value: sandbox.sandboxProbeTargets.join(',') },
+          { name: 'ORBIT_SANDBOX_CLUSTER_DNS', value: sandbox.clusterDns ?? SANDBOX_CLUSTER_DNS_DEFAULT },
+          { name: 'ORBIT_SANDBOX_RESOLVERS', value: sandbox.sandboxResolvers.join(',') },
+          { name: 'ORBIT_ANDROID_BOOT_TIMEOUT_SECONDS', value: String(config.canary.bootTimeoutSeconds) },
+        ],
+        resources: { requests: { cpu: String(profile.cpuMillis / 1000), ...resources }, limits: { cpu: String(profile.cpuLimitMillis / 1000), ...resources } },
+        securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
+        volumeMounts: [{ name: 'scratch', mountPath: '/scratch' }, { name: 'adb-key', mountPath: '/run/orbit/adb-key', readOnly: true }],
+      }],
+      volumes: [{ name: 'scratch', emptyDir: { sizeLimit: '1792Mi' } }, { name: 'adb-key', secret: {
+        secretName: profile.adbKeySecret, optional: false, defaultMode: 0o440, items: [{ key: 'adbkey', path: 'adbkey' }],
+      } }],
+    },
+  };
+}
+
+export function buildAndroidCanaryPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
+  config: AndroidConfig, name: AndroidProfileName): Pod {
+  return androidPod(id, deployment, sandbox, config, name, false);
+}
+
+export function buildAndroidSandboxRunPod(row: SandboxPodRow & { androidProfile?: string | null }, sandbox: ManagedRunnerSandboxProfile): Pod {
+  const config = sandbox.android;
+  const name = row.androidProfile;
+  if (!config?.enabled || (name !== 'api36-phone' && name !== 'api36-tablet')) throw new Error('Android profile is unavailable.');
+  const profile = config.profiles[name];
+  if (profile.image !== row.imageRef || row.imageDigest !== profile.image.split('@')[1]
+      || row.reservedCpu !== profile.cpuMillis || row.reservedMemoryMiB !== profile.memoryMiB
+      || row.reservedEphemeralMiB !== profile.ephemeralMiB) throw new Error('Android reservation or frozen image differs from the profile.');
+  return androidPod(row.id, row.deploymentId, sandbox, config, name, true);
 }

@@ -25,7 +25,7 @@ import {
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { spaceScope } from './wiki-maintenance';
+import { spaceProjectIds, spaceScope } from './wiki-maintenance';
 
 /**
  * The plan's jobs (criterion 11; contracts/wiki.contract.json `plan.jobs`, migrations 0338 and 0340): a
@@ -361,6 +361,29 @@ export async function advanceWikiPlanJob(prisma: Db, ownerId: string, jobId: str
   await makeWikiPlanJobOnServer(prisma, job, wikiPlanServerJobOf(job), now);
 }
 
+/** Queue the cleanup's replacement build in the same transaction as its new confirmed plan. */
+export async function queueIsolationBuildIn(
+  tx: Prisma.TransactionClient,
+  ask: WikiPlanBuildAsk,
+  now: Date,
+): Promise<string> {
+  const [job] = await tx.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO "wiki_plan_job" ("id", "space_id", "owner_id", "kind", "trigger", "state",
+                                 "version", "requested_by_user_id", "updated_at")
+    VALUES (${randomUUID()}::uuid, ${ask.spaceId}::uuid, ${ask.ownerId}::uuid, 'build', 'owner', 'queued',
+            ${ask.version}, ${ask.requestedByUserId}::uuid, ${now})
+    ON CONFLICT ("space_id") WHERE "kind" = 'build' AND "state" IN ('queued', 'held')
+    DO UPDATE SET "version" = GREATEST("wiki_plan_job"."version", EXCLUDED."version"), "updated_at" = EXCLUDED."updated_at"
+    RETURNING "id"::text AS "id"`;
+  const row = await tx.wikiPlanJob.findUniqueOrThrow({ where: { id: job.id }, select: JOB_SELECT });
+  if (await planJobWorkspace(tx, row)) {
+    await makePlanJobIn(tx, { ...ask, planJobId: row.id, now, server: wikiPlanServerJobOf(row) });
+  } else {
+    await holdJob(tx, row, 'no_maintenance_workspace', now);
+  }
+  return row.id;
+}
+
 /** What a plan job is made as when the server executes it: its wiki_job's kind, priority and input. */
 export interface WikiPlanServerJob {
   kind: string;
@@ -390,17 +413,45 @@ export async function makeWikiPlanJobOnServer(
   server: WikiPlanServerJob,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const space = await prisma.wikiSpace.findFirst({ where: { id: job.spaceId, ownerId: job.ownerId, deletedAt: null }, select: { settings: true } });
-  if (!space) return null;
-  const settings = storedMaintenance(space.settings);
-  const workspace = settings.workspaceId
-    ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId: job.ownerId, deletedAt: null }, select: { id: true } })
-    : null;
+  const workspace = await planJobWorkspace(prisma, job);
+  if (workspace === undefined) return null;
   if (!workspace) {
     await holdJob(prisma, job, 'no_maintenance_workspace', now);
     return null;
   }
   return new PlanJobServerWriter(prisma).makeOnServer({ ownerId: job.ownerId, spaceId: job.spaceId, planJobId: job.id, now, server });
+}
+
+async function planJobWorkspace(db: Pick<Prisma.TransactionClient, 'wikiSpace' | 'workspace'>, job: WikiPlanJobRow) {
+  const space = await db.wikiSpace.findFirst({ where: { id: job.spaceId, ownerId: job.ownerId, deletedAt: null }, select: { settings: true } });
+  if (!space) return undefined;
+  const settings = storedMaintenance(space.settings);
+  const workspace = settings.workspaceId
+    ? await db.workspace.findFirst({ where: { id: settings.workspaceId, ownerId: job.ownerId, deletedAt: null }, select: { id: true } })
+    : null;
+  return workspace;
+}
+
+interface MakePlanJob {
+  ownerId: string;
+  spaceId: string;
+  planJobId: string;
+  now: Date;
+  server: WikiPlanServerJob;
+}
+
+async function makePlanJobIn(tx: Prisma.TransactionClient, input: MakePlanJob): Promise<string | null> {
+  const wikiJobId = randomUUID();
+  const made = await tx.$executeRaw`
+    UPDATE "wiki_plan_job"
+       SET "state" = 'made', "job_id" = ${wikiJobId}::uuid, "made_at" = ${input.now}, "held_reason" = NULL, "held_at" = NULL, "updated_at" = now()
+     WHERE "id" = ${input.planJobId}::uuid AND "owner_id" = ${input.ownerId}::uuid AND "state" IN ('queued', 'held')`;
+  if (made === 0) return null;
+  await tx.$executeRaw`
+    INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
+    VALUES (${wikiJobId}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, ${input.server.kind},
+            ${JSON.stringify(input.server.input)}::jsonb, ${input.server.priority}, 'queued')`;
+  return wikiJobId;
 }
 
 /** The one writer of a server-made plan job: a class only so that its retry is labelled like every other. */
@@ -409,29 +460,17 @@ class PlanJobServerWriter {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async makeOnServer(input: { ownerId: string; spaceId: string; planJobId: string; now: Date; server: WikiPlanServerJob }): Promise<string | null> {
+  async makeOnServer(input: MakePlanJob): Promise<string | null> {
     return withTransactionRetry(
       this.prisma,
-      async (tx) => {
-        const wikiJobId = randomUUID();
-        const made = await tx.$executeRaw`
-          UPDATE "wiki_plan_job"
-             SET "state" = 'made', "job_id" = ${wikiJobId}::uuid, "made_at" = ${input.now}, "held_reason" = NULL, "held_at" = NULL, "updated_at" = now()
-           WHERE "id" = ${input.planJobId}::uuid AND "owner_id" = ${input.ownerId}::uuid AND "state" IN ('queued', 'held')`;
-        if (made === 0) return null;
-        await tx.$executeRaw`
-          INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
-          VALUES (${wikiJobId}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, ${input.server.kind},
-                  ${JSON.stringify(input.server.input)}::jsonb, ${input.server.priority}, 'queued')`;
-        return wikiJobId;
-      },
+      (tx) => makePlanJobIn(tx, input),
       loggedRetry(this.logger, 'wiki.planJobOnServer'),
     );
   }
 }
 
 /** Say on the job why it was not made; the reason it first held for keeps its time. */
-async function holdJob(prisma: Db, job: WikiPlanJobRow, reason: WikiPlanJobHeldReason, now: Date): Promise<void> {
+async function holdJob(prisma: Pick<Prisma.TransactionClient, 'wikiPlanJob'>, job: WikiPlanJobRow, reason: WikiPlanJobHeldReason, now: Date): Promise<void> {
   if (job.state === 'held' && job.heldReason === reason) return;
   await prisma.wikiPlanJob.updateMany({
     where: { id: job.id, state: { in: ['queued', 'held'] } },
@@ -546,9 +585,10 @@ export async function wikiPlanJobById(prisma: Db, ownerId: string, jobId: string
 
 /**
  * What the drafting job reads of Orbit besides the repository (contract `plan.jobs.materials`): the
- * owner's projects with their task and session counts, the sessions of the space's workspaces of the
- * last `materialsSessionDays` days, and how the space's entries and topics are spread. Every title is
- * redacted before it leaves; the plan draft job counts and clusters (wiki-worker/wiki-plan-materials.ts).
+ * space's projects (`spaceProjectIds`, contract `space.binding.projects`) with their task and session
+ * counts, the sessions of the space's workspaces of the last `materialsSessionDays` days, and how the
+ * space's entries and topics are spread. Every title is redacted before it leaves; the plan draft job
+ * counts and clusters (wiki-worker/wiki-plan-materials.ts).
  *
  * LANDING sessions are left out of both session reads (`kind = 'CONVERSATION'`): they are the
  * platform's own containers for landing work, their provider is the reserved `orbit` slug, and their
@@ -564,22 +604,25 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
     ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId }, select: { id: true, workDir: true } })
     : null;
   const redact = (text: string) => redactSecrets(text).text;
-  const projects = await prisma.$queryRaw<Array<{ id: string; title: string; status: string; createdAt: Date; tasks: number; sessions: number }>>`
-    WITH "tasks" AS (
-      SELECT t."project_id" AS "projectId", count(*)::int AS "n"
-        FROM "task" t WHERE t."owner_id" = ${ownerId}::uuid AND t."project_id" IS NOT NULL GROUP BY 1),
-    "sessions" AS (
-      SELECT t."project_id" AS "projectId", count(*)::int AS "n"
-        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
-       WHERE s."owner_id" = ${ownerId}::uuid AND t."project_id" IS NOT NULL GROUP BY 1)
-    SELECT p."id" AS "id", p."title" AS "title", p."status"::text AS "status", p."created_at" AS "createdAt",
-           coalesce(tk."n", 0) AS "tasks", coalesce(sn."n", 0) AS "sessions"
-      FROM "project" p
-      LEFT JOIN "tasks" tk ON tk."projectId" = p."id"
-      LEFT JOIN "sessions" sn ON sn."projectId" = p."id"
-     WHERE p."owner_id" = ${ownerId}::uuid
-     ORDER BY p."created_at" ASC, p."id" ASC
-     LIMIT ${WIKI_PLAN_JOB_RULES.materialsProjectsMax}`;
+  const projectIds = await spaceProjectIds(prisma, ownerId, spaceId);
+  const projects = projectIds.length === 0
+    ? []
+    : await prisma.$queryRaw<Array<{ id: string; title: string; status: string; createdAt: Date; tasks: number; sessions: number }>>`
+      WITH "tasks" AS (
+        SELECT t."project_id" AS "projectId", count(*)::int AS "n"
+          FROM "task" t WHERE t."owner_id" = ${ownerId}::uuid AND t."project_id" = ANY(${projectIds}::uuid[]) GROUP BY 1),
+      "sessions" AS (
+        SELECT t."project_id" AS "projectId", count(*)::int AS "n"
+          FROM "session" s JOIN "task" t ON t."id" = s."task_id"
+         WHERE s."owner_id" = ${ownerId}::uuid AND t."project_id" = ANY(${projectIds}::uuid[]) GROUP BY 1)
+      SELECT p."id" AS "id", p."title" AS "title", p."status"::text AS "status", p."created_at" AS "createdAt",
+             coalesce(tk."n", 0) AS "tasks", coalesce(sn."n", 0) AS "sessions"
+        FROM "project" p
+        LEFT JOIN "tasks" tk ON tk."projectId" = p."id"
+        LEFT JOIN "sessions" sn ON sn."projectId" = p."id"
+       WHERE p."owner_id" = ${ownerId}::uuid AND p."id" = ANY(${projectIds}::uuid[])
+       ORDER BY p."created_at" ASC, p."id" ASC
+       LIMIT ${WIKI_PLAN_JOB_RULES.materialsProjectsMax}`;
   const scope = await spaceScope(prisma, ownerId, spaceId);
   const since = new Date(now.getTime() - WIKI_PLAN_JOB_RULES.materialsSessionDays * 86_400_000);
   const workspaceIds = scope.workspaceIds;
@@ -589,7 +632,8 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
       SELECT count(*)::int AS "n" FROM "session" s
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
-         AND s."kind" = 'CONVERSATION'`;
+         AND s."kind" = 'CONVERSATION'
+         AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
   const sessions = workspaceIds.length === 0
     ? []
     : await prisma.$queryRaw<Array<{ title: string; month: string; task: boolean; project: string | null; provider: string | null }>>`
@@ -601,6 +645,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
          AND s."kind" = 'CONVERSATION'
+         AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')
        ORDER BY s."created_at" DESC, s."id" DESC
        LIMIT ${WIKI_PLAN_JOB_RULES.materialsSessionsMax}`;
   const entries = await prisma.wikiEntry.groupBy({
@@ -612,7 +657,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
   const topics = await prisma.wikiTopic.findMany({
     where: { ownerId, spaceId },
     orderBy: [{ createdAt: 'asc' }, { slug: 'asc' }],
-    select: { slug: true, title: true, category: true, pathPrefixes: true },
+    select: { slug: true, title: true, category: true, categoryTitle: true, pathPrefixes: true },
   });
   const active = await prisma.$queryRaw<Array<{ slug: string; n: number }>>`
     SELECT tp AS "slug", count(*)::int AS "n"
@@ -660,6 +705,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
       slug: topic.slug,
       title: topic.title,
       category: topic.category,
+      categoryTitle: topic.categoryTitle,
       pathPrefixes: topic.pathPrefixes,
       active: activeBySlug.get(topic.slug) ?? 0,
       recent: recentBySlug.get(topic.slug) ?? [],

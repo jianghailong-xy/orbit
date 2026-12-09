@@ -98,7 +98,7 @@ final class SettingsCopyParityTests: XCTestCase {
                    in: Self.settingsIndex)
         // Terminals has no row on the web or the Apple clients: an approved terminal lives on its
         // machine's page (docs/mocks/terminals-on-machine-page).
-        for row in [SettingsHome.Row.general, .storage, .profile] {
+        for row in [SettingsHome.Row.general, .storage, .sandboxes, .profile] {
             assertSays(index, "label: '\(SettingsHome.title(row))' },", in: Self.settingsIndex)
         }
         // Profile's Change password opens a dialog whose title is the page's name.
@@ -347,12 +347,13 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(shared, ProviderEngines.names.map { "[AgentProvider.\($0.engine.uppercased())]: '\($0.name)'," }
                        .joined(separator: " "),
                    in: Self.engineNames)
-        // A machine's sign-in names the engines it signs in as the web's sign-in does — Cursor CLI by the
-        // shared table's name, which the web reads from it rather than writing it out.
-        let names = LoginEngine.allCases.filter { $0 != .cursor }.map { "\($0.rawValue): '\($0.displayName)'" }
-            .joined(separator: ", ") + ", cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],"
+        // A machine's sign-in names the engines it signs in as the web's sign-in does — Cursor CLI and Grok Build
+        // by the shared table's name, which the web reads from it rather than writing it out.
+        let names = LoginEngine.allCases.filter { $0 != .cursor && $0 != .grok }.map { "\($0.rawValue): '\($0.displayName)'" }
+            .joined(separator: ", ") + ", cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR], grok: ENGINE_CLI_NAMES[AgentProvider.GROK],"
         assertSays(try web("src/web/src/components/RunnerSignIn.tsx"), names, in: "src/web/src/components/RunnerSignIn.tsx")
         XCTAssertEqual(LoginEngine.cursor.displayName, ProviderEngines.cliName("cursor"))
+        XCTAssertEqual(LoginEngine.grok.displayName, ProviderEngines.cliName("grok"))
         // A key keeps the name its owner gave it, a Gemini key's too.
         XCTAssertEqual(MachinesAndModels.keyLabel("Gemini", presetSlug: "gemini"), "Gemini")
     }

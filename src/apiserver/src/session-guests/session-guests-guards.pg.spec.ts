@@ -114,6 +114,8 @@ test('session guests: guest door refusals, the daily cap and withdraw-on-remove'
     ['POST', `/guest-sessions/${sessionId}/turns`, message('are you there?')],
     ['DELETE', `/guest-sessions/${sessionId}/turns/${randomUUID()}`, undefined],
     ['POST', `/guest-sessions/${sessionId}/turns/${randomUUID()}/steer`, undefined],
+    ['POST', `/guest-sessions/${sessionId}/turns/${randomUUID()}/translation/retry`, undefined],
+    ['POST', `/guest-sessions/${sessionId}/turns/${randomUUID()}/translation/send-as-written`, undefined],
     ['POST', `/guest-sessions/${sessionId}/leave`, undefined],
   ] as const;
   const assertAsIfAbsent = async (sessionId: string, bearer: string) => {

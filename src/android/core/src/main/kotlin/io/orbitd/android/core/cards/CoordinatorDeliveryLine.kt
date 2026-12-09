@@ -44,7 +44,7 @@ object CoordinatorDeliveryLine {
     val kinds = listOf(
         "EVIDENCE_SUBMITTED", "EVIDENCE_MOVED_IN", "DEPENDENT_READY", "TASK_DISPATCH_REFUSED", "PROJECT_BLOCKER_RAISED",
         "TASK_RUN_STOPPED", "CRITERION_UNLANDED", "ACCEPTANCE_LANDED", "ACCEPTANCE_LANDED_HELD", "ACCEPTANCE_LANDED_DONE", "LOOKS_FINISHED",
-        "SETTLED_UNMERGED", "MERGED_INTO_MAIN", "CRITERIA_APPROVED", "CRITERIA_REJECTED",
+        "SETTLED_UNMERGED", "MERGED_INTO_MAIN", "CRITERIA_APPROVED", "CRITERIA_REJECTED", "NOBODY_HAS_THIS", "EVIDENCE_UNDECIDED",
     )
 
     /**
@@ -67,6 +67,8 @@ object CoordinatorDeliveryLine {
         "MERGED_INTO_MAIN" to "Merged into main: {count}",
         "CRITERIA_APPROVED" to "Criteria proposal approved",
         "CRITERIA_REJECTED" to "Criteria proposal rejected",
+        "NOBODY_HAS_THIS" to "Nobody has this: {task}",
+        "EVIDENCE_UNDECIDED" to "Evidence still undecided: {task}",
     )
 
     /** How `{count}` is said, by what is counted (web `COORDINATOR_DELIVERY_COUNTS`): the first when there is one, the second (with `{n}`) otherwise. */

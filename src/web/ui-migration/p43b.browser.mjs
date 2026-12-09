@@ -548,17 +548,11 @@ test.describe('P4.3b project decision cards', () => {
     await expect(card).toBeVisible();
     await frames(page);
     trace.push(await observe(page, fixtures, 'start card'));
-    await capture('p43b-start', { card, automatic: card.locator(SWITCH), line: card.locator(SELECT), count: card.locator(NUMBER) });
+    // Every project is Automatic: the card has no switch.
+    await expect(card.locator(SWITCH)).toHaveCount(0);
+    await capture('p43b-start', { card, line: card.locator(SELECT), count: card.locator(NUMBER) });
 
-    // Automatic off and on again, the line menu, the merge check, the count.
-    const automatic = card.getByRole('switch', { name: 'Automatic' });
-    await automatic.click();
-    await expect(automatic).toHaveAttribute('aria-checked', 'false');
-    await frames(page);
-    trace.push(await observe(page, fixtures, 'automatic off'));
-    await capture('p43b-start-manual', { card, automatic });
-    await automatic.click();
-    await expect(automatic).toHaveAttribute('aria-checked', 'true');
+    // The line menu, the merge check, the count.
 
     const line = card.getByRole('combobox', { name: 'Tasks land on' });
     await line.click();

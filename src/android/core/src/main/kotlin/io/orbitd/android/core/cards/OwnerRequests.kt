@@ -115,7 +115,9 @@ object OwnerRequests {
     const val PROJECT_REOPEN = "PROJECT_REOPEN"
     /** The server asking for the git name and email a paused unattended write needs in one repository on one runner. */
     const val GIT_IDENTITY = "GIT_IDENTITY"
-    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY)
+    /** A project coordinator proposing an edit to the sealed ProjectLandingPolicy (agent-first-landing.md §9.3, §10.3). */
+    const val LANDING_POLICY_CHANGE = "LANDING_POLICY_CHANGE"
+    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE)
     /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. I'm signed in answers it, on the card or the browser tab. */
     const val BROWSER_SIGN_IN = "BROWSER_SIGN_IN"
 
@@ -159,12 +161,12 @@ object OwnerRequests {
     const val later = "Later"
 
     /** The tag beside a card's title. */
-    fun kindTag(kind: String) = when (kind) { MANUAL_STEP -> "STEPS"; WIKI_CREATE -> "WIKI"; SETTINGS_CHANGE -> "SETTINGS"; CHANGE -> ChangeCopy.tag; BROWSER_SIGN_IN -> "SIGN IN"; PROJECT_REOPEN -> "REOPEN"; GIT_IDENTITY -> GitIdentityCopy.tag; else -> kind }
+    fun kindTag(kind: String) = when (kind) { MANUAL_STEP -> "STEPS"; WIKI_CREATE -> "WIKI"; SETTINGS_CHANGE -> "SETTINGS"; CHANGE -> ChangeCopy.tag; BROWSER_SIGN_IN -> "SIGN IN"; PROJECT_REOPEN -> "REOPEN"; GIT_IDENTITY -> GitIdentityCopy.tag; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeTag; else -> kind }
     /** The card's primary button. */
-    fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; else -> "Confirm" }
+    fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changePrimary; else -> "Confirm" }
     /** A push's primary action, which opens the card on its input. */
     fun pushAction(kind: String): String? = when (kind) {
-        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
+        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
     }
     fun declineLabel(kind: String) = if (kind == MANUAL_STEP) "Can’t do this…" else "Decline…"
 
@@ -310,6 +312,7 @@ object OwnerRequests {
                     val email = answer.email?.takeIf { it.isNotEmpty() }
                     if (name != null && email != null) GitIdentityCopy.saved(name, email) else null
                 } ?: "Saved"
+                request.kind == LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeAppliedOutcome
                 else -> "Marked done"
             }
         }
@@ -483,6 +486,10 @@ class OwnerRequestsApi(private val api: OrbitApi, private val handle: SessionHan
     /** PROJECT_REOPEN's Reopen (docs/project-reopen-request-design.md §4.2): reopens the project as the project page's press does and
      * settles every pending reopen request of it DONE. Answers with this card. */
     suspend fun reopenProject(id: String): OwnerRequest = post(id, listOf("reopen-project"), null)
+
+    /** LANDING_POLICY_CHANGE's Confirm (docs/design/agent-first-landing.md §9.3, §10.3): applies the coordinator's proposed
+     * landing policy edit, bumps policyRevision, and settles the card DONE. */
+    suspend fun applyLandingPolicy(id: String): OwnerRequest = post(id, listOf("apply-landing-policy"), null)
 
     /** CHANGE's Apply (design §3): writes the runner's Max Concurrent with [maxConcurrent] and settles the card DONE. */
     suspend fun applyChange(id: String, maxConcurrent: Int): OwnerRequest =

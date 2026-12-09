@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -271,4 +273,55 @@ func decodeUTF16(b []byte) string {
 		units[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
 	}
 	return string(utf16.Decode(units))
+}
+
+// `orbit status` reports the account's logon task as Task Scheduler has it, and only the task that runs
+// this runner's home.
+func TestStatusReadsTheAccountsLogonTask(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "Jo Doe", ".orbit")
+	t.Setenv("ORBIT_HOME", home)
+	u := &user.User{Username: `WIN-1\o'neil`}
+	const task = "Orbit runner (o'neil)"
+	ours := windowsLauncherArgs(filepath.Join(home, "runner.log"), home, `C:\o\orbit.exe`, nil)
+	theirs := windowsLauncherArgs(`C:\other\runner.log`, home+"-other", `C:\o\orbit.exe`, nil)
+	answer := func(state, args string) string {
+		return state + "\r\n" + base64.StdEncoding.EncodeToString([]byte(args)) + "\r\n"
+	}
+	run := `schtasks /Run /TN "` + task + `"`
+	status := func(state, summary, start string) localServiceStatus {
+		return localServiceStatus{State: state, Manager: "task-scheduler", Name: task, Summary: summary, start: start}
+	}
+	unreadable := status("unknown", "Task Scheduler cannot be read here", "")
+	for name, c := range map[string]struct {
+		out  string
+		err  error
+		want localServiceStatus
+	}{
+		"running":              {out: answer("4", ours), want: status("running", "", "")},
+		"home in another case": {out: answer("4", strings.ToUpper(ours)), want: status("running", "", "")},
+		"stopped":              {out: answer("3", ours), want: status("not-running", "ready, not started", run)},
+		"queued":               {out: answer("2", ours), want: status("not-running", "queued", run)},
+		"disabled":             {out: answer("1", ours), want: status("not-running", "disabled", `schtasks /Change /TN "`+task+`" /ENABLE; `+run)},
+		"no state":             {out: answer("0", ours), want: status("unknown", "Task Scheduler reported no state", "")},
+		"removed":              {out: "none\r\n", want: status("not-installed", "", "")},
+		"another home's task":  {out: answer("4", theirs), want: status("not-installed", "", "")},
+		"PowerShell failed":    {err: errors.New("exit status 1"), want: unreadable},
+		"an answer cut short":  {out: "4\r\n", want: unreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answerServiceQueries(t, func(cmd string) (string, error) {
+				if !strings.HasPrefix(cmd, "powershell.exe -NoProfile -NonInteractive -Command ") || !strings.Contains(cmd, "$_.Name -eq 'Orbit runner (o''neil)'") {
+					t.Errorf("asked %q", cmd)
+				}
+				return c.out, c.err
+			})
+			if got := readWindowsTaskService(u); got != c.want {
+				t.Errorf("got  %+v\nwant %+v", got, c.want)
+			}
+		})
+	}
+	running := status("running", "", "")
+	if got, want := statusServiceLine(&statusService{State: running.State, Manager: running.Manager, Name: running.Name}), "task-scheduler "+task+", running"; got != want {
+		t.Errorf("service line = %q, want %q", got, want)
+	}
 }

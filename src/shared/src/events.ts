@@ -305,6 +305,12 @@ export const USAGE_LIMIT_ERROR_MARKERS = [
   // reset. It covers the session, 5-hour and weekly sentences too, which keep their own entries for
   // runtimes that word those differently.
   'limit · resets',
+  // Antigravity CLI (agy), Google-account individual quota (production 2026-12-07):
+  // "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+  'individual quota reached',
+  // Antigravity CLI (agy), Gemini API-key quota 429 (testdata/antigravity/error-quota-429):
+  // "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"
+  'agent executor error: generating and executing: error 429, message: you exceeded your current quota',
 ];
 
 /** The windows Claude Code names by length rather than by model (quotaLimitModel). */

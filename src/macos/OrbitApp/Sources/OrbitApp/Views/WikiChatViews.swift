@@ -353,7 +353,9 @@ struct WikiChatPanel: View {
 
     private var title: String {
         if chat.history != nil { return WikiChatCopy.historyTitle }
-        guard chat.chat != WikiChatLogic.newChat else { return WikiChatCopy.newChat }
+        guard chat.chat != WikiChatLogic.newChat else {
+            return chat.origin == .scheduled ? ScheduledChatCopy.title : WikiChatCopy.newChat
+        }
         let row = chat.openChatRow?.title
         let session = model.session(id: chat.chat)?.title
         return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat
@@ -412,27 +414,29 @@ struct WikiChatPanel: View {
 
     /// A phone's sheet keeps the title's menu of chats.
     private var historyMenu: some View {
-            Menu {
-                Button {
-                    chat.newChat()
-                } label: {
-                    Label(WikiChatCopy.newChat, systemImage: "plus")
+            OrbitMenu(align: .leading, minWidth: 240) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.newChat, systemImage: "plus") {
+                        chat.newChat()
+                    }
                 }
                 let rows = chat.list(scope)?.chats ?? []
-                Section(chat.copy.history) {
+                OrbitMenuSection(chat.copy.history) {
                     if rows.isEmpty {
-                        Text(chat.copy.noHistory)
-                    }
-                    ForEach(rows) { row in
-                        Button {
-                            chat.pick(chat: row.sessionId)
-                        } label: {
-                            Text(row.needsYou > 0 ? "\(row.title.isEmpty ? WikiChatCopy.newChat : row.title)  ·  \(row.needsYou)"
-                                                  : (row.title.isEmpty ? WikiChatCopy.newChat : row.title))
+                        OrbitMenuAction(chat.copy.noHistory, disabled: true) {}
+                    } else {
+                        for row in rows {
+                            let label = row.title.isEmpty ? WikiChatCopy.newChat : row.title
+                            OrbitMenuAction(
+                                label,
+                                trailing: row.needsYou > 0 ? .text("\(row.needsYou)", tone: .warning) : nil
+                            ) {
+                                chat.pick(chat: row.sessionId)
+                            }
                         }
                     }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(title)
                         .font(.headline)
@@ -606,17 +610,39 @@ struct WikiChatHistoryList: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(current ? .isSelected : [])
-            Menu {
-                actions(row)
-            } label: {
+            OrbitMenu(align: .trailing, minWidth: 190) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.rename, systemImage: "pencil") {
+                        newTitle = row.title
+                        renaming = row
+                    }
+                    OrbitMenuAction(WikiChatCopy.openSession, systemImage: "arrow.up.right") {
+                        chat.close()
+                        model.route(to: .session(row.sessionId))
+                    }
+                    if !row.completed {
+                        OrbitMenuAction(WikiChatCopy.complete, systemImage: "checkmark.circle") {
+                            complete(row)
+                        }
+                    }
+                }
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.moveToTrash, systemImage: "trash", role: .destructive) {
+                        trash(row)
+                    }
+                }
+            } label: { isOpen in
+                #if os(macOS)
+                MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 6,
+                                   font: .orbitBarGlyph, foreground: OrbitTokens.Palette.text3)
+                #else
                 Image(systemName: "ellipsis")
                     .font(.orbitBarGlyph)
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
+                #endif
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel("\(WikiChatCopy.rowActions): \(name)")
         }
         .padding(.leading, 8)
@@ -707,7 +733,7 @@ private struct WikiChatNewBody: View {
                 VStack(spacing: 16) {
                     switch runsIn {
                     case .noWorktree?:
-                        Text(WikiChatCopy.noWorktree)
+                        Text(chat.copy.noWorkspace)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                     case .choose(let choices, _)?:
@@ -717,7 +743,19 @@ private struct WikiChatNewBody: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("wiki-chat-empty")
-
+                        // Examples while the box is empty: a press fills it and sends nothing (the Scheduled chat's
+                        // opening, §4.1; Drive's stand over its own composer, DriveChatNewBody).
+                        if case .chosen? = runsIn, !chat.copy.examples.isEmpty,
+                           chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            examples
+                        }
+                        // The Scheduled chat's opening ends with what applies at once and what needs Allow (§4.1).
+                        if !chat.copy.closing.isEmpty {
+                            Text(chat.copy.closing)
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("scheduled-chat-closing")
+                        }
                     }
                 }
                 .font(.orbitSubtext)
@@ -738,11 +776,13 @@ private struct WikiChatNewBody: View {
         HStack(spacing: 8) {
             Text(WikiChatCopy.runsIn)
                 .foregroundStyle(.secondary)
-            Menu {
-                ForEach(choices) { choice in
-                    Button(WikiChatLogic.workspaceName(choice)) { chat.pickedWorkspace = choice.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                for choice in choices {
+                    OrbitMenuAction(WikiChatLogic.workspaceName(choice), selected: choice.id == workspace.id) {
+                        chat.pickedWorkspace = choice.id
+                    }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(WikiChatLogic.workspaceName(workspace))
                         .foregroundStyle(Color.primary)
@@ -752,8 +792,6 @@ private struct WikiChatNewBody: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel(WikiChatCopy.workspace)
             Spacer(minLength: 0)
         }
@@ -764,7 +802,7 @@ private struct WikiChatNewBody: View {
 
     private func choose(_ choices: [WikiChatWorkspace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(WikiChatCopy.chooseWorkspace)
+            Text(chat.copy.chooseWorkspace)
                 .font(.orbitSubtext.weight(.semibold))
             ForEach(choices) { choice in
                 Button {
@@ -784,6 +822,29 @@ private struct WikiChatNewBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The origin's examples, one outlined line each, centred (board drive-chat 02 ① ⑥).
+    private var examples: some View {
+        VStack(spacing: 8) {
+            ForEach(chat.copy.examples, id: \.self) { example in
+                Button {
+                    chat.fillDraft(example)
+                } label: {
+                    Text(example)
+                        .font(.orbitLabel)
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat-example")
+            }
+        }
+        .padding(.top, 2)
     }
 
     private func note(_ text: String) -> some View {
@@ -816,6 +877,9 @@ private struct WikiChatRunningBody: View {
             }
             if let console {
                 WikiChatConversation(console: console, registry: model.consoleRegistry)
+                    // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
+                    // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
+                    .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
                     // Drive's change cards and overwrite questions, each after its turn (board drive-chat 02 ② ③).
                     .environment(\.transcriptChatCards, chat.origin == .drive ? driveCards : nil)
                 if waking {
@@ -850,6 +914,13 @@ private struct WikiChatRunningBody: View {
     }
 
     private var session: Session? { model.session(id: sessionID) }
+
+    /// The Run now cards of a Scheduled page chat (the session's own `chatOrigin`), each for a listed schedule that
+    /// has not ended and titled by the list (`ScheduledChatLogic.runNowCards`).
+    private func runNowCards(_ console: ConsoleModel) -> [ScheduledChatLogic.RunNowCard] {
+        ScheduledChatLogic.runNowCards(console.state.items, chatOrigin: session?.chatOrigin,
+                                       schedules: model.scheduled?.schedules ?? [])
+    }
 
     private var waking: Bool {
         chat.origin == .drive && DriveChatLogic.isWaking(chat.driveRead, sessionID: sessionID)
@@ -923,10 +994,11 @@ private struct WikiChatConversation: View {
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
                 .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, { target in approvalReview = target })
+                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)
+                        .environment(registry.attachments)
                 }
         }
     }
@@ -962,7 +1034,7 @@ struct WikiChatComposer: View {
             let drive = chat.origin == .drive
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
-                         leadingAttachments: drive || (shown.page == nil && shown.quote == nil)
+                         leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
                              ? nil : AnyView(WikiChatChips(chat: chat)))
             if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
                 Label(scope, systemImage: "folder")
@@ -984,6 +1056,7 @@ struct WikiChatComposer: View {
         let chat = chat
         var composing = WikiChatComposing(context: { chat.context }, driveContext: { chat.driveContext },
                                           accepted: { chat.sent() })
+        composing.scheduleContext = { chat.scheduleContext }
         if let creates {
             composing.create = { first in
                 await chat.create(spaceID: creates.spaceID, workspaceID: creates.workspaceID, first)
@@ -1070,7 +1143,22 @@ private struct WikiChatChips: View {
         HStack(spacing: 8) {
             if let page = shown.page { pageChip(page) }
             if let quote = shown.quote { quoteChip(quote) }
+            if let files = WikiChatLogic.shownFiles(chat.attachments) { scheduleRowChip(files) }
         }
+    }
+
+    /// Scheduled: the row selected in the list, as the composer's chip — its title, as the web's
+    /// `Nightly dependency audit ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
+    private func scheduleRowChip(_ files: WikiChatLogic.Files) -> some View {
+        let label = files.names.first ?? ""
+        return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar").font(.orbitMeta)
+                Text(label).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .help(files.names.joined(separator: "\n"))
+        .accessibilityIdentifier("drive-chat-files-chip")
     }
 
     private func pageChip(_ page: WikiChatLogic.Page) -> some View {

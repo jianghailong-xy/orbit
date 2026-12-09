@@ -43,8 +43,8 @@
  *       CONFIRM puts it back. Each write also asks for the coordinator's row to be re-drawn,
  *       because `task.changed` refreshes no session row.
  *
- *       In a project whose coordinator switch is OFF, which is where every revision is the owner's
- *       card at once. In an Automatic one a revision handed to its coordinator is not counted while
+ *       In a project whose coordinator's spend fuse has tripped, which is where every revision is the
+ *       owner's card at once. Otherwise a revision handed to its coordinator is not counted while
  *       that coordinator holds it, with no deadline — the same reads, witnessed by
  *       `projects/automatic-evidence-to-coordinator.pg.spec.ts`.
  *
@@ -73,8 +73,8 @@
  *
  *   Each card that lights a row here also pushes the owner, once, opening the row it lights
  *   (`PushService.notifyDecisionCards`, task 354adqnR5U6CZFIfyR5df): the held proposal (1), the evidence
- *   of a project whose coordinator is switched off (6b) — and not while a paused coordinator keeps it,
- *   until it is switched off (6f) — the moved standard set (7c) and Record as done… (8b). A start request
+ *   of a project whose coordinator's fuse has tripped (6b) — and not while a paused coordinator keeps
+ *   it, until the fuse trips (6f) — the moved standard set (7c) and Record as done… (8b). A start request
  *   (7a) lights its row and pushes nothing, as it lights no tally.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/needs-you-owner-decision.pg.spec.ts
@@ -229,7 +229,6 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} 的尺子`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -530,10 +529,19 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
   // Confirmed before any of the work below is filed: this fixture is about the evidence question,
   // and a plan nobody has confirmed would be counted here as a question of its own (last case).
   assert.equal((await confirmStandardSet(f, stack)).state, 'CONFIRMED');
-  // And switched off, where the fixture — like the confirmation — leaves it on: in an Automatic
-  // project an answerable revision is handed to the coordinator and held off this count for a while
-  // (the header), and what is counted here is the owner's card as it is drawn at once.
-  await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+  // And with the coordinator's spend fuse tripped: otherwise an answerable revision is handed to the
+  // coordinator and held off this count while it holds it (the header), and what is counted here is
+  // the owner's card as it is drawn at once.
+  const tripFuse = (generation: number) => db.projectFuseEpisode.create({
+    data: {
+      projectId: f.projectId, ownerId: f.ownerId, generation, dimension: 'SELF_STARTED_TURNS',
+      observed: 31, limitValue: 30, windowStart: new Date(Date.now() - 3_600_000),
+      spend: { selfStartedTurns: 31, sessionsOpened: 0, successorRetries: 0 },
+      crossingFact: { kind: 'SELF_STARTED_TURN' },
+    },
+    select: { id: true },
+  });
+  const fuse = await tripFuse(1);
   const { runnerId } = await db.workspace.findUniqueOrThrow({
     where: { id: f.workspaceId },
     select: { runnerId: true },
@@ -672,7 +680,7 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
         [{ sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'PROJECT_DECISION' }]);
       assert.deepEqual(nudged, [f.coordinatorSessionId],
         'and the submission asked for that row to be re-drawn, so it lights without a reload');
-      // The coordinator is switched off, so the card is the owner's at once: one push, in its conversation.
+      // The coordinator's fuse has tripped, so the card is the owner's at once: one push, in its conversation.
       assert.deepEqual(await sweep(), [['EVIDENCE', f.coordinatorSessionId]]);
       assert.deepEqual(await sweep(), [], 'once');
     });
@@ -797,10 +805,12 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
     }
   });
 
-  await t.test('(6f) a paused coordinator keeps the revision and nobody is pushed; switched off, the owner is', async () => {
-    // Automatic again, with its conversation parked on a retry it armed (a usage limit): PAUSED
-    // (`conversationIsPaused`). The revision waits for it rather than becoming the owner's card.
-    await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: true } });
+  await t.test('(6f) a paused coordinator keeps the revision and nobody is pushed; once the fuse trips, the owner is', async () => {
+    // The owner resumed the fuse, with the conversation parked on a retry it armed (a usage limit):
+    // PAUSED (`conversationIsPaused`). The revision waits for it rather than becoming the owner's card.
+    await db.projectFuseEpisode.update({
+      where: { id: fuse.id }, data: { resumedAt: new Date(), resumedByUserId: f.ownerId },
+    });
     await db.session.update({
       where: { id: f.coordinatorSessionId }, data: { retryAt: new Date(Date.now() + 3_600_000) },
     });
@@ -810,8 +820,8 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
     assert.deepEqual(await sweep(new Date(Date.now() + 86_400_000)), [],
       'and no push, however long the pause lasts: the coordinator decides it once it is back');
 
-    // The owner switches the coordinator off: the revision is theirs now, and one push says so.
-    await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+    // The fuse trips again: the revision is the owner's now, and one push says so.
+    await tripFuse(2);
     assert.deepEqual(await cardRows(), [waiting.taskId]);
     assert.deepEqual(await sweep(), [['EVIDENCE', f.coordinatorSessionId]]);
     assert.deepEqual(await sweep(), [], 'once');

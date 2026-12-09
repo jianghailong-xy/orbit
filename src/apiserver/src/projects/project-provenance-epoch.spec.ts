@@ -239,6 +239,16 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'drives the Landings window poll with a landing row fixture; decides nothing',
   'src/web/src/lib/landingSession.test.ts':
     'asserts the landing menu lists the source-session row',
+  // Agent-First Landing (`project_landing_candidate.source_task_ids`) stores the candidate's own
+  // array of task UUIDs being landed; the column name contains the substring `source_task_id`,
+  // which is unrelated to `Task.source_task_id` project provenance. None of these files read
+  // `Task.source_task_id`.
+  'src/apiserver/src/projects/landing-candidate.service.ts':
+    'reads project_landing_candidate.source_task_ids (candidate payload); never reads Task provenance',
+  'src/apiserver/src/projects/project-panorama.ts':
+    'unnests project_landing_candidate.source_task_ids to count active candidate tasks; never reads Task provenance',
+  'src/apiserver/src/runner-api/integration-job-relay.ts':
+    'reads project_landing_candidate.source_task_ids when writing M9 LANDED receipts; never reads Task provenance',
 };
 
 /**

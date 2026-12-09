@@ -1,6 +1,7 @@
 import { ProjectCriterionConfirmationModule } from '../projects/project-criterion-confirmation.module';
 import { RunnerCriterionConfirmationController } from './runner-criterion-confirmation.controller';
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ProjectsModule } from '../projects/projects.module';
 import { SessionsModule } from '../sessions/sessions.module';
@@ -70,6 +71,7 @@ import { WatchesModule } from '../watches/watches.module';
 import { OwnerRequestsModule } from '../owner-requests/owner-requests.module';
 import { WikiModule } from '../wiki/wiki.module';
 import { RunnerWikiController } from './runner-wiki.controller';
+import { LandingMcpAllowlistGuard, LandingMcpAllowlistInterceptor } from './landing-mcp-allowlist.guard';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 
 @Module({
@@ -205,6 +207,9 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     MainCheckoutService,
     // The project_create / session_create receipts (create-request-receipts.ts).
     CreateRequestReceipts,
+    // Agent-First Landing §9.2: server-side MCP allowlist for POLICY_GATE and LANDING_VERIFIER sessions.
+    LandingMcpAllowlistGuard,
+    { provide: APP_INTERCEPTOR, useClass: LandingMcpAllowlistInterceptor },
   ],
 })
 export class RunnerApiModule {}

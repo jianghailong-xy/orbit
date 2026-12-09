@@ -34,7 +34,7 @@ func cgroupOOMKills(dir string) (uint64, bool) {
 // stop), not by the kernel, even if another tool's OOM moved the counter.
 func watchMemoryTool(ctx context.Context, session string) func(int) {
 	w := activeMemoryWatchdog.Load()
-	if w != nil && session != "" {
+	if w != nil && !w.scoreOnly && session != "" {
 		if before, ok := w.readOOMKills(); ok {
 			return func(pid int) {
 				awaitChildExit(pid)
@@ -48,6 +48,11 @@ func watchMemoryTool(ctx context.Context, session string) func(int) {
 }
 
 func (w *memoryWatchdog) reportKernelOOM(session string, pid, parent int, before uint64) {
+	// A self-hosted runner's watchdog only raises OOM scores: it reads no
+	// cgroup counters and cannot tell a kernel kill from any other.
+	if w.scoreOnly {
+		return
+	}
 	p, status, _ := readMemoryProcessStat("/proc/"+strconv.Itoa(pid), pid)
 	if p.ppid != parent || !status.Signaled() || status.Signal() != unix.SIGKILL {
 		return

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"orbit/mountfs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -692,6 +693,9 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
 			fmt.Sprintf("the run reached its checkout with SOURCE %s and no pinned commit", src.State))
 	}
+	if src.Kind == sourceKindCandidateCommit {
+		return setupCandidateCommitWorktree(job, baseDir)
+	}
 	if job.Branch == "" {
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			"the session has no branch to isolate on, and a pinned run may not run in the workDir itself")
@@ -806,6 +810,242 @@ func refuseSourceWorktree(job *ClaimedSession, code, reason string) string {
 	job.SourceRefusal = &SourcePinRefusal{Code: code, Detail: map[string]interface{}{"reason": reason}}
 	logln(fmt.Sprintf("session %s — not starting: %s: %s", job.SessionID, code, reason))
 	return ""
+}
+
+// setupCandidateCommitWorktree checks out a CANDIDATE_COMMIT selector (agent-first-landing.md §10.2)
+// into an isolated detached worktree pinned to exact 40-hex candidateCommitSha. Used for read-only
+// POLICY_GATE and LANDING_VERIFIER sessions: no session branch is created, and post-turn
+// CHECK_MUTATED_TREE verifies HEAD and `git status --porcelain` remain untouched.
+func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
+	src := job.Source
+	pin := strings.ToLower(strings.TrimSpace(src.BaseSha))
+	if src.RevisionSha != "" {
+		rev := strings.ToLower(strings.TrimSpace(src.RevisionSha))
+		if !fullSha.MatchString(rev) || rev != pin {
+			return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+				fmt.Sprintf("CANDIDATE_COMMIT pinned SHA %s does not match revisionSha %q", pin, src.RevisionSha))
+		}
+	}
+	if !strings.HasPrefix(src.Ref, candidateHoldingRefPrefix) || len(src.Ref) <= len(candidateHoldingRefPrefix) {
+		return refuseSourceWorktree(job, sourceRefusalRefNotFound,
+			fmt.Sprintf("CANDIDATE_COMMIT holding ref %q is invalid", src.Ref))
+	}
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
+	if err != nil || repoRoot == "" {
+		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			fmt.Sprintf("workDir %q is not a git checkout", baseDir))
+	}
+	// If the pinned commit is not yet in this runner's object store (e.g. already PINNED on another
+	// runner before Turn 2 or takeover), fetch the holding ref into a session-private ref first.
+	if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
+		if src.RefAuthority == refAuthorityRemote {
+			remote := src.RemoteName
+			if remote == "" {
+				remote = "origin"
+			}
+			pinRef := sourcePinRefName(job.SessionID)
+			defer func() { _, _ = git(repoRoot, "update-ref", "-d", pinRef) }()
+			if fetchErr := fetchSourcePin(repoRoot, remote, src.Ref, pinRef); fetchErr != nil {
+				code := sourceRefusalAuthorityUnreachable
+				if mentionsMissingRef(fetchErr) && !isRefLockConflict(fetchErr) {
+					code = sourceRefusalRefNotFound
+				}
+				return refuseSourceWorktree(job, code,
+					fmt.Sprintf("could not fetch candidate holding ref %s from %s: %s", src.Ref, remote, gitStderr(fetchErr)))
+			}
+			fetched, revErr := git(repoRoot, "rev-parse", "--verify", pinRef+"^{commit}")
+			if revErr != nil || strings.ToLower(strings.TrimSpace(fetched)) != pin {
+				return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+					fmt.Sprintf("candidate holding ref %s resolved to %q, want %s", src.Ref, strings.TrimSpace(fetched), pin))
+			}
+		}
+		if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+				fmt.Sprintf("candidate commit %s is not in the repository at %s", pin, repoRoot))
+		}
+	}
+
+	wtPath := filepath.Join(worktreesDir(), job.SessionID)
+	rel, _ := filepath.Rel(repoRoot, baseDir)
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "..") {
+		rel = "."
+	}
+	execDir := filepath.Join(wtPath, rel)
+
+	if isGitRepo(wtPath) {
+		_, symErr := git(wtPath, "symbolic-ref", "--quiet", "HEAD")
+		head, headErr := git(wtPath, "rev-parse", "HEAD")
+		if gitCommonDir(wtPath) == gitCommonDir(repoRoot) && symErr != nil && headErr == nil && strings.EqualFold(strings.TrimSpace(head), pin) {
+			job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
+			job.IsolationStatus = isoWorktree
+			logln(fmt.Sprintf("session %s — re-attached detached candidate worktree %s @ %s", job.SessionID, wtPath, shortSha(pin)))
+			return execDir
+		}
+		if err := retireCheckout(job.SessionID, wtPath); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+				fmt.Sprintf("the checkout at %s is not this candidate run's and could not be retired: %v", wtPath, err))
+		}
+	}
+
+	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), pin)
+	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
+	if err != nil {
+		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
+	}
+	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
+	job.IsolationStatus = isoWorktree
+	job.CheckoutCreation = checkoutCreation(cloned)
+	logln(fmt.Sprintf("session %s — isolated in detached candidate worktree %s @ %s (%s)",
+		job.SessionID, wtPath, shortSha(pin), src.Ref))
+	return execDir
+}
+
+const checkMutatedTreeCode = "CHECK_MUTATED_TREE"
+
+// mutatedTreeViolation describes why a read-only candidate worktree failed CHECK_MUTATED_TREE.
+type mutatedTreeViolation struct {
+	Head     string
+	Expected string
+	Dirty    string
+	Detail   string
+}
+
+func (v *mutatedTreeViolation) Error() string {
+	if v == nil {
+		return ""
+	}
+	if v.Detail != "" {
+		return v.Detail
+	}
+	var parts []string
+	if v.Head != "" && v.Expected != "" && !strings.EqualFold(v.Head, v.Expected) {
+		parts = append(parts, fmt.Sprintf("HEAD moved from %s to %s", shortSha(v.Expected), shortSha(v.Head)))
+	}
+	if v.Dirty != "" {
+		parts = append(parts, "working tree dirty: "+clip(v.Dirty, 500))
+	}
+	if len(parts) == 0 {
+		return "candidate working tree was mutated"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// checkCandidateTreeClean enforces CHECK_MUTATED_TREE (agent-first-landing.md §6.4, §9.2):
+// verifies `git status --porcelain` is completely clean and `HEAD == expectedSha`.
+func checkCandidateTreeClean(dir, expectedSha string) *mutatedTreeViolation {
+	expected := strings.ToLower(strings.TrimSpace(expectedSha))
+	head, err := git(dir, "rev-parse", "HEAD")
+	if err != nil || strings.TrimSpace(head) == "" {
+		return &mutatedTreeViolation{
+			Expected: expected,
+			Detail:   "could not read candidate worktree HEAD: " + errText(err),
+		}
+	}
+	head = strings.ToLower(strings.TrimSpace(head))
+	dirty, err := git(dir, "status", "--porcelain")
+	if err != nil {
+		return &mutatedTreeViolation{
+			Head:     head,
+			Expected: expected,
+			Detail:   "could not read candidate worktree git status: " + errText(err),
+		}
+	}
+	dirty = strings.TrimSpace(dirty)
+	if head != expected || dirty != "" {
+		return &mutatedTreeViolation{
+			Head:     head,
+			Expected: expected,
+			Dirty:    clip(dirty, 2000),
+		}
+	}
+	return nil
+}
+
+// expectedCandidateSha returns the immutable commit SHA a CANDIDATE_COMMIT / read-only landing
+// session must remain pinned to.
+func expectedCandidateSha(job *ClaimedSession) string {
+	if job == nil {
+		return ""
+	}
+	if job.Source != nil {
+		if sha := strings.ToLower(strings.TrimSpace(job.Source.BaseSha)); fullSha.MatchString(sha) {
+			return sha
+		}
+		if sha := strings.ToLower(strings.TrimSpace(job.Source.RevisionSha)); fullSha.MatchString(sha) {
+			return sha
+		}
+	}
+	if job.Detached != nil && fullSha.MatchString(strings.ToLower(strings.TrimSpace(job.Detached.BaseSha))) {
+		return strings.ToLower(strings.TrimSpace(job.Detached.BaseSha))
+	}
+	if job.WT != nil && fullSha.MatchString(strings.ToLower(strings.TrimSpace(job.WT.BaseSha))) {
+		return strings.ToLower(strings.TrimSpace(job.WT.BaseSha))
+	}
+	return ""
+}
+
+func candidateWorktreeOf(job *ClaimedSession) *Worktree {
+	if job == nil {
+		return nil
+	}
+	if job.Detached != nil {
+		return job.Detached
+	}
+	return job.WT
+}
+
+// enforceCandidatePostTurnClean verifies post-turn CHECK_MUTATED_TREE after POLICY_GATE and
+// LANDING_VERIFIER turns (agent-first-landing.md §6.4, §9.2). If the checkout mutated files or
+// moved HEAD away from candidateCommitSha, req is turned into a FAILED turn carrying
+// CHECK_MUTATED_TREE.
+func enforceCandidatePostTurnClean(job *ClaimedSession, req *TurnCompleteRequest) *mutatedTreeViolation {
+	if job == nil || req == nil || (!isLandingReadOnlySession(job) && !isCandidateCommit(job)) {
+		return nil
+	}
+	wt := candidateWorktreeOf(job)
+	expected := expectedCandidateSha(job)
+	if wt == nil || expected == "" {
+		return nil
+	}
+	v := checkCandidateTreeClean(wt.Path, expected)
+	if v == nil {
+		req.WorktreeDirty = false
+		return nil
+	}
+	logln(fmt.Sprintf("session %s (%s) — %s: %s", job.SessionID, job.OpenedBy, checkMutatedTreeCode, v.Error()))
+	req.Status = stFailed
+	req.Subtype = checkMutatedTreeCode
+	req.Error = checkMutatedTreeCode + ": " + v.Error()
+	req.WorktreeDirty = true
+	return v
+}
+
+// finalizeCandidateCheckout settles a CANDIDATE_COMMIT / read-only landing session's detached
+// worktree at run end without ever creating a branch or committing mutations.
+func finalizeCandidateCheckout(job *ClaimedSession, req *RunFinalizeRequest) *mutatedTreeViolation {
+	wt := candidateWorktreeOf(job)
+	expected := expectedCandidateSha(job)
+	if wt == nil || expected == "" {
+		return nil
+	}
+	req.BaseSha = expected
+	req.WorktreeDetached = true
+	v := checkCandidateTreeClean(wt.Path, expected)
+	if v == nil {
+		req.WorktreeDirty = false
+		return nil
+	}
+	logln(fmt.Sprintf("session %s (%s) — finalize %s: %s", job.SessionID, job.OpenedBy, checkMutatedTreeCode, v.Error()))
+	req.Status = stFailed
+	req.Subtype = checkMutatedTreeCode
+	req.CaptureErrorCode = checkMutatedTreeCode
+	req.CaptureError = v.Error()
+	req.WorktreeDirty = true
+	if req.Error == "" {
+		req.Error = checkMutatedTreeCode + ": " + v.Error()
+	}
+	return v
 }
 
 // setupWorktree ensures a per-session git worktree exists for job and returns the dir
@@ -1030,6 +1270,57 @@ func finalizeWorktree(wt *Worktree, checkpoint bool) ([]ChangedFile, []FilePatch
 	return files, patches, captureErr
 }
 
+// A read-write mount marks the worktree before the first request is served.
+// Keep the mark in runner-owned storage: what was written can outlive both the
+// relay and the process. Serialize attachment with the automatic git commit.
+type mountCommitState struct {
+	mu     sync.Mutex
+	active int
+}
+
+var mountCommitStates sync.Map
+
+func worktreeMountMark(session, path string) (*mountCommitState, string) {
+	key := mountfs.LocalKey("", filepath.Clean(path))
+	mark := filepath.Join(runDir(session), "worktree-rw-"+string(key[:]))
+	state, _ := mountCommitStates.LoadOrStore(mark, new(mountCommitState))
+	return state.(*mountCommitState), mark
+}
+func beginWorktreeMount(session, path string) (func(), error) {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(mark), 0700); err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomically(mark, []byte("read-write\n"), 0600); err != nil {
+		return nil, err
+	}
+	state.active++
+	return func() { state.mu.Lock(); state.active--; state.mu.Unlock() }, nil
+}
+func automaticWorktreeCommit(path, session, msg string) error {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	_, err := os.Stat(mark)
+	marked := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	args := []string{"commit", "--no-verify", "-m", msg}
+	if marked {
+		args = append([]string{"-c", "core.hooksPath=/dev/null"}, args...)
+	}
+	if _, err := git(path, args...); err != nil {
+		return err
+	}
+	if marked && state.active == 0 {
+		return os.Remove(mark)
+	}
+	return nil
+}
+
 func commitForFinalize(wt *Worktree, checkpoint bool) error {
 	// A failed stage can leave the index empty even while the checkout still holds work.
 	// Report the failure before treating an empty index as nothing to commit.
@@ -1055,7 +1346,7 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 		if err := requireGitIdentity(wt.Path); err != nil {
 			return err
 		}
-		if _, err := git(wt.Path, "commit", "--no-verify", "-m", msg); err != nil {
+		if err := automaticWorktreeCommit(wt.Path, wt.Session, msg); err != nil {
 			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, classifyGitIdentity(wt.Path, err))
 		}
 	}
@@ -1097,7 +1388,7 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 	if err := requireGitIdentity(path); err != nil {
 		return "", err
 	}
-	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
+	if err := automaticWorktreeCommit(path, sessionID, msg); err != nil {
 		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, classifyGitIdentity(path, err))
 	}
 	return git(path, "rev-parse", "HEAD")
@@ -1396,7 +1687,7 @@ func (ops worktreeGitOps) stagedLiveDiff(wt *Worktree, withPatch bool) ([]Change
 			return nil, nil
 		}
 	}
-	if _, err := ops.runEnv(wt.Path, env, add...); err != nil {
+	if _, err := ops.addAllBesideEmptyRepos(wt.Path, env, add); err != nil {
 		return nil, nil
 	}
 	// The live diff's patches leave this machine: a file holding an owner-request secret is not in them.
@@ -2899,7 +3190,15 @@ const staleIndexLockAge = time.Minute
 // that alone, and staging is retried once when the lock is gone.
 func stageForFinalize(dir string) error {
 	add := addAllArgs(dir)
-	_, err := git(dir, add...)
+	stage := func() error {
+		left, err := unboundedWorktreeGitOps.addAllBesideEmptyRepos(dir, nil, add)
+		if err == nil && len(left) > 0 {
+			logln(fmt.Sprintf("staging in %s left out %d nested repositories with no commit, which git cannot record; they stay in the checkout: %s",
+				dir, len(left), strings.Join(left, ", ")))
+		}
+		return err
+	}
+	err := stage()
 	if err == nil || !indexLockHeld(err) {
 		return err
 	}
@@ -2909,8 +3208,52 @@ func stageForFinalize(dir string) error {
 		return err
 	}
 	logln("broke", why, "— retrying the staging it was refusing")
-	_, retried := git(dir, add...)
-	return retried
+	return stage()
+}
+
+// gitNoCommitCheckedOut is how `git add` refuses a repository nested in the checkout that has no commit yet. git
+// cannot record one as a gitlink, and having refused it, it stages nothing else either.
+const gitNoCommitCheckedOut = "does not have a commit checked out"
+
+// addAllBesideEmptyRepos runs add (addAllArgs) in dir, over the index env names (nil: the checkout's own). When git
+// refuses a nested repository with no commit, it runs add once more with every such repository left out, so that
+// one refusal does not keep the rest of the checkout off the index. On 2026-12-06 a session's end committed nothing
+// and its live diff reported nothing, because of an empty repository a walk fixture had made. What is left out stays
+// in the checkout, untracked, so the checkout still reads as dirty. Returns the paths it left out.
+func (ops worktreeGitOps) addAllBesideEmptyRepos(dir string, env []string, add []string) ([]string, error) {
+	run := func(args ...string) (string, error) {
+		if env == nil {
+			return ops.run(dir, args...)
+		}
+		return ops.runEnv(dir, env, args...)
+	}
+	_, err := run(add...)
+	if err == nil || !strings.Contains(err.Error(), gitNoCommitCheckedOut) {
+		return nil, err
+	}
+	// Untracked entries ending in "/" are nested repositories: git lists each as one entry and never enters it.
+	out, listErr := run("ls-files", "--others", "--exclude-standard", "-z")
+	if listErr != nil {
+		return nil, err
+	}
+	var empty []string
+	for _, p := range strings.Split(out, "\x00") {
+		if !strings.HasSuffix(p, "/") {
+			continue
+		}
+		if _, headErr := ops.run(filepath.Join(dir, p), "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+			empty = append(empty, strings.TrimSuffix(p, "/"))
+		}
+	}
+	if len(empty) == 0 {
+		return nil, err
+	}
+	args := append(slices.Clone(add), "--", ".")
+	for _, p := range empty {
+		args = append(args, ":(exclude,literal)"+p)
+	}
+	_, err = run(args...)
+	return empty, err
 }
 
 // lockDecision is what breakIndexLock found and did: Why in words a log line can carry, and

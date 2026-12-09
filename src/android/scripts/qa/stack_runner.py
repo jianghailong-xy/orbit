@@ -3,8 +3,9 @@
 
 It speaks the runner's HTTP door as the Go runner does on the server the QA stack runs (src/runner-go at
 9a4bf087f): register, heartbeat, claim a session, take its inbox leases, read its inbox, post its events,
-complete its turns, ask approvals and wait for the answers. What a turn says is decided by a handler that
-stack.py supplies: the scripted turns of a dataset, the QA cards, or a short echo.
+complete its turns, ask approvals and wait for the answers. A server from 2026-11 on takes those calls only over
+the runner link (`Link`). What a turn says is decided by a handler that stack.py supplies: the scripted turns of a
+dataset, the QA cards, or a short echo.
 
 A server only stores session events that a runner posted, so this is how a dataset's transcripts reach a
 real server. Standard library only, Python 3.9 or later.
@@ -32,6 +33,7 @@ RUNNER_HEADERS = {
     'x-orbit-supported-providers': 'claude,codex',
 }
 LONG_POLL_SECONDS = 45  # the server holds a claim, inbox or approval poll for 25 s
+EMPTY_POLL_WAIT = 1  # after an empty claim, inbox or approval answer: over the runner link they answer at once
 EVENT_BATCH_BYTES = 1 << 20  # the Go runner posts at most 2 MiB at a time; the server takes 10 MB
 TURN_KINDS_ACKED_ON_DELIVERY = ('interrupt', 'end', 'diff', 'setconfig', 'reload', 'withdraw')
 
@@ -157,13 +159,58 @@ class Api:
         raise AssertionError('unreachable')
 
 
-class RunnerDoor:
-    """One registered runner's half of the API: its token on every call, and the runner headers."""
+# The daemon's own routes (RunnerApiController), which a server from 2026-11 on answers 426 over HTTPS: a runner calls
+# them over the runner link. Every other /runner route (the agent tools, registration, uploads) stays on HTTPS.
+LINK_ROUTE = re.compile(r'^/runner/(heartbeat|sessions/(claim|reclaim)|sessions/[^/]+/'
+                        r'(takeover-leases|activate-leases|inbox|events|turn-complete|finalize|approvals(/[^/]+)?))$')
+LINK_TOKEN_HEADER = 'x-orbit-runner-link-token'
+LINK_TOKEN_RENEW_SECONDS = 45 * 60  # a link token is valid for an hour
 
-    def __init__(self, api, name, token):
-        self.api, self.name, self.token = api, name, token
+
+class Link:
+    """The runner link as the link gateway speaks it to the apiserver: the daemon's routes on the apiserver's internal
+    listener, with the gateway's secret in `Authorization` and the runner's link token beside it. The gateway itself,
+    and the WebSocket a Go runner holds to it, are left out: the token names the runner and its process, and the
+    internal listener answers as it answers the gateway. So this needs that listener's address, which only the
+    server's host reaches (a local stack, or this tool run on the stack's host)."""
+
+    def __init__(self, api, internal, gateway_token):
+        self.api, self.internal, self.gateway_token = api, Api(internal), gateway_token
+        self.tokens = {}  # (runner token, lease owner) -> (link token, monotonic time to renew it)
+        self.lock = threading.Lock()
+
+    def token(self, runner_token, lease_owner, fresh=False):
+        key = (runner_token, lease_owner)
+        with self.lock:
+            held = self.tokens.get(key)
+            if fresh or held is None or held[1] <= time.monotonic():
+                made = self.api.call('POST', '/runner/link-token', token=runner_token, body={'leaseOwner': lease_owner},
+                                     headers=RUNNER_HEADERS, attempts=4)
+                held = self.tokens[key] = (made['token'], time.monotonic() + LINK_TOKEN_RENEW_SECONDS)
+            return held[0]
+
+    def call(self, method, path, runner_token, lease_owner, body, timeout, attempts, headers):
+        for fresh in (False, True):
+            sent = {**RUNNER_HEADERS, **headers, LINK_TOKEN_HEADER: self.token(runner_token, lease_owner, fresh)}
+            try:
+                return self.internal.call(method, path, token=self.gateway_token, body=body, headers=sent,
+                                          timeout=timeout, attempts=attempts)
+            except Refusal as error:
+                if fresh or error.status != 401 or error.code != 'RUNNER_LINK_TOKEN_REFUSED':
+                    raise
+        raise AssertionError('unreachable')
+
+
+class RunnerDoor:
+    """One registered runner's half of the API: its token on every call, and the runner headers. With a `link`, the
+    daemon's routes go over it, as process `lease_owner`."""
+
+    def __init__(self, api, name, token, link=None, lease_owner=None):
+        self.api, self.name, self.token, self.link, self.lease_owner = api, name, token, link, lease_owner
 
     def call(self, method, path, body=None, timeout=60, attempts=4, headers=None):
+        if self.link is not None and LINK_ROUTE.match(path.split('?', 1)[0]):
+            return self.link.call(method, path, self.token, self.lease_owner, body, timeout, attempts, headers or {})
         return self.api.call(method, path, token=self.token, body=body, timeout=timeout, attempts=attempts,
                              headers={**RUNNER_HEADERS, **(headers or {})})
 
@@ -233,6 +280,7 @@ class Turn:
                                       timeout=LONG_POLL_SECONDS)
             if decision and decision.get('status') != 'PENDING':
                 return decision
+            self.stopped.wait(EMPTY_POLL_WAIT)
         return None
 
 
@@ -240,9 +288,9 @@ class FakeRunner:
     """Heartbeats and claims for its runners, takes the sessions it is handed and hands their message turns
     to `handler(turn)`, one thread per turn. Interrupts and ends reach the turn as `turn.stopped`."""
 
-    def __init__(self, api, runners, lease_owner, handler, log=print, engines=None, idle_capacity=None):
+    def __init__(self, api, runners, lease_owner, handler, log=print, engines=None, idle_capacity=None, link=None):
         self.api = api
-        self.doors = {name: RunnerDoor(api, name, cfg['runnerToken']) for name, cfg in runners.items()}
+        self.doors = {name: RunnerDoor(api, name, cfg['runnerToken'], link, lease_owner) for name, cfg in runners.items()}
         self.lease_owner = lease_owner
         self.handler = handler
         self.log = log
@@ -307,12 +355,14 @@ class FakeRunner:
                 self.log(f'claim {name}: {error}')
                 self.stopping.wait(3)
                 continue
-            if job and job.get('sessionId'):
-                try:
-                    self.adopt(name, job)
-                except Exception as error:
-                    self.log(f'adopt {job["sessionId"]}: {error}')
-                    self.errors.put(error)
+            if not (job and job.get('sessionId')):
+                self.stopping.wait(EMPTY_POLL_WAIT)  # over the link a claim with nothing to hand answers at once
+                continue
+            try:
+                self.adopt(name, job)
+            except Exception as error:
+                self.log(f'adopt {job["sessionId"]}: {error}')
+                self.errors.put(error)
 
     # --------------------------------------------------------------------------------------------- sessions
 
@@ -383,6 +433,7 @@ class FakeRunner:
                             live.polling = False
                             return
                         live.kicked = False
+                    self.stopping.wait(EMPTY_POLL_WAIT)
                     continue
                 self._dispatch(live, turn)
                 if live.ended:

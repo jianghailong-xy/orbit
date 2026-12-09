@@ -74,7 +74,7 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     await ready(w);
     const cycled = await w.running(accountId, null);
     assert.equal(cycled.cpu, 1000, 'the default size is one core');
-    const neverRan = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const neverRan = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     at(w, '2026-12-02T11:30:00.000Z');
     await w.lifecycle.stop(accountId, cycled.id, 'OWNER');
     await w.lifecycle.stop(accountId, neverRan.id, 'OWNER');
@@ -82,7 +82,12 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     await w.drive(neverRan.id, 'FAILED');
     assert.deepEqual(await control.usage(me, w.clock.now), {
       asOf: '2026-12-02T11:30:00.000Z',
-      months: [{ month: '2026-12', coreHours: 1.5, sandboxes: [{ sandboxId: cycled.id, coreHours: 1.5 }] }],
+      months: [{
+        month: '2026-12',
+        coreHours: 1.5,
+        sandboxes: [{ sandboxId: cycled.id, coreHours: 1.5 }],
+        days: [{ day: '2026-12-02', coreHours: 1.5, sandboxes: 1 }],
+      }],
       sandboxes: [{ sandboxId: cycled.id, coreHours: 1.5 }],
       days: [{ day: '2026-12-02', coreHours: 1.5, sandboxes: 1 }],
     });
@@ -110,8 +115,21 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     assert.deepEqual(await control.usage(me, w.clock.now), {
       asOf: '2027-01-01T03:00:00.000Z',
       months: [
-        { month: '2027-01', coreHours: 1.5, sandboxes: [{ sandboxId: crossing.id, coreHours: 1.5 }] },
-        { month: '2026-12', coreHours: 4, sandboxes: [{ sandboxId: cycled.id, coreHours: 3 }, { sandboxId: crossing.id, coreHours: 1 }] },
+        {
+          month: '2027-01',
+          coreHours: 1.5,
+          sandboxes: [{ sandboxId: crossing.id, coreHours: 1.5 }],
+          days: [{ day: '2027-01-01', coreHours: 1.5, sandboxes: 1 }],
+        },
+        {
+          month: '2026-12',
+          coreHours: 4,
+          sandboxes: [{ sandboxId: cycled.id, coreHours: 3 }, { sandboxId: crossing.id, coreHours: 1 }],
+          days: [
+            { day: '2026-12-02', coreHours: 3, sandboxes: 1 },
+            { day: '2026-12-31', coreHours: 1, sandboxes: 1 },
+          ],
+        },
       ],
       sandboxes: [{ sandboxId: cycled.id, coreHours: 3 }, { sandboxId: crossing.id, coreHours: 2.5 }],
       days: [{ day: '2027-01-01', coreHours: 1.5, sandboxes: 1 }],

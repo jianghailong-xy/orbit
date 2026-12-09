@@ -133,20 +133,24 @@ class CursorDeviceTest {
         modelMenu()
         await("Auto picks a model for each request.")
         capture("ios5-model-auto-$pass")
-        compose.onNodeWithTag("composer-mode:bypassPermissions").performScrollTo()
-        capture("ios6-modes-$pass")
+        click(hasTestTag("composer-provider") and hasAnyAncestor(isPopup()))
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("composer-provider-move-blocked").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-provider-move-blocked").performScrollTo()
         capture("ios6-switch-blocked-$pass")
-        click(hasText("Claude Opus 5.5") and hasClickAction() and hasAnyAncestor(isDialog()))
+        click(hasTestTag("composer-submenu-back") and hasAnyAncestor(isPopup()))
+        click(hasText("Claude Opus 5.5") and hasClickAction() and hasAnyAncestor(isPopup()))
         compose.waitUntil(15_000) { model == "claude-opus-5-5" }
-        closeDialog()
+        click(hasTestTag("composer-mode") and isEnabled())
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("composer-toolbar-mode:bypassPermissions").fetchSemanticsNodes().isNotEmpty() }
+        capture("ios6-modes-$pass")
+        back()
         model = "claude-opus-5-5[context=1m,fast=true]"; effort = "high"
         reopen()
         modelMenu()
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("composer-cursor-speed:true").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("composer-cursor-speed:true").performScrollTo()
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("composer-cursor-speed").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-cursor-speed").performScrollTo()
         capture("ios5-model-variant-$pass")
-        closeDialog()
+        back()
         val named = "Claude Opus 5.5 High · 1M · Fast"
         compose.waitUntil(15_000) { compose.onAllNodes(hasText(named)).fetchSemanticsNodes().isNotEmpty() }
         capture("ios5-chip-$pass")
@@ -169,17 +173,18 @@ class CursorDeviceTest {
         quota = false; talked = false
         reopen()
         modelMenu()
-        compose.onNode(hasText("API keys") and hasAnyAncestor(isDialog())).performScrollTo()
+        click(hasTestTag("composer-provider") and hasAnyAncestor(isPopup()))
+        compose.waitUntil(15_000) { compose.onAllNodes(hasText("API keys") and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("API keys") and hasAnyAncestor(isPopup())).performScrollTo()
         capture("ios6-switch-open-$pass")
-        closeDialog()
+        back()
         talked = true
     }
 
     private fun modelMenu() {
         click(hasTestTag("composer-model") and isEnabled())
-        compose.waitUntil(15_000) { compose.onAllNodes(hasText("Provider") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
     }
-    private fun closeDialog() = click(hasText("Close") and hasAnyAncestor(isDialog()), scroll = false)
     /** The session page again, read afresh. */
     private fun reopen() {
         back()

@@ -182,10 +182,8 @@ test('SubAgent lifecycle: turn end, runner restart, the wake and its wording', {
     assert.equal(await prisma.subagentWorkflowRun.count({ where: { sessionId } }), 1);
   });
 
-  await t.test('a workflow admits SubAgent calls into the shared limit and files one completion wake', async () => {
+  await t.test('a workflow admits SubAgent calls without a per-session cap and files one completion wake', async () => {
     const sessionId = await parkedParent();
-    const session = await prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
-    await prisma.workspace.update({ where: { id: session.workspaceId! }, data: { subagentsMaxRunning: 1 } });
     const { workflowRunId } = await subagents.openWorkflowRun(runner, sessionId, {
       ...workflow, description: 'Review the parser', maxCostUsd: 3,
     });
@@ -203,10 +201,8 @@ test('SubAgent lifecycle: turn end, runner restart, the wake and its wording', {
       [stored.workflowRunId, stored.callIndex, stored.label, stored.phase, stored.wakeOwed],
       [workflowRunId, 0, 'Lexer', 'Review', false],
     );
-    await assert.rejects(
-      subagents.openSubagentRun(runner, sessionId, create({ toolUseId: 'delegate-while-full' })),
-      conflict('SUBAGENT_LIMIT_REACHED'),
-    );
+    const extraDelegate = await subagents.openSubagentRun(runner, sessionId, create({ toolUseId: 'delegate-while-workflow-runs' }));
+    assert.equal(extraDelegate.status, 'RUNNING');
     const extra = await subagents.openWorkflowRun(runner, sessionId, { ...workflow, toolUseId: 'workflow-while-full' });
     assert.equal(extra.status, 'RUNNING');
     await subagents.updateSubagentRun(runner, sessionId, child.runId, { status: 'DONE', costUsd: 0.125 });

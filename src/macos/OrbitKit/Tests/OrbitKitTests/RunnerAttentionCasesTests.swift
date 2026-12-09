@@ -260,8 +260,8 @@ final class RunnerAttentionCasesTests: XCTestCase {
         XCTAssertEqual(RunnerAttention.noCliSignedInDetail([.claude, .kimi, .antigravity]),
                        "Nothing can run on this machine until one is. Claude Code, Kimi Code and Antigravity are installed here.")
         XCTAssertEqual(RunnerAttention.noCliSignedInDetail(LoginEngine.allCases),
-                       "Nothing can run on this machine until one is. Claude Code, Codex, Kimi Code, Antigravity and "
-                           + "Cursor CLI are installed here.")
+                       "Nothing can run on this machine until one is. Claude Code, Codex, Kimi Code, Antigravity, "
+                           + "Cursor CLI and Grok Build are installed here.")
 
         func engines(_ json: String) throws -> [RunnerEngineHealth] {
             try JSONDecoder().decode([RunnerEngineHealth].self, from: Data(json.utf8))

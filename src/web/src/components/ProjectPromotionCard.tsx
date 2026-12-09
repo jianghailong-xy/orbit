@@ -55,11 +55,11 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * WHY THIS IS THE ONE MERGE SOMEBODY PRESSES. Everything else on an integration line happens on its
  * own: a finished task is rebased, checked on the combined tree and landed on the project branch by
  * the platform, because each of those steps has one right answer. Merging that branch into main does
- * not — "is this ready to be on main" is a judgement, and M7 gives it to the account owner. They can
- * give it back in exactly one case (owner decision 2026-09-23, M-T11): a project that integrates on
- * a branch of its own, with its Automatic setting on, and a check that came back clean. Then this
- * card is never asked — the merge happens and state C is drawn as its receipt, saying it was the
- * setting and how to take it back. Every other merge into main still has this card as its only door.
+ * not — "is this ready to be on main" is a judgement, and M7 gives it to the account owner. It is
+ * given back in exactly one case (owner decisions 2026-09-23, M-T11, and 2026-12-04): a project that
+ * integrates on a branch of its own, and a check that came back clean. Then this card is never
+ * asked — the merge happens and state C is drawn as its receipt, saying Orbit made it and how to
+ * take it back. Every other merge into main still has this card as its only door.
  *
  * WHAT IT HAS TO SAY BEFORE SOMEBODY CAN ANSWER IT. Four facts, which is why the card is a list of
  * rows rather than a sentence: which tasks would arrive on main, what was run on the combined tree
@@ -107,8 +107,8 @@ export const SEE_THE_EXCEPTION = 'See the exception';
 
 /** State C's heading, and state B's one sentence about what the reader has to do (nothing). */
 export const MERGED_HEADING = '✓ Merged into main';
-/** State C's heading when nobody pressed Merge: the project's Automatic setting merged its own
- *  branch because the check was clean (§3.3 M-T11). The receipt is the only place the owner learns
+/** State C's heading when nobody pressed Merge: Orbit merged the project's own branch because the
+ *  check was clean (§3.3 M-T11). The receipt is the only place the owner learns
  *  it happened, so it says so first. */
 export const MERGED_AUTOMATICALLY_HEADING = '✓ Merged into main automatically';
 /** The two headings above, said of the branch the candidate merged into. */
@@ -119,15 +119,15 @@ export function mergedAutomaticallyHeading(main: string = DEFAULT_MAIN_BRANCH): 
   return `✓ Merged into ${main} automatically`;
 }
 /** Who merged it, where a pressed merge says "by you". */
-export const UNDER_AUTOMATIC = 'under your Automatic setting';
+export const BY_ORBIT = 'by Orbit';
 export const NOTHING_TO_DO =
   'nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t';
 /** M8, in the card's own words: this merge is not the project finishing. */
 export const CRITERIA_TAIL = 'merging does not close the project';
-/** Why a card asks on a project whose Automatic is on (owner decision 2026-11-10): it lands directly
- *  on main, where Automatic never merges — and the way not to be asked, which opens How it runs. */
+/** Why a card asks (owner decision 2026-11-10): the project lands directly on main, where no merge
+ *  happens by itself — the line's rule — and the way not to be asked, which opens How it runs. */
 export function promotionAsksBecauseMain(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Asks you because this project lands directly on ${main}, where Automatic never merges by itself.`;
+  return `Asks you because this project lands directly on ${main}, where no merge happens by itself.`;
 }
 export const LET_THE_AGENT_PUSH_INSTEAD = 'Let the agent push instead…';
 /** B5: what merging does to a blocker somebody was still going to decide. */
@@ -168,9 +168,8 @@ export interface PromotionProjectView {
   /** The project's coordinator conversation: where state D's chat goes when no item has been filed
    *  for the candidate to say so itself. */
   coordinatorSessionId?: string | null;
-  /** Automatic, and the line's settings half: whether a READY card says why it asks (one line, only
-   *  while all three are known and say a main line, Orbit landing, Automatic on). */
-  coordinatorEnabled?: boolean;
+  /** The line's settings half: whether a READY card says why it asks (one line, only while both are
+   *  known and say a main line that Orbit lands). */
   integration?: { line: IntegrationLine | null; deliveryMode?: DeliveryMode } | null;
 }
 
@@ -424,7 +423,7 @@ function MergingRows({ promotion, now }: { promotion: ProjectPromotionView; now:
 /**
  * State C's body: the commit, what is on main because of it, and what the branch still owes.
  *
- * A merge the Automatic setting made also says how to take it back. The owner watched a pressed
+ * A merge Orbit made by itself also says how to take it back. The owner watched a pressed
  * merge happen and chose it; this one happened without them, and a receipt for a change to main
  * nobody was asked about owes them the one command that undoes it (`git revert -m 1 <merge>`).
  */
@@ -446,7 +445,7 @@ function MergedRows({
     <>
       <Row k="Commit">
         <span className="promotion-mono">{shortSha(merged.sha)}</span>
-        {` · merge of ${source} · ${merged.automatic ? UNDER_AUTOMATIC : 'by you'} · ${ago(merged.at, now)}`}
+        {` · merge of ${source} · ${merged.automatic ? BY_ORBIT : 'by you'} · ${ago(merged.at, now)}`}
       </Row>
       <Row k={`Now on ${mainBranchName(promotion.upstreamRef)}`}>
         {plural(promotion.taskIds.length, 'task')}
@@ -797,11 +796,10 @@ export function ProjectPromotionCard({
   };
 
   const line = promotionEventLine(promotion);
-  // Why this card asks although Automatic is on: the project lands directly on main and Orbit lands
-  // its work. Said only while every one of those facts is known.
+  // Why this card asks: the project lands directly on main and Orbit lands its work. Said only while
+  // both of those facts are known.
   const asksBecauseMain = promotion.state === 'READY'
-    && project?.coordinatorEnabled === true
-    && project.integration?.line === 'MAIN'
+    && project?.integration?.line === 'MAIN'
     && project.integration.deliveryMode === 'PLATFORM';
   const letTheAgentPush = (): void => {
     setReviewOpen(false);

@@ -60,7 +60,7 @@ import {
   LOGIN_RELAY_TIMEOUT_MS,
   accountLoginTooOld,
 } from '../runner-api/runner-api.controller';
-import { CURSOR_RUNNER_UPGRADE_ERROR, runnerKnowsCursor } from '../runner-api/runner-provider-support';
+import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
 import { loginCodeRelay } from './login-code-relay';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
@@ -162,13 +162,11 @@ export class RunnersService {
         labels: true,
         status: true,
         maxConcurrent: true,
-        // Extra sessions on demand, edited beside maxConcurrent: how far past it Run now may go.
-        burstConcurrent: true,
         version: true,
         // When it was last heard from (runners/runner-presence.ts), shown as `lastHeartbeatAt`, and the
         // sessions its background jobs hold slots for, which `activeSessions` counts while it is online.
         ...RUNNER_BEATS,
-        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true } },
+        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true, subagentSlots: true } },
         enrolledAt: true,
         position: true,
         availableCommands: true,
@@ -589,7 +587,6 @@ export class RunnersService {
         name: true,
         displayName: true,
         maxConcurrent: true,
-        burstConcurrent: true,
         minFreeDiskMb: true,
       },
     });
@@ -726,6 +723,9 @@ export class RunnersService {
     if (!runner) throw new NotFoundException('runner not found');
     if (runner.status === 'OFFLINE') {
       throw new BadRequestException('Runner is offline — it can only sign in while connected');
+    }
+    if (engine === 'grok' && (!runner.capabilitiesReportedAt || !runner.capabilities.includes('provider:grok'))) {
+      throw new BadRequestException('Update this runner to sign in to Grok Build');
     }
     const signsInCursor = !!runner.capabilitiesReportedAt && !!runner.capabilities?.includes(CURSOR_ACCOUNT_LOGIN_V1);
     const namesAccount = dto.accountName != null || (dto.account != null && dto.account !== 'default');
@@ -1204,7 +1204,7 @@ export class RunnersService {
    * a user staring at a stuck row needs a way out that isn't waiting for a timeout.
    *
    * Cursor CLI's install, Reinstall included, goes only to a runner that knows Cursor CLI
-   * (runnerKnowsCursor), and any other is refused here in words that say to update it: an older one has
+   * (runnerKnowsEngine), and any other is refused here in words that say to update it: an older one has
    * no install for it. The heartbeat asks the polling process again (drainInstallRequest).
    */
   async startInstall(ownerId: string, id: string, engine: InstallEngine): Promise<RunnerInstallState> {
@@ -1216,8 +1216,8 @@ export class RunnersService {
     if (engine === 'antigravity' && !antigravityState(runner).supported) {
       throw new BadRequestException('Antigravity needs Orbit runner 0.1.209 or newer — updates itself when idle');
     }
-    if (engine === 'cursor' && !runnerKnowsCursor(runner)) {
-      throw new BadRequestException(CURSOR_RUNNER_UPGRADE_ERROR);
+    if ((engine === 'grok' || engine === 'cursor') && !runnerKnowsEngine(runner, engine)) {
+      throw new BadRequestException(engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR);
     }
     const r = await this.prisma.runner.update({
       where: { id },

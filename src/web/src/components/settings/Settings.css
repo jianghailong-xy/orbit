@@ -1319,8 +1319,8 @@
 
 /* Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): this month's
    core-hours as the page's figure with a chart by day, this month's share per sandbox (each with a bar) summing to a
-   Total, the months as a chart over rows that open to their shares, and every sandbox with its history folded under
-   All sandboxes. */
+   Total, the months as a chart over rows that open to their shares, and every sandbox with its total core-hours folded
+   under History → All sandboxes. */
 /* Enable sandboxes leads the page in a card of its own; this month's usage follows it a step down. */
 .sandboxes-page > .settings-card + .settings-card {
   margin-top: 16px;
@@ -1328,9 +1328,42 @@
 .sandbox-hero {
   padding: 20px 0 18px;
 }
+.sandbox-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .sandbox-hero-label {
   font-size: 13px;
   color: var(--text-2);
+}
+.sandbox-hero-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sandbox-hero-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.sandbox-hero-nav-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.sandbox-hero-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .sandbox-hero-figure {
   margin-top: 2px;
@@ -1393,8 +1426,8 @@
   background: var(--success-solid);
   border-color: var(--success-solid);
 }
-/* On its way to running, or out of it: a green ring; filled green is only a sandbox adding core-hours. */
-.sandbox-state-mark:is([data-state='RESOLVING'], [data-state='PROVISIONING'], [data-state='UNPACKING'], [data-state='STARTING'], [data-state='WAKING'], [data-state='STOPPING']) {
+/* On its way to running (a wait for room included), or out of it: a green ring; filled green is only a sandbox adding core-hours. */
+.sandbox-state-mark:is([data-state='RESOLVING'], [data-state='PROVISIONING'], [data-state='UNPACKING'], [data-state='STARTING'], [data-state='WAKING'], [data-state='STOPPING'], [data-state='QUEUED']) {
   border-color: var(--success-solid);
 }
 .sandbox-state-mark[data-state='FAILED'] {
@@ -1421,14 +1454,12 @@
 .sandbox-account-failure {
   color: var(--error);
 }
-.sandbox-account-facts a,
-.sandbox-history-what a {
+.sandbox-account-facts a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: var(--border);
 }
-.sandbox-account-facts a:hover,
-.sandbox-history-what a:hover {
+.sandbox-account-facts a:hover {
   text-decoration-color: currentColor;
 }
 .sandbox-account-side {
@@ -1436,6 +1467,9 @@
   align-items: center;
   gap: 4px;
   margin-top: -3px;
+}
+.sandbox-trouble-row > .sandbox-account-side {
+  margin-top: 1px;
 }
 .sandbox-account-stop {
   display: inline-flex;
@@ -1469,8 +1503,7 @@
   color: var(--text-1);
 }
 .sandbox-fold + .settings-row,
-.settings-row + .sandbox-fold,
-.sandbox-month + .sandbox-month {
+.settings-row + .sandbox-fold {
   border-top: 1px solid var(--border-subtle);
 }
 .sandbox-fold-chevron {
@@ -1485,53 +1518,11 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.sandbox-month-row {
-  padding-right: 64px;
-  font-size: 14px;
-  color: var(--text-1);
-}
-.sandbox-month-name {
-  flex: 1;
-}
-.sandbox-month-shares {
-  padding: 0 64px 12px 18px;
-}
-.sandbox-month-share {
-  display: flex;
+.sandbox-history-more {
   justify-content: space-between;
-  gap: 16px;
-  padding: 3px 0;
+}
+.sandbox-history-more-count {
   font-size: 12.5px;
-  color: var(--text-2);
-}
-.sandbox-month-share .sandbox-bill-hours {
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.sandbox-month-share-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sandbox-history {
-  margin: 8px 0 0;
-  padding: 8px 12px;
-  list-style: none;
-  border-radius: 8px;
-  background: var(--fill-muted);
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.sandbox-history-line {
-  display: flex;
-  gap: 12px;
-  padding: 2px 0;
-}
-.sandbox-history-at {
-  flex-shrink: 0;
-  min-width: 150px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1608,9 +1599,6 @@ button.sandbox-chart-slot {
   border-radius: 4px 4px 0 0;
   background: var(--brand);
 }
-.sandbox-month-chart .sandbox-chart-col {
-  width: min(24px, 60%);
-}
 .sandbox-chart-col[data-now] {
   background: color-mix(in srgb, var(--brand) 40%, var(--bg-raised));
 }
@@ -1656,14 +1644,6 @@ button.sandbox-chart-slot {
 .sandbox-chart-tip b {
   font-variant-numeric: tabular-nums;
 }
-.sandbox-month-chart {
-  margin: 0;
-  padding: 26px 0 10px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.sandbox-month-chart .sandbox-chart-plot {
-  height: 72px;
-}
 .sandbox-share {
   flex: none;
   width: 96px;
@@ -1679,6 +1659,66 @@ button.sandbox-chart-slot {
   background: var(--brand);
 }
 
+/* Requested resources + persisted disk on Running and pending (Option A, zero extra k8s polling). */
+.sandbox-bill-row {
+  display: block;
+}
+.sandbox-bill-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sandbox-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 10px 0 2px 20px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.sandbox-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-meter-label {
+  color: var(--text-2);
+  font-weight: 500;
+  flex: none;
+}
+.sandbox-meter-value {
+  color: var(--text-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sandbox-meter-track {
+  flex: 1;
+  min-width: 36px;
+  max-width: 72px;
+  height: 5px;
+  margin-left: auto;
+  border-radius: 3px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.sandbox-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.sandbox-meter.warn .sandbox-meter-value {
+  color: var(--warning);
+}
+.sandbox-meter.warn .sandbox-meter-fill {
+  background: var(--warning-solid);
+}
+
 /* A phone: the title and its facts take the full width; core-hours and Stop go on a line under them. */
 @media (max-width: 600px) {
   .sandbox-share {
@@ -1689,17 +1729,20 @@ button.sandbox-chart-slot {
   .sandbox-chart-axis {
     margin-left: 24px;
   }
-  .sandbox-account-row {
+  .sandbox-account-row,
+  .sandbox-bill-top {
     flex-wrap: wrap;
     row-gap: 4px;
   }
-  .sandbox-account-row > .settings-row-text {
+  .sandbox-account-row > .settings-row-text,
+  .sandbox-bill-top > .settings-row-text {
     flex-basis: calc(100% - 20px);
   }
   .sandbox-account-facts {
     white-space: normal;
   }
-  .sandbox-account-row > .sandbox-account-side {
+  .sandbox-account-row > .sandbox-account-side,
+  .sandbox-bill-top > .sandbox-account-side {
     width: calc(100% - 20px);
     margin: 0 0 -4px 20px;
   }
@@ -1708,8 +1751,9 @@ button.sandbox-chart-slot {
     margin-right: auto;
     text-align: left;
   }
-  .sandbox-month-row,
-  .sandbox-month-shares {
-    padding-right: 0;
+  .sandbox-meters {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 12px;
   }
 }

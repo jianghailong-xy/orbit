@@ -130,11 +130,11 @@ test('task runsWith and orbit status say what dispatch starts the task on', {
 
   // ── fixture: a coordinator on Claude Code, then a person's Codex question ───────────────────────────
   const withCoordinator = randomUUID();
-  await prisma.project.create({ data: { id: withCoordinator, ownerId, title: 'With a coordinator', coordinatorEnabled: true } });
+  await prisma.project.create({ data: { id: withCoordinator, ownerId, title: 'With a coordinator' } });
   const coordinator = await projects.coordinator(ownerId, withCoordinator, workspaceId);
   await newest(coordinator.sessionId);
   const withoutCoordinator = randomUUID();
-  await prisma.project.create({ data: { id: withoutCoordinator, ownerId, title: 'Without a coordinator', coordinatorEnabled: true } });
+  await prisma.project.create({ data: { id: withoutCoordinator, ownerId, title: 'Without a coordinator' } });
   const mine = await sessions.create(ownerId, { workspaceId, prompt: 'one question on GPT', ...CODEX } as never, { source: 'user' });
   await newest(mine.id);
 

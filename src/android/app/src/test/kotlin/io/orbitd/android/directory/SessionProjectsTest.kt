@@ -621,8 +621,8 @@ class SessionProjectsTest {
         assertNull(SessionProjectCopy.coordinatorLead("SOMETHING_NEW"))
         assertEquals("Not started · 1 task", SessionProjectCopy.pageNotStarted(1))
         assertEquals("Not started · 5 tasks", SessionProjectCopy.pageNotStarted(5))
-        assertEquals("Project branch · Automatic on · 3 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 3) }))
-        assertEquals("Directly into main · Automatic off · 1 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "MAIN"); put("automatic", false); put("maxConcurrentTasks", 1) }))
+        assertEquals("Project branch · 3 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 3) }))
+        assertEquals("Directly into main · 1 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "MAIN"); put("automatic", false); put("maxConcurrentTasks", 1) }))
     }
 
     // SessionProjectMembersTests

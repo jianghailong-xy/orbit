@@ -47,6 +47,7 @@ import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.markdownInlineOnly
 import io.orbitd.android.text.TaskLinkList
 import io.orbitd.android.text.TaskLinkPlacement
 
@@ -161,17 +162,6 @@ object BilingualShown {
     fun collapses(english: String): Boolean = Translation.bilingualLineCount(english) > Translation.BILINGUAL_COLLAPSE_LINES
 }
 
-/** The English's `code` spans in monospace on a quiet ground, as the web and iOS draw them; the backticks go. */
-internal fun inlineCode(english: String, ground: Color): AnnotatedString = buildAnnotatedString {
-    var at = 0
-    Regex("`([^`\n]+)`").findAll(english).forEach { m ->
-        append(english.substring(at, m.range.first))
-        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = ground)) { append(m.groupValues[1]) }
-        at = m.range.last + 1
-    }
-    append(english.substring(at))
-}
-
 /**
  * "Show both languages", interleaved (docs/mocks/session-translation/03-interleaved.png): a reply drawn pair by pair — each block in the
  * owner's language with its original right under it, a size smaller and grey, no divider inside a pair and the usual block gap between
@@ -216,11 +206,10 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
 @Composable
 private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> Unit, modifier: Modifier = Modifier, tail: AnnotatedString? = null) {
     val muted = footColor()
-    val code = MaterialTheme.colorScheme.surfaceVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         MarkdownText(pair.text, open = open)
         pair.original?.let { original ->
-            val words = remember(original, code) { inlineCode(original, code) }
+            val words = markdownInlineOnly(original, open)
             Text(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
                 color = muted, style = MaterialTheme.typography.bodySmall)
         }
@@ -234,10 +223,10 @@ private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> 
  */
 @Composable
 fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Modifier = Modifier,
-    agentLanguage: String = LocalTranslation.current.agentLanguage, tail: AnnotatedString? = null) {
-    var open by remember(english) { mutableStateOf(false) }
+    agentLanguage: String = LocalTranslation.current.agentLanguage, tail: AnnotatedString? = null, open: (String) -> Unit = {}) {
+    var expanded by remember(english) { mutableStateOf(false) }
     val lines = Translation.bilingualLineCount(english)
-    val collapsed = collapsible && !open && lines > Translation.BILINGUAL_COLLAPSE_LINES
+    val collapsed = collapsible && !expanded && lines > Translation.BILINGUAL_COLLAPSE_LINES
     val muted = footColor()
     val divider = MaterialTheme.colorScheme.outlineVariant
     Column(modifier.testTag("translation-english").padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -245,8 +234,7 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
             drawLine(divider, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
         }
-        val code = MaterialTheme.colorScheme.surfaceVariant
-        val words = remember(english, code) { inlineCode(english, code) }
+        val words = markdownInlineOnly(english, open)
         // A reply's tail ends the English's last line; while that line is out of sight, it follows "Show English · N lines".
         Text(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
             .then(if (collapsed) Modifier.graphicsLayer { alpha = 0.99f }.drawWithContent {
@@ -255,7 +243,7 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
             } else Modifier),
             color = muted, style = MaterialTheme.typography.bodySmall, maxLines = if (collapsed) 2 else Int.MAX_VALUE)
         if (collapsed) Row(verticalAlignment = Alignment.CenterVertically) {
-            FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { open = true }
+            FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { expanded = true }
             tail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
         }
     }
@@ -374,7 +362,8 @@ fun TranslationChip(text: String) {
  */
 @Composable
 fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?, sendAsWritten: (() -> Unit)?,
-    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null) {
+    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null,
+    stacked: Boolean = false) {
     val muted = footColor()
     // Both languages on: the English is in the message, so there is nothing to flip to (mark C); "Hide original" hides it.
     if (bilingual && turn.state == Translation.TurnState.DONE) {
@@ -388,7 +377,17 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
         Translation.TurnState.TRANSLATING -> Row(modifier.testTag("translation-foot")) { TranslationChip(TranslationCopy.TRANSLATING) }
         Translation.TurnState.FAILED -> {
             val error = MaterialTheme.colorScheme.error
-            Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The guest's held message (iOS `TranslationFootView`, board docs/mocks/guest-held-message): the sentence on a line of its own,
+            // the presses on the line under it, both on the bubble's trailing edge.
+            if (stacked) Column(modifier.testTag("translation-foot"), horizontalAlignment = Alignment.End) {
+                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED,
+                    color = error, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FootAction(TranslationCopy.RETRY, error, retry)
+                    Sep(error); FootAction(TranslationCopy.SEND_AS_WRITTEN, error, sendAsWritten)
+                    cancel?.let { Sep(error); FootAction(TranslationCopy.CANCEL, error, it) }
+                }
+            } else Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The reason's sentence wraps on a narrow phone; the presses keep their width beside it.
                 Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED, Modifier.weight(1f, fill = false),
                     color = error, style = MaterialTheme.typography.labelSmall)

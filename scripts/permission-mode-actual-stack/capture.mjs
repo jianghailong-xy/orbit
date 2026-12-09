@@ -187,6 +187,34 @@ const facts = (page) => page.evaluate(() => {
   };
 });
 
+/** Computed styles of what the scene draws (production bundle), for the board's numbers; read after the scene is set. */
+const measure = (page) => page.evaluate(() => {
+  const cs = (el, props) => el ? Object.fromEntries(props.map((p) => [p, getComputedStyle(el)[p]])) : null;
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+  const popup = document.querySelector('.orbit-select-popup');
+  const selected = document.querySelector('[role="listbox"] [role="option"][aria-selected="true"]');
+  const tip = document.querySelector('.orbit-tooltip');
+  const chip = document.querySelector('.composer-toolbar .composer-model-chip');
+  const sel = document.querySelector('.composer-toolbar [data-mode-gap]')?.closest('.orbit-select');
+  const line = document.querySelector('.chat-mode-line');
+  const lines = [...document.querySelectorAll('.chat-mode-line')];
+  const pb = box(popup);
+  return {
+    viewport: { width: innerWidth, height: innerHeight },
+    popup: popup && { box: pb, ...cs(popup, ['borderRadius', 'paddingTop', 'paddingLeft']) },
+    selectedOption: selected && cs(selected, ['backgroundColor', 'borderRadius']),
+    tooltip: tip && cs(tip, ['backgroundColor']),
+    capsuleFocus: sel && cs(sel, ['outlineStyle', 'outlineWidth', 'outlineColor']),
+    chipFocus: chip && cs(chip, ['outlineStyle', 'outlineWidth', 'outlineColor']),
+    chipText: chip?.textContent?.replace(/\s+/g, ' ').trim(),
+    chipBox: box(chip),
+    chipNameTruncated: (() => { const n = chip?.querySelector('.composer-model-name'); return n ? n.scrollWidth > n.clientWidth : null; })(),
+    bypassOption: [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent.replace(/\s+/g, ' ').trim()).find((t) => t.startsWith('Bypass')),
+    modeLinesOverlapMenu: pb ? lines.filter((l) => { const b = box(l); return b.right > pb.x && b.x < pb.right && b.bottom > pb.y && b.y < pb.bottom; }).length : null,
+    modeLine: line && cs(line, ['paddingTop', 'paddingLeft', 'marginTop']),
+  };
+});
+
 const img = (file) => `data:image/png;base64,${readFileSync(file).toString('base64')}`;
 async function beside(s, shot, size) {
   const page = await browser.newPage({ viewport: { width: 1800, height: 800 }, deviceScaleFactor: 2 });
@@ -215,6 +243,19 @@ for (const s of SCENES) {
   const shot = `${out}/${s.name}.png`;
   await page.screenshot({ path: shot, clip });
   const seen = await facts(page);
+  const measured = await measure(page);
+  if (s.open === 'menu' || s.open === 'hover') {
+    // Keyboard focus on the capsule with its menu closed: the ring it draws, beside the model chip's.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Tab');
+    await page.locator('.composer-toolbar [data-mode-gap]').locator('xpath=ancestor::*[@role="combobox"][1]').focus().catch(() => {});
+    await page.locator('.composer-toolbar .composer-model-chip').focus();
+    measured.chipFocusKeyboard = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.composer-toolbar .composer-model-chip')); return { s: c.outlineStyle, w: c.outlineWidth, c: c.outlineColor }; });
+    await page.locator('.composer-toolbar [role="combobox"]:has([data-mode-gap])').focus();
+    measured.capsuleFocusKeyboard = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.composer-toolbar [data-mode-gap]').closest('.orbit-select')); return { s: c.outlineStyle, w: c.outlineWidth, c: c.outlineColor, o: c.outlineOffset }; });
+  }
+  writeFileSync(`${out}/payloads/${s.name}.measure.json`, JSON.stringify(measured, null, 2) + '\n');
   const chat = s.send ? new URL(page.url()).searchParams.get('chat') : s.stored;
   await context.close();
   if (chat) {

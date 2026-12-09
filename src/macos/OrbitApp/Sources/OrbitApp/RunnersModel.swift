@@ -187,7 +187,7 @@ final class RunnersModel {
         } catch {
             return APIClient.failureReason(error)
         }
-        let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
+        let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
             await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)

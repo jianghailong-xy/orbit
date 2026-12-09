@@ -9,7 +9,7 @@ import OrbitKit
 
 /// What the open conversation can do about a translation, provided by `ConsoleView`. `on` is the
 /// account's switch with the server able to translate: a reply streaming then is greyed (2A).
-struct TranslationActions {
+struct TranslationActions: Equatable {
     var on: Bool
     /// "Show both languages" (02-bilingual.png): a translated message also shows its English, and its
     /// foot loses the flip. Off is today's UI.
@@ -21,6 +21,16 @@ struct TranslationActions {
     /// Withdraw a held message that failed to translate; its words and files go back to the composer.
     var cancelTurn: (UserBubble) -> Void
     var retryReply: (Int) -> Void
+    /// Identity of the console that owns these closures so SwiftUI's environment diff does not
+    /// invalidate every visible bubble on every streaming publish.
+    var consoleID: ObjectIdentifier? = nil
+
+    static func == (lhs: TranslationActions, rhs: TranslationActions) -> Bool {
+        lhs.consoleID == rhs.consoleID
+            && lhs.on == rhs.on
+            && lhs.bilingual == rhs.bilingual
+            && lhs.agentLanguage == rhs.agentLanguage
+    }
 }
 
 private struct TranslationActionsKey: EnvironmentKey {
@@ -133,7 +143,7 @@ struct InterleavedReplyView: View {
             guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
             return OrbitLinkPlacement.loneTaskReference(pair.text)
         }
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.pairSpacing) {
             ForEach(Array(runs.enumerated()), id: \.offset) { i, run in
                 switch run {
                 case .tasks(let refs):
@@ -141,8 +151,9 @@ struct InterleavedReplyView: View {
                         .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
                 case .item(let pair):
                     pairView(pair, last: i == runs.count - 1)
-                        .padding(.leading, CGFloat(pair.depth) * 16)
-                        .padding(.top, pair.kind == .heading ? 4 : 0)
+                        .padding(.leading, CGFloat(pair.depth) * Self.indentStep)
+                        .padding(.top, pair.kind == .heading && i > 0 ? Self.headingExtraTop : 0)
+                        .padding(.bottom, pair.kind == .heading && i < runs.count - 1 ? Self.headingBottomTighten : 0)
                 }
             }
             // The reply ends in a task list, or in a pair with no original (code, a table).
@@ -159,6 +170,22 @@ struct InterleavedReplyView: View {
         return false
     }
 
+    #if os(macOS)
+    private static let indentStep: CGFloat = 20
+    /// Compensates for SwiftUI's lack of CSS half-leading above/below blocks so bilingual pairs
+    /// separate into clear, scannable groups matching web's ~16px visual gap.
+    private static let pairSpacing: CGFloat = 12
+    private static let withinPairSpacing: CGFloat = 5
+    private static let headingExtraTop: CGFloat = 10
+    private static let headingBottomTighten: CGFloat = -4
+    #else
+    private static let indentStep: CGFloat = 16
+    private static let pairSpacing: CGFloat = 8
+    private static let withinPairSpacing: CGFloat = 2
+    private static let headingExtraTop: CGFloat = 4
+    private static let headingBottomTighten: CGFloat = 0
+    #endif
+
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         switch pair.kind {
         case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
@@ -167,8 +194,12 @@ struct InterleavedReplyView: View {
         case .item:
             // The marker drawn here, as MarkdownView draws a list's, so the original can sit under
             // the item's words rather than under its bullet.
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                #if os(macOS)
+                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit()
+                #else
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
+                #endif
                 words(pair, last: last)
             }
         case .quote:
@@ -182,9 +213,22 @@ struct InterleavedReplyView: View {
     }
 
     private func words(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Self.withinPairSpacing) {
             MarkdownView(source: pair.text)
             if let original = pair.original {
+                #if os(macOS)
+                let rendered = inlineMarkdownRendered(original, style: .bilingual)
+                (rendered.text + (last ? tail?.text ?? Text("") : Text("")))
+                    .proseChipped(active: rendered.hasChips)
+                    .font(.orbitNote)
+                    .lineSpacing(ProseLayout.bilingualLineSpacing)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .tailTint(last ? tail : nil)
+                    .accessibilityIdentifier("translation.original")
+                #else
                 (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -193,6 +237,7 @@ struct InterleavedReplyView: View {
                     .textSelection(.enabled)
                     .tailTint(last ? tail : nil)
                     .accessibilityIdentifier("translation.original")
+                #endif
             }
         }
     }
@@ -220,6 +265,27 @@ struct BilingualEnglishView: View {
         let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines
         VStack(alignment: alignment, spacing: 6) {
             DashedDivider()
+            #if os(macOS)
+            let rendered = inlineMarkdownRendered(english, style: .bilingual)
+            (rendered.text + (collapsed ? Text("") : tail?.text ?? Text("")))
+                .proseChipped(active: rendered.hasChips)
+                .font(.orbitNote)
+                .lineSpacing(ProseLayout.bilingualLineSpacing)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .lineLimit(collapsed ? 2 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .mask {
+                    if collapsed {
+                        LinearGradient(colors: [.black, .black.opacity(0.15)], startPoint: .center, endPoint: .bottom)
+                    } else {
+                        Rectangle()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .tailTint(collapsed ? nil : tail)
+                .accessibilityIdentifier("translation.english")
+            #else
             (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
@@ -236,6 +302,7 @@ struct BilingualEnglishView: View {
                 .textSelection(.enabled)
                 .tailTint(collapsed ? nil : tail)
                 .accessibilityIdentifier("translation.english")
+            #endif
             if collapsed {
                 HStack(spacing: 0) {
                     Button { open = true } label: {
@@ -254,11 +321,19 @@ struct BilingualEnglishView: View {
 
 extension BilingualEnglishView {
     /// The English's inline Markdown (code spans, emphasis, links) drawn as such, its line breaks kept;
-    /// words that do not parse are drawn as written.
+    /// words that do not parse are drawn as written. Dead/file references stay muted prose rather than links.
     static func inline(_ english: String) -> AttributedString {
-        (try? AttributedString(markdown: english,
-                               options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(english)
+        guard var attributed = try? AttributedString(markdown: english,
+                                                     options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
+            return AttributedString(english)
+        }
+        let deadRanges = attributed.runs
+            .filter { run in
+                run.link.map { AttachmentLink.isFileReference($0) || ReferenceLink.isInert($0) || ExternalLink.isDead($0) } == true
+            }
+            .map(\.range)
+        for range in deadRanges { attributed[range].link = nil }
+        return attributed
     }
 }
 

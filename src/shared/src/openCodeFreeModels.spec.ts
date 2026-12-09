@@ -91,6 +91,7 @@ describe('isOpenCodeFreeModelFailure', () => {
     expect(isOpenCodeFreeModelFailure('opencode/beam-free', 'Unexpected server error. Check server logs for details.')).toBe(true);
     expect(isOpenCodeFreeModelFailure('opencode/big-pickle', 'Model big-pickle has been deprecated.')).toBe(true);
     expect(isOpenCodeFreeModelFailure('opencode/hy4-flash-free', 'Upstream request failed: Model is unavailable.')).toBe(true);
+    expect(isOpenCodeFreeModelFailure('opencode/deepseek-v4.1-flash-free', 'Free usage limit reached. Subscribe to OpenCode Go to keep going.')).toBe(true);
     expect(isOpenCodeFreeModelFailure('opencode/hy4-flash-free', 'Failed to authenticate: bad key')).toBe(false);
     expect(isOpenCodeFreeModelFailure('anthropic/claude-sonnet-5-5', 'Unexpected server error. Check server logs for details.')).toBe(false);
     expect(isOpenCodeFreeModelFailure(null, 'Unexpected server error.')).toBe(false);

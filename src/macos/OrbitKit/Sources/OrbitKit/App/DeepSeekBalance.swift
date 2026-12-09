@@ -37,8 +37,8 @@ public enum DeepSeekBalance {
         + "account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first."
     public static let opensInSafari = "Opens platform.deepseek.com/top_up in Safari."
     public static let noAmountYet = "No amount is shown until DeepSeek answers."
-    /// What to do about a rejected key from a phone, which can't change one.
-    public static let changeKeyOnWeb = "Change the key on the web, then retry."
+    /// What to do about a rejected key: change it with the page's Edit key.
+    public static let editKeyThenRetry = "Edit the key, then retry."
     /// The web key page's list of the engines a key works with, a row each.
     public static let worksWith = "Works with"
     /// Under Works with on a phone (board iOS 2 ①): where the key is picked for a session.
@@ -120,7 +120,7 @@ public enum DeepSeekBalance {
     /// What a failure says: the server's sentence about what happened, then — for a rejected key —
     /// what to do about it from here.
     public static func detail(_ failure: Failure, message: String) -> String {
-        failure == .keyRejected ? "\(message) \(changeKeyOnWeb)" : message
+        failure == .keyRejected ? "\(message) \(editKeyThenRetry)" : message
     }
 
     /// What a DeepSeek key's row says at its end on Machines & models' API keys: the total — every currency,
@@ -213,14 +213,13 @@ public enum DeepSeekBalance {
         engines(of: provider).joined(separator: " · ")
     }
 
-    /// What the page's footer says after the web edits keys (board iOS 2 ③): turning a key off there stops
-    /// it on every engine it runs on — "Claude Code, OpenCode and DeepSeek Harness" — not on one of them
-    /// (contract §3.6).
-    public static func turnOffNote(_ provider: ConfiguredProvider) -> String {
+    /// What the page's footer says under the key (board iOS 2 ③): turning a key off stops it on every
+    /// engine it runs on — "Claude Code, OpenCode and DeepSeek Harness" — not on one of them (contract §3.6).
+    public static func turnOffNote(_ provider: ConfiguredProvider) -> String? {
         let names = engines(of: provider)
-        guard let last = names.last else { return ProvidersOverview.editOnWeb }
+        guard let last = names.last else { return nil }
         let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + last : last
-        return "\(ProvidersOverview.editOnWeb) Turning it off there stops it on \(list)."
+        return "Turning it off stops it on \(list)."
     }
 
     /// A key's default model by the name its own list gives it (`DeepSeek V4 Pro`), else its id.

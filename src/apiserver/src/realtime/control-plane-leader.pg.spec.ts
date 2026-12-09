@@ -126,7 +126,8 @@ test('several apiserver processes over one database: one runs the singleton swee
     const { rows } = await sql.query<{ name: string }>(
       `SELECT a.application_name AS "name"
          FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+        WHERE a.datname = current_database()
+          AND l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
           AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)`,
       [SINGLETON_SWEEPS_LOCK],
     );
@@ -136,7 +137,8 @@ test('several apiserver processes over one database: one runs the singleton swee
   const connected = async (processId: string): Promise<boolean> => {
     const { rows: [row] } = await sql.query<{ held: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM pg_locks l
-                       WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+                       WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                         AND l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
                          AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)) AS "held"`,
       [APISERVER_PROCESS_LOCK_PREFIX + processId],
     );

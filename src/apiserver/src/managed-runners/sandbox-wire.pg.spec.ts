@@ -132,14 +132,14 @@ test('sandbox wire: the owner\'s list, Stop and Delete as the web panel reads th
   // A: running for the session, 10 minutes in, on the default image; B: running for the owner's terminal; C: stopped
   // by idle, and from before the purpose (cleared below); D: running for another session. The image is the caller's
   // own words, kept as given; the digest is what RESOLVING would have read from the registry.
-  const a = await make(sessionId, { purpose: '  Run the apiserver pg specs for the canary fix ', diskGiB: 10, ttlMinutes: 120 });
+  const a = await make(sessionId, { purpose: '  Run the apiserver pg specs for the canary fix ', ttlMinutes: 120 });
   await set(a, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '10 minutes', stops_at = now() + interval '110 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('e'), '1288490189']);
-  const b = await make(null, { purpose: 'Try the release build on Ubuntu 24.04', image: 'ubuntu:24.04', diskGiB: 5, ttlMinutes: 60 });
+  const b = await make(null, { purpose: 'Try the release build on Ubuntu 24.04', image: 'ubuntu:24.04', cpu: 0.5, ttlMinutes: 60 });
   await set(b, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '5 minutes', stops_at = now() + interval '55 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('b'), '52428800']);
-  const c = await make(sessionId, { purpose: 'Load the fixture database', image: 'postgres:17', diskGiB: 20 });
+  const c = await make(sessionId, { purpose: 'Load the fixture database', image: 'postgres:17', cpu: 2 });
   await set(c, `purpose = NULL, state = 'STOPPED', has_run = true, stop_reason = 'IDLE', stopped_at = now() - interval '2 days', purge_at = now() + interval '28 days', image_digest = $2, disk_used_bytes = $3`, [`sha256:e711be2c7ff6${'c'.repeat(52)}`, '4294967296']);
 
-  const d = await make(otherSessionId, { purpose: 'Build the web client', image: 'ghcr.io/acme/web-builder:2', diskGiB: 15 });
+  const d = await make(otherSessionId, { purpose: 'Build the web client', image: 'ghcr.io/acme/web-builder:2', cpu: 1.5 });
   await set(d, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '2 minutes', stops_at = now() + interval '118 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('d'), '104857600']);
 
   type Row = { id: string; state: string; runsForSessionId: string | null; purgedAt?: string | null };

@@ -23,37 +23,49 @@
  *   (7) after all of it, no capacity row exists for the sandboxes: each holds only its own reservation;
  *   (8) a create that names no image takes the profile's default image with no registry call, and an agent's
  *       reference to a private registry, the default's own included, is refused before any connection;
- *   (9) the namespace's ResourceQuota refusing the volume, the unpack Pod or the run Pod (403, "exceeded quota") is
- *       SANDBOX_NO_CAPACITY at once, never a stall or LOST, with no figure: a create FAILED with no PVC left, a wake
- *       STOPPED again with its volume kept; once the quota has room, the same create and wake run;
+ *   (9) the namespace's ResourceQuota refusing the volume, the unpack Pod or the run Pod (403, "exceeded quota") queues
+ *       the sandbox for room (§16; the queue's own rules are the sandbox-queue-*.pg.spec.ts files'), and at the queue's
+ *       limit it ends as it did before the queue, SANDBOX_NO_CAPACITY, never a stall or LOST, with no figure of the
+ *       quota: a create FAILED with no PVC left, a wake STOPPED again with its volume kept; once the quota has room,
+ *       the same create and wake run;
  *  (10) memory follows CPU into the Pods: a create of 4 cores gets Pods requesting 4 CPU and 16 GiB (memory request =
  *       limit) with a CPU limit of cpuLimitFactor x 4, the default create 1 CPU and 4 GiB; a profile's
  *       memoryGiBPerCore changes the memory; a wake with a new cpu runs a Pod of the new size; with the
- *       administrators' largest cleared, a create Orbit no longer refuses is the quota's to refuse.
+ *       administrators' largest cleared, a create Orbit no longer refuses is the quota's to refuse: it cannot fit.
  *
  * Each case has an environment of its own (deployment and namespace), and accounts of its own.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-import { RunStatus } from '@orbit/shared';
+import { RunStatus, uuidToBase62 } from '@orbit/shared';
 import { RunnerStatus, type ManagedSandbox, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { call, startApiserver } from '../auth/pat-test-apiserver';
+import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { decideSessionSource } from '../projects/session-source';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { testAndroidProfile } from '../test-support/android-sandbox-profile.fixture';
+import { sandboxUsage } from './sandbox-usage';
+import { SandboxSweep } from './sandbox-sweep';
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import type { PersistentVolumeClaim, Pod, SandboxKubeClient } from './kube-client';
 import type { PodAdmissionRequest } from './managed-runner-admission';
 import { reviewSandboxPodAdmission } from './managed-runner-admission.controller';
-import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes } from './managed-sandbox-capacity';
+import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes } from './managed-sandbox-capacity';
+import { scaledCpuMillis } from './sandbox-sizes';
 import { canonicalCpu, canonicalMiB, SANDBOX_SERVE_COMMAND, SANDBOX_UNPACK_COMMAND, sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
-import { SANDBOX_KEEP_DAYS, SANDBOX_NO_CAPACITY_FAILURE, SandboxLifecycle, type SandboxEvent } from './sandbox-lifecycle';
+import { SANDBOX_KEEP_DAYS, SandboxLifecycle, type SandboxEvent } from './sandbox-lifecycle';
+import { SANDBOX_CANNOT_FIT_FAILURE, SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS } from './sandbox-queue';
 import { RegistryImageResolver, RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -126,11 +138,12 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
   await verifyCoordinatorPgIdentity(sql);
 
   /** An environment of the case's own: its deployment and namespace, its clock, and the supervisor's answer. */
-  const environment = async (options: { realRegistry?: boolean; resolvingSeconds?: number } = {}) => {
+  const environment = async (options: { android?: boolean; realRegistry?: boolean; resolvingSeconds?: number } = {}) => {
     const profile = testManagedRunnerProfile({ clusterKey: `sandbox-lifecycle-${randomUUID()}`, sandbox: true });
     profile.environmentId = `sbx-${randomUUID().slice(0, 8)}`;
     if (options.resolvingSeconds) profile.sandbox!.deadlines = { ...profile.sandbox!.deadlines, resolvingSeconds: options.resolvingSeconds };
     const sandbox = profile.sandbox!;
+    if (options.android) sandbox.android = testAndroidProfile();
     const cluster = new FakeKubeCluster(sandbox.context.namespace);
     // The API server's admission: the real sandbox webhook, reading the row the Pod's name points at from this database.
     cluster.admission = async (request) => {
@@ -139,6 +152,13 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     };
     let supervisor = 'confined';
     cluster.onExec = (exec) => {
+      if (options.android && exec.command[0] === '/.orbit/orbit-emu-init') {
+        if (exec.command[2] === 'reset') { exec.exit(0); return; }
+        assert.deepEqual(exec.command.slice(1), ['ctl', 'status']);
+        exec.stdout(JSON.stringify({ ready: supervisor === 'confined' }));
+        exec.exit(0);
+        return;
+      }
       assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], 'the manager runs only the supervisor\'s status');
       exec.stdout(JSON.stringify({ state: supervisor, probeTargets: sandbox.sandboxProbeTargets, breaches: [], commandsRunning: 0 }));
       exec.exit(0);
@@ -181,7 +201,9 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       },
     };
     // The real resolver, for a reference it must refuse before it connects anywhere; otherwise the registry in memory.
-    const lifecycle = new SandboxLifecycle(db, kube, profile, options.realRegistry ? new RegistryImageResolver() : images, { now: () => clock.now, log: quiet });
+    const lifecycle = new SandboxLifecycle(db, kube, profile, options.realRegistry ? new RegistryImageResolver() : images, { now: () => clock.now, log: quiet,
+      ...(options.android && { readiness: { refusal: async () => null, androidRefusal: async () => null } }),
+    });
 
     const account = async () => (await db.user.create({ data: { email: `sandbox-life-${randomUUID()}@example.invalid`, name: 'sandbox-life' } })).id;
     /** A live session of the account, on a runner of its own. */
@@ -238,7 +260,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       };
     };
     return {
-      profile, sandbox, cluster, lifecycle, clock, images, rowAtCreate, account, session, row, drive, running, later, pvcOf, ledger,
+      kube, profile, sandbox, cluster, lifecycle, clock, images, rowAtCreate, account, session, row, drive, running, later, pvcOf, ledger,
       setSupervisor: (state: string) => {
         supervisor = state;
       },
@@ -249,6 +271,132 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
   };
 
   const resourcesOf = (pod: Pod) => [...((pod.spec.initContainers as Array<{ resources: unknown }> | undefined) ?? []), ...(pod.spec.containers as Array<{ resources: unknown }>)].map((c) => c.resources);
+
+  await t.test('Android queues for quota, meters only ready devices, and discards them on idle or TTL', async (androidTest) => {
+    const w = await environment({ android: true });
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    // Keep captured core-hours in the current month and finish the synthetic runs before the HTTP clock.
+    w.clock.now = new Date(Date.now() - 20 * 60_000);
+    const create = (ttlMinutes: number, runsForSessionId: string | null) => w.lifecycle.create({ kind: 'ANDROID', accountId, ttlMinutes,
+      purpose: 'Check the app on Android', createdBySessionId: runsForSessionId, runsForSessionId, createdByRunnerId: null });
+
+    // Read the lifecycle's actual rows through the production authenticated HTTP routes. The child
+    // uses the same deployment and DB, but does not start a second worker or talk to Kubernetes.
+    const scratch = mkdtempSync(path.join(tmpdir(), 'sandbox-android-wire-'));
+    androidTest.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const preload = path.join(scratch, 'sandbox.cjs');
+    writeFileSync(preload, String.raw`const Module = require('node:module');
+const load = Module._load;
+Module._load = function (request) {
+  const exported = load.apply(this, arguments);
+  if (request.endsWith('/sandbox-worker') && exported.createSandboxRuntime) {
+    exported.createSandboxRuntime = (deps) => {
+      const { SandboxLifecycle } = require(process.env.SPEC_BUILD_DIR + '/managed-runners/sandbox-lifecycle.js');
+      const { testManagedRunnerProfile } = require(process.env.SPEC_BUILD_DIR + '/test-support/managed-runner-profile.fixture.js');
+      const profile = testManagedRunnerProfile({ sandbox: true });
+      profile.environmentId = process.env.SPEC_ENVIRONMENT_ID;
+      const lifecycle = new SandboxLifecycle(deps.prisma, {}, profile, {});
+      return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
+    };
+  }
+  return exported;
+};
+`);
+    const password = randomUUID();
+    const { email } = await db.user.update({ where: { id: accountId }, data: { passwordHash: hashPassword(password) } });
+    const api = await startApiserver(url, randomUUID(), {
+      NODE_OPTIONS: `--require ${preload}`,
+      SPEC_BUILD_DIR: path.resolve(__dirname, '..'),
+      SPEC_ENVIRONMENT_ID: w.lifecycle.deploymentId,
+    });
+    androidTest.after(() => api.stop());
+    const login = await call(api, 'POST', '/api/auth/login', undefined, { email, password });
+    assert.equal(login.status, 201, login.text);
+    const read = async (route: string) => {
+      const response = await call(api, 'GET', `/api/sandboxes${route}`, login.json.accessToken);
+      assert.equal(response.status, 200, response.text);
+      return response.json;
+    };
+    const list = async () => read(`?runsForSessionId=${uuidToBase62(sessionId)}`);
+    const capture = async () => ({ session: await list(), account: await read('/account/page') });
+    const device = await create(1, sessionId);
+    assert.deepEqual([device.kind, device.androidProfile, device.state, device.pvcName, device.reservedAttachments, device.reservedDiskGiB],
+      ['ANDROID', 'api36-phone', 'STARTING', null, 0, 0]);
+    w.cluster.resourceQuota = { name: 'sandbox', hard: { pods: 0 } };
+    await w.drive(device.id, 'QUEUED');
+    const second = await create(120, null);
+    assert.deepEqual([second.state, second.queuedFrom], ['QUEUED', 'STARTING']);
+    await assert.rejects(create(30, null), /two compute reservations/);
+    const queued = await capture();
+    assert.deepEqual(queued.session.map((row: { kind: string; profile: string; state: string }) => [row.kind, row.profile, row.state]),
+      [['ANDROID', 'api36-phone', 'QUEUED']]);
+    w.cluster.resourceQuota = undefined;
+    w.setSupervisor('booting');
+    w.later(30_000);
+    await w.lifecycle.queuePass();
+    await w.lifecycle.advance(device.id);
+    assert.equal((await w.row(device.id)).state, 'STARTING');
+    assert.equal(await db.managedSandboxRun.count({ where: { sandboxId: device.id } }), 0);
+    w.setSupervisor('confined');
+    await w.drive(device.id, 'RUNNING');
+    const live = await w.drive(second.id, 'RUNNING');
+    const running = await capture();
+    const reset = await w.lifecycle.beginAndroidReset(accountId, second.id, null, 'a'.repeat(32));
+    assert.equal((await w.row(second.id)).state, 'STOPPING');
+    const restored = await w.drive(second.id, 'RUNNING');
+    assert.equal(restored.stopsAt?.getTime(), live.stopsAt?.getTime());
+    assert.equal((await db.managedSandboxExec.findUniqueOrThrow({ where: { id: reset.id } })).exitCode, 0);
+    const sweep = new SandboxSweep(db, w.kube, w.lifecycle, null, { now: () => w.clock.now, log: quiet });
+    w.later(60_000);
+    await sweep.sweep();
+    for (const [row, reason] of [[device, 'TTL'], [second, 'IDLE']] as const) {
+      if (reason === 'IDLE') { w.later(15 * 60_000); await sweep.sweep(); }
+      const ended = await w.drive(row.id, 'PURGED');
+      assert.deepEqual([ended.stopReason, ended.purgeAt, ended.reservedPods, ended.reservedCpu], [reason, null, 0, 0]);
+      const runs = await db.managedSandboxRun.findMany({ where: { sandboxId: row.id } });
+      assert.equal(runs.length, 1);
+      assert.equal(runs[0].cpu, 2000);
+      assert.equal(sandboxUsage(runs, w.clock.now).sandboxes[0].coreHours, reason === 'TTL' ? 0.033 : 0.533);
+      assert.equal(runs[0].endedAt?.getTime(), w.clock.now.getTime());
+      await assert.rejects(w.lifecycle.wake({ accountId, sandboxId: row.id, runsForSessionId: null }), /discarded on stop/);
+    }
+    assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 0);
+    const purged = await capture();
+    const usage = await read('/usage');
+    const history = await read(`/${uuidToBase62(device.id)}/history`);
+    assert.ok(purged.session.every((row: { state: string; purgeAt: string | null }) => row.state === 'PURGED' && row.purgeAt === null));
+    assert.deepEqual(history.slice(-2).map((event: { kind: string }) => event.kind), ['STOPPED', 'PURGED']);
+    // Regenerate the committed web fixture with SANDBOX_ANDROID_WIRE_OUT=/absolute/path/sandboxAndroidPayloads.json.
+    const out = process.env.SANDBOX_ANDROID_WIRE_OUT;
+    if (out) writeFileSync(out, `${JSON.stringify({ sessionId: uuidToBase62(sessionId), queued, running, purged, usage, history }, null, 2)}\n`);
+  });
+
+  await t.test('KVM contention leaves Linux admission open and an explicit delete wins during Android reset', async () => {
+    const w = await environment({ android: true });
+    const accountId = await w.account();
+    const request = { accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null };
+    const device = await w.lifecycle.create({ ...request, kind: 'ANDROID' });
+    const since = w.clock.now;
+    w.cluster.scheduler = { reason: 'Unschedulable', message: 'Insufficient devices.kubevirt.io/kvm', since: () => since };
+    await w.lifecycle.advance(device.id);
+    w.later(30_000);
+    const queued = await w.drive(device.id, 'QUEUED');
+    assert.equal(queued.queueCause, 'SCHEDULER');
+    assert.equal(w.cluster.object('pods', device.podName!), undefined);
+    const linux = await w.lifecycle.create({ ...request, cpuMillis: 2000 });
+    assert.equal(linux.state, 'RESOLVING');
+    await assert.rejects(w.lifecycle.create({ ...request, kind: 'ANDROID' }), /two compute reservations/);
+    w.cluster.scheduler = null;
+    w.later(30_000);
+    await w.lifecycle.queuePass();
+    await w.drive(device.id, 'RUNNING');
+    const reset = await w.lifecycle.beginAndroidReset(accountId, device.id, null, 'b'.repeat(32));
+    await w.lifecycle.delete(accountId, device.id, 'OWNER');
+    const gone = await w.drive(device.id, 'PURGED');
+    assert.deepEqual([gone.stopReason, gone.purgeReason, gone.reservedPods], ['OWNER', 'OWNER', 0]);
+    assert.equal((await db.managedSandboxExec.findUniqueOrThrow({ where: { id: reset.id } })).state, 'KILLED');
+  });
 
   await t.test('(1) a create goes through every state to RUNNING, writing the row before each object', async () => {
     const w = await environment();
@@ -290,10 +438,13 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     assert.equal(main.image, `postgres@${POSTGRES.digest}`, 'the image by its digest');
     assert.deepEqual(main.command, [...SANDBOX_UNPACK_COMMAND]);
     assert.equal(main.resources.limits['ephemeral-storage'], '1Gi', 'an ephemeral-storage limit');
-    // Every Pod is sized from the reservation alone: requests equal to it, memory and ephemeral limits equal to it,
-    // the CPU limit twice it (Burstable).
-    const reserved = { cpu: canonicalCpu(made.reservedCpu), memory: canonicalMiB(made.reservedMemoryMiB), 'ephemeral-storage': canonicalMiB(made.reservedEphemeralMiB) };
-    const sized = { requests: reserved, limits: { ...reserved, cpu: canonicalCpu(made.reservedCpu * SANDBOX_CPU_LIMIT_FACTOR) } };
+    // Every Pod is sized from the reservation: CPU request is cpuRequestFactor x reserved, memory and ephemeral
+    // requests/limits equal to it, and the CPU limit is cpuLimitFactor x reserved (Burstable).
+    const reserved = { memory: canonicalMiB(made.reservedMemoryMiB), 'ephemeral-storage': canonicalMiB(made.reservedEphemeralMiB) };
+    const sized = {
+      requests: { cpu: canonicalCpu(scaledCpuMillis(made.reservedCpu, SANDBOX_CPU_REQUEST_FACTOR)), ...reserved },
+      limits: { cpu: canonicalCpu(scaledCpuMillis(made.reservedCpu, SANDBOX_CPU_LIMIT_FACTOR)), ...reserved },
+    };
     assert.deepEqual(resourcesOf(unpack), [sized, sized], 'the init container and the copier');
     assert.equal((await w.row(made.id)).state, 'UNPACKING', 'still copying');
 
@@ -598,7 +749,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
 
     await s.test('an image that does not fit on the disk fails UNPACKING with the copier\'s reason', async () => {
       const w = await environment();
-      const made = await w.lifecycle.create({ accountId: await w.account(), createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+      const made = await w.lifecycle.create({ accountId: await w.account(), createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
       await w.drive(made.id, 'UNPACKING');
       await w.lifecycle.advance(made.id);
       w.cluster.stopPod(sandboxUnpackPodName(made.id), 3, 'Error');
@@ -608,7 +759,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.lifecycle.advance(made.id);
       const failed = await w.row(made.id);
       assert.equal(failed.state, 'FAILED');
-      assert.equal(failed.failure, "UNPACKING: the unpack Pod ended (exit 3, Error): IMAGE_TOO_LARGE: the image does not fit on the sandbox's disk: write /target/rootfs.unpacking/usr/lib/x: no space left on device. The sandbox's disk is 1 GiB.");
+      assert.equal(failed.failure, "UNPACKING: the unpack Pod ended (exit 3, Error): IMAGE_TOO_LARGE: the image does not fit on the sandbox's disk: write /target/rootfs.unpacking/usr/lib/x: no space left on device. The sandbox's disk is 10 GiB.");
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
       assert.equal(w.pvcOf(made.id), undefined, 'a half-copied image is never kept');
       assert.equal((await w.row(made.id)).reservedDiskGiB, 0);
@@ -633,7 +784,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       w.later(2 * SECOND);
       await w.lifecycle.advance(made.id);
       const failed = await w.row(made.id);
-      assert.equal(failed.failure, 'UNPACKING: its image was not pulled within 5 min (ImagePullBackOff: Back-off pulling image "postgres@sha256:dddd").');
+      assert.equal(failed.failure, 'UNPACKING: its image was not pulled within 5 min (its unpack container did not start: Kubernetes said ImagePullBackOff: Back-off pulling image "postgres@sha256:dddd").');
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
       assert.equal(w.pvcOf(made.id), undefined);
     });
@@ -799,24 +950,52 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       assert.equal(real.cluster.count('create'), 0, 'and nothing is made for it');
     }
   });
-  await t.test('(9) a volume or Pod the namespace\'s ResourceQuota refuses is SANDBOX_NO_CAPACITY at once', async (s) => {
+  await t.test('(9) a volume or Pod the namespace\'s ResourceQuota refuses is queued for room with no limit, and ends SANDBOX_NO_CAPACITY only when it cannot fit', async (s) => {
     const QUOTA = 'sandbox-budget';
+    // S35: past the 30 minutes that used to end it, and well past them.
+    const WAITED = 3 * 3600 * SECOND;
+    const NO_CAPACITY = SANDBOX_CANNOT_FIT_FAILURE;
     /** What the lifecycle told the session, per sandbox. */
     const heard = (w: Awaited<ReturnType<typeof environment>>) => {
       const events: Array<[string, SandboxEvent]> = [];
       w.lifecycle.onEvent = (row, event) => events.push([row.id, event]);
       return events;
     };
-    /** A create the quota refused: FAILED with §5's reason and no figure, at once, its reservation given back and nothing left. */
-    const refusedCreate = async (w: Awaited<ReturnType<typeof environment>>, id: string, deadline: Date | null) => {
+    /** A sandbox the quota refused: QUEUED from the state it was in, at once and not a failure, its reservation its place. */
+    const queuedFrom = async (w: Awaited<ReturnType<typeof environment>>, id: string, from: ManagedSandboxState) => {
+      const queued = await w.row(id);
+      assert.deepEqual([queued.state, queued.queuedFrom, queued.failure, queued.stopReason], ['QUEUED', from, null, null]);
+      assert.equal(queued.queuedAt?.toISOString(), w.clock.now.toISOString());
+      assert.equal(queued.stateDeadlineAt, null, 'a queued request has no deadline (S35)');
+      assert.equal(queued.queueCause, 'QUOTA');
+      assert.equal(queued.reservedPods, 1, 'it keeps its reservation as its place');
+      return queued;
+    };
+    /** Three hours on, a queued request is still QUEUED with no deadline: nothing ends it for its wait (S35). */
+    const stillQueued = async (w: Awaited<ReturnType<typeof environment>>, id: string) => {
+      w.later(WAITED);
+      for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(id);
+      const waiting = await w.row(id);
+      assert.deepEqual([waiting.state, waiting.stateDeadlineAt, waiting.failure], ['QUEUED', null, null], 'still waiting after 3 hours');
+      assert.equal((await w.lifecycle.due(100)).includes(id), false, 'a queued row has no step of its own');
+      return waiting;
+    };
+    /**
+     * A queued create the quota refuses twice, at least 30 s apart, with nothing else in the namespace: it cannot fit,
+     * and is FAILED with §5's reason and no figure of the quota, its reservation given back and nothing left. Its entry
+     * was the first lone refusal; three hours on, the first pass is the second.
+     */
+    const endedCreate = async (w: Awaited<ReturnType<typeof environment>>, id: string) => {
+      const { queuedAt, queueEmptyRefusedAt } = await stillQueued(w, id);
+      assert.ok(queueEmptyRefusedAt && w.clock.now.getTime() - queueEmptyRefusedAt.getTime() >= SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS,
+        'its entry was a refusal alone in the namespace, more than 30 s ago');
+      await w.lifecycle.queuePass();
       const failed = await w.row(id);
-      assert.deepEqual([failed.state, failed.failure], ['FAILED', SANDBOX_NO_CAPACITY_FAILURE]);
-      assert.match(failed.failure!, /^SANDBOX_NO_CAPACITY: Orbit Cloud has no room for this sandbox right now\. Nothing was stopped to make room\.$/);
-      assert.doesNotMatch(failed.failure!, /\d/, 'no figure: not the quota\'s, not what is used or left');
-      assert.ok(deadline && w.clock.now < deadline, 'refused before its state\'s deadline: not a stall');
+      assert.deepEqual([failed.state, failed.failure], ['FAILED', NO_CAPACITY]);
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(id);
       const settled = await w.row(id);
       assert.deepEqual([settled.state, settled.hasRun, settled.reservedPods, settled.reservedCpu, settled.reservedMemoryMiB, settled.reservedDiskGiB], ['FAILED', false, 0, 0, 0, 0]);
+      assert.deepEqual([settled.queuedFrom, settled.queuedAt, settled.queuedMs], [null, null, w.clock.now.getTime() - queuedAt!.getTime()]);
       assert.equal(w.pvcOf(id), undefined, 'no PVC is left (§12.7)');
       assert.equal(w.cluster.object('pods', sandboxUnpackPodName(id)), undefined);
       assert.equal(w.cluster.object('pods', sandboxRunPodName(id)), undefined);
@@ -826,18 +1005,29 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     const create = (w: Awaited<ReturnType<typeof environment>>, accountId: string) =>
       w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
 
-    await s.test('a create whose volume the quota refuses: FAILED, no PVC; with room, the same create runs', async () => {
+    await s.test('a create whose volume the quota refuses: QUEUED with no limit, and a stop FAILS it with no PVC; with room, the same create runs', async () => {
       const w = await environment();
       const events = heard(w);
       const accountId = await w.account();
       w.cluster.resourceQuota = { name: QUOTA, hard: { persistentvolumeclaims: 0 } };
       const made = await create(w, accountId);
-      const provisioning = await w.drive(made.id, 'PROVISIONING');
+      await w.drive(made.id, 'PROVISIONING');
       await w.lifecycle.advance(made.id);
-      await refusedCreate(w, made.id, provisioning.stateDeadlineAt);
-      assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 1, 'asked for once and refused, not asked again');
+      await queuedFrom(w, made.id, 'PROVISIONING');
+      assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 1, 'asked for once and refused; only a queue pass asks again');
+      await stillQueued(w, made.id);
+      await w.lifecycle.queuePass();
+      w.later(SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS);
+      await w.lifecycle.queuePass();
+      assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 3, 'each pass asks again');
+      assert.equal((await w.row(made.id)).state, 'QUEUED', 'cannot-fit is about a Pod: a volume refused waits');
+      await w.lifecycle.stop(accountId, made.id, 'AGENT');
+      for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
+      const failed = await w.row(made.id);
+      assert.deepEqual([failed.state, failed.failure, failed.reservedPods, failed.reservedDiskGiB], ['FAILED', 'QUEUED: stopped (AGENT) before it first ran.', 0, 0]);
+      assert.equal(w.pvcOf(made.id), undefined, 'no PVC is left (§12.7)');
       assert.equal(w.cluster.count('create', 'pods'), 0, 'no Pod was asked for');
-      assert.deepEqual(events, [[made.id, 'FAILED']], 'the session is told it failed');
+      assert.deepEqual(events, [[made.id, 'QUEUED']], 'the session is told it is queued; the stop is its own');
 
       w.cluster.resourceQuota = { name: QUOTA, hard: { persistentvolumeclaims: 1 } };
       const again = await w.running(accountId);
@@ -845,32 +1035,35 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       assert.equal((await w.ledger()).poolRows, 0);
     });
 
-    await s.test('a create whose unpack Pod the quota refuses: FAILED, its PVC deleted', async () => {
+    await s.test('a create whose unpack Pod the quota refuses: QUEUED with its volume, then FAILED, its PVC deleted', async () => {
       const w = await environment();
       const accountId = await w.account();
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 0 } };
       const made = await create(w, accountId);
-      const unpacking = await w.drive(made.id, 'UNPACKING');
+      await w.drive(made.id, 'UNPACKING');
       assert.ok(w.pvcOf(made.id), 'its volume was made');
       await w.lifecycle.advance(made.id);
-      await refusedCreate(w, made.id, unpacking.stateDeadlineAt);
+      await queuedFrom(w, made.id, 'UNPACKING');
+      assert.ok(w.pvcOf(made.id), 'and is kept while it is queued');
+      await endedCreate(w, made.id);
       assert.equal(w.cluster.count('delete', 'persistentvolumeclaims'), 1, 'and deleted');
     });
 
-    await s.test('a create whose run Pod the quota refuses: FAILED, its PVC deleted', async () => {
+    await s.test('a create whose run Pod the quota refuses: QUEUED, then FAILED, its PVC deleted', async () => {
       const w = await environment();
       const accountId = await w.account();
       const made = await create(w, accountId);
       await w.drive(made.id, 'UNPACKING');
       await w.lifecycle.advance(made.id);
       w.cluster.stopPod(sandboxUnpackPodName(made.id), 0);
-      const starting = await w.drive(made.id, 'STARTING');
+      await w.drive(made.id, 'STARTING');
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 0 } };
       await w.lifecycle.advance(made.id);
-      await refusedCreate(w, made.id, starting.stateDeadlineAt);
+      await queuedFrom(w, made.id, 'STARTING');
+      await endedCreate(w, made.id);
     });
 
-    await s.test('a wake whose run Pod the quota refuses: STOPPED with its storage, never FAILED, LOST or a stall; with room it wakes', async () => {
+    await s.test('a wake whose run Pod the quota refuses: QUEUED, then STOPPED with its storage, never FAILED, LOST or a stall; with room it wakes', async () => {
       const w = await environment();
       const events = heard(w);
       const accountId = await w.account();
@@ -882,14 +1075,19 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis: 2000 });
       assert.equal(waking.state, 'WAKING');
       await w.lifecycle.advance(live.id);
+      const queued = await queuedFrom(w, live.id, 'WAKING');
+      assert.deepEqual([queued.reservedCpu, queued.reservedMemoryMiB, queued.purgeAt, queued.stopsAt], [2000, 8192, null, null], 'at the size asked for; not purged and no TTL while it waits');
+      // Its entry was the first lone refusal; three hours on, the first pass is the second: it cannot fit.
+      await stillQueued(w, live.id);
+      await w.lifecycle.queuePass();
       const stopped = await w.row(live.id);
-      assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', SANDBOX_NO_CAPACITY_FAILURE]);
+      assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', NO_CAPACITY]);
       assert.deepEqual([stopped.hasRun, stopped.reservedPods, stopped.reservedCpu, stopped.reservedMemoryMiB, stopped.reservedDiskGiB], [true, 0, 0, 0, 10], 'compute given back, the disk kept');
-      assert.deepEqual([stopped.podName, stopped.stateDeadlineAt], [null, null]);
+      assert.deepEqual([stopped.podName, stopped.stateDeadlineAt, stopped.queuedFrom], [null, null, null]);
       assert.equal(stopped.purgeAt?.toISOString(), new Date(w.clock.now.getTime() + SANDBOX_KEEP_DAYS * DAY).toISOString(), 'kept as any stop keeps it');
       assert.ok(w.pvcOf(live.id), 'its volume is kept');
       assert.equal(w.cluster.object('pods', sandboxRunPodName(live.id)), undefined, 'no Pod was made');
-      assert.deepEqual(events, [[live.id, 'RUNNING'], [live.id, 'NO_CAPACITY']], 'the session is told it was not woken');
+      assert.deepEqual(events, [[live.id, 'RUNNING'], [live.id, 'QUEUED'], [live.id, 'NO_CAPACITY']], 'the session is told it is queued, then that it was not woken');
 
       // Past WAKING's deadline nothing more happens to it: a refusal is not a stall, and never LOST.
       w.later(601 * SECOND);
@@ -897,7 +1095,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       const still = await w.row(live.id);
       assert.deepEqual([still.state, still.stopReason, still.reservedDiskGiB], ['STOPPED', 'NO_CAPACITY', 10]);
       assert.equal((await w.lifecycle.due(100)).includes(live.id), false);
-      assert.equal(w.cluster.count('create', 'pods'), 3, 'the unpack Pod, the first run Pod and the one refused');
+      assert.equal(w.cluster.count('create', 'pods'), 4, 'the unpack Pod, the first run Pod, the one refused and the one refused by the pass');
 
       // Room again: the same sandbox wakes on its volume, as it was.
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 1 } };
@@ -928,34 +1126,35 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       limits: { cpu: cpuLimit, memory, 'ephemeral-storage': '1Gi' },
     });
 
-    await s.test('a create of 4 cores: every Pod requests 4 CPU and 16 GiB, memory request = limit, CPU limit = cpuLimitFactor x 4', async () => {
+    await s.test('a create of 4 cores: every Pod requests cpuRequestFactor x 4 CPU and 16 GiB, memory request = limit, CPU limit = cpuLimitFactor x 4', async () => {
       const w = await environment();
+      assert.equal(sandboxSizes(w.sandbox).cpuRequestFactor, 0.75);
       assert.equal(sandboxSizes(w.sandbox).cpuLimitFactor, 2);
       const four = await made(w, { cpuMillis: 4000 });
       assert.deepEqual([four.live.cpu, four.live.memoryMiB, four.live.reservedCpu, four.live.reservedMemoryMiB], [4000, 16_384, 4000, 16_384]);
-      assert.deepEqual(four.pods, [sizedAs('4', '16Gi', '8'), sizedAs('4', '16Gi', '8'), sizedAs('4', '16Gi', '8')], 'the init container, the copier and the run Pod');
+      assert.deepEqual(four.pods, [sizedAs('3', '16Gi', '8'), sizedAs('3', '16Gi', '8'), sizedAs('3', '16Gi', '8')], 'the init container, the copier and the run Pod');
       // The default create is 1 core and 4 GiB.
       const one = await made(w);
       assert.deepEqual([one.live.cpu, one.live.memoryMiB], [1000, 4096]);
-      assert.deepEqual(one.pods, [sizedAs('1', '4Gi', '2'), sizedAs('1', '4Gi', '2'), sizedAs('1', '4Gi', '2')]);
+      assert.deepEqual(one.pods, [sizedAs('750m', '4Gi', '2'), sizedAs('750m', '4Gi', '2'), sizedAs('750m', '4Gi', '2')]);
       // Half cores too.
-      assert.deepEqual((await made(w, { cpuMillis: 2500 })).pods[2], sizedAs('2500m', '10Gi', '5'));
+      assert.deepEqual((await made(w, { cpuMillis: 2500 })).pods[2], sizedAs('1875m', '10Gi', '5'));
     });
 
-    await s.test('the profile\'s memoryGiBPerCore and cpuLimitFactor are what the Pods get', async () => {
+    await s.test('the profile\'s memoryGiBPerCore, cpuRequestFactor and cpuLimitFactor are what the Pods get', async () => {
       const w = await environment();
-      w.sandbox.sizes = { ...w.sandbox.sizes, memoryGiBPerCore: 2, cpuLimitFactor: 3 };
+      w.sandbox.sizes = { ...w.sandbox.sizes, memoryGiBPerCore: 2, cpuRequestFactor: 0.5, cpuLimitFactor: 3 };
       const four = await made(w, { cpuMillis: 4000 });
       assert.deepEqual([four.live.cpu, four.live.memoryMiB], [4000, 8192]);
-      assert.deepEqual(four.pods, [sizedAs('4', '8Gi', '12'), sizedAs('4', '8Gi', '12'), sizedAs('4', '8Gi', '12')]);
-      assert.deepEqual((await made(w)).pods[2], sizedAs('1', '2Gi', '3'), 'and the default sandbox follows it');
+      assert.deepEqual(four.pods, [sizedAs('2', '8Gi', '12'), sizedAs('2', '8Gi', '12'), sizedAs('2', '8Gi', '12')]);
+      assert.deepEqual((await made(w)).pods[2], sizedAs('500m', '2Gi', '3'), 'and the default sandbox follows it');
     });
 
     await s.test('a wake with a new cpu runs a Pod of the new size, its memory with it', async () => {
       const w = await environment();
       const { accountId, live } = await made(w);
       const runPod = () => (resourcesOf(w.cluster.object<Pod>('pods', sandboxRunPodName(live.id))!) as Resources[])[0];
-      for (const [cpuMillis, memoryMiB, sized] of [[4000, 16_384, sizedAs('4', '16Gi', '8')], [500, 2048, sizedAs('500m', '2Gi', '1')]] as const) {
+      for (const [cpuMillis, memoryMiB, sized] of [[4000, 16_384, sizedAs('3', '16Gi', '8')], [500, 2048, sizedAs('375m', '2Gi', '1')]] as const) {
         await w.lifecycle.stop(accountId, live.id, 'AGENT');
         await w.drive(live.id, 'STOPPED');
         const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis });
@@ -968,10 +1167,10 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.drive(live.id, 'STOPPED');
       await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null });
       await w.drive(live.id, 'RUNNING');
-      assert.deepEqual(runPod(), sizedAs('500m', '2Gi', '1'));
+      assert.deepEqual(runPod(), sizedAs('375m', '2Gi', '1'));
     });
 
-    await s.test('with the largest cleared, a create Orbit does not refuse is the quota\'s to refuse: SANDBOX_NO_CAPACITY', async () => {
+    await s.test('with the largest cleared, a create Orbit does not refuse is the quota\'s to refuse: it cannot fit, SANDBOX_NO_CAPACITY', async () => {
       const w = await environment();
       const accountId = await w.account();
       const create = () => w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', cpuMillis: 64_000 });
@@ -984,8 +1183,12 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
         assert.deepEqual([large.state, large.reservedCpu, large.reservedMemoryMiB], ['RESOLVING', 64_000, 262_144], 'admitted by Orbit, at 64 cores and 256 GiB');
         await w.drive(large.id, 'UNPACKING');
         await w.lifecycle.advance(large.id);
+        assert.deepEqual([(await w.row(large.id)).state, (await w.row(large.id)).queuedFrom], ['QUEUED', 'UNPACKING'], 'queued, with no other Pod in the namespace');
+        // Refused again half a minute on, still alone: it cannot fit, and ends at once rather than at the queue's limit (§16.4).
+        w.later(SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS);
+        assert.deepEqual((await w.lifecycle.queuePass()).tried, [large.id]);
         const failed = await w.row(large.id);
-        assert.deepEqual([failed.state, failed.failure, failed.reservedCpu], ['FAILED', SANDBOX_NO_CAPACITY_FAILURE, 0]);
+        assert.deepEqual([failed.state, failed.failure, failed.reservedCpu], ['FAILED', SANDBOX_CANNOT_FIT_FAILURE, 0]);
       } finally {
         await db.sandboxDeploymentSetting.deleteMany({});
       }

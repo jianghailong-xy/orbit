@@ -61,8 +61,9 @@ const entryView = (f: { id: string; parentId: string | null; name: string }) => 
   id: f.id, parentId: f.parentId, kind: 'FOLDER', name: f.name, sizeBytes: 0, mtime: AT, currentVersionId: null, seq: 1,
   createdAt: AT, updatedAt: AT, lastWriter: { kind: 'OWNER', sessionId: null, runnerId: null, at: AT }, trashedAt: null, trashGroupId: null,
 });
-const fileView = (id: string, name: string) => ({ ...entryView({ id, parentId: 'root', name }), kind: 'FILE', sizeBytes: 1200 });
+const fileView = (id: string, name: string, parentId = 'root') => ({ ...entryView({ id, parentId, name }), kind: 'FILE', sizeBytes: 1200 });
 const files = [fileView('fa', 'a.pdf'), fileView('fb', 'b.pdf'), fileView('fc', 'c.pdf'), fileView('fd', 'd.zip')];
+const scanFiles = [fileView('x2', 'z.pdf', 'scans')];
 let groups: unknown[] = [];
 let syncList: unknown[] = [];
 
@@ -99,7 +100,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === '/api/drive/entries') {
     const parentId = new URLSearchParams(query).get('parentId') ?? 'root';
     const folder = folders[parentId]!;
-    const here = parentId === 'root' ? files : [];
+    const here = parentId === 'root' ? files : parentId === 'scans' ? scanFiles : [];
     return reply(200, { folder: entryView(folder), entries: [...Object.values(folders).filter((f) => f.parentId === parentId).map(entryView), ...here], nextCursor: null });
   }
   const groupsRead = /^\/api\/drive\/chats\/[^/]+\/groups$/.exec(path);
@@ -404,7 +405,7 @@ describe('cards sit with their turn (board ③ ④)', () => {
 });
 
 describe('list marks (board ③ note 4)', () => {
-  it('rows a group created, moved in or renamed are green with New / Moved / Renamed, and clear once opened', async () => {
+  it('rows a group created, moved in or renamed are shown once, clear right away when opened, and stay cleared on reload', async () => {
     chats.chats = [row({ sessionId: 'S1' })];
     groups = [group()];
     await open('/drive');
@@ -414,14 +415,39 @@ describe('list marks (board ③ note 4)', () => {
     expect(mark('c.pdf')).toBe('');
     expect(rowOf('a.pdf')!.classList.contains('marked')).toBe(true);
     expect(text(document.querySelector('.files-tree-row.marked .files-mark')), 'Receipts: in the tree too').toBe('New');
+    // Showing the folder remembers every mark shown here, without marking unvisited folders' rows as seen.
+    expect(new Set(JSON.parse(storage.local.get('orbit.driveChat.seen.u1')!))).toEqual(new Set(['i1', 'i2', 'i3']));
 
     await press(rowOf('a.pdf'));
     expect(rowOf('a.pdf')!.classList.contains('marked')).toBe(false);
-    expect(mark('b.pdf')).toBe('Renamed');
-    expect(JSON.parse(storage.local.get('orbit.driveChat.seen.u1')!)).toEqual(['i2']);
+    expect(mark('b.pdf'), 'other marks stay visible for this visit').toBe('Renamed');
 
     await open('/drive');
     expect(mark('a.pdf'), 'stays cleared on a reload').toBe('');
+    expect(mark('b.pdf'), 'unopened row shown once does not show again on reload').toBe('');
+    expect(document.querySelector('.files-tree-row.marked'), 'tree mark shown once does not show again').toBeNull();
+  });
+
+  it('leaving a folder clears marks already shown there, while an unvisited folder still shows its own marks once', async () => {
+    chats.chats = [row({ sessionId: 'S1' })];
+    groups = [group()];
+    await open('/drive');
+    const mark = (name: string) => text(rowOf(name)?.querySelector('.files-mark'));
+    expect(mark('a.pdf')).toBe('Moved');
+    expect(mark('b.pdf')).toBe('Renamed');
+
+    // Open Scans without clicking a.pdf or b.pdf: Scans shows its own unseen mark once.
+    await press(rowOf('Scans'));
+    expect(mark('z.pdf')).toBe('Moved');
+
+    // Return to Drive root in the same session: marks shown on the first visit are gone.
+    await press(document.querySelector('.files-tree-row'));
+    expect(mark('a.pdf')).toBe('');
+    expect(mark('b.pdf')).toBe('');
+
+    // Open Scans a second time: z.pdf was already shown once and does not show again.
+    await press(rowOf('Scans'));
+    expect(mark('z.pdf')).toBe('');
   });
 
   it('an undone group leaves no marks', async () => {

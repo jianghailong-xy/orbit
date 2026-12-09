@@ -21,6 +21,7 @@ import { storeDerivedProjectStatus, type StoreDerivedProjectStatusOptions } from
 import { tellCoordinatorDoneRequestSuperseded } from './project-started';
 
 import {
+  IN_FLIGHT_CANDIDATE_STATES,
   IN_FLIGHT_JOB_STATES,
   LANDING_JOB_KINDS,
   LANDING_REASON_SERVING_WORK_SELECT,
@@ -157,9 +158,8 @@ export async function readDoneState(
     (await readCriterionSatisfaction(tx, ownerId, projectId)).map((row) => [row.definitionId, row]),
   );
   const branches = await readLandingBranches(tx, projectId);
-  // The non-code mark (0535) is not read (§12.15 P-M3): a project none of whose tasks delivered a
-  // commit reads every criterion LANDED from that fact alone, and one whose tasks did is read like any
-  // other, marked or not.
+  // A project none of whose tasks delivered a commit reads every criterion LANDED from that fact
+  // alone (§12.15 P-M3).
   const landing = new Map(
     criterionLanding(served, branches).map((row) => [row.definitionId, row.landing]),
   );
@@ -170,7 +170,7 @@ export async function readDoneState(
        AND t."owner_id" = ${ownerId}::uuid
        AND ${Prisma.raw(landingDeferredSql('t'))}
      ORDER BY t."created_at", t."id"`);
-  const jobs = (await tx.projectIntegrationJob.findMany({
+  const rawJobs = await tx.projectIntegrationJob.findMany({
     where: {
       projectId,
       ownerId,
@@ -178,13 +178,46 @@ export async function readDoneState(
       state: { in: [...IN_FLIGHT_JOB_STATES] },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, kind: true, state: true, taskId: true },
-  })).map((job) => ({
-    integrationJobId: job.id,
-    kind: job.kind,
-    state: job.state,
-    taskId: job.taskId,
-  }));
+    select: { id: true, kind: true, state: true, taskId: true, landingId: true },
+  });
+  const activeCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          projectId,
+          ownerId,
+          state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, landingId: true, state: true, sourceTaskIds: true },
+      })
+    : [];
+  const coveredLandingIds = new Set(
+    rawJobs.map((job) => job.landingId).filter((id): id is string => Boolean(id)),
+  );
+  const jobs = [
+    ...rawJobs.map((job) => ({
+      integrationJobId: job.id,
+      kind: job.kind,
+      state: job.state,
+      taskId: job.taskId,
+    })),
+    ...activeCandidates
+      .filter((candidate) => !coveredLandingIds.has(candidate.landingId))
+      .map((candidate) => ({
+        integrationJobId: candidate.id,
+        kind: 'LAND_CANDIDATE',
+        state: candidate.state,
+        taskId: null,
+      })),
+  ];
+  const inFlightForReasons = [
+    ...rawJobs.map((job) => ({ kind: job.kind, taskId: job.taskId })),
+    ...activeCandidates.map((candidate) => ({
+      kind: 'LAND_CANDIDATE',
+      taskId: null,
+      sourceTaskIds: candidate.sourceTaskIds,
+    })),
+  ];
 
   const criteria = stated.map((criterion): DoneStateCriterion => {
     const definition = served.find((row) => row.id === criterion.definitionId)!;
@@ -204,7 +237,7 @@ export async function readDoneState(
         : criterionLandingReason(
           { landing: landed, servingTasks: definition.servingTasks },
           branches,
-          jobs.map((job) => ({ kind: job.kind, taskId: job.taskId })),
+          inFlightForReasons,
         ) ?? 'NO_RECEIPT',
       heldOffLanded: landed === 'LANDED'
         ? []
@@ -267,8 +300,6 @@ export async function readDoneState(
     ...(deferredLandings.length > 0 ? { deferredLandings } : {}),
     criteriaDigest: standardSetVersion(stated).digest,
     stateDigest: doneStateDigest(criteria, tasks, jobs, deferredLandings),
-    // Kept for the clients that read it; the mark no longer changes what the check finds.
-    nonCode: false,
   };
 }
 

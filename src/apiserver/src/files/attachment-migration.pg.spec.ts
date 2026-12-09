@@ -176,16 +176,16 @@ type PreOrbitFilesClient = {
   $disconnect(): Promise<void>;
 };
 
-/** A client generated from that schema, under build/ so that it finds @prisma/client: the older apiserver's reads, for real. */
-function preOrbitFilesClient(url: string): PreOrbitFilesClient {
-  const dir = path.join(__dirname, 'pre-file-store-client');
-  mkdirSync(dir, { recursive: true });
+/** A client generated from that schema, placed directly under src/apiserver/ (above build/node_modules) so Prisma resolves the real @prisma/client package rather than the isolated generated client. */
+function preOrbitFilesClient(url: string): { client: PreOrbitFilesClient; dir: string } {
+  const apiserverDir = path.resolve(__dirname, '..', '..');
+  const dir = mkdtempSync(path.join(apiserverDir, '.pre-file-store-client-'));
   const schema = path.join(dir, 'schema.prisma');
   writeFileSync(schema, PRE_ORBIT_FILES_SCHEMA(dir));
-  execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'generate', `--schema=${schema}`], { cwd: dir, stdio: 'pipe' });
+  execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'generate', `--schema=${schema}`], { cwd: apiserverDir, stdio: 'pipe' });
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PrismaClient: Generated } = require(dir) as { PrismaClient: new (options: unknown) => PreOrbitFilesClient };
-  return new Generated({ adapter: pgAdapterFor(url) });
+  return { client: new Generated({ adapter: pgAdapterFor(url) }), dir };
 }
 
 /** The read every door of that version made: AttachmentsService.getForOwner, at 1ab75589f^. */
@@ -252,15 +252,20 @@ function storeCases(leg: Leg) {
     const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
     await sql.connect();
     const db: PrismaClient = prismaClientFor(url);
-    const older = preOrbitFilesClient(url);
+    let older: PreOrbitFilesClient | undefined;
+    let olderDir: string | undefined;
     let server: Apiserver | undefined;
     const booted: Apiserver[] = [];
     t.after(async () => {
       await Promise.all(booted.map((one) => one.stop()));
       await db.$disconnect().catch(() => undefined);
-      await older.$disconnect().catch(() => undefined);
+      await older?.$disconnect().catch(() => undefined);
+      if (olderDir) rmSync(olderDir, { recursive: true, force: true });
       await sql.end().catch(() => undefined);
     });
+    const generatedOlder = preOrbitFilesClient(url);
+    older = generatedOlder.client;
+    olderDir = generatedOlder.dir;
     const jwtSecret = `attachment-migration-${randomUUID()}`;
     const jwt = new JwtService({ secret: jwtSecret });
     const boot = async () => {

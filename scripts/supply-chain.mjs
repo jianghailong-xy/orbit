@@ -74,14 +74,15 @@ export function bundleFileNames(version) {
 export function surfaceOf(name) {
   if (/^Orbitd-v.+\.(?:dmg|zip)$/.test(name)) return 'macos';
   if (name === 'appcast.xml') return 'sparkle-appcast';
-  if (/^orbit-(?:linux|darwin)-(?:x64|arm64)\.gz$/.test(name) || name === 'version.json') return 'runner';
+  if (isRunnerArchive(name) || name === 'version.json') return 'runner';
   if (/^orbit-android-.+\.apk$/.test(name) || /^orbit-android-.+\.apk\.sha256$/.test(name)) return 'android';
   if (name === 'android-identity.json') return 'android-identity';
   return 'other';
 }
 
+/** A runner build under /dl: orbit-<os>-<arch>.gz, and the Windows launcher published beside orbit.exe. */
 export function isRunnerArchive(name) {
-  return /^orbit-(?:linux|darwin)-(?:x64|arm64)\.gz$/.test(name);
+  return /^orbit-(?:linux|darwin|windows|launcher-windows)-(?:x64|arm64)\.gz$/.test(name);
 }
 
 /** The surfaces a release can promise; `--require-surface` refuses a bundle that silently omits one. */

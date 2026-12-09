@@ -185,7 +185,7 @@ struct DriveTransferCardView: View {
             }
         }
         .padding(.vertical, 3)
-        .help(file.path)
+        .orbitTooltip(file.path, delay: OrbitTooltipDefaults.textDelay, wide: true, mono: true)
     }
 
     @ViewBuilder
@@ -238,7 +238,7 @@ struct DriveTransferCardView: View {
         .font(.orbitLabel)
         .monospacedDigit()
         .lineLimit(1)
-        .help(file.path)
+        .orbitTooltip(file.path, delay: OrbitTooltipDefaults.textDelay, wide: true, mono: true)
     }
 
     /// "· 4.1 MB · 1 s" after a finished file's name.

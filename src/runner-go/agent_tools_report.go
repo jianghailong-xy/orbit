@@ -45,6 +45,8 @@ type agentToolsReport struct {
 	Skill          agentToolsSkill         `json:"skill"`
 	// scheduleRun is a scheduled run's session, the only one whose `orbit mcp` lists schedule_run_report.
 	scheduleRun bool
+	// sessionRole is POLICY_GATE or LANDING_VERIFIER when the session runs under a restricted landing allowlist.
+	sessionRole string
 }
 
 type agentToolsVersions struct {
@@ -140,6 +142,7 @@ func newAgentToolsReport(job *ClaimedSession, engine, carrier string) *agentTool
 	if job != nil {
 		r.Switches = agentToolsSwitches{Orchestration: job.AllowOrchestration, Watches: job.watchesOn(), Wiki: !job.WikiDisabled, DocumentsOff: job.DocumentsDisabled, Browser: job.BrowserEnabled}
 		r.scheduleRun = job.ScheduleRun
+		r.sessionRole = job.OpenedBy
 		r.PermissionMode = job.Agent.PermissionMode
 		workspace := strings.TrimSpace(job.Agent.AppendSystemPrompt)
 		r.Instructions = agentToolsInstructions{
@@ -194,6 +197,9 @@ func (r *agentToolsReport) countFamilies(listed map[string]bool) {
 		}
 		// No session but a scheduled run's has schedule_run_report, whatever the switches (schedule_tools.go).
 		if op.Tool == scheduleRunReportTool && !r.scheduleRun {
+			continue
+		}
+		if !landingRoleAllowsTool(r.sessionRole, op.Tool) {
 			continue
 		}
 		c := counts[family]

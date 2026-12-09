@@ -13,31 +13,25 @@ class TaskDetailAgentFirstTest {
     private fun rows(text: String) = (Json.parseToJsonElement(text) as JsonArray).map { it as JsonObject }
     private val now = Instant.parse("2026-11-12T10:54:00.000Z")
 
-    @Test fun itSaysHowLongAndHowMuch() {
+    @Test fun itSaysHowLong() {
         assertEquals("<1m", TaskDetailLogic.elapsedLabel("2026-11-12T10:53:30.000Z", now))
         assertEquals("7m", TaskDetailLogic.elapsedLabel("2026-11-12T10:47:00.000Z", now))
         assertEquals("1h 12m", TaskDetailLogic.elapsedLabel("2026-11-12T09:42:00.000Z", now))
         assertEquals("2h", TaskDetailLogic.elapsedLabel("2026-11-12T08:54:00.000Z", now))
         assertNull(TaskDetailLogic.elapsedLabel(null, now))
-        assertNull(TaskDetailLogic.costLabel(0.0))
-        assertNull(TaskDetailLogic.costLabel(null))
-        assertEquals("<$0.01", TaskDetailLogic.costLabel(0.004))
-        assertEquals("$3.13", TaskDetailLogic.costLabel(3.125))
     }
 
-    @Test fun oneStatusReadsRunningWithItsTimeAndTheRunsCost() {
+    @Test fun oneStatusReadsRunningWithItsTime() {
         val running = json("""{"id":"T","title":"t","status":"OPEN","sessions":[
           {"id":"S","status":"RUNNING","createdAt":"2026-11-12T09:42:00.000Z","costUsd":0.84,"model":"claude-opus-5-5"},
           {"id":"R","status":"SUCCEEDED","createdAt":"2026-11-11T09:42:00.000Z","costUsd":2.16}]}""")
         assertEquals(TaskPill(PillKind.RUNNING, "Running · 1h 12m"), TaskDetailLogic.headPill(running, now))
-        assertEquals("$3.00", TaskDetailLogic.totalCost(running))
         assertEquals("S", TaskDetailLogic.liveRun(running)?.text("id"))
         assertEquals("W", TaskDetailLogic.runRecipient(json("""{"id":"T","title":"t","status":"OPEN","assignee":{"id":"W"},"sessions":[{"id":"S","status":"RUNNING"}]}""")))
         val idle = json("""{"id":"T","title":"t","status":"DONE","assignee":{"id":"W"},"sessions":[{"id":"S","status":"SUCCEEDED"}]}""")
         assertEquals("Done", TaskDetailLogic.headPill(idle, now).label)
         assertNull(TaskDetailLogic.liveRun(idle))
         assertNull("no run going: an ordinary comment", TaskDetailLogic.runRecipient(idle))
-        assertNull("a server without costUsd prints none", TaskDetailLogic.totalCost(idle))
     }
 
     @Test fun theCommentToTheRunMentionsItsWorkspaceOnce() {

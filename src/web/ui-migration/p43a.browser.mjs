@@ -428,7 +428,9 @@ test.describe('P4.3a a project page', () => {
     const trace = [];
     await page.goto(P43A_PATHS.project);
     const settings = page.getByRole('region', { name: 'How it runs' });
-    await expect(settings.getByRole('switch', { name: 'Automatic' })).toBeVisible();
+    // Every project is Automatic: the coordinator's row has no switch.
+    await expect(settings.getByText('Coordinator', { exact: true })).toBeVisible();
+    await expect(settings.getByRole('switch')).toHaveCount(0);
     await top(settings);
     await frames(page);
     trace.push(await observe(page, [fixtures], 'how it runs'));

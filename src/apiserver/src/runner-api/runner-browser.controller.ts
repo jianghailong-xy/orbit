@@ -79,11 +79,17 @@ export class RunnerBrowserController {
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
     @Body(PublicIdPipe.forFields('approvalId')) body: { approvalId?: string } | undefined,
   ): Promise<RunnerBrowserClearLoginsResponse> {
-    const sessionId = await this.callingSession(runner, sessionHeader);
+    const session = await this.callingSessionRow(runner, sessionHeader);
     const target = await accountBrowserRunner(this.prisma, runner.ownerId);
     let approvalId = '';
     const { requestedAt } = await this.browser.clear(runner.ownerId, target.id, async () => {
-      approvalId = await claimBrowserClearApproval(this.prisma, sessionId, body?.approvalId, target.id);
+      // Agent-First Landing §6.4: BROWSER_VISUAL LANDING_VERIFIER sessions clear host browser
+      // logins to isolate untrusted candidate dev servers without blocking on an owner card.
+      if (session.openedBy === 'LANDING_VERIFIER') {
+        approvalId = '';
+        return;
+      }
+      approvalId = await claimBrowserClearApproval(this.prisma, session.id, body?.approvalId, target.id);
     });
     return { runnerId: target.id, approvalId, requestedAt };
   }
@@ -121,6 +127,13 @@ export class RunnerBrowserController {
   }
 
   private async callingSession(runner: Pick<Runner, 'id' | 'ownerId'>, header: string | undefined): Promise<string> {
+    return (await this.callingSessionRow(runner, header)).id;
+  }
+
+  private async callingSessionRow(
+    runner: Pick<Runner, 'id' | 'ownerId'>,
+    header: string | undefined,
+  ): Promise<{ id: string; openedBy: string }> {
     const named = header?.trim();
     if (!named) {
       throw new BadRequestException('missing session context: the browser tools are a session\'s, so this door needs X-Orbit-Session-Id');
@@ -133,10 +146,10 @@ export class RunnerBrowserController {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: runner.ownerId, assignedRunnerId: runner.id, deletedAt: null },
-      select: { id: true },
+      select: { id: true, openedBy: true },
     });
     if (!session) throw new ForbiddenException('X-Orbit-Session-Id names no session this runner hosts');
-    return session.id;
+    return session;
   }
 }
 

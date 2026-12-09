@@ -365,6 +365,7 @@ describe('the machine’s own controls over its engines', () => {
       'codex',
       'antigravity',
       'kimi',
+      'grok',
       'opencode',
       'dsh',
     ]);
@@ -389,6 +390,8 @@ describe('the machine’s own controls over its engines', () => {
     expect(text(foot)).toBe(
       'OrRun any engine above on an API key instead of a sign-in: keys are on your account, work on every machine, and are billed per token.Connect a provider',
     );
+    // Shares .re-act with the engine rows above so its button aligns with the action column.
+    expect(actions(foot)).toEqual(['Connect a provider']);
     await click(button('Connect a provider', foot));
     expect(here()).toBe('/settings/providers/new');
   });
@@ -407,6 +410,7 @@ describe('the machine’s own controls over its engines', () => {
     expect(text(foot)).toBe(
       'Keys3 API keys (Anthropic, DeepSeek, Moonshot (Kimi)) also run Claude Code, OpenCode and DeepSeek Harness here.Manage',
     );
+    expect(actions(foot)).toEqual(['Manage']);
     await click(button('Manage', foot));
     expect(here()).toBe('/settings/providers');
   });

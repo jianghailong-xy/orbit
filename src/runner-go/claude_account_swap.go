@@ -262,7 +262,103 @@ func jsonTopLevelValue(doc []byte, key string) (raw []byte, start, end int, err 
 			return []byte(value), end - len(value), end, nil
 		}
 	}
-	return nil, 0, 0, fmt.Errorf("no %s entry", key)
+	return nil, 0, 0, jsonNoEntryError(key)
+}
+
+// jsonNoEntryError is jsonTopLevelValue's "the object has no such key", told apart from a document
+// that does not parse.
+type jsonNoEntryError string
+
+func (e jsonNoEntryError) Error() string { return "no " + string(e) + " entry" }
+
+// jsonTopLevelEntries walks the top-level object of doc and calls each with an entry's key, the offset
+// its value ends at, and the offset the entry before it ended at (just past the '{' for the first). It
+// returns the offset the last entry ended at and that of the closing '}'.
+func jsonTopLevelEntries(doc []byte, each func(key string, prevEnd, end int)) (lastEnd, closing int, err error) {
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	tok, err := dec.Token()
+	if err != nil {
+		return 0, 0, err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return 0, 0, errors.New("not a JSON object")
+	}
+	lastEnd = int(dec.InputOffset())
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return 0, 0, err
+		}
+		name, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return 0, 0, err
+		}
+		end := int(dec.InputOffset())
+		each(name, lastEnd, end)
+		lastEnd = end
+	}
+	if _, err := dec.Token(); err != nil {
+		return 0, 0, err
+	}
+	return lastEnd, int(dec.InputOffset()) - 1, nil
+}
+
+// jsonSetTopLevelValue is doc with key's value set to raw: replaced where it is, or added as the last
+// entry, every other byte as it was. An empty doc is taken as {}.
+func jsonSetTopLevelValue(doc []byte, key string, raw []byte) ([]byte, error) {
+	if len(bytes.TrimSpace(doc)) == 0 {
+		doc = []byte("{}")
+	}
+	out, err := jsonReplaceTopLevelValue(doc, key, raw)
+	var missing jsonNoEntryError
+	if !errors.As(err, &missing) {
+		return out, err
+	}
+	entries := 0
+	lastEnd, _, err := jsonTopLevelEntries(doc, func(string, int, int) { entries++ })
+	if err != nil {
+		return nil, err
+	}
+	name, _ := json.Marshal(key)
+	var entry []byte
+	switch {
+	case entries == 0:
+		entry = append(append(name, ':'), raw...)
+	case bytes.Contains(doc[lastEnd:], []byte("\n")):
+		// An indented document, as the CLI writes .claude.json.
+		entry = append(append(append([]byte(",\n  "), name...), ": "...), raw...)
+	default:
+		entry = append(append(append([]byte(","), name...), ':'), raw...)
+	}
+	out = make([]byte, 0, len(doc)+len(entry))
+	out = append(out, doc[:lastEnd]...)
+	out = append(out, entry...)
+	return append(out, doc[lastEnd:]...), nil
+}
+
+// jsonDeleteTopLevelValue is doc without key's entry, every other byte as it was; doc itself when it
+// has no such entry.
+func jsonDeleteTopLevelValue(doc []byte, key string) ([]byte, error) {
+	start, end, first := -1, -1, false
+	_, _, err := jsonTopLevelEntries(doc, func(name string, prevEnd, valueEnd int) {
+		if name == key && start < 0 {
+			start, end, first = prevEnd, valueEnd, prevEnd == bytes.IndexByte(doc, '{')+1
+		}
+	})
+	if err != nil || start < 0 {
+		return doc, err
+	}
+	if first {
+		// The first entry has no comma before it: take the one after it, if another entry follows.
+		rest := bytes.TrimLeft(doc[end:], " \t\r\n")
+		if len(rest) > 0 && rest[0] == ',' {
+			end = len(doc) - len(rest) + 1
+		}
+	}
+	out := make([]byte, 0, len(doc)-(end-start))
+	out = append(out, doc[:start]...)
+	return append(out, doc[end:]...), nil
 }
 
 // jsonReplaceTopLevelValue is doc with key's value replaced by raw, every other byte as it was.
@@ -476,6 +572,9 @@ func (s *claudeLoginSwap) run(ctx context.Context) claudeSwapOutcome {
 	if _, region, blocked := claudeConnectionBlocked(ctx); blocked {
 		return fail("Not swapped: this machine's connection to Anthropic is in %s, where Anthropic doesn't offer Claude.", region)
 	}
+	if out, moved := s.moveIfDefaultSignedOut(ctx); moved {
+		return out
+	}
 	def, acct, err := s.preconditions(ctx)
 	if err != nil {
 		return fail("Not swapped: %v", err)
@@ -534,28 +633,9 @@ func (s *claudeLoginSwap) run(ctx context.Context) claudeSwapOutcome {
 // neither token within claudeSwapExpiryMargin of expiry (refreshed first through the CLI if one is).
 func (s *claudeLoginSwap) preconditions(ctx context.Context) (def, acct claudeLoginState, err error) {
 	for _, f := range []claudeLoginFolder{s.def, s.acct} {
-		st, err := readClaudeLoginState(ctx, s.store, f)
+		st, err := s.ready(ctx, f)
 		if err != nil {
 			return def, acct, err
-		}
-		login, _ := parseClaudeOAuthLogin(st.credentials)
-		if login.expiresWithin(claudeSwapExpiryMargin, s.now()) {
-			if err := s.refresh(ctx, f); err != nil {
-				return def, acct, fmt.Errorf("%s's login expires within %s and Claude Code did not refresh it: %v", f.label, claudeSwapExpiryMargin, err)
-			}
-			if st, err = readClaudeLoginState(ctx, s.store, f); err != nil {
-				return def, acct, err
-			}
-			if login, _ = parseClaudeOAuthLogin(st.credentials); login.expiresWithin(claudeSwapExpiryMargin, s.now()) {
-				return def, acct, fmt.Errorf("%s's login expires within %s and Claude Code did not refresh it", f.label, claudeSwapExpiryMargin)
-			}
-		}
-		status, err := s.status(ctx, f)
-		if err != nil {
-			return def, acct, err
-		}
-		if !status.LoggedIn || status.AuthMethod != "claude.ai" {
-			return def, acct, fmt.Errorf("%s is not signed in with a Claude account (auth method %q)", f.label, status.AuthMethod)
 		}
 		if f == s.def {
 			def = st
@@ -569,6 +649,183 @@ func (s *claudeLoginSwap) preconditions(ctx context.Context) (def, acct claudeLo
 	return def, acct, nil
 }
 
+// ready reads folder f's login and holds it to §2.2: a claude.ai login not within
+// claudeSwapExpiryMargin of expiry, refreshed first through the CLI if it is.
+func (s *claudeLoginSwap) ready(ctx context.Context, f claudeLoginFolder) (claudeLoginState, error) {
+	st, err := readClaudeLoginState(ctx, s.store, f)
+	if err != nil {
+		return st, err
+	}
+	login, _ := parseClaudeOAuthLogin(st.credentials)
+	if login.expiresWithin(claudeSwapExpiryMargin, s.now()) {
+		if err := s.refresh(ctx, f); err != nil {
+			return st, fmt.Errorf("%s's login expires within %s and Claude Code did not refresh it: %v", f.label, claudeSwapExpiryMargin, err)
+		}
+		if st, err = readClaudeLoginState(ctx, s.store, f); err != nil {
+			return st, err
+		}
+		if login, _ = parseClaudeOAuthLogin(st.credentials); login.expiresWithin(claudeSwapExpiryMargin, s.now()) {
+			return st, fmt.Errorf("%s's login expires within %s and Claude Code did not refresh it", f.label, claudeSwapExpiryMargin)
+		}
+	}
+	status, err := s.status(ctx, f)
+	if err != nil {
+		return st, err
+	}
+	if !status.LoggedIn || status.AuthMethod != "claude.ai" {
+		return st, fmt.Errorf("%s is not signed in with a Claude account (auth method %q)", f.label, status.AuthMethod)
+	}
+	return st, nil
+}
+
+// moveIfDefaultSignedOut is Set as default where Default holds no Claude login — signed out, its
+// credentials missing or holding only MCP sign-ins: there is nothing to swap, so the added account's
+// login moves into Default instead and its own folder is left signed out. moved is false, and nothing
+// is touched, when Default does hold a login (the swap goes ahead) or cannot be read (the swap says why).
+func (s *claudeLoginSwap) moveIfDefaultSignedOut(ctx context.Context) (out claudeSwapOutcome, moved bool) {
+	defCreds, err := s.store.read(ctx, s.def)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		defCreds = nil
+	case err != nil:
+		return out, false
+	default:
+		var missing jsonNoEntryError
+		if _, _, _, jerr := jsonTopLevelValue(defCreds, "claudeAiOauth"); !errors.As(jerr, &missing) {
+			return out, false
+		}
+	}
+	fail := func(format string, args ...interface{}) (claudeSwapOutcome, bool) {
+		return claudeSwapOutcome{message: fmt.Sprintf(format, args...)}, true
+	}
+	// Default may still be signed in another way (an API key): an OAuth login moved in beside it is not
+	// what a `claude` in a terminal would use.
+	if status, err := s.status(ctx, s.def); err != nil {
+		return fail("Not moved: %v", err)
+	} else if status.LoggedIn {
+		return fail("Not moved: Default is not signed in with a Claude account (auth method %q)", status.AuthMethod)
+	}
+	acct, err := s.ready(ctx, s.acct)
+	if err != nil {
+		return fail("Not moved: %v", err)
+	}
+	defConfig, err := os.ReadFile(s.def.configJSON)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fail("Not moved: Default's account record cannot be read: %v", err)
+	}
+	def := claudeLoginState{credentials: defCreds, configJSON: defConfig}
+	if err := s.backup(def, acct); err != nil {
+		return fail("Not moved: the backup could not be written: %v", err)
+	}
+	if err := s.after(claudeSwapStepBackup); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	newDefCreds, err := jsonSetTopLevelValue(defCreds, "claudeAiOauth", acct.oauthRaw)
+	if err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	newAcctCreds, err := jsonDeleteTopLevelValue(acct.credentials, "claudeAiOauth")
+	if err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.store.write(ctx, s.def, newDefCreds); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.store.write(ctx, s.acct, newAcctCreds); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.after(claudeSwapStepCredentials); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.editConfig(s.def, func(doc []byte) ([]byte, error) { return jsonSetTopLevelValue(doc, "oauthAccount", acct.accountRaw) }); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.editConfig(s.acct, func(doc []byte) ([]byte, error) { return jsonDeleteTopLevelValue(doc, "oauthAccount") }); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.after(claudeSwapStepOAuthAccount); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.verify(ctx, s.def, acct, acct.oauth.refreshHash() != ""); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	if err := s.after(claudeSwapStepVerify); err != nil {
+		return s.moveBack(ctx, def, acct, err), true
+	}
+	_ = os.RemoveAll(s.backupDir)
+	return claudeSwapOutcome{ok: true, defaultAccountUUID: acct.account.AccountUUID}, true
+}
+
+// editConfig rewrites f's .claude.json — read again now — through edit, keeping its mode; a missing
+// one is taken as {}.
+func (s *claudeLoginSwap) editConfig(f claudeLoginFolder, edit func([]byte) ([]byte, error)) error {
+	doc, err := os.ReadFile(f.configJSON)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	out, err := edit(doc)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(out, doc) {
+		return nil
+	}
+	perm := os.FileMode(0o600)
+	if info, err := os.Stat(f.configJSON); err == nil {
+		perm = info.Mode().Perm()
+	}
+	return writeFileAtomically(f.configJSON, out, perm)
+}
+
+// moveBack undoes a move into a signed-out Default: the added folder gets its login back — the live one
+// in Default if the CLI refreshed it meanwhile, since the backed-up refresh token would then be spent —
+// and Default its credentials and .claude.json as they were, or none where it had none.
+func (s *claudeLoginSwap) moveBack(ctx context.Context, def, acct claudeLoginState, cause error) claudeSwapOutcome {
+	reason := firstLine(cause.Error())
+	err := func() error {
+		creds := acct.credentials
+		if blob, rerr := s.store.read(ctx, s.def); rerr == nil {
+			if raw, _, _, jerr := jsonTopLevelValue(blob, "claudeAiOauth"); jerr == nil {
+				var entry claudeOAuthEntry
+				if json.Unmarshal(raw, &entry) == nil && entry.refreshHash() != acct.oauth.refreshHash() {
+					if owner, _, oerr := s.tokenOwner(ctx, entry.AccessToken); oerr == nil && owner == acct.account.AccountUUID {
+						if creds, jerr = jsonSetTopLevelValue(acct.credentials, "claudeAiOauth", raw); jerr != nil {
+							return jerr
+						}
+					}
+				}
+			}
+		}
+		if err := s.store.write(ctx, s.acct, creds); err != nil {
+			return err
+		}
+		if def.credentials == nil {
+			if err := s.store.remove(ctx, s.def); err != nil {
+				return err
+			}
+		} else if err := s.store.write(ctx, s.def, def.credentials); err != nil {
+			return err
+		}
+		if err := s.editConfig(s.acct, func([]byte) ([]byte, error) { return acct.configJSON, nil }); err != nil {
+			return err
+		}
+		if def.configJSON == nil {
+			if err := os.Remove(s.def.configJSON); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		} else if err := s.editConfig(s.def, func([]byte) ([]byte, error) { return def.configJSON, nil }); err != nil {
+			return err
+		}
+		return s.verify(ctx, s.acct, acct, false)
+	}()
+	if err != nil {
+		return claudeSwapOutcome{message: fmt.Sprintf("Move failed (%s) and the login could not be put back (%s) — the backup is kept at %s.",
+			reason, firstLine(err.Error()), s.backupDir)}
+	}
+	_ = os.RemoveAll(s.backupDir)
+	return claudeSwapOutcome{message: fmt.Sprintf("Rolled back: %s — the login is back where it was and Default is still signed out.", reason)}
+}
+
 // backup writes both folders' credentials and .claude.json, as read, to a private directory.
 func (s *claudeLoginSwap) backup(def, acct claudeLoginState) error {
 	if err := ensurePrivateDir(s.backupDir); err != nil {
@@ -578,6 +835,9 @@ func (s *claudeLoginSwap) backup(def, acct claudeLoginState) error {
 		"default.credentials.json": def.credentials, "default.claude.json": def.configJSON,
 		"account.credentials.json": acct.credentials, "account.claude.json": acct.configJSON,
 	} {
+		if b == nil {
+			continue // a signed-out Default may have neither
+		}
 		if err := writeFileAtomically(filepath.Join(s.backupDir, name), b, 0o600); err != nil {
 			return err
 		}

@@ -73,9 +73,9 @@ class TaskRunCardTest {
         assertEquals(TaskPill(PillKind.FAILED, "Failed · check exited 1"), TaskRunCardLogic.pill(failed, TaskRunCardState.FAILED, here, null))
         assertEquals("Needs you · evidence r1", TaskRunCardLogic.pill(failed, TaskRunCardState.NEEDS_YOU, here, "1").label)
         assertEquals("Needs you", TaskRunCardLogic.pill(failed, TaskRunCardState.NEEDS_YOU, here, null).label)
-        assertEquals("Nov 25 · $1.32", TaskRunCardLogic.meta(failed, TaskRunCardState.FAILED, here) { if (it == null) null else "Nov 25" })
+        assertEquals("Nov 25", TaskRunCardLogic.meta(TaskRunCardState.FAILED, here) { if (it == null) null else "Nov 25" })
         val running = json("""{"id":"T","title":"t","status":"IN_PROGRESS","sessions":[{"id":"S","status":"RUNNING","costUsd":0.84}]}""")
-        assertEquals("$0.84 so far", TaskRunCardLogic.meta(running, TaskRunCardState.RUNNING, running.objects("sessions").first()) { "x" })
+        assertNull(TaskRunCardLogic.meta(TaskRunCardState.RUNNING, running.objects("sessions").first()) { "x" })
     }
 
     @Test fun doneMeansIsAChecklistJudgedByTheNewestRound() {
@@ -131,8 +131,7 @@ class TaskRunCardTest {
             TaskRunCardCopy.AFTER_ITS_DONE, TaskRunCardCopy.DONE_MEANS, TaskRunCardCopy.CRITERIA_TEXT_BRIEF, TaskRunCardCopy.SHOW,
             TaskRunCardCopy.HIDE, TaskRunCardCopy.RUNS, TaskRunCardCopy.THIS_CONVERSATION, TaskRunCardCopy.EDIT, TaskRunCardCopy.UNTITLED_SESSION,
         ).forEach { assertTrue("the iPhone says $it", swift.contains("= \"$it\"")) }
-        listOf(TaskRunCardCopy.needsYouEvidence("\\(revision)"), TaskRunCardCopy.soFar("\\(cost)"),
-            TaskRunCardCopy.evidenceAccepted("\\(revision)", "\\(time)"), TaskRunCardCopy.latestNote("\\(author)", "\\(day)"),
+        listOf(TaskRunCardCopy.needsYouEvidence("\\(revision)"), TaskRunCardCopy.evidenceAccepted("\\(revision)", "\\(time)"), TaskRunCardCopy.latestNote("\\(author)", "\\(day)"),
             TaskRunCardCopy.versus("\\(main)"), TaskRunCardCopy.inMain("\\(main)"), TaskRunCardCopy.mergedInto("\\(target)"),
             TaskRunCardCopy.filedFrom("\\(title)"),
         ).forEach { assertTrue("the iPhone writes $it", swift.contains("\"$it\"")) }

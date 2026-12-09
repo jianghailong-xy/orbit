@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
@@ -80,6 +82,66 @@ func windowsBinDir() string {
 		local = filepath.Join(userHome(), "AppData", "Local")
 	}
 	return filepath.Join(local, "orbit", "bin")
+}
+
+// windowsTaskScript prints the state number Task Scheduler gives the task named %s, and in base64 the
+// arguments of its action; or "none" when there is no such task. It asks Task Scheduler itself because
+// schtasks words a task's state in the machine's language. GetTasks(1) lists hidden tasks too.
+const windowsTaskScript = `$ErrorActionPreference = 'Stop'
+$s = New-Object -ComObject Schedule.Service
+$s.Connect()
+$t = @($s.GetFolder('\').GetTasks(1) | Where-Object { $_.Name -eq %s })
+if ($t.Count -eq 0) { 'none' } else {
+  [int]$t[0].State
+  [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t[0].Definition.Actions.Item(1).Arguments))
+}`
+
+// readWindowsTaskService is `orbit status`'s read of the account's logon task. As with a unit or a
+// LaunchAgent, a task that runs another home runs another runner, and does not count.
+func readWindowsTaskService(u *user.User) localServiceStatus {
+	task := windowsTaskName(u.Username)
+	st := localServiceStatus{State: "unknown", Manager: "task-scheduler", Name: task}
+	unreadable := func() localServiceStatus {
+		st.Summary = "Task Scheduler cannot be read here"
+		return st
+	}
+	out, err := serviceQuery("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		fmt.Sprintf(windowsTaskScript, powershellQuote(task)))
+	if err != nil {
+		return unreadable()
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 1 && fields[0] == "none" {
+		st.State = "not-installed"
+		return st
+	}
+	if len(fields) != 2 {
+		return unreadable()
+	}
+	args, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil {
+		return unreadable()
+	}
+	// The home as windowsLauncherArgs wrote it; Windows paths differ in case without differing.
+	home := " -env " + windowsQuoteArg("ORBIT_HOME="+machineHome()) + " "
+	if !strings.Contains(strings.ToLower(string(args)), strings.ToLower(home)) {
+		st.State = "not-installed"
+		return st
+	}
+	run := `schtasks /Run /TN "` + task + `"`
+	switch fields[0] { // TASK_STATE
+	case "4":
+		st.State = "running"
+	case "3":
+		st.State, st.Summary, st.start = "not-running", "ready, not started", run
+	case "2":
+		st.State, st.Summary, st.start = "not-running", "queued", run
+	case "1":
+		st.State, st.Summary, st.start = "not-running", "disabled", `schtasks /Change /TN "`+task+`" /ENABLE; `+run
+	default:
+		st.Summary = "Task Scheduler reported no state"
+	}
+	return st
 }
 
 // installWindowsTask installs orbit.exe and its launcher into windowsBinDir, registers the account's logon

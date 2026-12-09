@@ -6,6 +6,7 @@ import {
   batchActiveTurns,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
 } from '../common/session-tree-sql';
@@ -47,7 +48,8 @@ export function queuedReasonSql(): Prisma.Sql {
               -- 10 of 16 on a machine whose other 6 slots were held by bg_run jobs, and this row said
               -- nothing at all.
               WHEN ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`)}
-                   + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)} >= r.max_concurrent
+                   + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
+                   + ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)} >= r.max_concurrent
                 THEN 'runner_at_capacity'
               WHEN s.root_session_id IS NOT NULL
                    AND ${treeActiveTurns('s')} >= ${treeCeiling(Prisma.sql`s.assigned_runner_id`)}
@@ -109,6 +111,7 @@ export async function sessionCapacityGate(
     reason: string | null;
     runnerActive: number | bigint | null;
     runnerHeld: number | bigint | null;
+    runnerSubagents: number | bigint | null;
     runnerLimit: number | null;
     treeActive: number | bigint | null;
     treeLimit: number | bigint | null;
@@ -119,6 +122,7 @@ export async function sessionCapacityGate(
     SELECT ${queuedReasonSql()} AS reason,
            ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`)} AS "runnerActive",
            ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)} AS "runnerHeld",
+           ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)} AS "runnerSubagents",
            r.max_concurrent AS "runnerLimit",
            ${treeActiveTurns('s')} AS "treeActive",
            ${treeCeiling(Prisma.sql`s.assigned_runner_id`)} AS "treeLimit",
@@ -134,7 +138,7 @@ export async function sessionCapacityGate(
   if (!row?.reason || !CAPACITY_QUEUED_REASONS.has(row.reason)) return null;
   const n = (v: number | bigint | null) => (v == null ? null : Number(v));
   const [active, limit] = row.reason === 'runner_at_capacity'
-    ? [(n(row.runnerActive) ?? 0) + (n(row.runnerHeld) ?? 0), n(row.runnerLimit)]
+    ? [(n(row.runnerActive) ?? 0) + (n(row.runnerHeld) ?? 0) + (n(row.runnerSubagents) ?? 0), n(row.runnerLimit)]
     : row.reason === 'tree_at_capacity'
       ? [n(row.treeActive), n(row.treeLimit)]
       : [n(row.batchActive), n(row.batchLimit)];

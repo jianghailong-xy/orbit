@@ -587,14 +587,18 @@ export function workOnProjectRepositorySql(projectId: string, repoUrl: string): 
       )`;
 }
 
-/** `lineStarted` (§1.1) as SQL: this task's project has a binding that has begun integrating. */
+/** `lineStarted` (§1.1, Agent-First Landing §12 Phase 1) as SQL: this task's project has a binding
+ *  that has begun integrating, or has at least one `project_landing_candidate`. */
 export function lineStartedSql(alias: string): string {
-  return `EXISTS (
+  return `(EXISTS (
       SELECT 1 FROM "project_codebase" started_line
        WHERE started_line."project_id" = ${alias}."project_id"
          AND started_line."slot" = 'primary'
          AND started_line."integration_started_at" IS NOT NULL
-    )`;
+    ) OR EXISTS (
+      SELECT 1 FROM "project_landing_candidate" started_candidate
+       WHERE started_candidate."project_id" = ${alias}."project_id"
+    ))`;
 }
 
 /** One work session of a task, as the landing readers select it. */

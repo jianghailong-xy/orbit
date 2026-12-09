@@ -8,11 +8,14 @@ import { ApiError } from '../api';
  * server never hears `next`: it sends every Web sign-in back to /login, and the page itself goes on.
  */
 
-/** GET /api/auth/methods (§6): whether this server offers Google, and whether Google opens accounts. */
+/** GET /api/auth/methods (§6): which sign-in methods this server offers and whether they open accounts. */
 export interface SignInMethods {
   password: boolean;
   google: boolean;
   googleSignup: boolean;
+  apple?: boolean;
+  appleWeb?: boolean;
+  appleSignup?: boolean;
 }
 
 /** One started sign-in, as this tab keeps it until Google sends it back. */
@@ -36,7 +39,7 @@ export function createCodeVerifier(): string {
 }
 
 /** Its S256 challenge (RFC 7636 §4.2): base64url of the verifier's SHA-256, the 43 characters /start takes. */
-async function codeChallengeOf(verifier: string): Promise<string> {
+export async function codeChallengeOf(verifier: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 }
 

@@ -120,7 +120,6 @@ async function fixture(
       id: ids.projectId, ownerId: ids.ownerId, title: label,
       // No Coordinator on this Project, which is what puts these dispatches through `execute`
       // rather than through the Coordinator — the doors this unit is about.
-      coordinatorEnabled: false,
       // Started: only a started, unpaused project moves by itself (project-pause-dispatch.ts).
       startedAt: new Date(),
     },

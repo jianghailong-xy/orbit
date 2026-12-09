@@ -69,6 +69,18 @@ export interface S3FilesConfig {
   region: string;
 }
 
+/**
+ * Direct chunk transfer (docs/drive-direct-s3-transfer-design.md §3.5): the endpoint runners and mount daemons reach the
+ * bucket at, which need not be the apiserver's own, and the key pair that signs their URLs.
+ */
+export interface S3DirectConfig {
+  /** ORBIT_DRIVE_S3_DIRECT_ENDPOINT. Its host and port are signed, so it is given exactly as callers will send it. */
+  endpoint: string;
+  /** ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID and its secret: a user of its own, or the store's key pair when unset. */
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
 export interface FilesConfig {
   /**
    * The files directory (ORBIT_DRIVE_DIR, default /var/lib/orbit/files, which Compose bind-mounts from
@@ -80,6 +92,8 @@ export interface FilesConfig {
   storage: FileStorage;
   /** Set exactly when `storage` is `s3`. */
   s3?: S3FilesConfig;
+  /** Set when the deployment offers direct chunk transfer; only ever with `s3`. Unset: every chunk goes through the apiserver. */
+  s3Direct?: S3DirectConfig;
   /** The deployment mirrors its bucket off host (ORBIT_DRIVE_S3_MIRROR=1), so s3 bytes are in the off-host copy as local ones are. */
   s3Mirror?: boolean;
   /**
@@ -161,7 +175,11 @@ export function filesConfigFrom(env: NodeJS.ProcessEnv = process.env): FilesConf
   const dir = filesDirFrom(env);
   const limits = fileLimitsFrom(env);
   const backend = driveSetting(env, 'BACKEND') || 'local';
-  if (backend === 'local') return { dir, storage: 'local', ...limits };
+  const directEndpoint = env.ORBIT_DRIVE_S3_DIRECT_ENDPOINT?.trim() ?? '';
+  if (backend === 'local') {
+    if (directEndpoint) throw new Error(`ORBIT_DRIVE_S3_DIRECT_ENDPOINT needs ${driveSettingName(env, 'BACKEND')}=s3`);
+    return { dir, storage: 'local', ...limits };
+  }
   if (backend !== 's3') {
     throw new Error(`${driveSettingName(env, 'BACKEND')} must be local or s3, not "${backend}"`);
   }
@@ -185,7 +203,36 @@ export function filesConfigFrom(env: NodeJS.ProcessEnv = process.env): FilesConf
     throw new Error(`${driveSettingName(env, 'S3_ENDPOINT')} must be an http:// or https:// URL, not "${s3.endpoint}"`);
   }
   const storeQuotaBytes = positiveIntegerFrom(env, driveSettingName(env, 'STORE_QUOTA_BYTES'));
-  return { dir, storage: 's3', s3, ...limits, ...(storeQuotaBytes ? { storeQuotaBytes } : {}) };
+  const s3Direct = s3DirectFrom(env, directEndpoint, s3);
+  return { dir, storage: 's3', s3, ...(s3Direct ? { s3Direct } : {}), ...limits, ...(storeQuotaBytes ? { storeQuotaBytes } : {}) };
+}
+
+/**
+ * The direct-transfer settings: none without ORBIT_DRIVE_S3_DIRECT_ENDPOINT. The signing key pair is given whole or not
+ * at all; without it the store's own signs.
+ */
+function s3DirectFrom(env: NodeJS.ProcessEnv, endpoint: string, s3: S3FilesConfig): S3DirectConfig | undefined {
+  const accessKeyId = env.ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID?.trim() ?? '';
+  const secretAccessKey = env.ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY?.trim() ?? '';
+  if (Boolean(accessKeyId) !== Boolean(secretAccessKey)) {
+    throw new Error('ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID and ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY are set together, or neither');
+  }
+  if (!endpoint) {
+    if (accessKeyId) throw new Error('ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID needs ORBIT_DRIVE_S3_DIRECT_ENDPOINT');
+    return undefined;
+  }
+  let url: URL | undefined;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    // Refused below.
+  }
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.search || url.hash) {
+    throw new Error(`ORBIT_DRIVE_S3_DIRECT_ENDPOINT must be an http:// or https:// URL, not "${endpoint}"`);
+  }
+  return accessKeyId
+    ? { endpoint, accessKeyId, secretAccessKey }
+    : { endpoint, accessKeyId: s3.accessKeyId, secretAccessKey: s3.secretAccessKey };
 }
 
 /**

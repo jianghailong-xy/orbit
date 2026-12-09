@@ -282,7 +282,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title: `${label} 项目`, coordinatorEnabled: true,
+        id: projectId, ownerId, title: `${label} 项目`,
         coordinatorWorkspaceId: landingWorkspaceId,
       },
     });

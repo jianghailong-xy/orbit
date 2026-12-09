@@ -36,6 +36,8 @@ type slashRegistry struct {
 	kimiSkills     map[string]bool
 	cursorCommands map[string]bool
 	cursorSkills   map[string]bool
+	grokCommands   map[string]bool
+	grokSkills     map[string]bool
 	path           string
 }
 
@@ -45,7 +47,8 @@ func newSlashRegistry(path string) *slashRegistry {
 	r := &slashRegistry{
 		commands: map[string]bool{}, skills: map[string]bool{},
 		kimiCommands: map[string]bool{}, kimiSkills: map[string]bool{},
-		cursorCommands: map[string]bool{}, cursorSkills: map[string]bool{}, path: path,
+		cursorCommands: map[string]bool{}, cursorSkills: map[string]bool{},
+		grokCommands: map[string]bool{}, grokSkills: map[string]bool{}, path: path,
 	}
 	r.load()
 	return r
@@ -58,6 +61,8 @@ type slashRegistryFile struct {
 	KimiSkills     []string `json:"kimiSkills,omitempty"`
 	CursorCommands []string `json:"cursorCommands,omitempty"`
 	CursorSkills   []string `json:"cursorSkills,omitempty"`
+	GrokCommands   []string `json:"grokCommands,omitempty"`
+	GrokSkills     []string `json:"grokSkills,omitempty"`
 }
 
 // learn records one CLI init handshake, returning whether anything was new. Names accumulate
@@ -77,6 +82,8 @@ func (r *slashRegistry) setsFor(provider string) (commands, skills map[string]bo
 		return r.kimiCommands, r.kimiSkills
 	case providerCursor:
 		return r.cursorCommands, r.cursorSkills
+	case providerGrok:
+		return r.grokCommands, r.grokSkills
 	}
 	return r.commands, r.skills
 }
@@ -147,7 +154,7 @@ func (r *slashRegistry) extrasFor(provider string, scanned map[string]bool) (com
 		out := make([]SlashCommandInfo, 0, len(names))
 		for _, n := range names {
 			item := SlashCommandInfo{Name: n, Type: kind, Builtin: true}
-			if provider == providerKimi || provider == providerCursor {
+			if provider == providerKimi || provider == providerCursor || provider == providerGrok {
 				item.Provider = provider
 			}
 			out = append(out, item)
@@ -184,6 +191,12 @@ func (r *slashRegistry) load() {
 	for _, n := range f.CursorSkills {
 		addSlashName(r.cursorSkills, n)
 	}
+	for _, n := range f.GrokCommands {
+		addSlashName(r.grokCommands, n)
+	}
+	for _, n := range f.GrokSkills {
+		addSlashName(r.grokSkills, n)
+	}
 }
 
 // save persists the set; callers hold the lock. Best-effort — the registry re-learns from
@@ -193,6 +206,7 @@ func (r *slashRegistry) save() {
 		Commands: sortedKeys(r.commands), Skills: sortedKeys(r.skills),
 		KimiCommands: sortedKeys(r.kimiCommands), KimiSkills: sortedKeys(r.kimiSkills),
 		CursorCommands: sortedKeys(r.cursorCommands), CursorSkills: sortedKeys(r.cursorSkills),
+		GrokCommands: sortedKeys(r.grokCommands), GrokSkills: sortedKeys(r.grokSkills),
 	}
 	data, err := json.Marshal(f)
 	if err != nil {
@@ -229,7 +243,9 @@ func slashAssetsForHeartbeat(roots []assetRoot) (commands, skills []SlashCommand
 	kc, ks := slashReg.extrasFor(providerKimi, nil)
 	commands, skills = append(commands, kc...), append(skills, ks...)
 	cc, cs := slashReg.extrasFor(providerCursor, nil)
-	return append(commands, cc...), append(skills, cs...)
+	commands, skills = append(commands, cc...), append(skills, cs...)
+	gc, gs := slashReg.extrasFor(providerGrok, nil)
+	return append(commands, gc...), append(skills, gs...)
 }
 
 // slashProbeTimeout bounds the throwaway CLI start-up below. The init handshake lands within a

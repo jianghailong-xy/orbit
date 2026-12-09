@@ -962,18 +962,23 @@ describe('the other accounts', () => {
     expect(usagePanel()!.querySelector('.cu-rc-count')?.textContent).toBe('1 reset credit');
     expect(usagePanel()!.querySelector('.cu-accts > .cu-label')?.textContent).toBe('Other accounts');
     // The window that stops each: Work's spent week, Side's week over its 5h.
-    expect(rows()).toEqual(['work@example.comWeekly 100%Switch', 'side@example.comWeekly 21%Switch']);
+    expect(rows()).toEqual(['work@example.comWeekly 100%', 'side@example.comWeekly 21%']);
     expect(usagePanel()!.querySelector('.cu-acct-use b.spent')?.textContent).toBe('100%');
-    // A spent account would stop the session at once.
-    expect(button('Switch to work@example.com')!.disabled).toBe(true);
-    expect(button('Switch to side@example.com')!.disabled).toBe(false);
+    // A spent account would stop the session at once; Switch is an icon-only button so reset times fit.
+    const workSwitch = button('Switch to work@example.com')!;
+    const sideSwitch = button('Switch to side@example.com')!;
+    expect(workSwitch.disabled).toBe(true);
+    expect(sideSwitch.disabled).toBe(false);
+    expect(workSwitch.classList.contains('orbit-button-icon-only')).toBe(true);
+    expect(sideSwitch.classList.contains('orbit-button-icon-only')).toBe(true);
+    expect(sideSwitch.querySelector('svg.cu-acct-switch-icon')).not.toBeNull();
     expect(button('Use reset credit')).not.toBeNull();
     await until('the operations read', () => server.listed().size === 1);
     await pause(50);
     expect(server.listed()).toEqual(new Set([RESET_FINGERPRINT]));
   });
 
-  it('hands Switch the account, says Switching… while it moves, and offers Sign in for a signed-out one', async () => {
+  it('hands Switch the account, spins while it moves, and offers Sign in for a signed-out one', async () => {
     new FakeResetApi();
     const runner = resetAccountsRunner(new Date());
     const onSwitch = vi.fn();
@@ -983,7 +988,7 @@ describe('the other accounts', () => {
       onSwitch,
     });
     await openUsage();
-    expect(rows()).toEqual(['work@example.comSigned outSign in', 'side@example.comWeekly 21%Switch']);
+    expect(rows()).toEqual(['work@example.comSigned outSign in', 'side@example.comWeekly 21%']);
     await click(button('Switch to side@example.com')!);
     expect(onSwitch).toHaveBeenCalledWith(SIDE_SLOT, false);
     await click(button('Sign in to work@example.com')!);
@@ -992,8 +997,12 @@ describe('the other accounts', () => {
 
     await mount(runner, true, { label: 'Default' }, undefined, undefined, { accounts: [work, side], onSwitch, switching: SIDE_SLOT });
     await openUsage();
-    expect(rows()).toEqual(['work@example.comWeekly 100%Switch', 'side@example.comWeekly 21%Switching…']);
+    expect(rows()).toEqual(['work@example.comWeekly 100%', 'side@example.comWeekly 21%']);
     expect(button('Switch to work@example.com')!.disabled).toBe(true);
+    const busy = button('Switching to side@example.com')!;
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('data-loading')).toBe('true');
+    expect(busy.classList.contains('orbit-button-icon-only')).toBe(true);
   });
 
   it("reads the time a window resets today, the day otherwise, and offers no Switch where the runner can't move the session", async () => {

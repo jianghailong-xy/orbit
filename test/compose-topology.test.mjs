@@ -166,7 +166,9 @@
 // APPLE_SIGN_IN_SIGNUP, APPLE_SIGN_IN_TEAM_ID, APPLE_SIGN_IN_KEY_ID and APPLE_SIGN_IN_KEY, each empty unless the host's
 // .env sets it, and Sign in with Apple is off while CLIENT_IDS is empty. No service, mount or port is added. It reached
 // main without a pin here, which left this file red there. The coordinator of project 356pdN9lE8BrVO0QzL5lK approved
-// this pin on 2026-12-01 (Orbit task 356yaYqcmphctikQUNxFs), and the block below pins them.
+// this pin on 2026-12-01 (Orbit task 356yaYqcmphctikQUNxFs), and the block below pins them. On 2026-12-09 web Sign in
+// with Apple added APPLE_SIGN_IN_WEB_CLIENT_ID (the Apple Services ID for web browsers, empty unless .env sets it),
+// pinned right after APPLE_SIGN_IN_CLIENT_IDS in the same block.
 //
 // On 2026-11-19 the Orbit Cloud browser's switch (project 34z8OKBXxDRYsIZwzJ35E, docs/runner-browser-design.md §2)
 // gained its apiserver environment line, ORBIT_MANAGED_RUNNER_BROWSER_ENABLED, off unless the host's .env says true,
@@ -580,10 +582,11 @@ const APPROVED_APISERVER_BLOCKS = [
     '      APNS_PRODUCTION_KEY: "${APNS_PRODUCTION_KEY:-}"',
     '      APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"',
   ],
-  // Sign in with Apple (2026-12-01, the top of this file), each empty unless the host's .env sets it. The lines come
-  // right after the APNs ones, before FCM's.
+  // Sign in with Apple (2026-12-01, extended 2026-12-09 with WEB_CLIENT_ID, the top of this file), each empty unless
+  // the host's .env sets it. The lines come right after the APNs ones, before FCM's.
   [
     '      APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"',
+    '      APPLE_SIGN_IN_WEB_CLIENT_ID: "${APPLE_SIGN_IN_WEB_CLIENT_ID:-}"',
     '      APPLE_SIGN_IN_SIGNUP: "${APPLE_SIGN_IN_SIGNUP:-}"',
     '      APPLE_SIGN_IN_TEAM_ID: "${APPLE_SIGN_IN_TEAM_ID:-}"',
     '      APPLE_SIGN_IN_KEY_ID: "${APPLE_SIGN_IN_KEY_ID:-}"',
@@ -648,6 +651,16 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: "${ORBIT_DRIVE_S3_SECRET_ACCESS_KEY:-${ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY:-${ORBIT_FILES_S3_SECRET_ACCESS_KEY:-}}}"',
     '      ORBIT_DRIVE_S3_REGION: "${ORBIT_DRIVE_S3_REGION:-${ORBIT_DOCUMENTS_S3_REGION:-${ORBIT_FILES_S3_REGION:-}}}"',
     '      ORBIT_DRIVE_S3_MIRROR: "${ORBIT_DRIVE_S3_MIRROR:-${ORBIT_DOCUMENTS_S3_MIRROR:-${ORBIT_FILES_S3_MIRROR:-0}}}"',
+  ],
+  // Direct chunk transfer (2026-12-04; project 358OsKReFbvmRoMQ6dFw3, step 3, task 358Ou7EgHyuzscv6MBDZ6; the account
+  // owner decided that day that any deployment turns it on by setting ORBIT_DRIVE_S3_DIRECT_ENDPOINT, design section 9
+  // items 5 and 6): the endpoint runners reach the bucket at and the key pair that signs their URLs, each empty unless
+  // the host's .env sets it. New names, with no older ones. No service, mount or port is added, and a deployment whose
+  // .env names none of them sends every chunk through the apiserver, as before. Right after the store's lines.
+  [
+    '      ORBIT_DRIVE_S3_DIRECT_ENDPOINT: "${ORBIT_DRIVE_S3_DIRECT_ENDPOINT:-}"',
+    '      ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID: "${ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID:-}"',
+    '      ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY: "${ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY:-}"',
   ],
   // Drive' quota and grace period (2026-11-03, the top of this file): the quota, empty unless the host's .env sets it,
   // and pgbackup's two retention values with its own defaults. They come right after the store's lines in the file.

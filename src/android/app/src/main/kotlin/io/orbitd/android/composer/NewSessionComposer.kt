@@ -35,10 +35,13 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.rememberNow
 import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 fun NewSessionComposer(
@@ -76,6 +79,10 @@ fun NewSessionComposer(
     }
     LaunchedEffect(state.draft.createdSessionId, state.acknowledgementPending) {
         state.draft.createdSessionId?.takeUnless { state.acknowledgementPending }?.let { id ->
+            state.createdSeed?.takeIf { ObjectId.same(it.id, id) }?.let { seed ->
+                app.realtime.seedCreatedSession(handle, id, seed.detail)
+                app.composer(handle, id).adoptCreatedSeed(seed)
+            }
             // The draft's page becomes the session's, as on iOS (`openCreatedAgentSession`): Back leaves for the page under it.
             replace(OrbitRoute(Destination.SESSION, id, workspaceId = workspaceId, origin = route.origin))
             model.consumeCreated()
@@ -93,7 +100,8 @@ fun NewSessionComposer(
             // A first message waiting on the server takes the picker's place, top-aligned
             // (docs/mocks/composer-sending-bubble/03-new-session.html): Sending…, then Not sent with Retry / Put back.
             val waiting = state.draft.pending?.takeIf { bubbled(it.endpoint) }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (waiting != null) 16.dp else 24.dp),
+            val dismissKeyboard = rememberDismissKeyboard()
+            Box(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard).padding(horizontal = if (waiting != null) 16.dp else 24.dp),
                 contentAlignment = if (waiting != null) Alignment.TopEnd else Alignment.Center) {
                 if (waiting != null) {
                     val ready = state.loaded && !state.sending && !state.busy
@@ -136,7 +144,7 @@ fun NewSessionComposer(
             }
             val current = detail
             val fresh = current != null && current.flag("enabled") != false
-            val session = current?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh) }
+            val session = current?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh, connection = ConnectionState.CONNECTED) }
             // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
             ManagedRunnerAsleepLine(detail?.text("runnerId"), LocalManagedRunnerStatus.current)
             // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
@@ -200,7 +208,7 @@ private fun PlacePill(
             Spacer(Modifier.width(6.dp))
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
         }
-        DropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
+        OrbitDropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
             val shown = level?.let { id -> workspaces.firstOrNull { ObjectId.same(it.id, id) } }
             if (shown == null) {
                 (listOfNotNull(workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }) +

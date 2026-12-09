@@ -242,8 +242,9 @@ class DrawerCountTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val attention = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectAttention.swift").readText()
-        assertTrue(attention.contains("if project.buckets.running > 0 || (coordinator ?? project.coordinatorActivity)?.working == true\n" +
-            "            || (project.integration?.activeJobCount ?? 0) > 0 { return .running }"))
+        assertTrue(attention.contains("project.buckets.running > 0 || (coordinator ?? project.coordinatorActivity)?.working == true\n" +
+            "            || (project.integration?.activeJobCount ?? 0) > 0"))
+        assertTrue(attention.contains("if isWorking(project, coordinator: coordinator) { return .running }"))
         assertTrue(attention.contains("all.filter { \$0.status == .open }.sorted { a, b in\n" +
             "            let aNeeds = needsYou(a), bNeeds = needsYou(b)\n" +
             "            if aNeeds != bNeeds { return aNeeds }\n" +

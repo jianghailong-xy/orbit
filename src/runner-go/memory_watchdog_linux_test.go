@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -119,7 +120,11 @@ func TestMemoryWatchdogProtectsOrbitHelpers(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// A self-hosted runner's agents start at oom_score_adj 1000, where a raised
+	// tool looks like an untouched helper. Lower the engine before it forks.
 	engine := exec.CommandContext(ctx, "/bin/sh", "-c", `
+		read score </proc/$$/oom_score_adj
+		[ "$score" != 1000 ] || echo 500 >/proc/$$/oom_score_adj
 		"$1" -test.run='^TestMemoryWatchdogHelperProcess$' -- mcp &
 		"$1" -test.run='^TestMemoryWatchdogHelperProcess$' -- guide &
 		/bin/sleep 30 &
@@ -144,6 +149,9 @@ func TestMemoryWatchdogProtectsOrbitHelpers(t *testing.T) {
 			t.Fatalf("helper did not start: %v", err)
 		}
 	}
+	if readOOMScore("/proc/self") == "1000" {
+		settleLoweredOOMScores(t, engine.Process.Pid)
+	}
 	processes := readMemoryProcesses()
 	root := processes[engine.Process.Pid]
 	baseline := readOOMScore("/proc/" + strconv.Itoa(root.pid))
@@ -164,8 +172,11 @@ func TestMemoryWatchdogProtectsOrbitHelpers(t *testing.T) {
 		}
 		processes[p.pid] = p
 	}
-	if len(helpers) != 2 || tool.pid == 0 || baseline == "" || baseline == "1000" {
+	if len(helpers) != 2 || tool.pid == 0 || baseline == "" {
 		t.Fatalf("helpers=%v tool=%v inherited score=%q", helpers, tool, baseline)
+	}
+	if baseline == "1000" {
+		t.Skip("inherited oom_score_adj is 1000 and this process may not lower it (needs CAP_SYS_RESOURCE): a raised tool cannot be told from a helper")
 	}
 	var victims []memoryProcessID
 	w := &memoryWatchdog{
@@ -196,6 +207,38 @@ func TestMemoryWatchdogProtectsOrbitHelpers(t *testing.T) {
 		}
 		if got := readOOMScore("/proc/" + strconv.Itoa(id.pid)); got != baseline {
 			t.Errorf("helper %d score=%q, want inherited %q", id.pid, got, baseline)
+		}
+	}
+}
+
+// settleLoweredOOMScores lowers the engine and its three children to 500 so
+// that it stays there. The host's own runner raises each new process under an
+// agent to 1000 once, within about a second: wait for that before lowering.
+// Without such a runner, or the right to lower, the wait just runs out.
+func settleLoweredOOMScores(t *testing.T, engine int) {
+	t.Helper()
+	pids := []int{engine}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		for pid, p := range readMemoryProcesses() {
+			if p.ppid == engine && !slices.Contains(pids, pid) {
+				pids = append(pids, pid)
+			}
+		}
+		raised := 0
+		for _, pid := range pids {
+			if readOOMScore("/proc/"+strconv.Itoa(pid)) == "1000" {
+				raised++
+			}
+		}
+		if raised == 4 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, pid := range pids {
+		if err := os.WriteFile("/proc/"+strconv.Itoa(pid)+"/oom_score_adj", []byte("500"), 0); err != nil {
+			t.Logf("could not lower oom_score_adj of process %d: %v", pid, err)
 		}
 	}
 }

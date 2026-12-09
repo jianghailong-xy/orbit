@@ -141,6 +141,41 @@ const MONTHS = [
  */
 const RESETS_AT = /resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*\(([^)]+)\)/i;
 
+/**
+ * Antigravity CLI's (agy's) relative wait when a Google account hits its individual quota, e.g.
+ *   "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+ * Also handles multi-unit durations like "Resets in 1d 2h 30m." while rejecting "500ms" or prose.
+ */
+const RESETS_IN = /\bresets\s+in\s+((?:\d+(?:\.\d+)?\s*[dhms]\s*)+)(?:[^a-zA-Z]|$)/i;
+const DURATION_PART = /(\d+(?:\.\d+)?)\s*([dhms])/gi;
+
+/** Google RPC RetryInfo delay embedded in agy's API-key 429 error ("retryDelay:40s"). */
+const RETRY_DELAY_SECONDS = /\bretryDelay:(\d+(?:\.\d+)?)s\b/i;
+
+function parseRelativeQuotaResetMs(text: string): number | null {
+  const resetsIn = text.match(RESETS_IN);
+  if (resetsIn) {
+    let totalSeconds = 0;
+    for (const part of resetsIn[1].matchAll(DURATION_PART)) {
+      const value = Number(part[1]);
+      if (!Number.isFinite(value)) return null;
+      switch (part[2].toLowerCase()) {
+        case 'd': totalSeconds += value * 86_400; break;
+        case 'h': totalSeconds += value * 3_600; break;
+        case 'm': totalSeconds += value * 60; break;
+        case 's': totalSeconds += value; break;
+      }
+    }
+    return totalSeconds > 0 ? Math.round(totalSeconds * 1000) : null;
+  }
+  const retryDelay = text.match(RETRY_DELAY_SECONDS);
+  if (retryDelay) {
+    const seconds = Number(retryDelay[1]);
+    return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null;
+  }
+  return null;
+}
+
 /** What `tz` was offset from UTC at `at`, in ms (positive east of Greenwich). */
 function zoneOffsetMs(at: Date, tz: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -196,8 +231,12 @@ function zonedDateParts(at: Date, tz: string): { y: number; mo: number; d: numbe
  * is never printed).
  */
 export function parseQuotaResetAt(text: string | null | undefined, now: Date): Date | null {
-  const m = text?.match(RESETS_AT);
-  if (!m) return null;
+  if (!text) return null;
+  const m = text.match(RESETS_AT);
+  if (!m) {
+    const relMs = parseRelativeQuotaResetMs(text);
+    return relMs !== null ? new Date(now.getTime() + relMs) : null;
+  }
   const [, monName, dayStr, hourStr, minStr, meridiem, tz] = m;
 
   const hour12 = Number(hourStr);

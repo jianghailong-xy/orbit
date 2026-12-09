@@ -447,7 +447,6 @@ describe('ProjectOpenItems — the start of a project nobody has started', () =>
     startRequest: {
       settings: {
         line: 'PROJECT_BRANCH',
-        automatic: true,
         maxConcurrentTasks: 3,
         mergeCheckCommand: 'npm test',
       },
@@ -481,7 +480,7 @@ describe('ProjectOpenItems — the start of a project nobody has started', () =>
     expect(START_PROJECT_TITLE).toBe('Start this project?');
     // The row's sentence is the request's own settings, in the mock's words.
     const summary = startRequestSummary(START.startRequest!.settings);
-    expect(summary).toBe('The coordinator asked · a project branch · Automatic on · at most 3 at a time');
+    expect(summary).toBe('The coordinator asked · a project branch · at most 3 at a time');
     expect(html).toContain(summary);
     expect(html).toContain('waiting 2m');
     expect(html).toMatch(/<button[^>]*class="project-open-item-action is-primary"[^>]*>Review<\/button>/);
@@ -495,17 +494,17 @@ describe('ProjectOpenItems — the start of a project nobody has started', () =>
   it('a request that names no line names none on its row: the start card\'s one sentence, not "a project branch"', () => {
     const lineless = item({
       ...START,
-      startRequest: { ...START.startRequest!, settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: 'npm test' } },
+      startRequest: { ...START.startRequest!, settings: { maxConcurrentTasks: 3, mergeCheckCommand: 'npm test' } },
     });
     const summary = startRequestSummary(lineless.startRequest!.settings);
-    expect(summary).toBe('The coordinator asked · Lands on the project’s branch when a task commits · Automatic on · at most 3 at a time');
+    expect(summary).toBe('The coordinator asked · Lands on the project’s branch when a task commits · at most 3 at a time');
     expect(summary).toContain(START_NO_LINE);
     const html = openItems({ needsYou: [], withCoordinator: [], startRequest: lineless });
     expect(html).toContain(summary);
     expect(html).not.toContain('a project branch');
     // A request that names its line reads as before.
     expect(startRequestSummary(START.startRequest!.settings))
-      .toBe('The coordinator asked · a project branch · Automatic on · at most 3 at a time');
+      .toBe('The coordinator asked · a project branch · at most 3 at a time');
   });
 
   it('says directly into the main branch the start card opens with: main as before, else the branch by name', () => {
@@ -513,7 +512,7 @@ describe('ProjectOpenItems — the start of a project nobody has started', () =>
       ...START,
       startRequest: {
         ...START.startRequest!,
-        settings: { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+        settings: { line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null,
           ...(upstreamRef ? { upstreamRef } : {}) },
       },
     });
@@ -523,17 +522,17 @@ describe('ProjectOpenItems — the start of a project nobody has started', () =>
         return <ProjectOpenItems projectId={PROJECT_ID} now={NOW} started={false} onReviewStart={() => {}} />;
       });
     expect(startRequestSummary(direct().startRequest!.settings))
-      .toBe('The coordinator asked · directly into main · Automatic off · at most 1 at a time');
-    expect(page(direct())).toContain('The coordinator asked · directly into main · Automatic off · at most 1 at a time');
+      .toBe('The coordinator asked · directly into main · at most 1 at a time');
+    expect(page(direct())).toContain('The coordinator asked · directly into main · at most 1 at a time');
     // The coordinator's suggestion, then the owner's last choice for the repository over it.
     expect(page(direct('refs/heads/master')))
-      .toContain('The coordinator asked · directly into master · Automatic off · at most 1 at a time');
+      .toContain('The coordinator asked · directly into master · at most 1 at a time');
     expect(page(direct('refs/heads/master'), {
       upstreamRef: 'main', upstreamChosenAt: null,
       lastMainBranch: { branch: 'develop', repository: 'acme/payments-api', chosenAt: at(MINUTE) },
-    })).toContain('The coordinator asked · directly into develop · Automatic off · at most 1 at a time');
+    })).toContain('The coordinator asked · directly into develop · at most 1 at a time');
     expect(startRequestSummary(direct('refs/heads/master').startRequest!.settings, 'trunk'))
-      .toBe('The coordinator asked · directly into trunk · Automatic off · at most 1 at a time');
+      .toBe('The coordinator asked · directly into trunk · at most 1 at a time');
   });
 
   it('draws the request only while the page knows the project is not started', () => {

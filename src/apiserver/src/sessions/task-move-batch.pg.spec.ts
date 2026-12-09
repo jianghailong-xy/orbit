@@ -148,8 +148,8 @@ test('a batch of task moves is answered at once; a waiting question brings its s
     const [projectA, projectB] = [randomUUID(), randomUUID()];
     for (const [id, name] of [[projectA, 'A'], [projectB, 'B']]) {
       await admin.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,true,now())`,
+        `INSERT INTO "project" ("id","owner_id","title","updated_at")
+         VALUES ($1,$2,$3,now())`,
         [id, ownerId, `${label} project ${name}`],
       );
       await admin.query(

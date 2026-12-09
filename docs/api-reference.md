@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 42 |
-| `user` | 609 |
+| `public` | 47 |
+| `user` | 627 |
 | `admin` | 45 |
-| `runner` | 271 |
+| `runner` | 282 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **971** |
+| **Total** | **1005** |
 
 ## Public routes
 
@@ -101,6 +101,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
 | `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
+| `POST` | `/api/auth/apple/callback` | — | `AppleAuthController.callback` |
+| `POST` | `/api/auth/apple/exchange` | body `AppleExchangeDto` | `AppleAuthController.exchange` |
+| `GET` | `/api/auth/apple/start` | query `client`, `code_challenge` | `AppleAuthController.start` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |
@@ -120,6 +123,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |
 | `GET` | `/api/help/search` | query `lang`, `q` | `HelpController.search` |
+| `POST` | `/api/integrations/feishu/setup-sessions` | body `StartFeishuSetupDto` | `FeishuSetupSessionsController.start` |
+| `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
@@ -175,6 +180,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/attachments/:id` | path `id` | `AttachmentsController.removeTaskInput` |
 | `GET` | `/api/attachments/:id` | path `id` | `AttachmentsController.download` |
 | `DELETE` | `/api/attachments/:id/everywhere` | path `id` | `AttachmentsController.deleteEverywhere` |
+| `GET` | `/api/attachments/:id/folder` | path `id` | `AttachmentsController.folder` |
 | `DELETE` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.unpin` |
 | `PUT` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.pin` |
 | `GET` | `/api/attachments/usage` | — | `AttachmentsController.usage` |
@@ -277,9 +283,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
+| `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
 | `DELETE` | `/api/guest-sessions/:id/turns/:turnId` | path `id`, `turnId` | `GuestSessionsController.cancelTurn` |
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/steer` | path `id`, `turnId` | `GuestSessionsController.steerTurn` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/retry` | path `id`, `turnId` | `GuestSessionsController.retryTurnTranslation` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
@@ -292,12 +301,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/integrations/feishu` | body `ChangeFeishuAppDto` | `FeishuController.change` |
 | `PUT` | `/api/integrations/feishu` | body `ConnectFeishuAppDto` | `FeishuController.connect` |
 | `PUT` | `/api/integrations/feishu/access` | body `SaveFeishuAccessDto` | `FeishuController.saveAccess` |
+| `POST` | `/api/integrations/feishu/agent-setup` | — | `FeishuController.agentSetupStart` |
 | `GET` | `/api/integrations/feishu/chats` | query `ticket` | `FeishuController.chatRoutes` |
 | `DELETE` | `/api/integrations/feishu/chats/:id` | path `id` | `FeishuController.removeChat` |
 | `PATCH` | `/api/integrations/feishu/chats/:id` | body `ChangeFeishuChatDto`; path `id` | `FeishuController.changeChat` |
 | `POST` | `/api/integrations/feishu/chats/confirm` | body `ConfirmFeishuChatDto` | `FeishuController.confirmChat` |
 | `POST` | `/api/integrations/feishu/connect-codes` | — | `FeishuController.connectCode` |
 | `DELETE` | `/api/integrations/feishu/owner` | — | `FeishuController.disconnectOwner` |
+| `GET` | `/api/integrations/feishu/setup-sessions/:userCode` | path `userCode` | `FeishuSetupSessionsController.lookup` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/approve` | body `ApproveFeishuSetupDto`; path `userCode` | `FeishuSetupSessionsController.approve` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/deny` | path `userCode` | `FeishuSetupSessionsController.deny` |
 | `POST` | `/api/integrations/feishu/test` | — | `FeishuController.sendTest` |
 | `DELETE` | `/api/integrations/github` | — | `GithubController.disconnect` |
 | `GET` | `/api/integrations/github` | — | `GithubController.read` |
@@ -318,6 +331,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/owner-requests` | query `state` | `OwnerRequestsController.list` |
 | `GET` | `/api/owner-requests/:id` | path `id` | `OwnerRequestsController.get` |
 | `POST` | `/api/owner-requests/:id/apply` | body `ApplyOwnerRequestChangeDto`; path `id` | `OwnerRequestsController.applyChange` |
+| `POST` | `/api/owner-requests/:id/apply-landing-policy` | path `id` | `OwnerRequestsController.applyLandingPolicy` |
 | `POST` | `/api/owner-requests/:id/apply-settings` | path `id` | `OwnerRequestsController.applySettings` |
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
@@ -365,6 +379,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/integration/jobs/:jobId/abandon` | path `id`, `jobId` | `ProjectIntegrationRetryController.abandonIntegrationJob` |
 | `POST` | `/api/projects/:id/integration/jobs/:jobId/retry` | path `id`, `jobId` | `ProjectIntegrationRetryController.retryTimedOutJob` |
 | `POST` | `/api/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `ProjectIntegrationRetryController.observeIntegration` |
+| `GET` | `/api/projects/:id/landing-policy` | path `id` | `ProjectsController.landingPolicy` |
+| `PATCH` | `/api/projects/:id/landing-policy` | body `UpdateProjectLandingPolicyDto`; path `id` | `ProjectsController.updateLandingPolicy` |
+| `GET` | `/api/projects/:id/landings` | path `id`; query `candidateId`, `state` | `LandingCandidateController.list` |
+| `POST` | `/api/projects/:id/landings/:candidateId/approve` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.approve` |
+| `POST` | `/api/projects/:id/landings/:candidateId/cancel` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.cancel` |
+| `POST` | `/api/projects/:id/landings/:candidateId/decline` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.decline` |
+| `POST` | `/api/projects/:id/landings/candidates` | body `Object`; path `id` | `LandingCandidateController.submit` |
 | `GET` | `/api/projects/:id/open-items` | path `id` | `ProjectsController.openItemsOf` |
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/answer` | body `AnswerOpenItemDto`; path `id`, `itemId` | `ProjectsController.answerOpenItem` |
@@ -378,7 +399,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/promotions/:promotionId/integration/retry` | body `RetryIntegrationDto`; path `id`, `promotionId` | `ProjectIntegrationRetryController.retryPromotionCheck` |
 | `POST` | `/api/projects/:id/resume` | path `id` | `ProjectsController.resume` |
 | `POST` | `/api/projects/:id/sessions/complete` | path `id` | `ProjectsController.completeSessions` |
-| `POST` | `/api/projects/:id/setting-changes/:changeId/revert` | path `changeId`, `id` | `ProjectsController.revertSettingChange` |
 | `DELETE` | `/api/projects/:id/share` | path `id` | `ShareLinksController.turnOffProjectLink` |
 | `GET` | `/api/projects/:id/share` | path `id` | `ShareLinksController.projectLink` |
 | `PUT` | `/api/projects/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putProjectLink` |
@@ -493,6 +513,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
@@ -510,6 +531,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/schedules/:id/run` | path `id` | `SchedulesController.runNow` |
 | `GET` | `/api/schedules/:id/runs` | path `id`; query `before`, `limit` | `SchedulesController.listRuns` |
 | `POST` | `/api/schedules/:id/undo` | body `ScheduleUndoDto`; path `id` | `SchedulesController.undo` |
+| `GET` | `/api/schedules/chat` | query `timezone` | `SchedulesController.pageChat` |
+| `POST` | `/api/schedules/chat` | body `SchedulePageChatDto` | `SchedulesController.openPageChat` |
 | `GET` | `/api/schedules/drafts` | — | `SchedulesController.drafts` |
 | `POST` | `/api/schedules/drafts` | body `ScheduleDraftDto` | `SchedulesController.draft` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
@@ -840,6 +863,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/documents/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/documents/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/documents/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/documents/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |
@@ -861,6 +886,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/drive/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/drive/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/drive/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/drive/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |
@@ -907,6 +934,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/projects/:id/integration` | path `id`; query `check`, `claim`, `cursor`, `jobId`, `round`, `timelineCursor` | `RunnerProjectsController.getProjectIntegration` |
 | `POST` | `/api/runner/projects/:id/integration/jobs/:jobId/abandon` | body `AbandonIntegrationJobDto`; path `id`, `jobId` | `RunnerProjectsController.abandonIntegrationJob` |
 | `POST` | `/api/runner/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `RunnerProjectsController.observeIntegration` |
+| `POST` | `/api/runner/projects/:id/landing-policy/propose-change` | body `ProposeLandingPolicyChangeDto`; path `id` | `RunnerProjectsController.proposeLandingPolicyChange` |
+| `GET` | `/api/runner/projects/:id/landings` | path `id`; query `candidateId`, `state` | `RunnerProjectsController.getProjectLandings` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/plan` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.submitPolicyGatePlan` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result` | body `Object`; path `candidateId`, `id`, `stepId` | `RunnerProjectsController.reportLandingVerifierResult` |
+| `POST` | `/api/runner/projects/:id/landings/candidates` | body `Object`; path `id` | `RunnerProjectsController.submitLandingCandidate` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | body `HandOverOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.resolveOpenItem` |
 | `POST` | `/api/runner/projects/:id/owner-questions` | body `AskOwnerDto`; path `id` | `RunnerProjectsController.askOwner` |
@@ -936,6 +969,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
 | `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
 | `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
+| `GET` | `/api/runner/sandboxes/page` | query `cursor`, `limit`, `mine`, `query`, `state` | `RunnerSandboxController.listPage` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |
 | `POST` | `/api/runner/schedule-runs/report` | body `ScheduleRunReportDto` | `RunnerSchedulesController.report` |
 | `GET` | `/api/runner/schedules` | query `state` | `RunnerSchedulesController.list` |

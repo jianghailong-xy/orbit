@@ -37,7 +37,7 @@ import {
  *   * EVIDENCE — the latest evidence revision, unanswered. Decidable: wherever `coordinatorHolds`
  *     places it (held by the coordinator it was delivered to; waiting for the coordinator; else the
  *     owner's card). Undecidable (`criterionStandingRefusal`): whoever `undecidableAddressees` names —
- *     the live run, the Automatic coordinator, the owner — told when the shared undecidable path
+ *     the live run, the project's coordinator, the owner — told when the shared undecidable path
  *     (`tellEvidenceUndecidable`) wrote that reader's turn under its key; the owner's Restart row is
  *     drawn from the moment it is theirs.
  *   * TASK_RUN — a run of the task whose conversation has not ended. It is its own addressee, told
@@ -166,7 +166,6 @@ type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 const PROJECT_SELECT = {
   id: true,
-  coordinatorEnabled: true,
   exceptionEscalationSeconds: true,
   coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
 } satisfies Prisma.ProjectSelect;

@@ -22,6 +22,7 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macWindowFullScreen) private var isFullScreen
     let nav: SettingsMacNav
     @State private var addingRunner = false
 
@@ -34,7 +35,7 @@ struct SettingsMacSidebar: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.top, 48)
+            .padding(.horizontal, 20).padding(.top, isFullScreen ? 16 : 48)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -62,7 +63,8 @@ struct SettingsMacSidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(OrbitTokens.Palette.canvas)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
         .task { await model.agents?.loadOwnKeys() }

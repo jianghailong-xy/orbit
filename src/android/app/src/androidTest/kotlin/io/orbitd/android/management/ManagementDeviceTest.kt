@@ -98,8 +98,10 @@ class ManagementDeviceTest {
     /** Providers → Model routing's pass: the tier list and a month of SubAgent runs, the same data the iOS probe's stub serves. */
     @Volatile private var routingFixture = false
     /** A13g: the Machines & models pass — Codex signed out on the remote and OpenCode missing there, a second machine offline, a pool no
-     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine. */
+     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine.
+     * [slotsFull] takes every slot, for the list row's blue-when-full bar (machines-list-quiet-attention). */
     @Volatile private var infraPass = false
+    @Volatile private var slotsFull = false
     @Volatile private var installRelay = "null"
     private val installs = CopyOnWriteArrayList<String>()
     /** When each GET /api/runners came, by the device's clock, and each directory snapshot (the shell's own read of the runners,
@@ -761,7 +763,9 @@ class ManagementDeviceTest {
                 val tops = sections.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
                 assertEquals("top to bottom: $sections", tops.sorted(), tops)
                 compose.onNodeWithText("2 machines · 1 / 4 slots busy").performScrollTo()
-                await("1 / 4 running · 1 of 3 signed in"); capture("machines-and-models-machines")
+                // What needs a person takes the engines' summary's place on the row's second line (machines-list-quiet-attention, A):
+                // the stuck checkout first, "+1" for the disk — no ⚠, no third line.
+                await("1 / 4 running · Fixture workspace checkout stuck in a rebase +1"); capture("machines-and-models-machines")
                 compose.onNodeWithText("API keys").performScrollTo(); await("No keys yet"); capture("machines-and-models-pools-keys")
                 // Every line's way out stays in the app: the machine's record, the pool's page.
                 click(hasText("Details") and hasClickAction() and hasAnyAncestor(hasTestTag("needs-you:offline:$thinkPadId")))
@@ -799,6 +803,29 @@ class ManagementDeviceTest {
                 assertEquals("no reads while the app is in the background", 0, inBackground)
             } finally {
                 infraPass = false
+                runBlocking { app.session.logout() }
+            }
+        }
+    }
+
+    /** machines-list-quiet-attention, A (iOS 0dcc890868): a machine that needs a person says so on its row's second line — the slots,
+     * then the first item in its tone, "+1" for the rest — with no ⚠ and no third line, and its bar stays blue with every slot taken;
+     * the Settings Machines group is that list. */
+    @Test fun machinesListShowsWhatNeedsAPersonOnTheSecondLine() {
+        start()
+        MockWebServer().use { server ->
+            server.dispatcher = dispatcher()
+            try {
+                role = "ADMIN"; runnerOnline = true; infraPass = true; slotsFull = true; installRelay = "null"
+                signIn(server); settings()
+                val row = "4 / 4 running · Fixture workspace checkout stuck in a rebase +1"
+                compose.onNodeWithText(row).performScrollTo()
+                compose.waitForIdle()
+                compose.onAllNodesWithText("4 / 4 running · 1 of 3 signed in").assertCountEquals(0)
+                compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+                capture("machines-list-quiet-attention")
+            } finally {
+                infraPass = false; slotsFull = false
                 runBlocking { app.session.logout() }
             }
         }
@@ -860,7 +887,7 @@ class ManagementDeviceTest {
                 await("Share…")
                 capture("talkback-session-list-row-menu")
                 report.appendLine("its long click -> its menu opened")
-                compose.onNode(hasText("Close") and hasClickAction() and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+                back()
                 compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
                 // Between pages: semantics actions and the back key. On each page: TalkBack's gestures only.
                 compose.onAllNodesWithContentDescription("Open navigation").onFirst().performSemanticsAction(SemanticsActions.OnClick)
@@ -1337,7 +1364,7 @@ class ManagementDeviceTest {
     }
     /** The remote in the Machines & models pass: Claude Code signed in, Codex signed out, Kimi Code and OpenCode not installed. */
     private fun infraRunner() = """{"id":"$runnerId","name":"controlled-remote","displayName":"Controlled remote","hostname":"ci-runner-01","version":"0.1.200",
-        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":1,"runsAsRoot":false,"selfUpdate":null,
+        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":${if (slotsFull) 4 else 1},"runsAsRoot":false,"selfUpdate":null,
         "minFreeDiskMb":null,"reposRoot":"/home/ci/orbit-repos","enrolledAt":"2026-09-01T10:00:00Z","capabilities":["claude-account-remove/v1","os:linux"],
         "engines":[{"engine":"claude","installed":true,"version":"2.1.284 (Claude Code)","auth":"yes"},
           {"engine":"codex","installed":true,"version":"codex-cli 0.158.0","auth":"no"},{"engine":"kimi","installed":false},

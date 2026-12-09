@@ -1,7 +1,7 @@
 # Undecided evidence stays the coordinator's: retiring the owner's `EVIDENCE_UNDECIDED` card
 
 Status: decided, revision 5 (task breakdown, §6), 2026-12-03. D1, D2 and D3 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
-didn't get to it · Evidence waiting for a decision" card. In an Automatic project, an evidence
+didn't get to it · Evidence waiting for a decision" card. In a project, an evidence
 exception is the coordinator's to handle, not the owner's.
 
 This reverses the 2026-11-18 rule that undecided evidence reaches the owner after the project's
@@ -28,7 +28,7 @@ coordinator could not take a turn when the item opened and is reachable again.
 Separate from both, and not this card: `coordinatorHolds` (`coordinator-evidence-queue.ts`) releases a
 revision a live coordinator has read to the owner's ordinary **evidence decision card** once
 `exceptionEscalationSeconds` pass after the delivery was taken up, and puts it there at once when the
-coordinator is over (ended, trashed, completed) or the project is not Automatic.
+coordinator is over (ended, trashed, completed) (the old Manual case is gone: every project is Automatic by data).
 
 ## 2. The cases, and who handles each after the change
 
@@ -36,7 +36,7 @@ Revision 2, after review (Fable 5.2, Orbit SubAgent run 3587uqNyBJE18CgvBAMpX). 
 
 | Case | Today | Proposed |
 |---|---|---|
-| C1. Project not Automatic (switch off) | Owner's evidence card (normal path). W1 can also open an item if a delivery was once attempted | Owner's evidence card only. Not an exception: in Manual mode the owner decides evidence |
+| C1. (gone) There is no project that is not Automatic; the row described a switch that no longer exists | — | — |
 | C2. Coordinator paused, retry armed / down and coming back | Waits; delivered when back (`CoordinatorEvidenceQueueService`) | Unchanged |
 | C3. Coordinator down, **no retry pending** (ladder spent, runner lost, sign-in expired, auto-retry switched off) | Waits with no end; after the window W1 opens the owner card | No evidence card and no platform wake. The failure already reached the owner as a coordinator-level signal: the auto-retry disarm publishes a final FAILED status, which pushes (`sessions/auto-retry.service.ts` disarm). Arming `retry_at` instead does not work: a spent ladder disarms again at once (`auto-retry.service.ts:760`), a lost runner disarms, and otherwise it sends CONTINUE against the owner's auto-retry switch |
 | C4. Coordinator over in an Automatic project: ended by a person, completed, filed. (Trashed is already replaced at once, `projects.service.ts` after-trash hook, and the revision then waits for the new conversation) | Owner's evidence card at once (`coordinatorHolds`), plus the W1 card after the window: two cards for one revision | The project pauses, the owner gets one push, and the revision waits for the coordinator to resume (D1, owner's answer). No evidence card |
@@ -55,13 +55,13 @@ These are the ordinary evidence decision card, not the "Escalated to you" card.
 **D1. A revision whose coordinator is over (C4). Owner's answer (2026-12-03): pause the project,
 notify the owner, and wait for the coordinator to resume.** Neither alternative put to them (the owner's
 ordinary evidence card; a platform-opened new coordinator) was taken. So:
-- The sweep, finding an unanswered revision in an Automatic, started, unpaused project whose
+- The sweep, finding an unanswered revision in a started, unpaused project whose
   coordinator conversation is over, pauses the project with a new reason `COORDINATOR_ENDED` and sends
   one push ("<project>: paused — its coordinator has ended and evidence is waiting for it"). Once per
   coordinator conversation: the ledger is `project_orphan_notice` key `COORDINATOR_ENDED:<sessionId>`,
   written with the triggering revision's task, kind `EVIDENCE`, recipient `OWNER` (0585 requires a
   task and holds `kind` to a closed set, so no migration is needed for it).
-- Only a started project pauses (0334's CHECK holds a pause to a started one). In an Automatic project
+- Only a started project pauses (0334's CHECK holds a pause to a started one). In a project
   that has not started, the revision stays the owner's ordinary evidence card.
 - Where the revision is, for an over coordinator (`coordinatorHolds`), read from the ledger so the
   5-minute gap before the sweep pauses does not flash the owner's card: no ledger row yet → WAITING;

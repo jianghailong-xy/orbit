@@ -6,6 +6,8 @@
 #   __DRIVE_CSI_IMAGE_AT_SHA256_DIGEST__  the image built from Dockerfile (README.md, "Image"), by digest
 #   __MANAGED_RUNNER_NAMESPACE__      the profile's kubernetes.namespace
 #   __ORBIT_HTTPS_URL__               the Orbit server the daemons speak to (the profile's runner.serverUrl)
+#   __ORBIT_INTERNAL_ADDRESS__, __ORBIT_HOST__  only with an internal route: the same values as the profile's
+#                                     runner.hostAliases (README.md, "Network"); otherwise leave the block commented
 #
 # updateStrategy OnDelete: a new image is rolled node by node by an operator (README.md, "Upgrade"), never by the
 # DaemonSet controller, so an upgrade is never a surprise outage of every drive on the cluster.
@@ -31,6 +33,13 @@ spec:
       priorityClassName: system-node-critical
       # Attribution (§5.8): a FUSE request carries the caller's pid in the mounter's pid namespace.
       hostPID: true
+      # Only where the profile has runner.hostAliases: uncomment with the same address and name, so the daemons reach
+      # the server the way the runners do. The Pod is not on the host network, so the kubelet writes the alias into
+      # its /etc/hosts, which every daemon in it reads. --server below stays the public URL.
+      # hostAliases:
+      #   - ip: __ORBIT_INTERNAL_ADDRESS__
+      #     hostnames:
+      #       - __ORBIT_HOST__
       # Stopping, every daemon commits its open writes (at most 60 s); the mounts stay for the next start.
       terminationGracePeriodSeconds: 90
       containers:

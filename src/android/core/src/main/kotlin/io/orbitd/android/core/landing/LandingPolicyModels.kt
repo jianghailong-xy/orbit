@@ -1,0 +1,531 @@
+package io.orbitd.android.core.landing
+
+import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.protocol.Wire
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * Agent-First Landing DTOs, constants, and English UI copy (docs/design/agent-first-landing.md
+ * §6, §7, §10.1–10.3, §11.1–11.4). Locked byte-for-byte against Web (`landingPolicy.ts`) and
+ * OrbitKit (`LandingPolicyCopy.swift`) by `LandingSessionCopyParityTest`.
+ */
+
+object LandingAuthorities {
+    const val AUTOMATIC = "AUTOMATIC"
+    const val ASK_OWNER = "ASK_OWNER"
+}
+
+object LandingCandidateStates {
+    const val PREPARING = "PREPARING"
+    const val PLANNING = "PLANNING"
+    const val VERIFYING = "VERIFYING"
+    const val JUDGING = "JUDGING"
+    const val AWAITING_OWNER = "AWAITING_OWNER"
+    const val LANDING = "LANDING"
+    const val PULL_REQUEST = "PULL_REQUEST"
+    const val LANDED = "LANDED"
+    const val CONFLICT = "CONFLICT"
+    const val FAILED = "FAILED"
+    const val DECLINED = "DECLINED"
+    const val CANCELLED = "CANCELLED"
+    const val SUPERSEDED = "SUPERSEDED"
+
+    val terminal = setOf(LANDED, CONFLICT, FAILED, DECLINED, CANCELLED, SUPERSEDED)
+    val inFlight = setOf(PREPARING, PLANNING, VERIFYING, JUDGING, LANDING, PULL_REQUEST)
+}
+
+object LandingPlanStepKinds {
+    const val SHELL = "SHELL"
+    const val AGENT_CHECK = "AGENT_CHECK"
+}
+
+object LandingPlanStepStatuses {
+    const val PENDING = "PENDING"
+    const val RUNNING = "RUNNING"
+    const val PASSED = "PASSED"
+    const val FAILED = "FAILED"
+    const val INCONCLUSIVE = "INCONCLUSIVE"
+    const val NEEDS_OWNER = "NEEDS_OWNER"
+    const val REUSED = "REUSED"
+    const val SKIPPED_UPSTREAM_FAIL = "SKIPPED_UPSTREAM_FAIL"
+    const val CANCELLED = "CANCELLED"
+}
+
+/** Optional non-negotiable floor check on a project's landing policy (D1). */
+@Serializable
+data class HardGuardrailSpec(
+    val kind: String,
+    val name: String? = null,
+    val command: String? = null,
+    val cwd: String? = null,
+    val expectedExitCode: Int? = null,
+) {
+    val isRequireGithubPr: Boolean get() = kind == KIND_REQUIRE_GITHUB_PR
+    val isShell: Boolean get() = kind == KIND_SHELL
+
+    fun toJson(): JsonObject = buildJsonObject {
+        put("kind", kind)
+        if (isShell) {
+            name?.let { put("name", it) }
+            command?.let { put("command", it) }
+            cwd?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
+            expectedExitCode?.let { put("expectedExitCode", it) }
+        }
+    }
+
+    companion object {
+        const val KIND_SHELL = "SHELL"
+        const val KIND_REQUIRE_GITHUB_PR = "REQUIRE_GITHUB_PR"
+
+        fun shell(name: String, command: String, cwd: String? = null, expectedExitCode: Int? = null) =
+            HardGuardrailSpec(KIND_SHELL, name.trim(), command.trim(), cwd?.trim()?.ifEmpty { null }, expectedExitCode)
+
+        fun requireGithubPr() = HardGuardrailSpec(KIND_REQUIRE_GITHUB_PR)
+    }
+}
+
+/** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
+@Serializable
+data class ProjectLandingPolicyInput(
+    val upstreamRef: String? = null,
+    val authority: String? = null,
+    val policyText: String,
+    val hardGuardrails: List<HardGuardrailSpec>? = null,
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        upstreamRef?.takeIf { it.isNotBlank() }?.let { put("upstreamRef", it) }
+        authority?.takeIf { it.isNotBlank() }?.let { put("authority", it) }
+        put("policyText", policyText.trim())
+        hardGuardrails?.let { list ->
+            put("hardGuardrails", buildJsonArray { list.forEach { add(it.toJson()) } })
+        }
+    }
+}
+
+/** Body of `PATCH /projects/:id/landing-policy` (owner-interactive only, §9.3, §10.3). */
+@Serializable
+data class UpdateProjectLandingPolicyBody(
+    val upstreamRef: String? = null,
+    val authority: String? = null,
+    val policyText: String? = null,
+    val hardGuardrails: List<HardGuardrailSpec>? = null,
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        upstreamRef?.let { put("upstreamRef", it) }
+        authority?.let { put("authority", it) }
+        policyText?.let { put("policyText", it) }
+        hardGuardrails?.let { list ->
+            put("hardGuardrails", buildJsonArray { list.forEach { add(it.toJson()) } })
+        }
+    }
+}
+
+/** Owner-confirmed landing ruler for a project (`GET` / `PATCH /projects/:id/landing-policy`). */
+@Serializable
+data class ProjectLandingPolicy(
+    val id: String? = null,
+    val projectId: String = "",
+    val upstreamRef: String = "refs/heads/main",
+    val pendingUpstreamRef: String? = null,
+    val authority: String = LandingAuthorities.ASK_OWNER,
+    val policyText: String = "",
+    val hardGuardrails: List<HardGuardrailSpec> = emptyList(),
+    val legacyMergeCheckGuardrail: HardGuardrailSpec? = null,
+    val policyRevision: Int = 0,
+    val confirmedAt: String? = null,
+    val confirmedByUserId: String? = null,
+    val updatedAt: String? = null,
+) {
+    val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
+    val isAutomatic: Boolean get() = authority == LandingAuthorities.AUTOMATIC
+    val isConfirmed: Boolean get() = !confirmedAt.isNullOrBlank()
+    val hasRequireGithubPr: Boolean get() = hardGuardrails.any { it.isRequireGithubPr }
+    val shellGuardrails: List<HardGuardrailSpec> get() = hardGuardrails.filter { it.isShell }
+    val effectiveGuardrailCount: Int get() = hardGuardrails.size + (if (legacyMergeCheckGuardrail != null) 1 else 0)
+}
+
+/** Specification of one step inside `ProjectLandingPlanStep.spec` (§6.4). */
+@Serializable
+data class InspectionStepSpec(
+    val kind: String = LandingPlanStepKinds.SHELL,
+    val id: String = "",
+    val name: String = "",
+    val command: String? = null,
+    val cwd: String? = null,
+    val expectedExitCode: Int? = null,
+    val mode: String? = null,
+    val instructions: String? = null,
+    val focusPaths: List<String> = emptyList(),
+    val expectedEvidence: String? = null,
+    val why: String = "",
+    val fromHardGuardrail: Boolean = false,
+)
+
+@Serializable
+data class WikiSourceUsed(
+    val wikiId: String = "",
+    val title: String = "",
+    val verified: Boolean = false,
+)
+
+@Serializable
+data class ExplicitlySkippedCheck(
+    val checkName: String = "",
+    val reason: String = "",
+)
+
+/** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
+@Serializable
+data class ProjectLandingPlanStep(
+    val id: String = "",
+    val planId: String = "",
+    val candidateId: String = "",
+    val stageIndex: Int = 0,
+    val kind: String = LandingPlanStepKinds.SHELL,
+    val name: String = "",
+    val why: String = "",
+    val spec: InspectionStepSpec? = null,
+    val fromHardGuardrail: Boolean = false,
+    val status: String = LandingPlanStepStatuses.PENDING,
+    val integrationJobId: String? = null,
+    val verifierSessionId: String? = null,
+    val verifierRetryCount: Int = 0,
+    val reusedStepId: String? = null,
+    val originalReceiptBaseSha: String? = null,
+    val exitCode: Int? = null,
+    val summary: String? = null,
+    val evidenceFileIds: List<String> = emptyList(),
+    val outputMovedAt: String? = null,
+    val quiet: Boolean? = null,
+    val quietSeconds: Int? = null,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+) {
+    val isShell: Boolean get() = kind == LandingPlanStepKinds.SHELL
+    val isAgentCheck: Boolean get() = kind == LandingPlanStepKinds.AGENT_CHECK
+    val isPassed: Boolean get() = status == LandingPlanStepStatuses.PASSED || status == LandingPlanStepStatuses.REUSED
+    val isFailed: Boolean get() = status == LandingPlanStepStatuses.FAILED || status == LandingPlanStepStatuses.INCONCLUSIVE
+    val isRunning: Boolean get() = status == LandingPlanStepStatuses.RUNNING
+    val isQuiet: Boolean get() = quiet == true
+}
+
+/** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
+@Serializable
+data class ProjectLandingPlan(
+    val id: String = "",
+    val candidateId: String = "",
+    val candidateCommitSha: String = "",
+    val candidateTreeSha: String = "",
+    val riskLevel: String = "LOW",
+    val rationale: String = "",
+    val staticDiffFindings: List<String> = emptyList(),
+    val wikiSourcesUsed: List<WikiSourceUsed> = emptyList(),
+    val explicitlySkipped: List<ExplicitlySkippedCheck> = emptyList(),
+    val requiresOwnerNote: String? = null,
+    val createdAt: String = "",
+    val steps: List<ProjectLandingPlanStep> = emptyList(),
+) {
+    val isHighRisk: Boolean get() = riskLevel == "HIGH"
+    val verifiedWikiSources: List<WikiSourceUsed> get() = wikiSourcesUsed.filter { it.verified }
+}
+
+@Serializable
+data class LandingCandidateSourceCommit(
+    val taskId: String? = null,
+    val sha: String = "",
+    val ref: String? = null,
+)
+
+/** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
+@Serializable
+data class ProjectLandingCandidate(
+    val id: String = "",
+    val projectId: String = "",
+    val codebaseId: String = "",
+    val landingId: String = "",
+    val landingSessionId: String? = null,
+    val serialKey: String = "",
+    val policyRevision: Int = 0,
+    val upstreamRef: String = "refs/heads/main",
+    val sourceTaskIds: List<String> = emptyList(),
+    val sourceCommits: List<LandingCandidateSourceCommit> = emptyList(),
+    val baseSha: String? = null,
+    val candidateCommitSha: String? = null,
+    val candidateTreeSha: String? = null,
+    val candidateRef: String? = null,
+    val state: String = LandingCandidateStates.PREPARING,
+    val failureCode: String? = null,
+    val catchUpFromId: String? = null,
+    val catchUpAttempt: Int = 0,
+    val policySessionId: String? = null,
+    val policyRetryCount: Int = 0,
+    val gateVerdict: String? = null,
+    val gateSummary: String? = null,
+    val pullRequestId: String? = null,
+    val pullRequest: JsonObject? = null,
+    val landedSha: String? = null,
+    val quiet: Boolean? = null,
+    val quietSeconds: Int? = null,
+    val createdAt: String = "",
+    val settledAt: String? = null,
+    val plan: ProjectLandingPlan? = null,
+) {
+    val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
+    val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
+    val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
+    val isLanded: Boolean get() = state == LandingCandidateStates.LANDED
+    val isFailed: Boolean get() = state == LandingCandidateStates.FAILED || state == LandingCandidateStates.CONFLICT
+    val isQuiet: Boolean get() = quiet == true
+    val isCatchUp: Boolean get() = catchUpAttempt > 0 || !catchUpFromId.isNullOrBlank()
+    val shortTreeSha: String? get() = candidateTreeSha?.take(7)?.takeIf { it.isNotEmpty() }
+    val shortBaseSha: String? get() = baseSha?.take(7)?.takeIf { it.isNotEmpty() }
+    val shortLandedSha: String? get() = landedSha?.take(7)?.takeIf { it.isNotEmpty() }
+    val taskCount: Int get() = sourceTaskIds.size.takeIf { it > 0 } ?: sourceCommits.size
+
+    companion object {
+        fun decode(obj: JsonObject?): ProjectLandingCandidate? = obj?.let {
+            runCatching { Wire.json.decodeFromJsonElement(serializer(), it) }.getOrNull()
+        }
+    }
+}
+
+/** Response of `GET /projects/:id/landings` (§10.3). */
+@Serializable
+data class ProjectLandingsResponse(
+    val projectId: String = "",
+    val candidates: List<ProjectLandingCandidate> = emptyList(),
+)
+
+/** Parsed payload of a `LANDING_POLICY_CHANGE` owner request (`ownerRequestLandingPolicy.ts`). */
+data class LandingPolicyChangeFacts(
+    val projectId: String,
+    val basePolicyRevision: Int,
+    val previousPolicyText: String,
+    val proposedPolicyText: String,
+    val proposedAuthority: String?,
+    val proposedHardGuardrails: List<HardGuardrailSpec>?,
+    val reason: String,
+) {
+    companion object {
+        const val KIND = "LANDING_POLICY_CHANGE"
+        const val STALE_CODE = "LANDING_POLICY_CHANGE_STALE"
+
+        fun of(request: OwnerRequest): LandingPolicyChangeFacts? {
+            if (request.kind != KIND) return null
+            val payload = request.payload as? JsonObject ?: return null
+            fun str(key: String) = (payload[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            val projectId = str("projectId") ?: request.projectId ?: return null
+            val proposedText = str("proposedPolicyText") ?: return null
+            val guardrails = (payload["proposedHardGuardrails"] as? JsonArray)?.mapNotNull { el ->
+                runCatching { Wire.json.decodeFromJsonElement(HardGuardrailSpec.serializer(), el) }.getOrNull()
+            }
+            return LandingPolicyChangeFacts(
+                projectId = projectId,
+                basePolicyRevision = (payload["basePolicyRevision"] as? JsonPrimitive)?.intOrNull ?: 0,
+                previousPolicyText = str("previousPolicyText").orEmpty(),
+                proposedPolicyText = proposedText,
+                proposedAuthority = str("proposedAuthority"),
+                proposedHardGuardrails = guardrails,
+                reason = str("reason") ?: request.why,
+            )
+        }
+    }
+}
+
+/** English copy for Project Settings → LANDING, Start Card landing policy, and LANDING_POLICY_CHANGE (§11.1–11.2). */
+object LandingPolicyCopy {
+    // Settings -> LANDING
+    const val sectionTitle = "LANDING"
+    const val targetLabel = "Target"
+    const val transportDirectPrFallback = "Direct push · PR fallback"
+    const val transportGithubPr = "GitHub PR"
+    const val transportPushAsMe = "Push as me"
+    const val topologyHint = "Staging topology is fluid — the coordinator may batch tasks, use a staging branch, or land directly."
+
+    fun intoTarget(branch: String) = "Into $branch"
+    const val automatic = "Automatic"
+    const val askMe = "Ask me"
+    const val automaticHint = "Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below."
+    const val askMeHint = "Waits for your approval once an independent Policy Agent verifies the candidate tree against your policy below."
+
+    const val landingPolicyLabel = "Landing policy"
+    const val yourPolicyBadge = "Your policy"
+    const val confirmedAtStart = "Confirmed at start"
+    const val confirmed = "Confirmed"
+    const val notConfirmedYet = "Not confirmed yet"
+    const val editPolicy = "Edit policy"
+    const val doneEditing = "Done"
+    const val savePolicy = "Save policy"
+    const val cancel = "Cancel"
+    const val policyPlaceholder = "Describe verification expectations, staging cadence, and high-risk paths…"
+    const val policyEmpty = "No landing policy written yet. Add rules so the independent Policy Agent knows what to verify before landing."
+    const val policyWikiHint = "Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation."
+    const val notSaved = "Landing policy was not saved"
+
+    // Hard guardrails (D1)
+    const val hardGuardrailsLabel = "Hard guardrails"
+    const val hardGuardrailsSub = "Optional floor (e.g. GitHub PR checks or mandatory command)"
+    const val none = "None"
+    const val requireGithubPrLabel = "Require GitHub PR checks"
+    const val requireGithubPrHint = "Always open a GitHub pull request instead of pushing directly."
+    const val addShellGuardrail = "Add mandatory command"
+    const val guardrailNameLabel = "Check name"
+    const val guardrailNamePlaceholder = "Guardrail name (e.g. Migration dry-run)"
+    const val guardrailCommandLabel = "Shell command"
+    const val guardrailCommandPlaceholder = "Command (e.g. npm run test:migrations)"
+    const val removeGuardrail = "Remove"
+    const val legacyGuardrailBadge = "Legacy merge check"
+    const val legacyGuardrailNote = "Legacy merge check guardrail is active until you seal a landing policy."
+    const val saveGuardrails = "Save guardrails"
+    fun guardrailSummary(count: Int, hasLegacy: Boolean): String = when {
+        count == 0 -> none
+        hasLegacy && count == 1 -> "1 legacy"
+        count == 1 -> "1 guardrail"
+        else -> "$count guardrails"
+    }
+
+    // Start Card (§11.2, docs/design/start-card-system.md §5)
+    const val startComesToYou = "Policy edits, coordinator stalls, and anything the Policy Agent flags as needing human judgment."
+    const val startLandsInto = "Lands into"
+    const val startAutomaticWhenPolicyPasses = "Automatic when policy passes"
+    const val startAskMeBeforeMerging = "Ask me before merging"
+    const val startPolicyProposed = "Proposed"
+    const val startPolicyCustom = "Custom"
+    const val startPolicyEditorHint = "Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler."
+    const val startPolicyPlaceholder = "Describe verification rules and staging cadence for this project…"
+    const val startSealsLandingPolicy = "& landing policy"
+    fun groundedInWikiGuides(count: Int) = "Grounded in $count verified Repo Wiki ${if (count == 1) "guide" else "guides"}"
+    fun startFooterCriteriaAndPolicy(criteriaCount: Int): String =
+        if (criteriaCount == 1) "confirms this criterion & landing policy"
+        else "confirms these $criteriaCount criteria & landing policy"
+
+    // LANDING_POLICY_CHANGE owner request card
+    const val changeTag = "LANDING POLICY"
+    const val changePrimary = "Confirm policy update"
+    const val changeDecline = "Decline"
+    const val changeKeep = "Keep it"
+    const val changeChat = "Chat about this"
+    const val changeDeclinePlaceholder = "Why? The coordinator reads this."
+    const val changeCurrentLabel = "Current policy"
+    const val changeProposedLabel = "Proposed policy"
+    const val changeAuthorityLabel = "Into main"
+    const val changeGuardrailsLabel = "Hard guardrails"
+    const val changeNoPreviousPolicy = "No policy sealed yet."
+    const val changeFoot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
+    const val changeAppliedOutcome = "Landing policy updated"
+    const val changeDeclinedOutcome = "Declined landing policy change"
+    const val changeStaleNote = "The landing policy changed since this proposal was filed."
+    const val changeNone = "None"
+    fun authorityLabel(authority: String) = if (authority == LandingAuthorities.AUTOMATIC) automatic else askMe
+}
+
+/** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */
+object LandingCandidateCopy {
+    const val toolLabel = "landing_submit_candidate"
+    const val openLandings = "Open Landings"
+    const val landings = "Landings"
+    const val transcript = "Transcript"
+    const val log = "Log"
+    const val watch = "Watch"
+    const val report = "Report"
+    const val notes = "Notes"
+    const val screenshot = "Screenshot"
+    const val pr = "PR"
+    const val viewDiff = "View diff"
+    const val cancel = "Cancel"
+    const val cancelLanding = "Cancel landing"
+    const val notNow = "Not now"
+    const val expand = "Expand"
+    const val collapse = "Collapse"
+    const val openTaskSession = "Open task session"
+
+    const val stagePrepare = "Prepare"
+    const val stagePlan = "Plan"
+    const val stageVerify = "Verify"
+    const val stageJudge = "Judge"
+    const val stageLand = "Land"
+    const val stageApprove = "Approve"
+
+    const val badgeShell = "SHELL"
+    const val badgeAgent = "AGENT"
+    const val badgeGithub = "GITHUB"
+    const val badgeReused = "REUSED"
+    const val badgeQuiet = "QUIET"
+
+    const val landingBlockedBase = "Landing blocked"
+    const val landingBlockedAgent = "Landing blocked · Agent check failed"
+    const val landingBlockedShell = "Landing blocked · Shell check failed"
+    const val landingBlockedConflict = "Landing blocked · Conflict"
+
+    const val policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"
+    const val policyAgentEscalatedDepth = "POLICY AGENT · ESCALATED DEPTH"
+    const val policyAgentTurn1 = "POLICY AGENT · TURN 1 PLAN"
+    const val policyAgentTurn2 = "POLICY AGENT · TURN 2 SIGN-OFF"
+    const val wikiTrapMatched = "Wiki trap matched"
+    const val highRiskDiff = "High-risk diff"
+    const val gatePassed = "Gate Passed"
+    const val awaitingYourApproval = "Awaiting your approval"
+    const val fixingInAuthorSession = "Fixing in author session"
+
+    const val intentionallySkippedHead = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
+    const val smartCatchUpPrefix = "Smart Catch-Up"
+    const val livenessHealthy = "Liveness healthy · no static timeout"
+    const val livenessHealthyCompact = "liveness healthy"
+    const val readOnlyVerifierLive = "Read-only verifier · live"
+
+    fun landingInto(branch: String, taskCount: Int, batched: Boolean = taskCount > 1): String = when {
+        taskCount <= 0 -> "Landing into $branch"
+        taskCount == 1 -> "Landing into $branch · 1 task"
+        batched -> "Landing into $branch · $taskCount tasks batched"
+        else -> "Landing into $branch · $taskCount tasks"
+    }
+
+    fun landedInto(branch: String, sha7: String?, taskCount: Int): String = buildList {
+        add("Landed into $branch")
+        sha7?.let(::add)
+        if (taskCount > 0) add("$taskCount ${if (taskCount == 1) "task" else "tasks"}")
+    }.joinToString(" · ")
+
+    fun readyToMerge(branch: String, taskCount: Int): String =
+        if (taskCount > 0) "Ready to merge into $branch · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
+        else readyForApproval(branch)
+
+    fun readyForApproval(branch: String) = "Ready for your approval · $branch"
+    fun mergeInto(branch: String) = "Merge into $branch"
+    fun candidateTree(sha7: String) = "candidate tree $sha7"
+    fun verifiedTree(sha7: String) = "verified tree $sha7"
+    fun verifiedEqualsLanded(tree7: String) = "verified tree $tree7 == landed tree $tree7"
+    fun allChecksVerified(count: Int, sha7: String) = "All $count ${if (count == 1) "check" else "checks"} verified on tree $sha7"
+    fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
+    fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
+    fun landingBlocked(reason: String) = "Landing blocked · $reason"
+    fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."
+    fun screenshotsCount(count: Int) = "$count ${if (count == 1) "screenshot" else "screenshots"}"
+    fun catchUpBanner(attempt: Int, branch: String) =
+        "$smartCatchUpPrefix: $branch advanced during verification (cycle $attempt of 3). Rebased onto the new tip and ran an incremental delta plan."
+
+    fun statePill(state: String): String = when (state) {
+        LandingCandidateStates.PREPARING -> "Preparing"
+        LandingCandidateStates.PLANNING -> "Planning"
+        LandingCandidateStates.VERIFYING -> "Verifying"
+        LandingCandidateStates.JUDGING -> "Judging"
+        LandingCandidateStates.AWAITING_OWNER -> awaitingYourApproval
+        LandingCandidateStates.LANDING -> "Landing"
+        LandingCandidateStates.PULL_REQUEST -> "Pull request"
+        LandingCandidateStates.LANDED -> gatePassed
+        LandingCandidateStates.CONFLICT -> "Conflict"
+        LandingCandidateStates.FAILED -> "Failed"
+        LandingCandidateStates.DECLINED -> "Declined"
+        LandingCandidateStates.CANCELLED -> "Cancelled"
+        LandingCandidateStates.SUPERSEDED -> "Superseded"
+        else -> state
+    }
+}

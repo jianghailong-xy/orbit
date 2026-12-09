@@ -308,6 +308,8 @@ struct ScheduleRecordLineView: View {
     let record: ScheduleChangeRecord
     let undo: (() async -> String?)?
     let open: (() -> Void)?
+    /// In the Scheduled page's chat the schedule's name is a link that opens it (board scheduled-chat 01 ③, 4 ③).
+    var titleLink = false
     @State private var busy = false
     @State private var undone = false
     @State private var said: String?
@@ -318,9 +320,20 @@ struct ScheduleRecordLineView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "calendar").foregroundStyle(Color.scheduleAccent)
-                (Text(parts.lead) + Text(parts.title).bold() + Text(parts.rest))
-                    .foregroundStyle(undoable || record.undo == nil ? .primary : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if titleLink, let open {
+                    Button(action: open) {
+                        (Text(parts.lead) + Text(parts.title).foregroundColor(.accentColor) + Text(parts.rest))
+                            .foregroundStyle(undoable || record.undo == nil ? .primary : .secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("schedule-record-name")
+                } else {
+                    (Text(parts.lead) + Text(parts.title).bold() + Text(parts.rest))
+                        .foregroundStyle(undoable || record.undo == nil ? .primary : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: 8)
                 if record.undo != nil, let undo {
                     Button(SC.Actions.undo) {
@@ -564,6 +577,8 @@ struct ScheduleRunReportView: View {
 /// render; every press goes through `ScheduledModel` and reads the conversation's cards back.
 struct ScheduleConsoleCard: View {
     @Environment(AppModel.self) private var appModel
+    /// Set in the Scheduled page's chat: the schedule opens on the page (beside the column, or in place of the sheet).
+    @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule
     let console: ConsoleModel
     let kind: DeliveredDecisionCard.Kind
 
@@ -590,7 +605,10 @@ struct ScheduleConsoleCard: View {
                         await console.refreshScheduleCards(force: true)
                         return said
                     },
-                    open: { appModel.openSchedule(record.scheduleId) })
+                    open: {
+                        if let chatOpenSchedule { chatOpenSchedule(record.scheduleId) } else { appModel.openSchedule(record.scheduleId) }
+                    },
+                    titleLink: chatOpenSchedule != nil)
             }
         case .scheduleChangeOpening:
             // A change conversation opens with Orbit's message, before the person's first words (§8.2).
@@ -722,7 +740,7 @@ struct ScheduleWaitingCardView: View {
             let approval = item.approvalId.flatMap { scheduled?.approvals[$0] }
             let rules = approval.flatMap { a in a.toolName.flatMap { tool in a.input.map { Approvals.rememberRules(toolName: tool, input: $0) } } } ?? []
             let deadline = ScheduleDisplay.parse(item.createdAt).map {
-                ISO8601DateFormatter().string(from: $0.addingTimeInterval(ScheduleDisplay.approvalTimeout))
+                RelativeTime.isoString(from: $0.addingTimeInterval(ScheduleDisplay.approvalTimeout))
             } ?? item.createdAt
             let t = ScheduleDisplay.approvalWaiting(title: title, deadline: deadline, nextAt: schedule?.nextDueAt,
                                                     pattern: Approvals.ruleNames(rules).joined(separator: ", "),

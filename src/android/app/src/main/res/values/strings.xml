@@ -62,6 +62,8 @@
     <string name="auth_apple_email_not_authoritative">Apple can\'t confirm that this email address is still yours. Sign in with your password or Google instead.</string>
     <string name="auth_apple_account_not_found">No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.</string>
     <string name="build_information">Build information</string>
+    <string name="build_app_section">App</string>
+    <string name="build_device_section">System</string>
     <string name="back">Back</string>
     <string name="package_label">Package</string>
     <string name="build_label">Build</string>
@@ -74,13 +76,18 @@
     <string name="os_build_label">OS build</string>
     <string name="android_version">%1$s (API %2$d)</string>
     <string name="about_version">Orbit %1$s (%2$d)</string>
+    <string name="about_updates">Updates</string>
     <string name="check_for_updates">Check for updates</string>
+    <string name="receive_beta_updates">Receive beta updates</string>
+    <string name="receive_beta_updates_hint">Beta releases ship earlier and may be less stable.</string>
     <string name="update_title">Update available</string>
     <string name="update_disabled">Debug builds don’t receive release updates.</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_current">Orbit is up to date.</string>
     <string name="update_available">Orbit %1$s (%2$d) is available.</string>
     <string name="update_install">Download and install</string>
+    <string name="update_notes_show_more">Show more</string>
+    <string name="update_notes_show_less">Show less</string>
     <string name="update_now">Update</string>
     <string name="update_later">Later</string>
     <string name="update_hide">Hide</string>

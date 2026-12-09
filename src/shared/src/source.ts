@@ -17,8 +17,9 @@ export type SourceState = 'UNBOUND' | 'SELECTED' | 'PINNED' | 'REFUSED';
 /**
  * §4.1's five selector kinds — which of the priority table's rows produced this selector — SR54's
  * sixth, `CHAT_UPSTREAM`: a wiki chat's origin/main, frozen by the chat's create rather than resolved
- * from the table, and SR55's seventh, `SESSION_FORK`: row PF, the snapshot commit of the session a task
- * was forked from. The last two are the kinds with no project codebase behind them.
+ * from the table, SR55's seventh, `SESSION_FORK`: row PF, the snapshot commit of the session a task
+ * was forked from, and Agent-First Landing's eighth, `CANDIDATE_COMMIT`: an immutable landing
+ * candidate commit fetched from `refs/heads/orbit/candidate/<candidateId>` (§10.2).
  */
 export type SourceKind =
   | 'VERIFICATION_SUBJECT'
@@ -27,7 +28,8 @@ export type SourceKind =
   | 'DEPENDENCY_CLOSURE'
   | 'PROJECT_UPSTREAM'
   | 'CHAT_UPSTREAM'
-  | 'SESSION_FORK';
+  | 'SESSION_FORK'
+  | 'CANDIDATE_COMMIT';
 
 /**
  * Where a ref → SHA resolution COUNTS (§2). Not "which machine runs it": authority is what decides

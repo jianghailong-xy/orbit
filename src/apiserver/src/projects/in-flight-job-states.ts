@@ -27,3 +27,30 @@ export const IN_FLIGHT_JOB_STATES_SQL = Prisma.raw(`(${IN_FLIGHT_JOB_STATES.map(
  */
 export const RUNNER_JOB_STATES = ['QUEUED', 'RUNNING'] as const;
 export const RUNNER_JOB_STATES_SQL = Prisma.raw(`(${RUNNER_JOB_STATES.map((state) => `'${state}'`).join(', ')})`);
+
+/**
+ * The non-terminal states in which an Agent-First Landing `ProjectLandingCandidate` is live
+ * (docs/design/agent-first-landing.md §7.2, §12 Phase 1). Every project/landing reader that asks
+ * whether work is still moving or awaiting owner approval queries `project_landing_candidate` with
+ * this list so no phase (`PLANNING`, `VERIFYING` agent checks, `JUDGING`, `AWAITING_OWNER`,
+ * `LANDING`, `PULL_REQUEST`) is invisible when no `ProjectIntegrationJob` is queued/running.
+ */
+export const IN_FLIGHT_CANDIDATE_STATES = [
+  'PREPARING',
+  'PLANNING',
+  'VERIFYING',
+  'JUDGING',
+  'AWAITING_OWNER',
+  'LANDING',
+  'PULL_REQUEST',
+] as const;
+export type InFlightCandidateState = (typeof IN_FLIGHT_CANDIDATE_STATES)[number];
+
+export function isInFlightCandidateState(state: string): state is InFlightCandidateState {
+  return (IN_FLIGHT_CANDIDATE_STATES as readonly string[]).includes(state);
+}
+
+/** The same list for raw SQL: `plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}`. */
+export const IN_FLIGHT_CANDIDATE_STATES_SQL = Prisma.raw(
+  `(${IN_FLIGHT_CANDIDATE_STATES.map((state) => `'${state}'`).join(', ')})`,
+);

@@ -43,8 +43,9 @@ class CardsDeviceTest {
         instrument.uiAutomation.takeScreenshot().let { bitmap -> File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }; bitmap.recycle() }
     }
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    private fun awaitTag(tag: String) { compose.waitUntil(15_000) { exists(tag) } }
     private fun login(kind: String, mode: String = "",
-        ready: String = if (kind == "attachment-only") "Review the Orbit card below." else "Decisions and requests") {
+        ready: String? = if (kind == "attachment-only") "Review the Orbit card below." else null) {
         instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
         File(output,"identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
         // The journal starts empty with each journey, so a journey reads only its own requests: run-start's execute was once read
@@ -58,7 +59,7 @@ class CardsDeviceTest {
         compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
         await("Card verification")
         compose.onNodeWithText("Card verification").performClick()
-        await(ready)
+        if (ready != null) await(ready) else awaitTag("interaction-cards")
     }
     /** Presses a card's door. A08-2: a card that is a preview in the conversation keeps its doors in its review, so the preview
      * is opened first, as a person would; a door in the review's pinned bar is pressed where it is. */
@@ -133,7 +134,7 @@ class CardsDeviceTest {
         // Both questions answered: the review can be sent before the Activity is recreated, so what follows is what recreation kept.
         compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("approval:a2:ANSWER") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         capture("question-review")
-        compose.activityRule.scenario.recreate(); await("Decisions and requests")
+        compose.activityRule.scenario.recreate(); awaitTag("interaction-cards")
         // The review stays open across the Activity being recreated, with what was picked and typed in it.
         compose.waitUntil(15_000) { exists("card-review") }
         compose.onNodeWithText("Server state").assertExists()
@@ -257,7 +258,7 @@ class CardsDeviceTest {
         val resolve = "item:x1:MARK_HANDLED"
         press(send); await(if (mode == "assignment-lost") "The request may have reached the server" else "Request accepted")
         compose.onNodeWithTag(send).assertIsNotEnabled()
-        compose.activityRule.scenario.recreate(); await("Decisions and requests")
+        compose.activityRule.scenario.recreate(); awaitTag("interaction-cards")
         compose.waitUntil(15_000) { app.realtime.state.value.session?.fresh == true }
         await(if (mode == "assignment-lost") "The request may have reached the server" else "Request accepted")
         compose.onNodeWithTag(send).assertIsNotEnabled()

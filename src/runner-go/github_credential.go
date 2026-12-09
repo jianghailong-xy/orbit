@@ -70,6 +70,10 @@ type RunnerGitCredentialRequest struct {
 	LeaseOwner       string `json:"leaseOwner,omitempty"`
 	SessionID        string `json:"sessionId,omitempty"`
 	MergeOperationID string `json:"mergeOperationId,omitempty"`
+	// SessionRole and Scope enforce read-only git credential isolation for POLICY_GATE and
+	// LANDING_VERIFIER sessions (agent-first-landing.md §9.2).
+	SessionRole string `json:"sessionRole,omitempty"`
+	Scope       string `json:"scope,omitempty"`
 }
 
 // RunnerGitCredentialAnswer mirrors @orbit/shared RunnerGitCredentialAnswer.
@@ -119,6 +123,10 @@ func askOrbitGitCredential(workspace, path string) (*orbitGitCredential, error) 
 // askOrbitGitCredentialWith is askOrbitGitCredential for a request that may name more than the repository: Push as
 // me's, which names the attempt the owner's token is for (askOwnerGitCredential).
 func askOrbitGitCredentialWith(request RunnerGitCredentialRequest) (*orbitGitCredential, error) {
+	role := firstNonEmpty(request.SessionRole, os.Getenv(envSessionRole))
+	if isReadOnlyGitSessionRole(role) && (request.Purpose == pushAsMePurpose || !strings.EqualFold(strings.TrimSpace(request.Scope), "read")) {
+		return nil, errGitPushForbiddenInReadOnlySession
+	}
 	workspace, path := request.WorkspaceID, request.Path
 	ask := orbitGitCredentialSource.Load()
 	if ask == nil {

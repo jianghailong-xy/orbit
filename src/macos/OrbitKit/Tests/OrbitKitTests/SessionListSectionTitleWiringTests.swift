@@ -50,10 +50,11 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
                        "no title draws on a pinned band of its own any more")
     }
 
-    /// On iOS the title is the section's first row, not its header, so it scrolls away with its rows
-    /// instead of pinning under the title bar (the owner, 2026-11-16). The row is not selectable and
-    /// draws no separator; the Mac keeps the system header.
-    func testOnIOSTheTitleIsARowThatScrollsAway() throws {
+    /// On both iOS and macOS the title is the section's first row, not a `Section` header, so
+    /// Pinned and date headings scroll away with their rows instead of sticking to the top of the
+    /// plain list (matching web's `SessionListWindow`). The title row is not selectable, draws no
+    /// separator, and keeps heading semantics for VoiceOver.
+    func testTheTitleIsARowThatScrollsAwayOnIOSAndMac() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let start = try XCTUnwrap(agents.range(of: "struct TitledListSection"),
                                   "the titled-section view is gone; these checks follow it")
@@ -62,11 +63,18 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
         let parts = helper.components(separatedBy: "#else")
         XCTAssertEqual(parts.count, 2, "one iOS branch and one Mac branch")
         let ios = parts[0], mac = parts[1]
-        XCTAssertFalse(ios.contains("header:"), "a header pins in a plain list; on iOS the title is a row")
-        XCTAssertTrue(ios.contains(".selectionDisabled()"), "the title row can't be selected")
-        XCTAssertTrue(ios.contains(".listRowSeparator(.hidden)"), "nor draws a separator")
-        XCTAssertTrue(ios.contains(".accessibilityAddTraits(.isHeader)"), "VoiceOver still reads it as a heading")
-        XCTAssertTrue(mac.contains("header:"), "the Mac keeps its section header")
+        for (platform, branch) in [("iOS", ios), ("macOS", mac)] {
+            XCTAssertFalse(branch.contains("header:"),
+                           "a header pins in a plain list; on \(platform) the title must be a row")
+            XCTAssertTrue(branch.contains(".selectionDisabled()"),
+                          "on \(platform) the title row can't be selected")
+            XCTAssertTrue(branch.contains(".listRowSeparator(.hidden)"),
+                          "on \(platform) the title row draws no separator")
+            XCTAssertTrue(branch.contains(".accessibilityAddTraits(.isHeader)"),
+                          "on \(platform) VoiceOver still reads it as a heading")
+        }
+        XCTAssertFalse(mac.contains("Section {"),
+                       "on macOS List(.plain), even a headerless Section emits a floating AppKit group row")
     }
 
     /// A folder's page draws its sections the way the workspace list does: every title through

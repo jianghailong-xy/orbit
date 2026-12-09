@@ -2,7 +2,13 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
   ValidateBy, ValidateIf,
 } from 'class-validator';
-import { PermissionMode, TRANSLATION_LANGUAGES, type TranslationLanguage } from '@orbit/shared';
+import {
+  MAX_COORDINATOR_LIVENESS_WINDOW_SECONDS,
+  MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS,
+  PermissionMode,
+  TRANSLATION_LANGUAGES,
+  type TranslationLanguage,
+} from '@orbit/shared';
 
 import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
 
@@ -236,6 +242,18 @@ export class UpdatePreferencesDto {
   @IsOptional()
   @IsBoolean()
   sandboxesEnabled?: boolean;
+
+  /**
+   * Optional account-level coordinator liveness window in seconds for the G3 Platform Dead-Man's
+   * Switch (Agent-First Landing §8.2, R6): how long an open coordinator exception item may sit
+   * with zero coordinator turns or tool activity before surfacing to the account owner. Absent =
+   * unchanged; null = back to the 2-hour platform default (7200s); never per-project in LANDING.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS)
+  @Max(MAX_COORDINATOR_LIVENESS_WINDOW_SECONDS)
+  coordinatorLivenessWindowSeconds?: number | null;
 }
 
 /** Set a user's access role (admin area). */

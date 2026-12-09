@@ -406,8 +406,13 @@ struct ToolCardView: View {
         guard card.status == .ok else { return nil }
         return WikiChatLogic.draftID(toolName: card.name, command: card.input["command"]?.stringValue, result: result)
     }
+    private var landingCandidateCall: LandingCandidateCall? {
+        guard LandingCandidateCall.isToolName(card.name) else { return nil }
+        return LandingCandidateCall.parse(name: card.name, input: card.input, result: result)
+    }
     private var needsWholeResult: Bool {
         card.name == "mcp__orbit__session_create"
+            || LandingCandidateCall.isToolName(card.name)
             || WikiChatLogic.isDraftingCall(card.name, command: card.input["command"]?.stringValue)
     }
     private var resolutionKey: ToolPayloadResolutionKey {
@@ -419,6 +424,8 @@ struct ToolCardView: View {
         Group {
             if let payload = sessionCreate {
                 SessionCreateCardView(payload: payload).orbitCardWidth()
+            } else if let landingCall = landingCandidateCall {
+                InlineLandingCandidateCardView(call: landingCall)
             } else if let draft = wikiDraftID {
                 WikiDraftCardSlot(draftID: draft)
             } else if card.resultTruncated, needsWholeResult, fullResult == nil {
@@ -587,9 +594,17 @@ struct ToolCardView: View {
             .font(.orbitMono)
         } else if let s = summaryText, !s.isEmpty {
             Text(s)
-                .font(d.summaryMono ? .orbitMono : .orbitLabel)
+                .font(summaryFont)
                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
         }
+    }
+
+    private var summaryFont: Font {
+        #if os(macOS)
+        d.summaryMono ? .orbitMonoCompact : .orbitNote
+        #else
+        d.summaryMono ? .orbitMono : .orbitLabel
+        #endif
     }
 
     @ViewBuilder private var status: some View {
@@ -606,10 +621,57 @@ struct ToolCardView: View {
     }
 
     private var detail: some View {
-        // Decoded once here rather than inside each thumbnail: the same images back the full-screen
-        // pager below, and a screenshot is expensive enough that decoding it twice a body pass shows.
-        let previews = previewImages
-        return VStack(alignment: .leading, spacing: 8) {
+        ToolCardDetailView(
+            card: card,
+            d: d,
+            subagent: subagent,
+            taskProgress: taskProgress,
+            isDelegate: isDelegate,
+            questions: questions,
+            shownQuestions: shownQuestions,
+            questionOutcome: questionOutcome,
+            nestedItems: nestedItems,
+            endedRun: endedRun,
+            subagentRunId: subagentRunId,
+            displayResult: displayResult,
+            isLaunchReceipt: isLaunchReceipt,
+            previews: previewImages,
+            fullPayload: fullPayload,
+            whyExpanded: $whyExpanded,
+            scriptExpanded: $scriptExpanded,
+            previewTarget: $previewTarget,
+            previewNS: previewNS
+        )
+    }
+}
+
+/// Extracted from `ToolCardView` so the expanded detail subtree is a single concrete leaf type in
+/// SwiftUI's type graph instead of being duplicated into every folded `ToolCardView`'s generic body.
+private struct ToolCardDetailView: View {
+    let card: ToolCard
+    let d: ToolDisplay
+    let subagent: SubagentBlock?
+    let taskProgress: TaskProgress?
+    let isDelegate: Bool
+    let questions: [AskQuestion]
+    let shownQuestions: [AskQuestion]
+    let questionOutcome: QuestionOutcome?
+    let nestedItems: [TranscriptItem]
+    let endedRun: SubagentRunView?
+    let subagentRunId: String?
+    let displayResult: String?
+    let isLaunchReceipt: Bool
+    let previews: [PreviewImage]
+    let fullPayload: (@MainActor (Int) async -> JSONValue?)?
+    @Binding var whyExpanded: Bool
+    @Binding var scriptExpanded: Bool
+    @Binding var previewTarget: ImagePreviewTarget?
+    let previewNS: Namespace.ID
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.subagentWakes) private var subagentWakes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
@@ -1049,25 +1111,37 @@ struct ToolStatusGlyph: View {
 /// moment that call lands — the condition is transient — and a line snapping from N rows back to
 /// one, at the live edge, is the transcript jumping under the reader's eyes. A failure doesn't open
 /// it either: the line says how many failed, in red, and a tap says which.
-struct StepsRowView: View {
+struct StepsRowView: View, Equatable {
     let items: [TranscriptItem]
+    let live: Bool
+    /// Identity of the owning console so `Equatable` can ignore the `fullPayload` closure while
+    /// still invalidating if the row moves to another console.
+    let consoleID: ObjectIdentifier?
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
     /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
     @State private var hovering = false
-    private let summary: StepsSummary
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
     /// the line as in flight (`StepsSummary.make`).
-    init(items: [TranscriptItem], live: Bool = true, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
+    init(items: [TranscriptItem], live: Bool = true, consoleID: ObjectIdentifier? = nil,
+         fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
         self.items = items
+        self.live = live
+        self.consoleID = consoleID
         self.fullPayload = fullPayload
-        self.summary = StepsSummary.make(items, live: live)
+    }
+
+    static func == (lhs: StepsRowView, rhs: StepsRowView) -> Bool {
+        lhs.live == rhs.live && lhs.consoleID == rhs.consoleID && lhs.items == rhs.items
     }
 
     var body: some View {
+        // Compute in `body` (gated by `.equatable()`) rather than `init` so unchanged folded runs
+        // skip `StepsSummary.make` completely during transcript list diffs.
+        let summary = StepsSummary.make(items, live: live)
         VStack(alignment: .leading, spacing: 6) {
-            if !summary.line.isEmpty { line }
+            if !summary.line.isEmpty { line(summary) }
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
@@ -1093,7 +1167,7 @@ struct StepsRowView: View {
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
     /// the line opens. The Mac draws the web's line (board docs/mocks/macos-web-alignment, session row "Tool and
     /// card rows"): 13 in `--text-3`, `--text-2` under the pointer, its caret shown only then or while open.
-    private var line: some View {
+    private func line(_ summary: StepsSummary) -> some View {
         HStack(spacing: 6) {
             (Text(summary.line).foregroundColor(lineInk)
                 + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))
@@ -1129,16 +1203,24 @@ struct StepsRowView: View {
             HStack(spacing: 8) {
                 Circle().fill(Color.secondary).frame(width: 7, height: 7)
                 Text(call.text)
-                    .font(call.mono ? Font.orbitMono : Font.orbitLabel)
+                    .font(liveTitleFont(mono: call.mono))
                     .foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
             }
             if let command = call.command {
                 Text("⎿ $ \(command)")
-                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .font(liveCommandFont).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 4)
             }
         }
     }
+
+    #if os(macOS)
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitStepLiveMono : .orbitStepLive }
+    private var liveCommandFont: Font { .orbitMonoCompact }
+    #else
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitMono : .orbitLabel }
+    private var liveCommandFont: Font { .orbitMonoFine }
+    #endif
 }

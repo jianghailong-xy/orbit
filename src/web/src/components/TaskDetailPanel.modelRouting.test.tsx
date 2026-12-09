@@ -412,6 +412,7 @@ describe('the task pin: an engine, then a credential it runs (board 6)', { timeo
       'Antigravity CLI',
       'OpenCode',
       'DeepSeek Harness',
+      'Grok Build',
     ]);
   });
 

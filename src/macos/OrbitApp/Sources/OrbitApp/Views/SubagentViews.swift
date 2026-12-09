@@ -11,7 +11,6 @@ struct SubagentSettingsSection: View {
     let agents: AgentsModel
     @Binding var enabled: Bool
     @Binding var workflowsEnabled: Bool
-    @Binding var maxRunning: Int
     @Environment(AppModel.self) private var app
     @State private var editingProviders = false
 
@@ -52,15 +51,6 @@ struct SubagentSettingsSection: View {
                     SubagentProvidersSheet(agents: agents)
                 }
                 .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
-            }
-
-            Stepper(value: $maxRunning, in: SubagentSettings.maxRunningRange) {
-                HStack {
-                    SubagentRowLabel(title: SubagentSettings.runningAtOnce,
-                                     detail: SubagentSettings.runningAtOnceDetail)
-                    Spacer(minLength: 8)
-                    Text("\(maxRunning)").monospacedDigit()
-                }
             }
         }
     }

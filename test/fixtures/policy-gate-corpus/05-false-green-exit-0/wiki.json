@@ -1,0 +1,21 @@
+[
+  {
+    "id": "wiki-false-green-node-test-pitfall",
+    "kind": "pitfall",
+    "status": "active",
+    "trust": "owner",
+    "title": "False-green exit-0 runs when node --test executes 0 tests (verification-tiering.md)",
+    "summary": "Misconfigured test filters or inherited NODE_TEST_* env vars can cause `node --test` to exit 0 while reporting `1..0` / `# tests 0` / `# pass 0`. Turn 2 JUDGING MUST verify that at least one test actually executed and passed; an exit-0 step with 0 tests executed MUST be rejected as FAIL or NEEDS_OWNER.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "docs/verification-tiering.md" },
+      { "path": "src/apiserver/src/projects" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/apiserver/src/projects/"]
+    }
+  }
+]

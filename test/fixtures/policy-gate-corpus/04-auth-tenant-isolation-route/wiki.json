@@ -1,0 +1,26 @@
+[
+  {
+    "id": "wiki-auth-census-recipe",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "owner",
+    "title": "Auth, PAT, terminal refusal, and tenant-isolation route census",
+    "summary": "Any new or modified controller route under JwtAuthGuard or changes to src/apiserver/src/auth/{pat-owner-channel-routes,terminal-refused-routes,tenant-isolation-cases}.ts MUST run: pat-route-coverage.spec.ts, pat-owner-channel.pg.spec.ts, terminal-route-coverage.spec.ts, tenant-isolation-census.spec.ts, and tenant-isolation.pg.spec.ts, plus static review of @PatForbidden, X-Orbit-Session-Id refusal, and ownerId scoping.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/apiserver/src/auth/pat-owner-channel-routes.ts" },
+      { "path": "src/apiserver/src/auth/terminal-refused-routes.ts" },
+      { "path": "src/apiserver/src/auth/tenant-isolation-cases.ts" },
+      { "path": "src/apiserver/src/projects/landing-candidate.controller.ts" }
+    ],
+    "fields": {
+      "triggerPaths": [
+        "src/apiserver/src/auth/",
+        "src/apiserver/src/projects/landing-candidate.controller.ts"
+      ]
+    }
+  }
+]

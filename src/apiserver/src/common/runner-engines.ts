@@ -4,6 +4,8 @@ import {
   type InstallEngine,
   type KimiRegion,
   type LoginEngine,
+  ACCOUNT_ENGINES,
+  type AccountEngine,
   type PlanUsageBucket,
   type PlanUsageSnapshot,
   type ReportedEngine,
@@ -22,7 +24,7 @@ import { runnerAccountPausedUntil } from './account-pause';
  * cursor-account-login/v1 is asked to sign Cursor CLI in, Default included: an older one signs Claude
  * Code in for an engine it does not know (src/runner-go/login.go).
  */
-export const LOGIN_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+export const LOGIN_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
 /**
  * The engines whose CLI keeps one login per config directory, so one machine can sign in several
@@ -33,10 +35,10 @@ export const LOGIN_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi',
  * the engine name, so the next engine is a line here and a descriptor on the runner
  * (src/runner-go/account_slot.go).
  */
-export const ACCOUNT_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'antigravity', 'kimi', 'cursor'];
+export { ACCOUNT_ENGINES };
 
-export function engineKeepsAccounts(engine: unknown): engine is LoginEngine {
-  return typeof engine === 'string' && ACCOUNT_ENGINES.includes(engine as LoginEngine);
+export function engineKeepsAccounts(engine: unknown): engine is AccountEngine {
+  return typeof engine === 'string' && ACCOUNT_ENGINES.includes(engine as AccountEngine);
 }
 
 export function isLoginEngine(value: unknown): value is LoginEngine {
@@ -68,6 +70,7 @@ export const REPORTED_ENGINES: readonly ReportedEngine[] = [
   'antigravity',
   'dsh',
   'cursor',
+  'grok',
 ];
 
 export function isReportedEngine(value: unknown): value is ReportedEngine {

@@ -86,6 +86,13 @@ export const EVIDENCE_REVIEW_TURN_KEY_PREFIX = 'evidence-review:v1:';
 export const EVIDENCE_SEND_BACK_TURN_KEY_PREFIX = 'evidence-send-back:v1:';
 
 /**
+ * The namespace a standalone task's failure (outside any project) is handed to the session that
+ * created the task in (tasks/task-failure-to-creator.ts). Keyed by failure kind and source row id,
+ * so a caller naming one would take that failure's only delivery.
+ */
+export const TASK_FAILURE_TURN_KEY_PREFIX = 'task-failure:v1:';
+
+/**
  * The namespace an exception item is handed to its coordinator in (projects/project-open-item.ts
  * `openItemTurnId`), and the item is read back off the key wherever the turn is drawn — the card on
  * the queue and on the echo (sessions/turn-cards.ts). A caller naming a key in it names an item by id.
@@ -108,6 +115,7 @@ const RESERVED_TURN_KEY_PREFIXES = [
   OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX,
   EVIDENCE_REVIEW_TURN_KEY_PREFIX,
   EVIDENCE_SEND_BACK_TURN_KEY_PREFIX,
+  TASK_FAILURE_TURN_KEY_PREFIX,
   // A shell turn under it is delivered to the runner as the task's EXECUTABLE acceptance command
   // (`taskAcceptance`), which the runner executes itself even where a person's `!` shell is refused
   // (DeepSeek Harness, P5), and whose exit code is judged against the task. Only the server queues one.
@@ -177,6 +185,11 @@ export function assertClientTurnIdNotReserved(clientTurnId: string | undefined |
   if (reserved === REPLY_FILE_WAKE_TURN_PREFIX) {
     throw new BadRequestException(
       `clientTurnId must not start with "${REPLY_FILE_WAKE_TURN_PREFIX}" — that prefix is reserved for the turns the server queues itself when a reply links a file its runner could not attach. Choose your own key, such as a UUID.`,
+    );
+  }
+  if (reserved === TASK_FAILURE_TURN_KEY_PREFIX) {
+    throw new BadRequestException(
+      `clientTurnId must not start with "${TASK_FAILURE_TURN_KEY_PREFIX}" — that prefix is reserved for the standalone task failures the server hands to the session that created a task itself. Choose your own key, such as a UUID.`,
     );
   }
   if (reserved) {

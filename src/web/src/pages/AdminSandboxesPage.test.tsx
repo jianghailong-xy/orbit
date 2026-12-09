@@ -115,8 +115,8 @@ describe('Admin → Sandboxes', () => {
     expect(label.htmlFor).toBe(field().id);
     expect(field().value).toBe('16');
     expect(hint()).toBe(
-      'The most CPU one sandbox may ask for, in steps of 0.5. Memory follows CPU at 4 GiB per core, so a sandbox of '
-      + '16 cores has 64 GiB. Leave it empty for no limit.',
+      'The most CPU one sandbox may ask for, in steps of 0.5. Memory follows CPU at 4 GiB per core, and disk at 10 GiB per core, '
+      + 'so a sandbox of 16 cores has 64 GiB of memory and a 160 GiB disk. Leave it empty for no limit.',
     );
     expect(saveButton().disabled).toBe(true);
   });
@@ -125,7 +125,7 @@ describe('Admin → Sandboxes', () => {
     answers = [payloads.lowered];
     await open();
     await type('4');
-    expect(hint()).toContain('a sandbox of 4 cores has 16 GiB');
+    expect(hint()).toContain('a sandbox of 4 cores has 16 GiB of memory and a 40 GiB disk');
     expect(saveButton().disabled).toBe(false);
     await save();
     expect(puts).toEqual([{ largestCpu: 4 }]);
@@ -139,7 +139,7 @@ describe('Admin → Sandboxes', () => {
     await open();
     await type('');
     expect(hint()).toBe(
-      "No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. Memory follows CPU at 4 GiB per core.",
+      "No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. Memory follows CPU at 4 GiB per core, and disk at 10 GiB per core.",
     );
     await save();
     expect(puts).toEqual([{ largestCpu: null }]);
@@ -179,8 +179,9 @@ describe('Admin → Sandboxes', () => {
   });
 
   it('words the limit for half a core, one core and another ratio', () => {
-    expect(largestSandboxText(0.5, 4)).toContain('a sandbox of 0.5 cores has 2 GiB');
-    expect(largestSandboxText(1, 4)).toContain('a sandbox of 1 core has 4 GiB');
-    expect(largestSandboxText(8, 2)).toContain('Memory follows CPU at 2 GiB per core, so a sandbox of 8 cores has 16 GiB');
+    expect(largestSandboxText(0.5, 4, 10)).toContain('a sandbox of 0.5 cores has 2 GiB of memory and a 5 GiB disk');
+    expect(largestSandboxText(1, 4, 10)).toContain('a sandbox of 1 core has 4 GiB of memory and a 10 GiB disk');
+    expect(largestSandboxText(8, 2, 5)).toContain('Memory follows CPU at 2 GiB per core, and disk at 5 GiB per core, so a sandbox of 8 cores has 16 GiB of memory and a 40 GiB disk');
+    expect(largestSandboxText(0.5, 4, 5)).toContain('a 3 GiB disk');
   });
 });

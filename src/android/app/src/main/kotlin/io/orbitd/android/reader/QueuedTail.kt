@@ -314,8 +314,7 @@ private fun SteerLine() = Text("Sending…", Modifier.testTag("queued-steer"), s
 
 @Composable
 private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit) {
-    val atts = turn.event.fields.objects("attachments").mapNotNull { a ->
-        a.text("id")?.let { id -> Triple("orbit-attachment:$id", a.text("name") ?: "Attachment", a.text("mime")?.startsWith("image/") == true) }
-    }
-    UserTurnAttachments(atts.filter { it.third }.map { it.first to it.second }, atts.filterNot { it.third }.map { it.first to it.second }, open)
+    UserTurnAttachments(turn.event.fields.objects("attachments").mapNotNull { a ->
+        a.text("id")?.let { id -> SentFile("orbit-attachment:$id", a.text("name"), a.text("mime")) }
+    }, open)
 }

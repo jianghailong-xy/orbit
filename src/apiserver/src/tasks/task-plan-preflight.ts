@@ -477,9 +477,9 @@ export function preflightPlan(facts: PlanFacts): PlanPreflightFinding[] {
     // project, which is that pass's whole scope. So what starts at once is exactly the items that
     // opted in, have an assignee on a runner, and wait on nothing this plan creates.
     //
-    // `coordinator_enabled` would narrow this further and is deliberately not read: it is the
-    // project's switch, not a property of the plan, and the direction it errs in — announcing runs
-    // for a project that will not take them — is the one a budget warning can be wrong in safely.
+    // Whether the project has started or is paused is deliberately not read: it is the project's
+    // state, not a property of the plan, and the direction it errs in — announcing runs for a
+    // project that will not take them — is the one a budget warning can be wrong in safely.
     const startingNow = items.filter((item) =>
       item.autoRunWhenReady
       && !!item.assigneeId

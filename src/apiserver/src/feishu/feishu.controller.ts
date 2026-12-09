@@ -1,9 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { FEISHU_SETUP_OWNER_CHANNEL_ONLY } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { actingSession } from '../wiki/wiki.controller';
 import { ChangeFeishuAppDto, ChangeFeishuChatDto, ConfirmFeishuChatDto, ConnectFeishuAppDto, SaveFeishuAccessDto } from './dto';
+import { FeishuAgentSetupService } from './feishu-agent-setup.service';
 import { FeishuAppService } from './feishu-app.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuOwnerService } from './feishu-owner.service';
@@ -25,12 +29,30 @@ export class FeishuController {
     private readonly apps: FeishuAppService,
     private readonly owner: FeishuOwnerService,
     private readonly chats: FeishuChatRouteService,
+    private readonly agentSetup: FeishuAgentSetupService,
   ) {}
 
   /** The administrators' switch, and the account's app (null while it has none). */
   @Get()
-  read(@CurrentUser() user: AuthUser) {
-    return this.apps.integration(user.userId);
+  async read(@CurrentUser() user: AuthUser) {
+    const [integration, ready] = await Promise.all([
+      this.apps.integration(user.userId),
+      this.agentSetup.isReady(user.userId),
+    ]);
+    return ready ? { ...integration, agentSetupReady: true } : integration;
+  }
+
+  /** One-click "Set up with Orbit agent" (docs/design/feishu-agent-setup.md D1): owner channel only. */
+  @Post('agent-setup')
+  @PatForbidden('OWNER_INTERACTIVE')
+  agentSetupStart(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    if (actingSession(req.headers as Record<string, string | string[] | undefined>) !== null) {
+      throw new ForbiddenException({
+        code: FEISHU_SETUP_OWNER_CHANNEL_ONLY,
+        message: 'Only the signed-in account owner can start an Orbit Feishu setup session.',
+      });
+    }
+    return this.agentSetup.start(user.userId);
   }
 
   /** Connect an app, or replace the one connected: saved only once Feishu traded the credentials for a token. */

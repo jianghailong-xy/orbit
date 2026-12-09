@@ -37,6 +37,7 @@ export interface Tenant {
   deviceUserCode: string;
   /** An `orbit login` request this account approved. */
   cliLoginUserCode: string;
+  feishuSetupUserCode: string;
   /** A phone registered for the account's pushes: its token, and the key its registration answered. */
   deviceToken: string;
   deviceRegistrationId: string;
@@ -83,7 +84,6 @@ export interface Tenant {
   doneRequestItemId: string;
   blockerId: string;
   fuseEpisodeId: string;
-  settingChangeId: string;
   handoffId: string;
   promotionId: string;
   /** A queued landing of `projectTaskId`. */
@@ -318,6 +318,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
   'PATCH /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.feishuChatRouteId }, body: { maxConcurrentSessions: 3 } }) },
   'DELETE /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.spare.feishuChatRouteId } }) },
+  // Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): once decided by one account, another
+  // account sees 404 (same as an unknown code).
+  'GET /integrations/feishu/setup-sessions/:userCode': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
+  'POST /integrations/feishu/setup-sessions/:userCode/approve': {
+    request: (of) => ({ params: { userCode: of.feishuSetupUserCode }, body: { appSecret: 'census-secret' } }),
+  },
+  'POST /integrations/feishu/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403
@@ -345,6 +352,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 
   // ── attachments ──────────────────────────────────────────────────────────────────────────────
   'GET /attachments/:id': { request: (of) => ({ params: { id: of.attachmentId } }) },
+  'GET /attachments/:id/folder': { request: (of) => ({ params: { id: of.attachmentId } }) },
   'DELETE /attachments/:id': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
   'PUT /attachments/:id/pin': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
   'DELETE /attachments/:id/pin': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
@@ -462,7 +470,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /projects/:id/start': {
     request: (of) => ({
       params: { id: of.projectId },
-      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null },
+      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null },
     }),
   },
   'GET /projects/:id/done-check': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -490,10 +498,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /projects/:id/fuse/:episodeId/resume': {
     request: (of) => ({ params: { id: of.projectId, episodeId: of.fuseEpisodeId }, body: {} }),
     nested: ['episodeId'],
-  },
-  'POST /projects/:id/setting-changes/:changeId/revert': {
-    request: (of) => ({ params: { id: of.projectId, changeId: of.settingChangeId } }),
-    nested: ['changeId'],
   },
   'POST /projects/:id/open-items/:itemId/answer': {
     request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId }, body: { text: 'the census' } }),
@@ -525,6 +529,11 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /projects/:id/integration': {
     request: (of) => ({ params: { id: of.projectId }, body: { exceptionEscalationSeconds: 900 } }),
   },
+  'GET /projects/:id/landing-policy': { request: (of) => ({ params: { id: of.projectId } }) },
+  'PATCH /projects/:id/landing-policy': {
+    request: (of) => ({ params: { id: of.projectId }, body: { policyText: 'the census' } }),
+  },
+  'GET /projects/:id/landings': { request: (of) => ({ params: { id: of.projectId } }) },
   'POST /projects/:id/coordinator': { request: (of, mine) => ({ params: { id: of.projectId }, body: { workspaceId: mine.workspaceId } }) },
   'POST /projects/:id/coordinator/replace': { request: (of) => ({ params: { id: of.projectId } }) },
   'GET /projects/:id/coordinator/status': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -1153,6 +1162,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's",
   'GET /guest-sessions/:id/stream':
     "GuestInvitationGuard (session-guests/guest-invitation.guard.ts:24) reads the caller's live session_guest row on that session (session-guests/session-guests.service.ts:246) before the stream reads or subscribes to anything, and answers the one 404 without it, so a session B was never invited to — A's included — is refused as a status, not inside a 200; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. viewer-stream.pg.spec.ts sends the invited guest's and a stranger's",
+  'GET /guest-sessions/:id/turns':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. The turns are then read by (that session, external sender ORBIT_GUEST, the caller) only (session-guests/session-guests.service.ts readOwnTurns); session-guests.pg.spec.ts (3) reads them as the guest, another guest and a removed guest",
   'POST /guest-sessions/:id/attachments':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the image is then kept on that session only, naming the guest (session-guests/session-guests.service.ts uploadImage), and a turn names only the guest's own (guestImages; session-guests-images.pg.spec.ts)",
   'POST /guest-sessions/:id/turns':
@@ -1161,6 +1172,10 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
   'POST /guest-sessions/:id/turns/:turnId/steer':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
+  'POST /guest-sessions/:id/turns/:turnId/translation/retry':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
+  'POST /guest-sessions/:id/turns/:turnId/translation/send-as-written':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
   'POST /guest-sessions/:id/leave':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's",
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
@@ -1201,6 +1216,16 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
+  'POST /owner-requests/:id/apply-landing-policy':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:956); the project locked and policy written is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:972), never one the body names, and the card settles by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:1015)',
+  'POST /projects/:id/landings/candidates':
+    'reads project strictly by (projectId, caller) first (projects/landing-candidate.service.ts:183), validates any acting X-Orbit-Session-Id is that project\'s active coordinator session, validates all referenced taskIds strictly by (id, ownerId, projectId) answering 404 for another account\'s task or project, and validates every source commit against holding/staging refs of this project before creating the candidate; stage-task-fluid-topology.pg.spec.ts exercises coordinator/owner submission and cross-tenant boundaries',
+  'POST /projects/:id/landings/:candidateId/approve':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:543); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/decline':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:708); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/cancel':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':
@@ -1402,7 +1427,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({
       params: { id: mine.projectId },
       body: {
-        criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+        criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null,
         requestId: of.openItemId,
       },
     }),
@@ -1756,6 +1781,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':
     "handed to SessionsService.create, which reads the workspace by (id, the caller) and refuses one that is not the caller's before anything is written (sessions/sessions.service.ts:1244), as POST /sessions body workspaceId",
+  'POST /schedules/chat body workspaceId':
+    "the open page chat is looked up by (ownerId, workspaceId), so another account's workspace finds none; the create is then SessionsService.create, which refuses a workspace that is not the caller's before anything is written (schedules/schedule-page-chat.ts:58), as POST /schedules/drafts body workspaceId; schedule-page-chat.pg.spec.ts sends another account's",
   'POST /workspaces/:id/main-checkout/actions body targetSessionId':
     'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
   'POST /workspaces/:id/main-checkout/actions body initiatedFromSessionId':
@@ -1794,4 +1821,10 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /tasks/:taskId/owner-confirmation body reviewRecordId':
     'never looked up on its own: compared with the current review of the caller\'s own task\'s request — '
     + 'owner-confirmation-review.ts:788 and :820; another account\'s record is stale like any other id',
+  'GET /projects/:id/landings query candidateId':
+    'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /projects/:id/landings/candidates body taskIds':
+    'queried strictly under (id, ownerId, projectId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',
 };

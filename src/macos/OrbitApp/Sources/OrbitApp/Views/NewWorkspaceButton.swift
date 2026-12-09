@@ -15,33 +15,25 @@ struct NewWorkspaceButton: View {
                 .accessibilityLabel(NewWorkspaceCopy.NEW_WORKSPACE)
                 .accessibilityIdentifier("new-workspace")
         } else if !machines.isEmpty {
-            Menu {
-                Section(NewWorkspaceCopy.NEW_WORKSPACE_ON) {
-                    ForEach(machines) { machine in
-                        Button { open(machine.id) } label: { item(machine) }
+            OrbitMenu(align: .leading, minWidth: 240) {
+                OrbitMenuSection(NewWorkspaceCopy.NEW_WORKSPACE_ON) {
+                    for machine in machines {
+                        OrbitMenuAction(
+                            machine.name,
+                            subtitle: NewWorkspaceCopy.machineDetail(workspaces: machine.workspaces, online: machine.online),
+                            icon: .dot(machine.online ? .ok : .quiet)
+                        ) {
+                            open(machine.id)
+                        }
                     }
                 }
-            } label: { plus }
-            .menuIndicator(.hidden)
+            } label: { _ in plus }
             #if os(macOS)
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
             .fixedSize()
             #endif
             .accessibilityLabel(NewWorkspaceCopy.NEW_WORKSPACE)
             .accessibilityIdentifier("new-workspace")
         }
-    }
-
-    /// The machine's name, and under it (beside it on a Mac's one-line menu) what it holds.
-    @ViewBuilder private func item(_ machine: NewWorkspaceMachine) -> some View {
-        let detail = NewWorkspaceCopy.machineDetail(workspaces: machine.workspaces, online: machine.online)
-        #if os(macOS)
-        Text(verbatim: "\(machine.name) · \(detail)")
-        #else
-        Text(machine.name)
-        Text(detail)
-        #endif
     }
 
     private var plus: some View {

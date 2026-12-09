@@ -65,7 +65,7 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  * (`ProjectHandoffService.decide` → `TasksService.applyMoveApproval`), over the production wiring
  * of the evidence door, the wake ledger and the conversation turns:
  *
- *   (a) A revision quoting the task's own acceptance criteria is decidable in the Automatic target:
+ *   (a) A revision quoting the task's own acceptance criteria is decidable in the target:
  *       its coordinator is handed it to decide, under a key that names the target (the source was
  *       told under the revision's own key before the move), the owner's card is held for it, the
  *       project the task left can no longer decide it — neither its coordinator nor the owner on a
@@ -79,8 +79,6 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  *       nobody will file it unless it acts.
  *   (d) No undecided evidence — none at all, or the latest revision already answered — and the
  *       move says nothing new to anybody.
- *   (e) A target that is not Automatic records the handed-over revision and tells its coordinator
- *       nothing; the owner is asked there at once.
  *
  * Not destructive: every case owns freshly generated ids and asserts over its own rows.
  */
@@ -227,8 +225,6 @@ async function world(
   stack: Stack,
   label: string,
   options: {
-    /** Whether B is Automatic. */
-    targetAutomatic?: boolean;
     /** Whether the moving task declares A's criterion, rather than holding its own criteria. */
     declaresA?: boolean;
     /** Whether its run has ended (submitted, then finished) rather than still running. */
@@ -272,16 +268,15 @@ async function world(
   const coordA = await conversation(db, ids, `协调：${label} A`);
   const coordB = await conversation(db, ids, `协调：${label} B`);
   const [projectA, projectB] = [randomUUID(), randomUUID()];
-  for (const [id, name, coordinatorSessionId, coordinatorEnabled] of [
-    [projectA, 'A', coordA, true],
-    [projectB, 'B', coordB, options.targetAutomatic ?? true],
+  for (const [id, name, coordinatorSessionId] of [
+    [projectA, 'A', coordA],
+    [projectB, 'B', coordB],
   ] as const) {
     await db.project.create({
       data: {
         id,
         ownerId: ids.ownerId,
         title: `${label} project ${name}`,
-        coordinatorEnabled,
         coordinatorWorkspaceId: ids.workspaceId,
         coordinatorSessionId,
       },
@@ -711,41 +706,6 @@ test('(d) a move with no undecided evidence says nothing new to anybody',
         'a move whose evidence was already answered told somebody something');
       assert.deepEqual(await ownerAsked(stack, answered, answered.coordB, later()), []);
       assert.deepEqual(await judgmentSessions(stack.db, answered.ownerId), []);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('(e) a target that is not Automatic records the handed-over revision, tells its coordinator nothing, and asks the owner',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'manual-target', { targetAutomatic: false });
-      const receipt = await submit(stack, w, ownQuote(w));
-      const before = await told(stack.db, w);
-
-      await move(stack, w);
-
-      // Recorded against B, under the key naming B, reaching no session — as every revision of a
-      // project whose switch is off is recorded.
-      const wakes = await evidenceWakes(stack.db, w.task);
-      assert.equal(wakes.length, 2);
-      const [, row] = wakes;
-      assert.equal(row!.projectId, w.projectB);
-      assert.equal(row!.idempotencyKey, completionEvidenceWakeKey(w.task, {
-        revision: receipt.revision,
-        criterionRevision: receipt.criterionRevision,
-        evidenceDigest: receipt.evidenceDigest,
-      }, w.projectB));
-      assert.equal(row!.status, 'CONSUMED');
-      assert.equal(row!.consumerType, 'JUDGMENT_REQUEST_DERIVER');
-      assert.equal(row!.sessionId, null);
-      assert.deepEqual(await told(stack.db, w), before, 'somebody was told about a revision B records');
-      assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-
-      // The owner is asked in B's conversation at once — and never in A's.
-      assert.deepEqual(await ownerAsked(stack, w, w.coordB), [w.task]);
-      assert.deepEqual(await ownerAsked(stack, w, w.coordA, later()), []);
     } finally {
       await stack.db.$disconnect();
     }

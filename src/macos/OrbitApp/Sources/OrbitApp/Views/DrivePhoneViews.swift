@@ -103,6 +103,8 @@ struct DriveFolderPage: View {
     private func list(_ model: DriveModel) -> some View {
         let searching = !searchText.trimmingCharacters(in: .whitespaces).isEmpty
         let rows = searching ? (found ?? []) : DriveLogic.sorted(listing?.entries ?? [], by: DriveLogic.Sort(rawValue: sortRaw))
+        let markScope = folderID ?? "root"
+        let visibleMarkKeys = searching ? [] : (app.driveChat?.markedKeys(for: rows.map(\.id)) ?? [])
         let here = model.folderPath(of: folderID)
         let selecting = model.selecting
         return List(selection: $selected) {
@@ -172,7 +174,13 @@ struct DriveFolderPage: View {
         .toolbar(selecting ? .visible : .hidden, for: .bottomBar)
         .onChange(of: model.selecting) { _, on in if !on { selected = [] } }
         .onChange(of: actions.moving == nil) { _, closed in if closed && model.selecting { model.selecting = false } }
-        .onDisappear { model.selecting = false }
+        .onChange(of: visibleMarkKeys, initial: true) { _, keys in
+            app.driveChat?.shown(in: markScope, keys: keys)
+        }
+        .onDisappear {
+            model.selecting = false
+            app.driveChat?.commitShown(in: markScope)
+        }
         .task(id: model.changes) { await load(model) }
         .task(id: searchText) { await search(model) }
         .refreshable { await load(model) }

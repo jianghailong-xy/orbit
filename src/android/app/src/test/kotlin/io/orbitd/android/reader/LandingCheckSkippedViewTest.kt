@@ -104,7 +104,7 @@ class LandingCheckSkippedViewTest {
             // Skipped is not a failure: the step stays folded, as a passed one does.
             compose.onNodeWithTag("landing:step:check:LANDING_CHECK").assertExists()
             compose.onNode(hasTestTag("landing:step-name") and inStep("check:LANDING_CHECK"), useUnmergedTree = true).assertTextEquals("Landing check · Skipped")
-            compose.onNode(hasTestTag("landing:step-summary") and inStep("check:LANDING_CHECK"), useUnmergedTree = true).assertTextEquals("Exempt: $reason")
+            compose.onNode(hasTestTag("landing:step-summary") and inStep("check:LANDING_CHECK"), useUnmergedTree = true).assertTextEquals("Landing check skipped · this task is exempt: $reason")
             compose.onNode(hasTestTag("landing:step-status") and inStep("check:LANDING_CHECK"), useUnmergedTree = true).assertDoesNotExist()
             compose.onAllNodesWithText("Failed", useUnmergedTree = true).assertCountEquals(0)
             // Task acceptance beside it still passed.

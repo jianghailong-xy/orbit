@@ -39,7 +39,6 @@ import { criterionSubjectId } from './coordinator-wake';
 import { CoordinatorWakeService } from './coordinator-wake.service';
 import { CriterionReadyProducer } from './criterion-ready.producer';
 import {
-  CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
   CriterionUnlandedProducer,
   type CriterionUnlandedDelivery,
 } from './criterion-unlanded.producer';
@@ -48,10 +47,7 @@ import { criteriaFromDefinitions } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { ProjectsService } from './projects.service';
-import {
-  EXCEPTION_WAKE_COORDINATOR_DISABLED,
-  TaskExceptionInputProducer,
-} from './task-exception-input.producer';
+import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import '../test-support/dequeue-under-lease';
 
@@ -259,7 +255,7 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean; mainIsRed?: boolean } = {},
+  options: { mainIsRed?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -323,7 +319,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 机械判定项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -536,21 +531,6 @@ const criterionFor = (stack: Stack, f: Fixture, key: string) =>
   stack.recorded.criteria.filter(
     (delivery) => delivery.criterionSubjectId === criterionSubjectId(f.projectId, key),
   );
-
-function wakesOf(db: PrismaClient, projectId: string, event: string, subjectId: string) {
-  return db.projectCoordinatorWake.findMany({
-    where: { projectId, event, subjectId },
-    select: { status: true, refusalCode: true, sessionId: true },
-    orderBy: { id: 'asc' },
-  });
-}
-
-function judgmentSessions(db: PrismaClient, ownerId: string) {
-  return db.session.findMany({
-    where: { ownerId, dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR, deletedAt: null },
-    select: { id: true },
-  });
-}
 
 // (a) -----------------------------------------------------------------------------------------
 test('four rounds, four actions: a pass merges, a killed round with company re-runs, a red main '
@@ -777,98 +757,3 @@ test('the merge is computed here and performed elsewhere: no merge call site in 
     );
   }
 });
-
-// (f) -----------------------------------------------------------------------------------------
-test('a switched-off coordinator chooses no action for any of the four rounds, opens nothing, and '
-  + 'leaves exactly one REFUSED row for each fact',
-  { skip, timeout: 420_000 }, async () => {
-    const stack = await connect();
-    const off = await fixture(stack, 'switched-off', { coordinatorEnabled: false, mainIsRed: true });
-    const on = await fixture(stack, 'switched-on');
-    try {
-      const [passed, killed, ancestral, own] = await state(stack, off, [
-        '开关关着，这条标准的活干完了但没落 main',
-        '开关关着，这条标准的活被杀在半路上',
-        '开关关着，这条标准的活红了而 main 上也红',
-        '开关关着，这条标准的活红了而 main 上是绿的',
-      ]);
-
-      const passing = await serve(stack, off, passed!.key, '开关关着的退出码 0');
-      await round(stack, off, passing, 'off-exit-0', 'PASS');
-
-      const alongside = await serve(stack, off, killed!.key, '开关关着时同跑的整轮', SLOW_CHECK);
-      await queueRound(stack, off, alongside, 'off-concurrent');
-      const cancelled = await serve(stack, off, killed!.key, '开关关着的退出码 -1', SLOW_CHECK);
-      await alsoServing(stack, off, killed!.key, '开关关着时还没干完的活');
-      await round(stack, off, cancelled, 'off-exit-minus-one', 'KILLED');
-
-      const inherited = await serve(stack, off, ancestral!.key, '开关关着的祖传红');
-      await alsoServing(stack, off, ancestral!.key, '开关关着时还没干完的活');
-      await round(stack, off, inherited, 'off-ancestral', 'RED');
-
-      setMainTip(off.upstreamDir, false);
-      const mine = await serve(stack, off, own!.key, '开关关着的真红');
-      await alsoServing(stack, off, own!.key, '开关关着时还没干完的活');
-      await round(stack, off, mine, 'off-own-red', 'RED');
-
-      // Each of the four facts travelled the whole way and was refused on the switch: one row,
-      // saying so, carrying no session. Zero rows would be the state this work replaced.
-      for (const [label, rows] of [
-        ['退出码 0', await wakesOf(
-          stack.db, off.projectId, 'CRITERION_UNLANDED',
-          criterionSubjectId(off.projectId, passed!.key),
-        )],
-        ['退出码 -1', await wakesOf(
-          stack.db, off.projectId, 'ATTEMPT_ENDED_UNSETTLED', cancelled,
-        )],
-        ['祖传红', await wakesOf(stack.db, off.projectId, 'ATTEMPT_ENDED_UNSETTLED', inherited)],
-        ['真红', await wakesOf(stack.db, off.projectId, 'ATTEMPT_ENDED_UNSETTLED', mine)],
-      ] as const) {
-        assert.equal(rows.length, 1, `${label}: the fact did not leave exactly one row`);
-        assert.equal(rows[0]!.status, 'REFUSED', `${label}: the fact was not refused`);
-        assert.equal(rows[0]!.sessionId, null, `${label}: the refused wake opened a session`);
-      }
-      assert.equal(
-        (await wakesOf(
-          stack.db, off.projectId, 'CRITERION_UNLANDED',
-          criterionSubjectId(off.projectId, passed!.key),
-        ))[0]!.refusalCode,
-        CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
-      );
-      assert.equal(
-        (await wakesOf(stack.db, off.projectId, 'ATTEMPT_ENDED_UNSETTLED', mine))[0]!.refusalCode,
-        EXCEPTION_WAKE_COORDINATOR_DISABLED,
-      );
-
-      const chosen = [
-        ...stack.recorded.exceptions.filter((d) => [cancelled, inherited, mine].includes(d.taskId)),
-        ...criterionFor(stack, off, passed!.key),
-      ];
-      assert.equal(chosen.length, 4, 'the four facts were not all delivered');
-      assert.deepEqual(
-        chosen.map((delivery) => delivery.action), [undefined, undefined, undefined, undefined],
-        'a switched-off coordinator was handed an action to take',
-      );
-      assert.deepEqual(
-        await judgmentSessions(stack.db, off.ownerId), [],
-        'a switched-off coordinator was woken',
-      );
-
-      // The control, in the same fixture and against the same code: with the switch ON, the same
-      // round DOES settle an action. Without it, every assertion above is true of a unit that was
-      // never wired up at all.
-      const [alsoPassed] = await state(stack, on, ['开关开着，这条标准的活干完了但没落 main']);
-      const control = await serve(stack, on, alsoPassed!.key, '开关开着的退出码 0');
-      await round(stack, on, control, 'on-exit-0', 'PASS');
-      const [merge] = criterionFor(stack, on, alsoPassed!.key);
-      assert.equal(merge?.outcome, 'DELIVERED', 'the control fact was not delivered');
-      assert.equal(
-        merge?.action, 'MERGE_AND_RELEASE_NEXT',
-        'the control round chose nothing either — this negative would be green over a dead unit',
-      );
-    } finally {
-      teardown(off);
-      teardown(on);
-      await stack.db.$disconnect();
-    }
-  });

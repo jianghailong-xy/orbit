@@ -30,10 +30,30 @@ curl -fsSL https://orbitd.io/install.sh | ORBIT_NO_REGISTER=1 bash
 `ORBIT_NO_REGISTER=1` matters: without it the installer attaches `orbit register` to a terminal,
 where it would stop at a prompt you cannot answer.
 
-The installer ends with `✓ Orbit <version> installed to <path>`. If `orbit` is not on your `PATH`
-afterwards, use that `<path>` in the commands below.
+On macOS and Linux the installer ends with `✓ Orbit <version> installed to <path>`; on Windows it prints
+`Orbit <version> installed to <path>` (no `✓`) and then `Next:  orbit register`. If `orbit` is not on your
+`PATH` afterwards, use that `<path>` in the commands below.
 
-Windows is not supported yet: tell the person, and stop. They can use WSL and run this same Linux command inside it.
+Windows (PowerShell, as the person's normal user; no administrator needed):
+
+```powershell
+$env:ORBIT_NO_REGISTER = '1'; irm https://orbitd.io/install.ps1 | iex
+```
+
+Agents on Windows need Git for Windows (`git` and its Git Bash). If `git --version` fails, install it
+first (the installer only offers to, and cannot ask a question you cannot answer):
+
+```powershell
+winget install --id Git.Git --exact --source winget --scope user --accept-package-agreements --accept-source-agreements
+```
+
+If winget is not available, tell the person to install Git for Windows from https://git-scm.com/download/win,
+and continue once they have. Open a new PowerShell afterwards, or use the `<path>` the installer printed:
+it adds `%LOCALAPPDATA%\orbit\bin` to the person's PATH.
+
+The Windows runner is not code-signed. If Windows stops the installer because Smart App Control, an
+application control policy or Microsoft Defender blocked it, the installer says which. Tell the person
+exactly that, and stop: allowing it is their decision. Do not change security settings yourself.
 
 ## 3. Register, in the background
 
@@ -44,8 +64,15 @@ working folder. Give it no stdin, so it never waits at a prompt:
 cd ~ && orbit register < /dev/null
 ```
 
+On Windows, in PowerShell (use the full path if `orbit` is not found in this window yet):
+
+```powershell
+Set-Location ~; cmd /c "orbit register < NUL"
+```
+
 Start it **in the background** (or with a timeout of at least 12 minutes) and read its output as it
-arrives: it waits up to 10 minutes for the person's approval, longer than most command timeouts.
+arrives (on Windows over SSH, a background child is killed when the SSH command returns: keep the one
+command running for the whole wait instead, with a timeout of at least 12 minutes): it waits up to 10 minutes for the person's approval, longer than most command timeouts.
 
 - If `https_proxy` or `http_proxy` is set in your environment, add `--proxy`, so the coding CLIs on
   the runner can reach their APIs.

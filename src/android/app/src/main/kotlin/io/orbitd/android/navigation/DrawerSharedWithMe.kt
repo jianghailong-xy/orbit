@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +35,8 @@ import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** Whether [id] is one of the rows, in either id spelling — what highlights the open row (OrbitKit `SharedWithMe.contains`). */
 internal fun sharedWithMeContains(sessions: List<GuestSessionSummary>, id: String?): Boolean =
@@ -97,16 +97,16 @@ private fun SharedWithMeRow(session: GuestSessionSummary, selected: Boolean, lin
                 Text(SharedWithMe.ago(session), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        DropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("shared-with-me-menu")) {
+        OrbitDropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("shared-with-me-menu")) {
             // What the web's tooltip says: the row is one line, so who shared it and how it stands head its menu.
             Text(about, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            HorizontalDivider()
+            OrbitMenuDivider()
             DropdownMenuItem(text = { Text(SharedWithMeCopy.OPEN) }, onClick = { menuOpen = false; open() })
             DropdownMenuItem(text = { Text(SharedWithMeCopy.COPY_LINK) }, onClick = {
                 menuOpen = false; clipboard.setText(AnnotatedString(link)); OrbitToasts.show(SharedWithMeCopy.LINK_COPIED)
             })
-            HorizontalDivider()
+            OrbitMenuDivider()
             DropdownMenuItem(text = { Text(SharedWithMeCopy.LEAVE, color = MaterialTheme.colorScheme.error) },
                 onClick = { menuOpen = false; askLeave() }, modifier = Modifier.testTag("shared-with-me-leave"))
         }

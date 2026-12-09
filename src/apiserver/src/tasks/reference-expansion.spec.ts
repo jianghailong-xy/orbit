@@ -576,7 +576,6 @@ function makeInfraService(opts: { offline?: boolean } = {}) {
               lastHeartbeatAt: opts.offline ? new Date('2026-12-01T08:00:00.000Z') : BEAT,
               presence: null,
               maxConcurrent: 8,
-              burstConcurrent: 10,
               capabilities: ['provider:claude', 'os:linux'],
               engines: [{ engine: 'claude', version: '2.4.1', auth: 'yes' }, { engine: 'codex', version: '0.98', auth: 'no' }],
               workspaces: [{ name: 'orbit-data' }, { name: 'orbit-ws01' }],
@@ -630,7 +629,7 @@ test('an @machine chip appends whether it can take work', async () => {
   assert.ok(out.includes(`<referenced-machine id="${HPC_PUBLIC_ID}">`), out);
   assert.match(out, /Name {8}hpc \(hostname hpc-01\) · linux · not this runner/);
   assert.match(out, new RegExp(`State {7}online · last heartbeat ${BEAT.toISOString()} · runner 0.1.261`));
-  assert.match(out, /Slots {7}5 of 8 busy \(burst 10\) · 2 queued/);
+  assert.match(out, /Slots {7}5 of 8 busy · 2 queued/);
   assert.match(out, /Workspaces {2}2: orbit-data, orbit-ws01/);
   assert.match(out, /Engines {5}claude 2.4.1, codex 0.98 \(signed out\)/);
 });

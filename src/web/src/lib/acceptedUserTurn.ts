@@ -50,6 +50,7 @@ export const TURN_CARD_FIELDS = {
   evidenceSendBack: true,
   runQuestion: true,
   runNotice: true,
+  taskFailure: true,
   sessionMessage: true,
   sessionReplies: true,
 } satisfies Record<keyof TurnCards, true>;
@@ -190,7 +191,7 @@ interface QueuedTurnRow extends TurnCards {
   content: string;
   shell?: boolean;
   createdAt?: string;
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   authoredByOrbit?: true;
   /** Settings › Translation: carried onto the event as the runner's echo will carry it. */
   translation?: TurnTranslation;
@@ -237,11 +238,13 @@ export function queuedTurnEvent(turn: QueuedTurnRow): UserTurnEvent {
     payload: {
       text: turn.content,
       ...(turn.attachments?.length
-        ? { attachments: turn.attachments.map(({ id, mimeType }) => ({ id, mime: mimeType })) }
+        ? { attachments: turn.attachments.map(({ id, mimeType, name }) => ({ id, mime: mimeType, ...(name ? { name } : {}) })) }
         : {}),
       ...(listedWithItsBlock(turn) ? { controlPlaneNote: turn.content } : {}),
       ...(turn.shell ? { shell: true } : {}),
       ...(turn.translation ? { translation: turn.translation } : {}),
+      // That Orbit wrote it, as its echo will say (apiserver runner-api ingest `authoredByOrbit`).
+      ...(turn.authoredByOrbit ? { authoredByOrbit: true } : {}),
       ...turnCardsOf(turn),
     },
   };

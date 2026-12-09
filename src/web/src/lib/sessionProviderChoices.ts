@@ -50,6 +50,7 @@ export const ENGINE_SLUGS = [
   AgentProvider.CODEX,
   AgentProvider.ANTIGRAVITY,
   AgentProvider.KIMI,
+  AgentProvider.GROK,
 ] as const;
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
@@ -160,6 +161,7 @@ export const ENGINE_PRESET: Record<string, string> = {
   // The Antigravity CLI spends the same Gemini quota a Gemini key buys, so it wears Google Gemini's mark
   // on every client (the owner's choice D2, docs/mocks/gemini-antigravity board 2, 2026-12-03).
   [AgentProvider.ANTIGRAVITY]: 'gemini',
+  [AgentProvider.GROK]: 'xai',
 };
 
 const NEUTRAL_BRAND = (label: string): ProviderBrand => ({
@@ -506,6 +508,7 @@ const KEY_VENDORS: Readonly<Record<string, string>> = {
   deepseek: 'DeepSeek',
   [DSH_PRESET_SLUG]: 'DeepSeek',
   moonshot: 'Moonshot',
+  xai: 'xAI',
   [CURSOR_KEY_PRESET]: 'Cursor',
   glm: 'Z.AI',
   minimax: 'MiniMax',
@@ -717,15 +720,28 @@ export function draftFallback(
   engineHealth?: readonly RunnerEngineHealth[] | null,
 ): { engine: AgentProvider; provider: string } | null {
   if (!remembered.unavailable) return null;
-  const runs = (choice: EngineChoice | undefined): choice is EngineChoice & { provider: ProviderChoice } =>
-    !!choice?.provider && !choice.unavailable;
+  const openCodeSignedIn = !!engineHealth?.some((health) => health.engine === AgentProvider.OPENCODE && health.auth === 'yes');
+  // OpenCode's own config is always listed when installed (free models need no key), so never fall back
+  // onto it silently without an explicit sign-in (`auth: 'yes'`); a configured key or pool on OpenCode still runs.
+  const usableProvider = (choice: EngineChoice | undefined): ProviderChoice | null => {
+    if (!choice) return null;
+    if (choice.provider && !choice.unavailable && (choice.provider.kind !== 'opencode' || openCodeSignedIn)) {
+      return choice.provider;
+    }
+    const ready = choice.providers.filter((p) => !p.unavailable && (p.kind !== 'opencode' || openCodeSignedIn));
+    return ready.find((p) => !p.inPool) ?? ready[0] ?? null;
+  };
   const installed = (choice: EngineChoice) =>
     !!engineHealth?.some((health) => health.engine === choice.slug && health.installed);
   const same = engines.find((choice) => choice.slug === remembered.slug);
-  const to = runs(same)
-    ? same
-    : engines.find((choice) => choice.slug !== remembered.slug && runs(choice) && installed(choice));
-  return to?.provider ? { engine: to.slug, provider: to.provider.slug } : null;
+  const sameProvider = usableProvider(same);
+  if (same && sameProvider) return { engine: same.slug, provider: sameProvider.slug };
+  for (const choice of engines) {
+    if (choice.slug === remembered.slug || !installed(choice)) continue;
+    const provider = usableProvider(choice);
+    if (provider) return { engine: choice.slug, provider: provider.slug };
+  }
+  return null;
 }
 
 /** The engine a session runs on, as the composer's model menu titles itself: the CLI's own product

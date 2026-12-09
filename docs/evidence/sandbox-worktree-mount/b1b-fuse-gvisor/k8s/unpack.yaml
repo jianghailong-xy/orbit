@@ -1,0 +1,30 @@
+# v1's unpack Pod shape (managed-sandbox-pods.ts buildSandboxUnpackPod) with golang:1.26.11 as the requested image.
+apiVersion: v1
+kind: Pod
+metadata: {name: unpack, namespace: b1b-spike}
+spec:
+  runtimeClassName: gvisor
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: None
+  dnsConfig: {nameservers: [1.1.1.1, 8.8.8.8]}
+  initContainers:
+  - name: orbit-init
+    image: docker.io/library/b1b-base:1
+    imagePullPolicy: Never
+    command: [/.orbit/init, install, /orbit-bin/init]
+    securityContext: {runAsUser: 0, runAsGroup: 0, privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true}
+    volumeMounts: [{name: orbit-bin, mountPath: /orbit-bin}]
+    resources: {requests: {cpu: "1", memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+  containers:
+  - name: unpack
+    image: docker.io/library/golang:b1b-1.26.11  # = golang@sha256:66c04b389c4b0a2e0f0d51f3a37de0109650887a321b2a3b8cd9f573d7490a01, tagged in the lab
+    imagePullPolicy: Never
+    command: [/orbit-bin/init, unpack, --to, /target/rootfs]
+    securityContext: {runAsUser: 0, runAsGroup: 0, privileged: false, allowPrivilegeEscalation: false}
+    volumeMounts: [{name: data, mountPath: /target}, {name: orbit-bin, mountPath: /orbit-bin, readOnly: true}]
+    resources: {requests: {cpu: "1", memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+  volumes:
+  - {name: data, persistentVolumeClaim: {claimName: sbx-data}}
+  - {name: orbit-bin, emptyDir: {sizeLimit: 64Mi}}

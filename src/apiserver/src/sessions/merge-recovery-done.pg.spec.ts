@@ -51,7 +51,7 @@ import {
   taskLanding,
   taskLandingSql,
 } from '../projects/project-criterion-landing';
-import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND } from '../projects/project-integration-job';
+import { INTEGRATION_JOB_CLAIM } from '../projects/project-integration-job';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
@@ -87,7 +87,8 @@ const CHECK_MERGE = '6'.repeat(40);
 const CHECKED_TREE = '7'.repeat(40);
 const MERGE_COMMIT = '8'.repeat(40);
 
-const CAPABLE = [SESSION_MERGE_RECOVERY_V1, INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND];
+// From before promotion-automatic-land/v1: on this runner a clean check still leaves the merge into main to the owner.
+const CAPABLE = [SESSION_MERGE_RECOVERY_V1, INTEGRATION_JOB_CLAIM];
 /** The runner process that claims merges in this file. */
 const LEASE = randomUUID();
 
@@ -291,14 +292,14 @@ async function refused(call: () => Promise<unknown>, message: RegExp) {
 
 interface ProjectWorld extends World { projectId: string }
 
-/** A project integrating on a project branch, in a repository its workspace has, the owner's Automatic off. */
+/** A project integrating on a project branch, in a repository its workspace has; its merge into main is the owner's. */
 async function projectWorld(s: Stack, label: string): Promise<ProjectWorld> {
   const w = await world(s.db, label);
   const projectId = randomUUID();
   await s.db.project.create({
     data: {
       id: projectId, ownerId: w.ownerId, title: `${label} project`, goal: 'a landing ends the recovery it makes stale',
-      coordinatorEnabled: false, coordinatorWorkspaceId: w.workspaceId,
+      coordinatorWorkspaceId: w.workspaceId,
     },
   });
   await s.db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

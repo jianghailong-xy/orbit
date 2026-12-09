@@ -18,8 +18,10 @@ export const LANDING_FIX_COPY = {
   FROM_ORBIT_LANDING: 'FROM ORBIT · LANDING',
   CONFLICT: 'Conflict',
   CHECKS_FAILED: 'Checks failed',
+  AGENT_CHECK_FAILED: 'Agent check failed',
   COULD_NOT_LAND_ON: 'Orbit could not land your work on',
   NOTHING_WAS_PUSHED: 'Nothing was pushed.',
+  NOTHING_WAS_MERGED: 'Nothing was merged.',
   THE_PROJECT_BRANCH: 'the project branch',
   /** The card's foot: the turn's last paragraph, said for the reader. */
   FOOT: (branch: string): string =>
@@ -94,11 +96,33 @@ export function landingFixSince(at: string | null | undefined, now: number): str
  * `landingFixMessage`), read back from its words: they are written only from rows that no longer
  * change, so the same failure always reads the same. Null for any other text.
  */
+export interface LandingFixAgentFailure {
+  name: string;
+  status: string;
+  summary: string;
+}
+
+export interface LandingFixShellFailure {
+  name: string;
+  status: string;
+  exitCode: number | null;
+  summary: string;
+  logTail: string[];
+}
+
+export interface LandingFixEvidenceFile {
+  fileName: string;
+  label: string | null;
+  mimeType: string;
+  fileId: string;
+  stepName: string;
+}
+
 export interface LandingFixTurn {
   taskTitle: string;
-  /** The branch it could not land on, short: `project/<id>`. */
+  /** The branch it could not land on, short: `project/<id>` or `main`. */
   target: string;
-  state: 'CONFLICT' | 'CHECK_FAILED';
+  state: 'CONFLICT' | 'CHECK_FAILED' | 'AGENT_CHECK_FAILED';
   /** The failure's sentence, without its closing colon: `Conflict while rebasing onto project/x at 41ac9e0`. */
   failure: string;
   /** For a conflict, how it got there (`rebasing onto`, `merging into`, `syncing main into`), and the tip it was on. */
@@ -110,13 +134,27 @@ export interface LandingFixTurn {
   steps: string[];
   /** The landing session the turn names as its full record, or null when it named none. */
   landingSessionId: string | null;
+  /** Agent-First candidate id when parsed from `candidateLandingFixMessage` (§8.1). */
+  candidateId?: string | null;
+  /** Failing `SHELL` verification steps from an Agent-First candidate fix turn. */
+  shellFailures?: LandingFixShellFailure[];
+  /** Failing `AGENT_CHECK` runtime verifier steps from an Agent-First candidate fix turn. */
+  agentFailures?: LandingFixAgentFailure[];
+  /** Copied verifier evidence files (e.g. annotated failure screenshots) attached to the fix turn. */
+  evidenceFiles?: LandingFixEvidenceFile[];
 }
 
 const HEAD = /^Orbit could not land your work for "([\s\S]*)" on (\S+)\.$/;
+const CANDIDATE_HEAD = /^Orbit could not land your work for "([\s\S]*)" into (\S+) \(candidate (\S+)\)\.$/;
 const CONFLICT_LINE = /^Conflict while (rebasing onto|merging into|syncing \S+ into) (\S+?)(?: at (\S+))?:$/;
+const CANDIDATE_CONFLICT_LINE = /^Conflict while preparing the candidate on (\S+?)(?: at (\S+))?:$/;
 const CHECK_LINE = /^The check "[^"]*"[\s\S]* failed on the combined tree[\s\S]*:$/;
 const RECORD_LINE = /^The full record: landing (\S+)\.$/;
+const SHELL_STEP_LINE = /^- (.+) \(([A-Z_]+)(?:, exit (-?\d+))?\): ([\s\S]+)$/;
+const AGENT_STEP_LINE = /^- (.+) \(([A-Z_]+)\): ([\s\S]+)$/;
+const EVIDENCE_FILE_LINE = /^- (.+?)(?: — (.+?))? \(([^,]+), fileId: (\S+), step: (.+)\)$/;
 const NO_FILES = '(the runner named no files)';
+const NO_CONFLICT_PATHS = '(no conflicting paths were listed)';
 
 /** Whether an id the turn names is one a link can be built from (`not recorded` is not). */
 function validId(id: string): boolean {
@@ -128,9 +166,157 @@ function validId(id: string): boolean {
   }
 }
 
+function parseCandidateLandingFixTurn(
+  lines: readonly string[],
+  head: RegExpExecArray,
+): LandingFixTurn | null {
+  const taskTitle = head[1];
+  const target = head[2];
+  const candidateId = head[3];
+  const mergedAt = lines.findIndex((line) => line.startsWith('Nothing was merged.') || line.startsWith('Nothing was pushed.'));
+  if (mergedAt < 0) return null;
+
+  const body = lines.slice(1, mergedAt);
+  const steps = lines.map((line) => /^[1-3]\. (.+)$/.exec(line)?.[1] ?? null).filter((step): step is string => step !== null);
+  const record = lines.map((line) => RECORD_LINE.exec(line)?.[1] ?? null).find((id) => id != null) ?? null;
+
+  const firstNonEmpty = body.find((l) => l.trim() !== '') ?? '';
+  const conflictMatch = CANDIDATE_CONFLICT_LINE.exec(firstNonEmpty);
+  if (conflictMatch) {
+    const conflictLines = body
+      .slice(body.indexOf(firstNonEmpty) + 1)
+      .filter((l) => l.trim() !== '')
+      .flatMap((line) => (line === NO_FILES || line === NO_CONFLICT_PATHS ? [] : line.split(', ').map((f) => f.trim()).filter(Boolean)));
+    return {
+      taskTitle,
+      target,
+      state: 'CONFLICT',
+      failure: firstNonEmpty.replace(/:$/, ''),
+      verb: 'preparing the candidate on',
+      targetSha: conflictMatch[2] ?? null,
+      lines: conflictLines,
+      steps,
+      landingSessionId: record && validId(record) ? record : null,
+      candidateId,
+    };
+  }
+
+  const shellFailures: LandingFixShellFailure[] = [];
+  const agentFailures: LandingFixAgentFailure[] = [];
+  const evidenceFiles: LandingFixEvidenceFile[] = [];
+  const extraLines: string[] = [];
+
+  let section: 'none' | 'shell' | 'agent' | 'evidence' | 'verdict' = 'none';
+  let readingLogTail = false;
+
+  for (const rawLine of body) {
+    const line = rawLine.trimEnd();
+    if (line === '') {
+      readingLogTail = false;
+      continue;
+    }
+    if (line === 'Failing shell verification step(s):') {
+      section = 'shell';
+      readingLogTail = false;
+      continue;
+    }
+    if (line === 'Failing runtime verifier check(s):') {
+      section = 'agent';
+      readingLogTail = false;
+      continue;
+    }
+    if (line.startsWith('Copied verifier evidence attached to this turn')) {
+      section = 'evidence';
+      readingLogTail = false;
+      continue;
+    }
+    if (line.startsWith('Policy Gate verdict failed:')) {
+      section = 'verdict';
+      readingLogTail = false;
+      extraLines.push(line);
+      continue;
+    }
+
+    if (section === 'shell') {
+      if (line.trim() === 'Log tail:') {
+        readingLogTail = true;
+        continue;
+      }
+      const m = SHELL_STEP_LINE.exec(line);
+      if (m) {
+        readingLogTail = false;
+        shellFailures.push({
+          name: m[1],
+          status: m[2],
+          exitCode: m[3] !== undefined ? Number(m[3]) : null,
+          summary: m[4],
+          logTail: [],
+        });
+      } else if (readingLogTail && shellFailures.length > 0) {
+        shellFailures[shellFailures.length - 1]!.logTail.push(line);
+      } else {
+        extraLines.push(line);
+      }
+    } else if (section === 'agent') {
+      const m = AGENT_STEP_LINE.exec(line);
+      if (m) {
+        agentFailures.push({ name: m[1], status: m[2], summary: m[3] });
+      } else {
+        extraLines.push(line);
+      }
+    } else if (section === 'evidence') {
+      const m = EVIDENCE_FILE_LINE.exec(line);
+      if (m) {
+        evidenceFiles.push({
+          fileName: m[1],
+          label: m[2] ?? null,
+          mimeType: m[3],
+          fileId: m[4],
+          stepName: m[5],
+        });
+      }
+    } else {
+      extraLines.push(line);
+    }
+  }
+
+  const state: LandingFixTurn['state'] =
+    agentFailures.length > 0 ? 'AGENT_CHECK_FAILED' : 'CHECK_FAILED';
+  const failureSummary =
+    agentFailures.length > 0
+      ? `Runtime verifier check “${agentFailures[0]!.name}” failed`
+      : shellFailures.length > 0
+        ? `Shell verification step “${shellFailures[0]!.name}” failed`
+        : extraLines[0] ?? 'Landing verification failed';
+  const flatLines = [
+    ...shellFailures.flatMap((s) => (s.logTail.length > 0 ? s.logTail : [`${s.name}: ${s.summary}`])),
+    ...extraLines,
+  ];
+
+  return {
+    taskTitle,
+    target,
+    state,
+    failure: failureSummary,
+    verb: null,
+    targetSha: null,
+    lines: flatLines,
+    steps,
+    landingSessionId: record && validId(record) ? record : null,
+    candidateId,
+    shellFailures,
+    agentFailures,
+    evidenceFiles,
+  };
+}
+
 export function parseLandingFixTurn(text: string | null | undefined): LandingFixTurn | null {
   if (!text || !text.startsWith('Orbit could not land your work for "')) return null;
   const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const candidateHead = CANDIDATE_HEAD.exec(lines[0] ?? '');
+  if (candidateHead) {
+    return parseCandidateLandingFixTurn(lines, candidateHead);
+  }
   const head = HEAD.exec(lines[0] ?? '');
   if (!head) return null;
   const failureAt = lines.findIndex((line, index) => index > 0 && line.trim() !== '');

@@ -118,7 +118,9 @@ Release builds check GitHub themselves; debug builds (`.debug`) never do.
 - **Source:** `GET https://api.github.com/repos/jianghailong-xy/orbit/releases?per_page=30`
   (never `releases/latest`, which names one release whether or not it carries
   Android). Only published (not draft) releases whose tag starts with `v` and that
-  carry `android-update.json` count; pre-releases do. A v* release without the
+  carry `android-update.json` count; pre-releases (beta) count only when "Receive
+  beta updates" is enabled in Settings → About (on by default for installed beta
+  builds, off by default for stable builds). A v* release without the
   manifest — every macOS/iOS release before Android joined, or one whose Android
   jobs did not publish — is skipped. The newest ten candidates' manifests are read
   from their release downloads.

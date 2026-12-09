@@ -380,7 +380,7 @@ func runtimeProvider(job *ClaimedSession) string {
 		p = strings.ToLower(strings.TrimSpace(job.Agent.Provider))
 	}
 	switch p {
-	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor:
+	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor, providerGrok:
 		return p
 	}
 	return providerClaude
@@ -1289,7 +1289,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// they were refused. What stays Claude-only is the *guard* that pushes an agent
 	// here (claude_spawn.go); each engine's own background mechanism, and what
 	// Orbit can do about it, is recorded beside that engine's spawn.
-	if stopBgJobService, err := startSessionBgJobService(sessionCtx, t, bg, job, execDir, scratch); err != nil {
+	if stopBgJobService, err := startSessionBgJobService(sessionCtx, t, bg, job, execDir, scratch, pool); err != nil {
 		// Not fatal, and not silent: the bg_* tools report the transport as
 		// unavailable, and the agent keeps the engine-owned shells it has today.
 		logln("background job service unavailable for", sessionID+":", err)
@@ -1437,6 +1437,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				requestReplyFileSelfFix(replyFiles, job, req, shutdownCtx.Err() != nil, func(turnID, message string) (replyFileWakeReceipt, error) {
 					return t.replyFileWake(sessionID, turnID, message)
 				})
+				// Agent-First Landing (§6.4, §9.2): POLICY_GATE and LANDING_VERIFIER runs must leave
+				// their CANDIDATE_COMMIT worktree untouched (git status --porcelain clean and HEAD == candidateCommitSha).
+				if req.Status != stCancelled {
+					enforceCandidatePostTurnClean(job, &req)
+				}
 				return t.turnComplete(turnCompleteCtx, sessionID, req)
 			},
 		)
@@ -2009,12 +2014,18 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if runtimeProvider(job) == providerClaude {
 		finalizeRequest.ClaudeSessionID = job.SessionUUID
 	}
-	// A codeless run's detached checkout goes, or becomes job.WT on its branch, before the report is made.
-	if job.Detached != nil {
-		finalizeCodelessCheckout(job)
-	}
-	if job.WT != nil {
-		finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, status)
+	// Agent-First Landing (§6.4, §9.2): CANDIDATE_COMMIT / read-only gate & verifier sessions must
+	// never turn mutations into a branch; enforce CHECK_MUTATED_TREE instead.
+	if isCandidateCommit(job) || isLandingReadOnlySession(job) {
+		finalizeCandidateCheckout(job, &finalizeRequest)
+	} else {
+		// A codeless run's detached checkout goes, or becomes job.WT on its branch, before the report is made.
+		if job.Detached != nil {
+			finalizeCodelessCheckout(job)
+		}
+		if job.WT != nil {
+			finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, status)
+		}
 	}
 	// The finalize commit and the engine's last writes are on the volume before the end is reported.
 	syncManagedVolume("the session's end", execDir)
@@ -2085,7 +2096,7 @@ func withBuiltinTaskToolsDisallowed(configured []string) []string {
 func sessionContextEnvKey(key string) bool {
 	switch strings.ToUpper(key) {
 	case "ORBIT_SESSION_ID", "ORBIT_AGENT_ID", "ORBIT_TASK_ID", envSpawnDepth,
-		envMCPOrchestration, envOrchestrationToken, envMCPPermissionPrompt, envBgJobID, envScheduleRun:
+		envMCPOrchestration, envOrchestrationToken, envMCPPermissionPrompt, envBgJobID, envScheduleRun, envSessionRole:
 		return true
 	default:
 		return false

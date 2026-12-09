@@ -41,9 +41,9 @@ class MergeCheckCardTest {
         assertEquals(listOf("sessions", fixture().text("sessionId"), "approvals", "mc1", "decision"), CardRequests.build(card, CardVerb.ALLOW).path)
     }
 
-    /** Every other tool keeps its Deny and, where a rule can be drawn, its remember. */
+    /** Every other tool keeps its Deny and, where a rule can be drawn, its remember — Allow, remember, then Deny as on iOS. */
     @Test fun anOrdinaryToolKeepsDenyAndRemember() {
         val bash = cardList().single { it.key == "approval:a1" }
-        assertEquals(listOf(CardVerb.ALLOW, CardVerb.DENY, CardVerb.REMEMBER), bash.actions)
+        assertEquals(listOf(CardVerb.ALLOW, CardVerb.REMEMBER, CardVerb.DENY), bash.actions)
     }
 }

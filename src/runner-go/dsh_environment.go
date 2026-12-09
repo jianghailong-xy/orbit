@@ -434,6 +434,275 @@ export function apply(ctx, config) {
 }
 `
 
+// dshSteerPlugin exposes DeepSeek Harness's native mid-turn `agent.steer(message)` API to
+// Orbit over a per-process authenticated loopback HTTP endpoint. The `dsh-acp` adapter keeps
+// `session/prompt` open until `agent.whenIdle()` and projects every step's output as ordered
+// `session/update` notifications, so injecting into `agent.inbox["next-step"]` folds the
+// steered user message directly into the running turn without leaving the ACP transport.
+//
+// The plugin reads and immediately deletes ORBIT_DSH_STEER_TOKEN and ORBIT_DSH_STEER_INFO_FILE
+// from process.env on startup so child shell commands spawned by the agent never inherit them.
+const dshSteerPlugin = `// Orbit: expose agent.steer() + claim receipts to the runner over authenticated loopback HTTP.
+import { createServer } from 'node:http';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+
+export const name = 'orbit-steer';
+export const inject = ['agents'];
+
+export function apply(ctx) {
+  const token = process.env.ORBIT_DSH_STEER_TOKEN || '';
+  const infoFile = process.env.ORBIT_DSH_STEER_INFO_FILE || '';
+  delete process.env.ORBIT_DSH_STEER_TOKEN;
+  delete process.env.ORBIT_DSH_STEER_INFO_FILE;
+  if (!token || !infoFile) return;
+
+  const expected = Buffer.from('Bearer ' + token);
+  const authorized = (req) => {
+    const auth = req.headers.authorization;
+    if (typeof auth !== 'string') return false;
+    const actual = Buffer.from(auth);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  };
+
+  const waiters = new Map();
+  const claimedIds = new Set();
+  const compactionStates = new Map();
+  const sessionEventBuffers = new Map();
+  const eventSubscribers = new Map();
+
+  const extractSummaryText = (blocks) => {
+    if (!Array.isArray(blocks)) return '';
+    return blocks
+      .map((block) => (block && typeof block.text === 'string' ? block.text : ''))
+      .filter((text) => text.length > 0)
+      .join('\n');
+  };
+
+  const publishSessionEvent = (sessionId, payload) => {
+    if (!sessionId) return;
+    let buf = sessionEventBuffers.get(sessionId);
+    if (!buf) {
+      buf = [];
+      sessionEventBuffers.set(sessionId, buf);
+    }
+    buf.push(payload);
+    if (buf.length > 64) buf.shift();
+    const subs = eventSubscribers.get(sessionId);
+    if (!subs || subs.size === 0) return;
+    const line = JSON.stringify(payload) + '\n';
+    for (const res of [...subs]) {
+      try {
+        res.write(line);
+      } catch {
+        subs.delete(res);
+      }
+    }
+  };
+
+  ctx.on('session/event', (session, event) => {
+    const sessionId = session?.header?.id;
+    if (!sessionId || !event || typeof event.type !== 'string') return;
+    const data = event.data || {};
+    if (event.type === 'compaction/start') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const trigger = data.sourceCommandId ? 'manual' : 'auto';
+      if (compactionId) {
+        compactionStates.set(sessionId + '\0' + compactionId, { trigger });
+      }
+      publishSessionEvent(sessionId, {
+        sessionUpdate: 'compaction_update',
+        compactionId,
+        status: 'in_progress',
+        trigger,
+      });
+      return;
+    }
+    if (event.type === 'compaction/summary') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const key = sessionId + '\0' + compactionId;
+      const prev = compactionStates.get(key) || { trigger: data.sourceCommandId ? 'manual' : 'auto' };
+      const summary = extractSummaryText(data.summary);
+      const tokensBefore = Number.isSafeInteger(data.shadowedTokenCount) && data.shadowedTokenCount >= 0
+        ? data.shadowedTokenCount : undefined;
+      compactionStates.set(key, { ...prev, summary, tokensBefore });
+      return;
+    }
+    if (event.type === 'compaction/end') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const key = sessionId + '\0' + compactionId;
+      const state = compactionStates.get(key) || {};
+      compactionStates.delete(key);
+      const trigger = state.trigger || (data.sourceCommandId ? 'manual' : 'auto');
+      const errText = typeof data.error === 'string' && data.error ? data.error : '';
+      if (errText) {
+        publishSessionEvent(sessionId, {
+          sessionUpdate: 'compaction_update',
+          compactionId,
+          status: 'failed',
+          trigger,
+          error: errText,
+        });
+      } else {
+        const payload = {
+          sessionUpdate: 'compaction_update',
+          compactionId,
+          status: 'completed',
+          trigger,
+        };
+        if (state.summary) payload.summary = state.summary;
+        if (state.tokensBefore !== undefined) payload.tokensBefore = state.tokensBefore;
+        publishSessionEvent(sessionId, payload);
+      }
+    }
+  });
+
+  ctx.on('agent/inbox/claimed', ({ message }) => {
+    const id = message?.id;
+    if (!id) return;
+    claimedIds.add(id);
+    const w = waiters.get(id);
+    if (w) {
+      waiters.delete(id);
+      w.resolve('claimed');
+    }
+  });
+
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status !== 'idle') return;
+    for (const [id, w] of [...waiters.entries()]) {
+      if (w.sessionId === agent?.id) {
+        waiters.delete(id);
+        w.resolve('unclaimed');
+      }
+    }
+  });
+
+  const server = createServer(async (req, res) => {
+    const reply = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (!authorized(req)) return reply(401, { ok: false, code: 'E-UNAUTHORIZED', message: 'unauthorized' });
+
+    const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && parsedUrl.pathname === '/events') {
+      const sessionId = parsedUrl.searchParams.get('sessionId') || '';
+      if (!sessionId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'sessionId is required' });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      });
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      const buffered = sessionEventBuffers.get(sessionId);
+      if (buffered && buffered.length > 0) {
+        for (const item of buffered) {
+          res.write(JSON.stringify(item) + '\n');
+        }
+      }
+      let subs = eventSubscribers.get(sessionId);
+      if (!subs) {
+        subs = new Set();
+        eventSubscribers.set(sessionId, subs);
+      }
+      subs.add(res);
+      req.on('close', () => {
+        subs.delete(res);
+        if (subs.size === 0) eventSubscribers.delete(sessionId);
+      });
+      return;
+    }
+
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    let body = {};
+    try {
+      body = raw ? JSON.parse(raw) : {};
+    } catch {
+      return reply(400, { ok: false, code: 'E-BAD-JSON', message: 'invalid JSON body' });
+    }
+
+    if (req.method === 'POST' && req.url === '/steer') {
+      const { sessionId, text } = body;
+      if (typeof sessionId !== 'string' || !sessionId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'sessionId is required' });
+      }
+      const agent = ctx.agents.get(sessionId);
+      if (!agent) {
+        return reply(409, { ok: false, code: 'E-NO-SESSION', message: 'session is not active' });
+      }
+      if (agent.status !== 'running') {
+        return reply(409, { ok: false, code: 'E-NO-ACTIVE-TURN', message: 'no turn is running to steer' });
+      }
+      const id = randomUUID();
+      const message = Object.freeze({
+        id,
+        role: 'user',
+        content: Object.freeze([Object.freeze({ type: 'text', text: String(text ?? '') })]),
+        source: Object.freeze({ kind: 'user' }),
+      });
+      try {
+        agent.steer(message);
+      } catch (err) {
+        return reply(500, { ok: false, code: 'E-STEER-FAILED', message: String(err?.message ?? err) });
+      }
+      return reply(200, { ok: true, messageId: id });
+    }
+
+    if (req.method === 'POST' && req.url === '/steer/await') {
+      const { sessionId, messageId } = body;
+      if (typeof messageId !== 'string' || !messageId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'messageId is required' });
+      }
+      if (claimedIds.has(messageId)) {
+        claimedIds.delete(messageId);
+        return reply(200, { ok: true, status: 'claimed' });
+      }
+      const agent = ctx.agents.get(sessionId);
+      if (!agent || agent.status !== 'running') {
+        return reply(200, { ok: true, status: 'unclaimed' });
+      }
+      const status = await new Promise((resolve) => {
+        waiters.set(messageId, { sessionId, resolve });
+        req.on('close', () => {
+          if (waiters.delete(messageId)) resolve('closed');
+        });
+      });
+      claimedIds.delete(messageId);
+      return reply(200, { ok: true, status });
+    }
+
+    return reply(404, { ok: false, code: 'E-NOT-FOUND', message: 'not found' });
+  });
+
+  server.listen(0, '127.0.0.1', () => {
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') return;
+    const tmp = infoFile + '.tmp';
+    try {
+      writeFileSync(tmp, JSON.stringify({ port: addr.port }), { mode: 0o600 });
+      renameSync(tmp, infoFile);
+    } catch {}
+  });
+  server.unref();
+  ctx.effect(() => () => {
+    for (const w of waiters.values()) w.resolve('unclaimed');
+    waiters.clear();
+    for (const subs of eventSubscribers.values()) {
+      for (const res of subs) {
+        try { res.end(); } catch {}
+      }
+    }
+    eventSubscribers.clear();
+    server.close();
+    try { unlinkSync(infoFile); } catch {}
+  }, 'orbit-steer.server');
+}
+`
+
 // dshSandboxGOOS is the platform whose sandbox the cache-root plugin is configured for. Tests set it.
 var dshSandboxGOOS = runtime.GOOS
 
@@ -506,6 +775,9 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 		rootsConfig["windowsAcl"] = dshFileURL(filepath.Join(dshVersionDir(), "node_modules", "@deepseek-ai", "dsh-sandbox-windows-acl", "lib", "index.js"))
 	}
 	if err := insert("orbit-sandbox-cache-root", "sandbox-cache-root", dshSandboxCacheRootPlugin, rootsConfig); err != nil {
+		return nil, err
+	}
+	if err := insert("orbit-steer", "steer", dshSteerPlugin, map[string]interface{}{}); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(agent.AppendSystemPrompt) != "" {

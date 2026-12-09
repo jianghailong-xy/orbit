@@ -37,11 +37,11 @@ func TestMCPIntegrationRetryIsPartOfTheBaseTools(t *testing.T) {
 	// task_start is NOT the way, that a conflict is refused here — and that one at MAIN_SYNC is the
 	// line's: it opens a task-less line-sync item, no DONE task is reopened, and one sync task filed
 	// against the item resolves it (contract revision 45) — that a blocked merge into main is rerun with the candidate's id and stays the owner's or
-	// Automatic's to merge, and that the items stay open, being handled, until the job reports.
+	// the platform's to merge, and that the items stay open, being handled, until the job reports.
 	desc := mcpToolDescription(toolDescriptors(false, false), "integration_retry")
 	for _, want := range []string{"CHECK_FAILED", "CHECK_TIMED_OUT", "ERROR", "task_start", "CONFLICT", "task_reopen",
 		"MAIN_SYNC", "line-sync item", "every DONE task stays DONE", "fixesOpenItemId",
-		"promotionId", "the account owner's card, or the Automatic setting", "being handled", "superseded",
+		"promotionId", "the account owner's card, or the platform itself", "being handled", "superseded",
 		// §2.9 LS6: the answer addresses the landing session the new generation belongs to.
 		"landingSessionId", "session_get"} {
 		if !strings.Contains(desc, want) {
@@ -131,7 +131,7 @@ func TestMCPIntegrationRetryWithAPromotionIdRerunsTheCandidatesCheck(t *testing.
 	}
 	content, _ := res["content"].([]map[string]interface{})
 	text, _ := content[0]["text"].(string)
-	for _, want := range []string{"The candidate's check is queued again", "the owner's card, or the Automatic setting",
+	for _, want := range []string{"The candidate's check is queued again", "the owner's card, or the platform itself",
 		"if it fails, a new item reaches you", `"handlingItemIds"`} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("integration_retry's result does not say %q: %q", want, text)

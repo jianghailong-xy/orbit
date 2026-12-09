@@ -144,10 +144,10 @@ class DshSessionShellTest : ComposerShellTest() {
         val turn = ComposerShell.body("POST sessions/${ComposerShell.SESSION}/turns")!!
         assertEquals("shell", turn["kind"]?.jsonPrimitive?.content)
         assertEquals("ls -la", turn["content"]?.jsonPrimitive?.content)
-        // The + menu's Shell command prefixes the box on Harness as on any other engine.
+        // The + menu's Shell item prefixes the box on Harness as on any other engine.
         compose.onNodeWithTag("composer-input").performTextReplacement("")
         compose.onNodeWithTag("composer-plus").performClick()
-        compose.onNode(hasText("Shell command") and hasClickAction()).performClick()
+        compose.onNode(hasText("Shell") and hasClickAction()).performClick()
         await { has(hasTestTag("composer-input") and hasText("!")) }
     }
 

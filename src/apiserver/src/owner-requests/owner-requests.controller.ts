@@ -55,8 +55,16 @@ export class OwnerRequestsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: DeclineOwnerRequestDto,
     @Headers('x-orbit-client') client?: string,
+    @Headers('x-orbit-session-id') actingSessionHeader?: string,
   ) {
-    return this.requests.decline(user.userId, id, dto.reason, ownerRequestClient(client), dto.sendAsWritten);
+    return this.requests.decline(
+      user.userId,
+      id,
+      dto.reason,
+      ownerRequestClient(client),
+      dto.sendAsWritten,
+      actingSessionHeader?.trim() || null,
+    );
   }
 
   /**
@@ -110,6 +118,29 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.reopenProject(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+  }
+
+  /**
+   * The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
+   * applies the coordinator's proposed landing policy edit, bumps policyRevision, and settles the card DONE.
+   * Refused LANDING_POLICY_OWNER_CHANNEL_ONLY to any request carrying an acting session, and refused to
+   * personal access tokens (`@PatForbidden('OWNER_INTERACTIVE')`).
+   */
+  @Post(':id/apply-landing-policy')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @HttpCode(HttpStatus.OK)
+  applyLandingPolicy(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.applyLandingPolicyChange(
+      user.userId,
+      id,
+      actingSession(request.headers),
+      ownerRequestClient(client),
+    );
   }
 
   /**

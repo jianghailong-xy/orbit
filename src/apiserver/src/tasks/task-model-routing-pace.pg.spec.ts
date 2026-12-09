@@ -136,7 +136,7 @@ test('quota timing reaches routeTaskRun through the real input builder, and the 
         [marker.subject, marker.provider, marker.model, marker.bucket, Math.round(marker.utilization as number), marker.ownDeficit],
         [`runner:${runnerId}:antigravity:default`, 'antigravity', HYDROGEN, 'gemini-weekly', 4, -5],
       );
-      assert.equal(plan.policyVersion, 9);
+      assert.equal(plan.policyVersion, 10);
       assert.equal(eligibleOf(plan), true);
 
       // The cap, within one batch (one in two of the eligible first runs, counting the one decided): the 2nd eligible

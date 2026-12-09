@@ -1049,6 +1049,36 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # The web gateway's internal TLS listener (gateway/internal-listener/README.md). Its certificate's end is written by
+  # certbot's deploy hook as a textfile metric, only where a deployment runs the listener: no data must never alert.
+  # certbot renews 30 days before the end, so 14 days left means two weeks of failed renewals.
+  - orgId: 1
+    name: orbit-gateway-internal-tls-expiring
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-gateway-internal-tls-expiring
+        title: 'Internal gateway certificate expires within 14 days'
+        condition: C
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The internal listener''s certificate ends in less than 14 days'
+          description: 'The certificate the web gateway serves on its internal TLS listener ends within 14 days, so certbot has failed to renew it, or its deploy hook to install it, for two weeks. When it ends, managed runners that reach the deployment over the internal route cannot connect. On the gateway''s host, run certbot renew and read /var/log/letsencrypt/letsencrypt.log.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min(orbit_gateway_internal_tls_not_after_seconds) - time()', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1209600]}}]}
   # The image registry's own metrics (job registry; docs/self-hosting.md, "The image registry"). A deployment with no
   # registry target, and no volume claim orbit-registry/registry-data, has no data for any of these, which must never
   # alert. handler="base" is /v2/ alone, which the kubelet's probes ask every few seconds: it is left out of the 5xx

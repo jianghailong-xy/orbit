@@ -180,10 +180,12 @@ class ClaudeRegionDeviceTest : IncrementDeviceTest() {
     @Test fun theProviderMenu() = journey {
         openHeld()
         compose.onNodeWithTag("composer-model").performClick()
+        await("Provider submenu trigger") { exists(hasTestTag("composer-provider")) }
+        compose.onNodeWithTag("composer-provider").performClick()
         await("the Provider part") { exists(hasText("Personal Max — Region not supported"), unmerged = true) }
         verify("Work too", exists(hasText("Work — Region not supported"), unmerged = true))
         verify("no fix named", !exists(hasText("Region not supported →", substring = true), unmerged = true))
-        verify("no Claude accounts under the sign-in", !exists(hasText("Automatic", substring = true) and hasAnyAncestor(isDialog()), unmerged = true))
+        verify("no Claude accounts under the sign-in", !exists(hasText("Automatic", substring = true) and hasAnyAncestor(isPopup()), unmerged = true))
         runCatching { compose.onNode(hasText("Local vLLM") and hasClickAction()).performScrollTo() }
         capture("5-provider-menu")
     }

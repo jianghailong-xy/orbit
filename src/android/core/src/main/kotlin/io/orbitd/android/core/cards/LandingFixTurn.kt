@@ -23,8 +23,24 @@ object LandingFixCopy {
     fun landingAgain(sha: String) = "Landing $sha again"
 }
 
-/** One landing-fix turn, read from its words. [state] is `CONFLICT` or `CHECK_FAILED`; [failure] the sentence that says what failed,
- *  without its colon; [quoted] the files that conflicted or the failure lines the check printed; [steps] the three numbered steps;
+/** One failing runtime verifier (`AGENT_CHECK`) step quoted in a candidate landing-fix turn (§8.1). */
+data class LandingFixAgentCheck(
+    val name: String,
+    val status: String,
+    val summary: String,
+)
+
+/** One copied verifier evidence attachment named in a candidate landing-fix turn (§8.1). */
+data class LandingFixEvidenceFile(
+    val name: String,
+    val label: String?,
+    val mimeType: String,
+    val fileId: String,
+    val stepName: String,
+)
+
+/** One landing-fix turn, read from its words. [state] is `CONFLICT`, `CHECK_FAILED`, or `AGENT_CHECK_FAILED`; [failure] the sentence that says what failed,
+ *  without its colon; [quoted] the files that conflicted or the failure lines the check printed; [steps] the numbered steps;
  *  [landingSessionId] the landing it names (`The full record: landing <id>.`), null when it names none. */
 data class LandingFixTurn(
     val taskTitle: String,
@@ -35,23 +51,32 @@ data class LandingFixTurn(
     val quoted: List<String>,
     val steps: List<String>,
     val landingSessionId: String?,
+    val candidateId: String? = null,
+    val agentChecks: List<LandingFixAgentCheck> = emptyList(),
+    val evidenceFiles: List<LandingFixEvidenceFile> = emptyList(),
 ) {
     /** The target as the card says it: a project branch is `the project branch`, which the title already names; anything else by name. */
     val targetWords: String get() = if (target.startsWith("project/")) LandingFixCopy.THE_PROJECT_BRANCH else target
+    val isAgentCheckFailure: Boolean get() = state == "AGENT_CHECK_FAILED" || agentChecks.isNotEmpty()
 }
 
 object LandingFixTurns {
     private val HEAD = Regex("^Orbit could not land your work for \"(.*)\" on (\\S+)\\.$")
+    private val CANDIDATE_HEAD = Regex("^Orbit could not land your work for \"(.*)\" into (\\S+) \\(candidate (\\S+)\\)\\.$")
     private val CONFLICT = Regex("^Conflict while (rebasing onto|merging into|syncing \\S+ into) (\\S+?)(?: at ([0-9a-f]{7,40}))?:$")
+    private val CANDIDATE_CONFLICT = Regex("^Conflict while preparing the candidate on (\\S+?)(?: at ([0-9a-f]{7,40}))?:$")
     /** `The check "<label>"[ (<command>)] failed on the combined tree[ (<sha>)], exit <n>:` — the command may hold anything. */
     private val CHECK = Regex("^The check \".*\" (?:\\(.*\\) )?failed on the combined tree.*:$")
+    private val AGENT_CHECK_LINE = Regex("^- (.+?) \\((FAILED|INCONCLUSIVE|NEEDS_OWNER)\\): (.+)$")
+    private val EVIDENCE_LINE = Regex("^- (.+?)(?: — (.+?))? \\(([^,]+), fileId: (\\S+), step: (.+)\\)$")
     private val RECORD = Regex("^The full record: landing (\\S+)\\.$")
     private val STEP = Regex("^([123])\\. (.+)$")
 
-    /** Whether [text] is a landing-fix turn's words: the head, a failure, and the three steps under it. */
+    /** Whether [text] is a landing-fix turn's words: either the legacy job shape or the Phase 2 candidate failure shape. */
     fun parse(text: String?): LandingFixTurn? {
         if (text == null || !text.startsWith(LandingFixCopy.HEAD)) return null
         val lines = text.replace("\r", "").split("\n")
+        CANDIDATE_HEAD.matchEntire(lines.first())?.let { return parseCandidate(lines, it) }
         val head = HEAD.matchEntire(lines.first()) ?: return null
         val pushed = lines.indexOfFirst { it.startsWith("Nothing was pushed.") }.takeIf { it > 1 } ?: return null
         val failure = lines.subList(1, pushed).filter { it.isNotBlank() }
@@ -70,6 +95,83 @@ object LandingFixTurns {
         val landing = lines.firstNotNullOfOrNull { RECORD.matchEntire(it)?.groupValues?.get(1) }?.takeIf { it != "not" }
         return LandingFixTurn(head.groupValues[1], head.groupValues[2], state, first.removeSuffix(":"),
             conflict?.groupValues?.get(3)?.takeIf { it.isNotEmpty() }, quoted, steps, landing)
+    }
+
+    private fun parseCandidate(lines: List<String>, head: MatchResult): LandingFixTurn? {
+        val mergedIdx = lines.indexOfFirst { it.startsWith("Nothing was merged.") }.takeIf { it > 1 } ?: return null
+        val body = lines.subList(1, mergedIdx).filter { it.isNotBlank() }
+        if (body.isEmpty()) return null
+        val steps = lines.drop(mergedIdx).mapNotNull { STEP.matchEntire(it)?.groupValues?.get(2) }
+        if (steps.size < 2) return null
+        val landing = lines.firstNotNullOfOrNull { RECORD.matchEntire(it)?.groupValues?.get(1) }?.takeIf { it != "not" }
+        val taskTitle = head.groupValues[1]
+        val target = head.groupValues[2]
+        val candidateId = head.groupValues[3]
+
+        val conflict = CANDIDATE_CONFLICT.matchEntire(body.first())
+        if (conflict != null) {
+            val files = body.drop(1).flatMap { it.split(", ") }.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("(") }
+            return LandingFixTurn(
+                taskTitle = taskTitle,
+                target = target,
+                state = "CONFLICT",
+                failure = body.first().removeSuffix(":"),
+                targetSha = conflict.groupValues[2].takeIf { it.isNotEmpty() },
+                quoted = files,
+                steps = steps,
+                landingSessionId = landing,
+                candidateId = candidateId,
+            )
+        }
+
+        val quoted = mutableListOf<String>()
+        val agentChecks = mutableListOf<LandingFixAgentCheck>()
+        val evidence = mutableListOf<LandingFixEvidenceFile>()
+        var section = ""
+        for (line in body) {
+            when {
+                line == "Failing shell verification step(s):" -> section = "SHELL"
+                line == "Failing runtime verifier check(s):" -> section = "AGENT"
+                line.startsWith("Copied verifier evidence attached to this turn") -> section = "EVIDENCE"
+                section == "AGENT" -> {
+                    val m = AGENT_CHECK_LINE.matchEntire(line)
+                    if (m != null) agentChecks += LandingFixAgentCheck(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                    else quoted += line
+                }
+                section == "EVIDENCE" -> {
+                    val m = EVIDENCE_LINE.matchEntire(line)
+                    if (m != null) {
+                        evidence += LandingFixEvidenceFile(
+                            name = m.groupValues[1],
+                            label = m.groupValues[2].takeIf { it.isNotEmpty() },
+                            mimeType = m.groupValues[3],
+                            fileId = m.groupValues[4],
+                            stepName = m.groupValues[5],
+                        )
+                    }
+                }
+                line != "  Log tail:" -> quoted += line
+            }
+        }
+        val state = if (agentChecks.isNotEmpty()) "AGENT_CHECK_FAILED" else "CHECK_FAILED"
+        val headline = when {
+            agentChecks.isNotEmpty() -> agentChecks.first().let { "${it.name} failed: ${it.summary}" }
+            body.first().startsWith("Policy Gate verdict failed:") -> body.first()
+            else -> body.first().removeSuffix(":")
+        }
+        return LandingFixTurn(
+            taskTitle = taskTitle,
+            target = target,
+            state = state,
+            failure = headline,
+            targetSha = null,
+            quoted = quoted,
+            steps = steps,
+            landingSessionId = landing,
+            candidateId = candidateId,
+            agentChecks = agentChecks,
+            evidenceFiles = evidence,
+        )
     }
 
     /**

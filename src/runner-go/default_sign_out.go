@@ -35,7 +35,7 @@ const (
 // empty from a control plane older than sign-out) is a removal.
 const accountRemoveActionSignOut = "sign-out"
 
-// defaultSignOutTimeout bounds one engine's sign-out: a `codex logout` or `kimi logout` that hangs, or a
+// defaultSignOutTimeout bounds one engine's sign-out: a `codex logout` or `kimi acp` logout that hangs, or a
 // Keychain dialog nobody answers, fails the request rather than holding it.
 var defaultSignOutTimeout = 60 * time.Second
 
@@ -120,6 +120,8 @@ func signOutDefault(engine string, force bool, liveSessions []string) error {
 		return removeCredentialFile("Cursor CLI", cursorStoredLoginPath(cursorDefaultAccountDir()))
 	case providerAntigravity:
 		return removeCredentialFile("Antigravity", antigravityTokenFile(antigravityGoogleDir()))
+	case providerGrok:
+		return signOutGrokDefault(ctx)
 	}
 	return fmt.Errorf("this runner cannot sign %s's Default account out", engine)
 }
@@ -147,8 +149,9 @@ func signOutCodexDefault(ctx context.Context) error {
 	return runEngineLogout(ctx, "Codex", bin, nil, func() authState { return codexLoginStatus(ctx, bin, nil) })
 }
 
-// signOutKimiDefault runs `kimi logout` in Default's KIMI_CODE_HOME, which removes the credentials and the
-// managed provider the sign-in added.
+// signOutKimiDefault signs Default out through `kimi acp`'s `logout` RPC in Default's KIMI_CODE_HOME,
+// which removes the OAuth credentials and the managed provider the sign-in added. Kimi Code CLI has
+// no `kimi logout` subcommand.
 func signOutKimiDefault(ctx context.Context) error {
 	bin, ok := lookLoginEngine(providerKimi)
 	if !ok {
@@ -159,8 +162,24 @@ func signOutKimiDefault(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return runEngineLogout(ctx, "Kimi Code", bin, envWithValue(os.Environ(), "KIMI_CODE_HOME", home),
-		func() authState { return kimiSlotLoginStatus(ctx, bin, home) })
+	if _, err := os.Stat(home); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	env := envWithValue(os.Environ(), "KIMI_CODE_HOME", home)
+	logoutErr := kimiACPLogout(ctx, bin, env)
+	switch kimiSlotLoginStatus(ctx, bin, home) {
+	case authNo:
+		return nil
+	case authYes:
+		if logoutErr != nil {
+			return fmt.Errorf("Kimi Code could not sign Default out: %w", logoutErr)
+		}
+		return errors.New("Kimi Code still reports Default signed in after `logout`")
+	}
+	if logoutErr != nil {
+		return fmt.Errorf("Kimi Code could not sign Default out: %w", logoutErr)
+	}
+	return nil
 }
 
 // runEngineLogout runs `<bin> logout` with env (nil: this process's own) and then asks the CLI again: signed

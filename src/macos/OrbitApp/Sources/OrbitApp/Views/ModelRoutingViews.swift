@@ -525,12 +525,25 @@ struct ModelTierCell: View {
             // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
             .multilineTextAlignment(.leading)
         if let path = SubagentSettings.tierPath(provider, model) {
-            #if os(macOS)
-            // The web's words (`.model-tiers-set`): the tier underlined with a dashed rule in its own colour, a click
-            // opening the tier menu.
-            Menu {
-                tierChoices(path)
-            } label: {
+            OrbitMenu(align: .leading, minWidth: 160) {
+                OrbitMenuSection {
+                    for tier in SubagentSettings.tiers {
+                        OrbitMenuAction(tier, selected: model.levels.contains(tier)) {
+                            write(path, tier)
+                        }
+                    }
+                }
+                if SubagentSettings.menuOffersClear(provider, model) {
+                    OrbitMenuSection {
+                        OrbitMenuAction(SubagentSettings.clear, systemImage: "trash", role: .destructive) {
+                            write(path, nil)
+                        }
+                    }
+                }
+            } label: { _ in
+                #if os(macOS)
+                // The web's words (`.model-tiers-set`): the tier underlined with a dashed rule in its own colour, a click
+                // opening the tier menu.
                 text
                     .lineLimit(2)
                     .padding(.bottom, 1)
@@ -542,40 +555,24 @@ struct ModelTierCell: View {
                             .frame(height: 1)
                     }
                     .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Tier of \(model.model)")
-            .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
-            #else
-            Menu {
-                tierChoices(path)
-            } label: {
+                #else
                 HStack(spacing: 3) {
                     text
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
+                #endif
             }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
+            #if os(macOS)
+            .fixedSize()
+            .help("Tier of \(model.model)")
+            #else
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
             #endif
+            .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
         } else {
             text
-        }
-    }
-
-    @ViewBuilder private func tierChoices(_ path: String) -> some View {
-        ForEach(SubagentSettings.tiers, id: \.self) { tier in
-            Button(tier) { write(path, tier) }
-        }
-        if SubagentSettings.menuOffersClear(provider, model) {
-            Button(SubagentSettings.clear, role: .destructive) { write(path, nil) }
         }
     }
 
@@ -653,6 +650,8 @@ struct SettingsMacRoutingPage: View {
     @State private var view: ReportView = .subagents
     @State private var report: SubagentRoutingReport?
     @State private var reportFailure: String?
+    /// How many task runs went to a subscription behind pace; nil until read, and when it can't be.
+    @State private var quotaPaceRuns: Int?
     @State private var showsIdle = false
     @State private var open: Set<String> = []
 
@@ -679,6 +678,7 @@ struct SettingsMacRoutingPage: View {
         }
         .task { await model.agents?.loadSubagentTiers() }
         .task(id: ReportKey(period: period, agentID: agentID)) { await loadReport() }
+        .task(id: ReportKey(period: period, agentID: agentID)) { await loadQuotaPace() }
     }
 
     private func seed() {
@@ -699,6 +699,14 @@ struct SettingsMacRoutingPage: View {
         } catch {
             reportFailure = APIClient.failureReason(error)
         }
+    }
+
+    private func loadQuotaPace() async {
+        quotaPaceRuns = nil
+        guard let agents = model.agents else { return }
+        let report = try? await agents.taskRoutingReport(period, agentID: agentID == Self.allAgents ? nil : agentID)
+        guard !Task.isCancelled else { return }
+        quotaPaceRuns = report?.quotaPaceRuns
     }
 
     // MARK: Routing
@@ -735,6 +743,16 @@ struct SettingsMacRoutingPage: View {
         let subagents = report?.subagents ?? []
         let workflows = report?.workflows ?? []
         return SettingsMacSection(title: ModelRouting.modelsHeader, action: AnyView(filters)) {
+            if let quotaPaceRuns {
+                // Web `.routing-report-pace`: its 13 pt lines are 21 pt apart.
+                Text(ModelRouting.quotaPaceSentence(runs: quotaPaceRuns, period: period))
+                    .font(.orbitSubtext)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .lineSpacing(5)
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SettingsMacTabs(tabs: [(ReportView.subagents, "SubAgents", subagents.reduce(0) { $0 + $1.runs }),
                                    (ReportView.workflows, "Workflows", workflows.reduce(0) { $0 + $1.runs })],
                             selection: $view)
@@ -767,6 +785,7 @@ struct SettingsMacRoutingPage: View {
                     Task {
                         await agents?.loadSubagentTiers()
                         await loadReport()
+                        await loadQuotaPace()
                     }
                 }
                 .buttonStyle(MacWebButtonStyle(small: true))
