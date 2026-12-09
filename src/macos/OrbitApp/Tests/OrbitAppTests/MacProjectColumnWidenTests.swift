@@ -6,7 +6,7 @@ import OrbitKit
 
 /// Owner 2026-12-09: unfolding the project sessions column in a window too narrow to dock it widens
 /// the window so the column docks beside the conversation, instead of floating over it; folding it
-/// gives the width back. Drives a real key window through the conversation header's toggle and
+/// gives the width back. Drives a real window through the conversation header's toggle and
 /// keeps a window snapshot of each step in `src/macos/build/evidence/project-column-widen`.
 @MainActor
 final class MacProjectColumnWidenTests: XCTestCase {
@@ -70,8 +70,6 @@ final class MacProjectColumnWidenTests: XCTestCase {
         app.nav.enterProjectSessions(SessionProjectAddress(projectID: "proj-1", agentID: "agent-1", view: .open))
 
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
         let screen = try XCTUnwrap(NSScreen.main, "no screen: this test needs a logged-in GUI session")
         let visible = screen.visibleFrame
         let size = NSSize(width: width, height: 720)
@@ -85,10 +83,8 @@ final class MacProjectColumnWidenTests: XCTestCase {
         window.setFrame(frame, display: true)
         window.makeKeyAndOrderFront(nil)
         pump(0.5)
-        guard NSApp.keyWindow === window else {
-            window.orderOut(nil)
-            throw XCTSkip("the test window did not become key (no active GUI session); widening reads the key window")
-        }
+        // No logged-in desktop on a runner means no key window; press the button in this one.
+        app.macProjectColumnHostWindow = { [weak window] in window }
         return Fixture(app: app, window: window, visible: visible)
     }
 

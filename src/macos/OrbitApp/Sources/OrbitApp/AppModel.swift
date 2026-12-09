@@ -4579,12 +4579,14 @@ final class AppModel {
     /// so folding the column gives the width back unless the window was moved or resized since.
     @ObservationIgnored private weak var macProjectColumnWidenedWindow: NSWindow?
     @ObservationIgnored private var macProjectColumnWidened: (before: NSRect, after: NSRect)?
+    /// The window the column's header button was pressed in; a test points it at its own window.
+    @ObservationIgnored var macProjectColumnHostWindow: () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow }
 
     /// Unfolding the column while the conversation is too narrow for it widens the window by the
     /// shortfall so it docks beside the conversation; only when the screen has no room left (or the
     /// window is full screen) does it float over the conversation instead.
     private func widenMacWindowForProjectColumn() {
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+        guard let window = macProjectColumnHostWindow(),
               !window.styleMask.contains(.fullScreen),
               let visible = window.screen?.visibleFrame,
               let detailWidth = macProjectColumnDetailWidth,
