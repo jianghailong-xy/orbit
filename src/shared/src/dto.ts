@@ -4022,6 +4022,10 @@ export interface ClaimedSession {
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
+  /** Present only for isolated Agent-First Landing sessions (`POLICY_GATE` or `LANDING_VERIFIER`,
+   *  docs/design/agent-first-landing.md §6.1, §6.4, §9.2). Injected as ORBIT_SESSION_ROLE so the
+   *  runner strips write git credentials, enforces strict MCP allowlists, and runs CHECK_MUTATED_TREE. */
+  openedBy?: string;
   /** How many spawn links sit above this session (a root is 0), injected as
    *  ORBIT_SPAWN_DEPTH. `orbit mcp` halves its session_create(wait) budget per level so a
    *  nested wait always finishes inside the wait that is waiting on it. */
@@ -4544,6 +4548,8 @@ export interface ReclaimSession {
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
+  /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */
+  openedBy?: string;
   /** Fresh runner/session-bound proof for the runner's private credential store. */
   orchestrationToken?: string;
   /** The SOURCE snapshot, cf. ClaimedSession.source. On reclaim it is read, never re-derived

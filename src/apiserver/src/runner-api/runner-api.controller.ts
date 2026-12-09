@@ -5166,6 +5166,8 @@ export class RunnerApiController {
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
         ...(s.scheduleRunId ? { scheduleRun: true } : {}),
+        // cf. the claim path: isolated Agent-First Landing sessions enforce strict role isolation on reclaim too.
+        ...(s.openedBy === 'POLICY_GATE' || s.openedBy === 'LANDING_VERIFIER' ? { openedBy: s.openedBy } : {}),
         // Read, never re-derived (SR29). A session already PINNED comes back on the SHA its first
         // claim froze, whatever the binding's configuration or the ref's tip have done since —
         // that is what makes a runner restart a continuation of the same run rather than a new one
