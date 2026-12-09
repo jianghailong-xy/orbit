@@ -10702,6 +10702,7 @@ button.chat-jump-start:hover {
   position: absolute;
   top: 6px;
   right: 6px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -13268,6 +13269,24 @@ button.chat-jump-start:hover {
   border: none;
   padding: 0;
   font-size: 12.5px;
+}
+/* Fenced Mermaid diagram inside session Markdown: match `.md pre`'s outer frame and isolate
+   Mermaid's <foreignObject> labels from `.md`'s prose margins and emergency word breaks. */
+.md .md-diagram {
+  margin: 8px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow-wrap: normal;
+  line-height: 1.5;
+}
+.md .md-diagram p {
+  margin: 0;
+}
+.md .md-diagram code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
 }
 /* Inline code in prose, a conversation's or a wiki document's (lib/codeWords): a word stays whole, and a line may end
    before the code. */

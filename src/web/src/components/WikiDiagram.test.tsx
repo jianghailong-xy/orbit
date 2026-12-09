@@ -176,4 +176,43 @@ describe("a section's diagram", () => {
     expect(container.querySelector('figure')).toBeNull();
     expect(container.querySelector('pre.wk-dc-code code')?.textContent).toBe(SOURCE);
   });
+
+  it('suppresses Mermaid error DOM leaks and supports custom className and fallback', async () => {
+    mermaid.render.mockRejectedValueOnce(new Error('Parse error'));
+    await act(async () =>
+      root.render(
+        <WikiDiagram
+          source={TURNED}
+          className="wk-dc-diagram md-diagram"
+          fallback={<pre data-fallback="yes"><code>{TURNED}</code></pre>}
+        />,
+      ),
+    );
+    await settle();
+    expect(mermaid.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ suppressErrorRendering: true }));
+    expect(container.querySelector('pre[data-fallback="yes"] code')?.textContent).toBe(TURNED);
+  });
+
+  it('serializes concurrent renders so simultaneous diagrams do not overlap', async () => {
+    let active = 0;
+    let maxActive = 0;
+    mermaid.render.mockImplementation(async (_id: string, source: string) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return { svg: `<svg data-src="${source}"></svg>` };
+    });
+    await act(async () =>
+      root.render(
+        <div>
+          <WikiDiagram source="flowchart TD\n  A --> B" />
+          <WikiDiagram source="flowchart TD\n  C --> D" />
+        </div>,
+      ),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(container.querySelectorAll('figure svg')).toHaveLength(2);
+    expect(maxActive).toBe(1);
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { WIKI_DOC_DIAGRAM } from '../lib/wikiDocs';
 
 type Theme = 'light' | 'dark';
@@ -6,11 +6,19 @@ type Mermaid = (typeof import('mermaid'))['default'];
 type MermaidConfig = Parameters<Mermaid['initialize']>[0];
 
 let loading: Promise<Mermaid> | null = null;
+let renderQueue: Promise<unknown> = Promise.resolve();
 
 /** Mermaid, loaded the first time a page has a diagram to draw: its own chunk, which no other page pays for. */
 function mermaid(): Promise<Mermaid> {
   loading ??= import('mermaid').then((module) => module.default);
   return loading;
+}
+
+/** Mermaid shares global config across `initialize` and `render`, so serialize concurrent diagrams. */
+function enqueueRender<T>(job: () => Promise<T>): Promise<T> {
+  const next = renderQueue.then(job, job);
+  renderQueue = next.then(() => undefined, () => undefined);
+  return next;
 }
 
 /** The page's theme as `<html data-theme>` has it (lib/theme.tsx), followed as it changes. */
@@ -45,6 +53,7 @@ export function wikiDiagramOptions(dark: boolean, fontFamily: string): MermaidCo
   const c = dark ? WIKI_DIAGRAM_COLORS.dark : WIKI_DIAGRAM_COLORS.light;
   return {
     startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base', fontFamily,
+    suppressErrorRendering: true,
     themeVariables: { darkMode: dark, fontSize: '13px', primaryColor: c.fill, mainBkg: c.fill, primaryBorderColor: c.border, nodeBorder: c.border,
       primaryTextColor: c.text, nodeTextColor: c.text, textColor: c.text, lineColor: c.line, clusterBkg: c.group, clusterBorder: c.groupBorder, titleColor: c.label },
     flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },
@@ -162,7 +171,15 @@ function useRoom(element: HTMLElement | null): number | null {
  * to bottom when that is narrower; one still wider scrolls rather than shrinking its words. Its source shows as code
  * when it does not draw.
  */
-export function WikiDiagram({ source }: { source: string }) {
+export function WikiDiagram({
+  source,
+  className = 'wk-dc-diagram',
+  fallback,
+}: {
+  source: string;
+  className?: string;
+  fallback?: ReactNode;
+}) {
   const theme = usePageTheme();
   const id = `wk-diagram-${useId().replace(/[^A-Za-z0-9_-]/gu, '')}`;
   const [figure, setFigure] = useState<HTMLElement | null>(null);
@@ -170,15 +187,17 @@ export function WikiDiagram({ source }: { source: string }) {
   const [drawn, setDrawn] = useState<{ written: Picture; turned: Picture | null } | 'failed' | null>(null);
   useEffect(() => {
     let live = true;
-    void (async () => {
+    void enqueueRender(async () => {
+      if (!live) return null;
       const draw = await mermaid();
+      if (!live) return null;
       draw.initialize(wikiDiagramOptions(theme === 'dark', getComputedStyle(document.body).fontFamily));
       const written = picture((await draw.render(id, source)).svg);
       const turnedSource = wikiDiagramTurned(source);
       const turned = turnedSource === null ? null : await draw.render(`${id}-tb`, turnedSource).then(({ svg }) => picture(svg), () => null);
       return { written, turned };
-    })().then(
-      (pictures) => live && setDrawn(pictures),
+    }).then(
+      (pictures) => live && pictures && setDrawn(pictures),
       () => live && setDrawn('failed'),
     );
     return () => {
@@ -186,7 +205,7 @@ export function WikiDiagram({ source }: { source: string }) {
     };
   }, [id, source, theme]);
   if (drawn === 'failed') {
-    return (
+    return fallback ?? (
       <pre className="wk-dc-code">
         <code>{source}</code>
       </pre>
@@ -197,7 +216,7 @@ export function WikiDiagram({ source }: { source: string }) {
   return (
     <figure
       ref={setFigure}
-      className="wk-dc-diagram"
+      className={className}
       role="img"
       aria-label={WIKI_DOC_DIAGRAM}
       aria-busy={drawn === null}

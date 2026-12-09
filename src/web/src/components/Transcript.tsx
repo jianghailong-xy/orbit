@@ -233,6 +233,7 @@ export const ArtifactResolverContext =
 // signed out: the page's resolver answers for every AppLink and SameOriginLink in the tree.
 export { PublicLinkResolverCtx, type PublicLinkResolver } from '../lib/publicLinks';
 import Markdown from './Markdown';
+import { WikiDiagram } from './WikiDiagram';
 import {
   canonicalId,
   loneReference,
@@ -4651,18 +4652,58 @@ function GroupedChatImage({
 // react-markdown AST isn't re-parsed for messages that didn't change.
 // `highlight` is off while streaming — re-highlighting the whole doc on every chunk
 // is the expensive part, and code isn't complete mid-stream anyway.
+/** Whether fenced `mermaid` blocks inside `<MD>` should draw as diagrams (off while streaming or exporting). */
+const MdDiagramCtx = createContext(false);
+
+function hastText(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const n = node as { type?: unknown; value?: unknown; children?: unknown[] };
+  if (n.type === 'text' && typeof n.value === 'string') return n.value;
+  if (Array.isArray(n.children)) return n.children.map(hastText).join('');
+  return '';
+}
+
+function mermaidSourceFromPre(node: unknown): string | null {
+  if (!node || typeof node !== 'object') return null;
+  const children = (node as { children?: unknown[] }).children;
+  if (!Array.isArray(children)) return null;
+  const code = children.find(
+    (c): c is { type: string; tagName: string; properties?: { className?: unknown }; children?: unknown[] } =>
+      Boolean(
+        c &&
+          typeof c === 'object' &&
+          (c as { type?: unknown }).type === 'element' &&
+          (c as { tagName?: unknown }).tagName === 'code',
+      ),
+  );
+  if (!code) return null;
+  const rawClass = code.properties?.className;
+  const classes = Array.isArray(rawClass)
+    ? rawClass.filter((c): c is string => typeof c === 'string')
+    : typeof rawClass === 'string'
+      ? rawClass.split(/\s+/u)
+      : [];
+  if (!classes.some((c) => /^language-mermaid$/iu.test(c))) return null;
+  const source = hastText(code).replace(/^\n+|\n+$/gu, '');
+  return source.trim() ? source : null;
+}
+
 // A fenced code block rendered with a hover copy button pinned to its top-right corner. The
 // block itself is the hover area and the button sits inside it, so the pointer never leaves on
 // the way over. Copy reads the rendered <pre>'s textContent — highlight.js spans flatten back
 // to exactly the raw code, so "copy this whole HTML and save as a file" gets clean source.
-function CodeBlock({ children }: any) {
+// A fenced `mermaid` block renders as a diagram (WikiDiagram) once complete, keeping the copy
+// button for its source and falling back to `<pre>` if Mermaid cannot draw it.
+function CodeBlock({ node, children }: any) {
   const preRef = useRef<HTMLPreElement>(null);
+  const renderDiagrams = useContext(MdDiagramCtx);
+  const diagramSource = renderDiagrams ? mermaidSourceFromPre(node) : null;
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedReset.current), []);
   const copy = () => {
-    const text = preRef.current?.textContent ?? '';
+    const text = diagramSource ?? preRef.current?.textContent ?? '';
     if (!text) return;
     void copyText(text).then((ok) => {
       if (!ok) return;
@@ -4683,7 +4724,15 @@ function CodeBlock({ children }: any) {
           {copied ? <CheckOutlined /> : <CopyOutlined />}
         </button>
       </Tooltip>
-      <pre ref={preRef}>{children}</pre>
+      {diagramSource !== null ? (
+        <WikiDiagram
+          source={diagramSource}
+          className="wk-dc-diagram md-diagram"
+          fallback={<pre ref={preRef}>{children}</pre>}
+        />
+      ) : (
+        <pre ref={preRef}>{children}</pre>
+      )}
     </div>
   );
 }
@@ -5183,22 +5232,24 @@ export const MD = memo(function MD({
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
-      <MdTailCtx.Provider value={tail}>
-        <Markdown
-          remarkPlugins={plugins}
-          rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
-          urlTransform={transcriptUrlTransform}
-          components={{
-            pre: CodeBlock,
-            img: MarkdownImage,
-            a: MarkdownLink,
-            ...orbitLinkCardComponents,
-            ...({ [MD_TAIL_TAG]: MdTail } as unknown as MarkdownComponents),
-          }}
-        >
-          {children}
-        </Markdown>
-      </MdTailCtx.Provider>
+      <MdDiagramCtx.Provider value={highlight && !exporting}>
+        <MdTailCtx.Provider value={tail}>
+          <Markdown
+            remarkPlugins={plugins}
+            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
+            urlTransform={transcriptUrlTransform}
+            components={{
+              pre: CodeBlock,
+              img: MarkdownImage,
+              a: MarkdownLink,
+              ...orbitLinkCardComponents,
+              ...({ [MD_TAIL_TAG]: MdTail } as unknown as MarkdownComponents),
+            }}
+          >
+            {children}
+          </Markdown>
+        </MdTailCtx.Provider>
+      </MdDiagramCtx.Provider>
     </div>
   );
 });
