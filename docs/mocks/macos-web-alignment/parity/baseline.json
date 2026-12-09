@@ -34,9 +34,83 @@
         22,
         22
       ]
+    ],
+    "task-panel-run-card-*-web": [
+      [
+        305,
+        207,
+        24,
+        24
+      ],
+      [
+        514,
+        385,
+        34,
+        18
+      ]
+    ],
+    "task-panel-run-card-1800x1000-web": [
+      [
+        1215,
+        30,
+        20,
+        22
+      ]
+    ],
+    "task-panel-run-card-*-mac": [
+      [
+        296,
+        220,
+        22,
+        22
+      ],
+      [
+        505,
+        390,
+        34,
+        18
+      ],
+      [
+        231,
+        323,
+        18,
+        22
+      ]
+    ],
+    "task-panel-project-1100x720-mac": [
+      [
+        820,
+        700,
+        340,
+        14
+      ]
+    ],
+    "task-panel-over-*-mac": [
+      [
+        231,
+        323,
+        18,
+        22
+      ]
+    ],
+    "task-panel-project-*-mac": [
+      [
+        231,
+        323,
+        18,
+        22
+      ]
+    ],
+    "task-panel-failed-*-mac": [
+      [
+        231,
+        323,
+        18,
+        22
+      ]
     ]
   },
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time.",
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 509–535 y 394–404); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time.",
   "accepted": [
     {
       "page": "shell",
