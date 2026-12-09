@@ -229,7 +229,7 @@ Runs      git fetch, git commit, npm view, WebFetch, and 1 exact command        
           Runs code from the repository: python3 -m unittest
           Anything else is refused, not asked.
 Changes   src/runner-go/engines/**, docs/engine-versions.md
-Costs     Up to 7 runs a week, 30 min each
+Costs     Up to 7 runs a week
 Today     Codex 0.169.0, same as pinned. Nothing to report.
 
 You'll hear about new versions and failures only.                              [Not now]  [Create]

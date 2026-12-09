@@ -17,8 +17,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 // A11-9 (iOS 6b4bef713, 39adc7561): the merge into main lives on the project's sessions page — its card under the progress card; the
 // merges already made are rows of the project's Landings window (owner 2026-10-27) — and the coordinator conversation keeps one line
@@ -96,15 +94,15 @@ object ProjectMergeCard {
 data class ProjectTimelineSection(val id: String, val title: String, val sessions: List<DirectorySession>)
 
 object ProjectTimeline {
-    /** The sessions keep the order they are given in (the page's load sorts them by last activity, newest first). The buckets and their
-     * titles are the list's own, without Pinned: the project's page has none. */
+    /** The buckets and their titles are the list's own, without Pinned: the project's page has none. Each is placed and ordered by
+     * listedAt (createdAt when null), then createdAt, then id, as the rows' times read (contracts/session-list-order.fixtures.json). */
     fun sections(sessions: List<DirectorySession>, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): List<ProjectTimelineSection> {
         val today = now.atZone(zone).toLocalDate()
         val buckets = List(recencyTitles.size) { mutableListOf<DirectorySession>() }
-        for (session in sessions) {
-            val at = (session.lastTurnAt ?: session.createdAt)?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            buckets[recencyBucket(at, today, zone)] += session
-        }
+        val created = { s: DirectorySession -> runCatching { Instant.parse(s.createdAt) }.getOrNull() ?: Instant.MIN }
+        val ordered = sessions.sortedWith(compareByDescending<DirectorySession> { it.listedInstant() ?: Instant.MIN }
+            .thenByDescending(created).thenBy { it.id })
+        for (session in ordered) buckets[recencyBucket(session.listedInstant(), today, zone)] += session
         return buckets.mapIndexedNotNull { i, rows -> if (rows.isEmpty()) null else ProjectTimelineSection("time:$i", recencyTitles[i], rows) }
     }
 }
@@ -139,8 +137,6 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
     /** The project's open items, or null until read: a blocked candidate's holder is one of them. */
     var openItems by mutableStateOf<JsonObject?>(null); private set
     private var criteria by mutableStateOf<List<JsonObject>>(emptyList())
-    /** The project's Automatic (`coordinatorEnabled`), off the same document read as the criteria; null until that read answers. */
-    var automatic by mutableStateOf<Boolean?>(null); private set
     private var mergedReadAt: Instant? = null
     private var itemsReadAt: Instant? = null
     private var criteriaReadAt: Instant? = null
@@ -172,7 +168,7 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
             mergedRead?.await()?.let { if (mine == generation) { merged = it; mergedReadAt = clock() } }
             itemsRead?.await()?.let { if (mine == generation) { openItems = it; itemsReadAt = clock() } }
             criteriaRead?.await()?.let { if (mine == generation) {
-                criteria = it.objects("acceptanceCriteriaItems"); automatic = (it["coordinatorEnabled"] as? JsonPrimitive)?.booleanOrNull
+                criteria = it.objects("acceptanceCriteriaItems")
                 criteriaReadAt = clock()
             } }
         }

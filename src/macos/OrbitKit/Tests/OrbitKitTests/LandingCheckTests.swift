@@ -11,57 +11,54 @@ final class LandingCheckTests: XCTestCase {
             root = parent
         }
         let web = try String(contentsOf: root.appendingPathComponent("src/web/src/lib/landingCheck.ts"), encoding: .utf8)
-        let pairs: [(String, String)] = [
-            ("LABEL", LandingCheckCopy.label),
-            ("CONFIRM_TITLE", LandingCheckCopy.confirmTitle),
-            ("CONFIRM_ACTION", LandingCheckCopy.confirmAction),
-            ("COMMAND", LandingCheckCopy.command),
-            ("TIMEOUT", LandingCheckCopy.timeout),
-            ("HINT", LandingCheckCopy.hint),
-            ("INHERITS", LandingCheckCopy.inherits),
-            ("COMMAND_PLACEHOLDER", LandingCheckCopy.commandPlaceholder),
-            ("INHERITS_TIMEOUT", LandingCheckCopy.inheritsTimeout),
-            ("TIMEOUT_PLACEHOLDER", LandingCheckCopy.timeoutPlaceholder),
-            ("TIMEOUT_HINT", LandingCheckCopy.timeoutHint),
-            ("MAIN", LandingCheckCopy.main),
-            ("APPLIES", LandingCheckCopy.applies),
-            ("WAITING", LandingCheckCopy.waiting),
-            ("RESUMES", LandingCheckCopy.resumes),
-            ("BASELINE_BODY", LandingCheckCopy.baselineBody),
-            ("HELD", LandingCheckCopy.held),
-            ("UPSTREAM", LandingCheckCopy.upstream),
-            ("TIP", LandingCheckCopy.tip),
-            ("BASELINE", LandingCheckCopy.baseline),
-            ("VIEW_HELD", LandingCheckCopy.viewHeld),
+        // Every copy object the web declares, each held key by key: a key two objects share (`COMMAND`,
+        // `LABEL`) is held in each of them, and an object this table does not know fails. (This guard
+        // came with main's second port of revision 42 part two; kept, pointed at this client's words.)
+        let objects: [String: [(String, String)]] = [
+            "LANDING_CHECK_COPY": [
+                ("LABEL", LandingCheckCopy.label),
+                ("CONFIRM_TITLE", LandingCheckCopy.confirmTitle),
+                ("CONFIRM_ACTION", LandingCheckCopy.confirmAction),
+                ("APPLIES", LandingCheckCopy.applies),
+                ("WAITING", LandingCheckCopy.waiting),
+                ("RESUMES", LandingCheckCopy.resumes),
+                ("BASELINE_BODY", LandingCheckCopy.baselineBody),
+                ("HELD", LandingCheckCopy.held),
+                ("UPSTREAM", LandingCheckCopy.upstream),
+                ("TIP", LandingCheckCopy.tip),
+                ("BASELINE", LandingCheckCopy.baseline),
+                ("VIEW_HELD", LandingCheckCopy.viewHeld),
+            ],
         ]
-        let regex = try NSRegularExpression(pattern: "(?m)^  ([A-Z_]+): '([^']*)',")
-        let keys = regex.matches(in: web, range: NSRange(web.startIndex..., in: web)).compactMap {
-            Range($0.range(at: 1), in: web).map { String(web[$0]) }
+        let block = try NSRegularExpression(pattern: "(?s)export const ([A-Z_]+) = \\{\\n(.*?)\\n\\} as const;")
+        let entry = try NSRegularExpression(pattern: "(?m)^  ([A-Z_]+): '([^']*)',")
+        var declared: [String: [String: String]] = [:]
+        for match in block.matches(in: web, range: NSRange(web.startIndex..., in: web)) {
+            guard let name = Range(match.range(at: 1), in: web).map({ String(web[$0]) }),
+                  let bodyRange = Range(match.range(at: 2), in: web) else { continue }
+            let body = String(web[bodyRange])
+            var keys: [String: String] = [:]
+            for row in entry.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                guard let key = Range(row.range(at: 1), in: body), let value = Range(row.range(at: 2), in: body) else { continue }
+                XCTAssertNil(keys[String(body[key])], "\(name) declares \(body[key]) twice")
+                keys[String(body[key])] = String(body[value])
+            }
+            declared[name] = keys
         }
-        XCTAssertEqual(Set(keys), Set(pairs.map { $0.0 }), "A missing parity counterpart must fail")
-        for (key, value) in pairs { XCTAssertTrue(web.contains("\(key): '\(value)'"), key) }
-        XCTAssertEqual(LandingCheckCopy.inheritedCommand("make all"), "Uses merge check: make all")
-        XCTAssertEqual(LandingCheckCopy.inheritedTimeout(900), "Uses merge check timeout: 900 seconds")
+        XCTAssertEqual(Set(declared.keys), Set(objects.keys), "A copy object without a native counterpart must fail")
+        for (name, pairs) in objects {
+            let keys = declared[name] ?? [:]
+            XCTAssertEqual(Set(keys.keys), Set(pairs.map { $0.0 }), "A missing parity counterpart in \(name) must fail")
+            for (key, value) in pairs { XCTAssertEqual(keys[key], value, "\(name).\(key)") }
+        }
+        // Dead v1 copy objects are pruned from landingCheck.ts.
+        for pruned in ["LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY"] {
+            XCTAssertFalse(web.contains(pruned), "\(pruned) must be removed from landingCheck.ts")
+        }
         XCTAssertEqual(LandingCheckCopy.title("project/payments"), "Baseline checks failing on project/payments")
     }
 
-    func testSettingsDecodeAndWriteExactCommandAndIndependentNulls() throws {
-        let view = try JSONDecoder().decode(ProjectIntegrationView.self, from: Data("""
-            {"landingCheckCommand":"  make fast  ","landingCheckTimeoutSeconds":600,
-             "landingCheckCommandAbsentReason":null,"mergeCheckTimeoutSeconds":900}
-            """.utf8))
-        XCTAssertEqual(view.landingCheckCommand, "  make fast  ")
-        XCTAssertEqual(view.landingCheckTimeoutSeconds, 600)
-        XCTAssertEqual(view.mergeCheckTimeoutSeconds, 900)
-        XCTAssertNil(RunSettings.landingCheckWrite(view, command: "  make fast  ", timeout: 600))
-        let write = try XCTUnwrap(RunSettings.landingCheckWrite(view, command: "", timeout: nil))
-        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(write)) as! [String: Any]
-        XCTAssertTrue(json["landingCheckCommand"] is NSNull)
-        XCTAssertTrue(json["landingCheckTimeoutSeconds"] is NSNull)
-        XCTAssertNil(json["mergeCheckCommand"])
-    }
-
-    func testConfirmationSnapshotPreservesOmittedFieldsAndNullInherits() throws {
+    func testConfirmationSnapshotPreservesOmittedFields() throws {
         let input = try JSONDecoder().decode(JSONValue.self, from: Data("""
             {"currentLandingCheckCommand":"  make fast  ","currentLandingCheckTimeoutSeconds":300,
              "currentMergeCheckCommand":"make all","currentMergeCheckTimeoutSeconds":900,
@@ -71,7 +68,7 @@ final class LandingCheckTests: XCTestCase {
         XCTAssertEqual(preview.commandLine("landing", after: true), "  make fast  ")
         XCTAssertEqual(preview.commandLine("merge", after: true), "make all")
         XCTAssertEqual(preview.budgetLine("landing", after: false), "300 seconds")
-        XCTAssertEqual(preview.budgetLine("landing", after: true), "Uses merge check timeout: 900 seconds")
+        XCTAssertNil(preview.budgetLine("landing", after: true))
     }
 
     func testThreeLandingVerdictsAndBothAttributionsHaveSeparateRows() {

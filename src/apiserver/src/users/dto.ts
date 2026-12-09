@@ -1,7 +1,16 @@
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateBy,
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
+  ValidateBy, ValidateIf,
 } from 'class-validator';
-import { PermissionMode, TRANSLATION_LANGUAGES, type TranslationLanguage } from '@orbit/shared';
+import {
+  MAX_COORDINATOR_LIVENESS_WINDOW_SECONDS,
+  MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS,
+  PermissionMode,
+  TRANSLATION_LANGUAGES,
+  type TranslationLanguage,
+} from '@orbit/shared';
+
+import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
 
 export class CreateUserDto {
   @IsEmail()
@@ -125,6 +134,15 @@ export class UpdatePreferencesDto {
   modelRouting?: boolean;
 
   /**
+   * Optimize For, account-wide (owner, 2026-11-19; board docs/mocks/routing-mode-account): how SubAgents and
+   * smart-selected task runs on every Agent rank providers (common/model-routing-switch.ts optimizeForOf).
+   * Absent means Balance.
+   */
+  @IsOptional()
+  @IsIn(['cost', 'balance', 'intelligence'])
+  optimizeFor?: 'cost' | 'balance' | 'intelligence';
+
+  /**
    * Whether this account's Claude sessions offer the engine's guess at the next message once a
    * turn ends (common/prompt-suggestions-switch.ts). Each guess is one more request on the
    * session's account, so it can be turned off. Default on (absent = on), so the switch is only
@@ -193,6 +211,49 @@ export class UpdatePreferencesDto {
   @IsString({ each: true })
   @MaxLength(200, { each: true })
   subagentBlockedProviders?: string[];
+
+  /**
+   * Whether a task pinned to an account that account health has set aside may run elsewhere
+   * (docs/routing-account-health-design.md §7.5, owner decision Q7 as amended): provider first, then engine, the
+   * tier kept, a named model never swapped, the providers blocked above never reached. One setting for the account,
+   * with no per-task override. Default OFF (absent = off): the pinned task holds, with the pin named.
+   */
+  @IsOptional()
+  @IsBoolean()
+  relaxBlockedPins?: boolean;
+
+  /**
+   * How many tasks a session may create before its creates are put to the owner on a card
+   * (runner-api/session-create-allowance.ts). Absent = unchanged; null = back to the default; 0 = every create
+   * is carded.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_CARD_FREE_TASK_CREATES)
+  cardFreeTaskCreates?: number | null;
+
+  /**
+   * Whether this account's sessions, and its owner's own terminal, may create and wake Orbit Cloud sandboxes
+   * (Settings › Sandboxes, docs/sandbox-design.md §3). Default on (absent = on), read where a create or a wake is
+   * admitted (managed-runners/managed-sandbox-capacity.ts). Turning it off stops every sandbox of the account that
+   * runs, its storage kept (managed-runners/sandbox-control.ts `accountTurnedOff`).
+   */
+  @IsOptional()
+  @IsBoolean()
+  sandboxesEnabled?: boolean;
+
+  /**
+   * Optional account-level coordinator liveness window in seconds for the G3 Platform Dead-Man's
+   * Switch (Agent-First Landing §8.2, R6): how long an open coordinator exception item may sit
+   * with zero coordinator turns or tool activity before surfacing to the account owner. Absent =
+   * unchanged; null = back to the 2-hour platform default (7200s); never per-project in LANDING.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS)
+  @Max(MAX_COORDINATOR_LIVENESS_WINDOW_SECONDS)
+  coordinatorLivenessWindowSeconds?: number | null;
 }
 
 /** Set a user's access role (admin area). */
@@ -205,6 +266,21 @@ export class UpdateRoleDto {
 export class SetDisabledDto {
   @IsBoolean()
   disabled!: boolean;
+}
+
+/**
+ * An account's Drive quota (admin area, docs/mocks/drive-account-quota): the instance default, its own number of bytes
+ * (`bytes`, required then and only then), or no limit.
+ */
+export class SetDriveQuotaDto {
+  @IsIn(['DEFAULT', 'CUSTOM', 'UNLIMITED'])
+  mode!: 'DEFAULT' | 'CUSTOM' | 'UNLIMITED';
+
+  @ValidateIf((dto: SetDriveQuotaDto) => dto.mode === 'CUSTOM' || dto.bytes !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  bytes?: number;
 }
 
 /** View Orbit as another account, read-only (admin area): why, recorded with it. Trimmed server-side, where a blank one is refused. */

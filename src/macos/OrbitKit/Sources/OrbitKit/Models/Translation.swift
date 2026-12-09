@@ -119,6 +119,7 @@ public enum TranslationCopy {
     public static let unavailableTag = "unavailable, messages will wait"
     public static let retry = "Retry"
     public static let sendAsWritten = "Send as written"
+    public static let cancel = "Cancel"
     public static let replyPending = "Translates when the reply is done"
     public static let replyFailed = "Couldn't translate this reply"
     /// Why a held message (or a card answer, `answer: true`) was not sent: the B column of frame 7 of
@@ -174,8 +175,8 @@ public enum BilingualEnglish {
     /// A source line wraps every this many characters, for the count.
     public static let lineChars = 60
 
-    /// The English's prose: a fenced code block is drawn once, in the translation, never again here
-    /// (board mark D). An unclosed fence is left as it is.
+    /// The English's prose: fenced code blocks and images are drawn once, in the translation, never
+    /// again here (board mark D). An unclosed fence is left as it is.
     public static func prose(_ text: String) -> String {
         let lines = text.components(separatedBy: "\n")
         var out: [String] = []
@@ -190,7 +191,7 @@ public enum BilingualEnglish {
             out.append(lines[i])
             i += 1
         }
-        var joined = out.joined(separator: "\n")
+        var joined = BilingualPairs.stripImages(out.joined(separator: "\n"))
         while joined.contains("\n\n\n") { joined = joined.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
         return joined.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -286,7 +287,10 @@ public enum BilingualPairs {
     private static let breakRule = re("^ {0,3}([-*_])(?: *\\1){2,} *$")
     private static let quote = re("^ {0,3}>")
     private static let table = re("^ *\\|")
-    private static let images = re("^(?:!\\[[^\\]]*\\]\\([^)]*\\)\\s*)+$")
+    private static let images = re("^(?:(?:\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\))\\s*)+$")
+    private static let imageOrCode = re("(`+)[^`\\n][^\\n]*?\\1|\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\)")
+    private static let emptyMarker = re("^(?:[-*+]|[0-9]{1,9}[.)]|>)$")
+    private static let multiSpace = re("[ \\t]{2,}")
     private static let headingClose = re("(?:^| +)#+ *$")
     private static let quoteMark = re("^ {0,3}> ?")
 
@@ -319,9 +323,54 @@ public enum BilingualPairs {
         s.drop { $0.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains) }
     }
 
+    /// Remove Markdown images (outside inline code spans) from bilingual original prose so pictures
+    /// are drawn once, from the translation, and never repeated or flattened to their alt-text filenames.
+    static func stripImages(_ text: String) -> String {
+        guard text.contains("![") else { return text }
+        var out: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            guard line.contains("![") else {
+                out.append(line)
+                continue
+            }
+            let leadCount = indentOf(line)
+            let lead = String(line.prefix(leadCount))
+            let rest = String(line.dropFirst(leadCount))
+            let ns = rest as NSString
+            let matches = imageOrCode.matches(in: rest, range: NSRange(location: 0, length: ns.length))
+            var removed = false
+            var stripped = ""
+            var cursor = 0
+            for m in matches {
+                if m.range.location > cursor {
+                    stripped += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+                }
+                if m.range(at: 1).location != NSNotFound {
+                    stripped += ns.substring(with: m.range)
+                } else {
+                    removed = true
+                }
+                cursor = m.range.location + m.range.length
+            }
+            if cursor < ns.length {
+                stripped += ns.substring(from: cursor)
+            }
+            guard removed else {
+                out.append(line)
+                continue
+            }
+            let cleaned = trimmed(replace(multiSpace, stripped, with: " "))
+            if cleaned.isEmpty || test(emptyMarker, cleaned) { continue }
+            out.append(lead + cleaned)
+        }
+        var joined = out.joined(separator: "\n")
+        while joined.contains("\n\n\n") { joined = joined.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
+        return trimmed(joined)
+    }
+
     private static func startsBlock(_ line: String) -> Bool {
         test(fence, line) || test(heading, line) || test(breakRule, line) || test(item, line)
-            || test(quote, line) || test(table, line)
+            || test(quote, line) || test(table, line) || test(images, trimmed(line))
     }
 
     private static func blocks(_ text: String) -> [Block] {
@@ -358,7 +407,13 @@ public enum BilingualPairs {
                 }
             }
             if let h = match(heading, line) {
-                push(.heading, trimmed(line), trimmed(replace(headingClose, h[2])))
+                let raw = trimmed(replace(headingClose, h[2]))
+                let words = stripImages(raw)
+                if raw.contains("![") && words.isEmpty {
+                    push(.other, trimmed(line))
+                } else {
+                    push(.heading, trimmed(line), words)
+                }
                 i += 1
                 continue
             }
@@ -377,7 +432,12 @@ public enum BilingualPairs {
                     i += 1
                 }
                 let joined = body.joined(separator: "\n")
-                blocks.append(Block(kind: .item, depth: depth, marker: m[2], body: joined, words: joined))
+                let words = stripImages(joined)
+                if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                    push(.other, trimmed(joined))
+                } else {
+                    blocks.append(Block(kind: .item, depth: depth, marker: m[2], body: joined, words: words))
+                }
                 items.append(column)
                 continue
             }
@@ -387,13 +447,28 @@ public enum BilingualPairs {
                     body.append(replace(quoteMark, lines[i]))
                     i += 1
                 }
-                push(.quote, body.joined(separator: "\n"))
+                let joined = body.joined(separator: "\n")
+                let words = stripImages(joined)
+                if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                    push(.other, trimmed(joined))
+                } else {
+                    push(.quote, joined, words)
+                }
                 continue
             }
             if test(table, line) {
                 var body: [String] = []
                 while i < lines.count, test(table, lines[i]) {
                     body.append(dedent(lines[i], indent))
+                    i += 1
+                }
+                push(.other, body.joined(separator: "\n"))
+                continue
+            }
+            if test(images, trimmed(line)) {
+                var body: [String] = []
+                while i < lines.count, test(images, trimmed(lines[i])), indentOf(lines[i]) >= base {
+                    body.append(trimmed(lines[i]))
                     i += 1
                 }
                 push(.other, body.joined(separator: "\n"))
@@ -406,7 +481,12 @@ public enum BilingualPairs {
                 i += 1
             }
             let joined = body.joined(separator: "\n")
-            push(test(images, trimmed(joined)) ? .other : .paragraph, joined)
+            let words = stripImages(joined)
+            if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                push(.other, trimmed(joined))
+            } else {
+                push(.paragraph, joined, words)
+            }
         }
         return blocks
     }
@@ -833,9 +913,7 @@ public enum SessionTranslation {
     /// "unavailable, messages will wait". The server does not say when it passes: draw the ordinary tag again then.
     public static func temporarilyUnavailableUntil(_ user: User?, now: Date = Date()) -> Date? {
         guard let raw = user?.translationUnavailableUntil else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let until = fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw), until > now else { return nil }
+        guard let until = RelativeTime.parse(raw), until > now else { return nil }
         return until
     }
 
@@ -888,6 +966,8 @@ public enum SessionTranslation {
 
     public enum FootAction: Equatable, Sendable {
         case flip, retryTurn, sendAsWritten, retryReply
+        /// Withdraw a held message that failed to translate (`offersCancel`).
+        case cancelTurn
         /// "Show both languages": hide this message's original, or bring it back.
         case hideOriginal
     }
@@ -896,13 +976,13 @@ public enum SessionTranslation {
     /// delivered, the press alone — it shares the copy/time line, and having an original already says
     /// it was translated (docs/mocks/translation-foot-one-line, B); the "Translating…" chip while held; and,
     /// held because the translation failed (1A), "Couldn't translate, so it wasn't sent · Retry ·
-    /// Send as written". Nothing for a message sent as written.
+    /// Send as written", then "· Cancel" where `cancellable` (`offersCancel`). Nothing for a message sent as written.
     /// With both languages on (`bilingual`) a delivered message's English is in the bubble, so its foot
     /// reads "Sent to the agent in English" (naming `agentLanguage`) and offers no flip (02-bilingual.png, mark C),
     /// but "Hide original" ↔ "Show both" for its English (`originalHidden`, docs/mocks/translation-hide-original).
     public static func userFoot(_ translation: TurnTranslation?, flipped: Bool, bilingual: Bool = false,
                                 agentLanguage: TranslationLanguage = .agentDefault,
-                                originalHidden: Bool = false) -> [FootPart] {
+                                originalHidden: Bool = false, cancellable: Bool = false) -> [FootPart] {
         guard let translation else { return [] }
         if bilingual, translation.state == .done {
             return [.text(TranslationCopy.sentToAgentLabel(agentLanguage)), hideOriginalAction(originalHidden)]
@@ -914,12 +994,19 @@ public enum SessionTranslation {
             return [.text(TranslationCopy.sendFailed(translation.failureReason, httpStatus: translation.httpStatus)),
                     .action(TranslationCopy.retry, .retryTurn),
                     .action(TranslationCopy.sendAsWritten, .sendAsWritten)]
+                + (cancellable ? [.action(TranslationCopy.cancel, .cancelTurn)] : [])
         case .done:
             return [flipped ? .action(TranslationCopy.showTranslation, .flip)
                             : .action(TranslationCopy.showOriginal, .flip)]
         case .sentAsWritten:
             return []
         }
+    }
+
+    /// Whether a held message's failed line offers Cancel: it has the turn id the DELETE keys on, and
+    /// is not the session's opening prompt, which the server keeps (web: `canCancelTurn`).
+    public static func offersCancel(_ bubble: UserBubble) -> Bool {
+        bubble.translation?.state == .failed && bubble.turnId != nil && !bubble.opening
     }
 
     /// The line under an agent reply: "Translated · Show original" ↔ "Original · Show translation";
@@ -1132,5 +1219,54 @@ public struct EvidenceTranslation: Codable, Equatable, Sendable {
         if failed { try c.encode(true, forKey: .failed) }
         try c.encodeIfPresent(claim, forKey: .claim)
         try c.encodeIfPresent(gaps, forKey: .gaps)
+    }
+}
+
+/// A project's title and its criteria's text in the owner's language (`translation` on
+/// `GET /projects/:id`, @orbit/shared `ProjectTextTranslation`): what "Is this project done?", its
+/// Done when list and the why-not-done card draw. Served only in the owner's current language while
+/// it matches the project's words, and with translation on. `criteria` is keyed by the criterion's
+/// `id`, never by position. Read leniently, like `OwnerCardTranslation`: a field this build cannot
+/// read is one it does not draw.
+public struct ProjectTextTranslation: Codable, Equatable, Sendable {
+    public struct Criterion: Codable, Equatable, Sendable {
+        public var id: String
+        public var text: String
+        public init(id: String, text: String) {
+            self.id = id
+            self.text = text
+        }
+    }
+
+    public var lang: String
+    /// The project's words could not be translated: draw them as the agent wrote them.
+    public var failed: Bool
+    public var title: String?
+    public var criteria: [Criterion]?
+
+    public init(lang: String, failed: Bool = false, title: String? = nil, criteria: [Criterion]? = nil) {
+        self.lang = lang
+        self.failed = failed
+        self.title = title
+        self.criteria = criteria
+    }
+
+    private enum CodingKeys: String, CodingKey { case lang, failed, title, criteria }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lang = (try? c.decodeIfPresent(String.self, forKey: .lang)) ?? ""
+        failed = ((try? c.decodeIfPresent(Bool.self, forKey: .failed)) ?? nil) == true
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
+        criteria = ((try? c.decodeIfPresent([LossyDecodable<Criterion>].self, forKey: .criteria)) ?? nil)?
+            .compactMap(\.value)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(lang, forKey: .lang)
+        if failed { try c.encode(true, forKey: .failed) }
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(criteria, forKey: .criteria)
     }
 }

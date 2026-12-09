@@ -45,17 +45,20 @@ public struct SidebarSectionRow: Equatable, Sendable, Identifiable {
     }
 }
 
-/// One open project row, with the drawer's one trailing mark. Like the work rows, the Projects group
-/// draws one view per row from this array.
+/// One open project row of the macOS sidebar, matching the web's `ProjectRow`: work in flight is
+/// the leading dot in the icon column (grey when idle, breathing brand blue while working) and what
+/// waits on you is the trailing amber count. Both can show at once — they answer different questions.
 public struct SidebarProjectRow: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
-    public let mark: ProjectDrawerMark
+    public let working: Bool
+    public let needsYou: Int
 
-    public init(id: String, title: String, mark: ProjectDrawerMark) {
+    public init(id: String, title: String, working: Bool = false, needsYou: Int = 0) {
         self.id = id
         self.title = title
-        self.mark = mark
+        self.working = working
+        self.needsYou = needsYou
     }
 }
 
@@ -104,15 +107,34 @@ public enum AgentListLogic {
         return groups
     }
 
-    /// Sidebar order, also used by workspace switching and the default launch landing. macOS
-    /// keeps its runner groups. iOS keeps the API's global workspace order (position, then
-    /// createdAt), moving only runner-less workspaces to the bottom like the web.
+    /// Sidebar order, also used by workspace switching, ⌘1–9 shortcuts, and the default launch
+    /// landing. Matches the web (`workspaceOrder.ts`) across every platform: runner-backed
+    /// workspaces precede runner-less ones, placed workspaces sort by `position` ascending, and
+    /// unplaced workspaces (`position == nil`) follow oldest-first by `createdAt` (preserving input
+    /// order on ties or when those fields are absent). `runnerOrder` is ignored — the runner is
+    /// metadata, not a sort key.
     public static func ordered(_ agents: [Agent], runnerOrder: [String] = []) -> [Agent] {
-        #if os(macOS)
-        grouped(agents, runnerOrder: runnerOrder).flatMap(\.agents)
-        #else
-        agents.filter { $0.runnerId != nil } + agents.filter { $0.runnerId == nil }
-        #endif
+        agents.enumerated()
+            .sorted { l, r in
+                let la = l.element, ra = r.element
+                let lHost = la.runnerId == nil
+                let rHost = ra.runnerId == nil
+                if lHost != rHost { return !lHost }
+                switch (la.position, ra.position) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                switch (la.createdAt, ra.createdAt) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                return l.offset < r.offset
+            }
+            .map(\.element)
     }
 
     /// The Mac sidebar's Workspaces rows: the workspaces in `ordered` order, then a Set up row per machine
@@ -131,10 +153,17 @@ public enum AgentListLogic {
     /// `scheduled` (the server serves scheduled tasks) adds Scheduled right under Tasks, as the drawer does
     /// (`DrawerWorkLogic.rows(scheduled:)`, board docs/mocks/scheduled-tasks/web/01-board.png ①), its count the
     /// schedules failing or held (`scheduledNeedsYou`). Account-wide: it is never a row of a workspace's list.
+    ///
+    /// Documents (`documents`, the server's switch) goes right under the Wiki, or where the Wiki would be, with no
+    /// count (docs/mocks/drive, 03-mac ①).
     public static func sidebarSections(_ sections: [AppSection], wiki: Bool,
                                        projectsWaiting: Int, wikiWaiting: Int,
-                                       scheduled: Bool = false, scheduledNeedsYou: Int = 0) -> [SidebarSectionRow] {
-        sections.filter { $0 != .wiki || wiki }.flatMap { section -> [SidebarSectionRow] in
+                                       scheduled: Bool = false, scheduledNeedsYou: Int = 0,
+                                       drive: Bool = false) -> [SidebarSectionRow] {
+        let shown = sections.contains(.wiki) && drive && !sections.contains(.drive)
+            ? sections.flatMap { $0 == .wiki ? [$0, .drive] : [$0] }
+            : sections
+        return shown.filter { ($0 != .wiki || wiki) && ($0 != .drive || drive) }.flatMap { section -> [SidebarSectionRow] in
             let waiting: Int
             switch section {
             case .projects: waiting = projectsWaiting
@@ -147,17 +176,19 @@ public enum AgentListLogic {
         }
     }
 
-    /// The open projects, each with the one trailing mark the drawer gives it: what waits on you,
-    /// or its work in flight, or nothing. Duplicate ids keep their first row, as `sidebarRows` does.
+    /// The open projects, each carrying the two independent marks the web's rail draws: whether work
+    /// is in flight (the leading dot) and how many items wait on you (the trailing amber count).
+    /// Duplicate ids keep their first row, as `sidebarRows` does.
     public static func sidebarProjects(_ projects: [ProjectSummary],
                                        coordinators: [String: ProjectCoordinatorPulse]) -> [SidebarProjectRow] {
         var seen = Set<String>()
         return projects.map { project in
-            SidebarProjectRow(
+            let pulse = coordinators[PublicID.storageKey(project.id)]
+            return SidebarProjectRow(
                 id: project.id,
                 title: project.title,
-                mark: ProjectAttention.drawerMark(
-                    project, coordinator: coordinators[PublicID.storageKey(project.id)]))
+                working: ProjectAttention.isWorking(project, coordinator: pulse),
+                needsYou: ProjectAttention.needsYouItemCount(project))
         }.filter { seen.insert($0.id).inserted }
     }
 
@@ -186,5 +217,33 @@ public enum AgentListLogic {
         if let currentAgentID { return .workspace(currentAgentID) }
         guard list == .empty else { return nil }
         return firstOnlineMachine.map(NewSessionTarget.machine) ?? .machines
+    }
+}
+
+/// A machine the Workspaces group's + offers a new workspace on (docs/mocks/new-workspace-form/02-apple-entry, owner A
+/// 2026-11-20): every machine of the account, whatever it already holds, with how many workspaces it has.
+public struct NewWorkspaceMachine: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let online: Bool
+    public let workspaces: Int
+
+    public init(id: String, name: String, online: Bool, workspaces: Int) {
+        self.id = id
+        self.name = name
+        self.online = online
+        self.workspaces = workspaces
+    }
+}
+
+extension AgentListLogic {
+    /// The + menu's machines, in the rail's runner order with the account's managed runner first.
+    public static func newWorkspaceMachines(runners: [Runner], agents: [Agent],
+                                            managedStatus: ManagedRunnerStatus? = nil) -> [NewWorkspaceMachine] {
+        let managedID = ManagedRunnerLogic.display(managedStatus) == nil ? nil : managedStatus?.runnerId
+        return RunnerPageFormat.managedFirst(runners, managedRunnerID: managedID).map { runner in
+            NewWorkspaceMachine(id: runner.id, name: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
+                                online: isOnline(runner), workspaces: agents.filter { $0.runnerId == runner.id }.count)
+        }
     }
 }

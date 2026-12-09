@@ -9,7 +9,6 @@ import {
   IsOptional,
   IsString,
   Matches,
-  Max,
   Min,
   MinLength,
   ValidateNested,
@@ -17,9 +16,6 @@ import {
 import { IsPublicId } from '../common/public-id';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
-
-/** The most SubAgents one session may run at once that the owner can set (docs/subagent-design.md §7). */
-export const SUBAGENTS_MAX_RUNNING_LIMIT = 16;
 
 export class ProviderFallbackDto {
   @IsString() @MinLength(1) provider!: string;
@@ -86,24 +82,26 @@ export class CreateWorkspaceDto {
   // Branch this workspace's sessions merge into by default (null = the runner auto-detects
   // main, else master). Also written implicitly when a session merges to an explicit target.
   @IsOptional() @IsString() defaultMergeTarget?: string;
-  // Smart model selection (docs/model-routing-design.md §7.2): a fresh task run on this Agent is
-  // created on the routed model and effort; off (the default), routing is recorded in shadow only.
-  // The owner's alone: it decides what runs cost, so the agent tools' whitelist
+  // Smart model selection's former per-Agent switch (docs/model-routing-design.md §7.2). Still
+  // accepted and returned, but no longer read (owner, 2026-11-20): the account's switch alone decides
+  // whether task runs are routed. The owner's alone: it decides what runs cost, so the agent tools' whitelist
   // (runner-agents.controller.ts ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) deliberately leaves it out.
   @IsOptional() @IsBoolean() modelRouting?: boolean;
   @IsOptional() @IsIn(['cost', 'balance', 'intelligence'])
   modelRoutingOptimizeFor?: 'cost' | 'balance' | 'intelligence';
-  // The other engines smart selection may move this Agent's task runs to (§6): only engines with a
-  // tier table, and only the owner's to name, for the same reason as the switch. Empty (the
-  // default) keeps every run on this Agent's own engine.
+  // The former per-Agent list of engines smart selection could move task runs to (§6). Still
+  // accepted and returned, but no longer read (owner, 2026-11-20); only the owner's to name, for the
+  // same reason as the switch.
   @IsOptional() @IsArray() @ArrayMaxSize(MODEL_ROUTING_ENGINES.length)
   @IsIn(MODEL_ROUTING_ENGINES, { each: true })
   modelRoutingProviders?: string[];
-  // SubAgents (docs/subagent-design.md §6.2, §7): whether this Agent's sessions may delegate, and how many
-  // of one session's SubAgents run at once. Human-only like modelRouting: the runner's whitelist
-  // (ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) leaves them out and refuses them by name (HUMAN_ONLY_WORKSPACE_FIELDS).
+  // SubAgents (docs/subagent-design.md §6.2, §7): whether this Agent's sessions may delegate. Human-only like
+  // modelRouting: the runner's whitelist (ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) leaves it out and refuses it by
+  // name (HUMAN_ONLY_WORKSPACE_FIELDS). Concurrency is governed by the runner's shared maxConcurrent pool.
   @IsOptional() @IsBoolean() subagentsEnabled?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(SUBAGENTS_MAX_RUNNING_LIMIT) subagentsMaxRunning?: number;
+  // Workflows (docs/subagent-workflow-design.md §6): whether this Agent's sessions may start a workflow, which also
+  // takes SubAgents on. Human-only for the same reason as subagentsEnabled (HUMAN_ONLY_WORKSPACE_FIELDS).
+  @IsOptional() @IsBoolean() workflowsEnabled?: boolean;
 }
 
 export class UpdateWorkspaceDto {
@@ -152,9 +150,17 @@ export class UpdateWorkspaceDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MODEL_ROUTING_ENGINES.length)
   @IsIn(MODEL_ROUTING_ENGINES, { each: true })
   modelRoutingProviders?: string[];
-  /** See CreateWorkspaceDto.subagentsEnabled. Absent leaves each as it is. */
+  /** See CreateWorkspaceDto.subagentsEnabled. Absent leaves it as it is. */
   @IsOptional() @IsBoolean() subagentsEnabled?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(SUBAGENTS_MAX_RUNNING_LIMIT) subagentsMaxRunning?: number;
+  /** See CreateWorkspaceDto.workflowsEnabled. Absent leaves the switch as it is. */
+  @IsOptional() @IsBoolean() workflowsEnabled?: boolean;
+  /**
+   * How finished work reaches a protected GitHub branch (docs/design/protected-branch-landing.md §3, §11.1): the
+   * default PULL_REQUEST, or PUSH_AS_ME, which lands with the owner's own GitHub authorization. The owner's signed-in
+   * clients only (WorkspacesController); absent leaves it as it is.
+   */
+  @IsOptional() @IsIn(['PULL_REQUEST', 'PUSH_AS_ME'])
+  landingMode?: 'PULL_REQUEST' | 'PUSH_AS_ME';
 }
 
 // The full workspace list in the desired sidebar order; each id's index becomes its position.

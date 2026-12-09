@@ -233,6 +233,10 @@ func alreadyLandedOutcome(root string, r *MergeRecovery, landed []MergeRecoveryL
 // out empty, where an interactive one would stop. A conflict leaves the same state to finish with
 // `git rebase --continue` or to abort.
 func replaySource(dir, newBase, anchor, sourceSha string, landed map[string]bool) (string, error) {
+	// The replay commits as the user, the original authors kept: none is invented (git_identity.go).
+	if err := requireGitIdentity(dir); err != nil {
+		return "", err
+	}
 	upstream, args := newBase, []string{"rebase", newBase}
 	if anchor != "" {
 		upstream, args = anchor, []string{"rebase", "--onto", newBase, anchor}

@@ -1,5 +1,7 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
-import type { PlanUsageSnapshot } from '@orbit/shared';
+import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { CODEX_DEFAULT_ACCOUNT_SLOT, type PlanUsageSnapshot } from '@orbit/shared';
+import { accountNameOf } from '../lib/engineAccounts';
+import { formatResetTime } from '../lib/providerPools';
 import {
   bindingPlanUsageRow,
   CLAUDE_USAGE_PAGE,
@@ -11,15 +13,15 @@ import {
   planUsageRowSpent,
 } from '../lib/planUsage';
 import {
-  CodexResetConfirm,
+  CodexResetAccount,
   CodexResetCreditCard,
-  useCodexResetCredit,
   type CodexResetContext,
+  type CodexResetCreditState,
 } from './CodexResetCredit';
+import { compactWindowLabel } from '../lib/sessionProviderChoices';
+import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
-
-const fmtReset = (d?: string): string =>
-  d ? new Date(d).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+import { Tooltip } from './ui/Tooltip';
 
 /** What Tab moves between inside the popover. */
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -31,20 +33,62 @@ export interface PlanUsageAccount {
   note?: string;
 }
 
+/** The runner's other accounts of the session's engine, one line each under the windows
+ *  (docs/mocks/plan-usage-accounts): its tightest window and when that resets, and a Switch that moves
+ *  the session there, as picking it under Model → Provider does. No `onSwitch` where the runner
+ *  can't carry the conversation across: the rows stay, to read. */
+export interface PlanUsageOtherAccounts {
+  accounts: { id: string; label: string; usage: PlanUsageSnapshot | null; signedOut?: boolean }[];
+  onSwitch?: (id: string, signedOut: boolean) => void;
+  /** The account a switch is on its way to. */
+  switching?: string;
+}
+
+/** When a window resets, short enough for an account's line: the time today, the day otherwise. */
+function resetsShort(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso);
+  const today = new Date(now);
+  if (at.toDateString() === today.toDateString()) {
+    return `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
+  }
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function SwitchAccountIcon() {
+  return (
+    <svg
+      className="cu-acct-switch-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2.5 5.5h11l-3-3" />
+      <path d="M13.5 10.5h-11l3 3" />
+    </svg>
+  );
+}
+
 // Compact plan-usage indicator for the composer footer (right of the effort pill).
 // The pill shows the binding/primary window of what `model` spends; hover or press reveals every
-// reported window, the account they belong to and, for a session on the runner's own Codex sign-in,
-// its earned reset credits.
+// reported window, the account they belong to, for a session on the runner's own Codex sign-in that
+// account's earned reset credits, and the runner's other accounts a line each.
 export function PlanUsageIndicator({
   usage,
   model,
   reset,
   account,
+  others,
 }: {
   usage: PlanUsageSnapshot;
   model?: string;
   reset?: CodexResetContext;
   account?: PlanUsageAccount;
+  others?: PlanUsageOtherAccounts;
 }) {
   const rows = [...currentPlanUsageRows(usage), ...claudeModelLimitRows(usage)];
   const extraUsage = claudeExtraUsageLabel(usage);
@@ -52,11 +96,25 @@ export function PlanUsageIndicator({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const credit = useCodexResetCredit(reset, open, () => panel.current);
+  const focusPanel = useCallback(() => panel.current, []);
+  // The session account's reset, as its CodexResetAccount below last reported it.
+  const [ownCredit, setOwnCredit] = useState<CodexResetCreditState | null>(null);
+  const onCredit = useCallback((_slot: string, state: CodexResetCreditState | null) => setOwnCredit(state), []);
   // The pill's one number is the window that stops this login (bindingPlanUsageRow), not the first —
   // of the windows the model spends: an Antigravity Gemini Flash run is not stopped by Argon's bucket.
   const primary = bindingPlanUsageRow(currentPlanUsageRows(modelPlanUsage(usage, model)));
   if (!primary) return null;
+
+  // Only the session's own account offers its reset: another's is used once the session is on it.
+  const sessionSlot = reset?.accountSlot ?? CODEX_DEFAULT_ACCOUNT_SLOT;
+  const codexAccounts = reset?.runner.engines?.find((entry) => entry.engine === 'codex')?.accounts ?? [];
+  // The confirmation names the account where the runner has more than one to tell apart.
+  const sessionLabel =
+    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }) : undefined;
+  const busy = !!ownCredit?.busy;
+  // The confirmation open over the popover.
+  const confirming = !!ownCredit?.confirmOpen;
+  const otherRows = others?.accounts ?? [];
 
   const close = () => {
     setOpen(false);
@@ -84,7 +142,7 @@ export function PlanUsageIndicator({
   const pop = (
     <div
       ref={panel}
-      className={`cu-pop${reset ? ' cu-pop-reset' : ''}`}
+      className={`cu-pop${reset || otherRows.length > 0 ? ' cu-pop-reset' : ''}`}
       tabIndex={-1}
       onKeyDown={onPanelKeyDown}
     >
@@ -106,15 +164,16 @@ export function PlanUsageIndicator({
             {groupLabel && <div className="cu-label">{groupLabel}</div>}
             <div className="cu-head">
               <span className="cu-label">{label}</span>
-              {/* An Antigravity bucket counts what is left, as agy does: said so, or 100% reads spent.
-                  Cursor's included allowance prefers "$12.34 left" when Cursor sent cents. */}
+              {/* Cursor's included allowance counts what is left: said so, or 100% reads spent. It
+                  prefers "$12.34 left" when Cursor sent cents. */}
               <span className="cu-pct">{reading}</span>
             </div>
             <div className={`runner-util ${spent ? 'spent' : nearLimit ? 'full' : ''}`}>
               <span className="runner-util-fill" style={{ width: `${spent ? 100 : percent}%` }} />
             </div>
+            {/* The Engines page's clock (formatResetTime), so one reset reads alike in both. */}
             {window.resetsAt && (
-              <div className="cu-reset">Resets {fmtReset(window.resetsAt)}</div>
+              <div className="cu-reset">Resets {formatResetTime(window.resetsAt)}</div>
             )}
           </div>
         );
@@ -135,7 +194,64 @@ export function PlanUsageIndicator({
           </a>
         </div>
       )}
-      <CodexResetCreditCard state={credit} />
+      {ownCredit && <CodexResetCreditCard state={ownCredit} />}
+      {otherRows.length > 0 && (
+        <div className="cu-accts" role="group" aria-label="Other accounts">
+          <div className="cu-label">Other accounts</div>
+          {otherRows.map(({ id, label, usage: theirs, signedOut = false }) => {
+            const row = theirs ? bindingPlanUsageRow(currentPlanUsageRows(theirs)) : undefined;
+            const spent = !!row && planUsageRowSpent(row);
+            return (
+              <div className="cu-acct" key={id}>
+                <span className="cu-acct-name" title={label}>
+                  {label}
+                </span>
+                <span className="cu-acct-use">
+                  {signedOut ? (
+                    'Signed out'
+                  ) : row ? (
+                    <>
+                      {compactWindowLabel(row.label)}{' '}
+                      <b className={spent ? 'spent' : undefined}>{row.headline ?? `${row.percent}%${row.remaining ? ' left' : ''}`}</b>
+                      {row.window.resetsAt && ` · resets ${resetsShort(row.window.resetsAt)}`}
+                    </>
+                  ) : null}
+                </span>
+                {others?.switching === id ? (
+                  <Button
+                    size="small"
+                    loading
+                    aria-label={`Switching to ${label}`}
+                  />
+                ) : (
+                  others?.onSwitch &&
+                  (signedOut ? (
+                    <Button
+                      size="small"
+                      disabled={!!others.switching}
+                      aria-label={`Sign in to ${label}`}
+                      onClick={() => others.onSwitch?.(id, true)}
+                    >
+                      Sign in
+                    </Button>
+                  ) : (
+                    <Tooltip content="Switch account" disabled={spent || !!others.switching}>
+                      <Button
+                        size="small"
+                        // A spent account would stop the session at once; one switch at a time.
+                        disabled={spent || !!others.switching}
+                        aria-label={`Switch to ${label}`}
+                        icon={<SwitchAccountIcon />}
+                        onClick={() => others.onSwitch?.(id, false)}
+                      />
+                    </Tooltip>
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
   return (
@@ -152,9 +268,9 @@ export function PlanUsageIndicator({
         openOnHover
         initialFocus={panel}
         // The confirmation is a modal over this popover: pressing inside it is not leaving the popover.
-        open={open || credit.confirmOpen}
+        open={open || confirming}
         onOpenChange={(next) => {
-          if (!next && credit.confirmOpen) return;
+          if (!next && confirming) return;
           setOpen(next);
         }}
         trigger={
@@ -162,7 +278,7 @@ export function PlanUsageIndicator({
             ref={trigger}
             type="button"
             className={`composer-pill composer-usage ${planUsageRowSpent(primary) ? 'spent' : primary.nearLimit ? 'full' : ''}`}
-            aria-label={`Plan usage ${primary.headline ?? `${primary.percent}%${primary.remaining ? ' left' : ''}`}${credit.busy ? ', reset in progress' : ''}`}
+            aria-label={`Plan usage ${primary.headline ?? `${primary.percent}%${primary.remaining ? ' left' : ''}`}${busy ? ', reset in progress' : ''}`}
           >
             <span className="composer-usage-bar">
               <span
@@ -173,13 +289,25 @@ export function PlanUsageIndicator({
             <span className="composer-usage-pct">
               {primary.headline ?? `${primary.percent}%${primary.remaining ? ' left' : ''}`}
             </span>
-            {credit.busy && <span className="composer-usage-resetting" aria-hidden="true" />}
+            {busy && <span className="composer-usage-resetting" aria-hidden="true" />}
           </button>
         }
       >
         {pop}
       </Popover>
-      {reset && <CodexResetConfirm state={credit} usagePercent={primary.percent} />}
+      {reset && (
+        <CodexResetAccount
+          key={`${reset.runner.id}:${sessionSlot}`}
+          runner={reset.runner}
+          workspaceId={reset.workspaceId}
+          accountSlot={sessionSlot}
+          accountLabel={sessionLabel}
+          usagePercent={primary.percent}
+          visible={open}
+          fallbackFocus={focusPanel}
+          onState={onCredit}
+        />
+      )}
     </>
   );
 }

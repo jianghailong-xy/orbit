@@ -64,7 +64,7 @@ reading/cache APIs; auth, wire DTOs, the unified destination and A07/A08 interfa
 - CommonMark/GFM uses the pinned `commonmark-java` 0.25.1 parser and tables, strikethrough,
   task-list and autolink extensions. Native Compose text supports selection, headings, lists,
   quotes, inline emphasis/code and links. HTML is literal text. Tables scroll horizontally.
-  A linked image retains its outer destination via Open link, alongside image viewing/Open image;
+  A linked image retains its outer destination via Open link, alongside tapping the image to open the full-screen viewer;
   both destinations use the existing safe link handler.
 - Code/diff/output previews collapse after 24 lines or 4,000 characters. Full output uses lazy
   32-line chunks, horizontal scrolling and Copy all. Tool payloads marked truncated are fetched
@@ -201,6 +201,10 @@ Each is a projection in `reader/` beside the A06 rows, not a second renderer.
   Agent rows open to model, error and the Agent call's nested activity (A06-6).
 - **Appended context** is filtered from message text at `controlPlaneNote` and has no transcript line or panel (owner, 2026-11-18).
 - **Image file rows** (`text/MarkdownFileRef.kt`, A06-3) for links the session can serve as an image.
+- **Folder bundle cards** (`text/AttachmentFolder.kt`): a link to a folder bundle asks
+  `GET /attachments/:id/folder` (once per id, a failed read forgotten, never on a guest page) and
+  draws the bundle's pictures in a 4:3 top-cropped grid, eight before "Show all N pictures"; its
+  other and expired files stay file rows. Web's `AttachmentFolderView`, iOS's `AttachmentFolderCard`.
 - **Worktree bar** (`Worktree*.kt`, `MergeRecovery*.kt`) above the composer: Commit/Merge/Resolve/Retry/Adopt,
   the target caret, merge recovery's row and review, the changed files with diffs, a binary file's current bytes
   (A06-7, `GET sessions/:id/worktree-file`), and a coordinator's integration line (A06-8). Outcomes are said in

@@ -21,6 +21,8 @@ final class RunnersModel {
     /// (`LoadFailureLogic.presentation`).
     private(set) var loadState = ListLoadState()
     var errorText: String?
+    /// The accounts Orbit has stopped routing to (`GET /account-health`); a failed read keeps the last answer.
+    private(set) var healthBlocks: [AccountHealthBlock] = []
 
     private let api: APIClient
     /// Told every list `load` reads: the app's runner snapshot takes it, so a page polling the runners
@@ -45,6 +47,7 @@ final class RunnersModel {
             runners = try await api.runners()
             onRead?(runners)
             agents = (try? await api.agents()) ?? agents
+            healthBlocks = (try? await api.accountHealth()) ?? healthBlocks
             loadState.succeed()
         } catch {
             errorText = friendly(error)
@@ -161,7 +164,7 @@ final class RunnersModel {
         let started = Date()
         while !RunnerUpdateNow.answered(runner(id)),
               Date().timeIntervalSince(started) < RunnerUpdateNow.answerWait {
-            try? await Task.sleep(for: .seconds(RunnerUpdateNow.answerPollInterval))
+            await VisibilityGate.app.pause(RunnerUpdateNow.answerPollInterval)   // not while hidden (§4 R3)
             await load()
         }
     }
@@ -184,10 +187,10 @@ final class RunnersModel {
         } catch {
             return APIClient.failureReason(error)
         }
-        let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
+        let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
-            try? await Task.sleep(for: .seconds(ClaudeRegion.checkPollInterval))
+            await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)
             await load()
             if ClaudeRegion.checkAnswered(checkedAt: runner(id)?.region?.checkedAt, askedAt: askedAt) { break }
         }
@@ -205,6 +208,17 @@ final class RunnersModel {
     @discardableResult
     func renameAccount(_ id: String, engine: LoginEngine, account: String, name: String) async -> String? {
         await press { _ = try await self.api.renameRunnerAccount(id, engine: engine, account: account, name: name) }
+    }
+
+    /// Reads the blocked accounts alone, for a page that draws them without the runners (keys, pools).
+    func loadHealth() async {
+        healthBlocks = (try? await api.accountHealth()) ?? healthBlocks
+    }
+
+    /// Check again: the account is fixed, so its block is cleared and the next run may use it.
+    @discardableResult
+    func checkAccountAgain(_ block: AccountHealthBlock) async -> String? {
+        await press { try await self.api.checkAccountAgain(block.id) }
     }
 
     func pauseAccount(_ id: String, engine: LoginEngine, account: String, durationMinutes: Int?) async -> String? {
@@ -225,6 +239,36 @@ final class RunnersModel {
             await load()
             return state.status == "failed" ? state.message : nil
         } catch {
+            return APIClient.failureReason(error)
+        }
+    }
+
+    /// Sign Default out: POST …/default/sign-out. The runner answers on its next check-in, so a refusal
+    /// because sessions run on Default arrives in `accountRemove` after the list is read again, and the
+    /// page asks once more with `force`. A control-plane refusal (offline, too old) comes back in its
+    /// own words.
+    @discardableResult
+    func signOutDefault(_ id: String, engine: LoginEngine, force: Bool) async -> String? {
+        do {
+            _ = try await api.signOutRunnerDefault(id, engine: engine, force: force)
+            await load()
+            return nil
+        } catch {
+            return APIClient.failureReason(error)
+        }
+    }
+
+    /// Make an added Claude Code account the Default: POST …/set-default. A control-plane refusal
+    /// (offline, busy, too old) comes back in its own words; a machine failure rides in
+    /// `claudeAccountSwap` after the list is read again.
+    @discardableResult
+    func setDefaultAccount(_ id: String, engine: LoginEngine, account: String) async -> String? {
+        do {
+            _ = try await api.setDefaultRunnerAccount(id, engine: engine, account: account)
+            await load()
+            return nil
+        } catch {
+            await load()
             return APIClient.failureReason(error)
         }
     }
@@ -281,29 +325,42 @@ final class RunnersModel {
         do {
             return .success(try await api.deviceEnrollment(userCode: userCode))
         } catch {
-            return .failure(RunnerPressFailure(reason: APIClient.failureReason(error)))
+            return .failure(Self.deviceFailure(error))
         }
     }
 
     @discardableResult
-    func approveDevice(_ userCode: String) async -> String? {
-        await press { try await self.api.approveDevice(userCode: userCode) }
+    func approveDevice(_ userCode: String) async -> RunnerPressFailure? {
+        await devicePress { try await self.api.approveDevice(userCode: userCode) }
     }
 
     /// Nothing is added, and `orbit register` on that machine stops.
     @discardableResult
-    func denyDevice(_ userCode: String) async -> String? {
-        await press { try await self.api.denyDevice(userCode: userCode) }
+    func denyDevice(_ userCode: String) async -> RunnerPressFailure? {
+        await devicePress { try await self.api.denyDevice(userCode: userCode) }
     }
 
     private func press(_ op: @escaping () async throws -> Void) async -> String? {
+        await devicePress(op)?.reason
+    }
+
+    /// `press`, keeping whether the device request is gone (a 404) beside the reason.
+    private func devicePress(_ op: @escaping () async throws -> Void) async -> RunnerPressFailure? {
         do {
             try await op()
             await load()
             return nil
         } catch {
-            return APIClient.failureReason(error)
+            return Self.deviceFailure(error)
         }
+    }
+
+    /// A 404 is a request that is gone — past its ten minutes, used, or decided by another account —
+    /// which the sheet a link opened says as the web /enroll page does, not in the server's words.
+    private static func deviceFailure(_ error: Error) -> RunnerPressFailure {
+        var gone = false
+        if case APIError.http(status: 404, _) = error { gone = true }
+        return RunnerPressFailure(reason: APIClient.failureReason(error), gone: gone)
     }
 
     private func friendly(_ error: Error) -> String {
@@ -315,4 +372,6 @@ final class RunnersModel {
 /// Why a press on a runner didn't go through, in a sentence (`APIClient.failureReason`).
 struct RunnerPressFailure: Error {
     let reason: String
+    /// The device request the press named no longer exists (a 404).
+    var gone = false
 }

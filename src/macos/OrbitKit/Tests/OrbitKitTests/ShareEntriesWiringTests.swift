@@ -69,20 +69,23 @@ final class ShareEntriesWiringTests: XCTestCase {
 
     func testTheProjectMenuCopiesTheSignedInAddressInsteadOfSharingIt() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let menu = try slice(view, from: "private func menu(", to: "Image(systemName: \"ellipsis.circle\")")
+        let menu = try slice(view, from: "private func menu(", to: "} label: {")
         let item = try slice(menu, from: "if let url = model.projectWebURL(document.id) {",
-                             to: "Label(SharePanelCopy.copyLink, systemImage: \"link\")")
-        XCTAssertTrue(item.contains("Button {"), "Copy Link is a plain menu button")
+                             to: "model.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(item.contains("OrbitMenuAction(SharePanelCopy.copyLink, systemImage: \"link\")"), "Copy Link is a plain menu action")
         XCTAssertTrue(item.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the project's app address on the pasteboard")
         XCTAssertFalse(menu.contains("ShareLink("),
                        "the signed-in address no longer goes to the system share sheet")
         XCTAssertFalse(menu.contains("\"Share link\""), "nor borrows the public link's word")
-        // One menu for both apps: nothing in it, or around the toolbar item carrying it, is gated.
+        // One menu for both apps: nothing in it is gated. Only where it is drawn differs: the phone's
+        // toolbar item, and on the Mac the page's own head, where the web has it.
         XCTAssertFalse(menu.contains("#if"))
         XCTAssertEqual(try branches(of: "private func menu(", in: view), [])
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) { menu(store, document) }",
-                                    in: view), [], "iOS and macOS show the same menu")
+                                    in: view), ["os(iOS)"], "the phone carries it in its toolbar")
+        let head = try slice(view, from: "private func macPresses(", to: "private func macDelete(")
+        XCTAssertTrue(head.contains("menu(store, document)"), "the Mac page header draws the same menu")
     }
 
     func testTheShareSheetIsCompiledForMacAsWellAsIOS() throws {
@@ -101,7 +104,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .confirmationAction)", in: sheet), ["!os(iOS)"])
     }
 
-    func testTheMacSessionPageOpensTheSameSheetFromItsWindowToolbar() throws {
+    func testTheMacSessionPageOpensTheSameSheetFromItsHeader() throws {
         // The Mac's session page is the console in the Agents detail pane.
         let agents = code(try appSource("Views/AgentsView.swift"))
         XCTAssertEqual(try branches(of: "ConsoleView(sessionID: sid, agentID:", in: agents), [])
@@ -111,11 +114,22 @@ final class ShareEntriesWiringTests: XCTestCase {
                        "the flag the sheet reads exists on both platforms")
         let body = try slice(console, from: "private func consoleBody(", to: "struct TranscriptView: View {")
 
-        let mac = try slice(body, from: "ToolbarItem(placement: .primaryAction) {", to: ".help(")
-        XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) {", in: console), ["!os(iOS)"],
-                       "the window toolbar's button is the macOS half of the nav bar's")
+        // The Mac heads the conversation itself, as the web does (docs/mocks/macos-web-alignment, session row
+        // "Header"): Share is a button of its own beside ⋯ in that header, not a window-toolbar item.
+        let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {",
+                            to: ".help(\"Share a read-only link to this session\")")
+        XCTAssertEqual(try branches(of: "@ViewBuilder private var macHeader: some View {", in: console), ["os(macOS)"],
+                       "the header is the macOS half of the nav bar's menu")
         XCTAssertTrue(mac.contains("Button { showShare = true }"))
-        XCTAssertTrue(mac.contains("Label(\"Share session\", systemImage: \"square.and.arrow.up\")"))
+        XCTAssertTrue(mac.contains("SessionHeaderShareIcon()"))
+        XCTAssertTrue(mac.contains(".accessibilityLabel(\"Share session\")"))
+        XCTAssertTrue(mac.contains("sessionMenu(session)"), "⋯ beside Share")
+        XCTAssertTrue(mac.contains("HStack(spacing: 14)"), "web's 14pt gap between ⋯ and Share")
+        XCTAssertTrue(mac.contains(".frame(width: 30, height: 30)"), "web's 30×30 Share button")
+        let band = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
+        XCTAssertTrue(band.contains("macHeader\n"), "the console draws its header over the transcript")
+        XCTAssertFalse(body.contains("ToolbarItem(placement: .primaryAction)"),
+                       "no session action is left in the Mac's window toolbar")
 
         let phone = try slice(body, from: "ToolbarItem(placement: .topBarTrailing) {",
                               to: ".sessionRenameAlert(")
@@ -123,9 +137,13 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("if let session = appModel.session(id: sessionID)"))
         XCTAssertTrue(phone.contains("sessionMenu(session)"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
-        XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), ["os(iOS)"])
-        XCTAssertTrue(menu.contains("Menu {"))
-        XCTAssertTrue(menu.contains("Button { showShare = true }"))
+        XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [],
+                       "the phone's nav bar and the Mac's header open the one menu")
+        XCTAssertTrue(menu.contains("OrbitMenu("))
+        XCTAssertTrue(menu.contains("showShare = true"))
+        XCTAssertEqual(try branches(of: "OrbitMenuAction(SharePanelCopy.share",
+                                    in: console), ["os(iOS)"],
+                       "the phone's menu holds Share…; on the Mac it is the button beside the menu")
         XCTAssertTrue(menu.contains(".accessibilityLabel(\"Session actions\")"))
 
         // One sheet, presented on both platforms by whichever button set the flag, and it is the
@@ -136,6 +154,24 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the flag's own")
         XCTAssertFalse(presented.contains("#"), "the sheet's content isn't gated either")
         XCTAssertEqual(console.components(separatedBy: "ShareSheet(").count, 2, "one place builds the sheet")
+    }
+
+    func testTheMacSessionHeaderIconsMatchWebGeometry() throws {
+        let icons = code(try appSource("Views/SessionHeaderIcons.swift"))
+        XCTAssertTrue(icons.contains("struct SessionHeaderMoreIcon: View"))
+        XCTAssertTrue(icons.contains("struct SessionHeaderShareIcon: View"))
+        XCTAssertTrue(icons.contains("var size: CGFloat = 18"), "18pt glyphs matching web's font-size: 18px")
+        XCTAssertTrue(icons.contains("1.45 * s"), "more dots match HeaderMoreIcon r=1.45")
+        XCTAssertTrue(icons.contains("1.35 * (size / 16)"), "share stroke matches HeaderShareIcon strokeWidth=1.35")
+        XCTAssertTrue(icons.contains("p(2, 8.5)") && icons.contains("p(14, 8.5)"), "open bottom tray matching HeaderShareIcon")
+
+        let console = code(try appSource("Views/Console/ConsoleView.swift"))
+        let menuLabel = try slice(console, from: "} label: {\n            #if os(iOS)\n            Image(systemName: \"ellipsis\")",
+                                  to: ".menuOrder(.fixed)")
+        XCTAssertTrue(menuLabel.contains("SessionHeaderMoreIcon()"))
+        XCTAssertTrue(menuLabel.contains(".frame(width: 30, height: 30)"))
+        XCTAssertEqual(try branches(of: "SessionHeaderMoreIcon()", in: console), ["!os(iOS)"],
+                       "macOS uses the web vector ⋯ while iOS keeps SF Symbol ellipsis")
     }
 
     func testTheIOSSessionMenuKeepsTrashAndPermanentDeletionSeparate() throws {
@@ -163,8 +199,8 @@ final class ShareEntriesWiringTests: XCTestCase {
     func testTheIOSSessionMenuUsesSessionCapabilitiesAndPreservesConversationNavigation() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
-        let complete = try slice(menu, from: "appModel.completeSession(session.id)", to: "canComplete")
-        XCTAssertTrue(complete.contains(".disabled("), "Complete follows the server's capability")
+        let complete = try slice(menu, from: "OrbitMenuAction(\"Complete Session\"", to: "appModel.completeSession(session.id)")
+        XCTAssertTrue(complete.contains("disabled: session.capabilities?.canComplete == false"), "Complete follows the server's capability")
         XCTAssertTrue(menu.contains("appModel.deleteSession(session.id)"), "Delete remains a soft delete")
         // A wide shell opens that task over the conversation instead of switching sections
         // (owner decision 2026-11-12); the phone's push is unchanged.
@@ -179,7 +215,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
         let copy = try slice(menu, from: "if let url = appModel.sessionWebURL(session.id) {",
-                             to: "Label(SharePanelCopy.copyLink,")
+                             to: "appModel.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(copy.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
         XCTAssertTrue(copy.contains("PlatformPasteboard.copyString(url.absoluteString)"))
         XCTAssertFalse(copy.contains("showShare = true"))
         XCTAssertFalse(menu.contains("ShareLink("))
@@ -225,8 +262,9 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(trailing.contains("[deleteAction] + [moveAction, shareAction].compactMap { $0 }"),
                       "Delete first and alone where there's no Share")
         XCTAssertTrue(actions.contains("trailing: trailingActions"))
-        let system = try slice(actions, from: ".swipeActions(edge: .trailing, allowsFullSwipe: false) {", to: "}")
-        XCTAssertTrue(system.contains("ForEach(trailingActions) { button($0) }"))
+        let shell = code(try appSource("Views/SessionListRow.swift"))
+        let system = try slice(shell, from: ".swipeActions(edge: .trailing, allowsFullSwipe: false) {", to: "}")
+        XCTAssertTrue(system.contains("ForEach(trailing) { $0.menuItem }"))
 
         // The long-press menu has it too, as Share…, only where the swipe has it.
         let menu = try slice(actions, from: "@ViewBuilder private var menu: some View {", to: "\n    }")
@@ -242,9 +280,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let presented = try slice(agents, from: ".sheet(item: $sharingSession)",
                                   to: "ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,")
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the list's own")
-        let row = try slice(agents, from: "@ViewBuilder private func sessionRow(", to: "private func tagSectionHeader(")
-        XCTAssertEqual(row.components(separatedBy: "onShare: { sharingSession = s }").count - 1, 2,
-                       "both of the iOS list's row shapes hand their session over")
+        XCTAssertEqual(agents.components(separatedBy: "onShare: { sharingSession = $0 }").count - 1, 2,
+                       "the list's entries and its tag groups hand their session over")
         XCTAssertEqual(agents.components(separatedBy: "onShare:").count - 1, 2, "and nothing else does")
     }
 }

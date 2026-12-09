@@ -2,6 +2,9 @@
 
 package io.orbitd.android.tasks
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,7 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -35,11 +41,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.directory.SessionDisplayState
+import io.orbitd.android.directory.SessionMarkChips
+import io.orbitd.android.directory.SessionStateGlyph
 import io.orbitd.android.directory.orderedWorkspaceRows
 import io.orbitd.android.composer.ComposerCatalog
 import io.orbitd.android.composer.CredentialKind
@@ -53,12 +65,16 @@ import io.orbitd.android.taskprojects.*
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.UUID
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** Everything the page read for one task. A re-read replaces it in place; a failed one keeps it. */
 /** Comment drafts are the app's, not the route's saved state: a comment the server took clears its draft even when the
@@ -71,7 +87,7 @@ internal object TaskCommentDrafts {
     fun sent(key: String, body: String) { if (drafts[key]?.trim() == body) drafts.remove(key) }
 }
 
-private class TaskDetailData {
+internal class TaskDetailData {
     var task by mutableStateOf<JsonObject?>(null)
     var missing by mutableStateOf(false)
     var loadError by mutableStateOf<String?>(null)
@@ -107,7 +123,8 @@ private sealed interface DetailConfirm {
 }
 
 @Composable
-internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
+    from: String? = null) {
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -126,8 +143,10 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
     var composeToRun by rememberSaveable(id) { mutableStateOf(true) }
     var targetMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // Over one of the task's own runs (`from`, the conversation frame under this page) the page is the task card; ⤢ asks for all of it.
+    var cardFullPage by rememberSaveable(id) { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<JsonObject?>(null) }
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     val link = rememberReaderLinkHandler(resources, open)
 
     /** The detail and every read beside it; the side reads are optional and keep their last answer. */
@@ -260,72 +279,126 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
     val recipient = TaskDetailLogic.runRecipient(task)
     val toRun = recipient != null && composeToRun
     val (followers, endedWatches) = TaskDetailLogic.followers(id, data.watches.orEmpty())
+    // The task's ⋯: under the title row of the page, and in the task card's head.
+    val taskMenu: @Composable () -> Unit = {
+        Box {
+            TextButton(onClick = { menu = true }, modifier = Modifier.testTag("task-menu").semantics { contentDescription = "Task actions" }) { Text("⋯", style = MaterialTheme.typography.titleLarge) }
+            OrbitDropdownMenu(menu, { menu = false }) {
+                // The presses a stopped task's header no longer draws, and the two that used to be blocks of their own (board 05).
+                if (TaskReopen.isOffered(task)) DropdownMenuItem(text = { Text(TaskReopenCopy.actionLabel) }, enabled = enabled,
+                    modifier = Modifier.testTag("task-reopen"), onClick = { menu = false; confirm = DetailConfirm.Reopen })
+                if ((status == "DONE" || status == "CANCELLED") && !gate) DropdownMenuItem(text = { Text(TaskDetailCopy.runAgain) },
+                    enabled = enabled && canStart, modifier = Modifier.testTag("task-run-again"), onClick = { menu = false; runTask() })
+                DropdownMenuItem(text = { Text(TaskDetailCopy.followTask) }, enabled = enabled, modifier = Modifier.testTag("task-follow"),
+                    onClick = { menu = false; sheet = "follow" })
+                if (!TaskDetailLogic.hasDependencies(task)) DropdownMenuItem(text = { Text(TaskDetailCopy.addPrerequisite) }, enabled = enabled,
+                    modifier = Modifier.testTag("task-add-prerequisite"), onClick = { menu = false; sheet = "dependency" })
+                OrbitMenuDivider()
+                DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); data.notice = SharePanelCopy.linkCopied })
+                DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(data.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
+                    enabled = enabled, onClick = { menu = false; sheet = "share" })
+                DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
+                    menu = false
+                    clipboard.setText(AnnotatedString(TaskMarkdown.task(task, webUrl) { iso -> TaskTime.local(iso) ?: "—" }))
+                    data.notice = SharePanelCopy.markdownCopied
+                })
+                // Setting the status by hand starts nothing and confirms nothing, so it is held here rather than beside the
+                // presses under the title.
+                if (status != "DONE") {
+                    OrbitMenuDivider()
+                    DropdownMenuItem(text = { Text(TaskDetailCopy.markDone) }, enabled = enabled, modifier = Modifier.testTag("task-mark-done"),
+                        onClick = { menu = false; patch(buildJsonObject { put("status", "DONE") }) })
+                }
+                OrbitMenuDivider()
+                DropdownMenuItem(text = { Text(TaskDetailCopy.deleteTask, color = MaterialTheme.colorScheme.error) }, enabled = enabled,
+                    onClick = { menu = false; confirm = DetailConfirm.Delete })
+            }
+        }
+    }
+    val here = if (cardFullPage) null else TaskRunCardLogic.hereRun(task, from)
 
-    Column(Modifier.fillMaxSize()) {
+    if (here != null) {
+        val owner = OwnerConfirmations.panelAction(data.owner?.takeIf { ObjectId.same(it.text("taskId"), id) }, task)
+        val waiting = data.owner?.takeIf { ObjectId.same(it.text("taskId"), id) }?.obj("waiting")
+        fun openCard() {
+            val session = waiting?.text("sessionId")
+            if (session != null && !ObjectId.same(session, here.text("id"))) open(OrbitRoute(Destination.SESSION, session)) else back()
+        }
+        val pins = RunPins(task, data, assigneeWorkspace, smartSelection)
+        val ranOn = task.text("model") ?: task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }
+        TaskRunCardList(task, here, data, owner, enabled, canStart,
+            runsWithLine = listOfNotNull(task.obj("assignee")?.text("name") ?: TaskListCopy.unassigned, ranOn?.let { modelName(it, task, data) },
+                ProviderEngines.cliName(pins.runEngine)).joinToString(" · "),
+            actions = TaskRunCardActions(
+                fullPage = { cardFullPage = true },
+                editRunsWith = { sheet = "runs-with" },
+                retry = ::runTask,
+                rerunCheck = { mutate { api.rerunCheck(id, revisionOf(task)) } },
+                closeNotNeeded = { patch(buildJsonObject { put("status", "CANCELLED") }) },
+                accept = {
+                    when {
+                        owner == OwnerPanelAction.Confirm -> mutate { api.confirmOwner(id, revisionOf(task)) }
+                        waiting != null && waiting["review"].let { it == null || it is JsonNull } ->
+                            waiting.text("requestId")?.let { request -> mutate { api.confirmWaiting(id, request, revisionOf(task)) } } ?: openCard()
+                        else -> openCard()
+                    }
+                },
+                openConfirmationCard = ::openCard,
+                readSession = { session -> runCatching { api.read(listOf("sessions", session)) as? JsonObject }.getOrNull() },
+            ),
+            open = open, link = link, menu = taskMenu,
+            banners = {
+                if (!connected) OfflineNote()
+                data.loadError?.let { TaskErrorBanner(it, retry = { scope.launch { load() } }) { data.loadError = null } }
+                data.error?.let { TaskErrorBanner(it) { data.error = null } }
+                data.notice?.let { Text(it, Modifier.testTag("task-notice"), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.success) }
+            },
+            now = { live -> NowSection(task, live, data, open) },
+            activityRow = { entry ->
+                when (entry) {
+                    is TaskActivityItem.Filed -> FiledRow(task, entry.at, workspaces, open)
+                    is TaskActivityItem.Run -> RunRow(entry.session, task, data, open) { sheet = "why:${entry.session.text("id")}" }
+                    is TaskActivityItem.Comment -> CommentRow(entry.comment, link)
+                    else -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(TaskDetailLogic.activityText(entry).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        entry.at?.let(TaskTime::relative)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted) }
+                    }
+                }
+            })
+    } else Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).testTag("task-detail"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "head") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            task.obj("project")?.let { project ->
-                                Text("▦ ${project.text("title").orEmpty()}" + if (project.text("status") == "CANCELLED") "  Cancelled" else "",
-                                    Modifier.clickable(role = Role.Button) { project.text("id")?.let { open(OrbitRoute(Destination.PROJECT, it)) } }.testTag("task-project"),
-                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                                if (project.text("status") == "CANCELLED") Text(TaskDetailCopy.projectCancelledNote, style = MaterialTheme.typography.bodySmall,
-                                    color = muted)
-                            }
-                            SelectionContainer { Text(task.text("title") ?: "Untitled task", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-                        }
-                        Box {
-                            TextButton(onClick = { menu = true }, modifier = Modifier.testTag("task-menu").semantics { contentDescription = "Task actions" }) { Text("⋯", style = MaterialTheme.typography.titleLarge) }
-                            DropdownMenu(menu, { menu = false }) {
-                                // The presses a stopped task's header no longer draws, and the two that used to be blocks of their own (board 05).
-                                if (TaskReopen.isOffered(task)) DropdownMenuItem(text = { Text(TaskReopenCopy.actionLabel) }, enabled = enabled,
-                                    modifier = Modifier.testTag("task-reopen"), onClick = { menu = false; confirm = DetailConfirm.Reopen })
-                                if ((status == "DONE" || status == "CANCELLED") && !gate) DropdownMenuItem(text = { Text(TaskDetailCopy.runAgain) },
-                                    enabled = enabled && canStart, modifier = Modifier.testTag("task-run-again"), onClick = { menu = false; runTask() })
-                                DropdownMenuItem(text = { Text(TaskDetailCopy.followTask) }, enabled = enabled, modifier = Modifier.testTag("task-follow"),
-                                    onClick = { menu = false; sheet = "follow" })
-                                if (!TaskDetailLogic.hasDependencies(task)) DropdownMenuItem(text = { Text(TaskDetailCopy.addPrerequisite) }, enabled = enabled,
-                                    modifier = Modifier.testTag("task-add-prerequisite"), onClick = { menu = false; sheet = "dependency" })
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); data.notice = SharePanelCopy.linkCopied })
-                                DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(data.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
-                                    enabled = enabled, onClick = { menu = false; sheet = "share" })
-                                DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
-                                    menu = false
-                                    clipboard.setText(AnnotatedString(TaskMarkdown.task(task, webUrl) { iso -> TaskTime.local(iso) ?: "—" }))
-                                    data.notice = SharePanelCopy.markdownCopied
-                                })
-                                // Setting the status by hand starts nothing and confirms nothing, so it is held here rather than beside the
-                                // presses under the title.
-                                if (status != "DONE") {
-                                    HorizontalDivider()
-                                    DropdownMenuItem(text = { Text(TaskDetailCopy.markDone) }, enabled = enabled, modifier = Modifier.testTag("task-mark-done"),
-                                        onClick = { menu = false; patch(buildJsonObject { put("status", "DONE") }) })
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text(TaskDetailCopy.deleteTask, color = MaterialTheme.colorScheme.error) }, enabled = enabled,
-                                    onClick = { menu = false; confirm = DetailConfirm.Delete })
-                            }
-                        }
+                    // The first row: the project (when there is one) on the left, ⋯ on the right. The title is the row under it and
+                    // has the page's whole width, as on the web panel and iOS (docs/mocks/task-panel-header, A).
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val project = task.obj("project")
+                        if (project != null) {
+                            Text("▦ ${project.text("title").orEmpty()}" + if (project.text("status") == "CANCELLED") "  Cancelled" else "",
+                                Modifier.weight(1f).clickable(role = Role.Button) { project.text("id")?.let { open(OrbitRoute(Destination.PROJECT, it)) } }.testTag("task-project"),
+                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else Spacer(Modifier.weight(1f))
+                        taskMenu()
                     }
-                    // The status line: one status (with how long a run has been going), who has the task, what its newest run is on, and
-                    // what its runs have cost. When it was filed is on the Activity timeline. Wraps rather than squeezing a word a line.
+                    task.obj("project")?.takeIf { it.text("status") == "CANCELLED" }?.let {
+                        Text(TaskDetailCopy.projectCancelledNote, style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                    SelectionContainer { Text(task.text("title") ?: "Untitled task", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+                    // The status line: one status (with how long a run has been going), who has the task, and what its newest run is on.
+                    // When it was filed is on the Activity timeline. Wraps rather than squeezing a word a line.
                     FlowRow(Modifier.testTag("task-status-line"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         TaskStatusPill(TaskDetailLogic.headPill(task))
                         task.obj("assignee")?.let { assignee -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Avatar(assignee.text("name")); Text(assignee.text("name") ?: TaskListCopy.unassigned, maxLines = 1, style = MaterialTheme.typography.bodySmall) } }
                         task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }?.let {
-                            Text("· ${modelName(it, task, data)}", style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
-                        TaskDetailLogic.totalCost(task)?.let { Text("· $it", style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
+                            Text(modelName(it, task, data), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
                     }
                     TaskJudgment.chip(task)?.let { chip ->
                         Text("${if (chip.isGate) "◈" else "✓"} ${chip.text}", Modifier.testTag("task-judgment").background(
                             if (chip.isGate) LocalOrbitColors.current.needsYou.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                             .padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium,
-                            color = if (chip.isGate) LocalOrbitColors.current.needsYou else muted)
+                            color = if (chip.isGate) LocalOrbitColors.current.needsYou else muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (!connected) OfflineNote()
                     data.loadError?.let { TaskErrorBanner(it, retry = { scope.launch { load() } }) { data.loadError = null } }
@@ -335,6 +408,8 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                         conflict.taskId?.let { { patch(buildJsonObject { put("provider", JsonNull); put("model", JsonNull) }) } }) { data.conflict = null } }
                     // A task that starts when its condition holds says so where a task says why it has not started
                     // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
+                    // No account that could run it can run now: the fuller block, with the way to the account.
+                    TaskAccountHold.of(task)?.takeIf { task["hold"].let { h -> h == null || h is JsonNull } }?.let { TaskAccountHoldNote(it, open) }
                     io.orbitd.android.schedule.TaskWaitingLine(io.orbitd.android.core.schedule.TaskStartWhenView.parse(task["startWhen"]))
                     ActionRow(row, canStart, enabled, task, assigneeHasRunner, open, run = ::runTask,
                         confirmDone = { mutate { api.confirmOwner(id, revisionOf(task)) } })
@@ -447,7 +522,11 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             items(TaskDetailLogic.activity(task, data.evidence), key = { "activity:${it.key}" }) { entry ->
                 when (entry) {
                     is TaskActivityItem.Filed -> FiledRow(task, entry.at, workspaces, open)
-                    is TaskActivityItem.Run -> RunRow(entry.session, task, data, open) { sheet = "why:${entry.session.text("id")}" }
+                    is TaskActivityItem.Run -> {
+                        RunRow(entry.session, task, data, open) { sheet = "why:${entry.session.text("id")}" }
+                        // A pinned task that ran elsewhere says which pin, where it ran and why.
+                        entry.session.obj("route")?.text("relaxedRun")?.takeIf { it.isNotEmpty() }?.let { RelaxedRunNote(it, Modifier.padding(start = 18.dp, bottom = 4.dp)) }
+                    }
                     is TaskActivityItem.Comment -> CommentRow(entry.comment, link)
                     else -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(TaskDetailLogic.activityText(entry).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -463,7 +542,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 Text("${if (toRun) TaskDetailCopy.toTheRun else TaskDetailCopy.comment} ⌄", Modifier.background(tint.copy(alpha = 0.12f), RoundedCornerShape(50))
                     .clickable(role = Role.Button) { targetMenu = true }.padding(horizontal = 10.dp, vertical = 7.dp).testTag("task-compose-target"),
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tint)
-                DropdownMenu(targetMenu, { targetMenu = false }) {
+                OrbitDropdownMenu(targetMenu, { targetMenu = false }) {
                     DropdownMenuItem(text = { Text(TaskDetailCopy.toTheRun) }, onClick = { targetMenu = false; composeToRun = true })
                     DropdownMenuItem(text = { Text(TaskDetailCopy.comment) }, onClick = { targetMenu = false; composeToRun = false })
                 }
@@ -506,9 +585,6 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(TaskDetailCopy.cancel) } })
     }
-    viewing?.let { input -> AttachmentActions(input.text("fileName") ?: "attachment", input.text("mimeType") ?: "application/octet-stream",
-        bytes = { app.session.request(handle, ApiRequest(listOf("attachments", input.text("id").orEmpty()), maxResponseBytes = 25L * 1024 * 1024)).body },
-        close = { viewing = null }) }
     when (val current = sheet) {
         null -> Unit
         "runs-with" -> RunsWithSheet(app, handle, task, data, workspaces, assigneeWorkspace, enabled, close = ::closeSheet, edit = { sheet = it },
@@ -539,6 +615,27 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
         else -> if (current.startsWith("why:")) task.objects("sessions").firstOrNull { it.text("id") == current.removePrefix("why:") }?.let { run ->
             TaskDetailLogic.runRoute(run, LocalSmartSelection.current)?.let { route -> RouteWhySheet(route, { modelName(it, task, data) }) { sheet = null } }
         } ?: run { sheet = null }
+    }
+    // Composed after the sheets so tapping an image input from inside Runs with opens the viewer above the sheet.
+    viewing?.let { input ->
+        val inputId = input.text("id").orEmpty()
+        val mime = input.text("mimeType") ?: "application/octet-stream"
+        val name = input.text("fileName") ?: "attachment"
+        if (mime.startsWith("image/")) {
+            val imageInputs = task.objects("attachments").filter { it.text("mimeType").orEmpty().startsWith("image/") }
+            val pages = (if (imageInputs.isEmpty()) listOf(input) else imageInputs).map { item ->
+                val itemId = item.text("id").orEmpty()
+                ImageViewerPage(itemId, item.text("fileName") ?: "attachment", item.text("mimeType") ?: "image/*") {
+                    app.session.request(handle, ApiRequest(listOf("attachments", itemId), maxResponseBytes = 25L * 1024 * 1024)).body
+                }
+            }
+            val startIndex = pages.indexOfFirst { it.key == inputId }.coerceAtLeast(0)
+            ImageViewer(pages = pages, startIndex = startIndex, close = { viewing = null })
+        } else {
+            AttachmentActions(name, mime,
+                bytes = { app.session.request(handle, ApiRequest(listOf("attachments", inputId), maxResponseBytes = 25L * 1024 * 1024)).body },
+                contentKey = inputId, close = { viewing = null })
+        }
     }
 }
 
@@ -600,6 +697,7 @@ private fun LandingSection(status: TaskLandingStatus, open: (OrbitRoute) -> Unit
         }
         status.noReport?.let { Text(it, Modifier.testTag("task-landing-no-report"), style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold, color = LocalOrbitColors.current.needsYou) }
+        status.pullRequest?.let { io.orbitd.android.reader.LandingPullRequestCard(it, TaskLandingLogic.branch(status.targetRef).ifEmpty { "main" }, status.landingSessionId) }
         status.reason?.let { Text(it, Modifier.testTag("task-landing-reason"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         status.receipt?.let { Text(it, Modifier.testTag("task-landing-receipt"), style = MaterialTheme.typography.bodySmall,
@@ -671,7 +769,7 @@ private class RunPins(val task: JsonObject, val data: TaskDetailData, assignee: 
     val runProvider = pinnedProvider ?: pinnedEngine?.let { engine -> if (engine == ProviderEngines.DSH) firstDeepSeekKey?.id ?: engine else engine }
         ?: assigneeProvider
     val models = catalog?.models(runEngine, runProvider).orEmpty()
-    val unpinned = if (smartSelection && assignee?.flag("modelRouting") == true) TaskDetailCopy.smartSelectionPlaceholder else TaskDetailCopy.providerDefault
+    val unpinned = if (smartSelection) TaskDetailCopy.smartSelectionPlaceholder else TaskDetailCopy.providerDefault
     val modelValue = task.text("model")?.let { m -> models.firstOrNull { it.text("value") == m }?.text("label") ?: m } ?: unpinned
 }
 
@@ -710,15 +808,15 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
                 listOf<Pair<String?, String>>(null to TaskListCopy.unassigned) + orderedWorkspaceRows(workspaces).map { it.text("id") to (it.text("name") ?: "Workspace") } +
                     listOfNotNull(currentAssignee?.takeIf { a -> workspaces.none { ObjectId.same(it.text("id"), a.text("id")) } }?.let { it.text("id") to (it.text("name") ?: it.text("id").orEmpty()) }),
                 tag = "task-assignee") { patch(buildJsonObject { put("assigneeId", it?.let(::JsonPrimitive) ?: JsonNull) }) }
-            // The account's switch for smart model selection, off by default: then none of it is drawn here — no Suggested, no ✦
+            // The account's switch for smart model selection, on by default: then none of it is drawn here — no Suggested, no ✦
             // placeholder, no coordinator's reason — as on the web and iOS (9fb3ae6ee).
             val picks = TaskDetailLogic.modelHintPicks(task.objects("modelHintOptions"))
             if (smartSelection) PickerRow(TaskDetailCopy.suggestedLabel, picks.firstOrNull { it.value == task.text("modelHint") }?.label ?: task.text("modelHint") ?: TaskDetailCopy.noSuggestion,
                 enabled, picks.map { it.value to it.label }, details = picks.associate { it.value to it.detail }, tag = "task-suggested") { patch(TaskDetailLogic.modelHintRequest(it)) }
             PickerRow(EngineCopy.ENGINE, pins.engineValue, enabled,
                 listOf<Pair<String?, String>>(null to EngineCopy.ASSIGNEES) +
-                    // Cursor CLI once a runner of the account knows it, as every list of engines offers it.
-                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) }
+                    // Cursor CLI and Grok Build once a runner of the account knows them, plus any engine already pinned on this task.
+                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) || it == pins.pinnedEngine }
                         .map { it to ProviderEngines.cliName(it) },
                 details = mapOf(null to ProviderEngines.cliName(pins.assigneeEngine)), tag = "task-engine") { engine ->
                 TaskPins.engine(engine, pins.pinnedEngine, pins.pinnedProvider, ProviderEngines.providerEngines(pins.pinnedProvider, data.providers))?.let(pin)
@@ -751,18 +849,49 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
         confirmButton = { TextButton(onClick = close, modifier = Modifier.testTag("task-runs-with-done")) { Text(TaskDetailCopy.done) } })
 }
 
+/** One input's 36dp rounded thumbnail: image bytes decoded off the main thread, or its kind icon otherwise. */
+@Composable
+private fun TaskInputThumbnail(app: OrbitApplication, handle: SessionHandle, input: JsonObject) {
+    val id = input.text("id").orEmpty()
+    val isImage = input.text("mimeType").orEmpty().startsWith("image/")
+    var bitmap by remember(handle, id, isImage) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(handle, id, isImage) {
+        if (!isImage || id.isEmpty()) return@LaunchedEffect
+        bitmap = runCatching {
+            val bytes = app.session.request(handle, ApiRequest(listOf("attachments", id), maxResponseBytes = 25L * 1024 * 1024)).body
+            withContext(Dispatchers.Default) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 144 || bounds.outHeight / sample > 144) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()
+    }
+    val shape = RoundedCornerShape(7.dp)
+    Box(Modifier.size(36.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(loaded.asImageBitmap(), input.text("fileName") ?: "attachment",
+                Modifier.fillMaxSize().testTag("task-input-thumb:$id"), contentScale = ContentScale.Crop)
+        } else {
+            Text(if (isImage) "🖼" else "📄")
+        }
+    }
+}
+
 /** The task's input files: on the page when there are some, and in the Runs with sheet. */
 @Composable
 private fun InputsSection(app: OrbitApplication, handle: SessionHandle, task: JsonObject, enabled: Boolean, view: (JsonObject) -> Unit,
     remove: (JsonObject) -> Unit, uploaded: (String?) -> Unit) {
     val inputs = task.objects("attachments")
-    Column {
+    Column(Modifier.testTag("task-inputs")) {
         TaskSectionHeader(TaskDetailCopy.inputsHeading, "${inputs.size}")
         Text(TaskDetailCopy.inputsHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         inputs.forEach { input ->
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { view(input) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (input.text("mimeType").orEmpty().startsWith("image/")) "🖼" else "📄")
+                TaskInputThumbnail(app, handle, input)
                 Column(Modifier.weight(1f)) {
                     Text(input.text("fileName") ?: input.text("mimeType").orEmpty(), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(TaskDetailLogic.humanSize((input["sizeBytes"] as? JsonPrimitive)?.longOrNull ?: 0L), style = MaterialTheme.typography.labelMedium,
@@ -791,9 +920,8 @@ private fun NowSection(task: JsonObject, run: JsonObject, data: TaskDetailData, 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(if (resolvedRunState(run) == "RUNNING") TaskDetailCopy.isWorking(name) else TaskDetailLogic.runLabel(run),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                // `Started 7m ago · Opus 5.5 · $0.84 so far`.
-                Text(listOfNotNull(run.text("createdAt")?.let(TaskTime::relative)?.let { "Started $it" }, run.text("model")?.let { modelName(it, task, data) },
-                    TaskDetailLogic.costLabel(TaskDetailLogic.runCost(run))?.let { "$it so far" }).joinToString(" · "),
+                // `Started 7m ago · Opus 5.5`.
+                Text(listOfNotNull(run.text("createdAt")?.let(TaskTime::relative)?.let { "Started $it" }, run.text("model")?.let { modelName(it, task, data) }).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("›", color = muted)
@@ -886,7 +1014,7 @@ private fun PickerRow(label: String, value: String, enabled: Boolean, options: L
     var open by remember { mutableStateOf(false) }
     Box {
         DetailRow(label, value, "⇕", enabled, tag) { open = true }
-        DropdownMenu(open, { open = false }) {
+        OrbitDropdownMenu(open, { open = false }) {
             options.distinctBy { it.first }.forEach { (option, title) ->
                 // A group's name over its first row (board 6 ②: Account pools, Your keys), never a choice itself.
                 headers[option]?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
@@ -955,14 +1083,18 @@ private fun modelName(id: String, task: JsonObject, data: TaskDetailData): Strin
 @Composable
 private fun RunRow(run: JsonObject, task: JsonObject, data: TaskDetailData, open: (OrbitRoute) -> Unit, why: () -> Unit) {
     val state = resolvedRunState(run)
-    val color = when (state) { "RUNNING" -> LocalOrbitColors.current.running; "QUEUED", "AWAITING_INPUT" -> LocalOrbitColors.current.needsYou
-        "SUCCEEDED" -> LocalOrbitColors.current.success; "FAILED" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurfaceVariant }
+    // With the session facts, the state from `phase` and the marks beside it (the board); from an older server, today's dot and word.
+    val shown = SessionDisplay.state(SessionDisplay.facts(run))
+    val color = if (shown != null) (if (shown == SessionDisplayState.RUNNING) LocalOrbitColors.current.running else MaterialTheme.colorScheme.onSurfaceVariant)
+        else when (state) { "RUNNING" -> LocalOrbitColors.current.running; "QUEUED", "AWAITING_INPUT" -> LocalOrbitColors.current.needsYou
+        "SUCCEEDED", "FINISHED" -> LocalOrbitColors.current.success; "FAILED" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurfaceVariant }
     val smartSelection = LocalSmartSelection.current
     val route = TaskDetailLogic.runRoute(run, smartSelection)
     val name: (String) -> String = { modelName(it, task, data) }
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { run.text("id")?.let { open(OrbitRoute(Destination.SESSION, it)) } }.padding(vertical = 6.dp)
         .testTag("task-run:${run.text("id")}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (state == "RUNNING") CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) else Box(Modifier.size(8.dp).background(color, CircleShape))
+        if (shown != null) SessionStateGlyph(shown)
+        else if (state == "RUNNING") CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) else Box(Modifier.size(8.dp).background(color, CircleShape))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row {
                 Text(run.obj("agent")?.text("name") ?: run.text("title") ?: TaskDetailCopy.untitledSession, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -970,7 +1102,8 @@ private fun RunRow(run: JsonObject, task: JsonObject, data: TaskDetailData, open
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(TaskDetailLogic.runLabel(run), style = MaterialTheme.typography.bodySmall, color = color)
+                Text(shown?.word ?: TaskDetailLogic.runLabel(run), Modifier.testTag("task-run-state:${run.text("id")}"), style = MaterialTheme.typography.bodySmall, color = color)
+                if (shown != null) SessionMarkChips(SessionDisplay.marks(SessionDisplay.facts(run)))
                 TaskDetailLogic.runModelLine(run, smartSelection, name)?.let { Text("· $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
                 if (route?.flag("applied") == true) Text(TaskDetailLogic.routeTierTag(route), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,

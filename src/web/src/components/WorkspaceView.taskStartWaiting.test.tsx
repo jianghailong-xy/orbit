@@ -18,6 +18,7 @@ import type {
   ProjectStartedCard,
   SessionMessageCard,
   SessionReplyCard,
+  TaskFailureCard,
   TaskStartCard,
 } from '@orbit/shared';
 import type { ActiveSessionTurn, TurnCards } from '../api';
@@ -218,6 +219,19 @@ const RUN_NOTICE: RunNoticeCard = {
   state: 'OPEN',
 };
 const RUN_NOTICE_BLOCK = '<orbit-run-notice task="t">\nA run used notify.\n</orbit-run-notice>';
+const TASK_FAILURE: TaskFailureCard = {
+  kind: 'RUN_FAILED',
+  taskId: '01a0cca7-0000-7000-8000-0000000000f3',
+  title: 'Fix plan-usage sheet',
+  taskStatus: 'OPEN',
+  runSessionId: '01a0cca7-0000-7000-8000-0000000000f4',
+  state: 'OPEN',
+  runtime: 'opencode / deepseek-v4.1-flash-free',
+  numTurns: 0,
+  changedFiles: 0,
+  branch: null,
+  detail: 'opencode runtime not initialized',
+};
 const ANSWERS: ConfirmationAnswersCard = {
   decisionId: '01a0cca7-0000-7000-8000-0000000000c1',
   taskId: '01a0cca7-0000-7000-8000-0000000000c2',
@@ -254,6 +268,7 @@ const EVERY_CARD: Required<TurnCards> = {
   evidenceSendBack: SEND_BACK,
   runQuestion: RUN_QUESTION,
   runNotice: RUN_NOTICE,
+  taskFailure: TASK_FAILURE,
   sessionMessage: FROM,
   sessionReplies: [REPLY],
 };
@@ -267,12 +282,13 @@ const ACCEPTED_ONE_CARD_EACH: { field: keyof TurnCards; content: string; drawnAs
   { field: 'taskStart', content: BRIEF, drawnAs: '.tsc' },
   { field: 'projectStarted', content: 'The owner started this project.', drawnAs: '.psc' },
   { field: 'confirmationReviewRequest', content: '<orbit-confirmation-review/>', drawnAs: '.crc:not(.is-returned):not(.is-confirmed):not(.is-neutral):not(.crc-evidence-review):not(.crc-run-question)' },
-  { field: 'confirmationReturn', content: '<orbit-confirmation-return/>', drawnAs: '.crc.is-returned:not(.crc-evidence-send-back)' },
+  { field: 'confirmationReturn', content: '<orbit-confirmation-return/>', drawnAs: '.crc.is-returned:not(.crc-evidence-send-back):not(.crc-task-failure)' },
   { field: 'confirmationAnswers', content: '<orbit-confirmation-answers/>', drawnAs: '.crc.is-confirmed' },
   { field: 'evidenceReview', content: '<orbit-evidence-review/>', drawnAs: '.crc-evidence-review' },
   { field: 'evidenceSendBack', content: '<orbit-evidence-send-back/>', drawnAs: '.crc-evidence-send-back' },
   { field: 'runQuestion', content: '<orbit-run-question/>', drawnAs: '.crc-run-question' },
   { field: 'runNotice', content: '<orbit-run-notice/>', drawnAs: '.crc-run-notice' },
+  { field: 'taskFailure', content: '<orbit-task-failure/>', drawnAs: '.crc-task-failure' },
   { field: 'sessionMessage', content: 'please review the migration before I merge it', drawnAs: '.smc' },
   { field: 'sessionReplies', content: 'what did the coordinator say?', drawnAs: '.src-wrap' },
 ];

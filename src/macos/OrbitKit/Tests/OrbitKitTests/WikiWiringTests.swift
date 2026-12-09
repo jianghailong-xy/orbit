@@ -542,11 +542,10 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains(".wikiEntryListStyle()"))
         XCTAssertTrue(view.contains("self.listStyle(.insetGrouped)"), "grouped cards on iOS")
         let toolbar = try slice(page, from: ".toolbar {", to: "private var head: some View {")
-        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "Menu {",
-                              "Label(WikiCopy.supersede, systemImage:",
-                              "Button(role: .destructive, action: actions.retire)",
-                              "Label(WikiCopy.retire, systemImage:", "Divider()",
-                              "Label(WikiCopy.copyLink, systemImage:", "Image(systemName: \"ellipsis\")"],
+        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "OrbitMenu(",
+                              "OrbitMenuAction(WikiCopy.supersede, systemImage:",
+                              "OrbitMenuAction(WikiCopy.retire, systemImage:", "role: .destructive, action: actions.retire)",
+                              "OrbitMenuAction(WikiCopy.copyLink, systemImage:", "\"ellipsis\""],
                     "the entry's actions")
         let sections = try slice(page, from: "private func section(_ section: WikiLogic.EntrySection) -> some View {",
                                  to: "private func countedHeader")
@@ -582,8 +581,8 @@ final class WikiWiringTests: XCTestCase {
                               "Text(WikiCopy.accept)", "Text(WikiCopy.reviewEdit)", "Text(WikiCopy.reject)"],
                     "a card's answers — a challenge's between a retirement's and the rest")
         XCTAssertTrue(answers.contains("actions.decide(card, .reject, .notTrue)"), "Keep is a rejection as Not true")
-        XCTAssertTrue(answers.contains("Section(WikiCopy.rejectReasonFoot)"))
-        XCTAssertTrue(answers.contains("ForEach(WikiRejectReason.allCases, id: \\.self)"))
+        XCTAssertTrue(answers.contains("OrbitMenuSection(WikiCopy.rejectReasonFoot)"))
+        XCTAssertTrue(answers.contains("for reason in WikiRejectReason.allCases"))
         XCTAssertEqual(answers.components(separatedBy: ".approvalActionLabel()").count - 1, 8,
                        "every answer spans the card, as the approval cards' do")
         let challenge = try slice(answers, from: "} else if isChallenge {", to: "} else {")
@@ -760,10 +759,10 @@ final class WikiWiringTests: XCTestCase {
         let app = code(try source("AppModel.swift"))
         let apply = try slice(app, from: "private func apply(_ ev: ControlEvent) {", to: "private func mergeSessionSummary")
         let arm = try slice(apply, from: "case .wiki:\n", to: "case .folders:")
-        XCTAssertTrue(arm.contains("wiki?.nudge()"))
+        XCTAssertTrue(arm.contains("whenSeen(\"wiki\")") && arm.contains("$0.wiki?.nudge()"))
         XCTAssertFalse(arm.contains("scheduleControlRefresh"), "a wiki event is not a session event")
         XCTAssertTrue(apply.contains("switch ControlEventRoute.of(ev) {"), "its own route, never the Open list's")
-        let connected = try slice(app, from: "private func reconcileOnConnect() async {", to: "\n    }\n")
+        let connected = try slice(app, from: "private func alignOnScreenAfterConnect() async {", to: "\n    }\n")
         XCTAssertTrue(connected.contains("if selectedSection == .wiki {\n            if let wiki { Task { await wiki.reloadLoaded() } }"),
                       "a reconnect re-reads the Wiki while it is on screen")
         XCTAssertTrue(connected.contains("} else if let wiki, wiki.spacesState.hasLoaded {\n            Task { await wiki.loadSpaces() }"),

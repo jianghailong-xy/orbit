@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
   Param,
@@ -329,6 +330,9 @@ export class RunnerTasksController {
     @Body() dto: AddDependencyDto,
     @Headers('x-orbit-session-id') sessionId?: string,
   ) {
+    if (dto.waitForUpstream !== undefined) {
+      return this.tasks.addDependency(runner.ownerId, id, dto.dependsOnTaskId, sessionId, dto.waitForUpstream);
+    }
     return this.tasks.addDependency(runner.ownerId, id, dto.dependsOnTaskId, sessionId);
   }
 

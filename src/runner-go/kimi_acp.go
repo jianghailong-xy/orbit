@@ -157,6 +157,19 @@ type kimiACPClient struct {
 	permissions   map[string]context.CancelFunc
 	permissionOff bool
 	permissionGen uint64
+
+	// toolInputs joins a permission request to its tool call's arguments. Kimi's
+	// session/request_permission toolCall carries no rawInput (the engine builds it
+	// from the approval's title and action text only), and the update that does
+	// carry rawInput is sent when the call starts executing — after the permission
+	// answer. What precedes the request on the wire is the argument stream:
+	// tool_call (rawInput null) and tool_call_update notifications whose content
+	// text is the arguments accumulated so far. Recorded in readLoop, in wire
+	// order, so a request handler goroutine always sees every update Kimi wrote
+	// before the request.
+	inputsMu       sync.Mutex
+	toolInputs     map[string]map[string]interface{}
+	toolInputOrder []string
 }
 
 func (a *kimiACPClient) nextRequestID() string {
@@ -449,6 +462,9 @@ func (a *kimiACPClient) readLoop(r io.Reader) {
 		}
 		if msg.Method != "" {
 			copy := msg
+			if copy.Method == "session/update" {
+				a.noteKimiToolInput(rawObject(copy.Params))
+			}
 			select {
 			case a.notifications <- kimiInboundItem{message: &copy}:
 			case <-a.done:
@@ -587,7 +603,7 @@ func (a *kimiACPClient) close() {
 
 func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDir, kimiHome string, emit emitFn) (*kimiACPClient, error) {
 	procCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(procCtx, providerKimi, "acp")
+	cmd := engineCommandContext(procCtx, providerKimi, "acp")
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(job.Agent.Env)
@@ -598,12 +614,20 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 		"ORBIT_ALLOW_ORCHESTRATION="+orchestrationEnv(job.AllowOrchestration),
 		envWatches+"="+watchesEnv(job.WatchesDisabled),
 		envWiki+"="+wikiEnv(job.WikiDisabled),
+		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
+		envBrowser+"="+browserEnv(job.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
+		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt+"=0",
 		envSpawnDepth+"="+strconv.Itoa(job.SpawnDepth),
 		// Kimi's own deadline for a call of `orbit mcp` (kimiMCPConfigRecord): a wait ends inside it.
 		envMCPCallTimeout+"="+strconv.Itoa(int(kimiOrbitMCPToolTimeout/time.Second)),
 	)
+	if isLandingReadOnlySession(job) {
+		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), envSessionRole+"="+job.OpenedBy)
+		cmd.Env = append(cmd.Env, readOnlySessionGitEnv()...)
+	}
 	// Runner-hosted background jobs (mcp__orbit__bg_run). Kimi's `orbit` MCP server
 	// is configured with an empty env block on purpose and inherits this process's
 	// environment (kimiMCPConfigRecord), so setting them here is what reaches it.
@@ -626,6 +650,8 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 	// The session's private Kimi home (see kimi_home.go), so runner-owned
 	// configuration never lands in the user's own ~/.kimi-code.
 	cmd.Env = envWithValue(cmd.Env, "KIMI_CODE_HOME", kimiHome)
+	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	cmd.Env = browserOpenerEnv(cmd.Env, job.BrowserEnabled)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -657,9 +683,9 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 		permissionOff: true,
 	}
 	app.permission = func(permissionCtx context.Context, params map[string]interface{}) map[string]interface{} {
-		return bridgeKimiPermission(permissionCtx, t, job, params)
+		return app.bridgeKimiPermission(permissionCtx, t, job, params)
 	}
-	if err := startSessionProcess(cmd); err != nil {
+	if err := startSessionEngine(cmd, job.SessionID); err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = stderr.Close()
@@ -695,6 +721,9 @@ func (a *kimiACPClient) initialize(ctx context.Context) error {
 			"fs": map[string]interface{}{
 				"readTextFile":  false,
 				"writeTextFile": false,
+			},
+			"session": map[string]interface{}{
+				"compaction": map[string]interface{}{},
 			},
 		},
 		"clientInfo": map[string]interface{}{
@@ -1056,12 +1085,12 @@ func kimiNameValuePairs(value interface{}) []map[string]string {
 	return pairs
 }
 
-func kimiAgentInstructions(agent AgentExecConfig, orbitExe string, insideRecordedWork, watches bool) string {
+func kimiAgentInstructions(agent AgentExecConfig, shape SessionShape) string {
 	parts := []string{}
 	if strings.TrimSpace(agent.SystemPrompt) != "" {
 		parts = append(parts, agent.SystemPrompt)
 	}
-	if appendPrompt := strings.TrimSpace(withOrbitCLIInstructions(agent.AppendSystemPrompt, orbitExe, insideRecordedWork, watches, agentDelegates(agent))); appendPrompt != "" {
+	if appendPrompt := strings.TrimSpace(withOrbitInstructions(agent.AppendSystemPrompt, compose(shape, kimiProfile).System)); appendPrompt != "" {
 		parts = append(parts, appendPrompt)
 	}
 	if len(agent.AllowedTools) > 0 {
@@ -1073,12 +1102,12 @@ func kimiAgentInstructions(agent AgentExecConfig, orbitExe string, insideRecorde
 	return strings.Join(parts, "\n\n")
 }
 
-func kimiPromptText(agent AgentExecConfig, orbitExe, text string, insideRecordedWork, watches bool) string {
-	instructions := kimiAgentInstructions(agent, orbitExe, insideRecordedWork, watches)
+func kimiPromptText(agent AgentExecConfig, shape SessionShape, text string) string {
+	instructions := kimiAgentInstructions(agent, shape)
 	if instructions == "" {
 		return text
 	}
-	return "<orbit-agent-instructions>\n" + instructions + "\n</orbit-agent-instructions>\n\n" + text
+	return kimiInstructionsOpen + instructions + "\n</orbit-agent-instructions>\n\n" + text
 }
 
 type kimiPreparedPrompt struct {
@@ -1086,7 +1115,9 @@ type kimiPreparedPrompt struct {
 	refs   []map[string]interface{}
 }
 
-func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string) kimiPreparedPrompt {
+// prepareKimiPrompt builds the prompt for one turn. It carries Orbit's instructions when instructions says the
+// conversation does not hold them (kimiInstructionLedger.due; a nil ledger: always).
+func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string, instructions *kimiInstructionLedger) kimiPreparedPrompt {
 	blocks := []map[string]interface{}{}
 	refs := []map[string]interface{}{}
 	writtenPaths := []string{}
@@ -1117,6 +1148,7 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 	if len(pendingShellCtx) > 0 {
 		feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + feedText
 	}
+	feedText = leadWithReplyFileCorrection(job.SessionID, resp, feedText)
 	if len(writtenPaths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(writtenPaths), strings.Join(writtenPaths, ", "))
@@ -1126,7 +1158,9 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 			feedText = note
 		}
 	}
-	feedText = kimiPromptText(job.instructionAgent(), orbitCLIExecutable(), feedText, job.insideRecordedWork(), job.watchesOn())
+	if instructions.due() {
+		feedText = kimiPromptText(job.instructionAgent(), job.sessionShape(orbitCLIExecutable()), feedText)
+	}
 	if feedText != "" || len(blocks) == 0 {
 		blocks = append(blocks, map[string]interface{}{"type": "text", "text": feedText})
 	}
@@ -1148,6 +1182,24 @@ type kimiActiveTurn struct {
 	// runs by itself is not sent at all (waitKimiOwnTurn).
 	unsent       chan struct{}
 	unsentClosed bool
+	// waiting is true while the Orbit turn is parked waiting for a turn Kimi opened on its own
+	// to finish (before session/prompt is sent, or while backing off after turn.agent_busy).
+	// Kimi 2.9.0 streams session/update notifications for its own turns; ignoring them while
+	// waiting keeps them from leaking into this turn's transcript, reply, and admission state.
+	waiting bool
+}
+
+// resetForBusyRetry clears any stray own-turn updates that landed during the brief RPC roundtrip
+// before Kimi rejected session/prompt with turn.agent_busy, and re-parks the turn as waiting.
+func (a *kimiActiveTurn) resetForBusyRetry() {
+	a.waiting = true
+	a.text.Reset()
+	a.thought.Reset()
+	a.textFlushed = 0
+	a.thoughtFlushed = 0
+	clear(a.seenTools)
+	clear(a.doneTools)
+	a.plans = 0
 }
 
 // Kimi's deltas carry no ordering across kinds, so the transcript's order is the runner's to
@@ -1293,7 +1345,7 @@ func kimiPingContext(ctxPing *contextPinger, gauge *kimiUsageGauge, job *Claimed
 
 // bg may be nil: the tests that exercise this function's event mapping have no
 // session and therefore no tailer. Only the background-shell note below reads it.
-func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, activeMu *sync.Mutex, active **kimiActiveTurn, gauge *kimiUsageGauge, bg *bgTailer) {
+func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, activeMu *sync.Mutex, active **kimiActiveTurn, gauge *kimiUsageGauge, bg *bgTailer, compaction ...*acpCompactionTracker) {
 	if msg.Method != "session/update" {
 		return
 	}
@@ -1318,9 +1370,25 @@ func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, a
 		gauge.record(toInt(update["used"]), toInt(update["size"]))
 		return
 	}
+	if isACPCompactionUpdate(kind) {
+		activeMu.Lock()
+		if *active != nil {
+			(*active).flushThought(emit)
+			(*active).flushText(emit)
+		}
+		activeMu.Unlock()
+		var tracker *acpCompactionTracker
+		if len(compaction) > 0 && compaction[0] != nil {
+			tracker = compaction[0]
+		} else {
+			tracker = newACPUpdateCompactionTracker(emit)
+		}
+		tracker.handleACPUpdate(kind, update)
+		return
+	}
 	activeMu.Lock()
 	defer activeMu.Unlock()
-	if *active == nil {
+	if *active == nil || (*active).waiting {
 		return
 	}
 	a := *active
@@ -1460,8 +1528,10 @@ type kimiTurnOutcome struct {
 	// ran is true when a turn opened for this prompt reached its end record. False with read true is
 	// the prompt Kimi never ran (kimiNoTurn).
 	ran bool
-	// failure is the sentence the turn failed with, "" when it did not fail.
-	failure string
+	// failure is the sentence the turn failed with, "" when it did not fail; classified is what its
+	// error's name says it was (kimiFailureRules), zero when it did not fail or the name is not mapped.
+	failure    string
+	classified engineFailure
 	// compactionDropped is true when the turn failed because Kimi dropped the compaction it was
 	// waiting on, before its model was asked anything (kimiTurnRecord.compactionDropped).
 	compactionDropped bool
@@ -1486,7 +1556,7 @@ func readKimiTurnOutcome(ctx context.Context, wire string, from int64, turns *ki
 			if ended.Reason != "failed" {
 				return kimiTurnOutcome{read: true, ran: true, text: ended.text}
 			}
-			return kimiTurnOutcome{read: true, ran: true, failure: kimiFailureSentence(ended.Error), compactionDropped: ended.compactionDropped, text: ended.text}
+			return kimiTurnOutcome{read: true, ran: true, failure: kimiFailureSentence(ended.Error), classified: kimiTurnFailureOf(ended.Error), compactionDropped: ended.compactionDropped, text: ended.text}
 		}
 		if turns.running() && time.Since(began) < kimiQueuedTurnWait {
 			deadline = time.Now().Add(kimiTurnOutcomeWait)
@@ -1539,12 +1609,77 @@ func kimiFailureSentence(err *kimiTurnError) string {
 	return sentence
 }
 
+// kimiFailureRules is Kimi Code's table (§5.3). A turn record's error is matched by its name, which Kimi records as
+// data, never by its words. A failed prompt Kimi answers as a JSON-RPC error instead has no name: newer Kimi CLIs
+// reject the prompt of a turn whose provider refused the account with -32000 "Authentication required: <the
+// provider's sentence>" (kimiPromptFailureOf), and that sentence is all there is to match. Each row's recorded
+// sample is in kimi_failure_test.go. Not mapped, for want of a recorded turn: APIProviderOverloadedError,
+// APIConnectionError, APIProviderRateLimitError, and any other sentence an authentication refusal carries.
+var kimiFailureRules = []failureRule{
+	{Code: kimiQuotaExhaustedError, Kind: failureUsageLimit, Text: func(said string) string {
+		return kimiFailureSentence(&kimiTurnError{Name: kimiQuotaExhaustedError, Message: said})
+	}},
+	// Signed in, but the plan has no Kimi Code: a person has to change the subscription.
+	{Prefix: kimiNoPlanAccess, Kind: failureAccountAction},
+}
+
+// kimiNoPlanAccess opens the prompt error of an account whose plan does not include Kimi Code (provider.auth_error).
+const kimiNoPlanAccess = "Authentication required: Your current subscription does not have access to Kimi Code"
+
+// kimiPromptFailureOf is what a prompt Kimi answered with a JSON-RPC error failed with: an authentication refusal
+// (-32000) to session/prompt, classified by its sentence; zero for anything else. Its Text is what the transcript
+// already shows for the error.
+func kimiPromptFailureOf(err error) engineFailure {
+	failure, ok := err.(*kimiRPCFailure)
+	if !ok || failure.method != "session/prompt" || failure.err.Code != -32000 {
+		return engineFailure{}
+	}
+	classified := matchFailure(kimiFailureRules, failure.err.Message, "")
+	if classified.Kind == "" {
+		return engineFailure{}
+	}
+	classified.Text = failure.Error()
+	return classified
+}
+
+// kimiTurnFailureOf is what a turn Kimi recorded as failed failed with, by its error's name; zero when the name is
+// not mapped. Its Text is kimiFailureSentence's.
+func kimiTurnFailureOf(err *kimiTurnError) engineFailure {
+	if err == nil {
+		return engineFailure{}
+	}
+	failure := matchFailure(kimiFailureRules, err.Message, err.Name)
+	if failure.Kind == "" {
+		return engineFailure{}
+	}
+	failure.Text = kimiFailureSentence(err)
+	return failure
+}
+
 // kimiTurnError is the error a turn.ended record carries when the turn failed: the engine's own
 // name for it and the provider's sentence.
 type kimiTurnError struct {
 	Name    string `json:"name"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+// kimiFinishedFailure is the classification of a turn that failed with errorText: the record's, when that is
+// the sentence the turn failed with, else none (a refusal, a prompt that failed, a turn that never opened).
+func kimiFinishedFailure(errorText string, outcome kimiTurnOutcome) engineFailure {
+	if errorText == "" || errorText != outcome.failure {
+		return engineFailure{}
+	}
+	return outcome.classified
+}
+
+// kimiTurnFailure is the classification of a finished prompt: its JSON-RPC error's, when it failed with one, else
+// its turn record's (kimiFinishedFailure).
+func kimiTurnFailure(errorText string, done kimiPromptResult) engineFailure {
+	if done.err != nil {
+		return kimiPromptFailureOf(done.err)
+	}
+	return kimiFinishedFailure(errorText, done.outcome)
 }
 
 // kimiTurnSaidNothing: whether the turn's stream carried no text, no reasoning, no tool call and no
@@ -1706,8 +1841,16 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	var activeMu sync.Mutex
 	var active *kimiActiveTurn
 	gauge := &kimiUsageGauge{}
+	compaction := newACPUpdateCompactionTracker(emit)
+	defer compaction.clearIfActive()
 	var expectedSessionID atomic.Value
 	expectedSessionID.Store("")
+	// The shell calls Kimi has open: what a stop cuts (listTurnCommands).
+	shellCalls := &openShellCalls{tools: kimiShellTools}
+	observed := func(eventType string, payload map[string]interface{}) {
+		shellCalls.observe(eventType, payload)
+		emit(eventType, payload)
+	}
 	// Consume from process start, including initialize/session-new. Responses
 	// carry FIFO barriers, so this single consumer is the ordering authority for
 	// every notification that precedes them on Kimi's stdout.
@@ -1723,9 +1866,9 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				return
 			}
 			if item.message != nil {
-				handleKimiNotification(expectedSessionID.Load().(string), *item.message, emit, &activeMu, &active, gauge, bg)
+				handleKimiNotification(expectedSessionID.Load().(string), *item.message, observed, &activeMu, &active, gauge, bg, compaction)
 				activeMu.Lock()
-				inTurn := active != nil
+				inTurn := active != nil && !active.waiting
 				activeMu.Unlock()
 				if inTurn {
 					kimiPingContext(&ctxPing, gauge, job, emit)
@@ -1767,6 +1910,8 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	}
 	turns.setSession(sessionID)
 	job.RuntimeSessionID = sessionID
+	// Whether the conversation holds Orbit's instructions, read from its own history (a resumed one's included).
+	instructions := newKimiInstructionLedger(realHome, sessionID)
 	expectedSessionID.Store(sessionID)
 	writeKimiSessionMeta(scratchDir, job, execDir)
 	if err := app.configureSession(ctx, sessionID, job.Agent); err != nil {
@@ -1789,6 +1934,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	defer pollCancel()
 	// The generation's inbox: what fetches its turns, and the turnIds being processed.
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
+	inbox.holdTurns(waitTurnPermit, job, completeTurn) // a turn waiting for its permit does not stop the inbox being read
 	defer inbox.close()
 	inboxCh := make(chan *RunInboxResponse, 8)
 	app.wg.Add(1)
@@ -1816,6 +1962,8 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	var drainTimer <-chan time.Time
 	shutdownDone := shutdownCtx.Done()
 	interruptRequested := false
+	// The commands a stop cut, listed when it was asked for and ended once Kimi has answered it.
+	var cut turnCommands
 
 	finishTurn := func(done kimiPromptResult) {
 		activeMu.Lock()
@@ -1826,6 +1974,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 		turn := active
 		active = nil
 		activeMu.Unlock()
+		compaction.clearIfActive()
 		app.cancelPermissions()
 
 		status, subtype := stSucceeded, "completed"
@@ -1861,6 +2010,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 		}
 		// A prompt Kimi queued behind a turn of its own ran with nothing streamed (kimiTurnLedger):
 		// its answer is the one its record holds.
+		// §5.2: measured before the record's answer is added to the turn below.
+		var admission *bool
+		if status == stFailed {
+			admission = turnAdmission(!kimiTurnSaidNothing(turn), nil, 0)
+		}
 		if done.outcome.ran && done.outcome.text != "" && kimiTurnSaidNothing(turn) {
 			turn.text.WriteString(done.outcome.text)
 			resultText = done.outcome.text
@@ -1888,10 +2042,10 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			ChangedDiff:      livePatches,
 			BaseSha:          liveBaseSha,
 			WorktreeDirty:    worktreeIsDirty(job.WT),
-			BranchSha:        effectiveBranchSha(job.WT),
-			BranchMerged:     branchMergedInto(job.WT),
-			WorktreeBranch:   currentBranch(job.WT),
-		}); completeErr != nil {
+			BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
+			BranchMerged:   branchMergedInto(job.WT),
+			WorktreeBranch: currentBranch(job.WT),
+		}.withFailure(kimiTurnFailure(errorText, done), admission)); completeErr != nil {
 			logln("turn-complete failed for", job.SessionID+":", completeErr)
 		}
 		inbox.clearInflight(done.turnID)
@@ -1953,6 +2107,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			if interruptRequested {
 				done.err = nil
 				done.result = map[string]interface{}{"stopReason": "cancelled"}
+				// Kimi ends a stopped command itself, except where Windows refuses it the means:
+				// there the runner ends the commands this stop cut.
+				if n := cut.end(); n > 0 {
+					logln("kimi:", job.SessionID, "— ended", n, "process tree(s) the stopped turn left running")
+				}
 			}
 			finishTurn(done)
 			interruptRequested = false
@@ -1986,6 +2145,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 						seenTools:   map[string]bool{},
 						doneTools:   map[string]bool{},
 						unsent:      make(chan struct{}),
+						waiting:     true,
 					}
 				}
 				activeMu.Unlock()
@@ -1995,7 +2155,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 					continue
 				}
 				inbox.markInflight(resp.TurnID)
-				prepared := prepareKimiPrompt(ctx, t, job, resp, pendingShellCtx)
+				prepared := prepareKimiPrompt(ctx, t, job, resp, pendingShellCtx, instructions)
 				pendingShellCtx = nil
 				userEvent := map[string]interface{}{"text": resp.Content}
 				if len(prepared.refs) > 0 {
@@ -2012,51 +2172,62 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				app.wg.Add(1)
 				go func() {
 					defer app.wg.Done()
-					// A prompt sent while Kimi runs a turn of its own is queued behind it and answered
-					// at once without running (kimiTurnLedger): it goes when that turn has ended.
-					waited, ownTurnErr := waitKimiOwnTurn(ctx, app.done, unsent, turns)
-					if ownTurnErr != nil {
-						done := kimiPromptResult{turnID: turnID, err: ownTurnErr}
-						if ownTurnErr == errKimiPromptUnsent {
-							done = kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}
-						}
-						select {
-						case promptDone <- done:
-						case <-ctx.Done():
-						}
-						return
-					}
-					if waited >= kimiForeignTurnPoll {
-						logln("kimi ran a turn of its own; prompt for", job.SessionID, "sent after", waited.Round(time.Millisecond))
-					}
-					// Under activeMu, with an interrupt's check of unsent: a Stop pressed while the
-					// prompt waited is never followed by the prompt itself.
-					activeMu.Lock()
-					select {
-					case <-unsent:
-						activeMu.Unlock()
-						select {
-						case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
-						case <-ctx.Done():
-						}
-						return
-					default:
-					}
-					app.beginPermissionTurn()
-					wire, wireFrom := kimiTurnWire(realHome, sessionID)
-					pending, writeAck, promptErr := app.queueRequest("session/prompt", prompt)
-					activeMu.Unlock()
-					if promptErr != nil {
-						select {
-						case promptDone <- kimiPromptResult{turnID: turnID, err: promptErr}:
-						case <-ctx.Done():
-						}
-						return
-					}
 					var result map[string]interface{}
 					var waitErr error
 					var outcome kimiTurnOutcome
-					for attempt := 0; ; attempt++ {
+					compactionRetries := 0
+					busyRetries := 0
+					totalWaited := time.Duration(0)
+					loggedOwnTurn := false
+					for {
+						// A prompt sent while Kimi runs a turn of its own is either queued behind it
+						// and answered end_turn at once (kimi 2.6.0) or rejected with turn.agent_busy
+						// (kimi 2.9.0): wait until no turn is open on the main agent's wire first.
+						waited, ownTurnErr := waitKimiOwnTurn(ctx, app.done, unsent, turns)
+						totalWaited += waited
+						if ownTurnErr != nil {
+							done := kimiPromptResult{turnID: turnID, err: ownTurnErr}
+							if ownTurnErr == errKimiPromptUnsent {
+								done = kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}
+							}
+							select {
+							case promptDone <- done:
+							case <-ctx.Done():
+							}
+							return
+						}
+						// Under activeMu, with an interrupt's check of unsent: a Stop pressed while the
+						// prompt waited is never followed by the prompt itself.
+						activeMu.Lock()
+						select {
+						case <-unsent:
+							activeMu.Unlock()
+							select {
+							case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
+							case <-ctx.Done():
+							}
+							return
+						default:
+						}
+						if active != nil && active.orbitTurnID == turnID {
+							active.waiting = false
+						}
+						app.beginPermissionTurn()
+						wire, wireFrom := kimiTurnWire(realHome, sessionID)
+						pending, writeAck, promptErr := app.queueRequest("session/prompt", prompt)
+						activeMu.Unlock()
+						if promptErr != nil {
+							select {
+							case promptDone <- kimiPromptResult{turnID: turnID, err: promptErr}:
+							case <-ctx.Done():
+							}
+							return
+						}
+						if !loggedOwnTurn && totalWaited >= kimiForeignTurnPoll {
+							loggedOwnTurn = true
+							logln("kimi ran a turn of its own; prompt for", job.SessionID, "sent after", totalWaited.Round(time.Millisecond))
+						}
+
 						result, waitErr, outcome = nil, nil, kimiTurnOutcome{}
 						select {
 						case waitErr = <-writeAck:
@@ -2072,6 +2243,44 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 							app.forget(pending.id)
 							waitErr = ctx.Err()
 						}
+
+						// Kimi 2.9.0 rejects a session/prompt sent while another turn is in progress
+						// with turn.agent_busy instead of queuing it (e.g. a race right as an own turn
+						// opens, or a quiet-timeout probe while a long silent command in an own turn
+						// is still running). Park notifications and permissions again, wait for the
+						// in-progress turn to finish, and retry the same prompt.
+						if isKimiAgentBusy(waitErr) && ctx.Err() == nil {
+							busyRetries++
+							if busyRetries == 1 {
+								logln("kimi reported turn.agent_busy for", job.SessionID+"; waiting for the in-progress turn to finish before retrying prompt")
+							}
+							activeMu.Lock()
+							if active != nil && active.orbitTurnID == turnID {
+								active.resetForBusyRetry()
+							}
+							activeMu.Unlock()
+							app.cancelPermissions()
+							backoff := kimiAgentBusyPoll
+							if busyRetries > 1 && !turns.running() {
+								backoff = min(kimiAgentBusyPoll*time.Duration(busyRetries), 2*time.Second)
+							}
+							select {
+							case <-unsent:
+								select {
+								case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
+								case <-ctx.Done():
+								}
+								return
+							case <-app.done:
+								waitErr = fmt.Errorf("kimi acp closed")
+							case <-ctx.Done():
+								waitErr = ctx.Err()
+							case <-time.After(backoff):
+								continue
+							}
+							break
+						}
+
 						// A failed turn is answered as end_turn, and only then is its record read.
 						if waitErr == nil && strings.EqualFold(firstString(result, "stopReason", "stop_reason"), "end_turn") {
 							outcome = readKimiTurnOutcome(ctx, wire, wireFrom, turns)
@@ -2079,16 +2288,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 						// A turn failed only by the compaction Kimi dropped never reached its model: the
 						// same prompt is sent once more, as part of the same Orbit turn, and it is that
 						// attempt that answers the turn (kimiTurnRecord.compactionDropped).
-						if !outcome.compactionDropped || attempt > 0 || ctx.Err() != nil {
+						if !outcome.compactionDropped || compactionRetries > 0 || ctx.Err() != nil {
 							break
 						}
+						compactionRetries++
 						logln("kimi dropped the compaction turn", turnID, "waited on; sending its prompt again for", job.SessionID)
-						var resendErr error
-						wire, wireFrom = kimiTurnWire(realHome, sessionID)
-						pending, writeAck, resendErr = app.queueRequest("session/prompt", prompt)
-						if resendErr != nil {
-							break
-						}
 					}
 					select {
 					case promptDone <- kimiPromptResult{turnID: turnID, result: result, err: waitErr, outcome: outcome}:
@@ -2108,12 +2312,12 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 					runShellTurnBackground(bg, execDir, scratchDir, shellCommand, resp.TurnID, emit, job.Agent.Env)
 					if err := completeTurn(TurnCompleteRequest{
 						TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell",
-						RuntimeSessionID: sessionID, BranchSha: effectiveBranchSha(job.WT),
+						RuntimeSessionID: sessionID, BranchSha: effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 					}); err != nil {
 						logln("shell turn-complete failed for", job.SessionID+":", err)
 					}
 				} else {
-					req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+					req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
 					if shellErr != nil {
 						logln("executable shell start failed for", job.SessionID+":", shellErr)
 						req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -2135,7 +2339,21 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this
 				// session's background work with the turn; see bgTailer.stopBackgroundWork.
 				stopBackgroundWorkForTurn(bg, resp)
+				// A Stop that ended a `!` shell command wrote its marker with that turn, and Kimi, idle
+				// while the command ran, has nothing to cancel (shell_turn_stop.go).
+				if inbox.stoppedShellTurn(resp) {
+					activeMu.Lock()
+					idle := active == nil
+					activeMu.Unlock()
+					if idle {
+						continue
+					}
+				}
 				emit(evInterrupt, map[string]interface{}{})
+				// Listed before Kimi is asked, and once a turn: its answer closes the calls the stop cuts.
+				if !interruptRequested {
+					cut = listTurnCommands(app.cmd, shellCalls.openSince())
+				}
 				interruptRequested = true
 				activeMu.Lock()
 				if active != nil && !active.unsentClosed {
@@ -2190,7 +2408,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 					ChangedFiles: liveFiles, ChangedDiff: livePatches,
 					BaseSha:       liveBaseSha,
 					WorktreeDirty: worktreeIsDirty(job.WT), BranchMerged: branchMergedInto(job.WT),
-					BranchSha: effectiveBranchSha(job.WT), WorktreeBranch: currentBranch(job.WT),
+					BranchSha: effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT), WorktreeBranch: currentBranch(job.WT),
 				}); err != nil {
 					logln("diff-result failed for", job.SessionID+":", err)
 				}
@@ -2203,7 +2421,136 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	}
 }
 
-func bridgeKimiPermission(ctx context.Context, t *Transport, job *ClaimedSession, params map[string]interface{}) map[string]interface{} {
+// kimiToolInputRegistryMax bounds the joined-input map; entries past it are
+// evicted oldest-first. A permission request names a call from the current
+// turn, so a few hundred entries is far beyond reach.
+const kimiToolInputRegistryMax = 512
+
+// noteKimiToolInput records a session/update's tool arguments, keyed by
+// toolCallId, for the permission bridge. Runs in readLoop, so every line Kimi
+// wrote before a session/request_permission is recorded before the request's
+// handler goroutine can run.
+func (a *kimiACPClient) noteKimiToolInput(params map[string]interface{}) {
+	update := mapValue(params["update"])
+	kind := firstString(update, "sessionUpdate", "session_update")
+	if kind != "tool_call" && kind != "tool_call_update" {
+		return
+	}
+	id := firstString(update, "toolCallId", "tool_call_id")
+	if id == "" {
+		return
+	}
+	input := mapValue(firstPresent(update, "rawInput", "raw_input"))
+	if input == nil {
+		input = kimiStreamedArgs(update)
+	}
+	if input == nil {
+		return
+	}
+	a.inputsMu.Lock()
+	defer a.inputsMu.Unlock()
+	if a.toolInputs == nil {
+		a.toolInputs = map[string]map[string]interface{}{}
+	}
+	if _, ok := a.toolInputs[id]; !ok {
+		a.toolInputOrder = append(a.toolInputOrder, id)
+		for len(a.toolInputOrder) > kimiToolInputRegistryMax {
+			delete(a.toolInputs, a.toolInputOrder[0])
+			a.toolInputOrder = a.toolInputOrder[1:]
+		}
+	}
+	a.toolInputs[id] = input
+}
+
+// kimiStreamedArgs reads a streaming tool_call_update's content text as the
+// call's arguments. Each delta carries the whole arguments document so far
+// (not a fragment), so the last text of a pending/in_progress update is the
+// input once it parses as a JSON object. A completed update's content is the
+// tool's result instead, and is never taken for the input.
+func kimiStreamedArgs(update map[string]interface{}) map[string]interface{} {
+	switch status := strings.ToLower(firstString(update, "status")); status {
+	case "", "pending", "in_progress":
+	default:
+		return nil
+	}
+	rows, _ := update["content"].([]interface{})
+	text := ""
+	for _, rowValue := range rows {
+		row := mapValue(rowValue)
+		if t := kimiContentText(row["content"]); t != "" {
+			text = t
+		}
+	}
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "{") || !strings.HasSuffix(text, "}") {
+		return nil
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+		return nil
+	}
+	return parsed
+}
+
+// kimiToolInputLookup answers the arguments recorded for a tool call, or nil.
+func (a *kimiACPClient) kimiToolInputLookup(toolCallID string) map[string]interface{} {
+	a.inputsMu.Lock()
+	defer a.inputsMu.Unlock()
+	return a.toolInputs[toolCallID]
+}
+
+// kimiPermissionToolInput resolves the input a permission card is filed with.
+// Kimi's request carries no rawInput, so the joined stream answers by
+// toolCallId; kimiPermissionFallbackInput is the last resort, never the raw
+// toolCall map — filing it rendered the web card as a bare "$".
+func (a *kimiACPClient) kimiPermissionToolInput(toolCall map[string]interface{}, toolUseID string) interface{} {
+	if input := firstPresent(toolCall, "rawInput", "raw_input"); mapValue(input) != nil {
+		return input
+	}
+	if joined := a.kimiToolInputLookup(toolUseID); joined != nil {
+		return joined
+	}
+	return kimiPermissionFallbackInput(toolCall)
+}
+
+// kimiPermissionFallbackInput derives a card body from the permission
+// request's own content when the stream had no arguments to join: a diff entry
+// (Kimi's Edit/Write approvals carry one) becomes the file fields the card
+// renders, and anything else keeps the engine's action line
+// ("Requesting approval to …") as the description so one card can still be
+// told from another.
+func kimiPermissionFallbackInput(toolCall map[string]interface{}) map[string]interface{} {
+	rows, _ := toolCall["content"].([]interface{})
+	for _, rowValue := range rows {
+		row := mapValue(rowValue)
+		if firstString(row, "type") != "diff" {
+			continue
+		}
+		input := map[string]interface{}{}
+		if path := firstString(row, "path"); path != "" {
+			input["file_path"] = path
+		}
+		if oldText, ok := row["oldText"].(string); ok {
+			input["old_string"] = oldText
+		}
+		if newText, ok := row["newText"].(string); ok {
+			input["new_string"] = newText
+		}
+		if len(input) > 0 {
+			return input
+		}
+	}
+	for _, rowValue := range rows {
+		row := mapValue(rowValue)
+		text := kimiContentText(row["content"])
+		if action := strings.TrimSpace(strings.TrimPrefix(text, "Requesting approval to ")); action != "" {
+			return map[string]interface{}{"description": action}
+		}
+	}
+	return map[string]interface{}{}
+}
+
+func (a *kimiACPClient) bridgeKimiPermission(ctx context.Context, t *Transport, job *ClaimedSession, params map[string]interface{}) map[string]interface{} {
 	if ctx.Err() != nil {
 		return kimiCancelledPermissionResult()
 	}
@@ -2214,10 +2561,7 @@ func bridgeKimiPermission(ctx context.Context, t *Transport, job *ClaimedSession
 	options, _ := params["options"].([]interface{})
 	toolName := firstString(toolCall, "title")
 	toolUseID := firstString(toolCall, "toolCallId", "tool_call_id")
-	input := firstPresent(toolCall, "rawInput", "raw_input")
-	if input == nil {
-		input = toolCall
-	}
+	input := a.kimiPermissionToolInput(toolCall, toolUseID)
 	question, questionOptions := kimiQuestionFromPermission(toolCall, options)
 	if question != "" && len(questionOptions) > 0 {
 		toolName = "AskUserQuestion"
@@ -2226,6 +2570,13 @@ func bridgeKimiPermission(ctx context.Context, t *Transport, job *ClaimedSession
 				"question": question,
 				"options":  questionOptions,
 			}},
+		}
+		// One plan to approve is Orbit's plan card, which renders the plan as Markdown: its Approve is
+		// Kimi's allow_once plan_approve and its Keep planning the first reject_once, plan_revise
+		// (kimiPermissionOption). A choice between plans (plan_opt_*) stays a question.
+		if kimiHasOption(options, "plan_approve") {
+			toolName = "ExitPlanMode"
+			input = map[string]interface{}{"plan": question}
 		}
 	}
 	if ctx.Err() != nil {
@@ -2285,15 +2636,28 @@ func kimiAutomaticPermissionOption(job *ClaimedSession, toolName string, input i
 			return selectDecision(false)
 		}
 	}
+	if readonlySubagentRefusesEdit(job, toolName) {
+		return selectDecision(false)
+	}
+	// The Files drive is read-only in Plan: Kimi's plan mode asks about every shell call, and one that writes the
+	// drive is refused here rather than put on a card or allowed by a rule (plan_drive.go).
+	if job.Agent.PermissionMode == "plan" && planDriveWrite(toolName, mapValue(input)) {
+		return selectDecision(false)
+	}
 	allowed := appendUnique(job.Agent.AllowedTools,
 		orbitCLIAllowedTools(
 			orbitCLIPermissionExecutable(orbitCLIExecutable()),
 			job.AllowOrchestration && strings.TrimSpace(job.OrchestrationToken) != "",
+			job.BrowserEnabled,
+			job.SandboxEnabled,
 		)...)
 	for _, rule := range allowed {
 		if kimiToolMatchesRule(rule, toolName, input) {
 			return selectDecision(true)
 		}
+	}
+	if allowed, decided := readonlySubagentAnswer(job, toolName); decided {
+		return selectDecision(allowed)
 	}
 	if job.Agent.PermissionMode == "acceptEdits" && (toolName == "Edit" || toolName == "Write") {
 		return selectDecision(true)
@@ -2360,6 +2724,13 @@ func kimiQuestionFromPermission(toolCall map[string]interface{}, options []inter
 			}
 		}
 	}
+	// Kimi heads a plan review with where it saved the plan, a path in the engine's own home that
+	// nobody reading the card can open.
+	if strings.HasPrefix(question, "Plan saved to: ") {
+		if _, plan, ok := strings.Cut(question, "\n\n"); ok {
+			question = strings.TrimSpace(plan)
+		}
+	}
 	questionOptions := []map[string]interface{}{}
 	for _, optionValue := range options {
 		option := mapValue(optionValue)
@@ -2375,6 +2746,15 @@ func kimiQuestionFromPermission(toolCall map[string]interface{}, options []inter
 		return "", nil
 	}
 	return question, questionOptions
+}
+
+func kimiHasOption(options []interface{}, optionID string) bool {
+	for _, optionValue := range options {
+		if firstString(mapValue(optionValue), "optionId", "option_id") == optionID {
+			return true
+		}
+	}
+	return false
 }
 
 func kimiPermissionOption(options []interface{}, decision *ApprovalDecisionResponse, question string) string {

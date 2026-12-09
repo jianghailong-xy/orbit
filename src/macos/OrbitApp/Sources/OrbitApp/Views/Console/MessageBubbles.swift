@@ -50,6 +50,12 @@ struct UserBubbleView: View {
     @Environment(\.sessionImagePreview) private var sessionPreview
     /// Set while the session is held by its runner's update, naming the bubble whose foot row says so.
     @Environment(\.runnerUpdatingFoot) private var runnerUpdatingFoot
+    /// Set while a turn its owner started over the runner's limit runs, naming the message that opened it.
+    @Environment(\.runningOverLimitFoot) private var runningOverLimitFoot
+    /// The held tag's Cancel, offered where `HeldCancel.offers` says this message can still be taken back.
+    @Environment(\.heldCancel) private var heldCancel
+    /// A `Not sent` bubble's Retry and Put back, set by the console's transcript.
+    @Environment(\.notSentActions) private var notSentActions
     /// This bubble's `Queued · runner updating` (or `· runner full`), where it is the one held. That
     /// includes a message the server has accepted but no runner has taken yet: it is not on its way
     /// anywhere while the runner is full, so it says so in place of "Sending…" (web parity: the
@@ -59,6 +65,12 @@ struct UserBubbleView: View {
         guard let foot = runnerUpdatingFoot, foot.bubbleID == bubble.id,
               !bubble.pending || (!bubble.queued && !bubble.steer && !bubble.undelivered) else { return nil }
         return foot
+    }
+
+    /// This bubble's `Running  over limit · 17/16`, where its turn is the one over the limit.
+    private var overLimit: RunningOverLimit? {
+        guard let foot = runningOverLimitFoot, foot.bubbleID == bubble.id else { return nil }
+        return foot.overflow
     }
 
     private var images: [TurnAttachment] { bubble.attachments.filter(\.isImage) }
@@ -105,10 +117,10 @@ struct UserBubbleView: View {
                         .font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 if !images.isEmpty {
-                    imageBlock
+                    imageBlock.opacity(bubble.strength)
                 }
                 if !files.isEmpty {
-                    attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }
+                    attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
                 }
                 // The bubble is the person's words; the note delivery appended stays out of it.
                 if !bubble.text.isEmpty {
@@ -126,6 +138,7 @@ struct UserBubbleView: View {
                         // the bubble where the address was), so the bubble grows to the row for it —
                         // where every other message still sizes to its own words.
                         .frame(maxWidth: showsCard ? .infinity : nil, alignment: .leading)
+                        .opacity(bubble.strength)
                 }
                 if long {
                     Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
@@ -133,6 +146,7 @@ struct UserBubbleView: View {
                 }
                 meta
                 why
+                notSentWhy
                 if !delivered { translationFoot }
             }
             // Hover over the bubble column (not the full-width row) reveals the meta — web parity.
@@ -156,6 +170,7 @@ struct UserBubbleView: View {
     private func typedText(_ shown: String, showsCard: Bool = false) -> some View {
         MarkdownView(source: shown, base: .body, ink: .primary,
                      fillWidth: showsCard, inBubble: showsCard)
+            .equatable()
             .font(.orbitProse)
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
@@ -265,7 +280,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil {
+        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -296,7 +311,9 @@ struct UserBubbleView: View {
                 .opacity(copyShown ? 1 : 0)
                 .allowsHitTesting(copyShown)
             }
-            if bubble.undelivered {
+            if bubble.isNotSent {
+                notSentFoot
+            } else if bubble.undelivered {
                 // Amber, not red: nothing broke on this message — the run ended before its turn
                 // came — and the auth/error card above already says why. Re-sending is the fix,
                 // and the composer (or that card's Retry) is where it happens.
@@ -339,7 +356,11 @@ struct UserBubbleView: View {
                 // Accepted, and held by a full runner or its update: the tag below says so.
                 EmptyView()
             } else if awaitingServer {
-                if bubble.queued { QueuedWord(label: "Queued for next turn") } else { Text("Sending…").font(.orbitMeta).foregroundStyle(.secondary) }
+                if bubble.queued, !bubble.isSending {
+                    QueuedWord(label: "Queued for next turn")
+                } else {
+                    Text(UserBubble.sendingLabel).font(.orbitMeta).foregroundStyle(.secondary)
+                }
                 // A queued message can be withdrawn until the runner leases it (web parity). Offered
                 // only once the server `turnId` is known — the DELETE keys on it — which lands a tick
                 // after send. `contentShape` widens the small hit target for touch.
@@ -373,12 +394,25 @@ struct UserBubbleView: View {
             }
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {
-                RunnerUpdatingTagView(foot: heldFoot)
+                RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)
+            }
+            // A turn started over the runner's limit, at the end of its message's own row (web parity), not
+            // on a row of its own under it.
+            if let overLimit {
+                RunningOverLimitTagView(overflow: overLimit)
             }
         }
         // Reserve at least one line for the meta row.
         .frame(minHeight: metaHeight)
         .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+
+    /// Cancel beside the held tag: the message no runner has taken yet, not the opening prompt, and
+    /// with the turn id the DELETE keys on (`HeldCancel.offers`; web `cancellableHeldTurn`).
+    private var heldCancelPress: (() -> Void)? {
+        guard let heldCancel, HeldCancel.offers(bubble) else { return nil }
+        let bubble = self.bubble
+        return { heldCancel(bubble) }
     }
 
     /// The words of a message that never reached the engine, back in the composer — beside the state
@@ -393,6 +427,45 @@ struct UserBubbleView: View {
             .buttonStyle(.plain).foregroundStyle(.tint)
             .padding(.leading, 2).contentShape(Rectangle())
         }
+    }
+
+    /// `⚠ Not sent · Retry · Put back in the composer` (web copy): the server refused this send, or did
+    /// not answer in time. Retry is off while another send is on its way. On the Mac the reason is the
+    /// foot's tooltip, as on web; a touch screen has no hover, so on iPhone it is printed under the foot
+    /// instead (`notSentWhy`) — board 04-native-parity, decision 8.
+    private var notSentFoot: some View {
+        HStack(spacing: 4) {
+            Text(UserBubble.notSentLabel).font(.orbitMeta.weight(.semibold)).foregroundStyle(.red)
+            if let actions = notSentActions {
+                let bubble = self.bubble
+                Text("·").font(.orbitMeta).foregroundStyle(.secondary)
+                Button { actions.retry(bubble) } label: {
+                    Text(UserBubble.retryLabel).font(.orbitMeta)
+                }
+                .buttonStyle(.plain).foregroundStyle(.tint)
+                .disabled(!actions.retryEnabled).contentShape(Rectangle())
+                Text("·").font(.orbitMeta).foregroundStyle(.secondary)
+                Button { actions.putBack(bubble) } label: {
+                    Text(UserBubble.putBackLabel).font(.orbitMeta)
+                }
+                .buttonStyle(.plain).foregroundStyle(.tint).contentShape(Rectangle())
+            }
+        }
+        #if os(macOS)
+        .help(bubble.notSentReason ?? "")
+        #endif
+    }
+
+    /// A `Not sent` bubble's reason as one red line under its foot: iPhone only, which has no hover
+    /// for the tooltip the Mac shows (decision 8).
+    @ViewBuilder
+    private var notSentWhy: some View {
+        #if os(iOS)
+        if bubble.isNotSent, let reason = bubble.notSentReason, !reason.isEmpty {
+            Text(reason).font(.orbitMeta).foregroundStyle(.red)
+                .multilineTextAlignment(.trailing)
+        }
+        #endif
     }
 
     /// Why a message only the server's receipt speaks for did not land, in the sender's words, under
@@ -421,11 +494,12 @@ struct UserBubbleView: View {
 
     /// Settings › Translation: "Show original" and its flip (in the meta row, `delivered`), or on a line
     /// of its own the "Translating…" chip or "Couldn't translate, so it wasn't sent · Retry · Send as
-    /// written" (`SessionTranslation.userFoot`).
+    /// written · Cancel" (`SessionTranslation.userFoot`).
     @ViewBuilder
     private var translationFoot: some View {
         let parts = SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage,
-                                                originalHidden: originalHidden)
+                                                originalHidden: originalHidden,
+                                                cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble))
         if !parts.isEmpty {
             TranslationFootView(parts: parts, alignment: .trailing) { action in
                 switch action {
@@ -433,6 +507,7 @@ struct UserBubbleView: View {
                 case .hideOriginal: originalHidden.toggle()
                 case .retryTurn: if let id = bubble.turnId { translationActions?.retryTurn(id) }
                 case .sendAsWritten: if let id = bubble.turnId { translationActions?.sendAsWritten(id) }
+                case .cancelTurn: translationActions?.cancelTurn(bubble)
                 case .retryReply: break
                 }
             }
@@ -456,21 +531,37 @@ struct AssistantBubbleView: View {
     /// "Show both languages": this reply's original hidden ("Hide original"). Per message, not kept.
     @State private var originalHidden = false
     @State private var hovering = false
+    /// iOS: a tap on the reply shows its "Translated · Hide original", as hovering does on macOS.
+    @State private var revealed = false
     @Environment(\.translationActions) private var translationActions
     /// "Show both languages" is on: a translated reply also shows the words the agent wrote.
     private var bilingual: Bool { translationActions?.bilingual == true }
     /// "Agents work in": the language the agent wrote the reply in.
     private var agentLanguage: TranslationLanguage { translationActions?.agentLanguage ?? .agentDefault }
     @Environment(\.openURL) private var openURL
+    #if os(macOS)
+    /// When each finished turn ended, by the id of its last reply (`TurnFoot.feet`).
+    @Environment(\.turnFeet) private var turnFeet
+    #endif
 
     /// The in-app link the tail's "Show original" / "Show translation" opens.
     private static let flipURL = URL(string: "orbit-translation:flip")!
+    /// The in-app link the tail's "Hide original" / "Show both" opens.
+    private static let hideOriginalURL = URL(string: "orbit-translation:hide-original")!
 
-    /// macOS: a delivered translation's flip rides at the end of the reply's last line, shown on
-    /// hover and always while the original is on screen (docs/mocks/translation-reply-hover).
+    /// A delivered translation's foot rides at the end of the reply's last line. One language
+    /// (macOS): the flip, shown on hover and always while the original is on screen
+    /// (docs/mocks/translation-reply-hover). Both languages: "Translated · Hide original", shown on
+    /// hover (macOS) or once the reply is tapped (iOS), and always as "Show both" once the original is
+    /// hidden (docs/mocks/translation-bilingual-hover).
     private var tail: MarkdownTail? {
+        guard let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
+        if bilingual {
+            return MarkdownTail(lead: TranslationCopy.translated,
+                                action: originalHidden ? TranslationCopy.showBoth : TranslationCopy.hideOriginal,
+                                url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)
+        }
         #if os(macOS)
-        guard !bilingual, let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
         return MarkdownTail(lead: flipped ? TranslationCopy.original : TranslationCopy.translated,
                             action: flipped ? TranslationCopy.showTranslation : TranslationCopy.showOriginal,
                             url: Self.flipURL, shown: hovering || flipped)
@@ -483,6 +574,12 @@ struct AssistantBubbleView: View {
     /// its translation (03-interleaved.png). Nil draws it as before, whole (frame 4).
     private var pairs: [BilingualPairs.Pair]? {
         SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
+    }
+
+    /// "Show both languages" with a reply drawn whole: the English under the divider (frame 4).
+    private var english: String? {
+        guard bubble.isFinalized else { return nil }
+        return SessionTranslation.replyEnglish(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
     }
 
     /// Waiting for its translation (2A): streaming while the account translates, or settled in a
@@ -502,11 +599,12 @@ struct AssistantBubbleView: View {
             Group {
                 if bubble.isFinalized, let pairs {
                     // Both languages, block by block (03-interleaved.png).
-                    InterleavedReplyView(pairs: pairs)
+                    InterleavedReplyView(pairs: pairs, tail: tail)
                 } else if bubble.isFinalized {
                     MarkdownView(source: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
                                                                     flipped: flipped && !bilingual),
-                                 tail: tail)
+                                 tail: english == nil ? tail : nil)
+                        .equatable()
                 } else {
                     StreamingProse(text: bubble.displayText)
                 }
@@ -518,10 +616,8 @@ struct AssistantBubbleView: View {
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
             if !bubble.isFinalized { TypingDots() }
-            if bubble.isFinalized,
-               let english = SessionTranslation.replyEnglish(bubble.displayText, bubble.translation,
-                                                             bilingual: bilingual && !originalHidden) {
-                BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true)
+            if let english {
+                BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)
             }
             if tail == nil {
                 TranslationFootView(parts: SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,
@@ -530,18 +626,36 @@ struct AssistantBubbleView: View {
                     case .flip: flipped.toggle()
                     case .hideOriginal: originalHidden.toggle()
                     case .retryReply: if let seq = bubble.seq { translationActions?.retryReply(seq) }
-                    case .retryTurn, .sendAsWritten: break
+                    case .retryTurn, .sendAsWritten, .cancelTurn: break
                     }
                 }
             }
+            #if os(macOS)
+            // The foot of a finished turn under its last reply: copy, and the time it ended (web `TurnFoot`).
+            if bubble.isFinalized, let ended = turnFeet[bubble.id].flatMap({ ThinkingSummary.date($0) }) {
+                TurnFootView(reply: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
+                                                                      flipped: flipped && !bilingual),
+                             endedAt: ended)
+            }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            // Only translated replies show hover-revealed tail controls; skip invalidating
+            // untranslated messages as the pointer sweeps across the transcript.
+            if bubble.translation != nil || hovering { hovering = inside && bubble.translation != nil }
+        }
+        #if os(iOS)
+        // Simultaneous, so a tap still selects text and opens links in the reply.
+        .simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })
+        #endif
         // The tail's flip arrives as a link; every other link goes on to whoever opened links before.
         .environment(\.openURL, OpenURLAction { url in
             if url == Self.flipURL {
                 flipped.toggle()
+            } else if url == Self.hideOriginalURL {
+                originalHidden.toggle()
             } else {
                 openURL(url)
             }
@@ -639,6 +753,7 @@ struct ThinkingView: View {
         Group {
             if block.isFinalized {
                 MarkdownView(source: block.displayText, base: .aside, ink: .secondary)
+                    .equatable()
             } else {
                 // While it streams, the reasoning is held to about ten lines that keep
                 // themselves at the newest one. Unbounded it pushed the answer — and the tool
@@ -666,10 +781,16 @@ struct ThinkingView: View {
     /// opening it was worth it; this states how long the stretch took and how much it came to.
     private func rowLabel(_ now: Date) -> some View {
         Label(rowText(now: now), systemImage: "brain")
-            .font(.orbitLabel).foregroundStyle(.secondary)
+            .font(rowLabelFont).foregroundStyle(.secondary)
             .lineLimit(1)
             .monospacedDigit()
     }
+
+    #if os(macOS)
+    private var rowLabelFont: Font { .orbitNote }
+    #else
+    private var rowLabelFont: Font { .orbitLabel }
+    #endif
 
     private func rowText(now: Date) -> String {
         block.isFinalized
@@ -728,7 +849,118 @@ struct TurnHeadRowView: View {
 
     private func label(at now: Date) -> some View {
         Text(TurnHead.label(line, running: true, now: now) ?? "")
-            .font(.orbitLabel).monospacedDigit().foregroundStyle(.secondary)
+            .font(.orbitLabel).monospacedDigit()
+            #if os(macOS)
+            .foregroundStyle(OrbitTokens.Palette.text3)   // web `.chat-turn-head`: 12 in --text-3
+            #else
+            .foregroundStyle(.secondary)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// What a message the server refused, or did not answer in time, has while its bubble reads
+/// `Not sent`: Retry, the same message under the same key (`ConsoleModel.retryUnsent`), and Put back,
+/// its words and files back in the composer (`ConsoleModel.putBackUnsent`).
+struct NotSentActions: Equatable {
+    let retry: (UserBubble) -> Void
+    let putBack: (UserBubble) -> Void
+    /// Off while another send is on its way: one at a time.
+    let retryEnabled: Bool
+    var consoleID: ObjectIdentifier? = nil
+
+    static func == (lhs: NotSentActions, rhs: NotSentActions) -> Bool {
+        lhs.consoleID == rhs.consoleID && lhs.retryEnabled == rhs.retryEnabled
+    }
+}
+
+private struct NotSentActionsKey: EnvironmentKey {
+    static let defaultValue: NotSentActions? = nil
+}
+
+extension EnvironmentValues {
+    /// Set by `TranscriptView`: a `Not sent` bubble's Retry and Put back. Nil where there is no console.
+    var notSentActions: NotSentActions? {
+        get { self[NotSentActionsKey.self] }
+        set { self[NotSentActionsKey.self] = newValue }
+    }
+}
+
+#if os(macOS)
+/// The foot of a finished turn (board docs/mocks/macos-web-alignment, session row "Timestamps and copy"; web
+/// `TurnFoot`): under the turn's last reply, a copy button that hands back that reply as written, and the time the
+/// turn ended — a clock time today, the day before it otherwise. Drawn at rest, as the web's is: it is also what
+/// marks where one turn ends.
+struct TurnFootView: View {
+    let reply: String
+    let endedAt: Date
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                PlatformPasteboard.copyString(reply)
+                copied = true
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    copied = false
+                }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.orbitMeta)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(copied ? "Copied" : "Copy reply")
+            .accessibilityLabel(copied ? "Copied" : "Copy reply")
+            Text(Self.clock(endedAt))
+                .font(.orbitMeta)
+        }
+        .foregroundStyle(OrbitTokens.Palette.text3)
+        .padding(.leading, -4)
+        .padding(.top, 2)
+        .padding(.bottom, 16)
+    }
+
+    /// "3:51 AM" today; "Mon, Nov 30, 3:51 AM" before (web `formatClock`).
+    static func clock(_ at: Date, now: Date = Date()) -> String {
+        let time = at.formatted(date: .omitted, time: .shortened)
+        guard !Calendar.current.isDate(at, inSameDayAs: now) else { return time }
+        return "\(at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), \(time)"
+    }
+}
+
+/// When each finished turn ended, keyed by the id of the turn's last reply: the reply a turn foot hangs under.
+enum TurnFoot {
+    /// Each `turn_end` with a time is given to the last finalized reply between it and the turn end before it.
+    static func feet(_ items: [TranscriptItem], ends: [TurnEndMark]) -> [String: String] {
+        let replies: [(id: String, seq: Int)] = items.compactMap { item in
+            guard case .assistant(let bubble) = item, bubble.isFinalized, let seq = bubble.seq else { return nil }
+            return (bubble.id, seq)
+        }.sorted { $0.seq < $1.seq }
+        var feet: [String: String] = [:]
+        var next = 0
+        for end in ends.sorted(by: { $0.seq < $1.seq }) {
+            var last: String?
+            while next < replies.count, replies[next].seq < end.seq {
+                last = replies[next].id
+                next += 1
+            }
+            if let last, let ts = end.ts { feet[last] = ts }
+        }
+        return feet
+    }
+}
+
+private struct TurnFeetKey: EnvironmentKey {
+    static let defaultValue: [String: String] = [:]
+}
+
+extension EnvironmentValues {
+    var turnFeet: [String: String] {
+        get { self[TurnFeetKey.self] }
+        set { self[TurnFeetKey.self] = newValue }
+    }
+}
+#endif

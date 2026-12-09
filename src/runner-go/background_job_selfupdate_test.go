@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package main
 
@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -28,7 +27,9 @@ import (
 // "The next image" is played in this process: a new pool and a new supervisor over the same
 // ORBIT_HOME, once the old supervisor has returned. As far as a job can tell that is the exec itself —
 // the same parent, its record on disk, the old supervisor gone. The old image's goroutines are still
-// here, which is why they must never reap a job they handed on.
+// here, which is why they must never reap a job they handed on. On Windows the restart is a new
+// process, and nothing the next image does rests on being the job's parent: it opens the job's keeper
+// by pid and start time (background_job_adopt_windows.go), as it would from another process.
 
 // superviseImage runs a session's supervisor as one image of the runner runs it: pool is that image's,
 // and stopping it cancels the runner's context with cause — errRunnerSelfUpdate for the stop runLoop
@@ -62,32 +63,6 @@ func superviseImage(t *testing.T, job *ClaimedSession, pool *sessionPool, api *r
 		cancelSession()
 	})
 	return s
-}
-
-// processState is the state letter /proc gives pid — "Z" for a zombie — or "" for no such process.
-func processState(pid int) string {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return ""
-	}
-	stat := string(data)
-	fields := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
-	if len(fields) == 0 {
-		return ""
-	}
-	return fields[0]
-}
-
-// requireRunning holds that pid is a running process. A zombie answers signal 0 as well, so it is
-// ruled out first.
-func requireRunning(t *testing.T, pid int, what string) {
-	t.Helper()
-	if state := processState(pid); state == "" || state == "Z" {
-		t.Fatalf("%s (pid %d) is not running: /proc state %q", what, pid, state)
-	}
-	if !processAlive(pid) {
-		t.Fatalf("%s (pid %d) does not answer signal 0", what, pid)
-	}
 }
 
 // jobRecordPath is where the runner files a job's record: runDir(session)/bg-jobs/<jobId>.json.
@@ -126,24 +101,25 @@ type recordedChild struct {
 
 func startRecordedChild(t *testing.T, sessionID, jobID string, version interface{}, dir string) recordedChild {
 	t.Helper()
-	cmd := exec.Command("sleep", "300")
+	cmd := exec.CommandContext(context.Background(), agentBash(), "-c", "exec sleep 300")
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	configureSessionProcessTree(cmd)
+	if err := startSessionProcessTree(cmd); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = terminateSessionProcessTree(cmd)
 		_ = cmd.Wait()
 	})
-	writeJobRecord(t, sessionID, jobID, version, cmd.Process.Pid)
+	writeJobRecord(t, sessionID, jobID, version, cmd.Process.Pid, processCreatedAt(cmd.Process.Pid))
 	return recordedChild{jobID: jobID, pid: cmd.Process.Pid}
 }
 
-func writeJobRecord(t *testing.T, sessionID, jobID string, version interface{}, pid int) {
+// writeJobRecord files a record for pid, which started at created as Windows reads it (processCreatedAt).
+func writeJobRecord(t *testing.T, sessionID, jobID string, version interface{}, pid int, created int64) {
 	t.Helper()
 	data, err := json.Marshal(map[string]interface{}{
-		"version": version, "sessionId": sessionID, "jobId": jobID, "pid": pid, "kind": bgKindJob,
+		"version": version, "sessionId": sessionID, "jobId": jobID, "pid": pid, "processCreated": created, "kind": bgKindJob,
 		"command": "sleep 300", "outputPath": filepath.Join(runDir(sessionID), jobID+".output"),
 		"startedAt": time.Now().UTC().Format(time.RFC3339Nano),
 	})
@@ -198,10 +174,10 @@ func TestSelfUpdateHandsJobsOnAndTheNextImageReportsHowTheyEnd(t *testing.T) {
 	oldAPI := newRunnerStopControlPlane()
 	old := superviseImage(t, job, newSessionPool(4), oldAPI, errRunnerSelfUpdate)
 
-	build := old.mustRun(t, fmt.Sprintf(`echo building; while [ ! -e %s ]; do sleep 0.1; done; `+
-		`sh -c 'exit 7'; status=$?; echo "build exit status $status"; exit $status`, release), bgKindJob)
-	early := old.mustRun(t, fmt.Sprintf(`while [ ! -e %s ]; do sleep 0.1; done; `+
-		`sh -c 'exit 5'; status=$?; echo "early exit status $status"; exit $status`, releaseEarly), bgKindJob)
+	build := old.mustRun(t, fmt.Sprintf(`echo building; while [ ! -e '%s' ]; do sleep 0.1; done; `+
+		`sh -c 'exit 7'; status=$?; echo "build exit status $status"; exit $status`, filepath.ToSlash(release)), bgKindJob)
+	early := old.mustRun(t, fmt.Sprintf(`while [ ! -e '%s' ]; do sleep 0.1; done; `+
+		`sh -c 'exit 5'; status=$?; echo "early exit status $status"; exit $status`, filepath.ToSlash(releaseEarly)), bgKindJob)
 	ci := old.mustRun(t, "exec sleep 300", bgKindWatch)
 	devServer := old.mustRun(t, "exec sleep 300", bgKindService)
 	awaitCondition(t, 15*time.Second, "the launches were never delivered", func() bool {
@@ -231,7 +207,7 @@ func TestSelfUpdateHandsJobsOnAndTheNextImageReportsHowTheyEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitCondition(t, 15*time.Second, "the job that exited between the images is not waiting to be reaped", func() bool {
-		return processState(early.PID) == "Z"
+		return exitedUnreaped(early.PID)
 	})
 
 	// The next image: a pool of its own, the records adopted before anything else, then the supervisor.
@@ -277,8 +253,7 @@ func TestSelfUpdateHandsJobsOnAndTheNextImageReportsHowTheyEnd(t *testing.T) {
 	// Reaped by the next image before it reported, so no zombie is what answers signal 0 here.
 	for _, adopted := range []bgJobStatus{build, early, ci} {
 		if processAlive(adopted.PID) {
-			t.Errorf("%s %s (pid %d) is still there after its end was reported: /proc state %q",
-				adopted.Kind, adopted.JobID, adopted.PID, processState(adopted.PID))
+			t.Errorf("%s %s (pid %d) is still there after its end was reported", adopted.Kind, adopted.JobID, adopted.PID)
 		}
 		requireNoRecord(t, job.SessionID, adopted.JobID, "it has ended")
 	}
@@ -358,8 +333,9 @@ func TestTheWorktreeSweepSparesTheCheckoutOfAJobAdoptedFromItsRecord(t *testing.
 	held := f.checkout(t, "sess-adopted")
 	stranger := f.checkout(t, "sess-stranger")
 	child := startRecordedChild(t, "sess-adopted", "bgj_00000000d4d4", 1, held)
-	// The test process's own parent: alive, and nobody's to signal from here.
-	writeJobRecord(t, "sess-stranger", "bgj_00000000e5e5", 1, os.Getppid())
+	// The test process's own parent: alive, and nobody's to signal from here. Not this runner's child, and on
+	// Windows, where that is not what is asked, a process that did not start when the record says.
+	writeJobRecord(t, "sess-stranger", "bgj_00000000e5e5", 1, os.Getppid(), processCreatedAt(os.Getppid())+1)
 
 	pool := newSessionPool(1)
 	pool.adoptRecordedJobs()

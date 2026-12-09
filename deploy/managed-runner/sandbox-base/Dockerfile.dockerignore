@@ -1,0 +1,7 @@
+# This image takes the supervisor's sources only, never the deployment's data, secrets or the rest of the checkout.
+**
+!src/
+!src/sandbox-init/
+!src/sandbox-init/*.go
+!src/sandbox-init/go.mod
+!src/sandbox-init/go.sum

@@ -46,6 +46,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { WikiController } from './wiki.controller';
 import { WikiRetrieval } from './wiki-retrieval';
 import { normalizeRepoUrl, slugFromText, WikiRefusalError, WikiService } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -287,20 +288,25 @@ async function turn(h: Harness, sessionId: string, seq: number, content: string)
   return id;
 }
 
-/** A tool call, whose output is what a quote is checked against — and the tool_use_id its engine gave it, if any. */
+/**
+ * A tool call, whose output is what a quote is checked against, as ingestion records it: its tool_use and tool_result
+ * events under the tool_use_id its engine gave it (a fresh one if none is named), and the tool_call row copied from
+ * them. Answers the tool_use id, what a `tool_call` source names.
+ */
 async function toolCall(h: Harness, sessionId: string, name: string, output: unknown, toolUseId?: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","tool_use_id") VALUES ($1,$2,$3,$4,$5)`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(output),
-    toolUseId ?? null,
-  ]);
-  return id;
+  return (await recordToolCall(h.sql, { sessionId, name, output, ...(toolUseId === undefined ? {} : { toolUseId }) })).toolUseId!;
 }
 
 /** A task, so a session can be a verifier's or a foreman's. */
+/** The run_event a `tool_call` source of this call is stored as: the latest result of the session's call by that tool_use id. */
+async function resultOf(h: Harness, sessionId: string, toolUseId: string): Promise<string> {
+  const row = await h.sql.query<{ id: string }>(
+    `SELECT "id" FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2 ORDER BY "seq" DESC LIMIT 1`,
+    [sessionId, toolUseId],
+  );
+  return row.rows[0].id;
+}
+
 async function task(
   h: Harness,
   ownerId: string,
@@ -568,7 +574,7 @@ test('0307 · the wiki write path', { skip, concurrency: 1, timeout: 300_000 }, 
     assert.equal(garbledCall.reasons[0].code, 'WIKI_SOURCE_UNRESOLVED');
     assert.deepEqual(garbledCall.reasons[0].errors?.map((e) => e.path), ['ops[0].sources[1].ref']);
     assert.match(garbledCall.reasons[0].message, /^ops\[0\]\.sources\[1\] does not resolve among this account's own records/u);
-    assert.match(garbledCall.reasons[0].message, /the tool call's id, or the tool_use_id its engine gave the call/u, 'and what a tool_call takes');
+    assert.match(garbledCall.reasons[0].message, /a tool_call source's ref is the tool_use_id its engine gave the call/u, 'and what a tool_call takes');
 
     // The owner's own writes may cite nothing, but what they cite is held to the same: refused by its path.
     const spaceId = (await h.prisma.wikiSpace.findFirstOrThrow({ where: { ownerId: owner.id }, select: { id: true } })).id;
@@ -581,15 +587,16 @@ test('0307 · the wiki write path', { skip, concurrency: 1, timeout: 300_000 }, 
     assert.deepEqual(await written(), [0, 0, 0, 0], 'nothing is written');
 
     // Either spelling of a row's id is written as it always was, and stored as the row's id.
+    const result = await resultOf(h, mine, tool);
     const legal = await propose([
-      addOp({ title: 'A source named by its id' }, [{ kind: 'tool_call', ref: tool, quote: 'names the call' }, { kind: 'tool_call', ref: uuidToBase62(tool) }]),
+      addOp({ title: 'A source named by its id' }, [{ kind: 'event', ref: result, quote: 'names the call' }, { kind: 'event', ref: uuidToBase62(result) }]),
     ]);
     expectStatus(legal, 200, 'a row id, in either spelling');
     assert.equal(legal.body.ops[0].status, 'pending');
     const stored = await h.prisma.wikiSource.findMany({ where: { ownerId: owner.id }, select: { kind: true, ref: true, quoteVerified: true } });
     assert.deepEqual(
       stored.map((source) => [source.kind, source.ref, source.quoteVerified]).sort(),
-      [['tool_call', tool, false], ['tool_call', tool, true]],
+      [['event', result, false], ['event', result, true]],
     );
   });
 
@@ -618,40 +625,40 @@ test('0307 · the wiki write path', { skip, concurrency: 1, timeout: 300_000 }, 
       return rows[0];
     };
 
-    // The calling session's own call, by the id its transcript shows: what is stored is the row's id, and the
-    // quote is checked against that row.
+    // The calling session's own call, by the id its transcript shows: the quote is checked against the call its events
+    // hold, and what is stored is the event of its result, which names that one call for every later reader.
     const own = useId('own');
-    const ownRow = await toolCall(h, mine, 'Bash', 'npm test printed: tests 0, skipped 3', own);
+    await toolCall(h, mine, 'Bash', 'npm test printed: tests 0, skipped 3', own);
     const dry = await propose('Cited by its tool_use_id', own, 'skipped 3', true);
     expectStatus(dry, 200, 'the dry run of a tool_use_id the calling session made');
     assert.equal(dry.body.ops[0].status, 'pending');
     const cited = await propose('Cited by its tool_use_id', own, 'skipped 3');
     expectStatus(cited, 200, 'a tool_use_id the calling session made');
     assert.equal(cited.body.ops[0].status, dry.body.ops[0].status, 'the dry run said what the request did');
-    assert.deepEqual(await storedSource(cited), { kind: 'tool_call', ref: ownRow, quoteVerified: true });
+    assert.deepEqual(await storedSource(cited), { kind: 'event', ref: await resultOf(h, mine, own), quoteVerified: true });
 
-    // Recorded more than once in one session, it is still one call, read from its first row.
+    // Recorded more than once in one session, it is still one call, read from its first tool_use with the result it
+    // ended with — the later one, as ingest wrote every result of the id onto every row of it.
     const recorded = useId('recorded');
-    const copies: string[] = [];
-    for (let i = 0; i < 3; i += 1) copies.push(await toolCall(h, mine, 'Bash', 'the same call, ingested again', recorded));
-    const copied = await propose('A call recorded three times', recorded, 'ingested again');
+    for (let i = 0; i < 3; i += 1) await toolCall(h, mine, 'Bash', `the same call, ingested again (${i})`, recorded);
+    const copied = await propose('A call recorded three times', recorded, 'ingested again (2)');
     expectStatus(copied, 200, 'one call recorded three times in one session');
-    assert.equal((await storedSource(copied)).ref, [...copies].sort()[0], 'read from its first row');
+    assert.deepEqual(await storedSource(copied), { kind: 'event', ref: await resultOf(h, mine, recorded), quoteVerified: true }, 'read from its first tool_use, stored as the result it ended with');
 
     // A call the calling session never made is the call of the one session of the owner's that made it ...
     const elsewhere = useId('elsewhere');
-    const elsewhereRow = await toolCall(h, other, 'Bash', 'made by another session of the owner', elsewhere);
-    const another = await propose('A call another session made', elsewhere);
+    await toolCall(h, other, 'Bash', 'made by another session of the owner', elsewhere);
+    const another = await propose('A call another session made', elsewhere, 'another session of the owner');
     expectStatus(another, 200, "a tool_use_id one other session of the owner's made");
-    assert.equal((await storedSource(another)).ref, elsewhereRow);
+    assert.deepEqual(await storedSource(another), { kind: 'event', ref: await resultOf(h, other, elsewhere), quoteVerified: true });
 
     // ... and the calling session's own call comes first, though another session carries the same id.
     const shared = useId('shared');
-    const sharedOwn = await toolCall(h, mine, 'Bash', 'the calling session made it', shared);
+    await toolCall(h, mine, 'Bash', 'the calling session made it', shared);
     await toolCall(h, other, 'Bash', 'and so did another', shared);
-    const preferred = await propose('The calling session made it, and so did another', shared);
+    const preferred = await propose('The calling session made it, and so did another', shared, 'the calling session made it');
     expectStatus(preferred, 200, "the calling session's own call");
-    assert.equal((await storedSource(preferred)).ref, sharedOwn);
+    assert.deepEqual(await storedSource(preferred), { kind: 'event', ref: await resultOf(h, mine, shared), quoteVerified: true });
 
     // Carried by two other sessions it names neither, and a stranger's names nothing: unresolved, by its path.
     const twoSessions = useId('two');
@@ -699,7 +706,7 @@ test('0307 · the wiki write path', { skip, concurrency: 1, timeout: 300_000 }, 
     expectStatus(decided, 200, 'the owner accepts the amend');
     const second = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: toUuid(cited.body.ops[0].entryId), revision: 2 } });
     const sources = await h.prisma.wikiSource.findMany({ where: { revisionId: second.id }, select: { ref: true, quoteVerified: true } });
-    assert.deepEqual(sources, [{ ref: sharedOwn, quoteVerified: true }], "the proposer's own call, read when the owner decided");
+    assert.deepEqual(sources, [{ ref: await resultOf(h, mine, shared), quoteVerified: true }], "the proposer's own call, read when the owner decided");
   });
 
   await t.test("the owner accepts, edits and rejects, and only an accepted proposal is confirmed", async () => {

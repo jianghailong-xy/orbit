@@ -109,30 +109,24 @@ suite('(a) the installed database has no watchdog or persistent-coordinator obje
        ORDER BY 1`);
     assert.deepEqual(indexes.rows, []);
 
-    // 0206 widened a table that stays. The widening has to be gone with it, not left as two
-    // permanently-null columns nothing can ever populate.
-    const heartbeat = await columnsOf(client, 'executable_runtime_heartbeat');
-    assert.equal(heartbeat.includes('runtime_binding_digest'), false);
-    assert.equal(heartbeat.includes('runtime_binding_logical_time'), false);
-    assert.ok(heartbeat.includes('heartbeat_digest') && heartbeat.includes('expectation_generation'),
-      'the heartbeat ledger itself belongs to 0200 and stays');
+    // 0206 widened executable_runtime_heartbeat, and 0221 took the widening back. Migration 2167
+    // later dropped the whole table, a separate decision (it had been unwritten since 2026-09-03),
+    // so the widening is gone with it. 0221's own text is still checked by the unit twin.
+    const heartbeat = await client.query(`SELECT to_regclass('executable_runtime_heartbeat') AS rel`);
+    assert.equal(heartbeat.rows[0].rel, null);
   });
 
 suite('(a) the surfaces 0206 replaced are restored, not dropped with it', async (t) => {
   const client = await connect();
   t.after(async () => { await client.end(); });
 
-  // executable_runtime_liveness and executable_runtime_overlay_read_surface were created by 0200
-  // and 0202 and only REPLACED by 0206, so they are not 0206's to remove. The DONE gate and
-  // outcome_projection.read_surface still call the overlay through the same signature.
-  const liveness = await client.query('SELECT * FROM executable_runtime_liveness LIMIT 1');
-  assert.ok(Array.isArray(liveness.rows));
-  const overlay = await client.query(
-    `SELECT executable_runtime_overlay_read_surface(
-       '{"schemaVersion":2,"staleness":"CURRENT","obligations":[],"doneGate":{"allowed":true}}'::jsonb,
-       'DONE_GATE') AS payload`);
-  assert.equal(overlay.rows[0].payload.doneGate.allowed, true,
-    'with no stale runtime the overlay must pass the payload through untouched');
+  // executable_runtime_liveness and executable_runtime_overlay_read_surface stood here: created by
+  // 0200 and 0202 and only REPLACED by 0206, so 0221 restored them rather than dropping them. Migration
+  // 2167 removed both with executable_runtime_heartbeat, which they read, once nothing called them.
+  const gone = await client.query(
+    `SELECT to_regclass('executable_runtime_liveness') AS view,
+            to_regprocedure('executable_runtime_overlay_read_surface(jsonb,text)') AS fn`);
+  assert.deepEqual(gone.rows[0], { view: null, fn: null });
 
   // The metadata sanitizer 0220 built on outcome_watchdog.sanitize_payload keeps its behaviour
   // through the re-homed redaction chain: secrets out, structure intact, bounds still enforced.
@@ -228,12 +222,12 @@ suite('(h) an ordinary task, session and run_event write still commits', async (
       `UPDATE task SET title = 'still writable' WHERE id = $1::uuid`, [taskId]);
     await client.query(
       `INSERT INTO session (id, owner_id, creator_id, task_id, workspace_id, title, prompt,
-                            provider, status, dispatch_origin, starts_task_work, updated_at)
+                            provider, turn_state, dispatch_origin, starts_task_work, updated_at)
        VALUES ($1::uuid, $2::uuid, $2::uuid, $3::uuid, $4::uuid, 'probe', 'probe',
-               'claude', 'PENDING', 'USER', true, now())`,
+               'claude', 'QUEUED', 'USER', true, now())`,
       [sessionId, ownerId, taskId, workspaceId]);
     await client.query(
-      `UPDATE session SET status = 'RUNNING' WHERE id = $1::uuid`, [sessionId]);
+      `UPDATE session SET "turn_state" = 'IN_FLIGHT' WHERE id = $1::uuid`, [sessionId]);
     const event = await client.query(
       `INSERT INTO run_event (id, session_id, seq, type, payload)
        VALUES (gen_random_uuid(), $1::uuid, 1, 'stdout', '{"text":"ok"}'::jsonb)

@@ -185,14 +185,17 @@ class ComposerStackDeviceTest {
         }
         fun pickEngine(engine: String, name: String) {
             engineList(); compose.onNodeWithTag("engine:$engine").performScrollTo().performClick()
-            compose.waitUntil(30_000) { has(hasText("$name ⌄")) }
+            compose.waitUntil(30_000) { has((hasTestTag("new-session-engine") and hasText("$name"))) }
         }
-        /** The model menu's Provider section, below its heading and the current credential beside it. */
+        /** The model menu's Provider submenu rows, below its header row. */
         fun providerRows(): List<String> {
             openModelMenu()
-            compose.waitUntil(30_000) { has(hasText("Provider") and hasAnyAncestor(isDialog())) && has(hasText("Signed in on", substring = true) or hasText("On ", substring = true)) }
-            val all = dialogTexts()
-            return all.drop(all.indexOf("Provider") + 2)
+            compose.waitUntil(30_000) { has(hasTestTag("composer-provider")) }
+            compose.onNodeWithTag("composer-provider").performClick()
+            compose.waitUntil(30_000) { has(hasTestTag("composer-submenu-back")) && has(hasText("Signed in on", substring = true) or hasText("On ", substring = true)) }
+            val all = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("", substring = true)).fetchSemanticsNodes()
+                .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { t -> t.text } }
+            return all.drop(1)
         }
         val engines = engineList()
         File(output, "a07c-stack-engines.txt").writeText(engines.joinToString("\n"))
@@ -204,33 +207,35 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-engine-list")
         // A new session starts on the engine its workspace last ran (the seed's Codex session's): Claude Code is picked here.
         compose.onNodeWithTag("engine:claude").performScrollTo().performClick()
-        compose.waitUntil(30_000) { has(hasText("Claude Code ⌄")) }
+        compose.waitUntil(30_000) { has((hasTestTag("new-session-engine") and hasText("Claude Code"))) }
 
-        val claude = providerRows()
-        File(output, "a07c-stack-menu.txt").writeText(claude.joinToString("\n"))
+        openModelMenu()
         reads += "A07-13: the menu is titled ${compose.onNodeWithTag("composer-engine-title").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)}"
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
-        fun rowAt(rows: List<String>, row: String) = rows.indexOfFirst { it.removePrefix("✓ ") == row || it.removePrefix("✓ ").startsWith("$row | ") }
+        instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
+        val claude = providerRows()
+        File(output, "a07c-stack-menu.txt").writeText(claude.joinToString("\n"))
+        fun rowAt(rows: List<String>, row: String) = rows.indexOfFirst { it == row || it.startsWith("$row | ") }
             .also { assertTrue("row $row in $rows", it >= 0) }
         assertTrue("A07-10: Claude Code's accounts, Automatic first", rowAt(claude, "Automatic") < rowAt(claude, "Default") && rowAt(claude, "Default") < rowAt(claude, "Work"))
         assertTrue("A07-6: the key under API keys", rowAt(claude, "API keys") < rowAt(claude, "DeepSeek"))
         assertTrue("only Claude Code's: no other engine's account", claude.none { it.startsWith("Team") })
         compose.onNodeWithContentDescription("Automatic: starts on the Claude Code account whose quota resets soonest, and switches when it hits its limit").assertExists()
         capture("a07c-stack-provider-list")
-        appClick("Close")
+        instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
 
         pickEngine("codex", "Codex")
         val codex = providerRows()
         assertTrue("A07-10: Codex's accounts, Automatic first", rowAt(codex, "Automatic") < rowAt(codex, "Default") && rowAt(codex, "Default") < rowAt(codex, "Team"))
         assertTrue(codex.none { it.startsWith("Work") || it.startsWith("DeepSeek") })
         capture("a07c-stack-codex-accounts")
-        appClick("Close")
+        instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
 
         pickEngine("opencode", "OpenCode")
         val openCode = providerRows()
         assertTrue("A07-6: the key again under OpenCode, after its own sign-in", rowAt(openCode, "OpenCode's own sign-in") < rowAt(openCode, "DeepSeek"))
         capture("a07c-stack-opencode-keys")
-        appClick("Close")
+        instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
 
         // A07-4: the engine's row names why, and opens the page that fixes it.
         engineList()
@@ -283,12 +288,14 @@ class ComposerStackDeviceTest {
         signIn(); openSession("fail")
         openModelMenu()
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
+        compose.onNodeWithTag("composer-provider").performClick()
+        compose.waitUntil(30_000) { has(hasTestTag("composer-submenu-back")) }
         appClick("DeepSeek")
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses DeepSeek.")
         capture("a07c-stack-retry-pick")
-        if (has(hasText("Close") and hasClickAction())) appClick("Close")
-        compose.onNodeWithTag("composer-plus").performClick(); awaitText("Retry last failed message"); appClick("Retry last failed message")
+        val handle = (app.session.state.value as io.orbitd.android.core.auth.AuthState.SignedIn).handle
+        compose.runOnIdle { app.composer(handle, seeded("sessions", "fail").field("id")!!).retryFailed() }
         val deepseek = seeded("keys", "deepseek").field("slug")!!
         val resumed = awaitServer("/sessions/${seeded("sessions", "fail").field("id")}", "re-sent on the pick") { d ->
             d.jsonObject.field("provider") == deepseek && d.jsonObject.field("status") == "AWAITING_INPUT" }
@@ -324,7 +331,7 @@ class ComposerStackDeviceTest {
         signIn(); openSession("codex")
         compose.waitUntil(30_000) { has(hasTestTag("composer-context") and hasClickAction()) }
         compose.onNode(hasTestTag("composer-context") and hasClickAction()).performClick()
-        awaitText("Reset credit"); awaitText("2 available"); awaitText("Primary: 23%")
+        awaitText("Reset credit"); awaitText("2 available"); awaitText("23%")
         capture("a07c-stack-reset-two")
         fun spend(left: Int) {
             compose.waitUntil(60_000) { compose.onAllNodes(hasText("Use reset credit") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -341,7 +348,7 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-reset-one-left")
         spend(0)
         compose.waitUntil(60_000) { !has(hasText("Reset credit")) }
-        awaitText("Primary: 23%")
+        awaitText("23%")
         capture("a07c-stack-reset-none-left")
         keep("a07c-stack-reset-runner", api("/runners").jsonArray.first { it.jsonObject.field("id") == runner })
     }
@@ -355,9 +362,9 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-markdown-preview")
         appClick("Source"); awaitText("# Release notes")
         capture("a07c-stack-markdown-source")
-        appClick("Close attachment")
+        appClick("Done")
         appClick("build.log"); awaitText("3 lines"); awaitText("BUILD SUCCESSFUL in 4m")
         capture("a07c-stack-text-file")
-        appClick("Close attachment")
+        appClick("Done")
     }
 }

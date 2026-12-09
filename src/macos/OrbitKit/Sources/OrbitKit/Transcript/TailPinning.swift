@@ -42,6 +42,12 @@ public struct TailScrollSample: Equatable, Sendable {
 /// content that shrank reports exactly what a finger dragging up reports — an offset that fell. So
 /// the transcript stopped following a reply that was still being written, once in every turn that
 /// thinks. Telling the two apart needs one more fact per sample (below).
+///
+/// One thing stands outside these rules: while a row the transcript was opened at is held in place
+/// (`TranscriptLanding`: a waiting card, a record a link named), the tail is not pinned at all, and
+/// neither the geometry follow nor a resize follow carries the transcript to it. Web reads its pin
+/// the same way (`atBottomRef.current = … && !landingRef.current && pinnedToTail(…)` in `measure()`),
+/// and so does Android, whose follow is released with the hold.
 public enum TailPinning {
     /// Within this many points of the end still reads as pinned (web uses the same 80px).
     public static let nearBottom: Double = 80
@@ -79,13 +85,24 @@ public enum TailPinning {
     /// (`.inferred`), the height test has to carry the case by itself, which is why a fall with the
     /// content unchanged still un-pins whoever caused it. Callers that pass no evidence get the
     /// inferred rule, which is the behaviour both clients had before this axis existed.
+    ///
+    /// The slack must not swallow the reader's own scroll up (web, 2026-12-05): a trackpad moves a
+    /// few points per event, so the first readings of a scroll up all land inside `nearBottom`, and
+    /// read as pinned each was undone by the next publish's follow — while a reply streamed the
+    /// reader could not leave the tail at all. So a fall the reader drove lets go before the slack is
+    /// read, unless it left them at the very end (a clamp, not a scroll); and while their hand is on
+    /// the list, only a move back down re-pins inside the slack, so a pause does not take them back.
     public static func pinned(wasPinned: Bool,
                               from previous: TailScrollSample,
                               to current: TailScrollSample,
                               readerDriven: Bool,
                               evidence: ReaderEvidence = .inferred) -> Bool {
-        if current.bottomGap <= nearBottom { return true }
-        guard current.offset < previous.offset - 1 else { return wasPinned }
+        let fell = current.offset < previous.offset - 1
+        if fell, readerDriven, current.bottomGap > 1 { return false }
+        if current.bottomGap <= nearBottom {
+            return wasPinned || !readerDriven || current.offset > previous.offset + 1
+        }
+        guard fell else { return wasPinned }
         switch evidence {
         case .reported:
             return readerDriven ? false : wasPinned
@@ -171,6 +188,12 @@ public enum TailPinning {
     /// floating over its bottom, the content kept its place against the frame (offset 1090.3 to
     /// 644), and the tail sat 436 below the composer; the composer then grew a line at a time
     /// (insets 458, 480, 502) under an offset nothing moved again.
+    /// The other larger gap followed is content growing under a pinned reader who was already at the
+    /// tail — late `.beforeWindow` receipts inserted at the head, a tall recap or image/link card
+    /// landing, or self-sizing rows measuring past their estimates on first open. Nobody scrolled
+    /// (`abs(carried) <= slop`) and the previous reading was at the tail (`previous.bottomGap <=
+    /// nearBottom`), so a jump that kept its pin (whose previous reading is already far off the
+    /// tail) still stays put.
     public static func followsGeometry(pinned: Bool,
                                        from previous: TailScrollSample,
                                        to current: TailScrollSample,
@@ -178,12 +201,18 @@ public enum TailPinning {
         guard pinned, !moving, current.bottomGap > subpixel else { return false }
         let lifted = current.bottomInset - previous.bottomInset
         if lifted > subpixel, current.bottomGap <= lifted + nearBottom { return true }
-        guard current.bottomGap <= nearBottom else { return false }
-        let resized = current.contentHeight != previous.contentHeight
         let pushed = current.topInset - previous.topInset
-        guard resized || pushed != 0 else { return false }
         // The offset's movement that the push does not explain: zero when the geometry alone moved.
         let carried = current.offset - previous.offset + pushed
+        let grew = current.contentHeight - previous.contentHeight
+        if grew > subpixel, previous.bottomGap <= nearBottom,
+           current.bottomGap <= grew + max(lifted, 0) + nearBottom,
+           abs(carried) <= slop {
+            return true
+        }
+        guard current.bottomGap <= nearBottom else { return false }
+        let resized = current.contentHeight != previous.contentHeight
+        guard resized || pushed != 0 else { return false }
         return abs(carried) <= slop || current.bottomGap <= pushed + slop
     }
 

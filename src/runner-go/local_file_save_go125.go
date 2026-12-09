@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // saveLocalFile is the one way a file is written under a session's uploads directory: parent, then dirs, then name. An
@@ -44,7 +43,7 @@ func saveLocalFile(parent string, dirs []string, name string, fill func(io.Write
 		return "", err
 	}
 	temp := ".saving-" + hex.EncodeToString(token[:])
-	file, err := dir.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644)
+	file, err := dir.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|oNoFollow, 0o644)
 	if err != nil {
 		return "", err
 	}

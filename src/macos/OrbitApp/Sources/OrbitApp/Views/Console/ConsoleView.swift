@@ -56,25 +56,27 @@ struct ConsoleView: View {
     /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu
     /// or the Mac toolbar.
     @State private var settingsSession: Session?
-    #if os(iOS)
     /// The ⋯ menu's Rename… (web double-clicks its header title). Seeded from the session's own
     /// title — not `SessionHeader.title`, whose agent-name fallback would otherwise be typed in as if
-    /// it were the name.
+    /// it were the name. The menu is the phone's nav bar's and the Mac header's (`macHeader`).
     @State private var renaming = false
     @State private var renameDraft = ""
     @State private var taggingSession: Session?
     @State private var confirmPurge = false
+    /// A phone's stack: the task or project the ⋯ menu opens goes over this console, so the back
+    /// swipe returns here (`opensPagesOverConsole`). False on the Mac.
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
+    #if os(iOS)
     /// Gates the "needs you" banner to the compact shell — see the `safeAreaInset` below.
     @Environment(\.horizontalSizeClass) private var hSize
-    /// A phone's stack: the task or project the ⋯ menu opens goes over this console, so the back
-    /// swipe returns here (`opensPagesOverConsole`).
-    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     /// The project sessions sheet a phone's navigation bar button puts up (board 5), and what a
     /// press inside it opens once it has closed.
     /// Carried by the presentation itself (`.sheet(item:)`): a `.sheet(isPresented:)` whose content
     /// read the address from a second state built an empty sheet on its first press.
     @State private var projectSheet: ProjectSheetTarget?
     @State private var afterProjectSheet: (() -> Void)?
+    /// The sheet opens at full height every time (owner 2026-12-01); a drag can still take it to medium.
+    @State private var projectSheetDetent: PresentationDetent = .large
     #endif
 
     var body: some View {
@@ -104,6 +106,9 @@ struct ConsoleView: View {
             isRunning: { id in console.state.background.contains { $0.id == id && $0.status == "running" } },
             subagentItems: { console.state.subagentItems[$0] ?? [] },
             subagentRun: { console.subagentRuns[$0] },
+            workflowRun: { console.workflowRuns[$0] },
+            workflows: { Array(console.workflowRuns.values) },
+            reveal: { console.revealAgent($0) },
             parentEngine: appModel.session(id: console.sessionID)?.engine,
             fullPayload: { await console.fullPayload(seq: $0) })
     }
@@ -179,53 +184,176 @@ struct ConsoleView: View {
     /// `TailPinning.followsGeometry`).
     @ViewBuilder
     private func transcriptAndBand(_ console: ConsoleModel, navTitleWidth: CGFloat) -> some View {
+        #if os(macOS)
+        let showsStatusBar = false
+        #else
+        let showsStatusBar = true
+        #endif
         let transcript = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
                                         reviewingCard: approvalReview != nil || promotionReview != nil,
                                         questionWidth: navTitleWidth,
                                         readingBack: $readingBack, bandFolded: foldsBand(console),
-                                        bandOpened: $bandOpened)
+                                        bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            transcript.safeAreaBar(edge: .bottom, spacing: 0) {
-                composerBand(console).environment(\.floatsOverTranscript, true)
+            VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
+                transcript
+                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // the transcript runs on clear behind the band and the folded pill, and only their
+                    // glass softens it. Left to the system, the edge turned hard — a white band the
+                    // screen's width behind the folded pill (beta.116) — and the soft style's
+                    // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                    .scrollEdgeEffectHidden(true, for: .bottom)
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                    }
             }
         } else {
             VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
                 transcript
-                composerBand(console)
+                AnyView(composerBand(console))
             }
         }
         #else
         VStack(spacing: 0) {
+            macHeader
             transcript
             composerBand(console)
         }
         #endif
     }
 
+    #if os(macOS)
+    /// The conversation's own header, as the web heads one (board docs/mocks/macos-web-alignment, session row
+    /// "Header"): its title at 17 semibold — with the Coordinator badge a project's conversation carries — and ⋯
+    /// then Share at the right edge. The run word, lifecycle and time are not repeated under it: the web's header is
+    /// the title's row alone (owner, 2026-11-26); the list's row and Session settings carry them.
+    @ViewBuilder private var macHeader: some View {
+        let session = appModel.session(id: sessionID)
+        HStack(spacing: 8) {
+            Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityAddTraits(.isHeader)
+            if let session { SessionCoordinatorBadge(session: session) }
+            if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                macTaskBadge(session)
+            }
+            Spacer(minLength: 8)
+            if let session {
+                HStack(spacing: 12) {
+                    if session.effectiveLifecycleState != .trash,
+                       let projectID = SessionProjectSheet.projectID(of: session) {
+                        macProjectSessionsButton(projectID, session: session)
+                    }
+                    // Web's `.workspace-header-actions`: ⋯ then Share, 30×30 buttons 14pt apart
+                    // with 18pt glyphs in `text1` (`SessionHeaderIcons.tsx`, `index.css`).
+                    HStack(spacing: 14) {
+                        sessionMenu(session)
+                            .modifier(MacSessionHeaderActionChrome())
+                            .orbitTooltip("More actions", side: .bottom, align: .end)
+                        // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
+                        // session can't be shared (docs/share-links-design.md §3).
+                        if session.effectiveLifecycleState != .trash {
+                            Button { showShare = true } label: {
+                                SessionHeaderShareIcon()
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                    .frame(width: 30, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .modifier(MacSessionHeaderActionChrome())
+                            .accessibilityLabel("Share session")
+                            .help("Share a read-only link to this session")
+                        }
+                    }
+                }
+            }
+        }
+        // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel.
+        .frame(height: 24)
+        .padding(.leading, OrbitTokens.Space.paneGutter)
+        .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
+        .padding(.top, 20)
+        .padding(.bottom, 10)
+    }
+
+    /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`
+    /// in `WorkspaceView.tsx`): toggles the docked Task right sidebar open or closed.
+    private func macTaskBadge(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 3) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(isOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted, in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? OrbitTokens.Palette.brandBorder : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isOpen ? "Close task sidebar" : "Open task sidebar")
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
+        .accessibilityIdentifier("session-task-sidebar-button")
+    }
+    #endif
+
     /// The band under the transcript: its members, or — folded while the reader goes back through the
     /// history (`foldsBand`) — the one pill they stand behind (`ComposerBandFold`), centred and sunk
     /// below the band's foot to stand over the home indicator, as Safari's folded address bar does. A
     /// tap on the pill opens the band where the reader is.
+    ///
+    /// The fold is Safari's address bar folding (the owner, 2026-11-30, the plan board fold-plan.html):
+    /// the composer card's glass is one shape that shrinks, never fading, from the card to the pill and
+    /// grows back (`bandGlass`); the card's contents and the cards above sink and fade first, and the
+    /// pill's marks come in over the second half (`BandFoldMotion`). Under Reduce Motion the band fades
+    /// and the pill, with glass of its own, fades in.
     private func composerBand(_ console: ConsoleModel) -> some View {
         let folded = foldsBand(console)
+        #if os(iOS)
+        let glassByBand: Bool
+        if #available(iOS 26.0, *) { glassByBand = !reduceMotion } else { glassByBand = false }
+        #endif
         return ZStack(alignment: .bottom) {
+            #if os(iOS)
+            bandMembers(console)
+                .modifier(ComposerBandFold(folded: folded, sinks: glassByBand))
+                .environment(\.composerGlassByBand, glassByBand)
+            if #available(iOS 26.0, *), folded {
+                foldedPill(console, drawsGlass: !glassByBand)
+                    .transition(glassByBand
+                                ? .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.7))
+                                                .animation(BandFoldMotion.pillIn),
+                                              removal: .opacity.animation(BandFoldMotion.pillOut))
+                                : .opacity)
+            }
+            #else
             bandMembers(console)
                 .modifier(ComposerBandFold(folded: folded))
-            #if os(iOS)
-            if #available(iOS 26.0, *), folded {
-                FoldedBandBar(console: console, open: { bandOpened = true })
-                    // The pill hugs what it says; this only caps it, and a long draft is what gives way.
-                    .padding(.horizontal, 72)
-                    // Its foot is off the screen's edge, not the safe area's: the band stands on the
-                    // safe area, so the pill reaches down into it by the difference.
-                    .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
-                    .transition(reduceMotion ? .opacity
-                                : .opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
-            }
             #endif
         }
-        .animation(.smooth(duration: 0.3), value: folded)
+        #if os(iOS)
+        .backgroundPreferenceValue(BandGlassFramesKey.self) { frames in
+            if #available(iOS 26.0, *), glassByBand {
+                bandGlass(frames, folded: folded)
+            }
+        }
+        #endif
+        .animation(BandFoldMotion.shape, value: folded)
         // Putting the keyboard away leaves the band open where the reader is, as a tap on its bar
         // does, until their next drag. A drag is how the keyboard goes, and a fold in the same breath
         // landed in the middle of the keyboard's own layout: the list read as at its tail for a frame,
@@ -236,6 +364,39 @@ struct ConsoleView: View {
     }
 
     #if os(iOS)
+    /// The folded band's pill where it stands: centred, its foot over the home indicator. It says where
+    /// its capsule is (`BandGlassFramesKey`), for the band's glass to shrink to.
+    @available(iOS 26.0, *)
+    private func foldedPill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
+        FoldedBandBar(console: console, drawsGlass: drawsGlass, open: { bandOpened = true })
+            .anchorPreference(key: BandGlassFramesKey.self, value: .bounds) { BandGlassFrames(pill: $0) }
+            // The pill hugs what it says; this only caps it, and a long draft is what gives way.
+            .padding(.horizontal, 72)
+            // Its foot is off the screen's edge, not the safe area's: the band stands on the
+            // safe area, so the pill reaches down into it by the difference.
+            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+    }
+
+    /// The band's one glass: the composer card's while the band is open, the pill's while it is folded.
+    /// One view whose frame and corner move between the two (`BandFoldMotion.shape`), so the card's
+    /// glass shrinks into the pill in place and grows back out of it, whole and never faded. It stands
+    /// under the band, so the composer's field and buttons and the pill's marks are drawn over it; the
+    /// band's other cards keep glass of their own, which the folded band's fade hides.
+    @available(iOS 26.0, *)
+    private func bandGlass(_ frames: BandGlassFrames, folded: Bool) -> some View {
+        GeometryReader { proxy in
+            let target: (rect: CGRect, radius: CGFloat)? = folded
+                ? frames.pill.map { let r = proxy[$0]; return (r, r.height / 2) }
+                : frames.card.map { (proxy[$0.bounds], $0.cornerRadius) }
+            if let target {
+                Color.clear
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: target.radius, style: .continuous))
+                    .frame(width: target.rect.width, height: target.rect.height)
+                    .offset(x: target.rect.minX, y: target.rect.minY)
+            }
+        }
+    }
+
     /// The screen's own bottom inset — the window's, which no bar or keyboard moves.
     private var windowBottomInset: CGFloat {
         UIApplication.shared.connectedScenes
@@ -248,8 +409,16 @@ struct ConsoleView: View {
     /// tray's waiting rows say which (`PendingTrayView.held`).
     private func trayHeld(_ console: ConsoleModel) -> Session? {
         guard let session = appModel.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
+    }
+
+    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
+    private func cloneWaitCard(_ console: ConsoleModel) -> QueuedClone.Card? {
+        guard let session = appModel.session(id: console.sessionID) else { return nil }
+        return QueuedClone.card(session: session, workspace: console.cloneWorkspace,
+                                heard: appModel.cloneLedger.heard(console.cloneWorkspace?.id),
+                                storedAt: console.cloneWorkspaceReadAt)
     }
 
     private func bandMembers(_ console: ConsoleModel) -> some View {
@@ -258,6 +427,16 @@ struct ConsoleView: View {
         // composer's card, above the text they go out with. The band owns the gutter and the
         // gaps; members only say whether they are on screen.
         ComposerBand {
+            // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
+            if let card = cloneWaitCard(console), !console.state.items.isEmpty {
+                CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
+                    .padding(.bottom, .composerBandGap)
+            }
+            // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedDiskLow.holds(session) {
+                DiskLowCardView(sessionID: session.id)
+                    .padding(.bottom, .composerBandGap)
+            }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
             // band's first card, right under the conversation and above the parking strip
             // (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while
@@ -291,7 +470,11 @@ struct ConsoleView: View {
             // run itself rather than the message being sent, and drawn INSTEAD of the
             // two engine-repair cards below when it has something to say — one fact,
             // one card (an engine reason it does not claim is theirs, and the reverse).
-            if let runStart = console.runStart {
+            // A scheduled run that did not get under way in this session says so on its own card in the
+            // transcript (board scheduled-run-not-started): none of these notes about this session, no composer.
+            if console.scheduleRunCard != nil {
+                EmptyView()
+            } else if let runStart = console.runStart {
                 SessionRunStartCardView(console: console, card: runStart, onMove: moveFromCard)
                     .padding(.bottom, .composerBandGap)
             } else if let repair = console.queuedDshRepair {
@@ -342,12 +525,24 @@ struct ConsoleView: View {
             VStack(spacing: 0) {
                 // What this session waits on — a watch, not a process — above the real shells.
                 WatchingCardStack(sessionID: console.sessionID)
-                BackgroundTrayView(procs: console.state.background, progress: console.state.taskProgress)
+                // The folded row by the shared rule; its names stop rotating while the band is folded.
+                BackgroundTrayView(procs: console.state.background, progress: console.state.taskProgress,
+                                   row: BackgroundRowRule.row(console.state.background, items: console.state.items,
+                                                              lastAgentTurnStartedAt: console.state.agentTurnStartedAt,
+                                                              sessionLive: console.isLive),
+                                   paused: foldsChrome(console) || foldsBand(console),
+                                   revealJob: { console.revealJob($0) },
+                                   stopJob: { try await console.stopJob($0) })
                 // The tasks this session's agent created, beside the code the bar below
                 // carries — the session's two kinds of output, together.
                 CreatedTasksCard(console: console)
                 // Every Agent this session started: one line that opens their list.
                 AgentsBandRow(console: console)
+                SessionSandboxesBand(sessionID: console.sessionID, api: console.api,
+                                     paused: foldsChrome(console) || foldsBand(console)) { rows in
+                    console.updateSessionSandboxes(rows)
+                }
+                    .id(ObjectIdentifier(console))
                 WorktreeBar(console: console)
                 // Where a forked task's run took its checkout from (SR18), beside the branch the
                 // bar above names: the server's sentence, as it is.
@@ -364,6 +559,9 @@ struct ConsoleView: View {
             .modifier(TypingFold(folded: foldsChrome(console)))
             // The landing this conversation's work fed, at the session's own bottom (owner
             // 2026-10-19, board v4 06 e): absent from a session that produced no landing work.
+            // A fix this task's session committed, queued to land again (revision 42; board
+            // landing-fix-own-session 02 b ③): the one line the session gains.
+            LandingFixAgainLine(console: console)
             SourceLandingChip(console: console)
             // A coordinator handing itself over (board 02): the note being written, the handover, or
             // its failure above the composer; the composer locked while it runs; and once it is done,
@@ -373,11 +571,16 @@ struct ConsoleView: View {
             let handoffRow = CoordinatorHandoffRow.resolve(handoff, enginePhase: handoffSession?.enginePhase)
             if let handoffRow {
                 if case .completed = handoffRow {} else {
-                    CoordinatorHandoffStatusView(row: handoffRow) { handoffPress(console, $0) }
-                        .padding(.bottom, .composerBandGap)
+                    CoordinatorHandoffStatusView(row: handoffRow, savedSuccessor: handoff?.successor,
+                                                 choiceSources: console.choiceSources) { action, successor in
+                        handoffPress(console, action, successor: successor)
+                    }
+                    .padding(.bottom, .composerBandGap)
                 }
             }
-            if case .completed(let successor)? = handoffRow {
+            if console.scheduleRunCard != nil {
+                EmptyView()
+            } else if case .completed(let successor)? = handoffRow {
                 CoordinatorHandedOverBanner { appModel.route(to: .session(successor)) }
             } else if CoordinatorContextActions.locksComposer(handoff) {
                 CoordinatorHandoffLockedComposer()
@@ -397,10 +600,11 @@ struct ConsoleView: View {
 
     /// A press on the handoff's row: Skip the note, Cancel handover, or a failure's way out. The
     /// project is the one this conversation coordinates — or, once it no longer does, belongs to.
-    private func handoffPress(_ console: ConsoleModel, _ action: CoordinatorHandoffAction) {
+    private func handoffPress(_ console: ConsoleModel, _ action: CoordinatorHandoffAction,
+                              successor: CoordinatorHandoffSuccessor?) {
         let session = appModel.session(id: console.sessionID)
         guard let projectID = session?.projectId ?? session?.projectMembership?.projectId else { return }
-        Task { await console.coordinatorHandoff(projectID: projectID, action) }
+        Task { await console.coordinatorHandoff(projectID: projectID, action, successor: successor) }
     }
 
     private func consoleBody(navTitleWidth: CGFloat) -> some View {
@@ -415,7 +619,10 @@ struct ConsoleView: View {
                         ?? landing.projectMembership?.projectId,
                     focusID: sessionID)
             } else if let console = registry.peek(sessionID) {
-                transcriptAndBand(console, navTitleWidth: navTitleWidth)
+                // Erased on purpose: the two dozen modifiers below each wrapped the transcript and the
+                // whole band's view type, and resolving and sizing that nested type at launch ran the
+                // iPhone's 1 MB main-thread stack out (TestFlight 0.1.261 (13668), 2026-11-21).
+                AnyView(transcriptAndBand(console, navTitleWidth: navTitleWidth))
                 // The owner requests this conversation filed, each drawn where it was asked.
                 .onChange(of: appModel.ownerRequests?.forSession(sessionID), initial: true) { _, requests in
                     console.adoptOwnerRequests(requests ?? [])
@@ -438,20 +645,22 @@ struct ConsoleView: View {
                     agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),
                     retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
                     sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } }))
+                    cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
+                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+                    consoleID: ObjectIdentifier(console)))
                 // A task link in this conversation — prose on the Mac, a card's own button —
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.
                 .environment(\.openURL, OpenURLAction { url in
                     appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
-                .environment(\.openPromotionReview, { promotionID in
+                .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
                 })
                 .sheet(item: $promotionReview) { target in
                     PromotionReviewSheet(source: console, promotionID: target.id)
                 }
-                .environment(\.openPromotionReceipt, { promotion in
+                .environment(\.openPromotionReceipt, EquatableAction(id: ObjectIdentifier(console)) { promotion in
                     promotionReceipt = PromotionReceiptTarget(promotion: promotion)
                 })
                 .sheet(item: $promotionReceipt) { target in
@@ -459,29 +668,32 @@ struct ConsoleView: View {
                 }
                 // The words an answer's line stands for (`OwnerAnswerLineView`), hosted here for the
                 // reason the receipt is: a recycled row cannot dismiss it.
-                .environment(\.openOwnerAnswer, { told in
+                .environment(\.openOwnerAnswer, EquatableAction(id: ObjectIdentifier(console)) { told in
                     ownerAnswerTold = told
                 })
                 .sheet(item: $ownerAnswerTold) { told in
                     OwnerAnswerSheet(told: told)
                 }
                 // And the words a fact told to this session stands for (`CoordinatorDeliveryLineView`).
-                .environment(\.openCoordinatorDelivery, { told in
+                .environment(\.openCoordinatorDelivery, EquatableAction(id: ObjectIdentifier(console)) { told in
                     coordinatorDeliveryTold = told
                 })
                 .sheet(item: $coordinatorDeliveryTold) { told in
                     CoordinatorDeliverySheet(told: told)
                 }
                 .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, { target in
+                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in
                     approvalReview = target
                 })
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)
+                        // A sheet sits outside the transcript's environment, and a card's Markdown
+                        // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
+                        .environment(registry.attachments)
                 }
                 // What a card's file area opens, here for the reason the receipt's sheet is.
-                .environment(\.openEvidenceFiles, { target in
+                .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
                     evidenceFiles = target
                 })
                 .sheet(item: $evidenceFiles) { target in
@@ -542,24 +754,29 @@ struct ConsoleView: View {
         // or task a session belongs to are in the menu; whether it runs, the composer's stop button
         // says.
         .toolbar {
-            // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
-            // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
-            // phone's stack: the iPad and the Mac keep the project's page in their own column.
-            if opensPagesOverConsole,
-               let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
-                ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // A landing session is platform work (LS6): its page carries the ⋯ menu the design
-                // gives it, and none of the conversation's own actions — no rename, share, pin,
-                // move or complete. The frame still shows Back, which is how a reader leaves.
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    if let session = appModel.session(id: sessionID) {
-                        sessionMenu(session)
-                    } else {
-                        Button {} label: { Image(systemName: "ellipsis") }
-                            .disabled(true)
-                            .accessibilityLabel("Session actions")
+            // On iPad (`opensTasksOverPage`), `iPadHeader` draws the conversation header (title,
+            // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
+            // docked Task right sidebar; iPhone keeps the system navigation bar items here.
+            if !opensTasksOverPage {
+                // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
+                // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
+                // phone's stack: the iPad and the Mac keep the project's page in their own column.
+                if opensPagesOverConsole,
+                   let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
+                    ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // A landing session is platform work (LS6): its page carries the ⋯ menu the design
+                    // gives it, and none of the conversation's own actions — no rename, share, pin,
+                    // move or complete. The frame still shows Back, which is how a reader leaves.
+                    if appModel.session(id: sessionID)?.isLanding != true {
+                        if let session = appModel.session(id: sessionID) {
+                            sessionMenu(session)
+                        } else {
+                            Button {} label: { Image(systemName: "ellipsis") }
+                                .disabled(true)
+                                .accessibilityLabel("Session actions")
+                        }
                     }
                 }
             }
@@ -607,7 +824,7 @@ struct ConsoleView: View {
                 })
             }
             .environment(appModel)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $projectSheetDetent)
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $taggingSession) { session in
@@ -616,51 +833,41 @@ struct ConsoleView: View {
                 .task { await appModel.loadSessionTags() }
         }
         #else
-        // The same link on macOS, from the window toolbar: a detail pane's own actions sit at
-        // `.primaryAction` there, as the project and task pages' menus do.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                // No Share on a landing session (LS6): it is platform work, not a conversation,
-                // and its page's own ⋯ menu is the whole of what it offers.
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    Button { showShare = true } label: {
-                        Label("Share session", systemImage: "square.and.arrow.up")
+        // The Mac heads the conversation itself (`macHeader`): its ⋯ raises Rename… and Tags… as the
+        // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
+        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
+        .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        // Keep the conversation header's Project sessions count and spinner current while the
+        // right-hand project column is closed (open, SessionProjectPage polls these itself).
+        .task(id: macProjectButtonReadAddress) {
+            if let address = macProjectButtonReadAddress { await appModel.loadProjectSessions(address) }
+            guard let address = macProjectButtonReadAddress else { return }
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor in
+                    await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
+                        await appModel.pollProjectSessions(address)
                     }
-                    .help("Share a read-only link to this session")
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectIntegration(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
+                        await appModel.loadProjectIntegration(address)
+                    }
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectMerge(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
+                        await appModel.loadProjectMerge(address)
+                    }
                 }
             }
-            // Move…, the iPhone's ⋯ menu item, beside Share: the same Move panel the list's rows
-            // open. None on a landing session (LS6), nor in Trash, where there is nothing to file.
-            ToolbarItem(placement: .primaryAction) {
-                if let session = appModel.session(id: sessionID), session.isLanding != true,
-                   session.effectiveLifecycleState != .trash {
-                    Button { openMove(session) } label: {
-                        Label("Move…", systemImage: "folder")
-                    }
-                    .help("Move this session to a folder or another workspace")
-                    .disabled(sessionWorkspace(session) == nil)
-                }
-            }
-            // Settings…, the iPhone's ⋯ menu item after Tags…: the same sheet. None on a landing
-            // session (LS6), which has no engine to set up.
-            ToolbarItem(placement: .primaryAction) {
-                if let session = appModel.session(id: sessionID), session.isLanding != true {
-                    Button { settingsSession = session } label: {
-                        Label(SessionSettingsPanel.menuItem, systemImage: "gearshape")
-                    }
-                    .help("Session settings: labels, public link, environment, notifications and info")
-                }
-            }
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what the agent here can reach in Orbit and what
-            // it was told, read-only. None on a landing session (LS6), which runs no engine.
-            ToolbarItem(placement: .primaryAction) {
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    Button { showAgentTools = true } label: {
-                        Label(AgentToolsCopy.title, systemImage: "puzzlepiece.extension")
-                    }
-                    .help(AgentToolsCopy.sessionLead)
-                }
-            }
+        }
+        .sheet(item: $taggingSession) { session in
+            SessionTagSheet(session: session)
+                .environment(appModel)
+                .task { await appModel.loadSessionTags() }
         }
         .sheet(isPresented: $showAgentTools) {
             let session = appModel.session(id: sessionID)
@@ -739,11 +946,12 @@ struct ConsoleView: View {
     /// The project glyph and the project's session count ("⊞ 11"); while anything the sheet shows is
     /// active the glyph gives its place to the session rows' spinner, in the accent (owner
     /// 2026-11-17, docs/mocks/project-sessions-button-running, option C). A press puts the
-    /// project's sessions page up as a sheet, opening at medium height.
+    /// project's sessions page up as a sheet, opening at full height.
     private func projectSessionsButton(_ projectID: String) -> some View {
         let count = appModel.projectSessionCount(projectID)
         let active = appModel.projectActive(projectID)
         return Button {
+            projectSheetDetent = .large
             projectSheet = ProjectSheetTarget(
                 address: appModel.projectSheetAddress(projectID, session: appModel.session(id: sessionID)))
         } label: {
@@ -760,6 +968,95 @@ struct ConsoleView: View {
         .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("project-sessions-button")
+    }
+
+    /// The conversation's own header bar on iPad (`opensTasksOverPage`), matching `macHeader` and
+    /// aligned horizontally with the docked Task right sidebar's `dockedTopBar` (`52pt` + hairline).
+    @ViewBuilder
+    private var iPadHeader: some View {
+        let session = appModel.session(id: sessionID)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityAddTraits(.isHeader)
+                if let session { SessionCoordinatorBadge(session: session) }
+                if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                    iPadTaskBadge(session)
+                }
+                Spacer(minLength: 8)
+                if session?.isLanding != true {
+                    if let session {
+                        sessionMenu(session)
+                            .tint(.primary)
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Button {} label: { Image(systemName: "ellipsis") }
+                            .disabled(true)
+                            .frame(width: 32, height: 32)
+                            .accessibilityLabel("Session actions")
+                    }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            Divider()
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).
+    private func iPadTaskBadge(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 3) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(isOpen ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(isOpen ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? Color.accentColor.opacity(0.35) : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
+        .accessibilityIdentifier("session-task-sidebar-button")
+    }
+    #else
+    /// What the Mac conversation reads for its Project sessions header button while the right-hand
+    /// column is folded or showing another project.
+    private var macProjectButtonReadAddress: SessionProjectAddress? {
+        guard let session = appModel.session(id: sessionID),
+              session.effectiveLifecycleState != .trash,
+              let projectID = SessionProjectSheet.projectID(of: session),
+              !appModel.isMacProjectColumnShowing(projectID) else { return nil }
+        return appModel.macProjectButtonAddress(for: projectID, session: session)
+    }
+
+    /// The Mac conversation header's Project sessions button (web `.workspace-header-project`, left
+    /// of ⋯ and Share, docs/mocks/project-sessions-column boards 2–4): shows the project glyph (or
+    /// brand spinner while active) and the session count, tinted brand blue while open and muted
+    /// grey while folded.
+    private func macProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isMacProjectColumnShowing(projectID)
+        return MacProjectSessionsHeaderButton(count: count, active: active, shown: shown) {
+            appModel.toggleMacProjectColumn(projectID: projectID, session: session)
+        }
     }
     #endif
 
@@ -778,97 +1075,125 @@ struct ConsoleView: View {
         movingSession = session
     }
 
-    #if os(iOS)
+    /// The session's ⋯: the phone's nav bar holds it, and the Mac's header (`macHeader`) beside Share,
+    /// which on the Mac is a button of its own as on the wide web (so the Mac's menu leaves it out).
     private func sessionMenu(_ session: Session) -> some View {
-        Menu {
+        let tagCount = session.tags?.count ?? 0
+        #if os(macOS)
+        let agentToolsStatus = AgentTools.status(registry.peek(sessionID)?.worktree.detail?.agentTools, engine: session.engine)
+        let agentToolsTone: OrbitMenuTone = switch agentToolsStatus.tone {
+        case .ok: .ok
+        case .bad: .bad
+        case .quiet: .quiet
+        }
+        #endif
+        return OrbitMenu(align: .trailing, minWidth: 240) {
             if session.effectiveLifecycleState == .trash {
-                Button { appModel.moveSessionToOpen(session.id) } label: {
-                    Label("Move to Open", systemImage: "tray.and.arrow.up")
+                OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                                disabled: session.capabilities?.canRestore == false) {
+                    appModel.moveSessionToOpen(session.id)
                 }
-                .disabled(session.capabilities?.canRestore == false)
-                Divider()
-                Button(role: .destructive) { confirmPurge = true } label: {
-                    Label("Delete Permanently", systemImage: "trash.slash")
+                OrbitMenuDivider()
+                OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                    confirmPurge = true
                 }
             } else {
-                Section {
-                    Button { showShare = true } label: {
-                        Label(SharePanelCopy.share, systemImage: "square.and.arrow.up")
+                OrbitMenuSection {
+                    #if os(iOS)
+                    OrbitMenuAction(SharePanelCopy.share, systemImage: "square.and.arrow.up") {
+                        showShare = true
                     }
+                    #endif
                     if let url = appModel.sessionWebURL(session.id) {
-                        Button {
+                        OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
                             PlatformPasteboard.copyString(url.absoluteString)
                             appModel.showToast(SharePanelCopy.linkCopied)
-                        } label: {
-                            Label(SharePanelCopy.copyLink, systemImage: "link")
                         }
                     }
                 }
-                Section {
-                    Button {
+                OrbitMenuSection {
+                    OrbitMenuAction("Rename…", systemImage: "pencil") {
                         renameDraft = session.title ?? ""
                         renaming = true
-                    } label: {
-                        Label("Rename…", systemImage: "pencil")
                     }
-                    Button { appModel.setPinned(session, pinned: session.pinnedAt == nil) } label: {
-                        Label(session.pinnedAt == nil ? "Pin" : "Unpin",
-                              systemImage: session.pinnedAt == nil ? "pin" : "pin.slash")
+                    OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
+                                    systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
+                        appModel.setPinned(session, pinned: session.pinnedAt == nil)
                     }
-                    Button { openMove(session) } label: {
-                        Label("Move…", systemImage: "folder")
+                    OrbitMenuAction("Move…", systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
+                        openMove(session)
                     }
-                    .disabled(sessionWorkspace(session) == nil)
-                    Button { taggingSession = session } label: {
-                        Label("Tags…", systemImage: "tag")
+                    OrbitMenuAction("Tags…", systemImage: "tag",
+                                    trailing: tagCount > 0 ? .text("\(tagCount)") : nil) {
+                        taggingSession = session
                     }
-                    Button { settingsSession = session } label: {
-                        Label(SessionSettingsPanel.menuItem, systemImage: "gearshape")
+                    OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
+                        settingsSession = session
                     }
+                    #if os(macOS)
+                    // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
+                    // board ⑤), an item of the web's ⋯ too.
+                    OrbitMenuAction(AgentToolsCopy.title, systemImage: "puzzlepiece.extension",
+                                    trailing: .status(agentToolsStatus.word, tone: agentToolsTone)) {
+                        showAgentTools = true
+                    }
+                    #endif
                 }
                 if let taskID = session.taskId {
-                    Section {
-                        Button {
+                    OrbitMenuSection {
+                        OrbitMenuAction("Open Task", systemImage: "arrow.up.right") {
                             appModel.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                                           overPage: opensTasksOverPage)
-                        } label: {
-                            Label("Open Task", systemImage: "arrow.up.right")
                         }
                     }
                 } else if let projectID = session.projectId {
-                    Section {
-                        Button {
+                    OrbitMenuSection {
+                        OrbitMenuAction("Open Project", systemImage: "arrow.up.right") {
                             appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)
-                        } label: {
-                            Label("Open Project", systemImage: "arrow.up.right")
                         }
                     }
                 }
-                Section {
+                OrbitMenuSection {
                     if session.effectiveLifecycleState == .completed {
-                        Button { appModel.moveSessionToOpen(session.id) } label: {
-                            Label("Move to Open", systemImage: "tray.and.arrow.up")
+                        OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                                        disabled: session.capabilities?.canRestore == false) {
+                            appModel.moveSessionToOpen(session.id)
                         }
-                        .disabled(session.capabilities?.canRestore == false)
                     } else if session.effectiveLifecycleState == .open {
-                        Button { appModel.completeSession(session.id) } label: {
-                            Label("Complete Session", systemImage: "checkmark.circle")
-                            if session.effectiveRunState.isLive { Text("Stops the current run") }
+                        OrbitMenuAction("Complete Session",
+                                        subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                                        systemImage: "checkmark.circle",
+                                        disabled: session.capabilities?.canComplete == false) {
+                            appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
                         }
-                        .disabled(session.capabilities?.canComplete == false)
                     }
                 }
-                Section {
-                    Button(role: .destructive) { appModel.deleteSession(session.id) } label: {
-                        Label("Move to Trash", systemImage: "trash")
-                        if session.effectiveRunState.isLive { Text("Stops the current run") }
+                OrbitMenuSection {
+                    OrbitMenuAction("Move to Trash",
+                                    subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                                    systemImage: "trash",
+                                    role: .destructive) {
+                        appModel.deleteSession(session.id)
                     }
                 }
             }
-        } label: {
+        } label: { isOpen in
+            #if os(iOS)
             Image(systemName: "ellipsis")
+            #else
+            SessionHeaderMoreIcon()
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                        .fill(isOpen ? OrbitTokens.Palette.fillMuted : Color.clear)
+                )
+                .contentShape(Rectangle())
+            #endif
         }
+        #if os(iOS)
         .menuOrder(.fixed)
+        #endif
         .accessibilityLabel("Session actions")
         // Raised by this menu, so it hangs off the menu rather than off the page: the panel opens
         // against the ⋯ that was pressed.
@@ -879,7 +1204,6 @@ struct ConsoleView: View {
             Text("This session and its full transcript will be permanently deleted. This can't be undone.")
         }
     }
-    #endif
 }
 
 #if os(macOS)
@@ -932,10 +1256,62 @@ private struct TypingFold: ViewModifier {
     }
 }
 
+/// The cards a page's chat hangs under the conversation's turns (`TranscriptChatCard`), and how the page draws one:
+/// a Drive chat's change groups and overwrite questions (board drive-chat 02). Nil everywhere else.
+struct TranscriptChatCards {
+    let cards: [TranscriptChatCard]
+    let render: (String) -> AnyView
+}
+
+private struct TranscriptChatCardsKey: EnvironmentKey {
+    static let defaultValue: TranscriptChatCards? = nil
+}
+
+extension EnvironmentValues {
+    var transcriptChatCards: TranscriptChatCards? {
+        get { self[TranscriptChatCardsKey.self] }
+        set { self[TranscriptChatCardsKey.self] = newValue }
+    }
+}
+
+/// Plain non-observable cache for `TranscriptView.foldedRows`: keeps the last assembled rows and
+/// settled-exception folds until one of the transcript's real row inputs changes, so scrolling,
+/// hovering, or unrelated `AppModel.sessions` updates don't re-run `TranscriptRows.build`.
+private final class TranscriptRowsMemo {
+    struct Key: Equatable {
+        let consoleID: ObjectIdentifier
+        let stateRevision: Int
+        let canPageOlder: Bool
+        let showWorkingIndicator: Bool
+        let running: Bool
+        let statusCards: [LocalStatusCard]
+        let decisionCards: [DeliveredDecisionCard]
+        let permissionModeCards: [DeliveredDecisionCard]
+        let conversationCreatedAt: String?
+        let recap: RecapCard?
+        let handoffReceived: SessionCoordinatorHandoffReceived?
+        let createdWorkspace: CreatedWorkspaceLine?
+        let chatCards: [TranscriptChatCard]
+        let watches: [String: WatchSessionSummary]
+        let settledFoldsOpen: Set<String>
+    }
+
+    typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
+    private var last: (key: Key, value: Value)?
+
+    func value(for key: Key, build: () -> Value) -> Value {
+        if let last, last.key == key { return last.value }
+        let built = build()
+        last = (key, built)
+        return built
+    }
+}
+
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
+    @Environment(\.transcriptChatCards) private var chatCards
     @Environment(\.openPromotionReview) private var openPromotionReview
     let console: ConsoleModel
     /// The sticky "↑ Your question" header folds away while a phone's composer holds the keyboard,
@@ -953,9 +1329,15 @@ struct TranscriptView: View {
     var bandFolded = false
     /// The bar was tapped open; the reader's next drag folds the band again.
     var bandOpened: Binding<Bool> = .constant(false)
+    /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
+    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
+    var showsStatusBar = true
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
+    /// Plain non-observable cache for `foldedRows` so scroll/hover/unrelated-session updates
+    /// don't re-run `TranscriptRows.build` across the whole transcript.
+    @State private var rowsMemo = TranscriptRowsMemo()
     /// Which session's Recap card has stepped aside for this visit. It is set once that conversation
     /// starts a new turn, because the reader is in it now and a card arriving under each answer
     /// would push the answer up. It is cleared when this view opens another session: the Mac and
@@ -972,9 +1354,12 @@ struct TranscriptView: View {
     // history isn't yanked back down by streaming updates. Maintained by `ScrollTracker` (macOS 15+);
     // on the macOS 14 floor it stays true — the view keeps the unconditional follow and hides the button.
     @State private var atBottom = true
-    /// The waiting card a project row's tap opened this conversation at (`console.cardRequest`), held
-    /// for a moment while the rows above it are measured.
-    @State private var cardHold: TranscriptCardHold?
+    /// The row this conversation was opened at, held in place while the rest of it lands: the waiting
+    /// card a project row's tap opened it on (`console.cardRequest`), or the record a link named
+    /// (`console.recordRequest`). Put back on every publish and every change in the content's height,
+    /// and dropped on the reader's own scroll, a jump to the latest, a send, or another session
+    /// (`TranscriptLanding`; web `landingRef`).
+    @State private var landing: TranscriptLanding?
     // Whether more than `TailPinning.nearBottom` of content sits below the viewport right now, for any
     // reason. `atBottom` can't say: it un-pins on a scroll UP alone, so a pinned transcript whose tail
     // left the view some other way — a row that grew under it (a card opened, an image or link card
@@ -1020,11 +1405,13 @@ struct TranscriptView: View {
                              recompute: recomputeStuck, follow: repinAfterResize, scroll: transcriptScroll,
                              readingBack: readingBack,
                              dragged: { if bandOpened.wrappedValue { bandOpened.wrappedValue = false } },
-                             readerScrolled: { cardHold = nil; console.readerTookOver() })
+                             readerScrolled: { landing = nil; console.readerTookOver() },
+                             landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #else
         return ScrollTracker(atBottom: $atBottom, tailOutOfView: $tailOutOfView, ruler: ruler,
                              recompute: recomputeStuck, follow: repinAfterResize,
-                             readerScrolled: { cardHold = nil; console.readerTookOver() })
+                             readerScrolled: { landing = nil; console.readerTookOver() },
+                             landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #endif
     }
 
@@ -1035,9 +1422,10 @@ struct TranscriptView: View {
     /// (`heldScroll`: this arrives off a layout report, so the rows it names are the ones the next
     /// update has, not whatever this frame holds).
     private func repinAfterResize() {
-        // A window opened at a record ends at a gap, and a preview's place is held while its sheet
-        // is up: neither follows the tail, so neither follows a resize to it.
-        guard !console.detached, !reviewingCard else { return }
+        // A window opened at a record ends at a gap, a preview's place is held while its sheet is up,
+        // and so is a row the transcript was opened at: none follows the tail, so none follows a
+        // resize to it.
+        guard !console.detached, !reviewingCard, landing == nil else { return }
         #if os(iOS)
         // A lazy List's `contentSize` is an estimate until it lays out again, and a programmatic
         // scroll is CLAMPED to it: asked in the same update that grew the composer, the scroll
@@ -1051,9 +1439,67 @@ struct TranscriptView: View {
         #endif
     }
 
+    /// The scroll geometry changed under a held row (`ScrollTracker.landingHolds`). The reading's
+    /// offset first settles whether the last put-back moved the list, which is what restarts the
+    /// quiet wait (`TranscriptLanding.read`). Then the row is put back when the content took a new
+    /// height, and the answer is whether it is still held. This arrives off a layout report, so the
+    /// put-back is a held scroll (`heldScroll`), as `repinAfterResize`'s is.
+    private func landingHolds(offset: Double, resizedTo height: Double?) -> Bool {
+        guard var held = landing else { return false }
+        held.read(offset: offset, at: Date())
+        guard held.keep(in: console.sessionID, contentHeight: height, at: Date()) else {
+            landing = nil
+            return false
+        }
+        if held != landing { landing = held }
+        if height != nil { holdScroll(to: held.rowID, anchor: landingAnchor(held), animated: false, putsBack: true) }
+        return true
+    }
+
+    /// A publish under a held row: put it back, inside this update, and say whether it is still held.
+    private func keepLanding(_ proxy: ScrollViewProxy) -> Bool {
+        guard var held = landing else { return false }
+        guard held.keep(in: console.sessionID, contentHeight: nil, at: Date()) else {
+            landing = nil
+            return false
+        }
+        held.puttingBack(from: Double(ruler.contentOffset))
+        if held != landing { landing = held }
+        proxy.scrollTo(held.rowID, anchor: landingAnchor(held))
+        return true
+    }
+
+    private func landingAnchor(_ held: TranscriptLanding) -> UnitPoint {
+        switch held.place {
+        case .top: return .top
+        case .center: return .center
+        }
+    }
+
     /// What `stranded` is re-decided on: the tail leaving or entering the view, the pin, and every
-    /// publish — whose follow may yet close the gap.
-    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)" }
+    /// publish or non-state insert — whose follow may yet close the gap.
+    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.decisionCards.count)" }
+
+    /// The conversation's creation stamp, preferring the console's own detail read so sessions
+    /// opened outside `app.sessions` still filter `.beforeConversation` records.
+    private var conversationCreatedAt: String? {
+        console.conversationCreatedAt ?? app.session(id: console.sessionID)?.createdAt
+    }
+
+    /// The row sources rendered beside `console.state` (`builtRows`; web's `transcriptInserts`).
+    /// Observed in `follows` so a pinned reader stays at the tail — and a held row stays put — when
+    /// late receipts, cards, or a recap land without bumping `stateRevision` (web fd1fbec4e4).
+    private var insertsKey: TranscriptInsertsKey {
+        TranscriptInsertsKey(
+            decisionIDs: console.decisionCards.map(\.id),
+            permissionIDs: console.permissionModeCards.map(\.id),
+            chatIDs: chatCards?.cards.map(\.id) ?? [],
+            hasRecap: recapCard != nil,
+            hasHandoff: app.session(id: console.sessionID)?.coordinatorHandoffReceived != nil,
+            hasCreatedWorkspace: console.createdWorkspaceLine != nil,
+            working: console.showWorkingIndicator,
+            conversationCreatedAt: conversationCreatedAt)
+    }
 
     /// Whether the load-earlier row is offered at all. Gated to the same floor as `ScrollTracker`:
     /// below it `atBottom` can never leave true, so the follow-on publish of a prepended page would
@@ -1082,11 +1528,27 @@ struct TranscriptView: View {
         // Held by its runner's update (board 5 of docs/mocks/runner-update-drain): the foot row of
         // the reader's last message says so, or, before there is one, the queued page does.
         .environment(\.runnerUpdatingFoot, runnerUpdatingFoot)
+        // A turn its owner started over the runner's limit: `Running  over limit · 17/16` under its message.
+        .environment(\.runningOverLimitFoot, runningOverLimitFoot)
+        #if os(macOS)
+        // Copy and the time under each finished turn's last reply (web `TurnFoot`).
+        .environment(\.turnFeet, console.turnFeet)
+        #endif
+        // …and where that message is one no runner has taken, Cancel beside the tag (`HeldCancel`).
+        .environment(\.heldCancel, EquatableAction(id: ObjectIdentifier(console)) { [console] bubble in Task { await console.cancelHeld(bubble) } })
+        // A `Not sent` message's Retry and Put back; Retry waits while another send is on its way.
+        .environment(\.notSentActions, NotSentActions(
+            retry: { [console] bubble in Task { await console.retryUnsent(bubble) } },
+            putBack: { [console] bubble in console.putBackUnsent(bubble) },
+            retryEnabled: !console.sending,
+            consoleID: ObjectIdentifier(console)))
         .overlay { runnerUpdatingPage }
         // macOS shows the session state in this band. iOS gave the state up with the nav-bar title,
         // for reading space (see `ConsoleView`'s toolbar), so the band is retired there.
         #if os(macOS)
-        .safeAreaInset(edge: .top, spacing: 0) { statusBar }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsStatusBar { statusBar }
+        }
         #endif
     }
 
@@ -1094,7 +1556,7 @@ struct TranscriptView: View {
     /// run or batch, which is said in the same places by the same rules (docs/mocks/queued-card-runner-full).
     private var runnerUpdatingSession: Session? {
         guard let session = app.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
     }
 
@@ -1106,16 +1568,32 @@ struct TranscriptView: View {
     private var runnerUpdatingFoot: RunnerUpdatingFoot? {
         guard let session = runnerUpdatingSession, !runnerUpdatingTailHeld,
               let id = RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) else { return nil }
-        return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+        return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID,
+                                  runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
+    }
+
+    /// The message whose turn runs over its runner's limit (web `overflowSeq`), while the session runs.
+    private var runningOverLimitFoot: RunningOverLimitFoot? {
+        guard let session = app.session(id: console.sessionID), session.effectiveRunState == .running,
+              let overflow = session.runningOverLimit,
+              let id = QueuedCapacity.overLimitBubbleID(console.state.items) else { return nil }
+        return RunningOverLimitFoot(bubbleID: id, overflow: overflow)
     }
 
     /// The tag a queued-tail turn the update holds reads in place of `Queued`.
     private func runnerUpdatingQueued(_ bubble: UserBubble) -> RunnerUpdatingFoot? {
         guard let session = runnerUpdatingSession, RunnerUpdating.holdsQueued(bubble) else { return nil }
-        return RunnerUpdatingFoot(bubbleID: bubble.id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+        return RunnerUpdatingFoot(bubbleID: bubble.id, session: session, machine: console.runnerName, runnerID: console.runnerID,
+                                  runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
     }
 
     @ViewBuilder private var runnerUpdatingPage: some View {
+        if let session = app.session(id: console.sessionID), console.state.items.isEmpty,
+           let card = QueuedClone.card(session: session, workspace: console.cloneWorkspace,
+                                       heard: app.cloneLedger.heard(console.cloneWorkspace?.id),
+                                       storedAt: console.cloneWorkspaceReadAt) {
+            CloneWaitCardView(card: card, machine: console.runnerName)
+        }
         if let session = runnerUpdatingSession, RunnerUpdating.holds(session), !runnerUpdatingTailHeld,
            RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) == nil {
             RunnerUpdatingQueuedView(session: session, machine: console.runnerName, runnerID: console.runnerID,
@@ -1136,7 +1614,12 @@ struct TranscriptView: View {
         let rows = folded.rows
         return List {
             ForEach(rows) { row in
-                transcriptRow(row, folds: folded.folds)
+                // Wrapping the multi-branch `transcriptRow` switch in a unary `ZStack` lets SwiftUI
+                // prove `viewsPerElement == 1` for `ForEach(rows)` instead of scanning `DynamicViewList`
+                // per row during macOS `OutlineListCoordinator` diffs.
+                ZStack(alignment: .leading) {
+                    transcriptRow(row, folds: folded.folds)
+                }
                     // Row-level preferences must sit OUT here, not inside `transcriptRow`'s
                     // switch (or inside `AnchorRow`'s `if #available`): `listRow*` set inside a
                     // `_ConditionalContent` branch aren't hoisted to the List on iOS — the
@@ -1163,9 +1646,16 @@ struct TranscriptView: View {
         .environment(\.answeredQuestions, console.answeredQuestions)
         // The item a record link or a search hit asked for: a long message from another session opens to it.
         .environment(\.revealedItemID, console.revealedItemID)
-        // Where a SubAgent's finished line finds the card it was started from, and the scroll to it.
-        .environment(\.subagentCardLinks, SubagentCardLinks(find: { console.delegateCard(forRun: $0) },
-                                                            reveal: { console.revealAgent($0) }))
+        // A SubAgent's end turns, joined to their cards by run id: what the agent read, and a queued one's
+        // Don't send (`SubagentCardEnd`).
+        .environment(\.subagentWakes, console.subagentWakes)
+        .environment(\.subagentQueuedWakes, console.subagentQueuedWakes)
+        // Each owner request's ending turn, for the request's card to say where it stands, with Send now.
+        .environment(\.resolutionTurns, console.resolutionTurns(
+            turnRunning: (app.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running))
+        // A bg_run job's card: its runner reports, its wake turns and a queued one's Don't send, joined by
+        // job id, and where it reads its tail and asks to stop it (`JobCardView`).
+        .environment(\.jobCardHost, console.jobCardHost(place: app.session(id: console.sessionID)?.agent?.name))
         .scrollContentBackground(.hidden)   // show the window background, not the List's own
         #if os(iOS)
         // Turn OFF the scroll view's touch delay so an in-list control (the jump-to-latest disc, the
@@ -1219,15 +1709,27 @@ struct TranscriptView: View {
             let prependAnchor = console.takePrependAnchor()
             // A window opened at a record ends at a gap, so its bottom is never the live tail to
             // follow — pinning there would only walk the window down page by page.
-            if let hold = cardHold, hold.sessionID == console.sessionID, Date() < hold.until {
-                // Opened at a waiting card: a publish in the first moments keeps the card's top.
-                proxy.scrollTo(hold.rowID, anchor: .top)
+            if keepLanding(proxy) {
+                // Opened at a waiting card or a record: a publish while it is held puts it back.
             } else if atBottom && !console.detached && !reviewingCard {
                 proxy.scrollTo(bottomID, anchor: .bottom)
             } else if let prependAnchor {
                 proxy.scrollTo(ruler.topAnchorID ?? prependAnchor, anchor: .top)
             }
             recomputeStuck()   // a new turn — or one measured for the first time — can change the answer
+        }
+        // Rows that arrive outside `console.state` (decision receipts/cards, permission-mode notes,
+        // recap, handoff, created-workspace line, working indicator, chat cards) — web's
+        // `transcriptInserts` effect (WorkspaceView.tsx, fd1fbec4e4). Receipts older than the loaded
+        // tail window insert into `headRecords` at index 0; re-pinning inside the update keeps a
+        // freshly opened session at its tail instead of stranding it inside old head receipts.
+        .onChange(of: insertsKey) {
+            if keepLanding(proxy) {
+                // Opened at a waiting card or a record: keep it in place as receipts and cards land.
+            } else if atBottom && !console.detached && !reviewingCard {
+                proxy.scrollTo(bottomID, anchor: .bottom)
+            }
+            recomputeStuck()
         }
         // An Orbit link card is a reading of a live object, so the links this transcript is
         // showing are asked for again as the console refreshes — one write per publish that
@@ -1250,7 +1752,7 @@ struct TranscriptView: View {
             }
         }
         .onChange(of: console.sessionID) {
-            atBottom = true; stranded = false; ruler.reset(); stuckID = nil; cardHold = nil
+            atBottom = true; stranded = false; ruler.reset(); stuckID = nil; landing = nil
             console.setReadingHistory(false)
             // The reader's place went with the transcript that was on screen: the new one has
             // not been laid out yet, and the bar's direction word must not answer for the
@@ -1262,13 +1764,13 @@ struct TranscriptView: View {
         // they'd scrolled up to read history (the stateRevision follow above only re-pins while
         // already at the bottom). Web parity: onSend re-pins atBottom on send (AgentView.tsx).
         .onChange(of: console.localSendTick) {
-            atBottom = true; cardHold = nil; console.readerTookOver()
+            atBottom = true; landing = nil; console.readerTookOver()
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
         // A local command is an explicit new tail item, so reveal it even when the reader had
         // scrolled up. This matches a normal local send and web's `pinToBottom()` behavior.
         .onChange(of: console.localStatusCards.count) {
-            atBottom = true; cardHold = nil
+            atBottom = true; landing = nil
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
         // The "N open questions below" bar, pressed. It sits outside this reader (it is an
@@ -1279,6 +1781,7 @@ struct TranscriptView: View {
         .onChange(of: console.scrollRequest) { _, request in
             guard let request else { return }
             atBottom = false
+            landing = nil   // the reader chose another card to read
             #if os(iOS)
             // Same coast fix as the jump-to-latest disc: cancel the momentum first, or the
             // deceleration swallows the scroll.
@@ -1288,11 +1791,25 @@ struct TranscriptView: View {
                 holdScroll(to: request.rowID, anchor: .center, opensReview: true)
             }
         }
+        // An owner request a link, a push's action or the Later reminder named: its card's row. The
+        // press can arrive before this transcript first appears, and the card is drawn from the
+        // account's request read a moment later, so the request is only spent once its row exists —
+        // `initial: true` follows one held by a console the press created.
+        .onChange(of: console.ownerRequestRequest, initial: true) { _, request in
+            guard let request, rows.contains(where: { $0.id == request.rowID }) else { return }
+            atBottom = false
+            console.ownerRequestRequestFollowed()
+            #if os(iOS)
+            transcriptScroll.halt()
+            #endif
+            DispatchQueue.main.async { holdScroll(to: request.rowID, anchor: .center) }
+        }
         // A link to one record (`SessionRecordLink`): scroll to its row. The reader is taken off
         // the live tail first, said outright as the sticky header's jump says it — a programmatic
         // jump is no drag the scroll tracker could read, and the next publish would pull them back.
         // `initial: true` because the page can land before this transcript first appears; the
         // console consumes the request once followed, so reappearing does not jump back to it.
+        // Held where it lands (`landing`): the rows still arriving around it must not carry it off.
         .onChange(of: console.recordRequest, initial: true) { _, request in
             guard let request else { return }
             atBottom = false
@@ -1300,33 +1817,31 @@ struct TranscriptView: View {
             #if os(iOS)
             transcriptScroll.halt()
             #endif
-            DispatchQueue.main.async { holdScroll(to: request.rowID, anchor: .center) }
+            let sessionID = console.sessionID
+            DispatchQueue.main.async {
+                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())
+                holdScroll(to: request.rowID, anchor: .center)
+            }
         }
         // A conversation opened from a project row that says it is waiting on you (owner
         // 2026-11-14): the top of its waiting card, header and title, rather than the transcript's
         // end. Off the live tail first, as above; set on the next turn of the run loop with the
         // scroll, after the session switch's own re-pin (`console.sessionID` above) has run. `initial`
-        // because the request is made before this transcript appears; consumed once followed.
+        // because the request is made before this transcript appears; consumed once followed. Then
+        // held there (`landing`): a self-sizing List places a row it has not laid out by estimates,
+        // which put the card's first landing far above it, and the rest of the conversation, its
+        // cards and images keep landing above it after that.
         .onChange(of: console.cardRequest, initial: true) { _, request in
             guard let request else { return }
             console.cardRequestFollowed()
             #if os(iOS)
             transcriptScroll.halt()
             #endif
-            let hold = TranscriptCardHold(rowID: request.rowID, sessionID: console.sessionID,
-                                until: Date().addingTimeInterval(2.5))
-            cardHold = hold
+            let sessionID = console.sessionID
             DispatchQueue.main.async {
                 atBottom = false
-                holdScroll(to: hold.rowID, anchor: .top, animated: false)
-            }
-            // Again while the rows above take their measured heights: a self-sizing List places a
-            // row it has not laid out by estimates, which put the card's first landing far above it.
-            for delay in [0.4, 1.0, 2.0] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    guard cardHold == hold, console.sessionID == hold.sessionID else { return }
-                    holdScroll(to: hold.rowID, anchor: .top, animated: false)
-                }
+                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .top, at: Date())
+                holdScroll(to: request.rowID, anchor: .top, animated: false)
             }
         }
         // The scrolls `heldScroll` carried here, made inside this update — after the List has taken
@@ -1344,6 +1859,12 @@ struct TranscriptView: View {
                     proxy.scrollTo(held.rowID, anchor: held.anchor)
                 }
             } else {
+                // A held row put back: the next geometry reading says whether this moved the list
+                // (`TranscriptLanding.read`), measured from the offset the last reading left.
+                if held.putsBack, var row = landing, row.rowID == held.rowID {
+                    row.puttingBack(from: Double(ruler.contentOffset))
+                    landing = row
+                }
                 proxy.scrollTo(held.rowID, anchor: held.anchor)
             }
         }
@@ -1430,22 +1951,16 @@ struct TranscriptView: View {
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.26), value: handingOver)
             }
         }
-        #else
-        // Shown whenever such a question exists — including at the bottom — exactly like web, not
-        // gated on `atBottom`. In-flow inset (not an overlay) so it pushes content down like web: a
-        // `scrollTo(anchor: .top)` then lands the target just *below* the header, not hidden under it.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if #available(iOS 18, macOS 15, *), !hidesStickyQuestion, let q = stuckBubble {
-                stickyQuestion(q, proxy: proxy)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
         #endif
+        // The Mac draws no sticky "↑ Your question" band: the web pins no question over its
+        // conversation, and the owner dropped it (board docs/mocks/macos-web-alignment, ruling 3).
         .animation(.easeOut(duration: 0.15), value: atBottom)
         .animation(.easeOut(duration: 0.15), value: stranded)
+        #if os(iOS)
         // Only fires when the header appears/disappears (not on every text swap), so animating it
         // can't churn during a scroll.
         .animation(.easeOut(duration: 0.15), value: stuckID == nil)
+        #endif
     }
 
     // Which question is "stuck" to the top = the last user turn that sits ABOVE the item currently under
@@ -1463,6 +1978,7 @@ struct TranscriptView: View {
     // Which turns are questions is read once per published state (`StickyQuestions`, kept on the
     // ruler), so a scroll is a lookup rather than a walk re-reading every turn's text.
     private func recomputeStuck() {
+        #if os(iOS)
         // Where the reader is, for the console: the needs-you bar's direction word points at a card
         // and has to say which way it is. Reported here rather than read off the ruler by the bar,
         // which is an inset of the whole console and has no ruler of its own.
@@ -1479,11 +1995,13 @@ struct TranscriptView: View {
             found = questions.last
         }
         if found != stuckID { stuckID = found }
+        #endif
     }
 
     /// A turn the bar may point back at: asked already, and the head of a round rather than a line inside one.
     private func namesAQuestion(_ b: UserBubble) -> Bool {
-        !b.queued && StickySummary.isAnchor(text: b.text, note: b.note, itemCard: b.itemCard,
+        // A turn Orbit wrote is a line inside the answer, as on the web (`OrbitEventLine`, no round).
+        !b.queued && !OrbitEvent.drawsWritten(b) && StickySummary.isAnchor(text: b.text, note: b.note, itemCard: b.itemCard,
                                             taskStart: b.taskStart, startedCard: b.startedCard,
                                             sessionMessage: b.sessionMessage, ownerAnswer: b.ownerAnswer,
                                             coordinatorDelivery: b.coordinatorDelivery,
@@ -1507,15 +2025,33 @@ struct TranscriptView: View {
     /// Settled exception cards directly above an open one fold into one row on a phone (board
     /// owner-card-ios-text, D1 = A): `settledFoldRow` draws it in the first one's place.
     private var foldedRows: (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run]) {
-        let built = builtRows
-        #if os(iOS)
-        let runs = SettledExceptionFold.runs(built) { console.settledFoldStanding($0) }
-        guard !runs.isEmpty else { return (built, [:]) }
-        return (SettledExceptionFold.fold(built, runs: runs, expanded: settledFoldsOpen),
-                Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }))
-        #else
-        return (built, [:])
-        #endif
+        let key = TranscriptRowsMemo.Key(
+            consoleID: ObjectIdentifier(console),
+            stateRevision: console.stateRevision,
+            canPageOlder: canPageOlder,
+            showWorkingIndicator: console.showWorkingIndicator,
+            running: console.state.status == .running,
+            statusCards: console.localStatusCards,
+            decisionCards: console.decisionCards,
+            permissionModeCards: console.permissionModeCards,
+            conversationCreatedAt: conversationCreatedAt,
+            recap: recapCard,
+            handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
+            createdWorkspace: console.createdWorkspaceLine,
+            chatCards: chatCards?.cards ?? [],
+            watches: app.watches?.summaries ?? [:],
+            settledFoldsOpen: settledFoldsOpen)
+        return rowsMemo.value(for: key) {
+            let built = builtRows
+            #if os(iOS)
+            let runs = SettledExceptionFold.runs(built) { console.settledFoldStanding($0) }
+            guard !runs.isEmpty else { return (built, [:]) }
+            return (SettledExceptionFold.fold(built, runs: runs, expanded: settledFoldsOpen),
+                    Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }))
+            #else
+            return (built, [:])
+            #endif
+        }
     }
 
     private var builtRows: [TranscriptRow] {
@@ -1524,13 +2060,14 @@ struct TranscriptView: View {
                              canPageOlder: canPageOlder,
                              showWorkingIndicator: console.showWorkingIndicator,
                              running: console.state.status == .running,
-                             decisionCards: console.decisionCards,
+                             decisionCards: console.decisionCards + console.permissionModeCards,
                              clocks: console.receiptClocks,
-                             conversationCreatedAt: app.session(id: console.sessionID)?.createdAt,
+                             conversationCreatedAt: conversationCreatedAt,
                              recap: recapCard,
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
-                             createdWorkspace: console.createdWorkspaceLine)
+                             createdWorkspace: console.createdWorkspaceLine,
+                             chatCards: chatCards?.cards ?? [])
     }
 
     /// The name a folded watch turn gives its one target (`OrbitExchangeFold.orbitTurn`): the watch's
@@ -1550,7 +2087,7 @@ struct TranscriptView: View {
     /// this client holds, and which tasks a task waits on, off the project's dependency graph — read
     /// only once a group is opened (`ConsoleModel.wantExchangeTree`).
     private var exchangeTreeLookup: ExchangeTreeLookup {
-        let graph = OrbitExchangeFold.upstream(from: console.exchangeGraph)
+        let graph = console.exchangeUpstream
         var taskBySession: [String: String] = [:]
         for session in app.sessions {
             if let taskId = session.taskId, !taskId.isEmpty { taskBySession[PublicID.storageKey(session.id)] = taskId }
@@ -1591,12 +2128,35 @@ struct TranscriptView: View {
 
     /// Only the load-earlier spinner and the tail row differ from the chat-flow insets.
     private func rowInsets(_ row: TranscriptRow) -> EdgeInsets {
+        let leading = Self.rowLeading, trailing = Self.rowTrailing
         switch row {
-        case .loadOlder: return EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+        case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
-        case .turnHead:  return EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16)
-        default:         return EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+        case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
+        default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }
+    }
+
+    #if os(macOS)
+    /// The web's gutters (board docs/mocks/macos-web-alignment, session row "Transcript width"): its replies start
+    /// 32 from the panel's column edge and its bubbles end 20 short of the other, where the table's own cell inset
+    /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
+    private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
+    private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
+    #else
+    private static let rowLeading: CGFloat = 16
+    private static let rowTrailing: CGFloat = 16
+    #endif
+
+    /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
+    /// has no Drive page, so its card has no such press.
+    private var showInDrive: ((String) -> Void)? {
+        #if os(macOS)
+        guard app.drive?.shown == true else { return nil }
+        return { app.revealDocument($0) }
+        #else
+        return nil
+        #endif
     }
 
     /// The words of a message at the tail that never reached the engine, back in the composer
@@ -1618,7 +2178,7 @@ struct TranscriptView: View {
             CoordinatorHandoffNoteCardView(
                 received: received,
                 counts: console.coordinatorHistoryCounts(
-                    createdAt: app.session(id: console.sessionID)?.createdAt)) {
+                    createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
         case .loadOlder:
@@ -1631,7 +2191,8 @@ struct TranscriptView: View {
             }
             .onAppear { Task { await console.loadOlder() } }
         case .item(let item):
-            TranscriptItemView(item: item, fullPayload: console.fullPayload, console: console)
+            TranscriptItemView(item: item, fullPayload: console.fullPayload, console: console,
+                               openSession: { app.route(to: .session($0)) })
                 .modifier(AnchorRow(itemID: item.id, ruler: ruler, recompute: recomputeStuck))
         case .turnHead(let line):
             // No `AnchorRow`: the head belongs to the message above it, which is the anchor.
@@ -1646,15 +2207,23 @@ struct TranscriptView: View {
             // `.awaitingInput` — so it folded a second turn's running call into "Ran 2 shell commands".
             StepsRowView(items: items,
                          live: app.session(id: console.sessionID)?.isGenerating ?? (console.state.status == .running),
+                         consoleID: ObjectIdentifier(console),
                          fullPayload: console.fullPayload)
+                .equatable()
         case .agents(let cards):
             // No `AnchorRow`, for the steps line's reason: a group of Agents is no "Your question".
             AgentGroupView(cards: cards, fullPayload: console.fullPayload)
+        case .transfer(let kind, let cards):
+            // No `AnchorRow`, for the steps line's reason. Live as the steps line is, off the session row.
+            DriveTransferCardView(
+                kind: kind, cards: cards,
+                live: app.session(id: console.sessionID)?.isGenerating ?? (console.state.status == .running),
+                showInDrive: showInDrive)
         case .exchanges(let turns):
             // No `AnchorRow`, for the steps line's reason: a fold over turns Orbit opened is no
             // "Your question". Opened, it draws each turn's rows through this same function.
             OrbitExchangeFoldView(
-                exchanges: turns, reveal: console.revealedItemID, lookup: exchangeTreeLookup,
+                exchanges: turns, reveal: console.revealedItemID, lookup: { exchangeTreeLookup },
                 want: { console.wantExchangeTree(projectID: app.session(id: console.sessionID)?.projectId) },
                 render: { AnyView(transcriptRow($0)) })
         case .statusCard(let card):
@@ -1665,16 +2234,19 @@ struct TranscriptView: View {
             // BELOW it — which is why the bar at the top of this console points down at it.
             #if os(iOS)
             if let run = folds[card.id] {
-                settledFoldRow(run, card: card)
+                settledFoldRow(run, card: card).orbitCardWidth()
             } else {
-                DeliveredDecisionCardView(console: console, card: card)
+                DeliveredDecisionCardView(console: console, card: card).orbitCardWidth()
             }
             #else
-            DeliveredDecisionCardView(console: console, card: card)
+            DeliveredDecisionCardView(console: console, card: card).orbitCardWidth()
             #endif
         case .approval(let approval):
             // No `AnchorRow`: an approval isn't a "Your question" the sticky header names.
-            ApprovalCard(console: console, approval: approval)
+            ApprovalCard(console: console, approval: approval).orbitCardWidth()
+        case .chatCard(let card):
+            // No `AnchorRow`: drawn by the page whose chat hangs it here.
+            if let chatCards { chatCards.render(card.id).orbitCardWidth() }
         case .recap(let card):
             // No `AnchorRow`: the recap sums the conversation up; it asks nothing.
             RecapCardView(card: card, onHide: hideRecap)
@@ -1693,7 +2265,8 @@ struct TranscriptView: View {
                 Task { await console.cancelQueued(bubble) }
             }, steer: SteerControls(bubble: bubble, withdrawing: console.withdrawingSteers) {
                 Task { await console.withdrawSteer(bubble) }
-            }, putBack: putBack(bubble))
+            }, putBack: putBack(bubble),
+               revealItemCard: { console.revealOpenItemCard($0) })
             .environment(\.runnerUpdatingQueued, runnerUpdatingQueued(bubble))
         case .bottom:
             // Both shapes end in the room the list's fade lies over (`fadesIntoComposerBand`), so a list
@@ -1754,9 +2327,10 @@ struct TranscriptView: View {
 
     /// Carry a scroll into the next update rather than making it from here (see `heldScroll`). A new
     /// tick each time, so asking twice for the same row scrolls twice.
-    private func holdScroll(to rowID: String, anchor: UnitPoint, opensReview: Bool = false, animated: Bool = true) {
+    private func holdScroll(to rowID: String, anchor: UnitPoint, opensReview: Bool = false, animated: Bool = true, putsBack: Bool = false) {
         heldScroll = HeldScroll(rowID: rowID, anchor: anchor, tick: (heldScroll?.tick ?? 0) &+ 1,
-                                sessionID: console.sessionID, opensReview: opensReview, animated: animated)
+                                sessionID: console.sessionID, opensReview: opensReview, animated: animated,
+                                putsBack: putsBack)
     }
 
     /// The bar opens the same review as tapping a preview. Inline cards remain scroll-only.
@@ -1785,6 +2359,7 @@ struct TranscriptView: View {
         let shown = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)
         // `CoastingButton` (not a plain `Button`) so the tap fires even while the List is still coasting.
         return CoastingButton {
+            landing = nil   // the reader's own jump: a row held in place lets go
             #if os(iOS)
             // The person moving the transcript themselves, said outright rather than inferred: this
             // client decides "a reader did that" from the platform's own drag reports, and an
@@ -1941,6 +2516,7 @@ struct TranscriptView: View {
 
     /// The jump to the latest: the floating disc's.
     private func jumpToLatest(_ proxy: ScrollViewProxy) {
+        landing = nil   // the reader asked for the latest: a row held in place lets go
         // A window opened at a record ends at a gap: the latest message is past it, so reaching it
         // re-seeds the window from the tail (`jumpToLatest`), after which the follow pins the bottom.
         if console.detached {
@@ -1966,7 +2542,7 @@ struct TranscriptView: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             Circle().fill(console.connected ? .green : .orange).frame(width: 7, height: 7)
-            headerStatus
+            headerStatusLine
                 .font(.caption)
             if let session = app.session(id: console.sessionID) {
                 SessionCoordinatorBadge(session: session)
@@ -1996,7 +2572,10 @@ struct TranscriptView: View {
         guard let session = app.session(id: console.sessionID),
               let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
                                                     machine: console.runnerName) else {
-            return Text(console.state.status.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
+            // A status word this build does not know reads as the neutral ended wording.
+            let status = console.state.status
+            return Text(status == .unknown ? "Ended"
+                        : status.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
                 .foregroundColor(.secondary)
         }
         let word = SessionHeader.headerWord(for: session, watching: watching, now: now, machine: console.runnerName)
@@ -2004,6 +2583,23 @@ struct TranscriptView: View {
         let tone = SessionStatusGlyph.make(for: session, watching: watching, now: now, machine: console.runnerName).tone
         return Text(word).fontWeight(.semibold).foregroundColor(Self.statusWordColor(tone))
             + Text(subtitle.dropFirst(word.count)).foregroundColor(.secondary)
+    }
+
+    /// With the session facts: the state word from `phase`, its marks, then "lifecycle · when"
+    /// (`SessionDisplay`). From an older server, `headerStatus` as it always was.
+    @ViewBuilder private var headerStatusLine: some View {
+        let watching = app.watches?.summary(for: console.sessionID)
+        let now = Date()
+        if let session = app.session(id: console.sessionID),
+           let state = SessionDisplay.state(session.displayFacts),
+           let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
+                                                 machine: console.runnerName) {
+            SessionHeaderStateLine(session: session, state: state, subtitle: subtitle,
+                                   word: SessionHeader.headerWord(for: session, watching: watching, now: now,
+                                                                  machine: console.runnerName))
+        } else {
+            headerStatus
+        }
     }
 
     private static func statusWordColor(_ tone: SessionStatusGlyph.Tone) -> Color {
@@ -2017,6 +2613,27 @@ struct TranscriptView: View {
     }
     #endif
 }
+
+#if os(macOS)
+/// The status bar's line with the session facts: the state word from `phase` (blue while Running), its marks, then
+/// "lifecycle · when" (`SessionDisplay`).
+struct SessionHeaderStateLine: View {
+    let session: Session
+    let state: SessionDisplayState
+    let subtitle: String
+    let word: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(word).fontWeight(.semibold)
+                .foregroundColor(word == state.word && state == .running ? .blue : .primary)
+            SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
+            Text(subtitle.hasPrefix(word) ? String(subtitle.dropFirst(word.count)) : subtitle)
+                .foregroundColor(.secondary)
+        }
+    }
+}
+#endif
 
 private extension View {
     /// No iOS 26 scroll-edge effect at the top: the transcript runs on up behind the nav bar as it
@@ -2070,17 +2687,6 @@ private extension View {
     }
 }
 #endif
-
-/// The session page's transcript in a wiki chat's panel (design §9): the same rows, cards and approvals,
-/// with the sticky question kept out of a navigation bar the panel does not have. It sits here, beside
-/// the view it initializes: an initializer for this struct declared in another file crashes Xcode 27's
-/// IRGen on the private `HeldScroll` (`Global is external, but doesn't have external or weak linkage`).
-extension TranscriptView {
-    init(wikiChat console: ConsoleModel) {
-        self.console = console
-        self.hidesStickyQuestion = true
-    }
-}
 
 /// A tap target that still fires while the enclosing `List` is coasting (momentum scroll) — the whole
 /// reason these controls aren't plain `Button`s. On iOS the scroll view's stop-on-tap arbitration eats
@@ -2168,7 +2774,7 @@ struct SessionStatusCardView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: ConversationCardWidth.max, alignment: .leading)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
@@ -2183,16 +2789,18 @@ struct SessionStatusCardView: View {
     }
 }
 
-/// A transcript scroll waiting for the next update to make it (`TranscriptView.heldScroll`).
-/// A waiting card the transcript keeps its top on until `until` (`TranscriptView.cardHold`).
-/// Internal, not private: Swift 6.2.4 crashed in IRGen on the private type held in `@State`
-/// ("Global is external, but doesn't have external or weak linkage", the iOS gate on ac6416097).
-struct TranscriptCardHold: Equatable {
-    let rowID: String
-    let sessionID: String
-    let until: Date
+private struct TranscriptInsertsKey: Equatable {
+    let decisionIDs: [String]
+    let permissionIDs: [String]
+    let chatIDs: [String]
+    let hasRecap: Bool
+    let hasHandoff: Bool
+    let hasCreatedWorkspace: Bool
+    let working: Bool
+    let conversationCreatedAt: String?
 }
 
+/// A transcript scroll waiting for the next update to make it (`TranscriptView.heldScroll`).
 private struct HeldScroll: Equatable {
     let rowID: String
     let anchor: UnitPoint
@@ -2203,6 +2811,9 @@ private struct HeldScroll: Equatable {
     /// still moving does not — an animated scroll is aimed at the layout of the frame it starts in,
     /// and a composer growing under it left the tail a line short of the bottom.
     var animated = true
+    /// The put-back of a row held in place (`TranscriptView.landing`), whose effect on the offset
+    /// decides whether the hold's quiet wait starts again.
+    var putsBack = false
 }
 
 #if os(iOS)
@@ -2399,9 +3010,14 @@ private struct ScrollTracker: ViewModifier {
     var dragged: () -> Void = {}
     #endif
     /// The reader started moving the list themselves — a finger on iOS, the trackpad or wheel on
-    /// macOS (`.interacting`; a `scrollTo` the app makes never reports it): a waiting card's hold
-    /// lets go (`TranscriptView.cardHold`).
+    /// macOS (`.interacting`; a `scrollTo` the app makes never reports it): a held row lets go
+    /// (`TranscriptView.landing`).
     var readerScrolled: () -> Void = {}
+    /// Whether a row the transcript was opened at is held in place (`TranscriptView.landingHolds`),
+    /// handed this reading's offset, and the content's height when this reading changed it, so the
+    /// row is put back. The tail is not pinned while one is held (web: `measure()` reads
+    /// `!landingRef.current`).
+    var landingHolds: (_ offset: Double, _ resizedTo: Double?) -> Bool = { _, _ in false }
     /// Whether the reader is the one moving the list: a finger on it, or the momentum of one.
     /// `.animating` is SwiftUI moving it (a jump-to-latest, the sticky header) and `.idle` is it
     /// sitting still while content is re-laid-out underneath — neither is a reader. `TailPinning`
@@ -2460,9 +3076,10 @@ private struct ScrollTracker: ViewModifier {
                                      topInset: Double(geo.contentInsets.top),
                                      bottomInset: Double(geo.contentInsets.bottom))
                 } action: { was, now in
-                    let pinned = TailPinning.pinned(wasPinned: atBottom, from: was, to: now,
-                                                    readerDriven: readerIsMoving,
-                                                    evidence: Self.evidence)
+                    let held = landingHolds(now.offset, now.contentHeight != was.contentHeight ? now.contentHeight : nil)
+                    let pinned = !held && TailPinning.pinned(wasPinned: atBottom, from: was, to: now,
+                                                             readerDriven: readerIsMoving,
+                                                             evidence: Self.evidence)
                     atBottom = pinned
                     tailOutOfView = now.bottomGap > TailPinning.nearBottom
                     #if os(iOS)
@@ -2543,14 +3160,32 @@ struct TranscriptItemView: View {
     /// The owning console, for the rows that can act on the session — the sign-in card signs this
     /// session's runner back in and re-sends the message its failure ate.
     var console: ConsoleModel? = nil
+    /// Open another session's conversation, for the row that names the agent fixing a warning. Nil
+    /// where there is no router (a preview, a guest page), which leaves the link out.
+    var openSession: ((String) -> Void)? = nil
+    /// Set by a Scheduled page chat: an answer's words with the Run now links its cards stand for taken out.
+    @Environment(\.assistantTextFilter) private var assistantTextFilter
     var body: some View {
         switch item {
         case .user(let b):
             // Which card a user turn is — or the owner's bubble — is decided in one place, for the
             // transcript and the queued tail alike (`UserTurnRow`).
-            UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b))
-        case .assistant(let b): AssistantBubbleView(bubble: b)
+            UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),
+                        revealItemCard: { console?.revealOpenItemCard($0) ?? false },
+                        sandboxLookup: { console?.sessionSandbox(id: $0) })
+        case .assistant(let b): AssistantBubbleView(bubble: assistantTextFilter?(b) ?? b)
         case .thinking(let b):  ThinkingView(block: b)
+        case .toolCall(let c) where c.name == WorkflowBlock.toolName:
+            // An Orbit workflow: its own block, opening to its calls by phase (board subagent-workflow part 4).
+            WorkflowBlockView(card: c, fullPayload: fullPayload)
+        case .toolCall(let c) where BgJobCard.drawsCard(c):
+            // A bg_run call is its job's card from start to end (board A1); one refused, or whose answer
+            // names no job, stays a call.
+            JobCardView(card: c)
+        case .toolCall(let c) where DriveSyncCard.drawsCard(c):
+            // A drive_sync call is its sync's card, live after the turn ends (board drive-sync-card); an
+            // answer that names no sync, from an older runner, stays a call.
+            DriveSyncCardView(syncID: DriveSyncCard.syncID(c.result) ?? "")
         case .toolCall(let c):
             // The owner's "Chat about this" reply to one of Orbit's own cards: their message, drawn as
             // theirs under the call rather than left inside its result (`OwnerChatReply`).
@@ -2574,18 +3209,18 @@ struct TranscriptItemView: View {
             }
         case .error(_, let message):
             if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
-                DshRepairCardView(console: console, repair: repair)
+                DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
-                AntigravityRepairCardView(console: console, repair: repair)
+                AntigravityRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let summary = ToolFailureSummary.parse(message) {
-                ToolFailureCardView(message: message, summary: summary)
+                ToolFailureCardView(message: message, summary: summary).orbitCardWidth()
             } else {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red).textSelection(.enabled)
             }
         case .authError(let id, let message):
             if let console {
-                AuthErrorCardView(console: console, message: message, settled: console.settlement.auth[id])
+                AuthErrorCardView(console: console, message: message, settled: console.settlement.auth[id]).orbitCardWidth()
             } else {
                 // No console to act through (a preview / detached render): the diagnosis alone,
                 // which is what the runtime said in the first place.
@@ -2594,7 +3229,7 @@ struct TranscriptItemView: View {
             }
         case .autoRetry(let notice):
             if let console {
-                AutoRetryCardView(console: console, notice: notice)
+                AutoRetryCardView(console: console, notice: notice).orbitCardWidth()
             } else {
                 // Same as above: with no session to read the armed retry off, or to retry through,
                 // what's left is the runtime's own sentence.
@@ -2610,14 +3245,15 @@ struct TranscriptItemView: View {
                 .foregroundStyle(console?.settlement.settledNotices.contains(id) == true ? Color.secondary : Color.orange)
                 .textSelection(.enabled)
         case .diagnostic(let notice):
-            DiagnosticNoticeRow(notice: notice)
+            DiagnosticNoticeRow(notice: notice, console: notice.isSandboxMissing ? console : nil,
+                                openSession: openSession)
         case .mainCheckout(let item):
             // The main checkout's card (board 01) or one action's line (board 03). Without a console to
             // act through, the event's own sentence, as the notice it used to be.
             if let console, let changed = item.changed {
-                MainCheckoutCardView(console: console, item: item, notice: changed)
+                MainCheckoutCardView(console: console, item: item, notice: changed).orbitCardWidth()
             } else if let console, let result = item.result {
-                MainCheckoutResultRow(console: console, result: result)
+                MainCheckoutResultRow(console: console, result: result, retry: item.retry, item: item)
             } else {
                 Label(item.notice, systemImage: "exclamationmark.triangle.fill")
                     .font(.orbitLabel).foregroundStyle(.orange).textSelection(.enabled)
@@ -2648,21 +3284,90 @@ struct TranscriptItemView: View {
 /// module included, is the row's help text, as it is web's tooltip.
 struct DiagnosticNoticeRow: View {
     let notice: DiagnosticNotice
+    /// The session's console, on the one diagnostic a reader can act on: Codex's missing bubblewrap.
+    var console: ConsoleModel? = nil
+    /// Open the fixing agent's session; nil where there is no router.
+    var openSession: ((String) -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            if !notice.label.isEmpty {
-                Text(notice.label).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                if !notice.label.isEmpty {
+                    Text(notice.label).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
+                }
+                Text(notice.text).foregroundStyle(.secondary).textSelection(.enabled)
+                if notice.repeats > 1 {
+                    Text("×\(notice.repeats)").font(.orbitMeta).monospacedDigit()
+                        .foregroundStyle(Color.orange.opacity(0.7))
+                }
             }
-            Text(notice.text).foregroundStyle(.secondary).textSelection(.enabled)
-            if notice.repeats > 1 {
-                Text("×\(notice.repeats)").font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(Color.orange.opacity(0.7))
+            .font(.orbitLabel)
+            .help(notice.message)
+            if notice.isSandboxMissing, let console {
+                SandboxFixActionView(console: console, openSession: openSession)
             }
         }
-        .font(.orbitLabel)
-        .help(notice.message)
+    }
+}
+
+/// Fix with an agent under the transcript's sandbox warning (web parity: Transcript.tsx's
+/// `SandboxFixAction`): the button and where its session runs, the agent at work, or the one that
+/// already finished with the row — a transcript is history, so a handled row offers no second agent.
+struct SandboxFixActionView: View {
+    let console: ConsoleModel
+    var openSession: ((String) -> Void)? = nil
+
+    var body: some View {
+        if let state = RunnerAgentFixLogic.sandboxState(console.runnerAgentFix) {
+            VStack(alignment: .leading, spacing: 6) {
+                switch state {
+                case .ready(let hint):
+                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) { Task { await console.fixSandbox() } }
+                        .buttonStyle(RunnerCapsuleButtonStyle())
+                        .disabled(console.sandboxFixStarting)
+                    hintLine(hint)
+                case .blocked(let reason):
+                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) {}
+                        .buttonStyle(RunnerCapsuleButtonStyle())
+                        .disabled(true)
+                    hintLine(reason)
+                case .fixing(let entry):
+                    HStack(spacing: 6) {
+                        Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                        Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName))
+                            .foregroundStyle(.secondary)
+                        openLink(entry.sessionId)
+                    }
+                    .font(.orbitLabel)
+                case .handled(let sessionId, let workspaceName):
+                    HStack(spacing: 6) {
+                        Text(RunnerPageCopy.agentFixFixed(workspace: workspaceName))
+                            .foregroundStyle(.secondary)
+                        openLink(sessionId)
+                    }
+                    .font(.orbitLabel)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.02)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.25)))
+        }
+    }
+
+    @ViewBuilder private func hintLine(_ text: String?) -> some View {
+        if let text {
+            Text(text).font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func openLink(_ sessionId: String) -> some View {
+        if let openSession {
+            Button(RunnerPageCopy.AGENT_FIX_OPEN_SESSION) { openSession(sessionId) }
+                .linkButtonStyle()
+        }
     }
 }
 
@@ -2672,3 +3377,61 @@ private struct RecapVisit: Equatable {
     let sessionID: String
     let rests: Bool
 }
+
+// The wiki chat's initializer lives beside `TranscriptView`'s private state rather than in
+// `WikiChatViews.swift`: a custom init in another file leaves the private `@State` default-value
+// expressions unresolved at link time under Xcode 27.0's Swift 6.4 IRGen (the symbol is emitted
+// file-private but referenced from the other file).
+extension TranscriptView {
+    init(wikiChat console: ConsoleModel) {
+        self.console = console
+        self.hidesStickyQuestion = true
+    }
+}
+
+#if os(macOS)
+/// The conversation header's Project sessions button (web `.workspace-header-project`,
+/// docs/mocks/project-sessions-column boards 2–4): brand-tinted while open, muted grey while folded,
+/// with subtle hover fill.
+private struct MacProjectSessionsHeaderButton: View {
+    let count: Int?
+    let active: Bool
+    let shown: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: OrbitTokens.Palette.brand, size: 16)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                        .font(.orbitGlyph)
+                }
+                if let count {
+                    Text("\(count)")
+                        .font(.orbitMeta.weight(.medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(shown ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(shown ? OrbitTokens.Palette.brandTint
+                          : hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(SessionProjectSheet.buttonLabel)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
+    }
+}
+#endif

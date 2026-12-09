@@ -3,7 +3,8 @@ import { toUuid } from '@orbit/shared';
 
 import { refuseManagedRunnerDeletion } from '../managed-runners/managed-runner-delete';
 import type { PrismaService } from '../prisma/prisma.service';
-import { RUNNER_BEATS, runnerIsOnline, runnerLastBeatAt } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * The confirmation cards a session deletes one of the account's runners or workspaces through
@@ -86,7 +87,8 @@ export async function runnerToDelete(
       status: true,
       ...RUNNER_BEATS,
       workspaces: {
-        where: { ownerId: caller.ownerId, deletedAt: null },
+        // What the owner sees the delete take with it: not the Drive-chat workspace (visible-workspace.ts).
+        where: { ownerId: caller.ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true, name: true, workDir: true },
         orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
       },
@@ -106,7 +108,7 @@ export async function runnerToDelete(
     name: runner.name,
     displayName: runner.displayName,
     online: runnerIsOnline(runner, Date.now()),
-    lastHeartbeatAt: runnerLastBeatAt(runner)?.toISOString() ?? null,
+    lastHeartbeatAt: runnerPresentAt(runner)?.toISOString() ?? null,
     workspaces: runner.workspaces,
   };
 }
@@ -120,8 +122,9 @@ export async function workspaceToDelete(
   caller: { ownerId: string; sessionId: string },
   workspaceId: string,
 ): Promise<WorkspaceDeleteFacts> {
+  // The owner's Drive-chat workspace is never deleted through the API: not found, as one that is not there.
   const workspace = await prisma.workspace.findFirst({
-    where: { id: workspaceId, ownerId: caller.ownerId, deletedAt: null },
+    where: { id: workspaceId, ownerId: caller.ownerId, ...VISIBLE_WORKSPACE },
     select: { id: true, name: true, workDir: true, runner: { select: { id: true, name: true, displayName: true } } },
   });
   if (!workspace) throw new NotFoundException('workspace not found');

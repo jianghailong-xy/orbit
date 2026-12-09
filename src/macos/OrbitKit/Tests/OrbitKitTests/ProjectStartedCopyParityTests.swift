@@ -107,7 +107,7 @@ final class ProjectStartedCopyParityTests: XCTestCase {
                                                                  maxConcurrentTasks: 3),
                                   differsFromRequest: [.line])
         XCTAssertEqual(card.settings.map { RunSettings.spokenLine($0, differs: card.differsFromRequest) },
-                       "\(RunSettings.lineMain) (\(RunSettings.settingDiffers)) · Automatic on · 3 tasks at a "
+                       "\(RunSettings.lineMain) (\(RunSettings.settingDiffers)) · 3 tasks at a "
                            + "time · \(RunSettings.summaryNoMergeCheck)")
     }
 

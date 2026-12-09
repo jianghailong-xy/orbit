@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { Prisma, PrismaClient, RunStatus, RunnerStatus } from '@prisma/client';
+import { Prisma, PrismaClient, RunnerStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { IntegrationCheckResult, IntegrationJobCommand, IntegrationJobResultRequest } from '@orbit/shared';
@@ -143,7 +144,7 @@ async function world(
   stack: Stack,
   label: string,
   line: 'MAIN' | 'PROJECT_BRANCH',
-  over: { repoUrl?: string; mergeCheckTimeoutSeconds?: number } = {},
+  over: { repoUrl?: string } = {},
 ): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -170,14 +171,13 @@ async function world(
   const coordinatorSessionId = (await db.session.create({
     data: {
       ownerId, creatorId: ownerId, workspaceId, title: `${label} coordinator`,
-      prompt: `${label} coordinator`, status: RunStatus.RUNNING, branch: null,
+      prompt: `${label} coordinator`, turnState: 'IN_FLIGHT', branch: null,
     },
     select: { id: true },
   })).id;
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
@@ -187,9 +187,6 @@ async function world(
     projectId,
     settings: {
       line,
-      ...(over.mergeCheckTimeoutSeconds !== undefined
-        ? { mergeCheckCommand: 'npm test', mergeCheckTimeoutSeconds: over.mergeCheckTimeoutSeconds }
-        : {}),
     },
   }));
   const codebase = await db.projectCodebase.findFirstOrThrow({
@@ -227,7 +224,7 @@ async function doneTask(
     data: {
       ownerId: w.ownerId, creatorId: w.ownerId, taskId: created.id, workspaceId: w.workspaceId,
       assignedRunnerId: w.runnerId, title, prompt: title, branch, isolationStatus: 'worktree',
-      baseSha: sha('b'), status: RunStatus.SUCCEEDED, startsTaskWork: true,
+      baseSha: sha('b'), turnState: null, startsTaskWork: true,
       finishedAt: new Date(Date.now() - 60_000), worktreeBranch: branch, worktreeDirty: false,
       changedFiles: [{ path: 'src/the-work.ts' }] as never,
     },
@@ -258,7 +255,7 @@ async function bareWork(
     data: {
       id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, taskId, workspaceId: w.workspaceId,
       assignedRunnerId: w.runnerId, title: label, prompt: label, provider: 'claude',
-      status: RunStatus.SUCCEEDED, dispatchOrigin: 'USER', startsTaskWork: true, startedAt: new Date(),
+      turnState: null, dispatchOrigin: 'USER', startsTaskWork: true, startedAt: new Date(),
       branch, isolationStatus: 'worktree', baseSha: sha('b'),
       finishedAt: new Date(),
     } as never,
@@ -721,7 +718,7 @@ test('X-E5: the lease-expired item, its edges, its backstop and what it does not
   });
 
   await t.test('(2) a legacy claim opens one too — its CHECK budget is part of the limit', async () => {
-    const w = await world(stack, 'legacy', 'PROJECT_BRANCH', { mergeCheckTimeoutSeconds: 1_200 });
+    const w = await world(stack, 'legacy', 'PROJECT_BRANCH');
     const { taskId, title: taskTitle } = await doneTask(stack, w, 'legacy');
     // A legacy runner: it never declares the v2 protocol, so its claim records NULL.
     const job = await claim(stack, w, [INTEGRATION_JOB_CLAIM]);
@@ -736,14 +733,13 @@ test('X-E5: the lease-expired item, its edges, its backstop and what it does not
 
     const { push } = recordingPush();
     const clock = new ProjectOpenItemEscalationService(stack.prisma, push as never);
-    // The task's acceptance budget (the default 3,600 s) plus the merge check's 1,200 s, plus the
-    // ten-minute lease: 5,400 s. Fifteen minutes short of that is inside the budget, not silence.
-    await ageClaim(stack, job.jobId, (5_400 - 6 * 60) * 1_000);
+    // The task's acceptance budget (the default 3,600 s) plus the ten-minute lease: 4,200 s.
+    await ageClaim(stack, job.jobId, (4_200 - 6 * 60) * 1_000);
     await tick(stack, clock, push);
     assert.deepEqual(await leaseItems(stack, w.projectId), [],
       'a legacy CHECK inside its checks’ budgets is not a lost runner');
 
-    await ageClaim(stack, job.jobId, (5_400 + 16 * 60) * 1_000);
+    await ageClaim(stack, job.jobId, (4_200 + 16 * 60) * 1_000);
     await tick(stack, clock, push);
     const [item] = await leaseItems(stack, w.projectId);
     assert.ok(item, 'a legacy claim past its budget and X-E5’s grace opens one item');

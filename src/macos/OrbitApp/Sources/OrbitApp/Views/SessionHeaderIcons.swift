@@ -1,0 +1,89 @@
+import SwiftUI
+
+/// The macOS session header's two glyphs, mirroring web's `SessionHeaderIcons.tsx`
+/// (`docs/mocks/session-header-share-more`, `docs/mocks/session-header-share-tray`,
+/// `docs/mocks/session-header-icon-size` B): 18pt vectors from a 16×16 viewBox — a horizontal `⋯`
+/// and the open-tray share arrow — inside 30×30 buttons 14pt apart.
+///
+/// Drawn as SwiftUI `Shape`s rather than asset-catalog images so the shared sources compile
+/// cleanly for both macOS (which ships no compiled asset catalog) and iOS.
+struct SessionHeaderMoreIcon: View {
+    var size: CGFloat = 18
+
+    var body: some View {
+        MoreDotsShape()
+            .frame(width: size, height: size)
+    }
+
+    private struct MoreDotsShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            let s = min(rect.width, rect.height) / 16
+            let ox = rect.midX - 8 * s
+            let oy = rect.midY - 8 * s
+            let r = 1.45 * s
+            var path = Path()
+            for cx: CGFloat in [3, 8, 13] {
+                let x = ox + cx * s
+                let y = oy + 8 * s
+                path.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            }
+            return path
+        }
+    }
+}
+
+struct SessionHeaderShareIcon: View {
+    var size: CGFloat = 18
+
+    var body: some View {
+        ShareTrayShape()
+            .stroke(style: StrokeStyle(lineWidth: 1.35 * (size / 16), lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+    }
+
+    private struct ShareTrayShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            let s = min(rect.width, rect.height) / 16
+            let ox = rect.midX - 8 * s
+            let oy = rect.midY - 8 * s
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: ox + x * s, y: oy + y * s)
+            }
+
+            var path = Path()
+            // M2 8.5v2.7a2.6 2.6 0 0 0 2.6 2.6h6.8a2.6 2.6 0 0 0 2.6-2.6V8.5
+            path.move(to: p(2, 8.5))
+            path.addArc(tangent1End: p(2, 13.8), tangent2End: p(14, 13.8), radius: 2.6 * s)
+            path.addArc(tangent1End: p(14, 13.8), tangent2End: p(14, 8.5), radius: 2.6 * s)
+            path.addLine(to: p(14, 8.5))
+
+            // M8 1.8v8
+            path.move(to: p(8, 1.8))
+            path.addLine(to: p(8, 9.8))
+
+            // M4.45 5.35 8 1.8l3.55 3.55
+            path.move(to: p(4.45, 5.35))
+            path.addLine(to: p(8, 1.8))
+            path.addLine(to: p(11.55, 5.35))
+            return path
+        }
+    }
+}
+
+#if os(macOS)
+/// Hover tile for the macOS session header's icon buttons, matching web's `variant="text"` buttons
+/// (`.workspace-header-more` / `.workspace-header-share` + `Button.css`): transparent at rest,
+/// rounded hover fill under the pointer.
+struct MacSessionHeaderActionChrome: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                    .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .onHover { hovering = $0 }
+    }
+}
+#endif

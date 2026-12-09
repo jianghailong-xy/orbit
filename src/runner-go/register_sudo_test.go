@@ -378,3 +378,42 @@ func captureServiceOutput(t *testing.T, fn func()) string {
 	r.Close()
 	return out
 }
+
+// The Mac's own agent (installed 2026-11-24) puts the key and its string on separate lines, which a
+// one-line match read as no service at all.
+func TestPlistNamesHome(t *testing.T) {
+	split := "<dict>\n\t\t<key>ORBIT_HOME</key>\n\t\t<string>/Users/long/.orbit</string>\n\t</dict>"
+	oneLine := "<key>ORBIT_HOME</key><string>/Users/long/.orbit</string>"
+	for _, plist := range []string{split, oneLine} {
+		if !plistNamesHome(plist, "/Users/long/.orbit") {
+			t.Errorf("%q does not name /Users/long/.orbit", plist)
+		}
+		if plistNamesHome(plist, "/tmp/iso") || plistNamesHome(plist, "/Users/long/.orbit/x") {
+			t.Errorf("%q names another home", plist)
+		}
+	}
+}
+
+// unregister finishes a teardown by the service that names this home: a Mac agent laid out over
+// several lines is that service too.
+func TestServiceNamesMachineHomeReadsASplitPlist(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows reads a home from
+	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
+	plist := launchAgentPath(home)
+	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "<plist><dict>\n\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>ORBIT_HOME</key>\n\t\t<string>" + filepath.Join(home, ".orbit") + "</string>\n\t</dict>\n</dict></plist>\n"
+	if err := os.WriteFile(plist, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !serviceNamesMachineHome("darwin", &user.User{HomeDir: home}) {
+		t.Error("a plist with ORBIT_HOME on its own lines does not name this home")
+	}
+	t.Setenv("ORBIT_HOME", filepath.Join(home, "other"))
+	if serviceNamesMachineHome("darwin", &user.User{HomeDir: home}) {
+		t.Error("the plist names a home it does not set")
+	}
+}

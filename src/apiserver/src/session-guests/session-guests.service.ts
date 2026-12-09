@@ -3,10 +3,10 @@ import {
   BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, Optional,
   PayloadTooLargeException, UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, RunStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import {
   GUEST_PROMPT_OPTIMIZER_DAILY_USES, PROMPT_OPTIMIZATION_FAILED_CODE, PROMPT_OPTIMIZER_DAILY_LIMIT_CODE,
-  PROMPT_OPTIMIZER_MAX_DRAFT_CHARS, PROMPT_OPTIMIZER_OFF_CODE, uuidToBase62, type GuestSessionSummary,
+  PROMPT_OPTIMIZER_MAX_DRAFT_CHARS, PROMPT_OPTIMIZER_OFF_CODE, uuidToBase62, type GuestQueuedTurn, type GuestSessionSummary,
   type PromptOptimization, type SessionGuestPerson, type SessionGuestSuggestion,
 } from '@orbit/shared';
 import {
@@ -16,6 +16,8 @@ import {
 import { AttachmentsService } from '../attachments/attachments.service';
 import type { FileUpload } from '../files/file-upload-storage';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { isReleased } from '../common/session-release';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -23,16 +25,18 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { assertEngineSession } from '../sessions/engine-session';
+import { LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
 import { withSessionState } from '../sessions/session-state';
-import { readSessionActivities } from '../sessions/task-work-carrier';
+import { TURN_STATE_SELECT, turnStateOf } from '../sessions/session-turn-state';
+import { readSessionBackgroundFields } from '../sessions/task-work-carrier';
+import { readSessionPhaseFields } from '../sessions/session-phase';
 import { parseMaxPayload } from '../sessions/truncate-payload';
-import { visibleQuestions } from '../sessions/run-question';
 import {
   optimizePrompt, optimizerSystemPrompt, optimizerTask, PromptOptimizationFailed, promptOptimizerAvailable,
   promptOptimizerQueue, TURN_EVENTS_READ, type PromptOptimizerContext,
 } from '../sessions/prompt-optimizer';
 import { estimateTokens, fitRecapActivity, RECAP_INPUT_TOKEN_BUDGET } from '../sessions/recap';
-import { guestOptimizerLanguages } from '../sessions/turn-translation';
+import { guestOptimizerLanguages, HELD_TURN_STATUS, turnTranslationOf } from '../sessions/turn-translation';
 
 /** The one answer a guest door gives when there is no live invitation: never invited, removed, left, or Trash. */
 export const GUEST_SESSION_NOT_SHARED = 'This conversation is no longer shared with you.';
@@ -245,8 +249,9 @@ export class SessionGuestsService {
   /**
    * Stamp the guest's live invitation removed (REMOVED by the owner, or LEFT), and withdraw in the same transaction
    * the guest's turns still queued and undelivered on the session, matched on `external_sender_id`: PENDING messages
-   * and PENDING steers no runner holds yet. Taken under the session lock createTurn and the runner's claim take, so a
-   * turn is either withdrawn here or already on its way, never both. False when there was no live invitation.
+   * and PENDING steers no runner holds yet, and turns HELD on their translation, which no runner will ever hold.
+   * Taken under the session lock createTurn and the runner's claim take, so a turn is either withdrawn here or
+   * already on its way, never both. False when there was no live invitation.
    */
   private async endInvitation(sessionId: string, guestId: string, reason: 'REMOVED' | 'LEFT'): Promise<boolean> {
     const withdrawn = await withTransactionRetry(this.prisma, async (tx) => {
@@ -256,7 +261,7 @@ export class SessionGuestsService {
         data: { removedAt: new Date(), removedReason: reason },
       });
       if (count === 0) return null;
-      const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: { status: true } });
+      const turn = turnStateOf(await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: TURN_STATE_SELECT }));
       const queued = await tx.conversationTurn.findMany({
         where: {
           sessionId,
@@ -272,7 +277,7 @@ export class SessionGuestsService {
       // A RUNNING session whose runner has claimed it but not yet leased a turn holds a runner permit only a
       // /turn-complete releases (cancelQueuedTurn's own rule): its next message has crossed the "started" line,
       // so when the guest's is the only one left, that one stays and the rest go.
-      if (session.status === RunStatus.RUNNING) {
+      if (turn === 'IN_FLIGHT') {
         const others = await tx.conversationTurn.count({
           where: {
             sessionId,
@@ -287,18 +292,29 @@ export class SessionGuestsService {
       if (take.length > 0) {
         await tx.conversationTurn.deleteMany({ where: { id: { in: take.map((t) => t.id) }, sessionId, status: 'PENDING' } });
       }
+      // A turn HELD for its translation (Settings › Translation) is undelivered too, so it goes with the
+      // invitation (§6 rule 6). A translation that finishes after this commit meets no row: releaseHeldTurn
+      // and the FAILED write both match on status HELD, so the late answer delivers nothing.
+      const held = await tx.conversationTurn.deleteMany({
+        where: { sessionId, externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, status: 'HELD' },
+      });
       // The last queued message gone from a session that was only waiting for it: back to waiting for the next.
-      if (session.status === RunStatus.PENDING) {
+      if (turn === 'QUEUED') {
         const executable = await tx.conversationTurn.count({
           where: { sessionId, kind: { in: ['message', 'shell'] }, status: { in: ['PENDING', 'IN_FLIGHT'] } },
         });
         if (executable === 0) {
-          await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.AWAITING_INPUT, lastTurnAt: new Date() } });
+          await tx.session.update({ where: { id: sessionId }, data: { turnState: null, lastTurnAt: new Date() } });
         }
       }
-      return take.length;
+      return take.length + held.count;
     }, loggedRetry(this.logger, 'sessionGuests.endInvitation'));
     if (withdrawn === null) return false;
+    if (withdrawn > 0) {
+      // The withdrawn messages' images went with them (`Attachment.turn`, ON DELETE CASCADE): rows of the owner's.
+      const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { ownerId: true } });
+      if (session) await flagDriveUsage(this.prisma, [session.ownerId]);
+    }
     this.realtime?.publishViewerRevoked({ sessionId, guestId });
     if (withdrawn > 0) this.sessions.announceQueuedTurnsChanged(sessionId);
     return true;
@@ -333,16 +349,21 @@ export class SessionGuestsService {
         addedAt: true,
         session: {
           select: {
-            id: true, title: true, status: true, endReason: true, completedAt: true, archivedAt: true, deletedAt: true,
+            ...LEGACY_STATUS_SELECT,
+            id: true, title: true, completedAt: true, archivedAt: true, deletedAt: true,
             lastTurnAt: true, owner: { select: { name: true } },
           },
         },
       },
     });
-    const activities = await readSessionActivities(this.prisma, rows.map(({ session }) => session.id));
+    // The Background mark's inputs, activity and runningBgCount, as the list row reads them.
+    const background = await readSessionBackgroundFields(this.prisma, rows.map(({ session }) => session.id));
+    const landings = await readLandingSettlements(this.prisma, rows.map(({ session }) => session));
+    // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), as every payload kind carries them.
+    const phases = await readSessionPhaseFields(this.prisma, rows.map(({ session }) => session.id));
     return {
       sessions: rows.map(({ addedAt, session }) => {
-        const state = withSessionState(session);
+        const state = withSessionState(session, landings.get(session.id));
         return {
           id: session.id,
           title: session.title,
@@ -350,7 +371,9 @@ export class SessionGuestsService {
           status: state.status,
           sessionState: state.sessionState,
           lifecycleState: state.lifecycleState,
-          activity: activities.get(session.id) ?? null,
+          activity: background.get(session.id)?.activity ?? null,
+          runningBgCount: background.get(session.id)?.runningBgCount ?? 0,
+          ...phases.get(session.id),
           addedAt: addedAt.toISOString(),
           lastTurnAt: session.lastTurnAt?.toISOString() ?? null,
         };
@@ -379,7 +402,6 @@ export class SessionGuestsService {
     return {
       ...transcript,
       ownerName: owner.name,
-      waitingOnOwner: await this.waitingOnOwner(sessionId),
       permissionMode: await this.permissionMode(sessionId),
     };
   }
@@ -401,7 +423,47 @@ export class SessionGuestsService {
     const after = num(query.after);
     if (after === undefined) return this.sessions.getSharedEventPage(sessionId, { ...opts, before: num(query.before) });
     const page = await this.sessions.getSharedEventsAfter(sessionId, { ...opts, after });
-    return { ...page, waitingOnOwner: await this.waitingOnOwner(sessionId), permissionMode: await this.permissionMode(sessionId) };
+    return { ...page, permissionMode: await this.permissionMode(sessionId) };
+  }
+
+  /**
+   * The caller's own messages not delivered yet — queued, or held for their translation — with each one's
+   * translation state, oldest first (@orbit/shared GuestQueuedTurn). Matched on the turn's external sender, so the
+   * owner's messages and every other guest's are never in it.
+   */
+  async ownTurns(guestId: string, sessionId: string): Promise<GuestQueuedTurn[]> {
+    await this.invitation(guestId, sessionId);
+    return this.readOwnTurns(guestId, sessionId);
+  }
+
+  /** ownTurns without the invitation read: the guest's stream re-reads it on a queue change, its access checked apart. */
+  async readOwnTurns(guestId: string, sessionId: string): Promise<GuestQueuedTurn[]> {
+    const rows = await this.prisma.conversationTurn.findMany({
+      where: {
+        sessionId,
+        externalSenderSource: 'ORBIT_GUEST',
+        externalSenderId: guestId,
+        kind: { in: ['message', 'steer'] },
+        status: { in: ['PENDING', HELD_TURN_STATUS] },
+      },
+      orderBy: { seq: 'asc' },
+      select: {
+        id: true, kind: true, content: true, createdAt: true,
+        displayPrompt: true, translationState: true, translationLang: true, translationFailureReason: true, translationHttpStatus: true,
+        attachments: { select: { id: true, mimeType: true } },
+      },
+    });
+    return rows.map((turn) => {
+      const translation = turnTranslationOf(turn);
+      return {
+        turnId: turn.id,
+        kind: turn.kind as GuestQueuedTurn['kind'],
+        content: turn.content ?? '',
+        attachments: turn.attachments.map((a) => ({ id: a.id, mimeType: a.mimeType })),
+        ...(translation ? { translation } : {}),
+        createdAt: turn.createdAt.toISOString(),
+      };
+    });
   }
 
   /** The guest door's 404 unless the caller has a live invitation to the session: what GuestInvitationGuard asks
@@ -415,18 +477,6 @@ export class SessionGuestsService {
   async isInvited(guestId: string, sessionId: string): Promise<boolean> {
     const row = await this.prisma.sessionGuest.findFirst({ where: liveInvitationWhere(guestId, sessionId), select: { id: true } });
     return row !== null;
-  }
-
-  /**
-   * Whether the agent is waiting on the owner — a permission card or a question still pending — which the guest page
-   * says as `Waiting for <owner> to approve` (§4). Only that it waits: what the card asks is the owner's alone.
-   */
-  async waitingOnOwner(sessionId: string): Promise<boolean> {
-    const cards = await this.prisma.approval.findMany({
-      where: { sessionId, status: 'PENDING' },
-      select: { id: true, toolName: true },
-    });
-    return cards.length > 0 && (await visibleQuestions(this.prisma, cards)).length > 0;
   }
 
   /** One event, whole: what an expanded `truncated` card fetches. */
@@ -530,17 +580,19 @@ export class SessionGuestsService {
       await this.countGuestTurn(tx, invitation.guestRowId);
       await this.recordGuestTurn(tx, invitation.ownerId, sessionId, turn.id, guestId);
     };
+    // Settings › Translation: a guest's message goes to the agent as the owner's would — held and translated
+    // between the owner's languages — and the agent's reply to it is translated for the owner like any other.
     const ended = await this.hasEnded(sessionId);
     if (!ended) {
       try {
-        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten });
+        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true, translate: true });
         return { ...answerOf(sent), revived: false };
       } catch (error) {
         // It ended between the read above and the turn's own lock: resume it, as below.
         if (!(error instanceof SessionNotSendable)) throw error;
       }
     }
-    const resumed = await this.sessions.resume(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten });
+    const resumed = await this.sessions.resume(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true, translate: true });
     return { ...answerOf(resumed), revived: resumed.revived };
   }
 
@@ -581,12 +633,12 @@ export class SessionGuestsService {
   private async hasEnded(sessionId: string): Promise<boolean> {
     const s = await this.prisma.session.findUniqueOrThrow({
       where: { id: sessionId },
-      select: { status: true, cancelRequestedAt: true },
+      select: { finishedAt: true, cancelRequestedAt: true },
     });
-    return SessionsService.TERMINAL.includes(s.status as RunStatus) || s.cancelRequestedAt !== null;
+    return isReleased(s) || s.cancelRequestedAt !== null;
   }
 
-  /** The guest's own queued turn, or 404: a guest withdraws and steers only what they sent. */
+  /** The guest's own queued turn, or 404: a guest acts only on what they sent. */
   private async ownTurn(guestId: string, sessionId: string, turnId: string): Promise<LiveInvitation> {
     const invitation = await this.invitation(guestId, sessionId);
     const turn = await this.prisma.conversationTurn.findFirst({
@@ -607,6 +659,18 @@ export class SessionGuestsService {
   async steerTurn(guestId: string, sessionId: string, turnId: string) {
     const invitation = await this.ownTurn(guestId, sessionId, turnId);
     return this.sessions.steerQueuedTurn(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Translate again one of the guest's own messages held on a translation, as the owner's Retry does. */
+  async retryTurnTranslation(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.retryTurnTranslation(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Deliver one of the guest's own held messages as they wrote it, as the owner's Send as written does. */
+  async sendTurnAsWritten(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.sendTurnAsWritten(invitation.ownerId, sessionId, turnId);
   }
 
   /**

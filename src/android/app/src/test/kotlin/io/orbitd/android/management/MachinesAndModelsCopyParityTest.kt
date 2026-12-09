@@ -39,8 +39,8 @@ class MachinesAndModelsCopyParityTest {
             "\"Install \\(RunnerPageFormat.engineName(engine))\"").forEach { assertTrue("$it is not in the Swift sources", source.contains(it)) }
         val settings = read("${kit}SettingsHome.swift")
         listOf("\"1 needs you\"", " need you\"").forEach { assertTrue("$it is not in SettingsHome.swift", settings.contains(it)) }
-        // Settings' Machines group has no header, as on iOS: its one row says the name; Providers' neither.
-        assertTrue("iOS heads Machines", settings.contains("case .machines:  return nil"))
+        // Settings' Machines group is headed "Machines", as on iOS, over the machines themselves; Providers' one row says its name.
+        assertTrue("iOS heads Machines", settings.contains("case .machines:  return MachinesAndModels.machines"))
         assertTrue("iOS heads Providers", settings.contains("case .providers: return nil"))
         assertTrue(read("${views}SkillsRunnersView.swift").contains("failedTitle: \"Machines couldn't be loaded\""))
     }
@@ -50,7 +50,9 @@ class MachinesAndModelsCopyParityTest {
      * form's SubAgents group's (docs/mocks/subagent/05.png), the providers SubAgents may use; and Settings' own, the pools' half of
      * Machines & models, as the web's Settings nav and iOS name it (docs/mocks/ios-settings-web-groups). */
     @Test fun noProductStringSaysProviders() {
-        val literal = Regex("\"(?:[^\"\\\\\\n]|\\\\.)*\"")
+        // Unrolled, not `"(?:[^"\\\n]|\\.)*"`: that alternation recurses once per character in java.util.regex and
+        // overflows the stack on a long literal (ProviderMark.kt's SVG paths). The same strings match.
+        val literal = Regex("\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\"")
         val found = listOf("app", "core").flatMap { module ->
             File(root, "src/android/$module/src/main").walk().filter { it.extension == "kt" }.toList().flatMap { file ->
                 file.readLines().withIndex().filterNot { (_, line) -> line.trimStart().let { it.startsWith("*") || it.startsWith("/*") || it.startsWith("//") } }

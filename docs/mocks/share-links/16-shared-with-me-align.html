@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>16 Shared with me: line its titles up with the rail</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+ @font-face { font-family: Inter; src: url(/var/tmp/landing-mock-render/fonts/Inter.ttf); }
+ @font-face { font-family: "Noto Sans SC"; src: url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf); }
+ body { font-family: Inter, "Noto Sans SC", sans-serif; background: #fafafa; margin: 0; padding: 28px 32px; color: var(--text-1); }
+ h1 { font-size: 19px; margin: 0 0 4px; }
+ .sub { font-size: 13px; color: var(--text-2); margin: 0 0 20px; line-height: 1.6; max-width: 980px; }
+ /* Board chrome is prefixed b- so it cannot meet a shipped class. */
+ .b-row { display: flex; gap: 28px; align-items: flex-start; }
+ .b-col { display: flex; flex-direction: column; gap: 8px; }
+ .b-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; align-self: flex-start; background: #eef0f3; color: var(--text-2); }
+ .b-tag.rec { background: #e8f7ec; color: var(--success); }
+ .b-cap { font-size: 12px; color: var(--text-2); width: 280px; line-height: 1.6; }
+ .b-cap b { color: var(--text-1); }
+ .b-rail { width: 280px; background: #f4f4f5; border: 1px solid #dde0e6; border-radius: 10px; padding: 8px 0 12px; position: relative; }
+ .b-rail .tp-group-head { background: transparent; }
+ .b-rail .tp-item:hover { background: transparent; }
+ .b-ico { width: 16px; height: 16px; color: var(--text-2); }
+ /* The title edge the Workspace and Project names share: 8 group pad + 8 row pad + 16 icon + 10 gap = 42px. */
+ .b-edge { position: absolute; top: 0; bottom: 0; left: 42px; border-left: 1px dashed #e5484d; opacity: .55; pointer-events: none; }
+ .b-edge.off { left: 16px; border-color: #e5484d; }
+ .b-why { margin-top: 24px; max-width: 980px; font-size: 12.5px; line-height: 1.7; color: #3f4652; background: #fff; border: 1px solid #dde0e6; border-radius: 10px; padding: 12px 16px; }
+ .b-why h3 { margin: 0 0 4px; font-size: 13.5px; color: var(--text-1); }
+ code { font-family: "JetBrains Mono", Menlo, monospace; font-size: 11.5px; background: #eef0f3; padding: 0 4px; border-radius: 3px; }
+</style></head><body>
+<h1>16 · Shared with me: its titles line up with the rest of the rail</h1>
+<p class="sub">Every other row in the rail draws something in the 16px icon column (a Workspace's folder, a Project's dot, a Wiki's book), so their titles share one left edge. Shared with me rows draw nothing there, so their titles start 26px further left. Board 15 drew these rows the same way, but it never decided the alignment. The rails use the real <code>index.css</code> and class names (<code>tp-item</code>, <code>tp-ico tp-project-mark</code>, <code>tp-list-dot</code>); the dashed red line marks where the titles start.</p>
+
+<div class="b-row" id="rails"></div>
+
+<div class="b-why">
+<h3>Why A</h3>
+A fills the column with a fact the row already has: the shared session's phase (running or idle), drawn the way a Project draws work in flight. Today that state appears only in the tooltip. B fixes the alignment too, but it repeats the same glyph on all 11 rows, and the group's heading already says "Shared with me". A is one span in <code>GuestSessionRow</code> and no new CSS: the row reuses <code>.tp-project-mark</code> and <code>.tp-list-dot</code>.
+</div>
+
+<script>
+const team = '<svg class="b-ico" viewBox="64 64 896 896" fill="currentColor"><path d="M824.2 699.9a301.55 301.55 0 00-86.4-60.4C783.1 602.8 812 546.8 812 484c0-110.8-92.4-201.7-203.2-200-109.1 1.7-197 90.6-197 200 0 62.8 29 118.8 74.2 155.5a300.95 300.95 0 00-86.4 60.4C345 754.6 314 826.8 312 903.8a8 8 0 008 8.2h56c4.3 0 7.9-3.4 8-7.7 1.9-58 25.4-112.3 66.7-153.5A226.620 226.620 0 01612 684c60.9 0 118.2 23.7 161.3 66.8C814.5 792 838 846.3 840 904.3c.1 4.3 3.7 7.7 8 7.7h56a8 8 0 008-8.2c-2-77-33-149.2-87.8-203.9zM612 612c-34.2 0-66.4-13.3-90.5-37.5a126.86 126.86 0 01-37.5-91.8c.3-32.8 13.4-64.5 36.3-88 24-24.6 56.1-38.3 90.4-38.7 33.9-.3 66.8 12.9 91 36.6 24.8 24.3 38.4 56.8 38.4 91.4 0 34.2-13.3 66.3-37.5 90.5A127.3 127.3 0 01612 612zM361.5 510.4c-.9-8.7-1.4-17.5-1.4-26.4 0-15.9 1.5-31.4 4.3-46.5.7-3.6-1.2-7.3-4.5-8.8-13.6-6.1-26.1-14.5-36.9-25.1a127.54 127.54 0 01-38.7-95.4c.9-32.1 13.8-62.6 36.3-85.6 24.7-25.3 57.9-39.1 93.2-38.7 31.9.3 62.7 12.6 86 34.4 7.9 7.4 14.7 15.6 20.4 24.4 2 3.1 5.9 4.4 9.3 3.2 17.6-6.1 36.2-10.4 55.3-12.4 5.6-.6 8.8-6.6 6.3-11.6-32.5-64.3-98.9-108.7-175.7-109.9-110.9-1.7-203.3 89.2-203.3 199.9 0 62.8 28.9 118.8 74.2 155.5-31.8 14.7-61.1 35-86.5 60.4-54.8 54.7-85.8 126.9-87.8 204a8 8 0 008 8.2h56.1c4.3 0 7.9-3.4 8-7.7 1.9-58 25.4-112.3 66.7-153.5 29.4-29.4 65.4-49.8 104.7-59.7 3.9-1 6.5-4.7 6-8.7z"/></svg>';
+const projects = ['CBAI AI 视觉内容平台 Phase 2 实施', 'PPT 生成工作台 v2.1：生成页交互', 'CBAI AI 视觉内容平台 Phase 0 调研'];
+const shared = [['排查会话问题','1m',true],['runner 离线与恢复通知','5d'],['排查 Orbit 未使用提示来源','5d'],['卡片推送时间仍未添加','5d'],['通知开关与缓存问题','6d'],['Link Gateway 设计方案解析','16d'],['用户反馈处理','16d'],['提示词优化咨询','16d']];
+const dot = (on) => `<span class="tp-ico tp-project-mark"><span class="tp-list-dot${on ? ' running' : ''}"></span></span>`;
+const head = (name, n) => `<div class="tp-group-head"><span class="tp-group-name">${name}</span><span class="tp-count">${n}</span></div>`;
+const rail = (mark) => `<div class="b-rail">
+  <div class="tp-group">${head('Projects', 3)}${projects.map((t, i) => `<div class="tp-item">${dot(i === 0)}<span class="tp-label">${t}</span></div>`).join('')}</div>
+  <div class="tp-divider" style="background:transparent"></div>
+  <div class="tp-group">${head('Shared with me', 11)}${shared.map(([t, when, on]) => `<div class="tp-item tp-guest-session">${mark(on)}<span class="tp-label">${t}</span><span class="tp-guest-session-time">${when}</span></div>`).join('')}</div>
+  <div class="b-edge"></div>
+</div>`;
+const cols = [
+  ['Now', '', () => '', '<b>Two left edges.</b> The Projects titles start after the dot; the Shared with me titles start at the row\'s padding, 26px to the left, and look like a different kind of list.'],
+  ['A · state dot (recommended)', 'rec', (on) => dot(on), '<b>The Project dot\'s grammar.</b> Grey when the session is idle; the brand colour, pulsing, while a turn is running (its phase is RUNNING). One left edge, and you can see which shared session is doing something now.'],
+  ['B · shared glyph', '', () => `<span class="tp-ico">${team}</span>`, '<b>A fixed "shared" icon.</b> Aligned, but the same people glyph on every row says only what the group heading already says, and it is heavier than the Projects dots above it.'],
+];
+document.getElementById('rails').innerHTML = cols.map(([t, cls, mark, cap]) => `<div class="b-col"><span class="b-tag ${cls}">${t}</span>${rail(mark)}<div class="b-cap">${cap}</div></div>`).join('');
+</script>
+</body></html>

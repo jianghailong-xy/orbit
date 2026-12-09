@@ -1,4 +1,7 @@
 import { RUN_QUESTION_PREFIX } from './run-question';
+import { LANDING_FIX_TURN_KEY_PREFIX } from './landing-fix-turn-key';
+import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
+import { REPLY_FILE_WAKE_TURN_PREFIX } from '../runner-api/reply-file-wake';
 import { BadRequestException } from '@nestjs/common';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
 
@@ -83,12 +86,22 @@ export const EVIDENCE_REVIEW_TURN_KEY_PREFIX = 'evidence-review:v1:';
 export const EVIDENCE_SEND_BACK_TURN_KEY_PREFIX = 'evidence-send-back:v1:';
 
 /**
+ * The namespace a standalone task's failure (outside any project) is handed to the session that
+ * created the task in (tasks/task-failure-to-creator.ts). Keyed by failure kind and source row id,
+ * so a caller naming one would take that failure's only delivery.
+ */
+export const TASK_FAILURE_TURN_KEY_PREFIX = 'task-failure:v1:';
+
+/**
  * The namespace an exception item is handed to its coordinator in (projects/project-open-item.ts
  * `openItemTurnId`), and the item is read back off the key wherever the turn is drawn — the card on
  * the queue and on the echo (sessions/turn-cards.ts). A caller naming a key in it names an item by id.
  * Spelled here for the reason the reply prefix is.
  */
 export const OPEN_ITEM_TURN_KEY_PREFIX = 'open-item:v1:';
+
+/** The landing-fix namespace (§12.5 W6), spelled in `landing-fix-turn-key.ts` and reserved here with the rest. */
+export { LANDING_FIX_TURN_KEY_PREFIX };
 
 /** Every prefix a caller's own `clientTurnId` may not start with. */
 const RESERVED_TURN_KEY_PREFIXES = [
@@ -102,11 +115,18 @@ const RESERVED_TURN_KEY_PREFIXES = [
   OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX,
   EVIDENCE_REVIEW_TURN_KEY_PREFIX,
   EVIDENCE_SEND_BACK_TURN_KEY_PREFIX,
+  TASK_FAILURE_TURN_KEY_PREFIX,
   // A shell turn under it is delivered to the runner as the task's EXECUTABLE acceptance command
   // (`taskAcceptance`), which the runner executes itself even where a person's `!` shell is refused
   // (DeepSeek Harness, P5), and whose exit code is judged against the task. Only the server queues one.
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   OPEN_ITEM_TURN_KEY_PREFIX,
+  // Its turn revives a session that ended because its task was done; a caller naming it would buy that.
+  LANDING_FIX_TURN_KEY_PREFIX,
+  // Its turn's end merges the session again (docs/design/protected-branch-landing.md §4.6, D5); only the server queues one.
+  PULL_REQUEST_FIX_TURN_KEY_PREFIX,
+  // Its turn is drawn as Orbit's, and a reply is corrected once by its key (runner-api/reply-file-wake.ts).
+  REPLY_FILE_WAKE_TURN_PREFIX,
 ] as const;
 
 /**
@@ -155,6 +175,21 @@ export function assertClientTurnIdNotReserved(clientTurnId: string | undefined |
   if (reserved === OPEN_ITEM_TURN_KEY_PREFIX) {
     throw new BadRequestException(
       `clientTurnId must not start with "${OPEN_ITEM_TURN_KEY_PREFIX}" — that prefix is reserved for the exception items the server hands to a project's coordinator itself, each read back off its key. Choose your own key, such as a UUID.`,
+    );
+  }
+  if (reserved === LANDING_FIX_TURN_KEY_PREFIX) {
+    throw new BadRequestException(
+      `clientTurnId must not start with "${LANDING_FIX_TURN_KEY_PREFIX}" — that prefix is reserved for the failed landings the server hands to a task's own work session itself (docs/project-integration-line-contract.md §12.5 W6). Choose your own key, such as a UUID.`,
+    );
+  }
+  if (reserved === REPLY_FILE_WAKE_TURN_PREFIX) {
+    throw new BadRequestException(
+      `clientTurnId must not start with "${REPLY_FILE_WAKE_TURN_PREFIX}" — that prefix is reserved for the turns the server queues itself when a reply links a file its runner could not attach. Choose your own key, such as a UUID.`,
+    );
+  }
+  if (reserved === TASK_FAILURE_TURN_KEY_PREFIX) {
+    throw new BadRequestException(
+      `clientTurnId must not start with "${TASK_FAILURE_TURN_KEY_PREFIX}" — that prefix is reserved for the standalone task failures the server hands to the session that created a task itself. Choose your own key, such as a UUID.`,
     );
   }
   if (reserved) {

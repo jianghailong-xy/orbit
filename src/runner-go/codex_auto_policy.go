@@ -21,7 +21,7 @@ type codexAutoApprovalContext struct {
 
 func codexAutoApprovalContextFor(execDir, upDir string, readOnlyRoots ...string) codexAutoApprovalContext {
 	return codexAutoApprovalContext{
-		workspaceRoots: []string{execDir, upDir},
+		workspaceRoots: append([]string{execDir, upDir}, driveGrantRoots()...),
 		tempRoots:      []string{upDir},
 		readOnlyRoots:  append([]string(nil), readOnlyRoots...),
 	}
@@ -30,6 +30,14 @@ func codexAutoApprovalContextFor(execDir, upDir string, readOnlyRoots ...string)
 func codexRuntimeWorkspaceRoots(permissionMode string, job *ClaimedSession, execDir, upDir string) []string {
 	roots := []string{execDir, upDir}
 	if permissionMode == "auto" {
+		// Only the drive's own path, never the /run/orbit-drive parent or the ~/Drive link: Codex's command sandbox
+		// (bwrap) is built per command, so it needs no parent to follow a remount, and it fails the command outright
+		// on a parent the agent cannot write ("Can't create file .../.git") or on a root that is a symlink ("crosses
+		// writable symlink"). Measured live in drive-mount.pg.e2e.ts row 56. The approval classifier below still knows
+		// the other spellings.
+		if driveMounted() {
+			roots = append(roots, driveMountPath)
+		}
 		if job != nil && job.WT != nil && job.WT.RepoDir != "" {
 			// A linked worktree stores its index and worktree metadata in the shared repository's
 			// .git directory. Grant that metadata directory alone so local git commands do not
@@ -46,6 +54,10 @@ func codexRuntimeWorkspaceRoots(permissionMode string, job *ClaimedSession, exec
 }
 
 func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upDir string) map[string]interface{} {
+	if codexCloudSandboxOff(permissionMode) {
+		// On Orbit Cloud the Pod is the sandbox (codex_cloud_sandbox.go).
+		return map[string]interface{}{"type": "dangerFullAccess"}
+	}
 	if permissionMode == "auto" {
 		return map[string]interface{}{
 			"type":          "workspaceWrite",
@@ -57,6 +69,15 @@ func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upD
 		return map[string]interface{}{"type": "readOnly", "networkAccess": false}
 	}
 	return map[string]interface{}{"type": "dangerFullAccess"}
+}
+
+// codexThreadSandboxMode is codexSandboxMode on this runner: Auto and the read-only runs with Codex's sandbox
+// off on Orbit Cloud, where the Pod is the sandbox (codex_cloud_sandbox.go).
+func codexThreadSandboxMode(permissionMode string) string {
+	if codexCloudSandboxOff(permissionMode) {
+		return "danger-full-access"
+	}
+	return codexSandboxMode(permissionMode)
 }
 
 func codexSandboxMode(permissionMode string) string {
@@ -116,6 +137,20 @@ func codexAutoApproval(request codexApprovalRequest, params map[string]interface
 	if (codexAutoCommandTargetsOutsideRoots(command, cwd, autoContext.workspaceRoots) && !readOnlyGit) ||
 		codexAutoCommandNeedsApproval(command, autoContext.tempRoots) {
 		return false, false
+	}
+	// A command in a Windows shell is also read the way that shell reads it (codex_auto_powershell.go), its git paths
+	// included: there a backslash separates a path, where the POSIX reading above takes it for an escape and reads
+	// `git -C C:\other commit` as a directory inside the workspace.
+	if codexAutoWindowsCommandNeedsApproval(command) {
+		return false, false
+	}
+	if kind, body, _ := codexWindowsShellCommand(command); kind != windowsShellNone || codexCommandInPowerShellHere(command) {
+		if kind == windowsShellNone {
+			body = command
+		}
+		if codexAutoCommandTargetsOutsideRoots(strings.ReplaceAll(body, `\`, `\\`), cwd, autoContext.workspaceRoots) {
+			return false, false
+		}
 	}
 	return true, true
 }

@@ -1,4 +1,5 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 
 import type { CoordinatorWakeEvent, WakeFact } from './coordinator-wake';
 import {
@@ -39,6 +40,11 @@ import {
   TASK_EXCEPTION_CONSUMER,
   TaskExceptionInputProducer,
 } from './task-exception-input.producer';
+import { ProjectMergedProducer } from './project-merged.producer';
+import {
+  LandingWorkReadyProducer,
+  type LandingWorkReadyDelivery,
+} from './landing-work-ready.producer';
 import { TaskRunStoppedProducer, type RunStop } from './task-run-stopped.producer';
 import { WakeDispositionService, type WakeSpend } from './wake-disposition.service';
 
@@ -87,6 +93,8 @@ const ALLOW_COMMITTED_INPUT: WakeAuthorizer = async () => ({ allowed: true });
  */
 @Injectable()
 export class CompletionInputRouter {
+  private readonly logger = new Logger(CompletionInputRouter.name);
+
   constructor(
     private readonly wakes: CoordinatorWakeService,
     private readonly settled: ProjectTasksSettledProducer,
@@ -123,6 +131,27 @@ export class CompletionInputRouter {
      * router built by hand without it, a run that stops tells nobody, as it always did.
      */
     @Optional() private readonly stoppedRuns?: TaskRunStoppedProducer,
+    /**
+     * Finds the service that offers a project branch's tip to its owner (M-F1), asked again after a
+     * finish that decided a deferred landing (§12.15 P-M1). Found at the call and imported there, as
+     * the session end's `routeSettledFacts` finds this router: a value import of that service's file
+     * closes a ring back to this one (through `MergeReceiptService` and `ProjectFuseService`), and
+     * ProjectsModule, which provides it, imports this module. `@Optional()` and last, for the reason
+     * the seventh gives: a router built by hand without it logs an error naming the projects it
+     * could not ask about (`considerPromotionAfterSettledWork`).
+     */
+    @Optional() private readonly moduleRef?: ModuleRef,
+    /**
+     * The tenth door's producer, `PROJECT_MERGED_INTO_UPSTREAM`'s. `@Optional()` and last, for the
+     * reason the seventh gives: for a router built by hand without it, a merge tells nobody, as it
+     * did before. The module provides it.
+     */
+    @Optional() private readonly merges?: ProjectMergedProducer,
+    /**
+     * Agent-First Landing §5.1 (`LANDING_WORK_READY`): wakes the standing Coordinator when staged
+     * code tasks have settled with unlanded commits and no covering live `ProjectLandingCandidate`.
+     */
+    @Optional() private readonly landingWorkReady?: LandingWorkReadyProducer,
   ) {}
 
   /**
@@ -204,8 +233,8 @@ export class CompletionInputRouter {
 
   /**
    * The evidence ledger's own door: one committed completion-evidence revision — delivered to the
-   * standing coordinator conversation to DECIDE when the project is Automatic and that conversation
-   * can decide it, and otherwise recorded against its named consumer and said to nobody.
+   * standing coordinator conversation to DECIDE when that conversation can decide it, and otherwise
+   * recorded against its named consumer and said to nobody.
    *
    * WHY THE CONSUMER IS STILL `JUDGMENT_REQUEST_DERIVER`
    * ===================================================
@@ -213,8 +242,8 @@ export class CompletionInputRouter {
    * always said and what the CHECK still accepts, and how a question reaches a person is not a
    * reason to rewrite the vocabulary of rows already written.
    *
-   * WHY A PROJECT THAT IS NOT AUTOMATIC IS TOLD NOTHING
-   * ==================================================
+   * WHY A REVISION NO COORDINATOR CAN DECIDE IS TOLD TO NOBODY
+   * ==========================================================
    * Until 2026-09-10 this door also put every revision on the conversation coordinating the
    * project, as a turn telling the model to ask the account owner through `AskUserQuestion` and
    * record the answer. Only the owner's answer settled the question, so that turn could do nothing
@@ -223,26 +252,33 @@ export class CompletionInputRouter {
    * with its turn. The question is drawn straight from the read that derives it from the rows —
    * `readPendingEvidenceJudgments`, behind `GET /api/tasks/evidence-decisions/pending` — and
    * answered at `POST /tasks/:taskId/evidence/decision`, the same decision door the runner's tool
-   * reaches. That is still the whole story for a project whose coordinator switch is off:
-   * `decision-facts-no-coordinator-turn.pg.spec.ts` holds that this door writes it no turn.
+   * reaches. That is still the whole story for a revision no coordinator conversation can decide:
+   * it is the owner's card, and no conversation is sent a turn to relay it.
    *
    * WHY AN AUTOMATIC PROJECT'S COORDINATOR IS TOLD, AND TOLD TO DECIDE (2026-09-29)
    * ==============================================================================
    * The premise of 09-10 — only the owner can answer — is not the product's rule: concluding a
    * verdict from evidence is COORDINATOR_BOUNDED in `coordinator-authority.ts`, and from 09-14 to
-   * 09-29 the owner pressed 96 of the 100 evidence cards in Automatic projects. So when the project
-   * is Automatic, `CompletionEvidenceProducer` queues the revision on the standing conversation for
-   * the coordinator itself to decide with `task_evidence_decide` — not to relay — and the owner's
-   * read holds that revision back for the project's `exceptionEscalationSeconds` after delivery.
-   * A revision it cannot deliver (switch, fuse, no conversation or an ended one) or one that
+   * 09-29 the owner pressed 96 of the 100 evidence cards in Automatic projects. So
+   * `CompletionEvidenceProducer` queues the revision on the standing conversation — in every project,
+   * since every project is Automatic (2026-12-04) — for the coordinator itself to decide with `task_evidence_decide` — not to relay — and the owner's
+   * read holds that revision back while the coordinator holds it (`coordinatorHolds`, no deadline).
+   * A revision it cannot deliver (a fuse, no conversation or an ended one) or one that
    * conversation cannot decide is the owner's card at once, exactly as before;
-   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves.
+   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves. One recorded here is handed to
+   * the project's coordinator conversation later, once that conversation can decide it
+   * (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED).
    */
   async routeCompletionEvidence(
     fact: WakeFact,
   ): Promise<CompletionInputRouteOutcome | CoordinatorDeliveryOutcome> {
     const delivered = await this.evidence?.deliver(fact);
     return delivered ?? this.route(fact, 'JUDGMENT_REQUEST_DERIVER');
+  }
+
+  /** Retry finished-looking notifications after recovery and on the leader's tick. */
+  async deliverLooksFinishedOwedTo(sessionId?: string): Promise<void> {
+    await this.settled.deliverOwedTo(sessionId);
   }
 
   /**
@@ -266,6 +302,57 @@ export class CompletionInputRouter {
     projectIds: ReadonlyArray<string | null | undefined>,
   ): Promise<SettledProjectDelivery[]> {
     return this.settled.afterCommit(projectIds);
+  }
+
+  /**
+   * §12.15 P-M1, for a finish that cannot reach `TasksService` (the reaper, the session end): the
+   * project facts a DONE task's settled work re-derives once its landing is decided — the settled
+   * fact the deferred landing held (`landingDeferred`), then the two criterion facts. Each step
+   * reads committed rows and is idempotent on the wake ledger; failures are logged, since the
+   * finish is already committed and the next delivery derives the same facts.
+   */
+  async routeSettledWork(
+    projectIds: ReadonlyArray<string | null | undefined>,
+  ): Promise<void> {
+    await this.considerPromotionAfterSettledWork(projectIds);
+    for (const [name, door] of [
+      ['settled-project', () => this.routeSettledProjects(projectIds)],
+      ['ready-criteria', () => this.routeReadyCriteria(projectIds)],
+      ['unlanded-criteria', () => this.routeUnlandedCriteria(projectIds)],
+      ['landing-work-ready', () => this.routeLandingWorkReady(projectIds)],
+    ] as const) {
+      await door().catch((e) =>
+        this.logger.warn(`${name} delivery after settled work failed: ${e?.message ?? e}`));
+    }
+  }
+
+  /**
+   * §12.15 P-M1, M-F1: a deferred landing held the project's promotion candidate back
+   * (`landingDeferred`), and the finish that decided it may have queued nothing — an empty branch — so
+   * no landing result would ever ask again. Asked here, after that finish commits and before the
+   * settled facts, which must read the check this may queue as work still in flight (the order
+   * `afterIntegrationResult` keeps). A finish that queued a landing makes no candidate here: its
+   * landing's result asks once it lands. The service logs and swallows its own failures; a service
+   * this router cannot find is logged as an error naming the projects.
+   */
+  async considerPromotionAfterSettledWork(
+    projectIds: ReadonlyArray<string | null | undefined>,
+  ): Promise<void> {
+    const ids = [...new Set(projectIds.filter((id): id is string => !!id))];
+    if (ids.length === 0) return;
+    // A lookup that does not resolve leaves the project with no candidate and nothing that would ask
+    // again, so it is an error naming the projects, never a quiet return.
+    let promotions: { considerCandidate(projectId: string): Promise<unknown> };
+    try {
+      if (!this.moduleRef) throw new Error('this router was built without a module graph');
+      const { ProjectPromotionService } = await import('./project-promotion.service.js');
+      promotions = this.moduleRef.get(ProjectPromotionService, { strict: false });
+    } catch (e) {
+      this.logger.error(`promotion candidate not considered after settled work for project ${ids.join(', ')}: `
+        + `ProjectPromotionService not found (${(e as Error)?.message ?? e})`);
+      return;
+    }
+    for (const projectId of ids) await promotions.considerCandidate(projectId);
   }
 
   /**
@@ -452,6 +539,35 @@ export class CompletionInputRouter {
     projectIds: ReadonlyArray<string | null | undefined>,
   ): Promise<SettledUnmergedDelivery[]> {
     return this.unmerged ? this.unmerged.afterCommit(projectIds) : [];
+  }
+
+  /**
+   * The tenth door: one of the project's promotions reached MERGED.
+   *
+   * Not through `spend`, for the eighth door's reason: whether the coordinator hears of a merge does
+   * not turn on any one criterion's coverage. Every merge is told, and the producer hands it to the
+   * conversation coordinating the project under its own authorizer.
+   */
+  async routeMergedPromotion(promotionId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    return this.merges ? this.merges.afterMerge(promotionId) : null;
+  }
+
+  /**
+   * Agent-First Landing §7.1 (rev 47): tell the project's coordinator when a
+   * `ProjectLandingCandidate` reaches `LANDED` on `upstreamRef`.
+   */
+  async routeMergedCandidate(candidateId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    return this.merges ? this.merges.afterCandidateLanded(candidateId) : null;
+  }
+
+  /**
+   * Agent-First Landing §5.1: emit deduped `LANDING_WORK_READY` wakes when staged code tasks have
+   * settled with unlanded commits and no live `ProjectLandingCandidate` covers them.
+   */
+  async routeLandingWorkReady(
+    projectIds: ReadonlyArray<string | null | undefined>,
+  ): Promise<LandingWorkReadyDelivery[]> {
+    return this.landingWorkReady ? this.landingWorkReady.afterCommit(projectIds) : [];
   }
 }
 

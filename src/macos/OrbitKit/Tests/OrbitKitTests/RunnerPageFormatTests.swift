@@ -136,7 +136,7 @@ final class RunnerPageFormatTests: XCTestCase {
     }
 
     func testManagedFirstKeepsTheSavedOrderWithoutAManagedRunner() throws {
-        let runners = [try macMini(), try runner(Self.wikovaJSON, ["name": "orbit-managed"])]
+        let runners = [try macMini(), try runner(Self.wikovaJSON, ["name": "orbit-cloud"])]
         XCTAssertEqual(RunnerPageFormat.managedFirst(runners, managedRunnerID: nil), runners)
     }
 
@@ -172,6 +172,17 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.statusLine(neverSeen, now: now), "Offline")
     }
 
+    func testTheLocationIsTheCountryItsIPIsIn() throws {
+        XCTAssertNil(RunnerPageFormat.location(try wikova()), "no check has decided: nothing is shown")
+        let japan: [String: Any] = ["verdict": "allowed", "country": "JP", "regionCode": NSNull(), "name": "Japan",
+                                    "viaProxy": false, "checkedAt": "2026-09-28T11:57:00Z"]
+        XCTAssertEqual(RunnerPageFormat.location(try runner(Self.wikovaJSON, ["region": japan])), "📍 Japan")
+        var proxied = japan
+        proxied["viaProxy"] = true
+        XCTAssertEqual(RunnerPageFormat.location(try runner(Self.wikovaJSON, ["region": proxied])),
+                       "📍 Japan (via proxy)")
+    }
+
     func testDrainingAndAFullMachine() throws {
         // A machine that drains is online, its dot green, as the web's card draws it.
         let draining = try runner(Self.wikovaJSON, ["status": "DRAINING"])
@@ -205,6 +216,44 @@ final class RunnerPageFormatTests: XCTestCase {
         let offline = RunnerAttention.runnerAttention(runner: mini, workspaces: [],
                                                       nowMs: RunnerPageFormat.nowMs(now), latestVersion: "0.1.197")
         XCTAssertNil(RunnerPageFormat.listTone(offline), "an offline row has no third line to colour")
+    }
+
+    /// machines-list-quiet-attention: red only for a machine nothing can run on; an engine signed out
+    /// beside others that still run is amber in the list.
+    func testTheListLineIsRedOnlyWhenNothingCanRun() throws {
+        let nowMs = RunnerPageFormat.nowMs(now)
+        let claudeOut = try runner(Self.wikovaJSON, ["planUsage": NSNull(), "engines": [
+            ["engine": "claude", "installed": true, "auth": "no"],
+            ["engine": "kimi", "installed": true, "auth": "yes"]]])
+        let some = RunnerAttention.runnerAttention(runner: claudeOut, workspaces: try workspaces(), nowMs: nowMs, latestVersion: "0.1.197")
+        XCTAssertEqual(some.first?.kind, .engineSignedOut)
+        XCTAssertEqual(some.first?.tone, .bad, "the machine's own page keeps it red")
+        XCTAssertEqual(RunnerPageFormat.listTone(some), .warn)
+
+        let allOut = try runner(Self.wikovaJSON, ["planUsage": NSNull(), "engines": [
+            ["engine": "claude", "installed": true, "auth": "no"],
+            ["engine": "kimi", "installed": true, "auth": "no"]]])
+        let none = RunnerAttention.runnerAttention(runner: allOut, workspaces: [], nowMs: nowMs, latestVersion: "0.1.197")
+        XCTAssertTrue(none.contains { $0.kind == .noCliSignedIn })
+        XCTAssertEqual(RunnerPageFormat.listTone(none), .bad)
+    }
+
+    /// machines-list-quiet-attention, A: the first thing in place of the engines' summary, "+1" for the rest.
+    func testTheAttentionTakesTheSummarysPlaceOnTheSecondLine() throws {
+        let wikova = try wikova()
+        let items = RunnerAttention.runnerAttention(runner: wikova, workspaces: try workspaces(),
+                                                    nowMs: RunnerPageFormat.nowMs(now), latestVersion: "0.1.197")
+        let line = try XCTUnwrap(MachinesAndModels.attentionLine(wikova, items: items))
+        XCTAssertEqual(line.lead, "4 / 12 running · ")
+        XCTAssertEqual(line.attention, items[0].short)
+        XCTAssertEqual(line.more, "+1")
+        XCTAssertNil(MachinesAndModels.attentionLine(wikova, items: []))
+        XCTAssertNil(MachinesAndModels.attentionLine(wikova, items: Array(items.prefix(1)))?.more)
+
+        let mini = try macMini()
+        let offline = RunnerAttention.runnerAttention(runner: mini, workspaces: [],
+                                                      nowMs: RunnerPageFormat.nowMs(now), latestVersion: "0.1.197")
+        XCTAssertNil(MachinesAndModels.attentionLine(mini, items: offline), "an offline row keeps its summary")
     }
 
     // MARK: Needs Attention
@@ -746,6 +795,7 @@ final class RunnerPageFormatTests: XCTestCase {
                        "curl -fsSL https://orbitd.io/install.sh | bash")
         XCTAssertEqual(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io"),
                        "irm https://orbitd.io/install.ps1 | iex")
+        XCTAssertEqual(RunnerPageCopy.RUNNER_WINDOWS_NOTE, "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")
         XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["macOS", "Linux", "Windows"])
     }
 

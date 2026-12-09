@@ -131,8 +131,8 @@ docker compose up -d apiserver    # 只重建 apiserver；web、postgres、gatew
 ```sql
 -- 最近 7 天：各工具里「读 Orbit 并 sleep」的命令数
 WITH c AS (
-  SELECT name, coalesce(input->>'command', '') AS cmd FROM tool_call
-   WHERE started_at > now() - interval '7 days' AND name IN ('Bash', 'Monitor', 'mcp__orbit__bg_run')
+  SELECT payload->>'name' AS name, coalesce(payload->'input'->>'command', '') AS cmd FROM run_event
+   WHERE type = 'tool_use' AND created_at > now() - interval '7 days' AND payload->>'name' IN ('Bash', 'Monitor', 'mcp__orbit__bg_run')
 )
 SELECT name,
        count(*) FILTER (WHERE
@@ -144,15 +144,16 @@ SELECT name,
   FROM c GROUP BY 1;
 
 -- 最近 7 天：原生等待的调用数
-SELECT name, count(*) FROM tool_call
- WHERE started_at > now() - interval '7 days'
-   AND name IN ('mcp__orbit__task_await', 'mcp__orbit__session_await', 'mcp__orbit__watch_create')
+SELECT payload->>'name' AS name, count(*) FROM run_event
+ WHERE type = 'tool_use' AND created_at > now() - interval '7 days'
+   AND payload->>'name' IN ('mcp__orbit__task_await', 'mcp__orbit__session_await', 'mcp__orbit__watch_create')
  GROUP BY 1;
 
--- 最近 7 天：被 bg-guard 拒绝的轮询（被拒的调用记为 is_error，output 里是拒绝文案；演练 G2 实测）
-SELECT name, count(*) FROM tool_call
- WHERE started_at > now() - interval '7 days' AND is_error
-   AND output::text LIKE '%Orbit holds that wait on its server%'
+-- 最近 7 天：被 bg-guard 拒绝的轮询（被拒的调用的 tool_result 事件带 isError，content 里是拒绝文案；演练 G2 实测）
+SELECT u.payload->>'name' AS name, count(*)
+  FROM run_event r JOIN run_event u ON u.session_id = r.session_id AND u.type = 'tool_use' AND u.payload->>'id' = r.payload->>'toolUseId'
+ WHERE r.type = 'tool_result' AND r.created_at > now() - interval '7 days' AND (r.payload->>'isError')::boolean
+   AND r.payload->>'content' LIKE '%Orbit holds that wait on its server%'
  GROUP BY 1;
 ```
 

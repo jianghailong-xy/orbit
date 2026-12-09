@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -45,6 +48,7 @@ import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectorySession
 import io.orbitd.android.directory.LandingsWindow
@@ -79,6 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // A project's Landings window (owner 2026-10-27, docs/mocks/landings-one-window; contract §2.9 LS6 and §3.6, revision 28; web
 // `ProjectLandingsWindow.tsx`): every landing the project has had, read like a conversation — the settled ones by day, oldest at the
@@ -102,6 +107,8 @@ internal class LandingsWindowState(focus: JsonObject?) {
     var rows by mutableStateOf<List<DirectorySession>>(emptyList())
     /** Its merges into main (`promotions/merged`). */
     var merged by mutableStateOf<List<JsonObject>>(emptyList())
+    /** Agent-First Landing candidates (`GET /projects/:id/landings`). */
+    var candidates by mutableStateOf<List<ProjectLandingCandidate>>(emptyList())
     /** Both lists have answered once; the last read of them failed. */
     var listed by mutableStateOf(false)
     var listFailed by mutableStateOf(false)
@@ -211,6 +218,7 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
     }
     suspend fun readMerged() {
         attempt { projects.mergedPromotions(projectId) }?.let { state.merged = it }
+        attempt { projects.landings(projectId) }?.let { state.candidates = it.candidates }
         state.mergesRead = true
     }
     /** A card whose read says it settled moves into its day: the lists and the merges are read again at once. */
@@ -218,7 +226,8 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
     /** Whether a landing is in hand, as the window's state says when a poll asks: a row not settled, or a card whose own read says so
      * (the landing the window was opened on may be no row yet). */
     fun inHand() = state.rows.any { row -> row.landing?.let { (it.state ?: if (it.settledAt != null) "SETTLED" else "IN_FLIGHT") != "SETTLED" } == true } ||
-        state.cards.values.any { it.view != null && it.view.settledAt == null }
+        state.cards.values.any { it.view != null && it.view.settledAt == null } ||
+        state.candidates.any { !it.isTerminal }
 
     LaunchedEffect(state) {
         if (focusId != null && state.focus == null) launch {
@@ -363,6 +372,8 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
             LandingMenuAction.OPEN_TASK -> view?.taskId?.let { open(OrbitRoute(Destination.TASK, it, origin = Origin.LINK)) }
             LandingMenuAction.OPEN_SOURCE_SESSION -> view?.currentAttempt?.sourceSessionId?.let { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LINK)) }
             LandingMenuAction.OPEN_COORDINATOR -> coordinator?.let { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LINK)) }
+            LandingMenuAction.OPEN_WORK_SESSION -> (state.cards[id] ?: state.records[id])?.workSession?.sessionId
+                ?.let { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LINK)) }
             LandingMenuAction.REVIEW_CARD -> if (view == null || view.settledAt != null) receipt = promotion
                 else view.promotionId?.let { review = it; scope.launch { merge.load(force = true) } }
             else -> press(id, action)
@@ -377,7 +388,7 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
             IconButton(onClick = { barMenu = true }, modifier = Modifier.testTag("landings-more")) {
                 Icon(painterResource(R.drawable.ic_more), "More actions")
             }
-            DropdownMenu(barMenu, { barMenu = false }, Modifier.testTag("landings-menu")) {
+            OrbitDropdownMenu(barMenu, { barMenu = false }, Modifier.testTag("landings-menu")) {
                 state.coordinatorId?.let { id ->
                     DropdownMenuItem(text = { Text(LandingSessionCopy.OPEN_COORDINATOR) }, modifier = Modifier.testTag("landings-menu:coordinator"),
                         onClick = { barMenu = false; open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) })
@@ -390,6 +401,40 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
     val onLog: (String) -> (suspend (LandingLogSelectors, String?) -> LandingLogPage?) = { id ->
         { selectors, cursor -> LandingSessionReads.log(api, id, selectors, cursor) }
     }
+    val openSession: (String) -> Unit = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId, origin = Origin.LINK)) }
+    val approveCandidate: suspend (ProjectLandingCandidate) -> String? = { c ->
+        try {
+            val updated = projects.approveLandingCandidate(projectId, c.id, c.candidateTreeSha.orEmpty(), c.policyRevision)
+            if (updated != null) state.candidates = state.candidates.map { if (it.id == updated.id) updated else it }
+            settled()
+            null
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (err: Exception) { failureReason(err) }
+    }
+    val declineCandidate: suspend (ProjectLandingCandidate) -> String? = { c ->
+        try {
+            val updated = projects.declineLandingCandidate(projectId, c.id)
+            if (updated != null) state.candidates = state.candidates.map { if (it.id == updated.id) updated else it }
+            settled()
+            null
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (err: Exception) { failureReason(err) }
+    }
+    val cancelCandidate: suspend (ProjectLandingCandidate) -> String? = { c ->
+        try {
+            val updated = projects.cancelLandingCandidate(projectId, c.id)
+            if (updated != null) state.candidates = state.candidates.map { if (it.id == updated.id) updated else it }
+            settled()
+            null
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (err: Exception) { failureReason(err) }
+    }
+    val loadAttachment: suspend (String) -> ByteArray? = { fileId -> attempt { projects.attachmentBytes(fileId) } }
+    fun candidateFor(sessionId: String?): ProjectLandingCandidate? = sessionId?.let { sid ->
+        state.candidates.firstOrNull { c -> c.landingSessionId?.let { ObjectId.same(it, sid) } == true }
+    }
+    val matchedCandidateIds = (entries.mapNotNull { it.landingId }).mapNotNull { candidateFor(it)?.id }.toSet()
+    val standaloneCandidates = state.candidates.filter { it.id !in matchedCandidateIds }
     Column(Modifier.fillMaxSize().testTag("landings-window")) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("landings-window-list"), state = list,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)) {
@@ -416,28 +461,59 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
                                 row.promotion?.let { LandingMenuItem("review", LandingMenuAction.REVIEW_CARD, LandingSessionCopy.REVIEW_CARD) })
                             else record?.view?.let { LandingSessionModel.menuItems(it, LandingGates(), coordinator != null, row.promotion != null,
                                 nothingPushed = false) }
+                        val rowCandidate = record?.view?.candidate ?: candidateFor(row.sessionId)
                         LandingWindowRow(row, record, expanded, state.outlined == row.id, state.menu == row.id, menuItems, now, zone,
                             onToggle = { toggle(row.id) },
                             onMenu = { row.sessionId?.let(::readRecord); if (menuItems?.isEmpty() != true) state.menu = row.id },
                             onMenuDismiss = { state.menu = null },
                             onAction = { action -> act(row.id, record?.view, coordinator, row.promotion, action) },
-                            onLog = onLog(row.sessionId ?: row.key))
+                            onLog = onLog(row.sessionId ?: row.key),
+                            candidate = rowCandidate,
+                            onOpenSession = openSession,
+                            onApproveCandidate = approveCandidate,
+                            onDeclineCandidate = declineCandidate,
+                            onCancelCandidate = cancelCandidate,
+                            loadAttachment = loadAttachment)
                     }
                     is WindowItem.InHand -> GroupMessage(item.first, last = false, gap = 8.dp, gutter = 0.dp) {
                         val card = item.card
                         val read = state.cards[card.sessionId] ?: LandingSessionRead()
+                        val cardCandidate = read.view?.candidate ?: candidateFor(card.sessionId)
                         LandingWindowCard(card, read, card.sessionId in state.expanded, state.outlined == card.sessionId,
                             state.menu == card.sessionId, state.coordinatorId ?: read.coordinatorId, now, zone,
                             onToggle = { toggle(card.sessionId) },
                             onMenu = { state.menu = card.sessionId },
                             onMenuDismiss = { state.menu = null },
                             onAction = { action -> act(card.sessionId, read.view, state.coordinatorId ?: read.coordinatorId, read.currentPromotion(), action) },
-                            onLog = onLog(card.sessionId))
+                            onLog = onLog(card.sessionId),
+                            candidate = cardCandidate,
+                            onOpenSession = openSession,
+                            onApproveCandidate = approveCandidate,
+                            onDeclineCandidate = declineCandidate,
+                            onCancelCandidate = cancelCandidate,
+                            loadAttachment = loadAttachment)
+                    }
+                }
+            }
+            if (standaloneCandidates.isNotEmpty()) {
+                items(standaloneCandidates, key = { "candidate:${it.id}" }) { candidate ->
+                    Box(Modifier.padding(vertical = 6.dp)) {
+                        CandidateReceiptCard(
+                            candidate = candidate,
+                            onOpenSession = openSession,
+                            onApprove = approveCandidate,
+                            onDecline = declineCandidate,
+                            onCancel = cancelCandidate,
+                            loadAttachment = loadAttachment,
+                            now = now,
+                        )
                     }
                 }
             }
         }
-        LandingsFooter(state.coordinatorId) { state.coordinatorId?.let { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LINK)) } }
+        // Revision 42 (board ② c ③): while a landing is with its task's own session, the footer says who decides, in that order.
+        val sessionFirst = state.rows.any { it.landing?.state == "FIXING" } || state.cards.values.any { it.workSession?.held == true }
+        LandingsFooter(state.coordinatorId, sessionFirst) { state.coordinatorId?.let { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LINK)) } }
     }
     review?.let { promotionId -> ProjectMergeReviewSheet(merge, promotionId, null) { review = null } }
     receipt?.let { record -> PromotionReceiptSheet(record) { receipt = null } }
@@ -479,7 +555,13 @@ private fun outline(outlined: Boolean, shape: Shape): Modifier {
 @Composable
 private fun LandingWindowRow(row: LandingsWindowRow, record: LandingSessionRead?, expanded: Boolean, outlined: Boolean, menuOpen: Boolean,
     menuItems: List<LandingMenuItem>?, now: Instant, zone: ZoneId, onToggle: () -> Unit, onMenu: () -> Unit, onMenuDismiss: () -> Unit,
-    onAction: (LandingMenuAction) -> Unit, onLog: suspend (LandingLogSelectors, String?) -> LandingLogPage?) {
+    onAction: (LandingMenuAction) -> Unit, onLog: suspend (LandingLogSelectors, String?) -> LandingLogPage?,
+    candidate: ProjectLandingCandidate? = null,
+    onOpenSession: (String) -> Unit = {},
+    onApproveCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onDeclineCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onCancelCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    loadAttachment: (suspend (String) -> ByteArray?)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val view = record?.view
     val merge = row.tone == LandingsWindowTone.MERGE
@@ -508,7 +590,19 @@ private fun LandingWindowRow(row: LandingsWindowRow, record: LandingSessionRead?
         }
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = LANDING_LINE_INDENT, bottom = 6.dp).testTag("landing:record-panel"),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            candidate?.let {
+                CandidateReceiptCard(
+                    candidate = it,
+                    onOpenSession = onOpenSession,
+                    onApprove = onApproveCandidate,
+                    onDecline = onDeclineCandidate,
+                    onCancel = onCancelCandidate,
+                    loadAttachment = loadAttachment,
+                    now = now,
+                )
+            }
             if (merge) LandingReceiptBlock(LandingSessionModel.mergeReceipt(row.promotion, view))
+            view?.pullRequest?.let { LandingPullRequestCard(it, view.currentAttempt?.targetRef?.removePrefix("refs/heads/") ?: "main") }
             if (row.sessionId != null) {
                 if (view != null) {
                     LandingRecord(view, now, zone, onLog)
@@ -528,7 +622,13 @@ private fun LandingWindowRow(row: LandingsWindowRow, record: LandingSessionRead?
 @Composable
 private fun LandingWindowCard(card: LandingsWindowCard, read: LandingSessionRead, expanded: Boolean, outlined: Boolean, menuOpen: Boolean,
     coordinatorId: String?, now: Instant, zone: ZoneId, onToggle: () -> Unit, onMenu: () -> Unit, onMenuDismiss: () -> Unit,
-    onAction: (LandingMenuAction) -> Unit, onLog: suspend (LandingLogSelectors, String?) -> LandingLogPage?) {
+    onAction: (LandingMenuAction) -> Unit, onLog: suspend (LandingLogSelectors, String?) -> LandingLogPage?,
+    candidate: ProjectLandingCandidate? = null,
+    onOpenSession: (String) -> Unit = {},
+    onApproveCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onDeclineCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onCancelCandidate: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    loadAttachment: (suspend (String) -> ByteArray?)? = null) {
     val view = read.view
     val attemptCard = view?.let { LandingSessionModel.attemptCard(it, now, read.updatedAt, read.failed, read.facts(), zone) }
     val outcome = view?.let { LandingSessionModel.outcomeCard(it, read.currentPromotion(), zone) }
@@ -540,18 +640,28 @@ private fun LandingWindowCard(card: LandingsWindowCard, read: LandingSessionRead
     val menuItems = view?.let { LandingSessionModel.menuItems(it, gates, coordinatorId != null, read.currentPromotion() != null, nothingPushed) }
     // A landing that waits for a decision carries the doors to the people who make it (board 02 d): the coordinator, and the task (or
     // the round's own card). A timed-out one has its own doors.
-    val waitDoors = if (view == null || card.state != "AWAITING_DECISION" || view.settledAt != null || attemptCard?.timedOut == true) emptyList()
+    // Revision 42 (§12.7, board ② c, d): the task's own session has the failure — Fixing, with that session's door first — or handed it
+    // back, when the coordinator's doors carry that session's too.
+    val work = read.workSession
+    val fixing = work?.takeIf { it.held && view?.settledAt == null }
+    val handedBack = work?.takeIf { !it.held && fixing == null && card.state == "AWAITING_DECISION" && view?.settledAt == null }
+    val hasTask = view?.subject == "TASK" && !view.taskId.isNullOrEmpty()
+    val waitDoors = if (view == null || view.settledAt != null || attemptCard?.timedOut == true) emptyList()
+        else if (fixing != null) listOfNotNull(LandingMenuAction.OPEN_WORK_SESSION, LandingMenuAction.OPEN_TASK.takeIf { hasTask })
+        else if (card.state != "AWAITING_DECISION") emptyList()
         else listOfNotNull(
             LandingMenuAction.OPEN_COORDINATOR.takeIf { coordinatorId != null },
-            LandingMenuAction.OPEN_TASK.takeIf { view.subject == "TASK" && !view.taskId.isNullOrEmpty() },
+            LandingMenuAction.OPEN_WORK_SESSION.takeIf { handedBack != null },
+            LandingMenuAction.OPEN_TASK.takeIf { hasTask },
             LandingMenuAction.REVIEW_CARD.takeIf { view.subject == "PROMOTION" && read.currentPromotion() != null })
     val toggle by rememberUpdatedState(onToggle)
     val menu by rememberUpdatedState(onMenu)
     val settled = view?.settledAt != null
     val running = !settled && attempt?.state == "RUNNING" && !attempt.timedOut
     val timedOut = !settled && attempt?.timedOut == true
-    val waiting = !settled && card.state == "AWAITING_DECISION"
-    // What needs a look stays open: a landing that runs, waits for a decision or timed out (docs/mocks/landings-chat-tools-native g).
+    val waiting = !settled && (card.state == "AWAITING_DECISION" || card.state == "FIXING")
+    // What needs a look stays open: a landing that runs, waits for a decision, is being fixed or timed out
+    // (docs/mocks/landings-chat-tools-native g).
     val open = expanded || running || waiting || timedOut
     Column(Modifier.fillMaxWidth().then(outline(outlined, RoundedCornerShape(14.dp))).testTag("landing-entry:${card.sessionId}"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -569,12 +679,27 @@ private fun LandingWindowCard(card: LandingsWindowCard, read: LandingSessionRead
                         onClick { toggle(); true }
                         onLongClick("Landing actions") { menu(); true }
                     }.testTag("landing:card-line"),
-                taskName = card.title, expanded = open, waitDoors = waitDoors)
+                taskName = card.title, expanded = open, waitDoors = waitDoors, fixing = fixing, handedBack = handedBack)
             LandingEntryMenu(menuOpen && menuItems?.isEmpty() != true, menuItems, onMenuDismiss, onAction)
         }
         read.refusal?.let { refusal ->
             Text(refusal, Modifier.padding(horizontal = 4.dp).testTag("landing:refusal"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
+        }
+        view?.pullRequest?.let { LandingPullRequestCard(it, attempt?.targetRef?.removePrefix("refs/heads/") ?: "main") }
+        candidate?.let {
+            CandidateReceiptCard(
+                candidate = it,
+                onOpenSession = onOpenSession,
+                onApprove = onApproveCandidate,
+                onDecline = onDeclineCandidate,
+                onCancel = onCancelCandidate,
+                loadAttachment = loadAttachment,
+                routedTaskTitle = read.taskTitle,
+                routedSessionId = fixing?.sessionId,
+                routedRound = fixing?.round,
+                now = now,
+            )
         }
         if (open && view != null) Column(Modifier.fillMaxWidth().padding(start = LANDING_LINE_INDENT, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -628,25 +753,45 @@ private fun LandingReceiptBlock(receipt: LandingMergeReceipt) {
  * the end (docs/mocks/landings-ui-polish ③). No text field; a screen reader hears the whole sentence.
  */
 @Composable
-private fun LandingsFooter(coordinatorId: String?, onOpenCoordinator: () -> Unit) {
+private fun LandingsFooter(coordinatorId: String?, sessionFirst: Boolean, onOpenCoordinator: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val words = SessionLandingsCopy.orbitRunsTheseLandings
+    val coordinator = @Composable {
+        if (coordinatorId != null) OutlinedButton(onClick = onOpenCoordinator, modifier = Modifier.testTag("landings:open-coordinator")
+            .semantics { stateDescription = if (sessionFirst) LandingFixWindowCopy.DECISIONS_SESSION_FIRST else LandingSessionCopy.DECISIONS_THE_COORDINATOR },
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
+            Icon(painterResource(R.drawable.ic_person), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(LandingSessionCopy.OPEN_COORDINATOR, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
+    }
     Surface(tonalElevation = 2.dp) {
         Column {
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp).testTag("landings:footer"),
+            // Revision 42 (board ② c ③, owner's ruling 2026-11-22, which puts this over landings-ui-polish ③'s one line): while a landing
+            // is with its task's own session, the whole sentence shows, across the bar in two lines, with the button under it.
+            if (sessionFirst) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp).testTag("landings:footer"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(painterResource(R.drawable.ic_lock), null, Modifier.padding(top = 3.dp).size(14.dp), tint = muted)
+                    Spacer(Modifier.width(8.dp))
+                    Text(buildAnnotatedString {
+                        append(words.substringBefore(" — "))
+                        append(" — ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(words.substringAfter(" — ")) }
+                        append(" ${LandingFixWindowCopy.DECISIONS_SESSION_FIRST}")
+                    }, Modifier.weight(1f).semantics { contentDescription = LandingFixWindowCopy.footer(words) }.testTag("landings:footer-line"),
+                        style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { coordinator() }
+            }
+            else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp).testTag("landings:footer"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(14.dp), tint = muted)
                 Spacer(Modifier.width(8.dp))
                 Text(words.substringBefore(" — "), Modifier.weight(1f).semantics { contentDescription = words }.testTag("landings:footer-line"),
                     style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (coordinatorId != null) OutlinedButton(onClick = onOpenCoordinator, modifier = Modifier.testTag("landings:open-coordinator")
-                    .semantics { stateDescription = LandingSessionCopy.DECISIONS_THE_COORDINATOR },
-                    contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
-                    Icon(painterResource(R.drawable.ic_person), null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(LandingSessionCopy.OPEN_COORDINATOR, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
+                coordinator()
             }
         }
     }

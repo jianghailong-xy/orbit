@@ -14,15 +14,15 @@ import type { IntegrationCheckResult } from './project-integration-job';
  *
  * WHO SAYS YES TO A MERGE INTO MAIN
  * ---------------------------------
- * M7: the account owner, by pressing the card — unless BOTH of two things are true, in which case
- * the platform says yes by itself and leaves a receipt (M-T11). The line is the project's own
- * branch (`PROJECT_BRANCH`), which every task on it already passed its checks to reach; and the
- * project's Automatic setting (`coordinator_enabled`) is on, which is an authorization the owner
- * already gave. Either one missing — a MAIN-line project, Automatic off — and the card is put in
- * front of the owner exactly as it always was. The owner drew the first line on 2026-09-13 and
- * moved it to this one on 2026-09-23; it is still theirs to move, not a column somebody sets.
+ * M7: the account owner, by pressing the card — unless the line is the project's own branch
+ * (`PROJECT_BRANCH`), which every task on it already passed its checks to reach, in which case the
+ * platform says yes by itself and leaves a receipt (M-T11). A MAIN-line project's merge into main
+ * is put in front of the owner exactly as it always was. The owner drew the first line on
+ * 2026-09-13 and moved it to this one on 2026-09-23; until 2026-12-04 the project's Automatic
+ * setting had to be on as well, and since then every project is Automatic
+ * (docs/all-projects-automatic-design.md §2.3, D1 keeping the MAIN line's card).
  *
- * What the setting authorizes is a CLEAN landing and nothing wider: no conflict, every check green,
+ * What the platform authorizes itself is a CLEAN landing and nothing wider: no conflict, every check green,
  * no exception standing open on the project's merge into main, and main exactly where the check left
  * it. `automaticConfirmationRefusal` below is that whole definition, and the runner enforces its last
  * clause at the moment of the push (M-T12). A landing that finds main moved lands nothing, and the
@@ -31,8 +31,8 @@ import type { IntegrationCheckResult } from './project-integration-job';
  *
  * And only while the project moves: a paused project merges nothing into main by itself (Pause
  * project stops "new tasks, wake-ups and merges into main"). Its checked candidates go to the owner
- * as the card, exactly as they would with Automatic off, and pausing between the check and the
- * landing hands the landing back the same way.
+ * as the card, exactly as a MAIN line's are, and pausing between the check and the landing hands
+ * the landing back the same way.
  */
 
 /** What is being promoted (§3.2). A MAIN-line project has no branch of its own, so it promotes the
@@ -153,8 +153,6 @@ export interface AutomaticConfirmationFacts {
   sourceKind: string;
   /** The project's line as its binding says now: a branch of its own, main itself, or no binding. */
   line: 'PROJECT_BRANCH' | 'MAIN' | null;
-  /** The project's Automatic setting, `coordinator_enabled`. */
-  coordinatorEnabled: boolean;
   /** Whether the project is paused (`paused_at` set): nothing merges into main by itself then. */
   projectPaused: boolean;
   /** What the check reported. */
@@ -177,9 +175,8 @@ export interface AutomaticConfirmationFacts {
  * Why this checked candidate is put in front of the owner rather than merged by the platform, or
  * null when the platform may confirm it itself (M7, M-T11).
  *
- * THE WHOLE DEFINITION, AND NOT A WORD WIDER. The owner's rule has two halves — the line is the
- * project's own branch, and Automatic is on — and a clean landing under them, in a project that is
- * not paused. Clean is: nothing conflicted, every check green, the check said which main it ran
+ * THE WHOLE DEFINITION, AND NOT A WORD WIDER. The owner's rule: the line is the project's own
+ * branch, and a clean landing on it, in a project that is not paused. Clean is: nothing conflicted, every check green, the check said which main it ran
  * against and which tree it passed (without those there is nothing to hold the landing to), and no
  * exception standing open on the project's merge into main. The last clause, "main has not moved
  * since the check", cannot be known here — the control plane has no repository — so it is enforced
@@ -208,17 +205,15 @@ export function automaticConfirmationRefusal(facts: AutomaticConfirmationFacts):
 
 /**
  * The half of `automaticConfirmationRefusal` that is about the project rather than about a check:
- * the owner's two halves — the line is the project's own branch, and Automatic is on — in a project
- * that is not paused. Null when a clean check would be merged into main by the platform itself; the
+ * the line is the project's own branch, in a project that is not paused. Null when a clean check would be merged into main by the platform itself; the
  * owner's confirmation card reads it before any check has run (`landing: AUTO_MAIN`).
  */
 export function automaticAuthorizationRefusal(
-  facts: Pick<AutomaticConfirmationFacts, 'sourceKind' | 'line' | 'coordinatorEnabled' | 'projectPaused'>,
+  facts: Pick<AutomaticConfirmationFacts, 'sourceKind' | 'line' | 'projectPaused'>,
 ): string | null {
   if (facts.sourceKind !== 'PROJECT_BRANCH' || facts.line !== 'PROJECT_BRANCH') {
     return 'the project integrates on main itself, and a merge into main from a MAIN line always asks';
   }
-  if (!facts.coordinatorEnabled) return 'Automatic is off for this project';
   if (facts.projectPaused) return 'the project is paused, and a paused project merges nothing into main by itself';
   return null;
 }
@@ -249,17 +244,17 @@ export const PROMOTION_LAND_ATTEMPTS = 3;
 
 /**
  * What a candidate still being checked will lead to when the check passes (§3.6 `onPass`): merged
- * into main by the Automatic setting (M-T11), or put in front of the owner as the card (M-T2) — said
- * while the check runs, so the checking card can tell the owner which of the two to expect.
+ * into main by the platform (M-T11), or put in front of the owner as the card (M-T2) — said while
+ * the check runs, so the checking card can tell the owner which of the two to expect.
  *
  * The clauses of `automaticConfirmationRefusal` that are about the project rather than the check:
- * the owner's two halves, not paused, and no exception open on the merge into main. The rest is what
+ * the project's own branch, not paused, and no exception open on the merge into main. The rest is what
  * "passes" means — nothing conflicted, every check green, the tip and the tree reported — and the
  * runner's declaration is not weighed, because which runner reports the check is not known until
  * one has.
  */
 export function promotionOnPass(
-  facts: Pick<AutomaticConfirmationFacts, 'sourceKind' | 'line' | 'coordinatorEnabled' | 'projectPaused' | 'openIntegrationItems'>,
+  facts: Pick<AutomaticConfirmationFacts, 'sourceKind' | 'line' | 'projectPaused' | 'openIntegrationItems'>,
 ): 'MERGE' | 'ASK' {
   return automaticAuthorizationRefusal(facts) === null && facts.openIntegrationItems === 0 ? 'MERGE' : 'ASK';
 }

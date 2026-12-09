@@ -25,11 +25,11 @@ import { HttpException } from '@nestjs/common';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { uuidToBase62 } from '@orbit/shared';
 import {
@@ -39,6 +39,7 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -104,16 +105,14 @@ async function fixture(db: PrismaClient) {
       title,
       prompt: title,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: forTask !== null,
     },
   });
   await session(workerSessionId, taskId, 'the run that did the work');
   await session(coordinatorSessionId, null, 'the coordinator');
-  await db.toolCall.create({
-    data: { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false },
-  });
+  await seedToolCalls(db, { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
   return { ownerId, workspaceId, taskId, followUpId, elsewhereId, workerSessionId, coordinatorSessionId, toolUseId };
 }
 

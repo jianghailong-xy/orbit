@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Owner request ended: where its turn waits</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/OwnerRequest.css">
+<style>
+  html, body { height: auto; overflow: visible; background: #eef0f3; }
+  body { margin: 0; padding: 24px; }
+  .b-part { position: relative; width: 1180px; margin: 0 0 32px; padding: 28px 32px 32px; background: #fff; border-radius: 16px;
+    font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1f2329; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .b-part h1 { margin: 0 0 4px; font-size: 24px; }
+  .b-part h2 { margin: 0 0 6px; font-size: 20px; }
+  .b-sub { margin: 0 0 18px; color: #646a73; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-cap { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #646a73; }
+  /* The conversation column's foot: transcript tail over the composer. */
+  .b-frame { position: relative; padding: 16px 18px 14px; border: 1px solid #dee0e3; border-radius: 12px; background: var(--bg, #fff);
+    font: 14px/1.55 Inter, "Noto Sans SC", sans-serif; }
+  .b-agent { margin: 0 0 6px; color: var(--text-1); }
+  .b-agent p { margin: 0 0 6px; }
+  .b-composer { margin-top: 0; border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px 10px; background: var(--bg-raised); }
+  .b-composer .b-ph { color: var(--text-3); margin-bottom: 10px; }
+  .b-composer .b-bar { display: flex; align-items: center; gap: 14px; color: var(--text-2); font-size: 13px; }
+  .b-composer .b-bar .b-sp { flex: 1; }
+  .b-composer .b-send { width: 30px; height: 30px; border-radius: 50%; background: var(--brand, #3370ff); display: inline-flex; align-items: center; justify-content: center; }
+  .b-composer .b-send i { width: 10px; height: 10px; background: #fff; border-radius: 2px; }
+  .b-strip { margin: 0 0 8px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-raised); color: var(--text-2); font-size: 13px; }
+  /* Proposed copy in the card's right column. */
+  .b-sent { color: var(--text-3); }
+  .b-link { color: var(--brand, #3370ff); cursor: pointer; }
+  .b-open { margin: 0 0 0 26px; padding: 8px 12px; border-left: 2px solid var(--border); color: var(--text-2); font-size: 12.5px; white-space: pre-wrap;
+    font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .b-check { color: var(--success-solid, #2ea121); }
+  .b-check svg { width: 16px; height: 16px; display: block; }
+  .b-divider-wait span { font-style: normal; }
+  .b-dim { opacity: .35; }
+  /* Pins: number on a stem, placed after layout. */
+  .b-pin { position: absolute; z-index: 5; width: 22px; height: 22px; border-radius: 50%; background: #f54a45; color: #fff;
+    font: 700 13px/22px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; }
+  .b-ring { position: absolute; z-index: 4; border: 2px dashed #f54a45; border-radius: 10px; pointer-events: none; }
+  .b-notes { margin: 18px 0 0; padding: 0; list-style: none; }
+  .b-notes li { display: flex; gap: 10px; margin: 0 0 8px; }
+  .b-notes li b.b-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #f54a45; color: #fff; font: 700 13px/22px Inter, sans-serif; text-align: center; margin-top: 2px; }
+  .b-verdict { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #f5f6f7; color: #1f2329; }
+  .b-verdict.is-good { background: #f0fbef; }
+  .b-verdict.is-meh { background: #fff7e8; }
+  table.b-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.b-t th, table.b-t td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e5e6eb; vertical-align: top; }
+  table.b-t th { color: #646a73; font-weight: 600; background: #f5f6f7; }
+  .b-rec { color: #2ea121; font-weight: 700; }
+  code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .9em; }
+</style>
+</head>
+<body>
+
+<!-- Shared pieces, built by script so every frame draws them the same way. -->
+<template id="t-agent">
+  <div class="b-agent">
+    <p>I need a token for the npm registry before I can publish. I've asked you for it in the card above; I'll carry on once it's done.</p>
+  </div>
+</template>
+
+<template id="t-card">
+  <div class="owner-request-resolved is-done">
+    <span class="owner-request-resolved-icon b-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <span class="owner-request-resolved-text">
+      <span class="owner-request-resolved-title">Sign in to the npm registry on the build machine</span>
+      <span class="owner-request-resolved-outcome">Marked done</span>
+    </span>
+    <span class="owner-request-resolved-by"><span class="b-by">by you · 14:02</span><span>via Web</span></span>
+  </div>
+</template>
+
+<template id="t-strips">
+  <div class="b-strip">✦ Agents 6 · 4 machines</div>
+</template>
+
+<template id="t-composer">
+  <div class="b-composer">
+    <div class="b-ph">Reply…</div>
+    <div class="b-bar"><span>＋</span><span>Auto</span><span class="b-sp"></span><span><b>Opus 5.5</b> Default</span><span class="b-send"><i></i></span></div>
+  </div>
+</template>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-queued" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11M2.5 7h11M2.5 10.5h4.5"/><path d="M9.5 10.5h4M12 9l1.5 1.5L12 12"/></g></symbol>
+  <symbol id="i-steer" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5v5.5a2.5 2.5 0 0 0 2.5 2.5H13"/><path d="M10 7.5l3 3-3 3"/></g></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 4.25h10.5"/><path d="M6.25 4.25V3a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1v1.25"/><path d="M4 4.25l.6 8.4a1.5 1.5 0 0 0 1.5 1.35h3.8a1.5 1.5 0 0 0 1.5-1.35l.6-8.4"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M5.4 8.1l1.8 1.8 3.4-3.6"/></g></symbol>
+</svg>
+
+<!-- ───────────────────────── 0 · Today ───────────────────────── -->
+<section class="b-part" id="part-0">
+  <h1>今天：owner request 结束后，Orbit 写给 agent 的话排进了「你的消息」托盘</h1>
+  <p class="b-sub">你点了 Done，卡片已经折成「Marked done」。但 agent 正在跑，Orbit 为它排的那条 turn 落进了 composer 上方的待发托盘，原文照搬。</p>
+  <div class="b-frame" id="f0">
+    <div data-use="t-agent"></div>
+    <div data-use="t-card"></div>
+    <div class="pending-tray" role="list">
+      <div class="pending-tray-row" id="f0-row">
+        <span class="pending-tray-icon"><svg><use href="#i-queued"/></svg></span>
+        <span class="pending-tray-body">
+          <button type="button" class="pending-tray-text" id="f0-text">Orbit owner request 01a23c05-4fde-748c-b0bd-17daf864eccb (MANUAL_STEP) ended DONE: the owner did what was asked. This turn was queued by Orbit when the request ended, not typed by a person. The request is final and will not wake this session again. ```json { "id": "01a23c05-…</button>
+          <span class="pending-tray-state">Queued for next turn</span>
+        </span>
+        <span class="pending-tray-actions">
+          <span class="pending-tray-btn" id="f0-steer"><svg><use href="#i-steer"/></svg>Steer</span>
+          <span class="pending-tray-btn is-icon" id="f0-trash"><svg><use href="#i-trash"/></svg></span>
+        </span>
+      </div>
+    </div>
+    <div data-use="t-strips"></div>
+    <div data-use="t-composer"></div>
+  </div>
+  <ul class="b-notes">
+    <li><b class="b-n">1</b><span><b>写给 agent 的原文</b>：请求 id、<code>(MANUAL_STEP)</code>、「not typed by a person」、JSON——都占在只该放你自己话的托盘里（违反 10-27「用户输入是视觉重心」）。</span></li>
+    <li><b class="b-n">2</b><span><b>垃圾桶是陷阱</b>：Withdraw 会把这段英文 + JSON 塞回你的输入框；而这条 turn 自己说了「will not wake this session again」——撤了，agent 永远不知道你做完了。</span></li>
+    <li><b class="b-n">3</b><span><b>同一件事说两遍</b>：上面的卡片已经写着 Marked done，托盘又说一次，而且说得更难读。</span></li>
+    <li><b class="b-n">4</b><span>agent 读到之后，对话里画的是一条灰色分隔线 <code>Owner action resolved · turn started automatically</code>——这一步今天已经是对的，三个方案都不动它。</span></li>
+  </ul>
+  <p class="b-cap" style="margin-top:14px">根因：<code>returnsToComposer</code>（<code>src/web/src/lib/queuedTurnRestore.ts</code>）认得 watch / 后台任务 / SubAgent 的唤醒，唯独不认 owner request 结束这一条。</p>
+</section>
+
+<!-- ───────────────────────── A · on the card ───────────────────────── -->
+<section class="b-part" id="part-1">
+  <h1>方案 A（推荐）：托盘里不出现；进度写在你刚按过的那张卡片上</h1>
+  <p class="b-sub">托盘只放你打的字。卡片右栏那行灰字（今天是「by you · 14:02」）多说一句：送到了没有、agent 读了没有。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">A-1 · 刚按完 Done，agent 还在跑上一轮</p>
+      <div class="b-frame" id="fa1">
+        <div data-use="t-agent"></div>
+        <div class="owner-request-resolved is-done" id="fa1-card">
+          <span class="owner-request-resolved-icon b-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="owner-request-resolved-text">
+            <span class="owner-request-resolved-title">Sign in to the npm registry on the build machine</span>
+            <span class="owner-request-resolved-outcome">Marked done</span>
+          </span>
+          <span class="owner-request-resolved-by"><span>by you · 14:02</span><span class="b-sent" id="fa1-sent">Agent reads it next turn</span></span>
+        </div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">A-2 · agent 读到了（下一轮开始）</p>
+      <div class="b-frame" id="fa2">
+        <div data-use="t-agent"></div>
+        <div class="owner-request-resolved is-done">
+          <span class="owner-request-resolved-icon b-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="owner-request-resolved-text">
+            <span class="owner-request-resolved-title">Sign in to the npm registry on the build machine</span>
+            <span class="owner-request-resolved-outcome">Marked done</span>
+          </span>
+          <span class="owner-request-resolved-by"><span>by you · 14:02</span><span class="b-sent" id="fa2-sent">Agent has it · 14:03</span></span>
+        </div>
+        <div class="owner-request-turn-divider" id="fa2-div"><span>Owner action resolved · turn started automatically</span></div>
+        <div class="b-agent"><p>Thanks — the registry login works now. Publishing 0.4.2…</p></div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+  </div>
+  <ul class="b-notes">
+    <li><b class="b-n">1</b><span><b>托盘消失</b>：它本来就不是你的消息。修法一行：<code>returnsToComposer</code> 认出这条 turn，和 watch / 后台任务唤醒同一待遇。</span></li>
+    <li><b class="b-n">2</b><span><b>卡片右栏第二行</b>换成进度：<code>Agent reads it next turn</code> → <code>Agent has it · 14:03</code>。灰色、无色块、无边框——和「Sent to the coordinator · 08:29」同一种语气。原来的「via Web」挪到 tooltip。</span></li>
+    <li><b class="b-n">3</b><span>读到之后的分隔线不变（今天的行为）。卡片说「agent 拿到了」，分隔线标出新一轮从哪里开始，两者不重复。</span></li>
+  </ul>
+  <div class="b-verdict is-good"><b>得</b>：你的眼睛本来就停在卡片上，答案就在那；托盘干净；没有可以误按的按钮。<br><b>失</b>：没法「马上塞进这一轮」——agent 要等这轮结束才读到（通常就几秒到几分钟）。要的话见最后一张的「待定 ①」。</div>
+</section>
+
+<!-- ───────────────────────── B · Orbit's own tray row ───────────────────────── -->
+<section class="b-part" id="part-2">
+  <h1>方案 B：托盘里留一行，但它是 Orbit 的一行，不是你的话</h1>
+  <p class="b-sub">一行灰字说清楚是什么；保留 Steer（现在就送进这一轮）；去掉垃圾桶。点开才看到 agent 收到的原文。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">B-1 · 收起</p>
+      <div class="b-frame" id="fb1">
+        <div data-use="t-agent"></div>
+        <div data-use="t-card"></div>
+        <div class="pending-tray" role="list">
+          <div class="pending-tray-row" id="fb1-row">
+            <span class="pending-tray-icon b-check"><svg><use href="#i-check"/></svg></span>
+            <span class="pending-tray-body">
+              <button type="button" class="pending-tray-text" style="color:var(--text-2)" id="fb1-text">Owner action resolved: Sign in to the npm registry on the build machine</button>
+              <span class="pending-tray-state">Queued for next turn</span>
+            </span>
+            <span class="pending-tray-actions">
+              <span class="pending-tray-btn" id="fb1-steer"><svg><use href="#i-steer"/></svg>Steer</span>
+            </span>
+          </div>
+        </div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">B-2 · 点开这一行</p>
+      <div class="b-frame" id="fb2">
+        <div data-use="t-agent"></div>
+        <div data-use="t-card"></div>
+        <div class="pending-tray" role="list">
+          <div class="pending-tray-row">
+            <span class="pending-tray-icon b-check"><svg><use href="#i-check"/></svg></span>
+            <span class="pending-tray-body">
+              <button type="button" class="pending-tray-text" style="color:var(--text-2)">Owner action resolved: Sign in to the npm registry on the build machine</button>
+              <span class="pending-tray-state">Queued for next turn</span>
+            </span>
+            <span class="pending-tray-actions"><span class="pending-tray-btn"><svg><use href="#i-steer"/></svg>Steer</span></span>
+          </div>
+          <div class="b-open" id="fb2-open">What the agent will read
+Orbit owner request 01a23c05-… (MANUAL_STEP) ended DONE:
+the owner did what was asked. …</div>
+        </div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+  </div>
+  <ul class="b-notes">
+    <li><b class="b-n">1</b><span><b>Orbit 的话</b>：✓ 图标 + 灰字 <code>Owner action resolved: &lt;标题&gt;</code>，不再是英文原文 + JSON。</span></li>
+    <li><b class="b-n">2</b><span><b>保留 Steer</b>：想让 agent 这一轮就知道，就按它。</span></li>
+    <li><b class="b-n">3</b><span><b>没有垃圾桶</b>：撤回 = agent 永远不知道你做完了，这个按钮不该有。</span></li>
+  </ul>
+  <div class="b-verdict is-meh"><b>得</b>：能「马上送达」；仍然一眼看出有东西在排队。<br><b>失</b>：托盘又出现了 Orbit 的东西；卡片说 Marked done、托盘再说 Owner action resolved——同一件事在两个地方。</div>
+</section>
+
+<!-- ───────────────────────── C · the divider, early ───────────────────────── -->
+<section class="b-part" id="part-3">
+  <h1>方案 C：托盘里不出现；对话里的分隔线提前画出来，先是「等待中」</h1>
+  <p class="b-sub">和 watch / 后台任务唤醒卡片一样：排队时就在对话里占位（带 queued 状态），读到后变成今天那条分隔线。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">C-1 · 排队中</p>
+      <div class="b-frame" id="fc1">
+        <div data-use="t-agent"></div>
+        <div data-use="t-card"></div>
+        <div class="owner-request-turn-divider" id="fc1-div"><span>Owner action resolved · waiting for the next turn</span></div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">C-2 · agent 读到了</p>
+      <div class="b-frame" id="fc2">
+        <div data-use="t-agent"></div>
+        <div data-use="t-card"></div>
+        <div class="owner-request-turn-divider"><span>Owner action resolved · turn started automatically</span></div>
+        <div class="b-agent"><p>Thanks — the registry login works now. Publishing 0.4.2…</p></div>
+        <div data-use="t-strips"></div>
+        <div data-use="t-composer"></div>
+      </div>
+    </div>
+  </div>
+  <ul class="b-notes">
+    <li><b class="b-n">1</b><span><b>排队时就画分隔线</b>，文案 <code>waiting for the next turn</code>；读到后换成今天的 <code>turn started automatically</code>。</span></li>
+    <li><b class="b-n">2</b><span>agent 这一轮还在输出时，新内容会画在分隔线<b>上面</b>（分隔线一直贴在尾部），等它读到才固定位置——和 watch 唤醒今天一样。</span></li>
+  </ul>
+  <div class="b-verdict is-meh"><b>得</b>：和其他 Orbit 唤醒完全一致，不用动卡片。<br><b>失</b>：分隔线紧贴在卡片下面，内容和卡片重复；「waiting」这种状态放在一条细线上不显眼。</div>
+</section>
+
+<!-- ───────────────────────── Compare + decide ───────────────────────── -->
+<section class="b-part" id="part-4">
+  <h1>对比 · 要你拍板</h1>
+  <table class="b-t">
+    <tr><th></th><th>A · 写在卡片上 <span class="b-rec">推荐</span></th><th>B · 托盘里的 Orbit 行</th><th>C · 分隔线提前</th></tr>
+    <tr><td>托盘里只有你的话</td><td>✓</td><td>✗</td><td>✓</td></tr>
+    <tr><td>同一件事只说一次</td><td>✓ 卡片</td><td>✗ 卡片 + 托盘</td><td>△ 卡片 + 分隔线</td></tr>
+    <tr><td>能马上送进这一轮（Steer）</td><td>见待定 ①</td><td>✓</td><td>✗</td></tr>
+    <tr><td>误撤回的风险</td><td>无</td><td>无（去掉垃圾桶）</td><td>无</td></tr>
+    <tr><td>改动面</td><td>托盘过滤 + 卡片一行字</td><td>托盘过滤改成换行样式</td><td>托盘过滤 + 对话里的 queued 分隔线</td></tr>
+  </table>
+  <ul class="b-notes" style="margin-top:20px">
+    <li><b class="b-n">①</b><span><b>A 要不要「Send now」</b>：等待时卡片那行灰字后面加一个小链接 <code>Agent reads it next turn · Send now</code>，按了就像 Steer。我的默认是<b>不加</b>：agent 这轮一结束就会读到，多一个按钮不值得。</span></li>
+    <li><b class="b-n">②</b><span><b>三端一起</b>：Android（<code>PendingTray.kt</code>）同一个漏洞，iOS 预计也是；文案和行为三端一起落地。</span></li>
+  </ul>
+  <h2 style="margin-top:22px">落地（按代价排）</h2>
+  <ol style="margin:0;padding-left:22px">
+    <li>三端的托盘过滤认出 owner request 结束这条 turn（无论选哪个方案都要做；先写复现测试）。</li>
+    <li>A：卡片右栏第二行换成进度文案（读 turn 的排队/已读状态）。</li>
+    <li>（可选）待定 ① 的 Send now。</li>
+  </ol>
+</section>
+
+<script>
+  // Stamp the shared templates.
+  document.querySelectorAll('[data-use]').forEach((slot) => {
+    const t = document.getElementById(slot.dataset.use);
+    slot.replaceWith(t.content.cloneNode(true));
+  });
+  // Pins: [target id, number, ring?]
+  const PINS = {
+    'part-0': [['f0-text', '1', true], ['f0-trash', '2', true], ['f0-row', '3', false]],
+    'part-1': [['fa1-sent', '2', true], ['fa2-div', '3', true]],
+    'part-2': [['fb1-text', '1', true], ['fb1-steer', '2', true]],
+    'part-3': [['fc1-div', '1', true]],
+  };
+  window.drawMarks = () => {
+    for (const [partId, pins] of Object.entries(PINS)) {
+      const part = document.getElementById(partId);
+      const base = part.getBoundingClientRect();
+      for (const [id, n, ring] of pins) {
+        const r = document.getElementById(id).getBoundingClientRect();
+        if (ring) {
+          const d = document.createElement('div');
+          d.className = 'b-ring';
+          Object.assign(d.style, { left: `${r.left - base.left - 4}px`, top: `${r.top - base.top - 4}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
+          part.append(d);
+        }
+        const p = document.createElement('div');
+        p.className = 'b-pin';
+        p.textContent = n;
+        const left = ring ? r.right - base.left - 6 : r.left - base.left - 30;
+        // Ring pins sit just outside the ring's right edge, level with it, so they cover no text.
+        Object.assign(p.style, { left: `${ring ? r.right - base.left + 6 : left}px`, top: `${ring ? r.top - base.top + r.height / 2 - 11 : r.top - base.top - 12}px` });
+        part.append(p);
+      }
+    }
+    // Option A, pin 1: where the tray used to be (it is gone).
+    const a = document.getElementById('fa1-card').getBoundingClientRect();
+    const part1 = document.getElementById('part-1').getBoundingClientRect();
+    const p = document.createElement('div');
+    p.className = 'b-pin';
+    p.textContent = '1';
+    Object.assign(p.style, { left: `${a.left - part1.left - 30}px`, top: `${a.bottom - part1.top + 4}px` });
+    document.getElementById('part-1').append(p);
+  };
+</script>
+</body>
+</html>

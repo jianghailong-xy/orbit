@@ -66,6 +66,7 @@ test('every Docker field is required and checked, and Kubernetes sections are re
     ['an example profile', (p) => (p.valueKind = 'example'), /valueKind must be "actual"/],
     ['a Kubernetes section', (p) => (p.kubernetes = { namespace: 'x' }), /kubernetes belongs to the kubernetes backend/],
     ['an admission section', (p) => (p.admission = {}), /admission belongs to the kubernetes backend/],
+    ['host aliases', (p) => (p.runner.hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.example.com'] }]), /runner\.hostAliases belongs to the kubernetes backend; the Docker channel gives a runner no host entries/],
     ['no channel', (p) => delete p.docker.channel, /docker\.channel must name exactly one of socketPath or url/],
     ['two channels', (p) => (p.docker.channel = { socketPath: '/run/c.sock', url: 'http://127.0.0.1:1' }), /exactly one/],
     ['Docker\'s own socket', (p) => (p.docker.channel = { socketPath: '/var/run/docker.sock' }), /never Docker's own/],
@@ -75,14 +76,13 @@ test('every Docker field is required and checked, and Kubernetes sections are re
     ['a channel over https', (p) => (p.docker.channel = { url: 'https://127.0.0.1:7781' }), /docker\.channel\.url must be http:\/\/127/],
     ['a relative token file', (p) => (p.docker.tokenFile = 'token'), /docker\.tokenFile must be an absolute path/],
     ['an instance that is no DNS label', (p) => (p.docker.instanceId = 'Orbit_A'), /docker\.instanceId must be a DNS label/],
-    ['an image by tag', (p) => (p.runner.image = 'orbit-managed-runner:local'), /runner\.image must be the local image ID/],
+    ['an image by tag', (p) => (p.runner.image = 'orbit-cloud-runner:local'), /runner\.image must be the local image ID/],
     ['an image by registry digest', (p) => (p.runner.image = `registry.invalid/x@sha256:${'a'.repeat(64)}`), /local image ID/],
     ['plain http to a public name', (p) => (p.runner.serverUrl = 'http://orbit.example.com'), /runner\.serverUrl must be an https URL, or http to a loopback or private address/],
     ['plain http to a public address', (p) => (p.runner.serverUrl = 'http://8.8.8.8:3000'), /runner\.serverUrl must be an https URL/],
     ['a server with credentials', (p) => (p.runner.serverUrl = 'https://u:p@orbit.example.com'), /must not carry credentials/],
     ['no PID limit', (p) => delete p.runner.resources.pids, /runner\.resources\.pids must be an integer from 16/],
     ['a CPU that is no quantity', (p) => (p.runner.resources.cpu = 'one'), /runner\.resources\.cpu is not a quantity/],
-    ['/tmp beyond memory', (p) => (p.runner.tmpSizeLimit = '3Gi'), /tmpSizeLimit is a tmpfs held in memory/],
     ['a reserve above 0.9', (p) => (p.capacity = { reserve: { cpu: 0.95 } }), /capacity\.reserve\.cpu must be a fraction from 0 to 0\.9/],
     ['a stated budget that is no quantity', (p) => (p.capacity = { compute: { memory: 'lots' } }), /capacity\.compute\.memory is not a quantity/],
     ['no attempt budget', (p) => delete p.lifecycle.maxAttempts, /lifecycle\.maxAttempts must be an integer/],
@@ -94,6 +94,8 @@ test('every Docker field is required and checked, and Kubernetes sections are re
     assert.equal(result.ok, false, what);
     assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
   }
+  // /tmp is a directory of the data volume, not a tmpfs in the container's memory: its share may exceed the memory limit.
+  assert.equal(withChange((p) => (p.runner.tmpSizeLimit = '3Gi')).ok, true, '/tmp beyond memory');
   for (const serverUrl of ['http://172.30.0.1:3000', 'http://10.1.2.3', 'http://192.168.1.12:2086', 'http://apiserver:3000', 'http://[fd00::1]:3000', 'http://127.0.0.1:3000', 'https://orbit.example.com']) {
     assert.equal(withChange((p) => (p.runner.serverUrl = serverUrl)).ok, true, serverUrl);
   }
@@ -123,7 +125,7 @@ test('the budget is derived from the host less its reserve, and every stated dim
   assert.deepEqual(dockerCapacityBudget(host, profile), {
     cpuMillis: 18_000,
     memoryBytes: 12 * GiB,
-    ephemeralBytes: 12 * GiB, // /tmp is a tmpfs: it lives in the memory budget
+    ephemeralBytes: 12 * GiB, // unless stated, the ephemeral budget is the memory budget
     pods: 6, attachments: 6, activeUsers: 6, // memory fits six 2 GiB runners, CPU eighteen
     storageUsableBytes: 320 * GiB, // free, plus what this instance's volumes already hold
     storageHeadroomBytes: 100 * GiB, // a tenth of the disk kept free

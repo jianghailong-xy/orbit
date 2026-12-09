@@ -52,7 +52,9 @@ import { test } from 'node:test';
 import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { json } from 'express';
-import { type PrismaClient, RunStatus } from '@prisma/client';
+import { type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 import {
   MANAGED_RUNNER_GENERATION_HEADER,
   MANAGED_RUNNER_INSTANCE_CAPABILITY,
@@ -89,12 +91,14 @@ import { RunnerApiController } from './runner-api.controller';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { listenForRunnerLinkCalls } from './runner-link-call';
 import { readRunnerLink, RUNNER_LINK, runnerLinkCredential, signRunnerLinkToken, type RunnerLinkState } from './runner-link-token';
+import { MAX_WELCOME_SESSIONS } from './runner-link-welcome';
 import { RunnerLinkWelcomeController } from './runner-link-welcome.controller';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { assignRunnerRelease, loadRunnerReleasePolicy, RUNNER_RELEASE_POLICY_FILE } from './runner-release';
 import { RunnerReleaseController } from './runner-release.controller';
 import { RunnerReleaseFeed } from './runner-release-feed';
 import '../test-support/daemon-routes-over-http';
+import { turnStateOfWord } from '../sessions/session-turn-state';
 
 declare global {
   interface BigInt { toJSON(): string; }
@@ -354,6 +358,7 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     const owner = opts.stranger ? strangerId : ownerId;
     const process = opts.process === undefined ? leaseOwner : opts.process;
     const generation = randomUUID();
+    const status = opts.status ?? RunStatus.RUNNING;
     await prisma.session.create({
       data: {
         id: sessionId,
@@ -365,7 +370,10 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
         prompt: title,
         provider: 'claude',
         providerBuiltin: true,
-        status: opts.status ?? RunStatus.RUNNING,
+        turnState: turnStateOfWord(status),
+        ...(isReleasedStatus(status) ? {
+          finishedAt: new Date(),
+        } : {}),
         dispatchOrigin: 'USER',
         startsTaskWork: false,
         startedAt: new Date(),
@@ -488,7 +496,7 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     assert.deepEqual(stateOf(theirOwn), [[theirs, 4, true]]);
 
     // Too many at once is refused, as a heartbeat naming too many is.
-    const tooMany = await welcome(Array.from({ length: 10_001 }, () => nobodys));
+    const tooMany = await welcome(Array.from({ length: MAX_WELCOME_SESSIONS + 1 }, () => nobodys));
     assert.equal(tooMany.status, 400);
     assert.equal(tooMany.body.code, 'RUNNER_LINK_WELCOME_INVALID');
     const notAList = await send(door.linkPort, 'POST', '/api/runner/link/welcome', viaLink(), { sessionIds: mine });
@@ -525,8 +533,8 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     const answer = await welcome([mine]);
     assert.deepEqual(stateOf(answer), [[mine, 0, true]]);
     assert.deepEqual(answer.body.release, expected);
-    // The machine protocol keeps the UUID it was asked by, and adds the public id beside it (PublicIdInterceptor).
-    assert.deepEqual(Object.keys(answer.body.sessions[0]).sort(), ['durableSeq', 'leaseHeld', 'sessionId', 'sessionPublicId']);
+    // The machine protocol keeps the UUID it was asked by, and carries no public-id twin beside it (PublicIdInterceptor).
+    assert.deepEqual(Object.keys(answer.body.sessions[0]).sort(), ['durableSeq', 'leaseHeld', 'sessionId']);
 
     const beat = { status: 'ONLINE', idleCapacity: 1, leaseOwner, supervisedSessionIds: [mine] };
     const linkBeat = await send(door.linkPort, 'POST', '/api/runner/heartbeat', viaLink(), beat);

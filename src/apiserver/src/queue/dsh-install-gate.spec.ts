@@ -11,10 +11,12 @@ import {
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { QueueService } from './queue.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 
 const runner = { id: '11111111-1111-4111-8111-111111111111', ownerId: '22222222-2222-4222-8222-222222222222' };
-// Every runtime declared, Cursor CLI's included (migration 0426): only dsh's install state is in question.
-const header = 'claude,codex,kimi,opencode,antigravity,dsh,cursor';
+// Every runtime declared, Cursor CLI's and Grok Build's included (migrations 0426 and 2227): only dsh's install
+// state is in question.
+const header = 'claude,codex,kimi,opencode,antigravity,dsh,cursor,grok';
 const health = { credentialPresent: false, modelCatalogReadable: true, requestValidation: 'unknown', sandboxEnforcement: 'unknown' };
 const INSTALLED = [{ engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown', dsh: { versionCompatible: true, ...health } }];
 const NOT_INSTALLED = [{ engine: 'dsh', installed: false, auth: 'unknown', installationError: 'DSH_NOT_INSTALLED' }];
@@ -91,7 +93,7 @@ test('dsh install gate: a declaring runner without the CLI keeps its declaration
     [[{ engine: 'dsh', installed: false, auth: 'unknown', installationError: 'DSH_PLATFORM_UNSUPPORTED' }], DSH_PLATFORM_UNSUPPORTED_ERROR],
     [[{ ...INSTALLED[0], dsh: { ...INSTALLED[0].dsh, versionCompatible: false } }], DSH_VERSION_INCOMPATIBLE_ERROR],
   ] as const) {
-    const f = claimController({ capabilities: ['provider:dsh', 'provider:cursor'], capabilitiesReportedAt: new Date(), engines });
+    const f = claimController({ capabilities: ['provider:dsh', 'provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date(), engines });
     await f.api.claim(runner, header);
     assert.equal(f.handed.length, 1);
     assert.ok(f.handed[0].supportedProviders.includes(AgentProvider.DSH), 'the protocol declaration was rewritten');
@@ -101,15 +103,15 @@ test('dsh install gate: a declaring runner without the CLI keeps its declaration
 });
 
 test('dsh install gate: an installed CLI is handed dsh rows, and a runner without the declaration still waits for an upgrade', async () => {
-  const ready = claimController({ capabilities: ['provider:dsh', 'provider:cursor'], capabilitiesReportedAt: new Date(), engines: INSTALLED });
+  const ready = claimController({ capabilities: ['provider:dsh', 'provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date(), engines: INSTALLED });
   await ready.api.claim(runner, header);
   assert.ok(ready.handed[0].supportedProviders.includes(AgentProvider.DSH));
   assert.ok(!('dshUnavailable' in ready.handed[0]), 'a ready runner was handed a reason');
   assert.equal(ready.marked.length, 0, 'a ready runner stamped a notice');
 
   for (const [request, snapshot] of [
-    [header, { capabilities: ['provider:cursor'], capabilitiesReportedAt: new Date(), engines: INSTALLED }],
-    ['claude,codex,opencode,antigravity,cursor', { capabilities: ['provider:dsh', 'provider:cursor'], capabilitiesReportedAt: new Date(), engines: NOT_INSTALLED }],
+    [header, { capabilities: ['provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date(), engines: INSTALLED }],
+    ['claude,codex,opencode,antigravity,cursor,grok', { capabilities: ['provider:dsh', 'provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date(), engines: NOT_INSTALLED }],
   ] as const) {
     const f = claimController(snapshot);
     await f.api.claim(runner, request);
@@ -133,7 +135,12 @@ test('dsh install gate: the queue holds the runner\'s dsh rows with the notice a
     let claim: { strings: readonly string[]; values: readonly unknown[] } | undefined;
     const tx = {
       $executeRaw: async () => 0,
-      $queryRaw: async (...args: unknown[]) => { claim = renderRawQuery(args); return []; },
+      $queryRaw: async (...args: unknown[]) => {
+        // Only the claim statement: Run now's pass check (an EXISTS) follows a claim that took nothing.
+        const rendered = renderRawQuery(args);
+        if (rendered.text.includes('UPDATE "session" SET')) claim = rendered;
+        return [];
+      },
     };
     const prisma = {
       session: {
@@ -153,7 +160,7 @@ test('dsh install gate: the queue holds the runner\'s dsh rows with the notice a
     if (dshUnavailable) {
       assert.ok(asked[0].OR.some((clause) => JSON.stringify(clause) === JSON.stringify({ provider: 'dsh', providerBuiltin: true })));
       assert.deepEqual(paused, ['waiting', 'marked']);
-      assert.deepEqual(marked, [{ where: { id: 'waiting', status: 'PENDING' }, data: { error: DSH_NOT_INSTALLED_ERROR } }]);
+      assert.deepEqual(marked, [{ where: { id: 'waiting', ...turnStateFilter(['QUEUED']) }, data: { error: DSH_NOT_INSTALLED_ERROR } }]);
       assert.deepEqual(published, ['waiting']);
     } else {
       assert.ok(!asked[0].OR.some((clause) => JSON.stringify(clause).includes('"dsh"')));
@@ -172,7 +179,12 @@ async function claimStatement(dshUnavailable: string | null) {
       if (rendered.text.includes('orbit.runner_supports_dsh')) settings = rendered;
       return 0;
     },
-    $queryRaw: async (...args: unknown[]) => { sql = renderRawQuery(args); return []; },
+    $queryRaw: async (...args: unknown[]) => {
+      // Only the claim statement: Run now's pass check (an EXISTS) follows a claim that took nothing.
+      const rendered = renderRawQuery(args);
+      if (rendered.text.includes('UPDATE "session" SET')) sql = rendered;
+      return [];
+    },
   };
   const prisma = {
     session: { findMany: async () => [] },

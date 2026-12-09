@@ -13,6 +13,29 @@ public enum SidebarSelection: Hashable, Sendable {
     case project(String)
     /// A session someone shared with this account, in the Shared with me group: its guest view.
     case guestSession(String)
+    /// Trash or Storage, the rows under Drive (`.section(.drive)` is the drive itself).
+    case drive(DrivePlace)
+}
+
+/// Which of Drive' pages is showing: the drive's folders, Trash or Storage (docs/mocks/drive, 03-mac ③).
+public enum DrivePlace: String, Hashable, Sendable, CaseIterable {
+    case drive, trash, storage
+
+    public var title: String {
+        switch self {
+        case .drive: return DriveLogic.title
+        case .trash: return DriveLogic.trash
+        case .storage: return DriveLogic.storage
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .drive: return "folder"
+        case .trash: return "trash"
+        case .storage: return "chart.bar"
+        }
+    }
 }
 
 /// What a stored selection asks the navigation model to do. Kept as its own value so the view can run
@@ -23,6 +46,7 @@ public enum SidebarTarget: Equatable, Sendable {
     case machine(String)
     case project(String)
     case guestSession(String)
+    case drive(DrivePlace)
     /// Nothing is selected (a cleared selection): nothing to do.
     case none
 }
@@ -33,7 +57,9 @@ public enum SidebarLogic {
     /// section — the same precedence the old computed binding had.
     public static func selection(section: AppSection, agentID: String?,
                                  machineDraftRunnerID: String?, projectID: String?,
-                                 guestSessionID: String? = nil) -> SidebarSelection {
+                                 guestSessionID: String? = nil,
+                                 drivePlace: DrivePlace = .drive) -> SidebarSelection {
+        if section == .drive, drivePlace != .drive { return .drive(drivePlace) }
         if section == .agents, let guestSessionID { return .guestSession(guestSessionID) }
         if let runnerID = machineDraftRunnerID { return .machine(runnerID) }
         if section == .agents, let projectID { return .project(projectID) }
@@ -49,7 +75,89 @@ public enum SidebarLogic {
         case .machine(let runnerID)?: return .machine(runnerID)
         case .project(let id)?: return .project(id)
         case .guestSession(let id)?: return .guestSession(id)
+        case .drive(let place)?: return .drive(place)
         case nil: return .none
         }
+    }
+}
+
+/// What a workspace avatar in the macOS collapsed sidebar rail wears — mirrors web's
+/// `WorkspaceStateMark` in `compact` mode (`TasksSidePanel.tsx`): an amber needs-you count in the
+/// top-right corner, and at most one exceptional/activity mark in the bottom-right corner.
+public struct CollapsedRailWorkspaceMark: Equatable, Sendable {
+    public enum Corner: Equatable, Sendable {
+        case managed(ManagedRunnerRowTone)
+        case offline
+        case diskHeld
+        case running
+    }
+
+    /// Top-right amber count pill; nil when 0.
+    public let needsYou: Int?
+    /// Bottom-right corner mark; nil when idle and healthy.
+    public let corner: Corner?
+
+    public init(needsYou: Int?, corner: Corner?) {
+        self.needsYou = needsYou
+        self.corner = corner
+    }
+}
+
+public enum CollapsedRailLogic {
+    /// One-letter monogram for a workspace's collapsed rail circle, matching web's
+    /// `(a.name.trim()[0] ?? '?').toUpperCase()`.
+    public static func monogram(for name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first else { return "?" }
+        return String(first).uppercased()
+    }
+
+    /// Resolves the top-right count and bottom-right status mark for one workspace on the collapsed
+    /// rail, keeping the exact priority order of web's `WorkspaceStateMark(compact: true)`.
+    public static func workspaceMark(
+        managed: ManagedRunnerRow?,
+        offline: Bool,
+        running: Bool,
+        diskHeld: Bool,
+        needsYou: Int
+    ) -> CollapsedRailWorkspaceMark {
+        let badge = needsYou > 0 ? needsYou : nil
+        if let managed, managed.kind != .available, !running {
+            return CollapsedRailWorkspaceMark(needsYou: badge, corner: badge == nil ? .managed(managed.tone) : nil)
+        }
+        let offlineNow = offline && managed == nil
+        if offlineNow {
+            return CollapsedRailWorkspaceMark(needsYou: badge, corner: badge == nil ? .offline : nil)
+        }
+        if diskHeld {
+            return CollapsedRailWorkspaceMark(needsYou: badge, corner: .diskHeld)
+        }
+        if running {
+            return CollapsedRailWorkspaceMark(needsYou: badge, corner: .running)
+        }
+        return CollapsedRailWorkspaceMark(needsYou: badge, corner: nil)
+    }
+
+    /// Tooltip string for a workspace item in the collapsed rail (`name · runner  ⌘N`).
+    public static func workspaceTooltip(name: String, runnerLabel: String, shortcut: Int?) -> String {
+        let base = runnerLabel.isEmpty ? name : "\(name) · \(runnerLabel)"
+        guard let shortcut else { return base }
+        return "\(base)  ⌘\(shortcut + 1)"
+    }
+
+    /// Which fixed section icon (if any) is highlighted on the collapsed rail. Every Wiki route
+    /// lights `.wiki`, every Drive place lights `.drive`, and a workspace lights its own avatar.
+    public static func selectedSection(for selection: SidebarSelection) -> AppSection? {
+        switch selection {
+        case .section(let section): return section
+        case .drive: return .drive
+        case .agent, .machine, .project, .guestSession: return nil
+        }
+    }
+
+    /// Which workspace id (if any) is highlighted on the collapsed rail.
+    public static func selectedAgentID(for selection: SidebarSelection) -> String? {
+        if case .agent(let id) = selection { return id }
+        return nil
     }
 }

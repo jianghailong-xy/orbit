@@ -9,6 +9,7 @@ import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.protocol.Wire
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -52,6 +53,7 @@ class RealtimeStore(
     scope: CoroutineScope,
     private val background: CoroutineContext = EmptyCoroutineContext,
     private val witness: RealtimeWitness? = null,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : AutoCloseable {
     private data class Network(val available: Boolean = false, val identity: String? = null)
     private data class Selection(val id: String?, val revision: Long, val handle: SessionHandle? = null)
@@ -68,9 +70,16 @@ class RealtimeStore(
     /** The revision the last directory read that landed left at: what [rereadDirectory] waits on. */
     private val directoryLanded = MutableStateFlow(0L)
     private val sessionRevision = MutableStateFlow(0L)
+    /** One-shot detail returned by `POST /sessions`, consumed when that session is first selected so the page opens with its
+     * model/engine/mode immediately before the first snapshot read returns (iOS `registerCreatedAgentSession`). */
+    private val createdDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<SessionHandle, JsonObject>>()
     private val mutableState = MutableStateFlow(RealtimeState())
     val state: StateFlow<RealtimeState> = mutableState.asStateFlow()
     private val rest = RealtimeRest(auth, background)
+    private val freshnessLock = Any()
+    private var openListFreshness = OpenListFreshness()
+    private var openListClockMs = Long.MIN_VALUE
+    private var openListStatusJob: Job? = null
     private val controlFrames = MutableSharedFlow<ControlEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Every account event the control stream brings but `ping`, as it arrives: what a page reads out of a frame that no list holds
      * (a GitHub workspace's clone and git's percentage, docs/github-workspace-design.md §5.4). A collector that is behind loses the
@@ -80,6 +89,7 @@ class RealtimeStore(
     init {
         owner.launch {
             auth.state.map { (it as? AuthState.SignedIn)?.handle }.distinctUntilChanged().collectLatest { handle ->
+                resetOpenListFreshness()
                 mutableState.value = RealtimeState(handle = handle)
                 if (handle != null) account(handle) else selection.update {
                     // Preserve a pending-login deep link; retire only a spent account's choice.
@@ -91,6 +101,16 @@ class RealtimeStore(
 
     fun setForeground(value: Boolean) { foreground.value = value }
     fun setNetwork(available: Boolean, identity: String? = null) { network.value = Network(available, identity) }
+    fun seedCreatedSession(handle: SessionHandle, id: String, detail: JsonObject) {
+        if (!current(handle)) return
+        createdDetails[canonicalId(id) ?: id] = handle to detail
+    }
+    /** Whether [id] was just seeded by a local `POST /sessions` (before the directory refresh lists it). */
+    fun isSeededCreatedSession(handle: SessionHandle, id: String): Boolean {
+        val key = canonicalId(id) ?: id
+        return createdDetails[key]?.first === handle ||
+            state.value.let { it.handle === handle && it.session?.let { s -> (canonicalId(s.id) ?: s.id) == key } == true }
+    }
     fun selectSession(id: String?) {
         val handle = (auth.state.value as? AuthState.SignedIn)?.handle
         selection.update {
@@ -98,7 +118,16 @@ class RealtimeStore(
             else Selection(id, it.revision + 1, handle)
         }
     }
+    /** The Open rows by one `since=` read on the store's cursor, connected or not (the first read has none, and is answered whole with
+     * a cursor the next builds on). For a reconcile that must not wait for the stream, which a stopped Activity has closed. */
+    suspend fun readOpen(handle: SessionHandle): List<JsonObject> = rest.open(handle, state.value.directory?.sessions?.get("open"))
     fun refreshDirectory() { directoryRevision.update { it + 1 } }
+    /** "Offline · Tap to retry" (iOS `AppModel.retryOpenList`): begin a new freshness round at once and read the directory. */
+    fun retryOpenList() {
+        val handle = (auth.state.value as? AuthState.SignedIn)?.handle ?: return
+        beginOpenListRound(handle)
+        refreshDirectory()
+    }
     /** Reads the directory again and returns once a read that left after this call has landed — one that saw a write the
      * caller already had answered. A read still on the wire from before is not it: the revision this bumps makes the loop
      * drop that answer and read again. Offline or in the background it waits for the next connection's read. */
@@ -134,6 +163,52 @@ class RealtimeStore(
     private fun current(handle: SessionHandle) = (auth.state.value as? AuthState.SignedIn)?.handle === handle
     private fun publish(handle: SessionHandle, change: (RealtimeState) -> RealtimeState) {
         mutableState.update { if (current(handle) && it.handle === handle) change(it) else it }
+    }
+
+    private fun freshnessNow(floor: Long = Long.MIN_VALUE): Long {
+        val now = maxOf(clock(), floor, openListClockMs)
+        openListClockMs = now
+        return now
+    }
+
+    private fun currentFreshnessRound(): Int = synchronized(freshnessLock) { openListFreshness.round }
+
+    private fun resetOpenListFreshness() {
+        synchronized(freshnessLock) {
+            openListFreshness = OpenListFreshness()
+            openListClockMs = Long.MIN_VALUE
+        }
+        openListStatusJob?.cancel()
+        openListStatusJob = null
+    }
+
+    private fun beginOpenListRound(handle: SessionHandle) {
+        if (!current(handle)) return
+        synchronized(freshnessLock) { openListFreshness.begin(freshnessNow()) }
+        redrawOpenListStatus(handle)
+    }
+
+    private fun finishOpenListRound(handle: SessionHandle, round: Int, ok: Boolean) {
+        if (!current(handle)) return
+        synchronized(freshnessLock) { openListFreshness.finish(round, ok, freshnessNow()) }
+        redrawOpenListStatus(handle)
+    }
+
+    private fun redrawOpenListStatus(handle: SessionHandle, floor: Long = Long.MIN_VALUE) {
+        val (status, waitMs, target) = synchronized(freshnessLock) {
+            val now = freshnessNow(floor)
+            val s = openListFreshness.status(now)
+            val next = openListFreshness.nextChange(now)
+            Triple(s, next?.let { (it - now).coerceAtLeast(1L) }, next)
+        }
+        publish(handle) { if (it.openListStatus == status) it else it.copy(openListStatus = status) }
+        openListStatusJob?.cancel()
+        openListStatusJob = if (waitMs != null && target != null && current(handle)) {
+            owner.launch {
+                delay(waitMs)
+                if (current(handle)) redrawOpenListStatus(handle, floor = target)
+            }
+        } else null
     }
 
     private suspend fun account(handle: SessionHandle) = coroutineScope {
@@ -185,6 +260,13 @@ class RealtimeStore(
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
             }
         }
+        if (foreground.value) beginOpenListRound(handle)
+        launch {
+            foreground.collect { visible ->
+                if (visible) beginOpenListRound(handle)
+                else { openListStatusJob?.cancel(); openListStatusJob = null }
+            }
+        }
         launch {
             combine(foreground, network) { visible, path -> visible to path }.collectLatest { (visible, path) ->
                 if (visible && path.available) control(handle, path)
@@ -197,9 +279,12 @@ class RealtimeStore(
             cache.update { it.copy(lastSessionId = focus.id) }
             writes.trySend(Unit)
             val denied = focus.id?.let { ReadingCache(auth, handle, it).permission().denied } == true
+            val initialConnection = if (foreground.value && network.value.available) ConnectionState.CONNECTING else ConnectionState.STOPPED
             publish(handle) { it.copy(session = focus.id?.let { id ->
                 val saved = if (denied) Transcript() else cache.value.sessions[id]?.withoutLive() ?: Transcript()
-                SessionState(id, saved, accessDenied = denied, seededFromCache = saved.seeded)
+                val seeded = if (denied) null else createdDetails.remove(canonicalId(id) ?: id)?.takeIf { it.first === handle }?.second
+                val snapshot = seeded?.let { SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()) }
+                SessionState(id, saved, snapshot = snapshot, connection = initialConnection, accessDenied = denied, seededFromCache = saved.seeded)
             }) }
             if (focus.id == null) return@collectLatest
             combine(foreground, network) { visible, path -> visible to path }.collectLatest { (visible, path) ->
@@ -271,6 +356,7 @@ class RealtimeStore(
                 // outranks a read, which may have left before the write the ask follows.
                 if (revision != asked || !state.value.directoryFresh) publish(handle) { it.copy(directoryRefreshing = true, directoryFresh = false) }
                 asked = revision
+                val freshnessRound = if (DirectoryList.OPEN in lists) currentFreshnessRound() else null
                 try {
                     // Rows the published directory already holds are kept, not read into a second tree beside it; a list this read
                     // does not bring is the published one.
@@ -285,6 +371,7 @@ class RealtimeStore(
                         it.copy(directory = snapshot, directoryCached = false, directoryRefreshing = !current,
                             directoryFresh = current, directoryError = null)
                     }
+                    freshnessRound?.let { finishOpenListRound(handle, it, ok = true) }
                     directoryLanded.update { maxOf(it, revision) }
                     if (DirectoryList.OPEN in lists) openLanded.update { it + 1 }
                     retry.healthy()
@@ -293,6 +380,7 @@ class RealtimeStore(
                     wanted.update { it + lists }
                     publish(handle) { it.copy(directoryRefreshing = false, directoryFresh = false,
                         directoryError = RealtimeError.from(error)) }
+                    freshnessRound?.let { finishOpenListRound(handle, it, ok = false) }
                     // Someone asking (a press of Retry, a write) is read for now, not after the backoff.
                     withTimeoutOrNull(retry.delayMs(true)) { directoryRevision.first { it != revision } }
                     refresh.trySend(Unit)
@@ -344,10 +432,11 @@ class RealtimeStore(
     }
 
     /** The pages read again: after a connect, and once for a window of account events. The open conversation's snapshot and cards
-     * with them only when [session]: on a connect, or for a window holding an event that concerns it. */
+     * with them only when [session]: on a connect, or for a window holding an event that concerns it. Neither withdraws `fresh` on a
+     * live connection — just as an account event reads the directory again behind its rows in place — so a send or a live event never
+     * flashes "Saved messages · Reconnecting…" or "Reconnect to send". */
     private fun invalidate(handle: SessionHandle, session: Boolean = true) {
-        publish(handle) { it.copy(invalidationRevision = it.invalidationRevision + 1,
-            session = if (session) it.session?.copy(fresh = false) else it.session) }
+        publish(handle) { it.copy(invalidationRevision = it.invalidationRevision + 1) }
         if (session) refreshSession()
     }
 
@@ -381,7 +470,6 @@ class RealtimeStore(
             val policy = ReconnectPolicy()
             for (ignored in refresh) {
                 val revision = sessionRevision.value
-                updateSession(handle, focus) { it.copy(fresh = false) }
                 try {
                     val snapshot = rest.session(handle, id)
                     currentCoroutineContext().ensureActive()
@@ -425,43 +513,43 @@ class RealtimeStore(
             witnessed(before, page, "page")
             save()
         }
-        // Close the gap over REST pages before the stream opens. The gateway gzips JSON but never
+        // Close the gap over one REST page before the stream opens. The gateway gzips JSON but never
         // text/event-stream, and a replay is all-or-nothing: a drop mid-replay re-sends the whole gap.
-        // Each landed page moves the frontier. A failed page is not retried here; the stream attempt
-        // right after it is the retry, from the advanced frontier. Past the server's own budget the
-        // window is re-seeded from the tail, as the server's resync would have ordered.
-        suspend fun catchUp() {
-            var after = state.value.session!!.transcript.resumeSeq
-            repeat(CATCH_UP_PAGES) {
-                val page = try { rest.page(handle, id, after) } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { return }
-                land(page)
-                val next = page.after ?: return
-                if (next <= after) throw Resync()
-                after = next
-            }
-            throw Resync()
+        // A gap that fits the page lands in one publish and moves the frontier. A wider one is not paged
+        // through (each page would move a following reader's window forward once more): the caller re-seeds
+        // from the tail at once, so the window changes once. A failed read is not retried here; the stream
+        // attempt right after it is the retry, from the current frontier. Returns false when the gap is wider.
+        suspend fun catchUp(): Boolean {
+            val after = state.value.session!!.transcript.resumeSeq
+            val page = try { rest.page(handle, id, after) } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { return true }
+            if (page.after != null) return false
+            land(page)
+            return true
+        }
+        suspend fun seedTail() {
+            val tail = rest.page(handle, id)
+            check()
+            val before = state.value.session?.transcript
+            updateSession(handle, focus) { if (it.accessDenied) it else it.copy(transcript = it.transcript.tail(tail), seededFromCache = false) }
+            witnessed(before, tail, "tail")
+            save()
         }
         val policy = ReconnectPolicy()
         var reseed = false
         while (isActive) {
             check()
             updateSession(handle, focus) { it.copy(connection = ConnectionState.CONNECTING,
-                transcript = it.transcript.withoutLive(), fresh = false) }
+                transcript = it.transcript.withoutLive()) }
             var failed = false
             try {
-                if (reseed || state.value.session?.transcript?.seeded != true) {
-                    val tail = rest.page(handle, id)
-                    check()
-                    val before = state.value.session?.transcript
-                    updateSession(handle, focus) { if (it.accessDenied) it else it.copy(transcript = it.transcript.tail(tail), seededFromCache = false) }
-                    witnessed(before, tail, "tail")
-                    save()
+                if (reseed || state.value.session?.transcript?.let { !it.seeded || it.resumeSeq == 0L } != false) {
+                    seedTail()
                     reseed = false
                 } else {
                     // Live frames never move the frontier, so a window seeded before this attempt (restored
                     // from the cache, or carried over a drop or a clean close) is behind by all they carried.
-                    catchUp()
+                    if (!catchUp()) seedTail()
                 }
                 val cursor = state.value.session!!.transcript.resumeSeq
                 auth.stream(handle, ApiRequest(listOf("sessions", id, "events"),
@@ -487,7 +575,7 @@ class RealtimeStore(
                         witness.durable(id, event.seq, state.value.session?.transcript === before, "sse")
                     // A translation folded into an event the window holds is part of what the device keeps of it.
                     if (event.durable || event.type == "translation") save()
-                    if (event.type in SNAPSHOT_EVENTS) refreshSession()
+                    if (event.type in SNAPSHOT_EVENTS || event.reportsMode()) refreshSession()
                 })
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Resync) {
@@ -519,9 +607,11 @@ class RealtimeStore(
         const val OPEN_FALLBACK_MS = 60_000L
         /** The open conversation's snapshot and cards, read again with no event that concerns them. */
         const val SESSION_FALLBACK_MS = 60_000L
-        /** Five 200-event pages: the server's SSE_GAP_CAP, past which it answers a cursor with resync. */
-        private const val CATCH_UP_PAGES = 5
         private val SNAPSHOT_EVENTS = setOf("approval_request", "approval_resolved", "queued_turns_changed",
             "background_task", "user", "user_delivery", "turn_end", "status", "result", "interrupt")
+        /** The runner's word on the mode the engine runs in — the Agent Tools report Claude Code's init frame rides in, a correction the
+         * runner made itself — which the server has recorded by the time it is heard: the detail's actual mode moved. */
+        private val MODE_REPORTS = setOf("agent_tools", "permission_mode_corrected")
+        private fun RunEvent.reportsMode() = type == "system" && fields.text("subtype") in MODE_REPORTS
     }
 }

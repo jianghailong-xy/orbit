@@ -25,7 +25,6 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = "Scheduled"
         public static let allWorkspaces = "All workspaces"
-        public static let showPastRuns = "Show past runs"
     }
     public static let groups: [String: String] = [
         "TODAY": "Today",
@@ -68,6 +67,8 @@ public enum ScheduleCopy {
         public static let tomorrow = "Tomorrow"
         public static let todayLower = "today"
         public static let tomorrowLower = "tomorrow"
+        public static let yesterday = "Yesterday"
+        public static let yesterdayLower = "yesterday"
         public static let at = "{day} {time}"
     }
     public enum Rules {
@@ -84,6 +85,31 @@ public enum ScheduleCopy {
         public static let daysSeparator = ", "
     }
     public static let separator = " · "
+    public enum Every {
+        public static let minutes = "Every {count} min"
+        public static let hour = "Every hour"
+        public static let hours = "Every {count} hours"
+        public static let window = "{interval}, {time}–{until}"
+        public static let from = "{interval} from {time}"
+        public static let days = "{rule}, {days}"
+        public static let workweek = "Mon–Fri"
+        public static let weekend = "weekends"
+    }
+    /// The planned end (§8.5) and the line a run of missed slots collapses into.
+    public enum End {
+        public static let until = "until {when}"
+        public static let today = "{time} today"
+        public static let tomorrow = "{time} tomorrow"
+        public static let runLeft = "1 run left"
+        public static let runsLeft = "{count} runs left"
+        public static let missed = "{count} slots missed, {from}–{to}"
+        public static let missedDated = "{count} slots missed, {fromDate}, {from}–{toDate}, {to}"
+        public static let endLabel = "Ends"
+        public static let extend = "Extend the end"
+        public static let remove = "Remove the end"
+        public static let extendAsk = "{title}: extend the end"
+        public static let removeAsk = "{title}: remove the end"
+    }
     public enum Landing {
         public static let landed = "Landed on main: {sha}."
         public static let failed = "Could not land on main: {reason}"
@@ -94,8 +120,7 @@ public enum ScheduleCopy {
         "OPEN_PR": ScheduleAccessCopy(label: "Open a PR", detail: "edits in its own worktree and opens a PR. It can't merge or deploy.", brief: "edits in its own worktree and opens a PR. It can't merge or deploy."),
     ]
     public enum Costs {
-        public static let upTo = "Up to {runs}, {minutes} min each"
-        public static let upToLower = "up to {runs}, {minutes} min each"
+        public static let upTo = "Up to {runs}"
         public static let runsOnly = "up to {runs}"
         public static let runsOne = "{count} run a week"
         public static let runsOther = "{count} runs a week"
@@ -109,6 +134,8 @@ public enum ScheduleCopy {
         public static let notNotified = "not notified"
         public static let runningShort = "running {minutes} min"
         public static let draftShort = "draft"
+        /// A schedule row's last-run line (`ScheduleDisplay.lastRunLine`).
+        public static let lastRun = "Last run {when}"
     }
     public enum Tags {
         public static let failedInARow = "Failed {count} in a row"
@@ -121,7 +148,7 @@ public enum ScheduleCopy {
         "QUEUED": "Queued",
         "RUNNING": "Running",
         "AWAITING_APPROVAL": "Waiting for you",
-        "NO_CHANGE": "No change",
+        "NO_CHANGE": "Passed",
         "CHANGED": "Changed",
         "FAILED": "Failed",
         "SKIPPED": "Skipped",
@@ -131,6 +158,7 @@ public enum ScheduleCopy {
     ]
     public static let failureReasons: [String: String] = [
         "RUNNER_UNAVAILABLE": "found no runner online",
+        "RUNNER_FULL": "waited for a full runner until its window closed",
         "QUOTA": "hit the engine's usage limit",
         "ENGINE_CRASHED_BEFORE_START": "stopped before its engine started",
         "LANDING_FAILED": "could not land on main",
@@ -143,7 +171,7 @@ public enum ScheduleCopy {
         "OVER_BUDGET": "was over what you allowed this week",
     ]
     public static let runReasonTexts: [String: String] = [
-        "OVER_BUDGET": "Not started: it had already started as many runs in the past 7 days as you allowed.",
+        "OVER_BUDGET": "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
     ]
     public static let failureReasonsWithSummary: [String: String] = [
         "LANDING_FAILED": "could not land on main: {summary}",
@@ -196,12 +224,40 @@ public enum ScheduleCopy {
         public static let session = "session"
         public static let late = "late"
         public static let draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
+        public static let openRun = "Open run ›"
+    }
+    public enum RunPane {
+        public static let schedule = "Schedule ›"
+        public static let openSession = "Open ↗"
+        public static let took = "ran {minutes} min"
+        public static let placeholder = "Ask about this run…"
+        public static let sessionGone = "This run’s session was deleted."
+        public static let ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
+    }
+    public enum NotStarted {
+        public static let state = "Not started"
+        public static let waiting = "Waiting"
+        public static let next = "Not started · next run {when}, in {left}"
+        public static let noNext = "Not started · no next run"
+        public static let waitingFor = "Not started · waiting for {condition}"
+        public static let paused = "Paused · no run until you resume it"
+        public static let held = "Held · {clause}"
+        public static let skipped = "{state} {when}"
+        public static let notes = "Notes"
+        public static let last = "Last"
+        public static let reading = "now {value}"
+        public static let checked = "checked {age}"
+        public static let leftMinutes = "{minutes} min"
+        public static let leftHours = "{hours} h {minutes} min"
+        public static let leftWholeHours = "{hours} h"
+        public static let leftDays = "{days} days"
     }
     public enum Actions {
         public static let runNow = "Run now"
         public static let pause = "Pause"
         public static let resume = "Resume"
         public static let change = "Change…"
+        public static let rename = "Rename…"
         public static let delete = "Delete"
         public static let undo = "Undo"
         public static let `open` = "Open"
@@ -216,6 +272,8 @@ public enum ScheduleCopy {
         public static let alwaysAllow = "Always allow"
         public static let allowOnce = "Allow once"
         public static let deny = "Deny"
+        public static let stop = "Stop"
+        public static let openLastRun = "Open last run"
     }
     public enum DeleteConfirm {
         public static let title = "Delete “{title}”?"
@@ -223,10 +281,21 @@ public enum ScheduleCopy {
         public static let confirm = "Delete"
         public static let cancel = "Cancel"
     }
+    public enum RenameAlert {
+        public static let title = "Rename Schedule"
+        public static let body = "Only the name changes. When it runs and what it does stay the same."
+        public static let cancel = "Cancel"
+        public static let save = "Save"
+    }
+    public enum StopConfirm {
+        public static let title = "Stop this run?"
+        public static let body = "It ends where it is and counts as stopped by you. Its session is kept, and the schedule runs again at its next time."
+        public static let confirm = "Stop"
+        public static let cancel = "Cancel"
+    }
     public static let keep: [String: String] = [
         "ACCESS_LEVEL": "Keep check only",
         "RUNS_PER_WEEK": "Keep weekly",
-        "RUN_LIMIT": "Keep {minutes} min",
         "WORKSPACE": "Keep in {workspace}",
         "other": "Keep as it is",
     ]
@@ -239,8 +308,8 @@ public enum ScheduleCopy {
         public static let paused = "Paused"
         public static let resumed = "Resumed"
         public static let ended = "Ended: {reason}"
-        public static let minutes = "{minutes} min"
         public static let noEnd = "no end"
+        public static let renamed = "Renamed from “{title}”"
         public static let who: [String: String] = [
             "USER": "You",
             "SESSION": "Session",
@@ -255,10 +324,25 @@ public enum ScheduleCopy {
             "rule": "Time",
             "timezone": "Time zone",
             "endAt": "Ends",
+            "maxRuns": "Runs",
             "accessLevel": "Access",
-            "runLimitMinutes": "Run limit",
             "workspaceId": "Workspace",
         ]
+    }
+    /// A schedule's change conversation (§8.2, board 03-change): Orbit's opening, its strip, its input.
+    public enum ChangeConversation {
+        public static let title = "Change {title}"
+        public static let lead = "What should change about {title}? This is what it does now:"
+        public static let does = "Does"
+        public static let when = "When"
+        public static let runsIn = "Runs in"
+        public static let may = "May"
+        public static let costs = "Costs"
+        public static let tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow."
+        public static let placeholder = "Say what to change…"
+        public static let openSchedule = "Open"
+        public static let openInScheduled = "Open in Scheduled"
+        public static let conversation = "conversation"
     }
     public enum Record {
         public static let changed = "Changed {title}: {change}"
@@ -291,7 +375,6 @@ public enum ScheduleCopy {
         public static let titles: [String: String] = [
             "ACCESS_LEVEL": "Let {title} open PRs?",
             "RUNS_PER_WEEK": "Let {title} run more often?",
-            "RUN_LIMIT": "Let {title} run longer?",
             "WORKSPACE": "Let {title} run in {workspace}?",
             "PROBE_COMMAND": "Let {title} check with a new command?",
         ]
@@ -317,6 +400,8 @@ public enum ScheduleCopy {
     public enum Push {
         public static let failedBody = "The last run {reason}. It keeps running until you pause it."
         public static let goalReachedTitle = "{title} ended itself"
+        public static let reportedLateTitle = "{title} reported after all"
+        public static let stoppedAsPlanned = "Stopped as planned after {runs}"
     }
     public enum Empty {
         public static let lead = "Nothing scheduled. Say what should happen and when; an agent sets it up and asks you once."
@@ -340,7 +425,6 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
-        "page.showPastRuns": ScheduleCopy.Page.showPastRuns,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,
@@ -384,6 +468,8 @@ public enum ScheduleCopy {
         "dates.tomorrow": ScheduleCopy.Dates.tomorrow,
         "dates.todayLower": ScheduleCopy.Dates.todayLower,
         "dates.tomorrowLower": ScheduleCopy.Dates.tomorrowLower,
+        "dates.yesterday": ScheduleCopy.Dates.yesterday,
+        "dates.yesterdayLower": ScheduleCopy.Dates.yesterdayLower,
         "dates.at": ScheduleCopy.Dates.at,
         "rules.short.daily": ScheduleCopy.Rules.shortDaily,
         "rules.short.weekday": ScheduleCopy.Rules.shortWeekday,
@@ -415,7 +501,6 @@ public enum ScheduleCopy {
         "access.OPEN_PR.detail": ScheduleCopy.access["OPEN_PR"]!.detail,
         "access.OPEN_PR.brief": ScheduleCopy.access["OPEN_PR"]!.brief,
         "costs.upTo": ScheduleCopy.Costs.upTo,
-        "costs.upToLower": ScheduleCopy.Costs.upToLower,
         "costs.runsOnly": ScheduleCopy.Costs.runsOnly,
         "costs.runs.one": ScheduleCopy.Costs.runsOne,
         "costs.runs.other": ScheduleCopy.Costs.runsOther,
@@ -427,6 +512,7 @@ public enum ScheduleCopy {
         "row.notNotified": ScheduleCopy.Row.notNotified,
         "row.runningShort": ScheduleCopy.Row.runningShort,
         "row.draftShort": ScheduleCopy.Row.draftShort,
+        "row.lastRun": ScheduleCopy.Row.lastRun,
         "tags.failedInARow": ScheduleCopy.Tags.failedInARow,
         "tags.held": ScheduleCopy.Tags.held,
         "tags.failed": ScheduleCopy.Tags.failed,
@@ -443,6 +529,7 @@ public enum ScheduleCopy {
         "runStates.HELD": ScheduleCopy.runStates["HELD"]!,
         "runStates.CANCELLED": ScheduleCopy.runStates["CANCELLED"]!,
         "failureReasons.RUNNER_UNAVAILABLE": ScheduleCopy.failureReasons["RUNNER_UNAVAILABLE"]!,
+        "failureReasons.RUNNER_FULL": ScheduleCopy.failureReasons["RUNNER_FULL"]!,
         "failureReasons.QUOTA": ScheduleCopy.failureReasons["QUOTA"]!,
         "failureReasons.ENGINE_CRASHED_BEFORE_START": ScheduleCopy.failureReasons["ENGINE_CRASHED_BEFORE_START"]!,
         "failureReasons.REPORTED_FAILED": ScheduleCopy.failureReasons["REPORTED_FAILED"]!,
@@ -502,10 +589,34 @@ public enum ScheduleCopy {
         "inspector.session": ScheduleCopy.Inspector.session,
         "inspector.late": ScheduleCopy.Inspector.late,
         "inspector.draftMeta": ScheduleCopy.Inspector.draftMeta,
+        "inspector.openRun": ScheduleCopy.Inspector.openRun,
+        "runPane.schedule": ScheduleCopy.RunPane.schedule,
+        "runPane.openSession": ScheduleCopy.RunPane.openSession,
+        "runPane.took": ScheduleCopy.RunPane.took,
+        "runPane.placeholder": ScheduleCopy.RunPane.placeholder,
+        "runPane.sessionGone": ScheduleCopy.RunPane.sessionGone,
+        "runPane.ended": ScheduleCopy.RunPane.ended,
+        "notStarted.state": ScheduleCopy.NotStarted.state,
+        "notStarted.waiting": ScheduleCopy.NotStarted.waiting,
+        "notStarted.next": ScheduleCopy.NotStarted.next,
+        "notStarted.noNext": ScheduleCopy.NotStarted.noNext,
+        "notStarted.waitingFor": ScheduleCopy.NotStarted.waitingFor,
+        "notStarted.paused": ScheduleCopy.NotStarted.paused,
+        "notStarted.held": ScheduleCopy.NotStarted.held,
+        "notStarted.skipped": ScheduleCopy.NotStarted.skipped,
+        "notStarted.notes": ScheduleCopy.NotStarted.notes,
+        "notStarted.last": ScheduleCopy.NotStarted.last,
+        "notStarted.reading": ScheduleCopy.NotStarted.reading,
+        "notStarted.checked": ScheduleCopy.NotStarted.checked,
+        "notStarted.left.minutes": ScheduleCopy.NotStarted.leftMinutes,
+        "notStarted.left.hours": ScheduleCopy.NotStarted.leftHours,
+        "notStarted.left.wholeHours": ScheduleCopy.NotStarted.leftWholeHours,
+        "notStarted.left.days": ScheduleCopy.NotStarted.leftDays,
         "actions.runNow": ScheduleCopy.Actions.runNow,
         "actions.pause": ScheduleCopy.Actions.pause,
         "actions.resume": ScheduleCopy.Actions.resume,
         "actions.change": ScheduleCopy.Actions.change,
+        "actions.rename": ScheduleCopy.Actions.rename,
         "actions.delete": ScheduleCopy.Actions.delete,
         "actions.undo": ScheduleCopy.Actions.undo,
         "actions.open": ScheduleCopy.Actions.open,
@@ -520,16 +631,45 @@ public enum ScheduleCopy {
         "actions.alwaysAllow": ScheduleCopy.Actions.alwaysAllow,
         "actions.allowOnce": ScheduleCopy.Actions.allowOnce,
         "actions.deny": ScheduleCopy.Actions.deny,
+        "actions.stop": ScheduleCopy.Actions.stop,
+        "actions.openLastRun": ScheduleCopy.Actions.openLastRun,
         "deleteConfirm.title": ScheduleCopy.DeleteConfirm.title,
         "deleteConfirm.body": ScheduleCopy.DeleteConfirm.body,
         "deleteConfirm.confirm": ScheduleCopy.DeleteConfirm.confirm,
         "deleteConfirm.cancel": ScheduleCopy.DeleteConfirm.cancel,
+        "renameAlert.title": ScheduleCopy.RenameAlert.title,
+        "renameAlert.body": ScheduleCopy.RenameAlert.body,
+        "renameAlert.cancel": ScheduleCopy.RenameAlert.cancel,
+        "renameAlert.save": ScheduleCopy.RenameAlert.save,
+        "stopConfirm.title": ScheduleCopy.StopConfirm.title,
+        "stopConfirm.body": ScheduleCopy.StopConfirm.body,
+        "stopConfirm.confirm": ScheduleCopy.StopConfirm.confirm,
+        "stopConfirm.cancel": ScheduleCopy.StopConfirm.cancel,
         "keep.ACCESS_LEVEL": ScheduleCopy.keep["ACCESS_LEVEL"]!,
         "keep.RUNS_PER_WEEK": ScheduleCopy.keep["RUNS_PER_WEEK"]!,
-        "keep.RUN_LIMIT": ScheduleCopy.keep["RUN_LIMIT"]!,
         "keep.WORKSPACE": ScheduleCopy.keep["WORKSPACE"]!,
         "keep.other": ScheduleCopy.keep["other"]!,
         "history.change": ScheduleCopy.History.change,
+        "every.minutes": ScheduleCopy.Every.minutes,
+        "every.hour": ScheduleCopy.Every.hour,
+        "every.hours": ScheduleCopy.Every.hours,
+        "every.window": ScheduleCopy.Every.window,
+        "every.from": ScheduleCopy.Every.from,
+        "every.days": ScheduleCopy.Every.days,
+        "every.workweek": ScheduleCopy.Every.workweek,
+        "every.weekend": ScheduleCopy.Every.weekend,
+        "end.until": ScheduleCopy.End.until,
+        "end.today": ScheduleCopy.End.today,
+        "end.tomorrow": ScheduleCopy.End.tomorrow,
+        "end.runLeft": ScheduleCopy.End.runLeft,
+        "end.runsLeft": ScheduleCopy.End.runsLeft,
+        "end.missed": ScheduleCopy.End.missed,
+        "end.missedDated": ScheduleCopy.End.missedDated,
+        "end.endLabel": ScheduleCopy.End.endLabel,
+        "end.extend": ScheduleCopy.End.extend,
+        "end.remove": ScheduleCopy.End.remove,
+        "end.extendAsk": ScheduleCopy.End.extendAsk,
+        "end.removeAsk": ScheduleCopy.End.removeAsk,
         "history.changeTo": ScheduleCopy.History.changeTo,
         "history.changeText": ScheduleCopy.History.changeText,
         "history.ruleChange": ScheduleCopy.History.ruleChange,
@@ -537,8 +677,8 @@ public enum ScheduleCopy {
         "history.paused": ScheduleCopy.History.paused,
         "history.resumed": ScheduleCopy.History.resumed,
         "history.ended": ScheduleCopy.History.ended,
-        "history.minutes": ScheduleCopy.History.minutes,
         "history.noEnd": ScheduleCopy.History.noEnd,
+        "history.renamed": ScheduleCopy.History.renamed,
         "history.who.USER": ScheduleCopy.History.who["USER"]!,
         "history.who.SESSION": ScheduleCopy.History.who["SESSION"]!,
         "history.who.RUN": ScheduleCopy.History.who["RUN"]!,
@@ -549,9 +689,21 @@ public enum ScheduleCopy {
         "history.fields.rule": ScheduleCopy.History.fields["rule"]!,
         "history.fields.timezone": ScheduleCopy.History.fields["timezone"]!,
         "history.fields.endAt": ScheduleCopy.History.fields["endAt"]!,
+        "history.fields.maxRuns": ScheduleCopy.History.fields["maxRuns"]!,
         "history.fields.accessLevel": ScheduleCopy.History.fields["accessLevel"]!,
-        "history.fields.runLimitMinutes": ScheduleCopy.History.fields["runLimitMinutes"]!,
         "history.fields.workspaceId": ScheduleCopy.History.fields["workspaceId"]!,
+        "changeConversation.title": ScheduleCopy.ChangeConversation.title,
+        "changeConversation.lead": ScheduleCopy.ChangeConversation.lead,
+        "changeConversation.does": ScheduleCopy.ChangeConversation.does,
+        "changeConversation.when": ScheduleCopy.ChangeConversation.when,
+        "changeConversation.runsIn": ScheduleCopy.ChangeConversation.runsIn,
+        "changeConversation.may": ScheduleCopy.ChangeConversation.may,
+        "changeConversation.costs": ScheduleCopy.ChangeConversation.costs,
+        "changeConversation.tail": ScheduleCopy.ChangeConversation.tail,
+        "changeConversation.placeholder": ScheduleCopy.ChangeConversation.placeholder,
+        "changeConversation.openSchedule": ScheduleCopy.ChangeConversation.openSchedule,
+        "changeConversation.openInScheduled": ScheduleCopy.ChangeConversation.openInScheduled,
+        "changeConversation.conversation": ScheduleCopy.ChangeConversation.conversation,
         "record.changed": ScheduleCopy.Record.changed,
         "record.ended": ScheduleCopy.Record.ended,
         "record.byThisRun": ScheduleCopy.Record.byThisRun,
@@ -577,7 +729,6 @@ public enum ScheduleCopy {
         "envelopeCard.checkedEachRun": ScheduleCopy.EnvelopeCard.checkedEachRun,
         "envelopeCard.titles.ACCESS_LEVEL": ScheduleCopy.EnvelopeCard.titles["ACCESS_LEVEL"]!,
         "envelopeCard.titles.RUNS_PER_WEEK": ScheduleCopy.EnvelopeCard.titles["RUNS_PER_WEEK"]!,
-        "envelopeCard.titles.RUN_LIMIT": ScheduleCopy.EnvelopeCard.titles["RUN_LIMIT"]!,
         "envelopeCard.titles.WORKSPACE": ScheduleCopy.EnvelopeCard.titles["WORKSPACE"]!,
         "envelopeCard.titles.PROBE_COMMAND": ScheduleCopy.EnvelopeCard.titles["PROBE_COMMAND"]!,
         "sessionPreview.create": ScheduleCopy.SessionPreview.create,
@@ -596,6 +747,8 @@ public enum ScheduleCopy {
         "waiting.widen.body": ScheduleCopy.Waiting.widenBody,
         "push.failedBody": ScheduleCopy.Push.failedBody,
         "push.goalReachedTitle": ScheduleCopy.Push.goalReachedTitle,
+        "push.reportedLateTitle": ScheduleCopy.Push.reportedLateTitle,
+        "push.stoppedAsPlanned": ScheduleCopy.Push.stoppedAsPlanned,
         "empty.lead": ScheduleCopy.Empty.lead,
         "empty.examples.0": ScheduleCopy.Empty.examples[0],
         "empty.examples.1": ScheduleCopy.Empty.examples[1],

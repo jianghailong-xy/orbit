@@ -1,9 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { FEISHU_SETUP_OWNER_CHANNEL_ONLY } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
-import { ChangeFeishuAppDto, ChangeFeishuChatDto, ConfirmFeishuChatDto, ConnectFeishuAppDto } from './dto';
+import { actingSession } from '../wiki/wiki.controller';
+import { ChangeFeishuAppDto, ChangeFeishuChatDto, ConfirmFeishuChatDto, ConnectFeishuAppDto, SaveFeishuAccessDto } from './dto';
+import { FeishuAgentSetupService } from './feishu-agent-setup.service';
 import { FeishuAppService } from './feishu-app.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuOwnerService } from './feishu-owner.service';
@@ -15,7 +19,7 @@ import { FeishuOwnerService } from './feishu-owner.service';
  *
  * The group routes (§8.1): reading them is the account's (ACCOUNT); connecting a group, changing and removing one are
  * the owner channel's (OWNER_INTERACTIVE, auth/pat-owner-channel-routes.ts), since they let people in a group start
- * agents on the account's machines.
+ * agents on the account's machines. So is who can use the bot (§14.1), for the same reason.
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('ACCOUNT')
@@ -25,12 +29,30 @@ export class FeishuController {
     private readonly apps: FeishuAppService,
     private readonly owner: FeishuOwnerService,
     private readonly chats: FeishuChatRouteService,
+    private readonly agentSetup: FeishuAgentSetupService,
   ) {}
 
   /** The administrators' switch, and the account's app (null while it has none). */
   @Get()
-  read(@CurrentUser() user: AuthUser) {
-    return this.apps.integration(user.userId);
+  async read(@CurrentUser() user: AuthUser) {
+    const [integration, ready] = await Promise.all([
+      this.apps.integration(user.userId),
+      this.agentSetup.isReady(user.userId),
+    ]);
+    return ready ? { ...integration, agentSetupReady: true } : integration;
+  }
+
+  /** One-click "Set up with Orbit agent" (docs/design/feishu-agent-setup.md D1): owner channel only. */
+  @Post('agent-setup')
+  @PatForbidden('OWNER_INTERACTIVE')
+  agentSetupStart(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    if (actingSession(req.headers as Record<string, string | string[] | undefined>) !== null) {
+      throw new ForbiddenException({
+        code: FEISHU_SETUP_OWNER_CHANNEL_ONLY,
+        message: 'Only the signed-in account owner can start an Orbit Feishu setup session.',
+      });
+    }
+    return this.agentSetup.start(user.userId);
   }
 
   /** Connect an app, or replace the one connected: saved only once Feishu traded the credentials for a token. */
@@ -43,6 +65,13 @@ export class FeishuController {
   @Patch()
   change(@CurrentUser() user: AuthUser, @Body() dto: ChangeFeishuAppDto) {
     return this.apps.change(user.userId, dto);
+  }
+
+  /** Who can use the bot, and what the sessions other people start run with (§14.1). */
+  @Put('access')
+  @PatForbidden('OWNER_INTERACTIVE')
+  saveAccess(@CurrentUser() user: AuthUser, @Body() dto: SaveFeishuAccessDto) {
+    return this.apps.saveAccess(user.userId, dto);
   }
 
   /** Remove the app. */
@@ -70,7 +99,10 @@ export class FeishuController {
     return this.owner.sendTest(user.userId);
   }
 
-  /** The connected groups; with `ticket`, also the group that ticket would connect, while it works (§8.1). */
+  /**
+   * The connected groups and those using the settings above (§14.2); with `ticket`, also the group that ticket would
+   * connect, while it works (§8.1).
+   */
   @Get('chats')
   chatRoutes(@CurrentUser() user: AuthUser, @Query('ticket') ticket?: string) {
     return this.chats.list(user.userId, typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined);
@@ -83,7 +115,7 @@ export class FeishuController {
     return this.chats.confirm(user.userId, dto);
   }
 
-  /** Switch a connected group off or on, or change what it was confirmed with. */
+  /** Switch a group off or on, or change what a connected one was confirmed with. */
   @Patch('chats/:id')
   @PatForbidden('OWNER_INTERACTIVE')
   changeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ChangeFeishuChatDto) {

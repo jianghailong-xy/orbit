@@ -11,6 +11,8 @@ import {
   WORKSPACE_UPDATE_APPROVAL_TOOL_NAME,
 } from '../sessions/workspace-write-card-values';
 import type { OrchestratorWorkspaceInput } from './runner-agents.controller';
+import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * What a session may write about a workspace (`agent_create`, `agent_update`, `orbit agent create`,
@@ -142,11 +144,18 @@ export async function workspaceWriteCardInput(
     };
   }
   const id = workspaceIdOf(agentId);
+  // The owner's Drive-chat workspace is no workspace an agent may change (visible-workspace.ts): not found, as here.
   const workspace = id === null ? null : await prisma.workspace.findFirst({
-    where: { id, ownerId: caller.ownerId, deletedAt: null },
-    select: { id: true, name: true, workDir: true, env: true, runner: { select: { id: true, name: true, displayName: true } } },
+    where: { id, ownerId: caller.ownerId, ...VISIBLE_WORKSPACE },
+    select: {
+      id: true, name: true, workDir: true, env: true, workDirIsGit: true, repoUrl: true, autoInitGit: true,
+      enableWorktree: true, runner: { select: { id: true, name: true, displayName: true } },
+    },
   });
   if (!workspace) throw new NotFoundException('workspace not found');
+  // A write the update would refuse is refused before its card is filed: nobody is asked to approve it.
+  const needsGit = worktreeNeedsGit(workspace, write);
+  if (needsGit) throw needsGit;
   const standing = Object.keys((workspace.env ?? {}) as Record<string, unknown>);
   return {
     agentId: workspace.id,

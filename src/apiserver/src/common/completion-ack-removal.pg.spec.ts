@@ -140,7 +140,9 @@ suite('(j) every protected family is still installed and still guarded', async (
     ['project_acceptance_', 1],
     // 0221 removed the three-relation current-binding ledger 0206 added here, leaving the
     // expectation/heartbeat/dead-man tables and the two liveness views 0200 and 0202 created.
-    ['executable_runtime_', 6],
+    // 2167 then dropped the heartbeat table and both liveness views (nothing had written a
+    // heartbeat since 2026-09-03), leaving the expectation, its events and the active expectation.
+    ['executable_runtime_', 3],
   ] as const) {
     const relations = await client.query(
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

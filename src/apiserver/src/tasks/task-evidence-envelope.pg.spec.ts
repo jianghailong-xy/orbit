@@ -23,11 +23,11 @@ import { BadRequestException } from '@nestjs/common';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { uuidToBase62 } from '@orbit/shared';
 import {
@@ -37,6 +37,7 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -138,7 +139,7 @@ async function fixture(db: PrismaClient) {
         title,
         prompt: 'run the task',
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
       },
@@ -151,8 +152,7 @@ async function fixture(db: PrismaClient) {
     data: { id: fileId, ownerId, sessionId, mimeType: 'text/plain', sizeBytes: 2048, fileName: 'run.log', sha256: FILE_SHA256 },
   });
 
-  await db.toolCall.createMany({
-    data: [
+  await seedToolCalls(db, [
       {
         sessionId,
         name: 'Bash',
@@ -182,8 +182,7 @@ async function fixture(db: PrismaClient) {
         input: { command: 'npm test', description: 'the neighbour task ran this' },
         isError: false,
       },
-    ],
-  });
+    ]);
 
   // Recorded before the scope revision below, exactly as it happens in life: a merge receipt with
   // no checkpoint behind it is refused once the task is checkpoint-managed (§7 CP3), and this task
@@ -490,7 +489,10 @@ suite('the evidence envelope is checked against rows, and the receipt says what 
     }]);
 
     // As of the read: a row gone since submission is told as unresolved, with why, not hidden.
-    await db.toolCall.deleteMany({ where: { toolUseId: BG_JOB_ID } });
+    await db.runEvent.deleteMany({ where: { OR: [
+      { type: 'tool_use', payload: { path: ['id'], equals: BG_JOB_ID } },
+      { type: 'tool_result', payload: { path: ['toolUseId'], equals: BG_JOB_ID } },
+    ] } });
     const after: EvidenceReceiptView[] = await service.list(f.ownerId, f.taskId);
     const gone = after.find((row) => row.revision === onlyBg.revision)?.citations;
     assert.deepEqual(gone?.map((citation) => [citation.ref, citation.resolved]), [[BG_JOB_ID, false]]);

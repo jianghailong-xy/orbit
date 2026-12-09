@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RUNNER_REAP_AFTER_MS, ReaperService } from './reaper.service';
+import { writtenWord } from '../test-support/session-word';
 
 /**
  * A runner is declared offline by ABSENCE: nothing wrote `lastHeartbeatAt` for the reaper's five
@@ -67,6 +68,8 @@ function reaperUnderStorm() {
         return { count: 1 };
       },
       count: async () => 0,
+      // The released row, read back for the STATUS event's word; the event is not asserted here.
+      findUnique: async () => null,
     },
     runner: {
       findUnique: async () => ({
@@ -87,9 +90,11 @@ function reaperUnderStorm() {
       findMany: async () =>
         plan.sessions.map((id) => ({
           id,
-          taskId: null,
+          // Task-bound: a plain conversation is kept through its runner's silence instead (unreachable-conversation.ts,
+        // reap-then-reconnect.pg.spec.ts); a task that does not auto-run is reaped and armed as a conversation was.
+        taskId: '55555555-5555-4555-8555-555555555555',
           assignedRunnerId: RUNNER_ID,
-          status: RunStatus.RUNNING,
+          turnState: 'IN_FLIGHT', status: RunStatus.RUNNING,
           provider: 'claude',
           providerBuiltin: true,
           runtimeSessionId: 'runtime-1',
@@ -97,7 +102,7 @@ function reaperUnderStorm() {
           cancelRequestedAt: null,
           endReason: null,
           startsTaskWork: true,
-          task: null,
+          task: { status: 'IN_PROGRESS', autoRunWhenReady: false },
           // What the ONE snapshot at the top of the sweep saw: well past the reap line.
           assignedRunner: {
             status: 'ONLINE',
@@ -151,7 +156,7 @@ test('still reaps a session whose runner is silent at write time too', async () 
   const reaper = reaperUnderStorm();
   const reaped = await reaper.sweep({ sessions: [A], liveHeartbeatAgeMs: 2 * REAP_AFTER_MS });
   assert.deepEqual(reaped, [A], 'a genuinely gone runner is still reaped');
-  assert.equal(reaper.finalized[0]?.data.status, RunStatus.FAILED);
+  assert.equal(writtenWord(reaper.finalized[0]?.data), RunStatus.FAILED);
   assert.equal(reaper.finalized[0]?.data.error, 'runner offline');
 });
 

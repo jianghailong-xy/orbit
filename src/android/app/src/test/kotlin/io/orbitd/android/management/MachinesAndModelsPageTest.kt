@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.cards.ClaudeRegionCopy
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.runBlocking
@@ -93,6 +94,34 @@ class MachinesAndModelsPageTest {
         listOf("On your runners", "Your API keys", "Providers").forEach { compose.onAllNodesWithText(it, substring = true).assertCountEquals(0) }
     }
 
+    /** machines-list-quiet-attention, A (iOS 0dcc890868): what needs a person takes the engines' summary's place on the row's second
+     * line — the slots, then the first item — with no ⚠ and no third line. */
+    @Test fun aMachineThatNeedsAPersonSaysSoOnItsSecondLine() {
+        // Claude signed out while Codex still runs: the workspace on it makes it the machine's one attention.
+        fixture.runnerEngines = """[{"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"yes"}]"""
+        page()
+        await("Claude signed out")
+        compose.onNodeWithText("0 / 2 running · Claude signed out").assertExists()
+        compose.onAllNodesWithText("0 / 2 running · 1 of 3 signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+    }
+
+    /** machines-list-quiet-attention on Orbit Cloud's row (review of b2d3926ac5): a Ready managed row has no detail line, so what needs
+     * a person still takes the engines' summary's place on its second line — iOS 0dcc890868's order is detail, then attention, then the
+     * summary. */
+    @Test fun aReadyManagedRowShowsWhatNeedsAPersonOnItsSecondLine() {
+        fixture.capabilities = ManagementFixture.MANAGED_ON
+        fixture.managedStatus = ManagementFixture.managed("READY", runnerId = ManagementFixture.CLOUD_RUNNER, usable = true)
+        fixture.secondRunner = true
+        fixture.runnerOrder = listOf(ManagementFixture.CLOUD_RUNNER, ManagementFixture.RUNNER)
+        fixture.cloudRunnerExtra = ""","maxConcurrent":2,"activeSessions":1,"engines":[{"engine":"claude","installed":true,"auth":"yes"}],"region":{"verdict":"blocked","name":"China"}"""
+        page()
+        await("Orbit Cloud")
+        compose.onNodeWithText("1 / 2 running · ${ClaudeRegionCopy.CLAUDE_REGION_ATTENTION}").assertExists()
+        compose.onAllNodesWithText("1 / 2 running · All signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+    }
+
     @Test fun eachLineOfNeedsYouOpensItsWayOutInTheApp() {
         codexSignedOut()
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
@@ -150,47 +179,63 @@ class MachinesAndModelsPageTest {
         }
     }
 
-    /** Settings' Machines and Providers rows (iOS SettingsHome, docs/mocks/ios-settings-web-groups 1A 2A): one row each under Personal, no
-     * header over either to say the name twice and no line under them. Machines says "1 needs you" for a machine's line, else the
-     * machines online; Providers says only what needs you about a pool. */
-    @Test fun settingsHasAMachinesRowAndAProvidersRowAfterPersonal() {
-        // Codex signed out on the one machine is nothing for the row to count, as the web's machine card draws it nothing. The pool's
+    /** Settings' Machines group (iOS SettingsHome): headed Machines with what needs you on the header, each machine a row that opens it,
+     * and Add machine last — then Integrations, then Providers' one row, which says "1 needs you" for a pool only. */
+    @Test fun settingsListsTheMachinesInlineAfterPersonal() {
+        // Codex signed out on the one machine is nothing for the group to count, as the web's machine card draws it nothing. The pool's
         // people couldn't be read, so its own account — signed out — is all it has: one line about a pool, and none about a machine.
         codexSignedOut()
         fixture.loginState = "SIGNED_OUT"; fixture.accessFails = true
         settings()
         await("1 of 1 online")
-        compose.onNode(hasText(MachinesAndModels.MACHINES) and hasText("1 of 1 online") and hasClickAction()).assertExists()
+        compose.onNode(hasText("1 of 1 online")).assertExists()
         compose.waitUntil(60_000) { compose.onAllNodes(hasText(SETTINGS_PROVIDERS) and hasText("1 needs you")).fetchSemanticsNodes().isNotEmpty() }
         listOf("Runners", MachinesAndModels.TITLE, "Preferences", "Account").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
-        assertTrue("Personal, its last row Terminals, then Machines, then Providers", top(SETTINGS_PERSONAL) < top(Terminals.TITLE) &&
-            top(Terminals.TITLE) < top(MachinesAndModels.MACHINES) && top(MachinesAndModels.MACHINES) < top(SETTINGS_PROVIDERS))
-        // A machine offline is the Machines row's to count, and not the Providers row's.
+        assertEquals("Add a machine", MachinesAndModels.ADD_MACHINE)
+        // Open-only rows (owner, 2026-11-30): no drag handle and no ⋯ menu in Settings, so the machine's lines keep the width.
+        compose.onAllNodesWithTag("runner-handle:${fixture.RUNNER}").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("More for Old alias").assertCountEquals(0)
+        // ...and iOS's disclosure chevron in their place.
+        compose.onAllNodesWithTag("runner-chevron:${fixture.RUNNER}").assertCountEquals(1)
+        // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
+        compose.onAllNodesWithText(Terminals.TITLE).assertCountEquals(0)
+        assertTrue("Personal, then Machines, its machine, Add machine, Integrations, then Providers",
+            top(SETTINGS_PERSONAL) < top(MachinesAndModels.MACHINES) &&
+            top(MachinesAndModels.MACHINES) < top("Old alias") && top("Old alias") < top(MachinesAndModels.ADD_MACHINE) &&
+            top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS) && top(GithubCopy.INTEGRATIONS) < top(SETTINGS_PROVIDERS))
+        // A machine offline is the Machines header's to count, and not the Providers row's.
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
         revision++
-        compose.waitUntil(60_000) { compose.onAllNodes(hasText(MachinesAndModels.MACHINES) and hasText("1 needs you")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodes(hasText("1 needs you")).fetchSemanticsNodes().size >= 2 }
         compose.onNode(hasText(SETTINGS_PROVIDERS) and hasText("1 needs you") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(hasText(MachinesAndModels.MACHINES) and hasClickAction()).performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf(OrbitRoute(Destination.SETTINGS, "providers"), OrbitRoute(Destination.SETTINGS, "machines")), opened) }
-        assertEquals(MachinesAndModels.MACHINES, settingsTitle("machines"))
+        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(OrbitRoute(Destination.SETTINGS, "providers"), OrbitRoute(Destination.RUNNER, fixture.RUNNER)), opened) }
         assertEquals(SETTINGS_PROVIDERS, settingsTitle("providers"))
+        assertEquals(MachinesAndModels.MACHINES, settingsTitle("machines"))
     }
 
-    /** The two halves Settings opens (iOS RunnersListView's part): Machines holds a machine's Needs you lines, the machines and Add
-     * Runner; Providers a pool's lines, the account pools, the API keys and the model tiers. */
+    /** Add machine opens the Add Runner dialog the Machines & models page's button opens. */
+    @Test fun addMachineOpensTheAddRunnerDialog() {
+        settings()
+        await(MachinesAndModels.ADD_MACHINE)
+        compose.onNode(hasText(MachinesAndModels.ADD_MACHINE) and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** The two halves of the Machines & models page (iOS RunnersListView's part): Machines holds a machine's Needs you lines, the
+     * machines and Add Runner; Providers a pool's lines, the account pools, the API keys and the model tiers. */
     @Test fun machinesAndProvidersEachShowTheirOwnHalf() {
         codexSignedOut()
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
         fixture.loginState = "SIGNED_OUT"; fixture.accessFails = true
         val api = api()
-        var route by mutableStateOf(OrbitRoute(Destination.SETTINGS, "machines"))
-        compose.setContent { SettingsScreen(api, route, revision, { opened += it }, {}, logout = {}, changed = {}, workspaceDeleted = {},
-            deviceAlerts = { true }, notifications = {}, about = {}) }
+        var part by mutableStateOf(MachinesAndModelsPart.MACHINES)
+        compose.setContent { MachinesAndModelsPage(api, revision, { opened += it }, part = part) }
         await("Spare box is offline")
         listOf(MachinesAndModels.NEEDS_YOU, MachinesAndModels.MACHINES_DETAIL, RunnerCopy.ADD).forEach { compose.onNodeWithText(it).assertExists() }
         listOf("Team Codex is unavailable", MachinesAndModels.ACCOUNT_POOLS, MachinesAndModels.API_KEYS)
             .forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
-        route = OrbitRoute(Destination.SETTINGS, "providers")
+        part = MachinesAndModelsPart.PROVIDERS
         await("Team Codex is unavailable")
         listOf(MachinesAndModels.NEEDS_YOU, MachinesAndModels.ACCOUNT_POOLS, MachinesAndModels.API_KEYS).forEach { compose.onNodeWithText(it).assertExists() }
         listOf("Spare box is offline", MachinesAndModels.MACHINES_DETAIL, RunnerCopy.ADD).forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }

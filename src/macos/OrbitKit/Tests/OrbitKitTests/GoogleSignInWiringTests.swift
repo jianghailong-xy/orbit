@@ -87,15 +87,46 @@ final class GoogleSignInWiringTests: XCTestCase {
 
     func testTheLoginPageOffersGoogleOnlyWhereItsServerDoes() throws {
         let view = try loginView()
-        let google = try slice(view, from: "@ViewBuilder private var googleSignIn: some View {", to: "\n    }\n")
+        let other = try slice(view, from: "@ViewBuilder private var otherSignIn: some View {", to: "\n    }\n")
         // Drawn in one place, and only inside the server's yes.
-        XCTAssertEqual(try count(#"\bgoogleSignIn\b"#, in: view), 2)
-        XCTAssertEqual(try count(#"if model\.signInMethods\.google \{\s*googleSignIn\s*\}"#, in: view), 1)
-        XCTAssertEqual(try count("Continue with Google", in: view), try count("Continue with Google", in: google))
-        XCTAssertTrue(google.contains("Task { await model.loginWithGoogle() }"))
-        // The sign-up line only where Google opens accounts.
-        XCTAssertEqual(try count(#"if model\.signInMethods\.googleSignup \{\s*Text\("New to Orbit\? Continue with Google to create an account\."\)"#,
-                                 in: google), 1)
+        XCTAssertEqual(try count(#"\botherSignIn\b"#, in: view), 2)
+        XCTAssertEqual(try count(#"if appleOffered \|\| model\.signInMethods\.google \{\s*otherSignIn\s*\}"#, in: view), 1)
+        XCTAssertEqual(try count(#"if model\.signInMethods\.google \{\s*Button \{\s*Task \{ await model\.loginWithGoogle\(\) \}"#, in: other), 1)
+        XCTAssertEqual(try count("Text\\(\"Continue with Google\"\\)", in: view), 1)
+        // The sign-up line only where Google (or Apple) opens accounts.
+        let line = try slice(view, from: "private var signupLine: String? {", to: "\n    }\n")
+        XCTAssertTrue(line.contains("let google = model.signInMethods.google && model.signInMethods.googleSignup"))
+        XCTAssertTrue(line.contains("case (false, true): return \"New to Orbit? Continue with Google to create an account.\""))
+        XCTAssertTrue(line.contains("case (false, false): return nil"))
+    }
+
+    /// Sign in with Apple (App Store Review Guideline 4.8): on iOS only, where the server offers it,
+    /// above Google and the same height, asking with the hash of a fresh nonce.
+    func testTheLoginPageOffersAppleOnIOSWhereItsServerDoes() throws {
+        let view = try loginView()
+        let offered = try slice(view, from: "private var appleOffered: Bool {", to: "\n    }\n")
+        XCTAssertTrue(offered.contains("#if os(iOS)\n        model.signInMethods.apple\n        #else\n        false"))
+        let other = try slice(view, from: "@ViewBuilder private var otherSignIn: some View {", to: "\n    }\n")
+        let apple = try XCTUnwrap(other.range(of: "appleSignIn"))
+        let google = try XCTUnwrap(other.range(of: "loginWithGoogle"))
+        XCTAssertLessThan(apple.lowerBound, google.lowerBound, "Apple comes first")
+        let button = try slice(view, from: "private var appleSignIn: some View {", to: "\n    }\n")
+        XCTAssertTrue(button.contains("request.nonce = AppleSignIn.nonceHash(nonce)"))
+        XCTAssertTrue(button.contains("request.requestedScopes = [.fullName, .email]"))
+        XCTAssertTrue(button.contains("await model.loginWithApple(result, rawNonce: nonce)"))
+        XCTAssertTrue(button.contains(".frame(height: 50)"))
+    }
+
+    func testAppleSignsInTheWayThePasswordDoes() throws {
+        let apple = try appModel("func loginWithApple(_ result: Result<ASAuthorization, Error>, rawNonce: String) async {")
+        for step in ["(error as? ASAuthorizationError)?.code == .canceled { return }",
+                     "configure(url)",
+                     "_ = try await api!.signInWithApple(request)",
+                     "UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)",
+                     "signedIn = true",
+                     "errorText = LoginFailure.appleMessage(for: error)"] {
+            XCTAssertTrue(apple.contains(step), step)
+        }
     }
 
     func testThePageAsksItsServerOnArrivalAndOnEveryChangeOfServer() throws {

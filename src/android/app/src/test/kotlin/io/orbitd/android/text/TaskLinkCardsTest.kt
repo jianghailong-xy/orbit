@@ -1,0 +1,221 @@
+package io.orbitd.android.text
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import io.orbitd.android.MainActivity
+import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.net.ApiResponse
+import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.reader.FakeReaderServer
+import io.orbitd.android.translation.InterleavedReply
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+
+/** A reply's task references as the web draws them since 8c4f85f572 (docs/mocks/task-link-card/board.png, B). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h891dp")
+class TaskLinkCardsTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private val a = "01a0cca7-8609-70ed-a0e2-d4b55b832b61"
+    private val b = "01a0cca7-8609-70ed-a0e2-d4b55b832b62"
+    private val c = "01a0cca7-8609-70ed-a0e2-d4b55b832b63"
+    private fun ref(id: String, name: String = "Task") = "[$name](orbit-task:${ObjectId.toPublic(id)})"
+
+    private fun blocks(markdown: String) = TaskLinkPlacement.blocks(markdownParser.parse(markdown).children(), markdown)
+    private fun shape(markdown: String) = blocks(markdown).map { run ->
+        when (run) {
+            is TaskLinkPlacement.Run.Item -> "md"
+            is TaskLinkPlacement.Run.Card -> "card:${run.ref.id}"
+            is TaskLinkPlacement.Run.Group -> "list:" + run.refs.joinToString(",") { it.id }
+        }
+    }
+
+    @Test fun aLoneReferenceIsACardAndAnyOtherReferenceStaysALink() {
+        assertEquals(listOf("md", "card:$a", "md"), shape("Here it is:\n\n  ${ref(a)}  \n\nDone."))
+        assertEquals(listOf("md"), shape("See ${ref(a)} for the fix."))
+        assertEquals(listOf("md"), shape("- ${ref(a)}\n- ${ref(b)}"))
+        assertEquals(listOf("md"), shape("| t |\n|---|\n| ${ref(a)} |"))
+        // Another kind, a title, an autolink and an id that is no id stay links.
+        assertEquals(listOf("md"), shape("[s](orbit-session:${ObjectId.toPublic(a)})"))
+        assertEquals(listOf("md"), shape("[t](orbit-task:${ObjectId.toPublic(a)} \"title\")"))
+        assertEquals(listOf("md"), shape("<orbit-task:${ObjectId.toPublic(a)}>"))
+        assertEquals(listOf("md"), shape("[t](orbit-task:not-an-id!)"))
+        // Either spelling of the id is the canonical UUID.
+        assertEquals(TaskLinkRef(a, "orbit-task:$a"), TaskLinkPlacement.loneTask("[x](orbit-task:${a.uppercase()})")?.copy(reference = "orbit-task:$a"))
+        assertEquals(a, TaskLinkPlacement.loneTask(ref(a))?.id)
+    }
+
+    @Test fun adjacentReferencesAreOneListAndOneAloneIsACard() {
+        assertEquals(listOf("md", "list:$a,$b,$c"), shape("Watching:\n\n${ref(a)}\n\n${ref(b)}\n\n\n${ref(c)}"))
+        assertEquals(listOf("card:$a", "md", "card:$b"), shape("${ref(a)}\n\nbetween\n\n${ref(b)}"))
+        assertEquals(listOf("list:$a,$b", "md", "card:$c"), shape("${ref(a)}\n\n${ref(b)}\n\n# Next\n\n${ref(c)}"))
+    }
+
+    @Test fun bilingualPairsGroupLikeTheWeb() {
+        fun pair(kind: Translation.BlockKind, text: String) = Translation.BilingualPair(kind, 0, if (kind == Translation.BlockKind.ITEM) "-" else null, text, "orig")
+        val runs = TaskLinkPlacement.interleaved(listOf(pair(Translation.BlockKind.PARAGRAPH, "Intro"),
+            pair(Translation.BlockKind.ITEM, ref(a)), pair(Translation.BlockKind.ITEM, ref(b)), pair(Translation.BlockKind.PARAGRAPH, "Then"),
+            pair(Translation.BlockKind.ITEM, ref(c)), pair(Translation.BlockKind.QUOTE, ref(a)), pair(Translation.BlockKind.ITEM, "See ${ref(a)}")))
+        assertEquals(listOf("Item", "Group", "Item", "Card", "Item", "Item"), runs.map { it::class.simpleName })
+        assertEquals(listOf(a, b), (runs[1] as TaskLinkPlacement.Run.Group).refs.map { it.id })
+        assertEquals(c, (runs[3] as TaskLinkPlacement.Run.Card).ref.id)
+    }
+
+    private fun task(project: String? = "orbit", assignee: String? = "orbit-ws01", runs: Int = 1, lastRun: TaskLinkPreview.LastRun? =
+        TaskLinkPreview.LastRun("SUCCEEDED", 191, "2026-11-29T08:00:00Z"), status: String = "DONE", running: Boolean = false, queued: Boolean = false) =
+        TaskLinkPreview("Server: config", status, running, queued, project, assignee, runs, lastRun, "2026-11-28T00:00:00Z")
+
+    @Test fun theCopyIsTheWebs() {
+        assertEquals("never run", TaskLinkCopy.runs(0)); assertEquals("1 run", TaskLinkCopy.runs(1)); assertEquals("1,200 runs", TaskLinkCopy.runs(1200))
+        assertEquals("1 turn", TaskLinkCopy.turns(1)); assertEquals("93 turns", TaskLinkCopy.turns(93))
+        assertEquals("last Finished, 93 turns", TaskLinkCopy.lastRun("Finished", 93)); assertEquals("last Failed", TaskLinkCopy.lastRun("Failed", 0))
+        assertEquals("1 task", TaskLinkCopy.taskCount(1)); assertEquals("4 tasks", TaskLinkCopy.taskCount(4))
+        assertEquals("orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.facts(task()))
+        assertEquals("Unassigned · never run", TaskLinkCopy.facts(task(assignee = null, runs = 0, lastRun = null)))
+        assertEquals("orbit-ws01 · 2 runs · last Failed", TaskLinkCopy.facts(task(runs = 2, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null))))
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        assertEquals("4h ago", TaskLinkCopy.time(task(), now))
+        assertEquals("1d ago", TaskLinkCopy.time(task(lastRun = null), now))
+        assertEquals("orbit · orbit-ws01 · 1 run · last Finished, 191 turns · 4h ago", TaskLinkCopy.cardLine(task(), "4h ago"))
+        assertEquals("Unassigned · never run", TaskLinkCopy.cardLine(task(project = null, assignee = null, runs = 0, lastRun = null), null))
+        assertEquals("orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.rowLine(task(), "orbit"))
+        assertEquals("orbit · orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.rowLine(task(), null))
+        assertEquals(listOf("Running", "Queued", "Done", "In progress", "Open", "Failed", "Cancelled"), listOf(task(running = true),
+            task(queued = true), task(), task(status = "IN_PROGRESS"), task(status = "OPEN"), task(status = "FAILED"), task(status = "CANCELLED"))
+            .map { TaskLinkCopy.state(it).word })
+        assertEquals(TaskLinkCopy.Tone.LIVE, TaskLinkCopy.state(task(status = "IN_PROGRESS")).tone)
+        assertEquals(TaskLinkCopy.Glyph.CROSSED, TaskLinkCopy.state(task(status = "FAILED")).glyph)
+    }
+
+    @Test fun theHeaderNamesTheProjectOnlyWhenEveryRowSharesIt() {
+        assertEquals("orbit", TaskLinkCopy.sharedProject(listOf(task(), task())))
+        assertNull(TaskLinkCopy.sharedProject(listOf(task(), task(project = "other"))))
+        assertNull(TaskLinkCopy.sharedProject(listOf(task(project = null), task(project = null))))
+        assertNull("a row still loading or unavailable", TaskLinkCopy.sharedProject(listOf(task(), null)))
+    }
+
+    private fun preview(id: String, title: String, project: String = "orbit", status: String = "DONE", runnable: Boolean? = null) = """{"kind":"task","id":"$id","state":"ok","task":{"title":"$title",
+        "status":"$status","running":false,"queued":false,"project":{"id":"p","title":"$project"},"assignee":{"id":"w","name":"orbit-ws01"},
+        "runs":1,"lastRun":{"status":"FINISHED","runState":"SUCCEEDED","numTurns":191,"endedAt":"2026-11-29T08:00:00Z"},"updatedAt":"2026-11-29T08:00:00Z"${runnable?.let { ",\"runnable\":$it" } ?: ""}}}"""
+
+    @Test fun aConversationViewReadsItsTaskReferencesInOneRequest() {
+        val server = FakeReaderServer().apply {
+            respond = { api ->
+                if (api.path == listOf("link-previews")) ApiResponse(200, """{"previews":[${preview(a, "First task")},${preview(b, "Second task")},
+                    {"kind":"task","id":"$c","state":"unavailable"}]}""".encodeToByteArray())
+                else ApiResponse(404, "{}".encodeToByteArray())
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        val opened = mutableListOf<String>()
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                Column {
+                    // Two replies of one conversation: a list of two, a lone card, and a reference in a sentence that stays a link.
+                    MarkdownText("Watching these:\n\n${ref(a)}\n\n${ref(b)}", open = opened::add)
+                    MarkdownText("And this one, see also ${ref(a, "inline")}:\n\n${ref(c)}", open = opened::add)
+                }
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Second task").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val reads = server.calls.filter { it.path == listOf("link-previews") }
+        assertEquals("one request for the whole view", 1, reads.size)
+        assertEquals(HttpMethod.POST, reads[0].method)
+        val refs = Json.parseToJsonElement(reads[0].body!!.decodeToString()).jsonObject["refs"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf(a, b, c), refs.map { it["id"]!!.jsonPrimitive.content }.sorted())
+        assertTrue(refs.all { it["kind"]!!.jsonPrimitive.content == "task" })
+
+        compose.onNodeWithText("2 tasks").assertExists()
+        compose.onNodeWithText("orbit", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("orbit-ws01 · 1 run · last Finished, 191 turns", useUnmergedTree = true).assertCountEquals(2)
+        compose.onNodeWithText(TaskLinkCopy.NOT_AVAILABLE, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(TaskLinkCopy.UNAVAILABLE_REASON, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("inline", substring = true).assertExists()
+        compose.onNodeWithText("First task").performClick()
+        assertEquals(listOf("orbit-task:${ObjectId.toPublic(a)}"), opened)
+    }
+
+    @Test fun aTaskOffersRunWhereTheServerWouldStartIt() {
+        fun t(status: String, runnable: Boolean, running: Boolean = false) =
+            task(status = status, running = running).copy(runnable = runnable)
+        assertTrue(TaskLinkCopy.startable(t("OPEN", true)))
+        assertEquals("Run", TaskLinkCopy.runLabel(t("OPEN", true)))
+        assertTrue(TaskLinkCopy.startable(t("FAILED", true)))
+        assertEquals("Retry", TaskLinkCopy.runLabel(t("FAILED", true)))
+        assertFalse(TaskLinkCopy.startable(t("OPEN", false)))
+        assertFalse(TaskLinkCopy.startable(t("OPEN", true, running = true)))
+        assertFalse(TaskLinkCopy.startable(t("DONE", true)))
+        // The wire: `runnable` read when the server sends it, false from one that does not.
+        val withIt = TaskLinkPreview.of(Json.parseToJsonElement(preview(a, "x", runnable = true)).jsonObject)!!
+        assertTrue(withIt.runnable)
+        assertFalse(TaskLinkPreview.of(Json.parseToJsonElement(preview(a, "x")).jsonObject)!!.runnable)
+    }
+
+    @Test fun aRunPressStartsTheTaskAndReadsItsCardAgain() {
+        val server = FakeReaderServer().apply {
+            respond = { api ->
+                when (api.path) {
+                    listOf("link-previews") -> ApiResponse(200, """{"previews":[${preview(a, "First task", status = "OPEN", runnable = true)}]}""".encodeToByteArray())
+                    else -> ApiResponse(200, "{}".encodeToByteArray())
+                }
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                MarkdownText("Next:\n\n${ref(a)}")
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("First task").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("task-link-run", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Run", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { server.calls.count { it.path == listOf("link-previews") } >= 2 }
+        val runs = server.calls.filter { it.path.lastOrNull() == "execute" }
+        assertEquals(1, runs.size)
+        assertEquals(listOf("tasks", a, "execute"), runs[0].path)
+        assertEquals(HttpMethod.POST, runs[0].method)
+        assertNotNull(Json.parseToJsonElement(runs[0].body!!.decodeToString()).jsonObject["triggerId"])
+    }
+
+    @Test fun showBothLanguagesDrawsAdjacentReferencesOnceAsAList() {
+        val server = FakeReaderServer().apply {
+            respond = { api -> ApiResponse(200, """{"previews":[${preview(a, "First task")},${preview(b, "Second task")},${preview(c, "Third task", "web")}]}""".encodeToByteArray()) }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        fun item(id: String) = Translation.BilingualPair(Translation.BlockKind.ITEM, 0, "-", ref(id), "original of $id")
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                InterleavedReply(listOf(item(a), item(b), Translation.BilingualPair(Translation.BlockKind.PARAGRAPH, 0, null, "Fixed here:", "orig"),
+                    item(c)), {})
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Third task").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("task-link-list").assertExists()
+        compose.onAllNodesWithTag("task-link-card").assertCountEquals(1)
+        compose.onNodeWithText("original of $a").assertDoesNotExist()
+        compose.onNodeWithText("original of $c").assertExists()
+        compose.onNodeWithText("• ").assertDoesNotExist()
+        assertEquals(1, server.calls.count { it.path == listOf("link-previews") })
+    }
+}

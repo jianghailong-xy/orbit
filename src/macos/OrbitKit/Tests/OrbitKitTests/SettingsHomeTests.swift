@@ -12,20 +12,23 @@ final class SettingsHomeTests: XCTestCase {
 
     // MARK: - The list
 
-    /// The web Settings nav's groups and rows, in its order (`settingsIndex.ts`, `SettingsLayout.tsx`):
-    /// Personal, then Integrations, then Machines, then Providers — the pages the app has no page for left out.
+    /// The web Settings nav's groups and rows (`settingsIndex.ts`, `SettingsLayout.tsx`): Personal, then
+    /// Machines — up to second, what a person opens Settings for most (owner, 2026-11-25) — then
+    /// Integrations, then Providers; the pages the app has no page for left out.
     func testTheGroupsReadAsTheWebsNavDoes() {
-        // Machines and Providers have no header: each one row says that name.
-        XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header), ["Personal", "Integrations", nil, nil])
+        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .machines, .integrations, .providers])
+        // Providers has no header: its one row says that name. Machines' rows are the machines.
+        XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header), ["Personal", "Machines", "Integrations", nil])
         XCTAssertEqual(SettingsHome.rows(.personal),
-                       [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens, .terminals])
+                       [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens])
         // Integrations, as the web's settings nav groups it: GitHub's page (docs/github-workspace-design.md §8).
         XCTAssertEqual(SettingsHome.rows(.integrations), [.github])
         XCTAssertEqual(SettingsHome.page(.github), .github)
         XCTAssertEqual(SettingsHome.githubValue(nil), nil)
         XCTAssertEqual(SettingsHome.githubValue(GithubIntegration(available: true, connected: true, login: "ada")), "@ada")
         XCTAssertEqual(SettingsHome.githubValue(GithubIntegration(available: true, connected: false)), nil)
-        XCTAssertEqual(SettingsHome.rows(.machines), [.machines])
+        XCTAssertEqual(SettingsHome.rows(.machines), [], "the view lists the machines themselves, then Add machine")
+        XCTAssertEqual(MachinesAndModels.addMachine, "Add a machine")
         XCTAssertEqual(SettingsHome.rows(.providers), [.providers])
     }
 
@@ -42,18 +45,17 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(Set(rows.map(SettingsHome.title)).count, rows.count, "two rows share a name")
         XCTAssertEqual(Set(rows.map(SettingsHome.systemImage)).count, rows.count, "two rows share a glyph")
         XCTAssertEqual(rows.map(SettingsHome.title),
-                       ["General", "Notifications", "Appearance", "Profile", "Shared links", "Access tokens",
-                        "Terminals", "GitHub", "Machines", "Providers"])
-        XCTAssertEqual(SettingsHome.systemImage(.machines), AppSection.runners.systemImage)
+                       ["General", "Notifications", "Appearance", "Storage", "Sandboxes", "Profile", "Shared links", "Access tokens",
+                        "GitHub", "Providers"])
     }
 
     /// The rows that open a page open their own, titled as the row is; Appearance's menu opens nothing,
-    /// and Change password is Profile's page, not the list's.
+    /// Change password is Profile's page, not the list's, and Model routing is Providers', as on the web.
     func testTheRowsThatOpenAPageOpenTheirOwn() {
         let opening = SettingsHome.Row.allCases.compactMap(SettingsHome.page)
-        XCTAssertEqual(Set(opening), Set(SettingsPage.allCases).subtracting([.changePassword]),
+        XCTAssertEqual(Set(opening), Set(SettingsPage.allCases).subtracting([.changePassword, .modelRouting]),
                        "a page no row opens, or a row opening two")
-        XCTAssertEqual(opening.count, SettingsPage.allCases.count - 1)
+        XCTAssertEqual(opening.count, SettingsPage.allCases.count - 2)
         for row in SettingsHome.Row.allCases {
             if let page = SettingsHome.page(row) {
                 XCTAssertEqual(page.title, SettingsHome.title(row), "the page is called what its row is")
@@ -61,20 +63,22 @@ final class SettingsHomeTests: XCTestCase {
         }
         XCTAssertNil(SettingsHome.page(.appearance))
         XCTAssertEqual(SettingsPage.changePassword.title, "Change password")
+        XCTAssertEqual(SettingsPage.modelRouting.title, "Model routing")
     }
 
     /// Sessions, the page Preferences' first row opens: the web's Session defaults and Session
     /// orchestration cards, a setting a row in the order the list had them, each with the web's hint
-    /// as its footer (docs/mocks/ios-settings-order, 2A).
-    func testTheSessionsPageHoldsTheFiveSettingsWithTheWebsHints() {
+    /// as its footer (docs/mocks/ios-settings-order, 2A). Route by tier and Optimize For are not among
+    /// them: they moved to Model routing under Providers, as the web's did.
+    func testTheSessionsPageHoldsTheFourSettingsWithTheWebsHints() {
         XCTAssertEqual(SessionSettings.Row.allCases,
-                       [.defaultPermission, .orchestration, .modelRouting, .promptSuggestions, .recaps])
+                       [.defaultPermission, .orchestration, .promptSuggestions, .recaps])
         XCTAssertEqual(SessionSettings.Row.allCases.map(SessionSettings.title),
-                       ["Default permission", "Session orchestration", "Smart model selection", "Suggested replies",
-                        "Session recaps"])
+                       ["Default permission", "Session orchestration", "Suggested replies", "Session recaps"])
+        XCTAssertFalse(SessionSettings.Row.allCases.map(SessionSettings.title).contains(SettingsCopy.smartModelSelection))
+        XCTAssertFalse(SessionSettings.Row.allCases.map(SessionSettings.title).contains(SettingsCopy.optimizeFor))
         XCTAssertEqual(SessionSettings.footer(.defaultPermission), SettingsCopy.defaultPermissionHint)
         XCTAssertEqual(SessionSettings.footer(.orchestration), SettingsCopy.letSessionsOrchestrateHint)
-        XCTAssertEqual(SessionSettings.footer(.modelRouting), SettingsCopy.smartModelSelectionHint)
         XCTAssertEqual(SessionSettings.footer(.promptSuggestions), SettingsCopy.suggestedRepliesHint)
         XCTAssertEqual(SessionSettings.footer(.recaps), SettingsCopy.sessionRecapsHint)
         let footers = SessionSettings.Row.allCases.map(SessionSettings.footer)
@@ -86,7 +90,7 @@ final class SettingsHomeTests: XCTestCase {
     /// keep their order around it.
     func testTheSessionsPagePutsTranslationAfterDefaultPermission() {
         XCTAssertEqual(SessionSettings.groups,
-                       [.row(.defaultPermission), .translation, .row(.orchestration), .row(.modelRouting),
+                       [.row(.defaultPermission), .translation, .row(.orchestration),
                         .row(.promptSuggestions), .promptOptimizer, .row(.recaps)])
     }
 

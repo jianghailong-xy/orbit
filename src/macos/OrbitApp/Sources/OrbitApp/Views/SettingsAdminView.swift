@@ -25,8 +25,6 @@ struct SettingsView: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
-    /// The account's switch for smart model selection. Absent on the server means off.
-    @State private var modelRouting = false
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -50,6 +48,9 @@ struct SettingsView: View {
     @State private var choosingPhoto = false
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
+
+    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section, as the Settings window does.
+    var macPage: SettingsMacPage? = nil
 
     var body: some View {
         form
@@ -86,7 +87,6 @@ struct SettingsView: View {
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "")
             ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
-        modelRouting = p?.smartModelSelection ?? false
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true
@@ -102,25 +102,25 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Form {
-            accountSection
-            machinesSection
+            accountSection.macPage(.profile, shown: visiblePage)
+            machinesSection.macPage(.machines, shown: visiblePage)
             // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
-            GithubSettingsSections()
-            preferencesSection
-            translationSection
-            orchestrationSection
-            passwordSection
-            AccessTokensSection()
-            updatesSection
+            GithubSettingsSections().macPage(.github, shown: visiblePage)
+            preferencesSection.macPage(.general, shown: visiblePage)
+            translationSection.macPage(.general, shown: visiblePage)
+            orchestrationSection.macPage(.general, shown: visiblePage)
+            passwordSection.macPage(.profile, shown: visiblePage)
+            AccessTokensSection().macPage(.accessTokens, shown: visiblePage)
+            updatesSection.macPage(.updates, shown: visiblePage)
         }
         .orbitRevealSurface()   // reveal the unified `orbitSurface` behind the grouped form
         .formStyle(.grouped)
+        .settingsAnchorScroll()
         .navigationTitle("Settings")
         // Persisted the moment it flips: the Save button lives in another section, and a capability
         // switch that looks set but was never written is the one kind of lie this screen cannot
         // afford.
         .onChange(of: orchestration) { saveOrchestration() }
-        .onChange(of: modelRouting) { saveModelRouting() }
         .onChange(of: promptSuggestions) { savePromptSuggestions() }
         .onChange(of: recaps) { saveRecaps() }
         .onChange(of: translation) { saveTranslation() }
@@ -131,6 +131,9 @@ struct SettingsView: View {
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
+    /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
+    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : macPage }
+
     @ViewBuilder
     private var accountSection: some View {
     // The account as the web Profile page has it: the photo, the name (the two things its
@@ -198,20 +201,48 @@ struct SettingsView: View {
     @ViewBuilder
     private var preferencesSection: some View {
     Section("Preferences") {
-        Picker("Theme", selection: $theme) {
-            Text("System").tag("system")
-            Text("Light").tag("light")
-            Text("Dark").tag("dark")
+        Group {
+            // Appearance is a page of its own in the main window's Settings, as on the web; the Settings window (⌘,),
+            // which lists every section, keeps the picker here.
+            if visiblePage == nil {
+                Picker("Theme", selection: $theme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .settingRow("theme")
+                SettingChangedLineView(key: "theme")
+            }
         }
-        Picker("Default permission", selection: $permMode) {
-            ForEach(AgentDefaults.permissionModes, id: \.self) { Text(AgentDefaults.label($0)).tag($0) }
+        Group {
+            Picker("Default permission", selection: $permMode) {
+                ForEach(AgentDefaults.permissionModes, id: \.self) { Text(AgentDefaults.label($0)).tag($0) }
+            }
+            .settingRow("defaultPermissionMode")
+            SettingChangedLineView(key: "defaultPermissionMode")
         }
-        // Written the moment it flips, like the orchestration switch below; Save is the
-        // pickers' alone.
-        Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)
-        Text(SettingsCopy.smartModelSelectionHint)
-            .font(.orbitLabel).foregroundStyle(.secondary)
-        Toggle(SettingsCopy.suggestedReplies, isOn: $promptSuggestions)
+        // Route by tier and Optimize For are Model routing's, on the Machines & models page as the web has them under
+        // Providers: this row opens it there.
+        Button {
+            model.openModelRouting()
+            if inSettingsWindow { NSApp.keyWindow?.close() }
+        } label: {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    Text(ModelRouting.rowValue(model.user?.preferences)).foregroundStyle(Color.secondary)
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+            } label: {
+                Text(ModelRouting.title)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        Group {
+            Toggle(SettingsCopy.suggestedReplies, isOn: $promptSuggestions)
+            .settingRow("promptSuggestions")
+            SettingChangedLineView(key: "promptSuggestions")
+        }
         Text(SettingsCopy.suggestedRepliesHint)
             .font(.orbitLabel).foregroundStyle(.secondary)
         // Prompt optimizer (board frame 1): under Suggested replies, off by default; a server
@@ -219,15 +250,22 @@ struct SettingsView: View {
         Group {
             Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)
             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
+            .settingRow("promptOptimizer")
+            SettingChangedLineView(key: "promptOptimizer")
             Text(PromptOptimizerCopy.hint)
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if PromptOptimizer.unavailable(model.user) {
                 Text(PromptOptimizerCopy.unavailable)
                     .font(.orbitLabel).foregroundStyle(.orange)
+                    .orbitAmberNotice()
             }
         }
         .disabled(PromptOptimizer.unavailable(model.user))
-        Toggle(SettingsCopy.sessionRecaps, isOn: $recaps)
+        Group {
+            Toggle(SettingsCopy.sessionRecaps, isOn: $recaps)
+            .settingRow("recaps")
+            SettingChangedLineView(key: "recaps")
+        }
         Text(SettingsCopy.sessionRecapsHint)
             .font(.orbitLabel).foregroundStyle(.secondary)
         Button("Save preferences") {
@@ -241,30 +279,45 @@ struct SettingsView: View {
     // Settings › Translation (board frames 1, 2 and 7): account-wide, written the moment it
     // changes. A server without a DeepSeek key draws it disabled with frame 2's notice.
     Section(TranslationCopy.title) {
-        Toggle(TranslationCopy.translateConversations, isOn: $translation)
-            .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
+        Group {
+            Toggle(TranslationCopy.translateConversations, isOn: $translation)
+                .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
+                .settingRow("translationEnabled")
+            SettingChangedLineView(key: "translationEnabled")
+        }
         Text(TranslationCopy.translateConversationsHint(translationAgentLanguage))
             .font(.orbitLabel).foregroundStyle(.secondary)
         if SessionTranslation.unavailable(model.user) {
             Text(TranslationCopy.unavailable)
                 .font(.orbitLabel).foregroundStyle(.orange)
+                .orbitAmberNotice()
         }
-        Picker(TranslationCopy.yourLanguage, selection: $translationLanguage) {
-            ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+        Group {
+            Picker(TranslationCopy.yourLanguage, selection: $translationLanguage) {
+                ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            .accessibilityIdentifier(TranslationCopy.languageIdentifier)
+            .settingRow("translationLanguage")
+            SettingChangedLineView(key: "translationLanguage")
         }
-        .accessibilityIdentifier(TranslationCopy.languageIdentifier)
         Text(TranslationCopy.yourLanguageHint)
             .font(.orbitLabel).foregroundStyle(.secondary)
-        Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage) {
-            ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+        Group {
+            Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage) {
+                ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
+            .settingRow("translationAgentLanguage")
+            SettingChangedLineView(key: "translationAgentLanguage")
         }
-        .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
         Text(TranslationCopy.agentsWorkInHint)
             .font(.orbitLabel).foregroundStyle(.secondary)
         // Only while translation is on (mark A).
         if translation {
             Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)
                 .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
+                .settingRow("translationBilingual")
+            SettingChangedLineView(key: "translationBilingual")
         }
         Text(TranslationCopy.bilingualFootnote + " " + TranslationCopy.footnote)
             .font(.orbitLabel).foregroundStyle(.secondary)
@@ -277,7 +330,11 @@ struct SettingsView: View {
     // One switch for the whole account, not one per workspace: the server reads it live on
     // every claim, spawn and call, so turning it off takes the tools away everywhere at once.
     Section("Session orchestration") {
-        Toggle(SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
+        Group {
+            Toggle(SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
+            .settingRow("enableOrchestration")
+            SettingChangedLineView(key: "enableOrchestration")
+        }
         Text(SettingsCopy.letSessionsOrchestrateHint)
             .font(.orbitLabel).foregroundStyle(.secondary)
     }
@@ -316,7 +373,7 @@ struct SettingsView: View {
     /// Needs you holds, or with none how many machines are online — only once the server has answered.
     private var machinesValue: (text: String, needsYou: Bool)? {
         guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
-        let needsYou = MachinesAndModelsLists(model).attention.count
+        let needsYou = MachinesAndModelsLists(model).needsYouCount
         return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
     }
 
@@ -331,7 +388,9 @@ struct SettingsView: View {
     /// Every preference this form owns, as one partial patch — the server shallow-merges, so the
     /// keys not named here keep their value.
     private var preferencesPatch: UpdatePreferencesRequest {
-        UpdatePreferencesRequest(theme: theme, defaultPermissionMode: permMode.rawValue,
+        // The main window's General has no theme picker (Appearance writes it): sending the value read on appear would
+        // undo a pick made there since.
+        UpdatePreferencesRequest(theme: visiblePage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
                                  enableOrchestration: orchestration)
     }
 
@@ -343,12 +402,6 @@ struct SettingsView: View {
         Task {
             await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: orchestration))
         }
-    }
-
-    /// The same for smart model selection: just this key, and never from the seed.
-    private func saveModelRouting() {
-        guard (model.user?.preferences?.smartModelSelection ?? false) != modelRouting else { return }
-        Task { await model.savePreferences(UpdatePreferencesRequest(modelRouting: modelRouting)) }
     }
 
     /// And for suggested replies.
@@ -603,3 +656,85 @@ struct NewUserSheet: View {
         .frame(width: 380)
     }
 }
+
+#if os(macOS)
+/// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
+enum SettingsMacPage: String, CaseIterable, Identifiable {
+    case general, notifications, appearance, storage, profile, sharedLinks, accessTokens, secrets, updates, github, machines
+    // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
+    case apiKeys, pools, routing
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .notifications: return "Notifications"
+        case .appearance: return "Appearance"
+        case .storage: return SettingsHome.title(.storage)
+        case .sharedLinks: return "Shared links"
+        case .secrets: return "Secrets"
+        case .apiKeys: return "API keys"
+        case .pools: return "Account pools"
+        case .routing: return ModelRouting.title
+        case .profile: return "Profile"
+        case .accessTokens: return "Access tokens"
+        case .github: return "GitHub"
+        case .machines: return "Machines & models"
+        case .updates: return "Updates"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .notifications: return "bell"
+        case .appearance: return "sun.max"
+        case .storage: return SettingsHome.systemImage(.storage)
+        case .sharedLinks: return "link"
+        case .secrets: return "lock"
+        case .apiKeys: return "cloud"
+        case .pools: return "square.stack.3d.up"
+        case .routing: return "list.number"
+        case .profile: return "person"
+        case .accessTokens: return "key"
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .machines: return "desktopcomputer"
+        case .updates: return "arrow.down.circle"
+        }
+    }
+
+    /// The line under the page's title, as the web's pages have one.
+    var subtitle: String {
+        switch self {
+        case .general: return "How new sessions start, account-wide."
+        // The web's Notifications and Appearance pages have a title and no line under it.
+        case .notifications, .appearance, .storage: return ""
+        case .sharedLinks: return SharedLinksList.subtitle
+        case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
+        case .apiKeys: return "Keys on your account, usable from every machine and billed per token."
+        case .pools: return ProvidersOverview.accountPoolsDetail
+        case .routing: return ModelRouting.description
+        case .profile: return "Your name, photo and password."
+        case .accessTokens: return "Tokens that let scripts and other tools use your account."
+        case .github: return "Clone your repositories into workspaces, and land work back to them."
+        case .machines: return "Where your agents run, and whose model quota they spend."
+        case .updates: return "How this app keeps itself up to date."
+        }
+    }
+}
+
+extension View {
+    /// The web's amber notice: the line in a tinted, rounded box.
+    func orbitAmberNotice() -> some View {
+        padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
+    }
+
+    /// Draws this section only while its page is the one showing (`shown` nil shows every page).
+    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage?) -> some View {
+        if shown == nil || shown == own { self }
+    }
+}
+
+#endif

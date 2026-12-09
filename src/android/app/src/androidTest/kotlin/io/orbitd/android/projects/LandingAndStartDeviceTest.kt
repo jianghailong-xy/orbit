@@ -127,7 +127,7 @@ class LandingAndStartDeviceTest {
 
                 // ⑥ Blocked: who is in front of the merge, on the card, in its review and in the conversation's review.
                 integration = line(listOf(job("j-sync", state = "QUEUED", title = "Sync the project line with main")), blocking = true)
-                promotion = BLOCKED
+                promotion = blocked()
                 // The card can show a moment before the page's next landing read names the new landing: wait for its sentence.
                 await { text("project-merge-card:blocked-by") == "Blocked by: $BEHIND" }
                 compose.onNodeWithTag("project-merge-card:blocked-by").performScrollTo()
@@ -147,30 +147,29 @@ class LandingAndStartDeviceTest {
                 compose.onNodeWithTag("card-review:close").performClick(); settle()
 
                 // ⑦ Aurora's start card: the coordinator's words cut at three lines, so More; the criteria whole, so no Read all; a plan
-                // three tasks wide, which the phone cannot draw at 0.7: its levels, and Task graph.
+                // three tasks wide, which the phone cannot draw at 0.7: the fixed-height preview that opens the whole graph.
                 openStart()
-                await { exists(hasTestTag("project-start-request-why")) && exists(hasTestTag("project-start-request-task-graph")) }
+                await { exists(hasTestTag("project-start-request-why")) && exists(hasTestTag("project-start-request-plan-preview")) }
                 measure("why, long", "project-start-request-why-text")
                 criteria.indices.forEach { measure("criterion ${it + 1}", "project-start-request-criterion:$it") }
                 assertTrue(layout("project-start-request-why-text").didOverflowHeight)
                 assertEquals(StartProjectCopy.more, text("project-start-request-why"))
                 assertFalse(exists(hasTestTag("project-start-request-criteria")))
-                assertFalse(exists(hasTestTag("project-start-request-plan-graph")))
+                assertFalse(exists(hasTestTag("project-start-request-plan-fitted")))
                 capture("10-start-more-no-read-all")
                 compose.onNodeWithTag("project-start-request-why").performClick(); settle()
                 assertEquals(StartProjectCopy.less, text("project-start-request-why"))
                 assertFalse(layout("project-start-request-why-text").didOverflowHeight)
                 capture("11-start-why-open")
-                compose.onNodeWithTag("project-start-request-task-graph").performScrollTo()
-                assertTrue(exists(hasTestTag("project-start-request-level:2")))
-                capture("12-start-levels-task-graph")
-                compose.onNodeWithTag("project-start-request-task-graph").performClick()
+                compose.onNodeWithTag("project-start-request-plan-preview").performScrollTo()
+                capture("12-start-plan-preview")
+                compose.onNodeWithTag("project-start-request-plan-preview").performClick()
                 await { exists(hasTestTag("project-graph-fullscreen")) }
                 capture("13-task-graph-fullscreen")
                 compose.onNodeWithText("Done").performClick(); settle()
                 await { !exists(hasTestTag("project-graph-fullscreen")) }
                 // Cancel is at the head of the sheet, scrolled out of view: bring it back first.
-                compose.onNodeWithTag("project-start-request-cancel").performScrollTo().performClick(); settle()
+                compose.onNodeWithTag("project-start-request-cancel").performClick(); settle()
                 await { !exists(hasTestTag("project-start-request-sheet")) }
 
                 // ⑧ The same card with words that fit — no More — a criterion two lines cut — Read all — and a two-task plan, which the
@@ -191,7 +190,7 @@ class LandingAndStartDeviceTest {
                 compose.onNodeWithTag("project-start-request-plan-graph").performScrollTo()
                 capture("15-start-plan-graph")
                 // Cancel is at the head of the sheet, scrolled out of view: bring it back first.
-                compose.onNodeWithTag("project-start-request-cancel").performScrollTo().performClick(); settle()
+                compose.onNodeWithTag("project-start-request-cancel").performClick(); settle()
                 await { !exists(hasTestTag("project-start-request-sheet")) }
                 File(evidence, "result.txt").writeText("PASS\n")
             } catch (failure: Throwable) {
@@ -209,6 +208,8 @@ class LandingAndStartDeviceTest {
 
     // MARK: the fixture
 
+    // Decided after the coordinator's conversation began: a blocked candidate older than it is not drawn (CoordinatorCleanStart).
+    private fun blocked() = BLOCKED.replace("\"askedAt\":null", "\"askedAt\":null,\"decidedAt\":\"${ago(600)}\"")
     private fun ago(seconds: Long) = Instant.now().minusSeconds(seconds).toString()
     private fun job(id: String, state: String = "RUNNING", title: String = "Wire the page", timedOut: Boolean = false, heartbeat: Long = 0) =
         Triple(id, state, """{"jobId":"$id","kind":"LAND_TASK","state":"$state","phase":${if (state == "RUNNING") "\"CHECK\"" else "null"},"taskId":"t-$id",
@@ -263,7 +264,9 @@ class LandingAndStartDeviceTest {
                 path == "/api/runners" -> """[{"id":"r1","name":"Fixture runner","online":true}]"""
                 path == "/api/sessions" && project == aurora -> "[]"
                 path == "/api/sessions" -> if (view == "open") "[${session(coord)},${session(worker)}]" else "[]"
-                parts[0] == "sessions" && parts.size == 2 && request.method == "GET" -> session(parts[1])
+                parts[0] == "sessions" && parts.size == 2 && request.method == "GET" ->
+                    // The client may ask for a session by its UUID form; the answer carries the id it asked with.
+                    session(parts[1]).replace(parts[1], path.removePrefix("/api/").substringAfter('/'))
                 parts[0] == "sessions" && parts.last() == "events" -> return heartbeatStream()
                 parts[0] == "sessions" && parts.last() == "page" -> """{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0}"""
                 path == "/api/events" -> return heartbeatStream()

@@ -2,6 +2,8 @@ package io.orbitd.android.management
 
 import io.orbitd.android.composer.CursorRuntime
 import io.orbitd.android.composer.ManagedRunnerIdentity
+import io.orbitd.android.composer.ManagedRunnerRunningBuild
+import io.orbitd.android.composer.ManagedRunnerUpdateLogic
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
@@ -74,19 +76,23 @@ internal object RunnerCopy {
     /** A managed runner that has not reported yet (preparing, waiting for capacity, failed to start): its Resources and Engines say
      * only this (web runnerCopy MANAGED_RUNNER_NOT_REPORTED). */
     const val MANAGED_NOT_REPORTED = "Available once the runner is ready."
-    /** The account's managed runner wherever its name is shown, unless its owner renamed it: its stored name (`orbit-managed`) is
+    /** The account's managed runner wherever its name is shown, unless its owner renamed it: its stored name (`orbit-managed` on a server before migration 1250) is
      * the server's, not a word for anyone to read (web runnerCopy MANAGED_RUNNER_LABEL). */
     const val MANAGED_RUNNER_LABEL = "Orbit Cloud"
     /** A managed runner's version when it reports none that is a release (its image is `managed-<sha>`). */
     const val MANAGED_RUNNER_KEPT_UP_TO_DATE = "Kept up to date by Orbit"
     /** About's Version note on a managed runner: Orbit rolls its image, so it neither updates itself nor needs to. */
-    const val MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit updates this machine for you."
+    const val MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit moves it to each new build."
     const val SEP = " · "
     const val NO_PROVIDER_KEY = "no provider key found"
     fun offlineLastSeen(whenText: String) = "Offline · last seen $whenText"
+    /** The country a machine's IP is in, first in the line under a machine page's title (OrbitKit `runnerLocation`). */
+    fun location(place: String) = "📍 $place"
+    /** The same, when the check went through a proxy: the country is the proxy's, not the machine's. */
+    fun locationViaProxy(place: String) = "📍 $place (via proxy)"
     fun versionTag(version: String) = "v$version"
     fun runningOf(active: Int, max: Int) = "$active of $max running"
-    const val ADD = "Add Runner"
+    const val ADD = "Add a machine"
     const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
     const val NEEDS_ATTENTION = "Needs Attention"
     const val CAPACITY = "Capacity"
@@ -136,6 +142,8 @@ internal object RunnerCopy {
     const val ENGINES_OFFLINE_FOOTER = "Signing in and updating need the runner online."
     /** DeepSeek Harness has no sign-in: its row, its page and the footer under it say what it runs on instead (board 1 ⑤⑥⑦). */
     const val USES_API_KEYS = "Uses API keys"
+    /** Under DeepSeek Harness's row where it is ready (web's Add key): the web's form for a DeepSeek key, the account's, so offline too. */
+    const val ADD_KEY = "Add key"
     const val DSH_READY = "Ready · each session uses the DeepSeek key it was started with"
     const val DSH_FOOTER = "Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key."
     const val DSH_MANAGED_FOOTER = "Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key."
@@ -155,11 +163,16 @@ internal object RunnerCopy {
     const val FIX_WITH_AGENT = "Fix with an agent"
     /** The line in the button's place while the session a press started is open; "Open session" follows it as a link. */
     fun agentFixing(workspace: String) = "An agent is fixing this in $workspace · "
+    /** A transcript's history row, after the agent it was handed to finished; "Open session" follows it as a link. */
+    fun agentFixFixed(workspace: String) = "Fixed by an agent in $workspace · "
     const val OPEN_SESSION = "Open session"
     /** Under the Install failed panel's button, while a press can start a session. */
     fun agentFixStarts(workspace: String, engine: String) = "Starts a session in $workspace on this machine, with $engine."
     /** Appended to a signed-out reason on the Install failed panel, whose engine rows sit above it. */
     fun agentFixSignIn(engine: String) = " Sign in to $engine above to use this."
+    /** Appended to a signed-out reason in a transcript, which has no engine list of its own. */
+    fun agentFixSignInOnMachinePage(engine: String) = " Sign in to $engine on the machine page to use this."
+    const val FIX_FAILED = "Couldn't start the agent"
     const val WORKTREES = "Worktrees"
     fun workspaceRunning(count: Int) = "$count running"
     const val ABOUT_NAME = "Name"
@@ -178,6 +191,11 @@ internal object RunnerCopy {
         "~/.orbit/config.json and it restarts."
     const val REMOVE = "Remove Runner"
     const val REMOVE_FOOTER = "Removes it and its workspaces from your account. Register the machine again to add it back."
+    /** The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and Copy prompt are WelcomeCopy's. */
+    const val ASK_AGENT = "Ask the agent on that machine"
+    const val ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    const val RUN_YOURSELF = "Or run the command yourself"
     const val ADD_LEAD = "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours."
     const val COPY = "Copy"
     const val SHARE = "Share"
@@ -202,8 +220,21 @@ internal object RunnerCopy {
     fun deviceLastOnline(whenText: String) = "Last online $whenText."
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
+    // The request a register link opened, drawn as the web /enroll page draws it: its title, the lines under it, and the page a link past
+    // its ten minutes opens on.
+    const val ENROLL_TITLE = "Approve this machine?"
+    const val ENROLL_REREGISTER_TITLE = "Re-register this machine?"
+    const val ENROLL_LEAD = "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
+    const val ENROLL_CODE_HINT = "It should match the code in your terminal."
+    const val ENROLL_NOTE = "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any " +
+        "time in Settings → Machines & models."
+    const val ENROLL_EXPIRED = "This link has expired"
+    const val ENROLL_EXPIRED_DETAIL =
+        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
     fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    /** Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement. */
+    const val WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
@@ -236,9 +267,7 @@ internal object AccountCopy {
     const val UNIT_DAYS = "days"
     const val ENV_KEY = "env key"
     const val ENV_KEY_LINE = "env key · runs on your Gemini key"
-    const val NOT_SUPPORTED_YET = "Not supported yet"
     const val UPDATE_RUNNER = "Update runner"
-    const val HINT_UNSUPPORTED = "Google sign-in is not supported on macOS runners yet. Use a Gemini API key."
     const val HINT_UPDATE = "Update this runner to sign in with Google."
     const val GOOGLE_TERMS_WARNING = "Google terms restrict personal account sign-in through third-party tools; your account may be suspended."
     const val GOOGLE_TERMS = "Google terms"
@@ -263,8 +292,8 @@ internal object AccountCopy {
     fun next(account: String) = "Next: $account"
 }
 
-/** Removing a runner's Default from Orbit and bringing it back, in the web's words: src/web/src/lib/runnerAccountCopy.ts, which
- * RunnerAccountCopyParityTest reads as text — the web's, not Swift's, so the order the native clients land in changes nothing. Its two
+/** Removing a runner's Default from Orbit and bringing it back, and making an added Claude Code account the Default, in the web's words:
+ * src/web/src/lib/runnerAccountCopy.ts, which RunnerAccountCopyParityTest reads as text — the web's, not Swift's, so the order the native clients land in changes nothing. Its two
  * lines for the workspace form's account field have no counterpart here: no Android page sets a workspace's account. */
 internal object RunnerAccountCopy {
     /** The question in front of Default's Remove…, and an added account's while Default is removed. */
@@ -303,6 +332,54 @@ internal object RunnerAccountCopy {
     const val IN_USE_WAITING = "Waiting for input"
     /** A listed session with no title yet. */
     const val IN_USE_UNTITLED = "Untitled session"
+
+    /** An added Claude Code account's way to become the Default: the item in its ⋯ menu, and what it does. */
+    const val SET_DEFAULT = "Set as default"
+    const val SET_DEFAULT_HINT = "Moves this login into ~/.claude, so the terminal uses it too"
+    /** Why that item can't be chosen: the runner is offline, too old to swap logins, or swapping already. */
+    const val SET_DEFAULT_OFFLINE = "The runner is offline"
+    const val SET_DEFAULT_UPDATE = "Update the runner to set a default Claude Code account on it"
+    const val SET_DEFAULT_BUSY = "A default is already being set on this runner"
+    /** The question in front of Set as default. */
+    fun setDefaultTitle(name: String) = "Make $name the default?"
+    /** What Set as default comes to: [name] is the added account and [dir] its folder, [defaultName] and [defaultDir] the Default's, each
+     * the way a terminal spells it. */
+    fun setDefaultDetail(name: String, defaultDir: String, defaultName: String, dir: String, runner: String) = "$name’s login moves to " +
+        "$defaultDir, and $defaultName’s to $dir. Claude Code in a terminal on $runner uses $name from then on — restart any that are open. " +
+        "Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account."
+    /** The confirmation's own button. */
+    const val SET_DEFAULT_CONFIRM = "Make default"
+    /** Under the account while it is being made the Default, with no turn left to wait for. */
+    fun settingDefault(name: String) = "Making $name the default"
+    /** The same, while one session on either account finishes its turn. */
+    fun settingDefaultOne(name: String) = "Making $name the default — waiting for 1 session to finish its turn"
+    /** The same, while several do. */
+    fun settingDefaultMany(name: String, count: Int) = "Making $name the default — waiting for $count sessions to finish their turns"
+    /** Beside it, while Claude Code runs in a terminal on either folder: the swap waits for it to exit. */
+    const val SETTING_DEFAULT_TERMINAL = "It also waits for Claude Code running in a terminal there to exit."
+    /** A swap that failed, or that the control plane refused: over the reason. */
+    fun setDefaultFailed(name: String) = "Couldn’t make $name the default"
+    /** Under that reason: a failed swap puts both logins back. */
+    const val SET_DEFAULT_UNCHANGED = "Both logins are as they were."
+    /** What a former Default is called — the account a Set as default moved out of ~/.claude into an added folder — while the owner has
+     * not named it and no email is known for it. */
+    const val FORMER_DEFAULT = "Former default"
+
+    /** The question in front of Default's Sign out…, which deletes its login from the machine. */
+    fun defaultSignOutTitle(name: String) = "Sign out of $name?"
+    /** What Sign out of Default does to the machine: the login goes, the history and settings stay. */
+    fun defaultSignOutDetail(runner: String) = "Its login is deleted from $runner. Its history and settings stay."
+    /** Added for Claude Code and Codex, whose CLI shares Default's login; [command] is `claude` or `codex`. */
+    fun defaultSignOutTerminal(runner: String, command: String) = "$command in a terminal on $runner is signed out too."
+    const val DEFAULT_SIGN_OUT_CONFIRM = "Sign out"
+    /** The menu item, and the row's state while the runner takes the login off the machine. */
+    const val DEFAULT_SIGN_OUT = "Sign out…"
+    const val DEFAULT_SIGNING_OUT = "Signing out…"
+    /** The second question, after the runner refused because sessions are running on Default. */
+    fun defaultSignOutRunningOne(name: String) = "1 session is running on $name. Sign out anyway?"
+    fun defaultSignOutRunningMany(count: Int, name: String) = "$count sessions are running on $name. Sign out anyway?"
+    const val DEFAULT_SIGN_OUT_RUNNING_DETAIL = "They will stop working until you sign in again."
+    fun defaultSignOutFailed(name: String) = "Couldn’t sign out of $name"
 }
 
 /**
@@ -373,7 +450,7 @@ internal object EngineAccounts {
     }
 
     /** One Antigravity bucket as the window it names, for weighing quota against quota: what agy says is left, as the
-     * share used every other window speaks in. What a page shows stays agy's remaining fraction (usageRows). */
+     * share used every other window speaks in — the share a page shows too (usageRows). */
     fun bucketWindow(bucket: JsonObject): JsonObject = buildJsonObject {
         put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100)
         bucket.str("resetTime")?.let { put("resetsAt", it) }
@@ -511,10 +588,23 @@ internal data class AttentionItem(val kind: String, val tone: String, val short:
  * the machine's most recently used workspace, on that workspace's engine — or why it can't ([blockedCode] offline, noWorkspace,
  * engineSignedOut, with the server's own [blockedMessage]), and the warnings an agent is fixing now. */
 internal data class AgentFix(val workspaceId: String?, val workspaceName: String?, val engine: String?, val engineName: String?,
-    val blockedCode: String?, val blockedMessage: String?, val fixing: List<AgentFixing>)
+    val blockedCode: String?, val blockedMessage: String?, val fixing: List<AgentFixing>, val handled: List<AgentFixHandled> = emptyList())
 
 /** An open session a press started, on one warning: [engine] for engineNotUpdating and installFailed, null for cannotSelfUpdate. */
 internal data class AgentFixing(val kind: String, val engine: String?, val sessionId: String, val workspaceId: String, val workspaceName: String)
+
+/** The latest agent a warning was handed to once its session is over: a transcript's history row shows what was done with it. */
+internal data class AgentFixHandled(val kind: String, val engine: String?, val sessionId: String, val workspaceId: String,
+    val workspaceName: String, val status: String)
+
+/** What the transcript's missing-bubblewrap warning draws (web `sandboxFixView`): the button and where its session runs, the reason none
+ * can start, the agent at work, or the one that already finished with that row — a transcript is history, so it offers no second agent. */
+internal sealed interface SandboxFixView {
+    data class Ready(val line: String?) : SandboxFixView
+    data class Blocked(val line: String) : SandboxFixView
+    data class Fixing(val fixing: AgentFixing) : SandboxFixView
+    data class Handled(val sessionId: String, val workspaceName: String) : SandboxFixView
+}
 
 /** What one warning draws for Fix with an agent: the session at work on it ([fixing], in the button's place), or the button — disabled
  * while [enabled] is false — with the grey [line] under it, if any. */
@@ -522,7 +612,7 @@ internal data class AgentFixView(val fixing: AgentFixing?, val enabled: Boolean,
 
 internal data class RunnerDisk(val freeBytes: Long, val totalBytes: Long, val usedPercent: Int)
 
-/** One quota window. [remaining]: an Antigravity bucket, whose percent says what is left, as agy says it; `utilization`
+/** One quota window. [remaining]: a row whose percent says what is left (Cursor's included allowance); `utilization`
  * stays the share used every other window speaks in. [headline] replaces the percent text when set (Cursor "$12.34 left"). */
 internal data class UsageRow(
     val key: String,
@@ -536,8 +626,8 @@ internal data class UsageRow(
     val percent get() = Math.round(if (remaining) 100 - utilization else utilization).toInt().coerceIn(0, 100)
     /** At or past 90% used, judged on the reading rather than its rounding. */
     val nearLimit get() = utilization >= 90
-    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: an Antigravity bucket at 0%
-     * remaining would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
+    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: a row at 0% remaining
+     * would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
     val spent get() = utilization >= 100
     /** How much of the gauge is filled: all of it once spent. */
     val gaugeFraction get() = if (spent) 1f else percent / 100f
@@ -572,11 +662,12 @@ internal object RunnerPage {
     val KEEP_FREE_TIERS = listOf<Pair<Int?, String>>(null to "Off", 10_240 to "10 GB", 20_480 to "20 GB", 51_200 to "50 GB")
     /** The engines a runner reports on, in the page's order, with each CLI's own name. Cursor CLI's row comes after them all
      * ([engines]), where a machine draws it at all. */
-    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh")
+    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK)
     /** The engines Orbit signs in on a runner (LoginEngine), in the Engines list's order. */
-    val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR)
+    val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR, ProviderEngines.GROK)
     private val loginNames = mapOf("claude" to "Claude", "codex" to "Codex", "kimi" to "Kimi", "antigravity" to "Antigravity",
-        ProviderEngines.CURSOR to ProviderEngines.cliName(ProviderEngines.CURSOR))
+        ProviderEngines.CURSOR to ProviderEngines.cliName(ProviderEngines.CURSOR),
+        ProviderEngines.GROK to ProviderEngines.cliName(ProviderEngines.GROK))
     /** A login CLI as the item for a machine with none signed in lists it (OrbitKit LoginEngine.displayName): by its own name, but
      * Antigravity's as the sign-in sentences say it. */
     private val loginCliNames = loginEngines.associateWith { if (it == "antigravity") loginNames.getValue(it) else ProviderEngines.cliName(it) }
@@ -716,7 +807,27 @@ internal object RunnerPage {
             fix.list("fixing").mapNotNull { entry ->
                 AgentFixing(entry.str("kind") ?: return@mapNotNull null, entry.str("engine"), entry.str("sessionId") ?: return@mapNotNull null,
                     entry.str("workspaceId").orEmpty(), entry.str("workspaceName").orEmpty())
+            },
+            fix.list("handled").mapNotNull { entry ->
+                AgentFixHandled(entry.str("kind") ?: return@mapNotNull null, entry.str("engine"), entry.str("sessionId") ?: return@mapNotNull null,
+                    entry.str("workspaceId").orEmpty(), entry.str("workspaceName").orEmpty(), entry.str("status").orEmpty())
             })
+    }
+
+    /** The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): nil from an older server, which sends no
+     * `agentFix`. The handled line comes before the button, so a history row already handed to an agent offers no second one. */
+    fun sandboxFixView(runner: JsonObject?): SandboxFixView? {
+        val fix = runner?.let(::agentFixOf) ?: return null
+        agentFixing(fix, "sandboxMissing", "codex")?.let { return SandboxFixView.Fixing(it) }
+        fix.handled.firstOrNull { it.kind == "sandboxMissing" && it.engine == "codex" }?.let {
+            return SandboxFixView.Handled(it.sessionId, it.workspaceName)
+        }
+        fix.blockedCode?.let { code ->
+            val signIn = if (code == "engineSignedOut") RunnerCopy.agentFixSignInOnMachinePage(fix.engineName ?: engineName(fix.engine.orEmpty())) else ""
+            return SandboxFixView.Blocked(fix.blockedMessage.orEmpty() + signIn)
+        }
+        val starts = fix.workspaceName?.let { RunnerCopy.agentFixStarts(it, fix.engineName ?: engineName(fix.engine.orEmpty())) }
+        return SandboxFixView.Ready(starts)
     }
 
     /** The open session at work on this warning: the same kind and, but for the machine's own (cannotSelfUpdate, engineUpdateFailed),
@@ -839,12 +950,18 @@ internal object RunnerPage {
     private fun runsOnKeyOrPool(workspace: JsonObject) =
         workspace.str("lastProvider")?.trim()?.takeIf { it.isNotEmpty() }?.let { it !in loginEngines } == true
 
+    /** Whether the runner's last report says this engine's login answers yes: Default's own answer, or one of its accounts'. A CLI
+     * that keeps accounts runs a session on one of them while Default is signed out, so Default's "no" alone is not the engine being
+     * signed out (web `engineSignedIn`, OrbitKit `RunnerAttention.engineSignedIn`). */
+    private fun engineSignedIn(health: JsonObject?): Boolean =
+        health != null && (health.str("auth") != "no" || health.list("accounts").any { it.str("auth") == "yes" })
+
     /**
-     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them is signed in and no workspace here runs
-     * on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit RunnerAttention.noCliSignedIn,
-     * the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is installed, and when a workspace runs
-     * on a key: that machine runs without any sign-in, so a signed-out login is news only to the workspaces on it. Settings counts the
-     * machine by the same answer (MachinesAndModels.attention).
+     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them — nor any account of one — is signed in
+     * and no workspace here runs on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit
+     * RunnerAttention.noCliSignedIn, the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is
+     * installed, and when a workspace runs on a key: that machine runs without any sign-in, so a signed-out login is news only to the
+     * workspaces on it. Settings counts the machine by the same answer (MachinesAndModels.attention).
      */
     fun noCliSignedIn(runner: JsonObject, workspaces: List<JsonObject>): List<String>? {
         // A signed-out Claude Code on a machine blocked for the Claude region is no CLI to sign in: Orbit won't start a Claude sign-in
@@ -853,7 +970,7 @@ internal object RunnerPage {
             engineHealth(runner, it)?.bool("installed") == true &&
                 !(engineHealth(runner, it)?.str("auth") == "no" && claudeRegionBlocked(runner, it))
         }
-        if (installed.isEmpty() || installed.any { engineHealth(runner, it)?.str("auth") != "no" }) return null
+        if (installed.isEmpty() || installed.any { engineSignedIn(engineHealth(runner, it)) }) return null
         if (workspaces.any(::runsOnKeyOrPool)) return null
         return installed
     }
@@ -870,7 +987,7 @@ internal object RunnerPage {
         RunnerCopy.NO_CLI_SIGNED_IN, noCliSignedInDetail(engines), AttentionAction("signIn", engine = engines.first()))
 
     private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>) = loginEngines.mapNotNull { engine ->
-        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && it.str("auth") == "no" } ?: return@mapNotNull null
+        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && !engineSignedIn(it) } ?: return@mapNotNull null
         if (claudeRegionBlocked(runner, engine)) return@mapNotNull null
         val users = workspacesOn(workspaces, engine).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val name = loginNames.getValue(engine)
@@ -924,10 +1041,10 @@ internal object RunnerPage {
 
     private fun quotaWindow(row: UsageRow) = claudeWindows[row.key]
         // An Antigravity bucket, by the window agy names for it.
-        ?: (if (row.remaining) antigravityWindows[row.label] ?: "usage limit" else null)
+        ?: antigravityWindows[row.label]
         ?: codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
 
-    /** How much of a window is used, whichever way its row counts it: an Antigravity bucket's says what is left. */
+    /** How much of a window is used, whichever way its row counts it: Cursor's allowance says what is left. */
     private fun usedPercent(row: UsageRow) = if (row.remaining) 100 - row.percent else row.percent
 
     /** Warn only when every candidate account is near its limit; name the fullest window of the roomiest. An Antigravity
@@ -1057,7 +1174,7 @@ internal object RunnerPage {
         return items
     }
 
-    /** The list's third line: the first two items' short lines; none for an offline runner. */
+    /** What needs a person on the machine, as the list row says it: the first two items' short lines; none for an offline runner. */
     fun listAttentionLine(items: List<AttentionItem>): String? {
         if (items.any { it.kind == "offline" }) return null
         return items.take(2).map { it.short }.takeIf { it.isNotEmpty() }?.joinToString(RunnerCopy.SEP)
@@ -1099,11 +1216,16 @@ internal object RunnerPage {
     /** Whether a version is a release number, not a managed image's `managed-<sha>` or a `dev` build. */
     fun isReleaseVersion(version: String?): Boolean = version != null && Regex("^[vV]?[0-9]").containsMatchIn(version.trim())
 
+    /** The build a managed runner runs, `Build 95884b1 · Nov 16`; only when it has none to name does Orbit say it keeps it up to date. */
+    private fun managedBuildLine(version: String?): String =
+        ManagedRunnerRunningBuild.build?.let { ManagedRunnerUpdateLogic.runningBuild(version, it) }?.let { ManagedRunnerUpdateLogic.buildLine(it) }
+            ?: RunnerCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
+
     /** A version beside a runner's name: `v<version>`. A managed runner shows its release when it reports one, and otherwise says
      * Orbit keeps it up to date — never its image hash (web runnerVersionLine). */
     fun versionLine(version: String?, managed: Boolean = false): String? {
         val v = version?.trim()?.takeIf { it.isNotEmpty() }
-        if (managed) return if (isReleaseVersion(v)) RunnerCopy.versionTag(v!!) else RunnerCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
+        if (managed) return if (isReleaseVersion(v)) RunnerCopy.versionTag(v!!) else managedBuildLine(v)
         return v?.let(RunnerCopy::versionTag)
     }
 
@@ -1123,6 +1245,18 @@ internal object RunnerPage {
         return listOfNotNull(host, versionLine(runner.str("version"), managed)).joinToString(RunnerCopy.SEP)
     }
 
+    /** Where a machine's IP is, from the Claude region check's last answer (`runner.region`): `📍 Japan`, `📍 Japan (via proxy)`.
+     *  Null for a runner no check has decided, or one too old to check. The web's `runnerLocationLine`. */
+    fun location(runner: JsonObject): String? {
+        val region = runner.obj("region") ?: return null
+        val place = region.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: region.str("country")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (region.bool("viaProxy") == true) RunnerCopy.locationViaProxy(place) else RunnerCopy.location(place)
+    }
+
+    /** The head's line under the title: the country its IP is in, then [hostLine]. */
+    fun headLine(runner: JsonObject, managed: Boolean = false): String =
+        listOfNotNull(location(runner), hostLine(runner, managed).takeIf { it.isNotEmpty() }).joinToString(RunnerCopy.SEP)
+
     /** green online, amber while it drains, grey offline. */
     /** The status dot, by the web's rule: "online" or "offline" — a machine that drains is online. */
     fun presence(runner: JsonObject, nowMs: Long) = if (isOffline(runner, nowMs)) "offline" else "online"
@@ -1134,7 +1268,15 @@ internal object RunnerPage {
         return (runner.int("activeSessions") ?: 0) to max
     }
 
-    fun listTone(items: List<AttentionItem>) = if (listAttentionLine(items) == null) null else items.firstOrNull()?.tone
+    /** The list line's colour: red only for a machine nothing can run on (no coding CLI signed in), amber for everything else — a
+     * signed-out engine beside one that still runs is not red here (docs/mocks/machines-list-quiet-attention). The machine's own page
+     * keeps each item's tone. Null when the list shows no attention line. */
+    fun listTone(items: List<AttentionItem>): String? {
+        if (listAttentionLine(items) == null) return null
+        val first = items.firstOrNull() ?: return null
+        if (items.any { it.kind == "noCliSignedIn" }) return "bad"
+        return if (first.tone == "bad") "warn" else first.tone
+    }
 
     fun statusLine(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { lastSeen(it, zone) }?.let(RunnerCopy::offlineLastSeen) ?: RunnerCopy.OFFLINE
@@ -1172,10 +1314,10 @@ internal object RunnerPage {
     fun runsOnEnvKey(health: JsonObject, account: String, auth: String?) = health.str("engine") == "antigravity" &&
         account == EngineAccounts.DEFAULT && auth != "yes" && health.str("auth") == "yes" && health.str("authSource") != "google"
 
-    /** EngineAuth.antigravityLoginHint: why Google sign-in can't be started on this runner, or null where it can. */
-    fun antigravityLoginHint(googleLogin: String?): String? = when (googleLogin) {
-        "available" -> null; "unsupported_platform" -> AccountCopy.HINT_UNSUPPORTED; else -> AccountCopy.HINT_UPDATE
-    }
+    /** EngineAuth.antigravityLoginHint: why Google sign-in can't be started on this runner, or null where it can.
+     * Anything but `available` is a runner an update fixes: so is the `unsupported_platform` a server from before
+     * the Windows sign-in still answers for a Windows runner. */
+    fun antigravityLoginHint(googleLogin: String?): String? = if (googleLogin == "available") null else AccountCopy.HINT_UPDATE
     /** Why the engine page cannot sign [engine] in here, where a sentence says it: only Antigravity's Google sign-in. */
     fun signInHint(runner: JsonObject, engine: String) = when (engine) {
         "antigravity" -> antigravityLoginHint(runner.obj("antigravity")?.str("googleLogin"))
@@ -1251,11 +1393,7 @@ internal object RunnerPage {
             if (state.blocksRow) return state.label!! to "warn"
         }
         if (health.text("engine") == "antigravity" && runner != null && health.bool("installed") != false && health.str("auth") != "yes") {
-            when (runner.obj("antigravity")?.str("googleLogin")) {
-                "unsupported_platform" -> return AccountCopy.NOT_SUPPORTED_YET to "muted"
-                "available" -> Unit
-                else -> return AccountCopy.UPDATE_RUNNER to "muted"
-            }
+            if (runner.obj("antigravity")?.str("googleLogin") != "available") return AccountCopy.UPDATE_RUNNER to "muted"
         }
         if (health.bool("installed") != true) return RunnerCopy.NOT_INSTALLED to "muted"
         if (!isLoginEngine(health.text("engine"))) return null
@@ -1357,9 +1495,17 @@ internal object RunnerPage {
     fun accountNoQuotaLimit(runner: JsonObject, engine: String, account: String): Boolean =
         engine == "kimi" && kimiNoQuotaLimit(accountSnapshotReported(EngineAccounts.usage(engine, runner), account))
 
-    /** CodexAccounts.label: what the user called it, else Default, or `Account <id>`. */
-    fun accountLabel(id: String, accounts: List<JsonObject>): String =
-        accounts.firstOrNull { it.str("id") == id }?.str("name")?.takeIf { it.isNotEmpty() } ?: if (id == "default") "Default" else "Account $id"
+    /** CodexAccounts.label: what the user called it, else Default; a former Default (the account a Set as default moved out of
+     * ~/.claude) by its email, else "Former default"; or `Account <id>`. */
+    fun accountLabel(id: String, accounts: List<JsonObject>): String {
+        val account = accounts.firstOrNull { it.str("id") == id }
+        account?.str("name")?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (id == "default") return "Default"
+        if ((account?.get("formerDefault") as? JsonPrimitive)?.booleanOrNull == true) {
+            return account?.str("email")?.takeIf { it.isNotEmpty() } ?: RunnerAccountCopy.FORMER_DEFAULT
+        }
+        return "Account $id"
+    }
 
     /** One sign-in on the engine page. [auth] is none for an Antigravity Default on the machine's Gemini key ([envKey]),
      * which has nothing to sign in or pause; its line says what it runs on. [site]: Kimi only, the site its login is on —
@@ -1455,6 +1601,76 @@ internal object RunnerPage {
         }
     }
 
+    /** What a runner declares when it signs [engine]'s Default out on request (runner-go default_sign_out.go). */
+    fun defaultSignOutCapability(engine: String) = "$engine-default-sign-out/v1"
+
+    /** Whether [line]'s menu offers Sign out…: the Default row of an engine, while it is signed in and its runner declares it can sign it
+     * out — an older runner would read the request as a removal. */
+    fun offersSignOut(engine: String, line: AccountLine, runner: JsonObject) =
+        line.isDefault && line.auth == "yes" && !line.envKey && defaultSignOutCapability(engine) in runner.strings("capabilities")
+
+    /** Whether Sign out… can be pressed: the runner deletes the credential, so it is online, and one request at a time is in flight. */
+    fun canSignOut(offline: Boolean, pending: Boolean) = !offline && !pending
+
+    /** The question before Default's Sign out…, title and body; Claude Code and Codex name their CLI in a terminal, which shares the login. */
+    fun signOutQuestion(runner: JsonObject, engine: String, line: AccountLine): Pair<String, String> {
+        val machine = displayName(runner)
+        var message = RunnerAccountCopy.defaultSignOutDetail(machine)
+        if (engine == "claude" || engine == "codex") message += " " + RunnerAccountCopy.defaultSignOutTerminal(machine, engine)
+        return RunnerAccountCopy.defaultSignOutTitle(line.name) to message
+    }
+
+    /** The second question, once the runner named [count] sessions running on Default. */
+    fun signOutAgainQuestion(line: AccountLine, count: Int): Pair<String, String> =
+        signOutInUse(line.name, count) to RunnerAccountCopy.DEFAULT_SIGN_OUT_RUNNING_DETAIL
+
+    fun signOutInUse(name: String, count: Int) =
+        if (count == 1) RunnerAccountCopy.defaultSignOutRunningOne(name) else RunnerAccountCopy.defaultSignOutRunningMany(count, name)
+
+    /** What a runner declares when it can make an added Claude Code account the Default: the swap itself, and moving a session into its
+     * account's new folder (RunnersService.setDefaultAccount asks for both). */
+    private val CLAUDE_ACCOUNT_SWAP_CAPABILITIES = listOf("claude-account-swap/v1", "claude-account-move/v1")
+
+    /** Whether [line]'s menu offers Set as default: an added Claude Code account's only. */
+    fun offersSetDefault(engine: String, line: AccountLine) = engine == "claude" && !line.isDefault
+
+    /** The Set as default this runner has in flight or last finished, when it is [account]'s; null otherwise. */
+    fun swapOf(runner: JsonObject, account: String): JsonObject? = runner.obj("claudeAccountSwap")?.takeIf { it.str("account") == account }
+
+    /** Why Set as default can't be chosen now, said where its hint is; null when it can. [pressing]: this page's own request is on its way. */
+    fun setDefaultBlocked(runner: JsonObject, offline: Boolean, pressing: Boolean): String? = when {
+        offline -> RunnerAccountCopy.SET_DEFAULT_OFFLINE
+        !runner.strings("capabilities").containsAll(CLAUDE_ACCOUNT_SWAP_CAPABILITIES) -> RunnerAccountCopy.SET_DEFAULT_UPDATE
+        pressing || runner.obj("claudeAccountSwap")?.str("status") == "pending" -> RunnerAccountCopy.SET_DEFAULT_BUSY
+        else -> null
+    }
+
+    /** The question before [line]'s Set as default, title and body: the swap of the two folders, the terminal, the sessions and the
+     * workspaces. The Default's folder is the one the runner reports, else ~/.claude. */
+    fun setDefaultQuestion(runner: JsonObject, health: JsonObject, line: AccountLine): Pair<String, String> {
+        val accounts = health.list("accounts")
+        val default = accounts.firstOrNull { it.str("id") == "default" }
+        val defaultDir = (default?.str("home") ?: default?.str("codexHome"))?.let(::tildePath) ?: "~/.claude"
+        return RunnerAccountCopy.setDefaultTitle(line.name) to RunnerAccountCopy.setDefaultDetail(line.name, defaultDir,
+            accountLabel("default", accounts), line.home.orEmpty(), displayName(runner))
+    }
+
+    /** Under an account while it is being made the Default: how many sessions' turns the swap waits on, and any terminal Claude Code on
+     * either folder. Null unless its swap is pending. */
+    fun settingDefaultLine(runner: JsonObject, line: AccountLine): String? {
+        val swap = swapOf(runner, line.id)?.takeIf { it.str("status") == "pending" } ?: return null
+        val waiting = swap.list("waitingOn").size
+        val said = when (waiting) {
+            0 -> RunnerAccountCopy.settingDefault(line.name)
+            1 -> RunnerAccountCopy.settingDefaultOne(line.name)
+            else -> RunnerAccountCopy.settingDefaultMany(line.name, waiting)
+        }
+        return if (swap.list("foreignProcesses").isNotEmpty()) "$said ${RunnerAccountCopy.SETTING_DEFAULT_TERMINAL}" else said
+    }
+
+    /** A swap of this account's that failed, which puts both logins back: its `message` is the machine's reason. Null otherwise. */
+    fun failedSwap(runner: JsonObject, line: AccountLine): JsonObject? = swapOf(runner, line.id)?.takeIf { it.str("status") == "failed" }
+
     /** What stands over those sessions in place of the machine's sentence, the engine named as its CLI is. */
     fun inUseHeading(engine: String, count: Int) =
         if (count == 1) RunnerAccountCopy.inUseOne(engineName(engine)) else RunnerAccountCopy.inUseMany(engineName(engine), count)
@@ -1472,6 +1688,10 @@ internal object RunnerPage {
      * renamed), which the engine page names after the accounts that remain, with the way back. The server marks an engine only while
      * the runner reports another account of it, so this is null whenever Default is in use. */
     fun removedDefault(health: JsonObject): JsonObject? = health.obj("removedDefault")
+
+    /** Whether the engine page draws the removed Default's line: not once its login is off the machine (`auth` no). Shown for yes,
+     * unknown, and an apiserver too old to say. */
+    fun removedDefaultShown(removed: JsonObject) = removed.str("auth") != "no"
 
     /** What a removed Default goes by: the name it was given in Orbit, else Default. */
     fun removedDefaultName(removed: JsonObject) = removed.str("name")?.takeIf { it.isNotEmpty() } ?: "Default"
@@ -1557,7 +1777,7 @@ internal object RunnerPage {
     fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false): String? {
         // Orbit rolls the managed runner's image: its release and that Orbit updates it, or that Orbit keeps it up to date.
         if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + RunnerCopy.SEP + RunnerCopy.MANAGED_RUNNER_UPDATED_BY_ORBIT }
-            ?: RunnerCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
+            ?: managedBuildLine(runner.str("version"))
         val version = runner.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version
         if (compareRunnerVersions(version, newest) >= 0) return version + RunnerCopy.SEP + "Latest"
@@ -1726,13 +1946,14 @@ internal object RunnerPage {
  * its `accounts`: its own windows are Default's, every other account's snapshot sits beside them (web planUsageSnapshotForProvider). */
 internal fun planUsageSnapshot(usage: JsonObject?, provider: String): JsonObject? {
     usage ?: return null
-    val flat = JsonObject(usage.filterKeys { it !in setOf("claude", "codex", "kimi", ProviderEngines.CURSOR) })
+    val flat = JsonObject(usage.filterKeys { it !in setOf("claude", "codex", "kimi", ProviderEngines.CURSOR, ProviderEngines.GROK) })
     return when (provider) {
         "codex" -> usage.obj("codex") ?: flat.takeIf { it.str("provider") == "codex" || it.obj("primary") != null || it.obj("secondary") != null || it.list("rateLimits").isNotEmpty() }
         "kimi" -> usage.obj("kimi") ?: flat.takeIf { it.str("provider") == "kimi" }
         "claude" -> usage.obj("claude") ?: flat.takeIf { it.str("provider") == null || it.str("provider") == "claude" }
         // Cursor CLI's is only ever nested (PlanUsage.cursor); a flat one names itself.
         ProviderEngines.CURSOR -> usage.obj(ProviderEngines.CURSOR) ?: flat.takeIf { it.str("provider") == ProviderEngines.CURSOR }
+        ProviderEngines.GROK -> usage.obj(ProviderEngines.GROK) ?: flat.takeIf { it.str("provider") == ProviderEngines.GROK }
         else -> null
     }
 }
@@ -1822,10 +2043,42 @@ internal fun currentUsageRows(snapshot: JsonObject, nowMs: Long): List<UsageRow>
     })
 }
 
+/** The group an Antigravity bucket belongs to, from its id, which agy spells `<group>-<window>`:
+ * `gemini` for `gemini-5h`, `gemini-argon-wtu` for `gemini-argon-wtu-weekly` (shared `bucketGroup`). */
+private fun bucketGroup(bucket: JsonObject): String {
+    val id = bucket.text("id").lowercase()
+    val suffix = "-${bucket.text("window").lowercase()}"
+    return if (id.endsWith(suffix)) id.dropLast(suffix.length) else id
+}
+
+/**
+ * The buckets of an Antigravity account that a run on [model] spends (iOS `PlanUsageBucket.spent(by:of:)`, shared
+ * `antigravityModelBuckets`). A `gemini-` model spends the `gemini` group and any other model the `3p` group, unless a
+ * group of their own names the model (`gemini-argon-wtu`, of `gemini-4-argon`). Every bucket when no model is named or
+ * no group is the model's.
+ */
+internal fun antigravityModelBuckets(buckets: List<JsonObject>, model: String?): List<JsonObject> {
+    val name = model?.trim()?.lowercase().orEmpty()
+    if (name.isEmpty()) return buckets
+    val family = if (name.startsWith("gemini-")) "gemini" else "3p"
+    val words = name.split('-').filter { it.isNotEmpty() }.toSet()
+    val own = buckets.filter { bucket ->
+        val group = bucketGroup(bucket)
+        group.startsWith("$family-") && group.drop(family.length + 1).split('-').any { it.isNotEmpty() && it in words }
+    }
+    if (own.isNotEmpty()) return own
+    val shared = buckets.filter { bucketGroup(it) == family }
+    return shared.ifEmpty { buckets }
+}
+
 /** PlanUsageSnapshot.bindingRow: the window that stops this login, or will stop it first — a spent one before any other (of
- * several, the one that resets last), else the one closest to its limit, a tie going to the first. */
-internal fun bindingRow(snapshot: JsonObject, nowMs: Long): UsageRow? {
-    val current = currentUsageRows(snapshot, nowMs)
+ * several, the one that resets last), else the one closest to its limit, a tie going to the first. Of an Antigravity account,
+ * only the buckets a run on [model] spends ([antigravityModelBuckets], iOS `PlanUsageBucket.spent(by:of:)`). */
+internal fun bindingRow(snapshot: JsonObject, nowMs: Long, model: String? = null): UsageRow? {
+    val spends = if (snapshot.str("provider") == "antigravity")
+        antigravityModelBuckets(snapshot.list("buckets"), model).map { it.text("id") }.toSet()
+    else null
+    val current = currentUsageRows(snapshot, nowMs).filter { spends == null || it.key in spends }
     val spent = current.filter { it.utilization >= 100 }
     // A spent window with no reset named holds the login for as long as anyone can tell.
     fun reset(row: UsageRow) = isoMs(row.window.str("resetsAt")) ?: Long.MAX_VALUE
@@ -1849,7 +2102,7 @@ private fun codexWindowLabel(window: JsonObject, secondary: Boolean): String {
 }
 
 /** PlanUsageSnapshot.rows: present windows in provider order, every Codex rate-limit bucket kept, each Antigravity bucket
- * by what it has left ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
+ * by the share used ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
  * panel — the month as one row, its total: the coding share of it (`monthCode`) is not a row of its own. */
 internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
     if (snapshot.str("provider") == ProviderEngines.CURSOR) return cursorUsageRows(snapshot)
@@ -1858,7 +2111,7 @@ internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
         val label = when (window) { "weekly" -> "Weekly"; "5h" -> "5-hour"; else -> window }
         UsageRow(bucket.text("id"), label, bucket.text("id"), buildJsonObject {
             put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100); bucket.str("resetTime")?.let { put("resetsAt", it) }
-        }, remaining = true)
+        })
     }
     val limits = snapshot.list("rateLimits")
     val codex = snapshot.str("provider") == "codex" || snapshot.obj("primary") != null || snapshot.obj("secondary") != null || limits.isNotEmpty()

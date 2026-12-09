@@ -1,5 +1,5 @@
 /**
- * What an evidence card reads (docs/orbit-files-design.md §2.6): `GET /tasks/:taskId/evidence/:revision/files`, held against
+ * What an evidence card reads (docs/drive-design.md §2.6): `GET /tasks/:taskId/evidence/:revision/files`, held against
  * the production apiserver — `build/main.js` and every guard and pipe in front of the route — over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty:
  *
@@ -36,6 +36,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { EVIDENCE_FILES_PAGE, MAX_BUNDLE_FILES, MAX_BUNDLE_PATH_CHARS, MAX_FILE_LABEL_CHARS } from './files.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -97,8 +98,8 @@ test('the files of a version of evidence', { skip: !URL, concurrency: 1, timeout
   server = await startApiserver(url, jwtSecret, {
     PROVIDER_SECRET_KEY,
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
-    ORBIT_FILES_BACKEND: 'local',
-    ORBIT_FILES_DIR: dir,
+    ORBIT_DRIVE_BACKEND: 'local',
+    ORBIT_DRIVE_DIR: dir,
   });
   const api = server;
 
@@ -134,12 +135,12 @@ test('the files of a version of evidence', { skip: !URL, concurrency: 1, timeout
     await db.session.create({
       data: {
         id: sessionId, title, prompt: title, ownerId: owner.ownerId, creatorId: owner.ownerId, workspaceId: owner.workspaceId,
-        assignedRunnerId: owner.runnerId, status: 'AWAITING_INPUT', startedAt: new Date(), runtimeSessionId: `runtime-${sessionId}`,
+        assignedRunnerId: owner.runnerId, turnState: null, startedAt: new Date(), runtimeSessionId: `runtime-${sessionId}`,
         provider: 'claude', taskId, startsTaskWork: true,
       },
     });
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     return { taskId, sessionId, tool: { kind: 'TOOL_CALL', ref: toolUseId } };
   };
   type Work = Awaited<ReturnType<typeof workOf>>;

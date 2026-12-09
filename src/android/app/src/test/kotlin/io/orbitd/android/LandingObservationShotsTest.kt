@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -108,25 +109,25 @@ abstract class LandingObservationShots {
     // MARK: the delivery mode
 
     private fun startCard(line: String, agentPushes: Boolean) {
-        val request = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/checkout", true, 3, "npm test"),
+        val request = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/checkout", 3, "npm test"),
             "The tasks are filed and the criteria are set.", seal)
         val plan = StartProjectCopy.PlanView(4, listOf(
             listOf(StartProjectCopy.LevelTask("o1", "P1", "P1 · Ship the delivery mode picker", now = true, you = false)),
             listOf(StartProjectCopy.LevelTask("o2", "P2", "P2 · Draw the observation cards", now = false, you = false),
                 StartProjectCopy.LevelTask("o3", "P3", "P3 · Fix the login redirect", now = false, you = false)),
             listOf(StartProjectCopy.LevelTask("o4", "P4", "P4 · Pay with a saved card", now = false, you = true))),
-            ownerConfirmed = listOf(StartProjectCopy.NamedTask("P4", "Pay with a saved card")), evidenceJudged = 3, startsNow = listOf("P1"))
+            ownerConfirmed = listOf(StartProjectCopy.NamedTask("P4", "Pay with a saved card")), startsNow = listOf("P1"))
         show {
             var draft by remember { mutableStateOf(StartProjectCopy.Draft.of(request.settings, view(null, "PLATFORM"))
                 .let { if (agentPushes) it.copy(deliveryMode = "AGENT_PUSH") else it }) }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Box(Modifier.fillMaxSize()) {
                 StartProjectCard(launch, "Checkout redesign", asked = true, askedAgo = "12m ago", request = request,
                     criteria = listOf(StartCriterion(1, "A buyer can pay with a saved card in two taps.")), plan = plan, hasCoordinator = true,
                     escalationSeconds = 7_200, draft = draft, onDraft = { draft = it }, standing = StartProjectCopy.Standing.LIVE, enabled = true,
                     starting = false, error = null, tag = "start-card", startTag = "start-card-confirm", onStart = {}, onViewTasks = {})
             }
         }
-        compose.onNodeWithTag("start-card-delivery").performScrollTo()
+        compose.onNodeWithTag("start-card-line").performScrollTo()
     }
 
     /** The start card on a main line, the agent pushing: what Delivery means, Automatic's sentence, and Comes to you without a merge. */
@@ -140,7 +141,7 @@ abstract class LandingObservationShots {
         shot("start-delivery-menu")
     }
 
-    /** On a project branch: Delivery stays on Orbit's way, and the line under it says why. */
+    /** On a project branch: no Delivery row — it is a main line's alone (docs/design/start-card-system.md, section 5). */
     @Test fun startProjectBranch() { startCard("PROJECT_BRANCH", agentPushes = false); shot("start-project-branch") }
 
     private fun settings(view: JsonObject) {
@@ -148,7 +149,7 @@ abstract class LandingObservationShots {
         val doc = j("""{"id":"$launch","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":3,"pausedAt":null}""")
         show {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                RunSettingsSection(state, doc, Instant.now(), enabled = true, editMergeCheck = {}, integration = {}, automatic = {}, stepConcurrency = {}, pause = {})
+                RunSettingsSection(state, doc, Instant.now(), enabled = true, integration = {}, stepConcurrency = {}, pause = {})
             }
         }
     }

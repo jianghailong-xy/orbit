@@ -31,6 +31,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -300,6 +301,10 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 		"ORBIT_ALLOW_ORCHESTRATION": orchestrationEnv(job.AllowOrchestration),
 		envWatches:                  watchesEnv(job.WatchesDisabled),
 		envWiki:                     wikiEnv(job.WikiDisabled),
+		envDocuments:                documentsEnv(job.DocumentsDisabled),
+		envBrowser:                  browserEnv(job.BrowserEnabled),
+		envSandbox:                  sandboxEnv(job.SandboxEnabled),
+		envWorkflows:                workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:              scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt:      "0",
 		envSpawnDepth:               strconv.Itoa(job.SpawnDepth),
@@ -311,7 +316,12 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 	// Runner-hosted background jobs (mcp__orbit__bg_run): `orbit mcp` inherits these through agy.
 	// agy's own run_command can also leave a command running past its call (WaitMsBeforeAsync); that
 	// one is agy's, and stops with agy.
-	return append(env, bgJobEnvPairs(job.SessionID)...)
+	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	if isLandingReadOnlySession(job) {
+		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
+		env = append(env, readOnlySessionGitEnv()...)
+	}
+	return browserOpenerEnv(append(env, bgJobEnvPairs(job.SessionID)...), job.BrowserEnabled)
 }
 
 // startAgyProcess starts agy and the goroutines that read it. The process leads its own process
@@ -360,7 +370,7 @@ func startAgyProcess(ctx context.Context, job *ClaimedSession, execDir, geminiDi
 		return nil, err
 	}
 	p.stdin = stdin
-	if err := startSessionProcess(cmd); err != nil {
+	if err := startSessionEngine(cmd, job.SessionID); err != nil {
 		_ = stdin.Close()
 		cancel()
 		return nil, err
@@ -434,10 +444,17 @@ type agyTurn struct {
 	contextTokens int
 	errorStep     bool
 	interrupted   bool
+	// failure is what agy's error says the turn failed with (antigravityTurnFailureOf), once settleTurn has read it.
+	failure engineFailure
 }
 
 type agyToolResult struct {
 	id, rawName, output, errText string
+}
+
+// admission is §5.2's measurement of the turn: no text, no tool step, no billed token.
+func (turn *agyTurn) admission() *bool {
+	return turnAdmission(strings.TrimSpace(turn.all.String()) != "" || len(turn.toolsOpen) > 0 || len(turn.toolsDone) > 0, &turn.usage, 0)
 }
 
 func newAgyTurn(turnID string) *agyTurn {
@@ -676,6 +693,78 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	return text
 }
 
+// antigravityFailureRules is agy's table (§5.3), matched on the error's own words (short_error, else result.error);
+// each row's recorded sample is in antigravity_failure_test.go. Not mapped, for want of a recorded report: a 401 or
+// UNAUTHENTICATED (antigravityErrorText still words it as a sign-in), a 403.
+var antigravityFailureRules = []failureRule{
+	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
+	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
+	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
+	// Google account individual quota (production 2026-12-07, agy acp):
+	// "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+	{Prefix: "Individual quota reached", Kind: failureUsageLimit},
+	// The connection to Google broke before any answer (production 2026-12-04: "… request failed: Post \"https://…\":
+	// write tcp …: write: broken pipe"): says nothing of the account. DROPPED_CONNECTION_ERROR_PREFIX in @orbit/shared.
+	{Prefix: "agent executor error: generating and executing: request failed: ", Kind: failureTransport},
+}
+
+// agyRetryDelay is the wait Google's RetryInfo names in agy's error ("retryDelay:40s").
+var agyRetryDelay = regexp.MustCompile(`retryDelay:(\d+(?:\.\d+)?)s\b`)
+
+// agyResetsIn is the relative wait agy prints when a Google account hits its individual quota
+// ("Resets in 40m27s.", "Resets in 2h15m.", "Resets in 1d 2h 30m.").
+var agyResetsIn = regexp.MustCompile(`(?i)\bresets\s+in\s+((?:\d+(?:\.\d+)?\s*[dhms]\s*)+)(?:[^a-zA-Z]|$)`)
+var agyDurationPart = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*([dhms])`)
+
+func parseAgyResetsIn(said string) (time.Duration, bool) {
+	m := agyResetsIn.FindStringSubmatch(said)
+	if m == nil {
+		return 0, false
+	}
+	var totalSeconds float64
+	for _, part := range agyDurationPart.FindAllStringSubmatch(m[1], -1) {
+		val, err := strconv.ParseFloat(part[1], 64)
+		if err != nil {
+			return 0, false
+		}
+		switch strings.ToLower(part[2]) {
+		case "d":
+			totalSeconds += val * 86400
+		case "h":
+			totalSeconds += val * 3600
+		case "m":
+			totalSeconds += val * 60
+		case "s":
+			totalSeconds += val
+		}
+	}
+	if totalSeconds <= 0 {
+		return 0, false
+	}
+	return time.Duration(totalSeconds * float64(time.Second)), true
+}
+
+// antigravityTurnFailureOf is what agy's error says a turn failed with; its Text is antigravityErrorText's. A spent
+// quota that names its RetryInfo delay or "Resets in …" duration can run again that long after now.
+func antigravityTurnFailureOf(report *agyErrorReport, resultError string, now time.Time) engineFailure {
+	said := strings.TrimSpace(resultError)
+	if report != nil && strings.TrimSpace(report.ShortError) != "" {
+		said = strings.TrimSpace(report.ShortError)
+	}
+	failure := matchFailure(antigravityFailureRules, said, "")
+	failure.Text = antigravityErrorText(report, resultError)
+	if failure.Kind == failureUsageLimit {
+		if m := agyRetryDelay.FindStringSubmatch(said); m != nil {
+			if seconds, err := strconv.ParseFloat(m[1], 64); err == nil && seconds > 0 {
+				failure.Until = now.Add(time.Duration(seconds * float64(time.Second)))
+			}
+		} else if d, ok := parseAgyResetsIn(said); ok {
+			failure.Until = now.Add(d)
+		}
+	}
+	return failure
+}
+
 // agyDriver is the session loop's state: the process of the moment and the turn it is running.
 type agyDriver struct {
 	ctx          context.Context
@@ -698,6 +787,9 @@ type agyDriver struct {
 	gateBroken string
 	// signedOut is set once agy refused the runner's Google sign-in (signOut): the session ends.
 	signedOut bool
+	// lastFrame is the user frame the turn in flight sent, so a process that ended before reading it
+	// (conversationNotFound) can be replaced without losing the message.
+	lastFrame []byte
 }
 
 // spawn starts the next agy, continuing the session's conversation if it has one. In the modes that
@@ -846,6 +938,10 @@ func (d *agyDriver) handleEvent(event map[string]interface{}) {
 			d.retire()
 			return
 		}
+		if d.conversationNotFound(d.proc, result) {
+			d.restartWithoutConversation(d.proc.requested)
+			return
+		}
 		d.finishTurn(result, "")
 	default:
 		logUnhandledStreamKind("antigravity", firstString(event, "event"))
@@ -909,7 +1005,8 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 		d.failTurn("encode the message for Antigravity: " + err.Error())
 		return
 	}
-	d.proc.send(append(frame, '\n'))
+	d.lastFrame = append(frame, '\n')
+	d.proc.send(d.lastFrame)
 }
 
 // prepareTextOnlyPrompt is a turn's text for an engine whose input takes text only — agy's stream-json
@@ -936,6 +1033,7 @@ func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSessio
 	if len(pendingShellCtx) > 0 {
 		text = strings.Join(pendingShellCtx, "\n") + "\n\n" + text
 	}
+	text = leadWithReplyFileCorrection(job.SessionID, resp, text)
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
@@ -1003,10 +1101,10 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		ChangedDiff:      livePatches,
 		BaseSha:          d.job.WT.baseSha(),
 		WorktreeDirty:    worktreeIsDirty(d.job.WT),
-		BranchSha:        effectiveBranchSha(d.job.WT),
-		BranchMerged:     branchMergedInto(d.job.WT),
-		WorktreeBranch:   currentBranch(d.job.WT),
-	}); err != nil {
+		BranchSha:        effectiveBranchSha(d.job.WT), BranchCommits: branchCommits(d.job.WT),
+		BranchMerged:   branchMergedInto(d.job.WT),
+		WorktreeBranch: currentBranch(d.job.WT),
+	}.withFailure(turn.failure, turn.admission())); err != nil {
 		logln("turn-complete failed for", d.job.SessionID+":", err)
 	}
 	d.turn = nil
@@ -1031,7 +1129,8 @@ func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, fai
 		if d.proc != nil {
 			report, _ = d.proc.errorReport()
 		}
-		status, subtype, errText = stFailed, "error", antigravityErrorText(report, resultError)
+		turn.failure = antigravityTurnFailureOf(report, resultError, time.Now())
+		status, subtype, errText = stFailed, "error", turn.failure.Text
 	case agySoftDenied(turn, result):
 		status, subtype = stFailed, "permission_denied"
 		errText = "This turn stopped at a tool that was not allowed to run: " + agyRefusal(turn.lastTool.rawName) +
@@ -1075,6 +1174,43 @@ func (d *agyDriver) processExited() {
 		logln("antigravity: agy for", d.job.SessionID, "stopped between turns ("+p.exitDetail()+"); the next turn resumes the conversation")
 	}
 	d.proc = nil
+}
+
+// conversationNotFound: agy 1.5.20 and later answer --conversation with an id its Gemini directory
+// lacks by a result that carries `conversation "<id>" not found` before any init (§4.3); older agy
+// started a new conversation instead (handleInit).
+func (d *agyDriver) conversationNotFound(p *agyProcess, result map[string]interface{}) bool {
+	if p.requested == "" || p.initialized || p.retiring {
+		return false
+	}
+	return firstString(result, "error") == `conversation "`+p.requested+`" not found`
+}
+
+// restartWithoutConversation answers conversationNotFound the way handleInit answers a replaced id:
+// the session is told its earlier context is gone, and a new conversation starts, with the turn's
+// message sent again when one was in flight.
+func (d *agyDriver) restartWithoutConversation(requested string) {
+	d.emit(evSystem, map[string]interface{}{
+		"notice": "Antigravity could not find this session's earlier conversation (" + requested +
+			") and started a new one: what was said before is not in its context.",
+		"noticeKind": "antigravity-conversation-lost",
+	})
+	d.job.RuntimeSessionID = ""
+	writeSessionMeta(d.scratchDir, d.job, d.execDir)
+	if d.proc != nil {
+		d.proc.retiring = true
+		d.proc.stop(agyStopGrace)
+		d.proc = nil
+	}
+	if err := d.spawn(); err != nil {
+		if d.turn != nil {
+			d.failTurn("failed to start Antigravity: " + err.Error())
+		}
+		return
+	}
+	if d.turn != nil && d.lastFrame != nil {
+		d.proc.send(d.lastFrame)
+	}
 }
 
 // withAntigravityContextWindow is withContextWindow with agy's own table as the fallback: a session
@@ -1131,6 +1267,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 	// The generation's inbox: what fetches its turns, and the turnIds already taken on, which a
 	// redelivery of one is dropped against for the generation's whole life.
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
+	inbox.holdTurns(waitTurnPermit, job, completeTurn) // a turn waiting for its permit does not stop the inbox being read
 	defer inbox.close()
 	inboxCh := make(chan agyInboxResult, 16)
 	go func() {
@@ -1206,14 +1343,14 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 				runShellTurnBackground(bg, execDir, scratchDir, command, resp.TurnID, emit, job.Agent.Env)
 				if err := completeTurn(TurnCompleteRequest{
 					TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell",
-					RuntimeSessionID: currentRuntimeSessionID(job), BranchSha: effectiveBranchSha(job.WT),
+					RuntimeSessionID: currentRuntimeSessionID(job), BranchSha: effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 				}); err != nil {
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
-				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit)
+				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
@@ -1235,7 +1372,10 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
-			emit(evInterrupt, map[string]interface{}{})
+			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
+			if !inbox.stoppedShellTurn(resp) {
+				emit(evInterrupt, map[string]interface{}{})
+			}
 		case "reload":
 			pendingReloads = append(pendingReloads, resp)
 			applyReloads()
@@ -1361,7 +1501,7 @@ func reportUnknownInboxKind(resp *RunInboxResponse, job *ClaimedSession, complet
 		Result:           fmt.Sprintf("this runner does not understand turns of kind %q; upgrade the runner", resp.Kind),
 		Subtype:          subtypeUnknownKind,
 		RuntimeSessionID: currentRuntimeSessionID(job),
-		BranchSha:        effectiveBranchSha(job.WT),
+		BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 	}); err != nil {
 		logln("unknown-kind turn-complete failed for", job.SessionID+":", err)
 	}

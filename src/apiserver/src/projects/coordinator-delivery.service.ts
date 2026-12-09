@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { isReleased } from '../common/session-release';
 import {
   COORDINATOR_PAUSE_SELECT,
   DELIVERY_COORDINATOR_PAUSED,
@@ -184,8 +185,8 @@ export interface QueueOptions {
    * Do not write to a conversation that is paused (`conversationIsPaused`): refuse with
    * DELIVERY_COORDINATOR_PAUSED instead, so the fact waits for it. Off, a paused conversation is
    * treated as it always was — a FAILED one refuses as ended, and one parked on a retry is written
-   * to. Only evidence asks for it (`CompletionEvidenceProducer`): what it refuses is delivered when
-   * the conversation is back, which is not true of every fact on this door.
+   * to. Evidence and the three edge-triggered coordinator facts ask for it: their recovery queues
+   * retry when the conversation is back without disarming its retry in the meantime.
    */
   holdWhilePaused?: boolean;
   /** The revision waited for this conversation before this delivery: recorded on the wake. */
@@ -246,10 +247,10 @@ export class CoordinatorDeliveryService {
   }
 
   /**
-   * Tell Automatic's standing coordinator that a human-owned blocker was raised.
+   * Tell the project's standing coordinator that a human-owned blocker was raised.
    *
    * This uses the same wake ledger and carrier as every other coordinator notification, but its
-   * authorizer deliberately checks only the Automatic switch. A blocker notification is an
+   * authorizer deliberately checks only that the project is still there. A blocker notification is an
    * explanation of a human decision, not a coordinator judgment and must not spend convergence
    * budget before the coordinator has even read it.
    */
@@ -260,12 +261,9 @@ export class CoordinatorDeliveryService {
   private readonly authorizeBlocker: WakeAuthorizer = async (fact) => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: 'PROJECT_GONE' };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: 'COORDINATOR_DISABLED' };
-    }
     return { allowed: true };
   };
 
@@ -303,7 +301,7 @@ export class CoordinatorDeliveryService {
    * the key is back, the next time the same release is derived — a receipt reported again, the
    * same work promoted upstream — it reaches whichever conversation the project has by then.
    *
-   * An Automatic project's evidence revision is the second fact on this door
+   * A project's evidence revision is the second fact on this door
    * (`CompletionEvidenceProducer`), and its owner's sense is the evidence card: the pending read
    * lists every revision no conversation was handed, so a refused one is on it at once — unless it
    * was refused because the conversation is only paused (`QueueOptions.holdWhilePaused`), in which
@@ -470,7 +468,7 @@ export class CoordinatorDeliveryService {
    *
    * `send` is its one caller. Until 2026-09-10 the evidence ledger's door was a second, telling this
    * conversation about every completion evidence revision; that door stopped telling anybody, and
-   * this stopped being public with it. Since 2026-09-29 it tells an Automatic project's coordinator
+   * this stopped being public with it. Since 2026-09-29 it tells a project's coordinator
    * again, to decide rather than to relay, and it does so through `queue`.
    */
   private async message(fact: WakeFact): Promise<CoordinatorMessageOutcome> {
@@ -494,12 +492,12 @@ export class CoordinatorDeliveryService {
     // row goes on naming it after it ends.
     const standing = await this.prisma.session.findFirst({
       where: { id: project.coordinatorSessionId, ownerId: project.ownerId, deletedAt: null },
-      select: { id: true, status: true, cancelRequestedAt: true },
+      select: { id: true, finishedAt: true, cancelRequestedAt: true },
     });
     if (
       !standing
       || standing.cancelRequestedAt !== null
-      || SessionsService.TERMINAL.includes(standing.status)
+      || isReleased(standing)
     ) {
       return { outcome: 'REFUSED', refusalCode: DELIVERY_COORDINATOR_SESSION_UNAVAILABLE };
     }

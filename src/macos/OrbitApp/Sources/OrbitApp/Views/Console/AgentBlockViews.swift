@@ -13,7 +13,7 @@ private func engineTint(_ engine: String?) -> Color {
     case "dsh": return Color(red: 0.30, green: 0.42, blue: 1.0)
     case "kimi": return Color(red: 0.10, green: 0.45, blue: 0.95)
     case "antigravity": return Color(red: 0.26, green: 0.52, blue: 0.96)
-    case "cursor", "codex", "opencode": return .primary
+    case "cursor", "codex", "opencode", "grok": return .primary
     default: return .secondary
     }
 }
@@ -101,11 +101,15 @@ struct AgentBlockLines: View {
     /// What the running Agent is on right now (`ToolCardView.liveActivity`); nil once it is open.
     let live: String?
     let steps: Int
+    /// A background run that has ended: the card draws its ending under these lines
+    /// (`SubagentFoldedEnd`), so the third line is not drawn and the time ends the second.
+    var endsOnCard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            AgentIdentityLine(block: block)
-            if block.running {
+            AgentIdentityLine(block: block, trailing: endsOnCard ? block.numbers : nil)
+            if endsOnCard {
+            } else if block.running {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = block.startedAt.map { context.date.timeIntervalSince($0) }
                     outcomeRow(text: live, italic: true,
@@ -239,8 +243,14 @@ struct AgentGroupView: View {
         let open = openID == card.id
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
-                ToolStatusGlyph(status: block.running ? .running : block.outcomeIsFailure ? .error : card.status)
-                    .frame(width: 20)
+                Group {
+                    if !block.running, let run = taskActivity?.subagentRun(card.id) {
+                        SubagentEndGlyph(status: run.status)
+                    } else {
+                        ToolStatusGlyph(status: block.running ? .running : card.status)
+                    }
+                }
+                .frame(width: 20)
                 Text(card.input["description"]?.stringValue ?? SubagentBlock.label)
                     .font(.orbitLabel.weight(open ? .semibold : .regular))
                     .lineLimit(1).truncationMode(.tail)
@@ -264,74 +274,102 @@ struct AgentGroupView: View {
     }
 }
 
-/// The composer band's line for the session's Agents (docs/mocks/agents-band-models): what the running one
+/// The composer band's card for the session's Agents (docs/mocks/agents-band-models): what the running one
 /// is doing and where, or with none running where the work went — the machines first, then each model with
-/// how many runs took it — and a failure at its right edge. No cost, and no check when all succeeded. Always
-/// one line: what does not fit gives way in order (the models after the first, then the words, then the
-/// models), the machines last. It opens their list (`AgentsSheet`). Absent until the session has started one.
+/// how many runs took it. No cost, and no failure count: the owner can do nothing about a failed run (the
+/// agent that started it was told), and its row in the list keeps its red mark. Always one line: what does
+/// not fit gives way in order (the title, the models after the first, then the words, then the models), the
+/// machines last. It opens in place, as the Sandboxes card does, to every run (`AgentsList`); a row folds the
+/// list and scrolls the conversation to its block, as the web's strip does. Absent until the session has
+/// started one.
 struct AgentsBandRow: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
-    @State private var showing = false
+    @State private var open = false
 
     var body: some View {
         let session = app.session(id: console.sessionID)
         if let summary = SubagentSessionSummary.make(Array(console.subagentRuns.values),
                                                      parentEngine: session?.engine, parentModel: session?.model) {
-            Button { showing = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
-                    Text("Agents").font(.orbitLabel.weight(.semibold))
-                    if summary.running > 0 {
-                        Text(summary.band).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
-                        AgentsBandCurrent(summary: summary).layoutPriority(1)
-                        Spacer(minLength: 4)
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Text(summary.band).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
-                            .fixedSize()
-                        if summary.spread { AgentsBandSpread(summary: summary) }
-                        Spacer(minLength: 4)
-                        if summary.failed > 0 {
-                            Label("\(summary.failed) failed", systemImage: "xmark.circle.fill")
-                                .font(.orbitMeta.weight(.semibold)).foregroundStyle(.red)
-                                .labelStyle(.titleAndIcon).fixedSize()
+            VStack(spacing: 0) {
+                Button { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
+                        // One line, as the Background row's label: never broken into "Ag / ent / s".
+                        Text("Agents").font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
+                        if summary.running > 0 {
+                            AgentsBandRunning(summary: summary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(summary.band).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
+                                .fixedSize()
+                            if summary.spread { AgentsBandSpread(summary: summary) }
+                            Spacer(minLength: 4)
                         }
+                        // The app's one running mark, as the Background row draws it (`BackgroundRowMarkView`).
+                        if summary.running > 0 { SpinnerGlyph(color: .accentColor) }
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(summary.spoken)
+                .accessibilityHint(open ? "Hides the agents" : "Shows the agents")
+                if open {
+                    // As the Sandboxes card's list: its own height while it fits, else it scrolls.
+                    let list = AgentsList(summary: summary, parentEngine: session?.engine,
+                                          items: { console.state.subagentItems[$0] ?? [] }) { id in
+                        open = false
+                        console.revealAgent(id)
+                    }
+                    ViewThatFits(in: .vertical) {
+                        list.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { list }.frame(maxHeight: 320)
+                    }
+                    .frame(maxHeight: 320, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .buttonStyle(.plain)
             .composerBandCard()
             .padding(.bottom, .composerBandGap)
-            .accessibilityLabel(summary.spoken)
-            .sheet(isPresented: $showing) {
-                AgentsSheet(summary: summary, parentEngine: session?.engine) { id in
-                    showing = false
-                    console.revealAgent(id)
-                }
-            }
+        }
+    }
+}
+
+/// The running Agent's title, then where it runs (board ④): the whole title and the model's name when
+/// both fit; else the title is cut first, down to a readable stub, and the name stays; else the name
+/// gives way to the mark, beside the whole title or after a cut one. A cut title fills the line up to
+/// the chip, so no gap sits before the failures.
+private struct AgentsBandRunning: View {
+    let summary: SubagentSessionSummary
+
+    var body: some View {
+        let title = Text(summary.band).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+        // Measured at its stub (idealWidth), laid out over all the room the chip leaves.
+        let cut = title.frame(minWidth: 80, idealWidth: 80, maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { title.fixedSize(); AgentsBandCurrent(summary: summary, named: true) }
+            HStack(spacing: 8) { cut; AgentsBandCurrent(summary: summary, named: true) }
+            HStack(spacing: 8) { title.fixedSize(); AgentsBandCurrent(summary: summary, named: false) }
+            HStack(spacing: 8) { cut; AgentsBandCurrent(summary: summary, named: false) }
         }
     }
 }
 
 /// Where the running Agent runs: its machine when it went to another one, else its model when that is
-/// not the session's own — the chip with its name, or its mark alone when the name does not fit.
+/// not the session's own — the chip with its name, or its mark alone (`named` false).
 private struct AgentsBandCurrent: View {
     let summary: SubagentSessionSummary
+    let named: Bool
 
     var body: some View {
         if let run = summary.current {
             if let place = run.workspaceName, !place.isEmpty {
                 AgentFact(symbol: "desktopcomputer", text: place).lineLimit(1).fixedSize()
             } else if !summary.currentIsOwnModel, let label = SubagentSessionSummary.modelLabel(run) {
-                ViewThatFits(in: .horizontal) {
-                    AgentBandChip(engine: run.engine, label: label)
-                    AgentBandChip(engine: run.engine, label: nil)
-                }
+                AgentBandChip(engine: run.engine, label: named ? label : nil).fixedSize()
             }
         }
     }
@@ -405,32 +443,27 @@ struct AgentBandChip: View {
     }
 }
 
-/// Every Agent the session started, the running ones first. No cost is shown,
-/// not even a run's own. A row closes the sheet and scrolls the conversation to its block.
-struct AgentsSheet: View {
+/// Every Agent the session started, the running ones first, in the Agents card opened. No cost is shown,
+/// not even a run's own. A row folds the list and scrolls the conversation to its block.
+/// Each row has one shape (board docs/mocks/agents-sheet-rows): the title with its time on the right,
+/// then the engine's mark, the model and the machine on one line that never wraps; a running row adds
+/// what it is on right now.
+struct AgentsList: View {
     let summary: SubagentSessionSummary
     let parentEngine: String?
+    /// A run's own transcript, by its call: where the running row's current step comes from.
+    var items: (String) -> [TranscriptItem] = { _ in [] }
     let reveal: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            // One list, the running ones first (`summary.rows`' order), with no Running / Done headings:
-            // each row's status mark already tells them apart.
-            List {
-                ForEach(summary.rows) { row($0) }
-            }
-            .navigationTitle("Agents")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        // One list, the running ones first (`summary.rows`' order), with no Running / Done headings:
+        // each row's status mark already tells them apart.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(summary.rows) { run in
+                Divider()
+                row(run)
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 420)
-        #endif
     }
 
     private func row(_ run: SubagentRunView) -> some View {
@@ -438,26 +471,77 @@ struct AgentsSheet: View {
                                            parentEngine: parentEngine)
         return Button { reveal(run.toolUseId) } label: {
             HStack(alignment: .top, spacing: 10) {
-                ToolStatusGlyph(status: block.running ? .running : block.outcomeIsFailure ? .error : .ok)
-                    .frame(width: 18)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(run.description ?? run.type).font(.body).lineLimit(1)
-                    AgentIdentityLine(block: block, showsMeta: false, trailing: rowNumbers(block, run))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if block.running {
+                        SpinnerGlyph(color: .accentColor)
+                    } else if SubagentCardEnd.tone(run.status) == .ok {
+                        // Grey: a finished run is the usual case, so only a running or failed one stands out.
+                        Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
+                    } else {
+                        SubagentEndGlyph(status: run.status)
+                    }
                 }
-                Spacer(minLength: 0)
+                .frame(width: 18)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(run.description ?? run.type).font(.orbitLabel.weight(.semibold)).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        time(block, run)
+                    }
+                    identity(block, run)
+                    if block.running, let live = ToolCardView.liveActivity(in: items(run.toolUseId)) {
+                        Text(live).font(.orbitMonoFine.italic()).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                }
                 Image(systemName: "chevron.right").font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    /// A writer's file count ahead of its time (`3 files · 2m 4s`); the run's cost is left out.
-    private func rowNumbers(_ block: SubagentBlock, _ run: SubagentRunView) -> String? {
+    /// How long it took, or — while it runs — how long it has run, in the accent colour.
+    @ViewBuilder
+    private func time(_ block: SubagentBlock, _ run: SubagentRunView) -> some View {
+        if block.running {
+            if let start = block.startedAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(WikiRunsLogic.duration(max(0, context.date.timeIntervalSince(start))))
+                        .font(.orbitMonoFine).monospacedDigit().foregroundStyle(Color.accentColor).fixedSize()
+                }
+            }
+        } else if let duration = SubagentBlock.duration(run) {
+            Text(duration).font(.orbitMonoFine).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+        }
+    }
+
+    /// `[C] DeepSeek V4.1 Flash · orbit-ws04 · 3 files`: plain words, one line. This machine is not named;
+    /// an ending other than done says so (`Failed` in red).
+    private func identity(_ block: SubagentBlock, _ run: SubagentRunView) -> some View {
         var parts: [String] = []
-        if block.outcomeIsFiles { parts.append(block.changedFiles.count == 1 ? "1 file" : "\(block.changedFiles.count) files") }
-        if let duration = SubagentBlock.duration(run) { parts.append(duration) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        if let model = SubagentSessionSummary.sheetModelLabel(run) { parts.append(model) }
+        if let place = run.workspaceName, !place.isEmpty { parts.append(place) }
+        if block.outcomeIsFiles {
+            parts.append(block.changedFiles.count == 1 ? "1 file" : "\(block.changedFiles.count) files")
+        }
+        let ending = SubagentCardEnd.tone(run.status) == .ok || block.running ? nil : block.outcome
+        return HStack(spacing: 5) {
+            if let engine = block.engine {
+                Text(String(SubagentBlock.shortName(engine).prefix(1)))
+                    .font(.orbitSectionLabel.weight(.heavy))
+                    .foregroundStyle(Color(white: 1))
+                    .frame(width: 14, height: 14)
+                    .background(engineTint(engine), in: RoundedRectangle(cornerRadius: 4))
+            }
+            Text(parts.joined(separator: " · ")).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            if let ending {
+                Text("· \(ending)").foregroundStyle(block.outcomeIsFailure ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+                    .lineLimit(1).fixedSize()
+            }
+        }
+        .font(.orbitLabel)
     }
 }

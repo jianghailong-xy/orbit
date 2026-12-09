@@ -308,8 +308,8 @@ public struct PendingCriteriaDecisionRow: Codable, Equatable, Sendable, Identifi
 /// same proposal went stale knowing only that somebody had answered — which is what the account
 /// owner met on 2026-09-11, refusing in a browser and finding the phone's card dimmed with no way to
 /// tell which answer it had been given. The answer is a committed row, so it arrives on the same
-/// derived read as the rest of the card. It is the outcome and the two seals, never the proposal's
-/// words: a stale card still shows no diff.
+/// derived read as the rest of the card: the outcome and the two seals, and what the answer was
+/// about (`proposal`, `diff`), which only the receipt's fold draws — a stale card still shows no diff.
 public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
     public let intentId: String
     public let decision: CriteriaDecisionAnswer
@@ -319,14 +319,99 @@ public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
     public let baseSeal: String
     /// The seal standing afterwards: `baseSeal` again for a refusal, moved by an approval.
     public let resultingSeal: String
+    /// What the answer was about, the proposal's own side (web `SettledProposalMaterial`). Nil
+    /// from a server older than this build and when the server could not say: the receipt then
+    /// draws its line and no fold.
+    public let proposal: SettledProposalMaterial?
+    /// The diff the answer was given against, when the record kept it (web `SettledDecisionDiff`).
+    public let diff: SettledDecisionDiff?
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
-                baseSeal: String, resultingSeal: String) {
+                baseSeal: String, resultingSeal: String,
+                proposal: SettledProposalMaterial? = nil, diff: SettledDecisionDiff? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
+        self.proposal = proposal
+        self.diff = diff
+    }
+}
+
+/// What an answered proposal did to one criterion (web `SettledCriterionChange`).
+public enum SettledCriterionChange: String, Codable, Equatable, Sendable {
+    case reworded = "REWORDED"
+    case added = "ADDED"
+    case dropped = "DROPPED"
+}
+
+/// One criterion an answered proposal moved: the half of it the record still holds (web
+/// `SettledCriterionEntry`). `ordinal` and `text` are nil on a dropped one.
+public struct SettledCriterionEntry: Codable, Equatable, Sendable {
+    public let change: SettledCriterionChange
+    public let definitionId: String?
+    public let ordinal: Int?
+    public let text: String?
+
+    public init(change: SettledCriterionChange, definitionId: String? = nil, ordinal: Int?,
+                text: String?) {
+        self.change = change
+        self.definitionId = definitionId
+        self.ordinal = ordinal
+        self.text = text
+    }
+}
+
+/// What one answered proposal asked for: what it moved, and how much it left alone (web
+/// `SettledProposalMaterial`).
+public struct SettledProposalMaterial: Codable, Equatable, Sendable {
+    public let changed: [SettledCriterionEntry]
+    public let rewordedCount: Int
+    public let addedCount: Int
+    public let droppedCount: Int
+    /// How many criteria the proposal restated with the words already sealed.
+    public let unchangedCount: Int
+
+    public init(changed: [SettledCriterionEntry], rewordedCount: Int, addedCount: Int,
+                droppedCount: Int, unchangedCount: Int) {
+        self.changed = changed
+        self.rewordedCount = rewordedCount
+        self.addedCount = addedCount
+        self.droppedCount = droppedCount
+        self.unchangedCount = unchangedCount
+    }
+}
+
+/// The diff one answer was given against, when the record still holds it (web
+/// `SettledDecisionDiff`): `snapshot` for a decision recorded since 0279, `predatesSnapshot` for
+/// one answered before the column existed. A state this build does not know is `unreadable`, so a
+/// newer server costs the fold its diff rather than the queue its decode.
+public enum SettledDecisionDiff: Codable, Equatable, Sendable {
+    case snapshot(CriteriaProposalDiff)
+    case predatesSnapshot
+    case unreadable
+
+    private enum CodingKeys: String, CodingKey { case state, diff }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        switch try values.decode(String.self, forKey: .state) {
+        case "SNAPSHOT": self = .snapshot(try values.decode(CriteriaProposalDiff.self, forKey: .diff))
+        case "PREDATES_SNAPSHOT": self = .predatesSnapshot
+        default: self = .unreadable
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .snapshot(let diff):
+            try values.encode("SNAPSHOT", forKey: .state)
+            try values.encode(diff, forKey: .diff)
+        case .predatesSnapshot: try values.encode("PREDATES_SNAPSHOT", forKey: .state)
+        case .unreadable: try values.encode("UNREADABLE", forKey: .state)
+        }
     }
 }
 
@@ -440,6 +525,54 @@ public struct StandardSetVersion: Codable, Equatable, Sendable {
     }
 }
 
+/// One criterion of a RECORDED confirmation, as its receipt reads it: the words that were
+/// confirmed, and whether the criterion has moved since. `@orbit/shared`'s
+/// `ConfirmedCriterionReading`.
+///
+/// `text` and `verificationMethod` are the words stored with the confirmation. A confirmation
+/// written before they were stored (`wordingRecorded == false`) gets today's words where the
+/// criterion's content hash still matches the one confirmed — the same hash means the same words —
+/// and null where it does not, because those words were never kept anywhere.
+public struct ConfirmedCriterionReading: Codable, Equatable, Sendable, Identifiable {
+    /// Whether it stands with the content confirmed, stands changed, or no longer stands.
+    public enum Since: String, Codable, Equatable, Sendable {
+        case unchanged = "UNCHANGED"
+        case edited = "EDITED"
+        case removed = "REMOVED"
+    }
+
+    public let key: String
+    /// Its place in the set that was confirmed; on an older record, its place now, or null once
+    /// it is gone.
+    public let ordinal: Int?
+    public let text: String?
+    public let verificationMethod: String?
+    public let since: Since
+
+    public var id: String { key }
+
+    public init(key: String, ordinal: Int? = nil, text: String? = nil,
+                verificationMethod: String? = nil, since: Since = .unchanged) {
+        self.key = key
+        self.ordinal = ordinal
+        self.text = text
+        self.verificationMethod = verificationMethod
+        self.since = since
+    }
+
+    /// Decoded by hand, for the receipt's rule: a row whose words were never kept is still a row,
+    /// and a `since` this build cannot read is a criterion left untagged — never a confirmation
+    /// read that fails to decode.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        ordinal = (try? c.decodeIfPresent(Int.self, forKey: .ordinal)) ?? nil
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil
+        verificationMethod = (try? c.decodeIfPresent(String.self, forKey: .verificationMethod)) ?? nil
+        since = (try? c.decodeIfPresent(Since.self, forKey: .since)) ?? .unchanged
+    }
+}
+
 /// One recorded exercise of `CONFIRM_ACCEPTANCE_CRITERIA`.
 public struct RecordedStandardSetConfirmation: Codable, Equatable, Sendable {
     public let criteriaDigest: String
@@ -450,20 +583,36 @@ public struct RecordedStandardSetConfirmation: Codable, Equatable, Sendable {
     /// that started nothing — a re-confirmation, or one made before starts recorded their settings.
     /// The receipt reads it: a start says "started" and what with, anything else says "confirmed".
     public let startedWith: ProjectStartRecord?
+    /// What this confirmation changed since the one before it, as the card that asked showed it —
+    /// the receipt's headline and the fold's change rows read it. Nil when there was no
+    /// confirmation before it or the record predates keeping it; absent from an older server.
+    public let changes: CriteriaChangesSinceConfirmed?
+    /// The confirmed set, criterion by criterion: the words confirmed and whether each moved
+    /// since, for the receipt's fold. Empty on a record from a server that predates keeping them.
+    public let criteria: [ConfirmedCriterionReading]
+    /// Whether the words were kept with the confirmation; false on a record older than that, and
+    /// on one from a server that predates the field.
+    public let wordingRecorded: Bool
 
     public init(criteriaDigest: String, criteriaMaterial: [ConfirmedCriterionVersion],
                 confirmedAt: String, confirmedById: String,
-                startedWith: ProjectStartRecord? = nil) {
+                startedWith: ProjectStartRecord? = nil,
+                changes: CriteriaChangesSinceConfirmed? = nil,
+                criteria: [ConfirmedCriterionReading] = [],
+                wordingRecorded: Bool = false) {
         self.criteriaDigest = criteriaDigest
         self.criteriaMaterial = criteriaMaterial
         self.confirmedAt = confirmedAt
         self.confirmedById = confirmedById
         self.startedWith = startedWith
+        self.changes = changes
+        self.criteria = criteria
+        self.wordingRecorded = wordingRecorded
     }
 
-    /// Decoded by hand for `startedWith`: absent from a server older than this build, and settings
-    /// this build cannot read are a record without them — the receipt still names the seal — rather
-    /// than a confirmation read that fails to decode.
+    /// Decoded by hand for the fields a server older than this build does not send: absent reads
+    /// as no start, no changes, no words — the receipt still names the seal — and a shape this
+    /// build cannot read is none of, rather than a confirmation read that fails to decode.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         criteriaDigest = try c.decode(String.self, forKey: .criteriaDigest)
@@ -471,6 +620,9 @@ public struct RecordedStandardSetConfirmation: Codable, Equatable, Sendable {
         confirmedAt = try c.decode(String.self, forKey: .confirmedAt)
         confirmedById = try c.decode(String.self, forKey: .confirmedById)
         startedWith = (try? c.decodeIfPresent(ProjectStartRecord.self, forKey: .startedWith)) ?? nil
+        changes = (try? c.decodeIfPresent(CriteriaChangesSinceConfirmed.self, forKey: .changes)) ?? nil
+        criteria = (try? c.decodeIfPresent([ConfirmedCriterionReading].self, forKey: .criteria)) ?? []
+        wordingRecorded = (try? c.decodeIfPresent(Bool.self, forKey: .wordingRecorded)) ?? false
     }
 }
 
@@ -555,10 +707,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// The status the confirmation card's own condition turns on — a project that is not OPEN is
     /// not one anybody is about to start.
     public let status: String?
-    /// Automatic, as the same read carries it: how a started project runs — whether its
-    /// coordinator runs it for the owner — and no longer whether it runs at all. "Started" is
-    /// `startedAt` below. Optional — a read that did not say is not a "no".
-    public let coordinatorEnabled: Bool?
     /// When the project was started — the one write of the start card, or the backfill for a
     /// project that was running before starts were recorded — or nil for one nobody has started.
     /// What "started" means on all three settlement cards (`started`).
@@ -576,15 +724,18 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     public let doneAt: String?
     public let acceptedGaps: [AcceptedGap]
     /// The conversation that coordinates the project, if it has one — what the start card reads to
-    /// say a start with Automatic on opens one — and how long a problem waits on it before it reaches
+    /// say a start opens one — and how long a problem waits on it before it reaches
     /// the owner. Nil from a server that did not say.
     public let coordinatorSessionId: String?
     public let exceptionEscalationSeconds: Int?
     /// The settings half of the project's integration line, for the main branch the done cards name
     /// where its work landed. Nil from a server that did not say, and then they say main.
     public let integration: ProjectIntegrationSettings?
-    /// The non-code mark and the criteria moved out, for the done card (`ProjectDoneFollowUps.swift`).
+    /// The criteria moved out, for the done card (`ProjectDoneFollowUps.swift`).
     public let followUps: ProjectDoneFollowUpFields
+    /// Settings › Translation: the title and criteria in the owner's language, which the done cards
+    /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
+    public var translation: ProjectTextTranslation? = nil
 
     /// What the done cards read off this document.
     public var doneSubject: ProjectDoneSubject {
@@ -596,22 +747,21 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
                            },
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
-                           projectID: id, nonCodeMark: followUps.nonCodeMark,
-                           criteriaMovedOut: followUps.criteriaMovedOut)
+                           projectID: id,
+                           criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
     }
     /// How many tasks the project holds — what the confirmation card's condition asks before it
     /// offers to start anything, because "Start the project" is a verb and this is its object.
     /// `_count.tasks` is everything filed under the project, settled work included: whether any of
     /// it MAY run is the dispatcher's question, and the card's is whether there is any at all.
     ///
-    /// A read that did not say is read as NONE, which is where this parts company with
-    /// `coordinatorEnabled` above: that one LABELS the project and has a third word for a read that
-    /// did not answer, while this one GATES an action — and a gate nobody can establish stays shut,
+    /// A read that did not say is read as NONE, which is where this parts company with `started`
+    /// below: that one LABELS the project and has a third word for a read that did not answer,
+    /// while this one GATES an action — and a gate nobody can establish stays shut,
     /// the same rule `AcceptanceConfirmations.answerable` keeps for a standing it does not have.
     public var taskCount: Int { counts?.tasks ?? 0 }
 
-    /// Whether the project has been started, read off `startedAt` and off nothing else — not off
-    /// Automatic, which is how a started project runs rather than whether it does. Nil for a read
+    /// Whether the project has been started, read off `startedAt` and off nothing else. Nil for a read
     /// that did not carry the field: a third answer, which labels a project "start not read" rather
     /// than guessing, and which no condition reads as either of the other two. Web's
     /// `projectStarted`.
@@ -621,7 +771,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
 
     public init(id: String, acceptanceCriteriaItems: [Item]? = nil,
                 title: String? = nil, status: String? = nil,
-                coordinatorEnabled: Bool? = nil, counts: ProjectTaskCounts? = nil,
+                counts: ProjectTaskCounts? = nil,
                 startedAt: String? = nil, startedAtRead: Bool = false,
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [],
@@ -632,7 +782,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         self.acceptanceCriteriaItems = acceptanceCriteriaItems
         self.title = title
         self.status = status
-        self.coordinatorEnabled = coordinatorEnabled
         self.counts = counts
         self.startedAt = startedAt
         self.startedAtRead = startedAtRead || startedAt != nil
@@ -652,7 +801,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         acceptanceCriteriaItems = try c.decodeIfPresent([Item].self, forKey: .acceptanceCriteriaItems)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         status = try c.decodeIfPresent(String.self, forKey: .status)
-        coordinatorEnabled = try c.decodeIfPresent(Bool.self, forKey: .coordinatorEnabled)
         counts = try c.decodeIfPresent(ProjectTaskCounts.self, forKey: .counts)
         startedAtRead = c.contains(.startedAt)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
@@ -666,6 +814,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         exceptionEscalationSeconds = try? c.decodeIfPresent(Int.self, forKey: .exceptionEscalationSeconds)
         integration = try? c.decodeIfPresent(ProjectIntegrationSettings.self, forKey: .integration)
         followUps = (try? ProjectDoneFollowUpFields(from: decoder)) ?? ProjectDoneFollowUpFields()
+        translation = (try? c.decodeIfPresent(ProjectTextTranslation.self, forKey: .translation)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -675,7 +824,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(acceptanceCriteriaItems, forKey: .acceptanceCriteriaItems)
         try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(status, forKey: .status)
-        try c.encodeIfPresent(coordinatorEnabled, forKey: .coordinatorEnabled)
         try c.encodeIfPresent(counts, forKey: .counts)
         if startedAtRead { try c.encode(startedAt, forKey: .startedAt) }
         try c.encodeIfPresent(derivedDone, forKey: .derivedDone)
@@ -685,12 +833,13 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
         try c.encodeIfPresent(exceptionEscalationSeconds, forKey: .exceptionEscalationSeconds)
         try c.encodeIfPresent(integration, forKey: .integration)
+        try c.encodeIfPresent(translation, forKey: .translation)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, acceptanceCriteriaItems, title, status, coordinatorEnabled, startedAt
+        case id, acceptanceCriteriaItems, title, status, startedAt
         case derivedDone, doneBy, doneAt, acceptedGaps
-        case coordinatorSessionId, exceptionEscalationSeconds, integration
+        case coordinatorSessionId, exceptionEscalationSeconds, integration, translation
         case counts = "_count"
     }
 }
@@ -1003,25 +1152,18 @@ public enum CriteriaDecisions {
     /// is handed to the window that pressed the button and to nobody else, so a record read back
     /// later — on a phone that never saw the card, or after the page was reloaded — says what was
     /// decided rather than claiming a destination it never learned.
-    public static func receiptLine(_ settled: SettledCriteriaDecision) -> String {
+    public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date()) -> String {
         let verdict = settled.decision == .approve ? "Approved" : "Refused"
-        return "✓ \(verdict) by you at \(receiptClock(settled.decidedAt))"
+        return "✓ \(verdict) by you at \(receiptClock(settled.decidedAt, now: now))"
     }
 
-    /// A receipt's clock, in the reader's own locale — the browser's `toLocaleTimeString` with a
-    /// two-digit hour and minute. Built once and reused, like `RelativeTime`'s formatters. An
-    /// unparseable stamp is shown as it came rather than dropped: a record with no time on it is a
-    /// record the reader cannot place.
-    private static let receiptClockFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .none
-        f.timeStyle = .short
-        return f
-    }()
-
-    public static func receiptClock(_ decidedAt: String) -> String {
-        guard let date = ThinkingSummary.date(decidedAt) else { return decidedAt }
-        return receiptClockFormatter.string(from: date)
+    /// A receipt's moment: the reader's short clock when it is today, `M/D` before it otherwise —
+    /// `OwnerConfirmations.receiptTime`, the rule every receipt keeps (decision D4 A; web
+    /// `receiptClock`, src/shared/src/project-page-labels.fixture.json). An unparseable stamp is
+    /// shown as it came rather than dropped: a record with no time on it is a record the reader
+    /// cannot place.
+    public static func receiptClock(_ decidedAt: String, now: Date = Date()) -> String {
+        OwnerConfirmations.receiptTime(decidedAt, now: now) ?? decidedAt
     }
 
     /// One answer this console draws as a record.
@@ -1173,7 +1315,12 @@ public enum CriteriaDecisions {
     /// Every criterion this proposal would move, as rows. The untouched ones are not here — they
     /// are `unchangedRows` below, behind a fold, under a count that is always on screen.
     public static func changeRows(_ row: PendingCriteriaDecisionRow) -> [ChangeRow] {
-        movedEntries(row.diff).enumerated().map { index, entry in
+        changeRows(row.diff)
+    }
+
+    /// The same rows off a diff alone — the live card's and the receipt's stored one.
+    public static func changeRows(_ diff: CriteriaProposalDiff) -> [ChangeRow] {
+        movedEntries(diff).enumerated().map { index, entry in
             let textMoved = entry.change == .changed && entry.changed.contains(.text)
             let plain = (entry.proposed ?? entry.onRecord)?.text ?? ""
             return ChangeRow(
@@ -1198,11 +1345,154 @@ public enum CriteriaDecisions {
 
     /// The criteria the proposal leaves word for word alone, numbered as the server numbers them.
     public static func unchangedRows(_ row: PendingCriteriaDecisionRow) -> [String] {
-        unmovedEntries(row.diff).map { "\($0.ordinal). \($0.proposed?.text ?? "")" }
+        unchangedRows(row.diff)
+    }
+
+    public static func unchangedRows(_ diff: CriteriaProposalDiff) -> [String] {
+        unmovedEntries(diff).map { "\($0.ordinal). \($0.proposed?.text ?? "")" }
     }
 
     /// The request one press makes, as data, so what goes to the door can be asserted without a
     /// network — the same tactic the web card takes with `criteriaDecisionRequest`.
+    // MARK: derivation — what a receipt says it was about
+
+    /// The tones a receipt is drawn in (decision D1 A): the frame and head in the warning tone, like
+    /// web's `.criteria-decision` (`--warning-border` / `--warning-bg`), because what was answered
+    /// is a ruler getting looser; the verdict and its check mark in the success tone, like web's
+    /// `.criteria-decision-verdict` (`--success`).
+    public enum ReceiptTone: Equatable, Sendable { case warning, success }
+    public static let receiptTone: ReceiptTone = .warning
+    public static let receiptVerdictTone: ReceiptTone = .success
+
+    /// The fold's lead, which is the whole of how a refusal reads differently: an approval and a
+    /// refusal publish the same material, and only the answer says whether any of it took effect.
+    /// Web's `SETTLED_APPROVED_LEAD` / `SETTLED_REFUSED_LEAD`, word for word.
+    public static let settledApprovedLead = "What this approved"
+    public static let settledRefusedLead = "What this refused"
+    /// The tail of the proposal's line: how much of the ruler the decision left as it was.
+    public static let settledUnchangedOne = "criterion unchanged"
+    public static let settledUnchangedMany = "criteria unchanged"
+    /// What keeps the proposal's side from being read as a before-and-after: the words a rewrite
+    /// replaced were never stored for a decision older than the stored diff.
+    public static let settledNoBeforeWords =
+        "This is the proposal’s own wording. The words it replaced were never stored, so what is here is one side of the change and not a before-and-after."
+    /// The half a refusal says first: these words are on record, and nothing else is.
+    public static let settledNothingApplied =
+        "None of this was applied — the criteria on record stayed exactly as they were."
+    /// A dropped criterion's row, which has no words of its own to show.
+    public static let settledDroppedWordsGone = "its words are not on record"
+
+    public static func settledLead(_ decision: CriteriaDecisionAnswer) -> String {
+        decision == .approve ? settledApprovedLead : settledRefusedLead
+    }
+
+    /// One entry's badge, in the three words the live card's summary counts them in.
+    public static func settledChangeWord(_ change: SettledCriterionChange) -> String {
+        switch change {
+        case .reworded: return rewordedWord
+        case .added:    return addedWord
+        case .dropped:  return droppedWord
+        }
+    }
+
+    /// The proposal's closed line (web `settledSummary`): which answer, what it moved — by name
+    /// when it moved exactly one criterion — and how much it left alone.
+    public static func settledSummary(_ settled: SettledCriteriaDecision) -> String {
+        let lead = settledLead(settled.decision)
+        guard let proposal = settled.proposal else { return lead }
+        var counts: [String] = []
+        if proposal.rewordedCount > 0 { counts.append("\(proposal.rewordedCount) \(rewordedWord)") }
+        if proposal.droppedCount > 0 { counts.append("\(proposal.droppedCount) \(droppedWord)") }
+        if proposal.addedCount > 0 { counts.append("\(proposal.addedCount) \(addedWord)") }
+        let moved: String
+        if proposal.changed.count == 1, let only = proposal.changed.first, let ordinal = only.ordinal {
+            moved = "criterion \(ordinal) \(settledChangeWord(only.change))"
+        } else {
+            moved = counts.isEmpty ? changeSummaryNothingMoves : counts.joined(separator: ", ")
+        }
+        let unchanged = proposal.unchangedCount == 1 ? settledUnchangedOne : settledUnchangedMany
+        return "\(lead) · \(moved) · \(proposal.unchangedCount) \(unchanged)"
+    }
+
+    /// The receipt's fold "What this approved · …", laid out for a view that only assembles: web's
+    /// `SettledDiff` when the record kept the diff the answer was given against, `SettledProposal`
+    /// from the proposal's own side otherwise, and nil when there is neither — an empty disclosure
+    /// promises something behind it.
+    public struct SettledFold: Equatable, Sendable {
+        public struct Row: Equatable, Sendable, Identifiable {
+            public let id: String
+            /// The server's ordinal; nil for a dropped criterion, which has no place in the set.
+            public let ordinal: Int?
+            public let words: [CriterionSegment]
+            /// Empty on an untouched criterion, which carries none.
+            public let badge: String
+            public let method: [CriterionSegment]?
+
+            public init(id: String, ordinal: Int?, words: [CriterionSegment], badge: String,
+                        method: [CriterionSegment]? = nil) {
+                self.id = id
+                self.ordinal = ordinal
+                self.words = words
+                self.badge = badge
+                self.method = method
+            }
+
+            /// Every run of the words, joined — struck-through ones included, as a page's text is.
+            public var text: String { words.map(\.text).joined() }
+        }
+
+        /// The closed line.
+        public let summary: String
+        /// What the two marks mean, when a row carries them.
+        public let legend: String?
+        /// The criteria the decision moved, in order; dropped ones (no ordinal) last.
+        public let rows: [Row]
+        /// The fold over the untouched criteria (the stored diff only): its line and its rows.
+        public let unchangedLine: String?
+        public let unchanged: [Row]
+        /// The quiet line under the rows.
+        public let note: String?
+    }
+
+    public static func settledFold(_ settled: SettledCriteriaDecision) -> SettledFold? {
+        if case .snapshot(let diff) = settled.diff {
+            let rows = changeRows(diff).map {
+                SettledFold.Row(id: $0.id, ordinal: $0.ordinal, words: $0.words, badge: $0.badge,
+                                method: $0.method)
+            }
+            let same = unmovedEntries(diff).enumerated().map { index, entry in
+                SettledFold.Row(id: entry.definitionId ?? "same-\(index)", ordinal: entry.ordinal,
+                                words: [CriterionSegment(side: .kept, text: entry.proposed?.text ?? "")],
+                                badge: "")
+            }
+            return SettledFold(
+                summary: "\(settledLead(settled.decision)) · \(changeSummary(diff))",
+                legend: hasRewrite(diff) ? inlineDiffLegend : nil,
+                rows: rows,
+                unchangedLine: same.isEmpty ? nil : unchangedLine(same.count),
+                unchanged: same,
+                note: settled.decision == .reject ? settledNothingApplied : nil)
+        }
+        guard let proposal = settled.proposal else { return nil }
+        let placed = proposal.changed.enumerated().filter { $0.element.ordinal != nil }.map { index, entry in
+            SettledFold.Row(id: entry.definitionId ?? "placed-\(index)", ordinal: entry.ordinal,
+                            words: [CriterionSegment(side: .kept, text: entry.text ?? "")],
+                            badge: settledChangeWord(entry.change))
+        }
+        let dropped = proposal.changed.enumerated().filter { $0.element.ordinal == nil }.map { index, entry in
+            SettledFold.Row(id: entry.definitionId ?? "dropped-\(index)", ordinal: nil,
+                            words: [CriterionSegment(side: .kept, text: settledDroppedWordsGone)],
+                            badge: settledChangeWord(entry.change))
+        }
+        return SettledFold(
+            summary: settledSummary(settled),
+            legend: nil,
+            rows: placed + dropped,
+            unchangedLine: nil,
+            unchanged: [],
+            note: (settled.decision == .reject ? "\(settledNothingApplied) " : "") + settledNoBeforeWords)
+    }
+
     public static func request(row: PendingCriteriaDecisionRow,
                                decision: CriteriaDecisionAnswer) -> CriteriaDecisionRequest {
         CriteriaDecisionRequest(commitToken: row.commitToken, decision: decision,
@@ -1254,8 +1544,7 @@ public enum AcceptanceConfirmations {
 
     /// Where the project stands, as the meta line's third field says it: read off the project's own
     /// `startedAt` — the fact a start writes, backfilled for the projects that were running before
-    /// starts were recorded — and off nothing else. Not off Automatic (`coordinatorEnabled`), which
-    /// is how a started project runs rather than whether it does.
+    /// starts were recorded — and off nothing else.
     public static let notStarted = "not started"
     public static let started = "started"
     /// …and what that field says when the project itself could not be read. A failed read is not an
@@ -1379,41 +1668,110 @@ public enum AcceptanceConfirmations {
         return out
     }
 
-    /// What a START records: the count it was given over, and the seal it locked.
+    /// What a START records: how many criteria the project was started on.
     ///
     /// Read off the RECORD and never off the version standing now. Those are the same version
     /// exactly while the confirmation counts, and the whole point of the record is what it says when
     /// they are not: after an edit the standing names the new seal, and this line still has to name
-    /// the one somebody actually signed. Web's `acceptanceConfirmedLine`, word for word — one
+    /// the one somebody actually signed. The seal it locked is in the fold (`receiptSeal`), where it
+    /// is proof rather than the headline. Web's `acceptanceConfirmedLine`, word for word — one
     /// sentence, whether it is drawn the second the door answers or a week later on another device.
     public static func confirmedLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
         let count = confirmation.criteriaMaterial.count
-        let seal = CriteriaDecisions.shortSeal(confirmation.criteriaDigest)
-        return "You started the project on \(count) criteria at seal \(seal)"
+        return "You started the project on \(count) criteria"
     }
 
     /// …and what every other confirmation records: the project was running already, and the press
-    /// confirmed a version of its criteria rather than starting it. `changed` is what that version
-    /// changed — "1 new, 1 stricter" — when this console pressed it and so knows; the read says only
-    /// the seal, because once a set is confirmed nothing is left changed. Web's
-    /// `acceptanceReconfirmedLine`.
-    public static func reconfirmedLine(_ confirmation: RecordedStandardSetConfirmation,
-                                       changed: String? = nil) -> String {
+    /// confirmed a version of its criteria rather than starting it — with what that version changed
+    /// since the confirmation before it, which the record now keeps (`changes`), so every device
+    /// and every reload says the same. A record older than that keeps no changes and says the count
+    /// alone. Web's `acceptanceReconfirmedLine`.
+    public static func reconfirmedLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
         let count = confirmation.criteriaMaterial.count
-        let seal = CriteriaDecisions.shortSeal(confirmation.criteriaDigest)
-        let line = "You confirmed \(count) criteria at seal \(seal)"
-        guard let changed, !changed.isEmpty else { return line }
-        return "\(line) — \(changed)"
+        let line = "You confirmed \(count) criteria"
+        guard let changes = confirmation.changes else { return line }
+        let moved = CriteriaChanges.summary(added: changes.added.count,
+                                            stricter: changes.stricter.count,
+                                            revised: changes.revised.count,
+                                            removed: changes.removed.count)
+        let unchanged = changes.unchanged.isEmpty ? "" : "\(changes.unchanged.count) unchanged"
+        let summary = [moved, unchanged].filter { !$0.isEmpty }.joined(separator: ", ")
+        return summary.isEmpty ? line : "\(line) · \(summary)"
     }
 
     /// Which of the two a record says: a confirmation that started the project carries what the
     /// start left it with (`startedWith`), and one that started nothing does not. Web's
     /// `acceptanceReceiptLine`.
-    public static func receiptLine(_ confirmation: RecordedStandardSetConfirmation,
-                                   changed: String? = nil) -> String {
+    public static func receiptLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
         confirmation.startedWith != nil
             ? confirmedLine(confirmation)
-            : reconfirmedLine(confirmation, changed: changed)
+            : reconfirmedLine(confirmation)
+    }
+
+    // MARK: the fold — what this confirmation was about (docs/mocks/acceptance-receipt-fold)
+
+    /// The fold's toggle, closed: what it opens and how much of it there is. Web's
+    /// `acceptanceReceiptOpenLabel`.
+    public static func receiptOpenLabel(count: Int) -> String {
+        "What this confirmed · \(count) \(count == 1 ? "criterion" : "criteria")"
+    }
+
+    /// …and open. Web's `ACCEPTANCE_RECEIPT_CLOSE_LABEL`.
+    public static let receiptCloseLabel = "Hide what this confirmed"
+
+    /// A criterion whose confirmed words nothing kept: a record older than keeping them, about a
+    /// criterion that has changed since. Web's `ACCEPTANCE_RECEIPT_WORDS_GONE`.
+    public static let receiptWordsGone = "Its words are not on record"
+
+    /// The tags after a criterion's words. Web's `ACCEPTANCE_RECEIPT_TAG_*`.
+    public static let receiptTagNew = "new"
+    public static let receiptTagEdited = "edited since"
+    public static let receiptTagRemoved = "removed since"
+
+    /// Under a record older than keeping the words. Web's `ACCEPTANCE_RECEIPT_WORDING_NOT_KEPT`.
+    public static let receiptWordingNotKept =
+        "This confirmation was recorded before Orbit kept the wording. Criteria that still match "
+        + "it show their words today, which are the same words."
+
+    /// …and, after it, how many of those criteria have changed and lost the words that were
+    /// confirmed. Web's `acceptanceReceiptWordsGone`, leading space included.
+    public static func receiptWordsGoneSentence(_ count: Int) -> String {
+        count == 1
+            ? " One criterion has changed since and its old words are gone."
+            : " \(count) criteria have changed since and their old words are gone."
+    }
+
+    /// Under a record whose words were kept, once some of them have moved: which, by number.
+    /// Web's `acceptanceReceiptMovedNote`.
+    public static func receiptMovedNote(_ ordinals: [Int]) -> String {
+        let sorted = ordinals.sorted()
+        let who: String
+        if sorted.count == 1 {
+            who = "Criterion \(sorted[0]) has"
+        } else {
+            let rest = sorted.dropLast().map(String.init).joined(separator: ", ")
+            who = "Criteria \(rest) and \(sorted[sorted.count - 1]) have"
+        }
+        return "These are the words you confirmed. \(who) changed since; Orbit asks about the "
+            + "criteria standing now on its own card."
+    }
+
+    /// The last line of the fold: the version this record names, as proof. Web's
+    /// `acceptanceReceiptSeal`.
+    public static func receiptSeal(_ confirmation: RecordedStandardSetConfirmation) -> String {
+        "Seal \(CriteriaDecisions.shortSeal(confirmation.criteriaDigest))"
+    }
+
+    /// The note under the fold's list, or nil when there is nothing to say. Web's
+    /// `acceptanceReceiptNote`.
+    public static func receiptNote(_ confirmation: RecordedStandardSetConfirmation) -> String? {
+        let criteria = confirmation.criteria
+        if !confirmation.wordingRecorded {
+            let gone = criteria.filter { $0.text == nil }.count
+            return receiptWordingNotKept + (gone > 0 ? receiptWordsGoneSentence(gone) : "")
+        }
+        let moved = criteria.filter { $0.since != .unchanged }.compactMap(\.ordinal)
+        return moved.isEmpty ? nil : receiptMovedNote(moved)
     }
 
     /// The record's heading: the two words the receipts Orbit already draws into a conversation use

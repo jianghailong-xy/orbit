@@ -29,11 +29,11 @@ import {
 
 import { approvalCopy, approvalPattern, failedCopy, goalReachedCopy, heldClause, heldCopy, widenCopy } from './schedule-attention';
 import type { Envelope } from './schedule-envelope';
-import { parseRule } from './schedule-time';
+import { parseRule, type ScheduleRule } from './schedule-time';
 import { scheduleCardView, scheduleMayText, scheduleRuleText, scheduleUsageThisMonth, scheduleView } from './schedule-views';
 
 const TZ = 'Asia/Shanghai';
-const CHECK: Envelope = { workspaceId: 'ws-apiserver', accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 };
+const CHECK: Envelope = { workspaceId: 'ws-apiserver', accessLevel: 'CHECK_ONLY', runsPerWeek: 7 };
 const PR: Envelope = { ...CHECK, accessLevel: 'OPEN_PR' };
 
 function createCard(over: { engine?: string | null; findings?: string | null; timezone?: string | null } = {}) {
@@ -80,6 +80,42 @@ test('(a) rules: the cards\' short form, as the boards write it', () => {
   }
   const card = createCard();
   assert.equal(card.when?.text, 'Daily 10:00 · Asia/Shanghai · first run tomorrow', '1/2 ④, 02-agent-first create card When');
+});
+
+test('(u) an UPDATE card answers the rule Allow would apply, even when the change names only the interval', () => {
+  // schedule_update takes only what a change changes, so an EVERY change usually names `minutes` alone. Every
+  // client draws `proposed.rule` as a rule, and the shared formatter reads time and weekdays off it: a stored
+  // partial EVERY must be answered in the rule's canonical shape or the client that draws the card crashes.
+  const ALL = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  const request = {
+    id: 'r2',
+    kind: 'UPDATE',
+    state: 'PENDING',
+    askedBy: 'SESSION',
+    askedBySessionId: 'sess-1',
+    scheduleId: 'sched-1',
+    createdAt: new Date('2026-12-04T06:24:04Z'),
+    decidedAt: null,
+    resultRevision: null,
+    envelopeBefore: CHECK,
+    envelopeAsked: { ...CHECK, runsPerWeek: 168 },
+    widens: ['RUNS_PER_WEEK'],
+    proposed: { title: 'Codex stable check', rule: { kind: 'EVERY', minutes: 60 } },
+  };
+  const card = scheduleCardView(request as never, {
+    workspaces: new Map([['ws-apiserver', 'apiserver']]),
+    engines: new Map([['sess-1', 'codex']]),
+    schedules: new Map([['sched-1', {
+      id: 'sched-1',
+      title: 'Codex stable check',
+      timezone: TZ,
+      rule: { kind: 'EVERY', minutes: 120, time: '00:00', weekdays: ALL },
+      workspaceId: 'ws-apiserver',
+    }]]),
+    now: new Date('2026-12-04T04:00:00Z'),
+  } as never) as unknown as { proposed: { rule: ScheduleRule } };
+  assert.deepEqual(card.proposed.rule, { kind: 'EVERY', minutes: 60, time: '00:00', weekdays: ALL });
+  assert.equal(sharedRuleText(card.proposed.rule as never, 'short'), 'Every hour');
 });
 
 test('(b) access: the May line and the Asked side say "Open a PR" and "It can\'t merge or deploy."', () => {
@@ -262,8 +298,8 @@ test('(h) the notice says what this task finds, as the boards do per task', () =
 test('(e) a schedule\'s view names its agent and the engine its runs start on', () => {
   const row = {
     id: 's1', title: 'Weekly dependency audit', intent: '', prompt: '', rule: { kind: 'DAILY', time: '10:00' }, timezone: TZ,
-    workspaceId: 'ws-web', agentId: 'ag-1', accessLevel: 'CHECK_ONLY', runLimitMinutes: 30, envelopeWorkspaceId: 'ws-web',
-    envelopeAccessLevel: 'CHECK_ONLY', envelopeRunsPerWeek: 7, envelopeRunLimitMinutes: 30, state: 'HELD',
+    workspaceId: 'ws-web', agentId: 'ag-1', accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: 'ws-web',
+    envelopeAccessLevel: 'CHECK_ONLY', envelopeRunsPerWeek: 7, state: 'HELD',
     heldReason: 'AGENT_DISABLED', endedReason: null, note: null, revision: 1, startAt: new Date(), endAt: null,
     nextDueAt: null, consecutiveFailures: 0, createdFromSessionId: 'sess-1', createdAt: new Date(), endedAt: null,
   };
@@ -342,5 +378,7 @@ test('a check-only approval names the complete command, while other approvals ke
   const command = `python3 -c "print(open('watched.txt').read())"`;
   assert.equal(approvalPattern('Bash', { command }, true), command);
   assert.equal(approvalPattern('Bash', { command, orbitScheduleCheckOnly: true }), command);
-  assert.equal(approvalPattern('Bash', { command }), 'python3:*');
+  assert.equal(approvalPattern('Bash', { command: 'cd db && psql -c "select 1"' }), 'cd:*, psql:*');
+  // An interpreter is never remembered: python3:* would cover every script.
+  assert.equal(approvalPattern('Bash', { command }), '');
 });

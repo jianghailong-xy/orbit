@@ -5,7 +5,7 @@
 # tampered artifact blocks verification.
 #
 # What is real here: the version of record and release notes from this checkout, a real runner build
-# for all four platforms (scripts/build-binaries.sh), a real Sparkle-shaped zip carrying the app's
+# for all six platforms plus the Windows launcher (scripts/build-binaries.sh), a real Sparkle-shaped zip carrying the app's
 # Info.plist, a real Android build-identity file bound to the APK bytes, real container image
 # config/layer digests from Docker, and the real SHA256SUMS/CycloneDX/SLSA documents.
 #
@@ -51,21 +51,23 @@ say() { printf '%s\n' "$*"; }
 say "Supply-chain dry run for $TAG from $SOURCE_SHA (build $BUILD_NUMBER)"
 say ""
 
-# 1. The runner release: the same four cross-compiled, gzip-compressed binaries the deploy build
-#    produces, plus the version.json their self-update reads.
+# 1. The runner release: the same cross-compiled, gzip-compressed binaries the deploy build produces
+#    (linux, darwin and windows, with the Windows orbit-launcher), plus the version.json their
+#    self-update and install.ps1 read, checked the way release.yml checks it.
 say "== Runner binaries (scripts/build-binaries.sh) =="
 ORBIT_SOURCE_SHA="$SOURCE_SHA" bash scripts/build-binaries.sh "$ARTIFACTS" >"$WORK/runner-build.log" 2>&1 \
   || { tail -40 "$WORK/runner-build.log"; exit 1; }
 tail -3 "$WORK/runner-build.log"
+node scripts/check-runner-assets.mjs "$ARTIFACTS" --require-all | sed 's/^/  /'
 say ""
 
-# 2. A Sparkle-shaped zip: a real zip whose Orbit.app/Contents/Info.plist carries the release version
+# 2. A Sparkle-shaped zip: a real zip whose Orbitd.app/Contents/Info.plist carries the release version
 #    and commit-count build number, exactly the fields the generator checks.
 say "== macOS payload (representative) =="
-APP="$WORK/Orbit.app/Contents"
+APP="$WORK/Orbitd.app/Contents"
 mkdir -p "$APP/MacOS"
-printf '#!/bin/sh\necho Orbit %s\n' "$VERSION" >"$APP/MacOS/Orbit"
-chmod +x "$APP/MacOS/Orbit"
+printf '#!/bin/sh\necho Orbit %s\n' "$VERSION" >"$APP/MacOS/Orbitd"
+chmod +x "$APP/MacOS/Orbitd"
 cat >"$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -75,11 +77,11 @@ cat >"$APP/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>io.orbitd.app</string>
 </dict></plist>
 PLIST
-python3 - "$WORK" "$ARTIFACTS/Orbit-v$VERSION-arm64.zip" <<'PY'
+python3 - "$WORK" "$ARTIFACTS/Orbitd-v$VERSION-arm64.zip" <<'PY'
 import os, sys, zipfile
 work, target = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-    for directory, _, files in os.walk(os.path.join(work, 'Orbit.app')):
+    for directory, _, files in os.walk(os.path.join(work, 'Orbitd.app')):
         for name in sorted(files):
             absolute = os.path.join(directory, name)
             archive.write(absolute, os.path.relpath(absolute, work))
@@ -87,9 +89,9 @@ PY
 # A Linux host cannot build a UDIF DMG; this file stands in for the signed, notarized one so the
 # DMG/Sparkle surface is present in the manifest and checksums.
 printf 'DMG stand-in for the dry run; the macOS job builds the signed, notarized image on macOS.\n' \
-  >"$ARTIFACTS/Orbit-v$VERSION-arm64.dmg"
+  >"$ARTIFACTS/Orbitd-v$VERSION-arm64.dmg"
 printf '<rss version="2.0"><channel><title>Orbit</title></channel></rss>\n' >"$ARTIFACTS/appcast.xml"
-ls -l "$ARTIFACTS/Orbit-v$VERSION-arm64.zip" "$ARTIFACTS/Orbit-v$VERSION-arm64.dmg" | sed 's/^/  /'
+ls -l "$ARTIFACTS/Orbitd-v$VERSION-arm64.zip" "$ARTIFACTS/Orbitd-v$VERSION-arm64.dmg" | sed 's/^/  /'
 say ""
 
 # 3. The Android APK and the build identity the release publishes beside it. A signed APK needs the
@@ -182,7 +184,7 @@ expect_refused() {
 }
 
 cp -a "$BUNDLE" "$WORK/tampered"
-printf 'tampered\n' >>"$WORK/tampered/Orbit-v$VERSION-arm64.dmg"
+printf 'tampered\n' >>"$WORK/tampered/Orbitd-v$VERSION-arm64.dmg"
 expect_refused 'a changed DMG byte' "$WORK/tampered"
 
 cp -a "$BUNDLE" "$WORK/wrong-sbom"

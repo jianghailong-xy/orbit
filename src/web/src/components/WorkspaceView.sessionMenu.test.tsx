@@ -21,6 +21,7 @@ vi.mock('../lib/transcriptStore', () => ({
 const apiModule = await import('../api');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
+const { closeHtmlFile, openHtmlFile } = await import('../lib/htmlFilePanel');
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const RUNNER_ID = uuid(961);
 const WORKSPACE_ID = encodeId(uuid(962));
@@ -397,18 +398,54 @@ describe('Rename… on a session row', () => {
     expect(apiModule.renameSession).not.toHaveBeenCalled();
   });
 
-  it("the open conversation's More actions offers Rename…, which opens the title editor", async () => {
+  // docs/mocks/session-settings-column ④: a session is renamed in its settings' Name field.
+  it("the open conversation's More actions offers Rename…, which opens the settings with Name selected", async () => {
     await mount();
-    await click(container!.querySelector('.workspace-header button[title="More actions"]'));
+    await click(container!.querySelector('.workspace-header button[aria-label="More actions"]'));
     const rename = () => openMenuItems().find((el) => el.textContent?.trim() === 'Rename…');
     await until(() => expect(rename()).toBeTruthy());
     await click(rename());
-    await until(() => expect(container!.querySelector('.workspace-name-input')).not.toBeNull());
-    const input = container!.querySelector<HTMLInputElement>('.workspace-name-input')!;
+    await until(() => expect(document.activeElement?.id).toBe('ss-name'));
+    expect(document.querySelector('aside[aria-label="Session settings"]')).not.toBeNull();
+    const input = document.activeElement as HTMLInputElement;
     expect(input.value).toBe('Open conversation');
-    expect(document.activeElement).toBe(input);
     await type(input, 'Renamed in the header');
     await press(input, 'Enter');
     await until(() => expect(apiModule.renameSession).toHaveBeenCalledExactlyOnceWith(OPEN_ID, 'Renamed in the header'));
+  });
+
+  // docs/mocks/session-settings-column ②③: the title opens the settings beside the conversation, and closes them.
+  it('a click on the title opens the settings column, a second closes it, and Esc leaves it open', async () => {
+    await mount();
+    const title = () => container!.querySelector<HTMLButtonElement>('.workspace-header .workspace-name-button')!;
+    const column = () => document.querySelector('aside[aria-label="Session settings"]');
+    await until(() => expect(title()).not.toBeNull());
+    expect(title().getAttribute('aria-expanded')).toBe('false');
+    await click(title());
+    await until(() => expect(column()).not.toBeNull());
+    expect(title().getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('.orbit-drawer.ss-drawer')).toBeNull();
+    await click(title());
+    await until(() => expect(column()).toBeNull());
+
+    await click(title());
+    await until(() => expect(column()).not.toBeNull());
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(column()).not.toBeNull();
+  });
+
+  it('leaves an HTML preview column in the right sidebar open on Esc', async () => {
+    await mount();
+    const htmlColumn = () => document.querySelector('aside.session-html-column');
+    try {
+      await act(async () => {
+        openHtmlFile({ key: 'artifact:board.html', name: 'board.html', path: 'board.html', load: async () => 'blob:board' });
+      });
+      await until(() => expect(htmlColumn()).not.toBeNull());
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(htmlColumn()).not.toBeNull();
+    } finally {
+      await act(async () => { closeHtmlFile(); });
+    }
   });
 });

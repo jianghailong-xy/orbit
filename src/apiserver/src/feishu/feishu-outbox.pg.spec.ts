@@ -16,7 +16,9 @@
  *       chain spoken in last), not the first one;
  *   (4) a turn with no assistant text writes no row; a session with no chain writes no row;
  *   (5) in a group chat (a chain whose chat has a feishu_chat_route) the reply goes in the thread, with the words alone:
- *       no Open in Orbit, no Orbit link; and it is sent with the app in TITLES_ONLY as in FULL (§6.4).
+ *       no Open in Orbit, no Orbit link; and it is sent with the app in TITLES_ONLY as in FULL (§6.4);
+ *   (6) with Show Orbit in Feishu off (§15.2), a direct chat's reply is a plain text message, the words alone: no
+ *       Open in Orbit line and no Orbit link.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-outbox.pg.spec.ts
  */
@@ -25,7 +27,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { RunStatus, RunnerStatus, SessionDispatchOrigin, SessionRunSource, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, SessionDispatchOrigin, SessionRunSource, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -159,7 +162,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     try {
       await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
       await sql.query(
-        `UPDATE "session" SET "status" = 'RUNNING', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+        `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
                 "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now())
           WHERE "id" = $1::uuid`,
         [sessionId, runnerId, lease.owner, lease.generation]);
@@ -244,7 +247,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
       data: { ownerId, appId: X.appId, collapseKey: `finished-${cardId}`, kind: 'finished', receiveId: ALICE, chatId: CHAT, messageId: cardId, sessionId: session!.id, status: 'SENT', sentAt: new Date() },
     });
     // Parked, as a session whose turn ended is.
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1::uuid`, [session!.id]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
     const r = await dm('Now add a test for it', { root: cardId });
     const turn = await until('the reply as a turn', () => db.conversationTurn.findFirst({ where: { sessionId: session!.id, content: 'Now add a test for it' } }));
 
@@ -277,7 +280,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
   });
 
   await t.test('(4) no assistant text, or no chain: no row', async () => {
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1::uuid`, [session!.id]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
     const quiet = await db.conversationTurn.create({ data: { sessionId: session!.id, seq: 100, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'quiet' } });
     const done = await runTurn(session!.id, quiet.id, []);
     assert.equal(done.status, 200, done.text);
@@ -286,7 +289,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     const plain = await db.session.create({
       data: {
         ownerId, creatorId: ownerId, workspaceId: workspace.id, assignedRunnerId: runnerId, title: 'not from Feishu', prompt: 'x', provider: 'claude',
-        status: RunStatus.AWAITING_INPUT, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
+        turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
       },
     });
     const turn = await db.conversationTurn.create({ data: { sessionId: plain.id, seq: 1, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'hi' } });
@@ -302,7 +305,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
       const groupSession = await db.session.create({
         data: {
           ownerId, creatorId: ownerId, workspaceId: workspace.id, assignedRunnerId: runnerId, title: `group ${detail}`, prompt: 'x', provider: 'claude',
-          status: RunStatus.AWAITING_INPUT, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
+          turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
         },
       });
       const topic = `om_topic_${detail}_${RUN}`;
@@ -316,5 +319,26 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
       assert.deepEqual(contentOf(reply!).body.elements, [{ tag: 'markdown', content: `Shipped (${detail}).` }], 'the words alone');
       assert.ok(!JSON.stringify(reply!.body).includes('/sessions/'), 'no Orbit link in a group');
     }
+  });
+
+  await t.test('(6) Show Orbit in Feishu off: the direct chat\'s reply is plain text, with no Open in Orbit and no link', async () => {
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { showOrbit: false } });
+    const last = await db.conversationTurn.aggregate({ where: { sessionId: session!.id }, _max: { seq: true } });
+    const turn = await db.conversationTurn.create({
+      data: { sessionId: session!.id, seq: (last._max.seq ?? 0) + 1, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'and the footer?' },
+    });
+    const done = await runTurn(session!.id, turn.id, [{ text: '**Fixed** the footer too.' }]);
+    assert.equal(done.status, 200, done.text);
+    const row = await until('the plain reply sent', async () => {
+      const r = await outbox(turn.id);
+      return r?.status === 'SENT' ? r : null;
+    });
+    const reply = repliesTo(row.rootMessageId).find((r) => r.answeredWith === row.messageId);
+    assert.ok(reply, 'the reply went to the chain');
+    assert.equal((reply!.body as { msg_type: string }).msg_type, 'text', 'plain text, as any chat message');
+    assert.deepEqual(contentOf(reply!), { text: '**Fixed** the footer too.' }, 'the words alone, no Open in Orbit line');
+    const body = JSON.stringify(reply!.body);
+    assert.ok(!body.includes('Open in Orbit') && !body.includes('/sessions/') && !body.includes(uuidToBase62(session!.id)), 'no Orbit link');
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { showOrbit: true } });
   });
 });

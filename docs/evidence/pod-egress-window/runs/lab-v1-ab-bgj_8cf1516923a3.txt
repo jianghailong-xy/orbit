@@ -1,0 +1,35 @@
+fs.inotify.max_user_instances = 512
+== node: k3s version v1.37.2+k3s1 (f6973cb8)
+networkpolicy.networking.k8s.io/runner-egress created
+networkpolicy.networking.k8s.io/sandbox-egress created
+round 1 gate off orbit-cloud: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 1 gate off orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 1 gate off: gate DROP packets FWD/IN 0/0 -> 0/0
+round 1 gate on orbit-cloud: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 1 gate on orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 1 gate on: gate DROP packets FWD/IN 0/0 -> 0/0
+round 2 gate off orbit-cloud: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 2 gate off orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 2 gate off: gate DROP packets FWD/IN 0/0 -> 0/0
+round 2 gate on orbit-cloud: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 2 gate on orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 2 gate on: gate DROP packets FWD/IN 0/0 -> 0/0
+round 3 gate off orbit-cloud: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 3 gate off orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 3 gate off: gate DROP packets FWD/IN 0/0 -> 0/0
+round 3 gate on orbit-cloud: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 3 gate on orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 3 gate on: gate DROP packets FWD/IN 0/0 -> 0/0
+round 4 gate off orbit-cloud: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 4 gate off orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 4 of 4 Pods; Pods with any connection through: 4
+round 4 gate off: gate DROP packets FWD/IN 0/0 -> 0/0
+round 4 gate on orbit-cloud: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 4 gate on orbit-cloud-sandboxes: target 172.31.88.20/3300: first connection got through in 0 of 4 Pods; Pods with any connection through: 0
+round 4 gate on: gate DROP packets FWD/IN 0/0 -> 0/0
+== totals (first connection to 172.31.88.20/3300 got through):
+gate off orbit-cloud: 16 of 16
+gate off orbit-cloud-sandboxes: 16 of 16
+gate on orbit-cloud: 0 of 16
+gate on orbit-cloud-sandboxes: 0 of 16
+== lab removed
+fs.inotify.max_user_instances = 128

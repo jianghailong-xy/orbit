@@ -13,17 +13,31 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { Dialog } from '../components/ui/Dialog';
 import { Input } from '../components/ui/Input';
 import { Menu, type MenuItem } from '../components/ui/Menu';
+import { NumberInput } from '../components/ui/NumberInput';
 import { Radio, RadioGroup } from '../components/ui/Radio';
+import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { TableEmptyRow, TableFrame } from '../components/ui/Table';
 import { Textarea } from '../components/ui/Textarea';
 import { fullDate } from '../lib/accessTokens';
+import { formatBinarySize } from '../lib/drive';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
 import { meQuery, type SignInMethods } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { ago } from '../lib/watches';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
+
+/** An account's Drive quota (docs/mocks/drive-account-quota): what is set, the limit that applies, and the instance default. */
+interface DriveQuota {
+  mode: 'DEFAULT' | 'CUSTOM' | 'UNLIMITED';
+  customBytes: number | null;
+  /** Null: no limit. */
+  limitBytes: number | null;
+  /** ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES; null when the instance sets none. */
+  defaultBytes: number | null;
+}
 
 /** What an account last used Orbit through: one of its apps, or an access token. */
 type ActiveVia = 'web' | 'ios' | 'macos' | 'android' | 'token';
@@ -46,6 +60,10 @@ interface AdminUser {
   /** The account's welcome email (docs/welcome-email-design.md §3.5); null when it has none, absent from a server
    *  that predates it. */
   welcomeEmail?: WelcomeEmail | null;
+  /** What the account's Drive keeps, older versions and Trash included; absent from a server that predates Drive quotas. */
+  driveUsedBytes?: number;
+  /** Absent from a server that predates Drive quotas. */
+  driveQuota?: DriveQuota;
 }
 interface WelcomeEmail {
   status: 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
@@ -75,6 +93,9 @@ export const REMOVE_FEISHU_APP = 'Remove Feishu app';
 export const FEISHU_APP_REMOVED = 'Feishu app removed.';
 export const NO_FEISHU_APP = 'This account has no Feishu app.';
 export const START_VIEWING = 'Start viewing';
+/** An account's Drive quota set by an administrator (docs/mocks/drive-account-quota): the menu's entry, and what saving says. */
+export const DRIVE_QUOTA = 'Drive quota…';
+export const DRIVE_QUOTA_UPDATED = 'Drive quota updated';
 /** A row's menu of every other action, named for the account it acts on. */
 export const MORE_ACTIONS = 'More actions';
 /**
@@ -126,10 +147,45 @@ function UserCell({ user, you }: { user: AdminUser; you: boolean }) {
           {you && <Badge tone="blue">You</Badge>}
           {user.role === 'ADMIN' && <Badge tone="gold">Admin</Badge>}
         </div>
-        <div className="admin-users-email" title={user.email}>
-          {user.email}
-        </div>
+        <Tooltip content={user.email} truncatedOnly>
+          <div className="admin-users-email">
+            {user.email}
+          </div>
+        </Tooltip>
+        {/* Where the Drive column does not fit, the account's Drive is a line of its own here. */}
+        {user.driveQuota && (
+          <div className="admin-users-drive-inline">
+            <DriveCell user={user} />
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * What the account's Drive keeps against its quota: "12.4 GiB of 50 GiB" over a bar, "· No limit" without one, Custom when
+ * an administrator set its own, Full in red once it is at or past it. A dash from a server that predates Drive quotas.
+ */
+function DriveCell({ user }: { user: AdminUser }) {
+  const quota = user.driveQuota;
+  const used = user.driveUsedBytes;
+  if (!quota || used === undefined) return <span className="admin-users-quiet">—</span>;
+  const limit = quota.limitBytes;
+  const full = limit !== null && used >= limit;
+  return (
+    <div className={`admin-users-drive${full ? ' admin-users-drive-full' : ''}`}>
+      <span className="admin-users-drive-nums">
+        <span className="admin-users-drive-used">{formatBinarySize(used)}</span>
+        <span className="admin-users-drive-of">{limit === null ? ' · No limit' : ` of ${formatBinarySize(limit)}`}</span>
+        {quota.mode !== 'DEFAULT' && <Badge>Custom</Badge>}
+        {full && <Badge tone="error">Full</Badge>}
+      </span>
+      {limit !== null && (
+        <span className="admin-users-drive-bar" aria-hidden>
+          <span style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
+        </span>
+      )}
     </div>
   );
 }
@@ -143,25 +199,29 @@ function SignInCell({ methods }: { methods?: SignInMethods }) {
   const { password, google } = methods ?? { password: true, google: null };
   if (!password && !google) {
     return (
-      <span className="admin-users-pending" title="No password: the Google account of this email address is linked at its first Google sign-in">
-        Google · pending
-      </span>
+      <Tooltip content="No password: the Google account of this email address is linked at its first Google sign-in" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="admin-users-pending">
+          Google · pending
+        </span>
+      </Tooltip>
     );
   }
   return (
     <span className="admin-users-signin">
       {password && 'Password'}
       {password && google && ' · '}
-      {google && <span title={google.email}>Google</span>}
+      {google && <Tooltip content={google.email} delay={TEXT_TOOLTIP_DELAY_MS}><span>Google</span></Tooltip>}
     </span>
   );
 }
 
 function StatusCell({ disabledAt, welcomeEmail }: { disabledAt?: string | null; welcomeEmail?: WelcomeEmail | null }) {
   const status = disabledAt ? (
-    <span className="admin-users-status admin-users-status-off" title={`Disabled on ${fullDate(disabledAt)}`}>
-      Disabled
-    </span>
+    <Tooltip content={`Disabled on ${fullDate(disabledAt)}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="admin-users-status admin-users-status-off">
+        Disabled
+      </span>
+    </Tooltip>
   ) : (
     <span className="admin-users-status">Active</span>
   );
@@ -171,9 +231,11 @@ function StatusCell({ disabledAt, welcomeEmail }: { disabledAt?: string | null; 
   return (
     <div className="admin-users-status-stack">
       {status}
-      <span className="admin-users-welcome-failed" title={`${welcomeEmail.lastError ?? 'Unknown error'}\nLast attempt ${attemptTime(at)}`}>
-        {WELCOME_EMAIL_FAILED}
-      </span>
+      <Tooltip content={`${welcomeEmail.lastError ?? 'Unknown error'}\nLast attempt ${attemptTime(at)}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="admin-users-welcome-failed">
+          {WELCOME_EMAIL_FAILED}
+        </span>
+      </Tooltip>
     </div>
   );
 }
@@ -188,9 +250,11 @@ function LastActiveCell({ last, now }: { last?: AdminUser['lastActive']; now: nu
   if (last === null) return <span className="admin-users-quiet">Never</span>;
   const exact = new Date(last.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <span className="admin-users-active" title={`${exact} · ${ACTIVE_VIA[last.via] ?? last.via}`}>
-      {now - Date.parse(last.at) > MONTH ? fullDate(last.at) : ago(last.at, now)}
-    </span>
+    <Tooltip content={`${exact} · ${ACTIVE_VIA[last.via] ?? last.via}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="admin-users-active">
+        {now - Date.parse(last.at) > MONTH ? fullDate(last.at) : ago(last.at, now)}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -219,6 +283,7 @@ export function AdminUsersPage() {
   const [googleOnly, setGoogleOnly] = useState(false);
   const [tokensOf, setTokensOf] = useState<AdminUser | null>(null);
   const [wikiOf, setWikiOf] = useState<AdminUser | null>(null);
+  const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
   const [confirm, confirmation] = useConfirm();
@@ -412,6 +477,7 @@ export function AdminUsersPage() {
       ...(phone && own ? [{ key: 'own', label: own.label, onSelect: own.run }, { type: 'separator', key: 'own-end' }] as MenuItem[] : []),
       { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
       { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
+      ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
       { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
       ...(u.signInMethods?.google ? [{ key: 'unlink', label: UNLINK_GOOGLE, onSelect: () => askUnlink(u) }] : []),
@@ -457,8 +523,9 @@ export function AdminUsersPage() {
         <Menu
           align="end"
           items={items}
+          tooltip={MORE_ACTIONS}
           trigger={
-            <Button size="small" variant="text" icon={<MoreOutlined />} title={MORE_ACTIONS} aria-label={`${MORE_ACTIONS} for ${u.email}`} />
+            <Button size="small" variant="text" icon={<MoreOutlined />} aria-label={`${MORE_ACTIONS} for ${u.email}`} />
           }
         />
       </div>
@@ -470,6 +537,7 @@ export function AdminUsersPage() {
     { key: 'user', title: 'User', cell: (u) => <UserCell user={u} you={u.id === meId} /> },
     { key: 'signIn', title: 'Sign-in', className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
     { key: 'status', title: 'Status', className: 'admin-users-col-status', cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
+    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', cell: (u) => <DriveCell user={u} /> },
     { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
     { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', cell: (u) => fullDate(u.createdAt) },
     { key: 'actions', title: '', className: 'admin-users-col-actions', cell: actions },
@@ -632,7 +700,102 @@ export function AdminUsersPage() {
         {tokensOf && <UserAccessTokens user={tokensOf} />}
       </Dialog>
       {wikiOf && <UserWikiDocs key={wikiOf.id} user={wikiOf} onClose={() => setWikiOf(null)} />}
+      {quotaOf && <DriveQuotaDialog key={quotaOf.id} user={quotaOf} onClose={() => setQuotaOf(null)} />}
     </div>
+  );
+}
+
+const GIB = 1024 ** 3;
+const TIB = 1024 ** 4;
+type QuotaUnit = 'GiB' | 'TiB';
+const UNIT_BYTES: Record<QuotaUnit, number> = { GiB: GIB, TiB: TIB };
+
+/**
+ * An account's Drive quota set by an administrator (docs/mocks/drive-account-quota, PATCH /admin/users/:id/drive-quota):
+ * the instance default, its own size in GiB or TiB, or no limit. Saving applies at once and is recorded. A limit under
+ * what the account keeps deletes nothing: the dialog says its Drive writes are refused until it is under.
+ */
+function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const message = useToast();
+  const qc = useQueryClient();
+  const quota = user.driveQuota!;
+  const used = user.driveUsedBytes ?? 0;
+  const [mode, setMode] = useState<DriveQuota['mode']>(quota.mode);
+  const [unit, setUnit] = useState<QuotaUnit>(quota.customBytes !== null && quota.customBytes >= TIB ? 'TiB' : 'GiB');
+  const [amount, setAmount] = useState<number | null>(
+    quota.customBytes !== null ? Math.round((quota.customBytes / UNIT_BYTES[quota.customBytes >= TIB ? 'TiB' : 'GiB']) * 100) / 100 : null,
+  );
+  const customBytes = amount !== null && amount > 0 ? Math.round(amount * UNIT_BYTES[unit]) : null;
+  const limit = mode === 'DEFAULT' ? quota.defaultBytes : mode === 'CUSTOM' ? customBytes : null;
+  const save = useMutation({
+    mutationFn: () =>
+      api(`/admin/users/${user.id}/drive-quota`, {
+        method: 'PATCH',
+        body: mode === 'CUSTOM' ? { mode, bytes: customBytes } : { mode },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      message.success(DRIVE_QUOTA_UPDATED, user.email);
+      onClose();
+    },
+    onError: (e: Error) => message.error("Couldn't change the Drive quota", e.message),
+  });
+  return (
+    <Dialog
+      className="admin-user-dialog"
+      title="Drive quota"
+      open
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={mode === 'CUSTOM' && customBytes === null} loading={save.isPending} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="admin-user-form admin-drive-quota">
+        <div className="admin-drive-quota-who">
+          {nameOf(user)} · {user.email}
+        </div>
+        <div className="admin-drive-quota-use">
+          Uses <strong>{formatBinarySize(used)}</strong> of Drive: files, their older versions and Trash.
+        </div>
+        <RadioGroup<DriveQuota['mode']> aria-label="Drive quota" className="admin-signin-policy" value={mode} onValueChange={setMode}>
+          <Radio value="DEFAULT">
+            <span className="admin-signin-choice">
+              Instance default · {quota.defaultBytes === null ? 'No limit' : formatBinarySize(quota.defaultBytes)}
+            </span>
+            <span className="admin-signin-hint">Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it.</span>
+          </Radio>
+          <Radio value="CUSTOM">
+            <span className="admin-signin-choice">Custom</span>
+          </Radio>
+          {mode === 'CUSTOM' && (
+            <div className="admin-drive-quota-size">
+              <NumberInput aria-label="Quota size" value={amount} min={0.01} step={1} onValueChange={setAmount} style={{ width: 120 }} />
+              <Select<QuotaUnit>
+                aria-label="Unit"
+                value={unit}
+                onValueChange={(next) => next && setUnit(next)}
+                options={[{ value: 'GiB', label: 'GiB' }, { value: 'TiB', label: 'TiB' }]}
+                style={{ width: 90 }}
+              />
+            </div>
+          )}
+          <Radio value="UNLIMITED">
+            <span className="admin-signin-choice">No limit</span>
+          </Radio>
+        </RadioGroup>
+        {limit !== null && used > limit && (
+          <div className="admin-drive-quota-warning">
+            {nameOf(user)} already keeps {formatBinarySize(used)}. Nothing is deleted; new Drive writes are refused until
+            they are under {formatBinarySize(limit)}.
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

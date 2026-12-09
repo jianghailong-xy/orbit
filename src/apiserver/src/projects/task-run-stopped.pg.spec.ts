@@ -28,12 +28,12 @@ import { JwtService } from '@nestjs/jwt';
 import {
   type Prisma,
   type PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   SessionRunSource,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType, RunStatus as SharedRunStatus, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -45,6 +45,8 @@ import { RunnerOrchestrationAuthorizer } from '../runner-api/runner-orchestratio
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
 import { CompletionInputRouter } from './completion-input-router.service';
+import { DependentReadyProducer } from './dependent-ready.producer';
+import { CoordinatorFactQueueService } from './coordinator-fact-queue.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
   CoordinatorDeliveryService,
@@ -58,9 +60,10 @@ import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
-import { RUN_STOPPED_WAKE_COORDINATOR_DISABLED, TaskRunStoppedProducer } from './task-run-stopped.producer';
+import { TaskRunStoppedProducer } from './task-run-stopped.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import '../test-support/dequeue-under-lease';
+import { fixtureFacts, type SessionFixture, wordOf } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -110,7 +113,16 @@ async function connect() {
     undefined,
     new TaskRunStoppedProducer(prisma, convergence, delivery),
   );
+  const recoveryDelivery = new CoordinatorDeliveryService(prisma, new CoordinatorWakeService(prisma), sessions);
+  const recovery = new CoordinatorFactQueueService(
+    prisma, recoveryDelivery,
+    new TaskRunStoppedProducer(prisma, convergence, recoveryDelivery),
+    new DependentReadyProducer(prisma, convergence, recoveryDelivery),
+    new ProjectTasksSettledProducer(prisma,
+      new CoordinatorJudgmentService(prisma, new CoordinatorWakeService(prisma), sessions), convergence, recoveryDelivery),
+  );
   const tasks = new TasksService(prisma, sessions, realtime as never, undefined, router);
+  Object.assign(tasks, { coordinatorFacts: recovery });
   const api = new RunnerApiController(
     prisma,
     queue as never,
@@ -125,7 +137,8 @@ async function connect() {
     undefined,
     sessions,
   );
-  return { db, sessions, api };
+  Object.assign(api, { coordinatorFacts: recovery });
+  return { db, sessions, api, tasks };
 }
 
 type Stack = Awaited<ReturnType<typeof connect>>;
@@ -137,7 +150,7 @@ type Coordinator = 'PARKED' | 'ENDED';
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean; coordinator?: Coordinator } = {},
+  options: { coordinator?: Coordinator } = {},
 ) {
   const { db, sessions, api } = stack;
   const ownerId = randomUUID();
@@ -154,15 +167,15 @@ async function world(
   });
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: `${label}-agent`, enabled: true } });
 
-  async function conversation(title: string, data: Partial<Prisma.SessionUncheckedCreateInput> = {}): Promise<string> {
+  async function conversation(title: string, data: SessionFixture = {}): Promise<string> {
     const id = randomUUID();
     await db.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
-        title, prompt: title, provider: 'claude', status: RunStatus.AWAITING_INPUT,
+        title, prompt: title, provider: 'claude', turnState: null,
         numTurns: 1, startedAt: new Date(), runtimeSessionId: `runtime-${id}`,
         dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
-        ...data,
+        ...fixtureFacts(data),
       },
     });
     return id;
@@ -170,13 +183,12 @@ async function world(
 
   const coordinator = await conversation(`coordinator: ${label}`, {
     titleManagedByProject: true,
-    ...(options.coordinator === 'ENDED' ? { status: RunStatus.SUCCEEDED, completedAt: new Date() } : {}),
+    ...(options.coordinator === 'ENDED' ? { status: RunStatus.SUCCEEDED, finishedAt: new Date(), completedAt: new Date() } : {}),
   });
   const projectId = randomUUID();
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, startedAt: new Date(),
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -216,7 +228,7 @@ async function world(
 
   /** What the runner's claim does to the queued run, then the inbox poll that hands the turn out. */
   async function deliver(sessionId: string): Promise<string> {
-    await db.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+    await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
     for (;;) {
       const handed = await (api as unknown as {
         dequeueTurn: (sessionId: string, runnerId: string, leaseGeneration: string | null) => Promise<Record<string, unknown> | null>;
@@ -472,25 +484,50 @@ test('a coordinator that has ended is not written to or revived, and the key goe
     assert.equal(wake!.status, 'REFUSED');
     assert.equal(wake!.refusalCode, DELIVERY_COORDINATOR_SESSION_UNAVAILABLE);
     const coordinator = await stack.db.session.findUniqueOrThrow({ where: { id: w.coordinator } });
-    assert.equal(coordinator.status, RunStatus.SUCCEEDED);
+    assert.equal(wordOf(coordinator), RunStatus.SUCCEEDED);
   }));
 
-test('a run that stops under a switched-off coordinator is refused once, told nothing, and opens nothing',
+test('a stopped-run fact refused during FAILED recovers on the reconcile tick without another event',
   { skip, timeout: 120_000 }, () => withStack(async (stack) => {
-    const w = await world(stack, 'switched-off', { coordinatorEnabled: false });
-    const { taskId, sessionId } = await w.run('switched off');
-    await w.oneTurn(sessionId, `initial-${sessionId}`);
+    const w = await world(stack, 'stopped-recovery');
+    const run = await w.run('submit the missing evidence');
+    await stack.db.session.update({ where: { id: w.coordinator }, data: { turnState: null, finishedAt: new Date()} });
+    await w.oneTurn(run.sessionId, `platform:${randomUUID()}`, 'The work still needs evidence.');
+    assert.equal((await w.wakes())[0]?.status, 'REFUSED');
+    assert.equal((await w.told()).length, 0);
+    const before = (await w.wakes()).length;
+    await stack.tasks.reconcileTick();
+    assert.equal((await w.wakes()).length, before, 'a paused coordinator causes no new write');
+    await stack.db.session.update({ where: { id: w.coordinator }, data: { turnState: null, finishedAt: null} });
+    await Promise.all([stack.tasks.reconcileTick(), stack.tasks.reconcileTick()]);
+    assert.equal((await w.told()).length, 1);
+    assert.equal((await w.wakes()).filter((wake) => wake.status === 'DELIVERED').length, 1);
 
-    assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-    // Exactly one row, and not zero: the ledger claims before it authorizes, so a fact refused on the
-    // switch travelled the whole way, and zero would also be a producer nobody calls.
-    const wakes = await w.wakes();
-    assert.equal(wakes.length, 1, 'the stop never reached the ledger');
-    const [row] = wakes;
-    assert.equal(row!.status, 'REFUSED');
-    assert.equal(row!.refusalCode, RUN_STOPPED_WAKE_COORDINATOR_DISABLED);
-    assert.equal(row!.sessionId, null);
-    assert.equal(row!.subjectId, taskId);
-    assert.deepEqual(await w.told(), [], 'the switched-off coordinator was told anyway');
-    assert.equal(await stack.db.projectConvergenceDecision.count({ where: { projectId: w.projectId } }), 0);
+    // Failure drains the queued message without the coordinator ever taking it.
+    await stack.db.conversationTurn.updateMany({
+      where: { sessionId: w.coordinator }, data: { status: 'ANSWERED', deliveredAt: null },
+    });
+    await stack.db.session.update({ where: { id: w.coordinator }, data: { turnState: null, finishedAt: null} });
+    await Promise.all([stack.tasks.reconcileTick(), stack.tasks.reconcileTick()]);
+    const resent = await w.told();
+    assert.equal(resent.length, 2);
+    assert.notEqual(resent[0]!.clientTurnId, resent[1]!.clientTurnId);
+    await stack.tasks.reconcileTick();
+    assert.equal((await w.told()).length, 2);
+  }));
+
+test('the coordinator turn ending delivers the stopped-run fact that waited during FAILED',
+  { skip, timeout: 120_000 }, () => withStack(async (stack) => {
+    const w = await world(stack, 'turn-end-recovery');
+    const run = await w.run('work waiting for evidence');
+    await stack.db.session.update({ where: { id: w.coordinator }, data: { turnState: null, finishedAt: new Date()} });
+    await w.oneTurn(run.sessionId, `platform:${randomUUID()}`);
+    assert.equal((await w.wakes())[0]?.status, 'REFUSED');
+    await stack.db.session.update({ where: { id: w.coordinator }, data: { turnState: null, finishedAt: null} });
+    // Only the coordinator's recovery turn ends: no task write, receipt or second run stop.
+    await w.oneTurn(w.coordinator, randomUUID(), 'I am back.');
+    assert.equal((await w.wakes()).filter((wake) => wake.status === 'DELIVERED').length, 1);
+    assert.equal((await w.told()).filter((turn) => turn.content?.includes('has a task nobody is working on')).length, 1);
+    await stack.tasks.reconcileTick();
+    assert.equal((await w.told()).filter((turn) => turn.content?.includes('has a task nobody is working on')).length, 1);
   }));

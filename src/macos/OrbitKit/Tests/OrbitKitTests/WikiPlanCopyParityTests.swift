@@ -776,8 +776,8 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertSays(try native("Views/WikiDocScreens.swift"), "failed: failed.map { job -> (job: WikiPlanJob, state: WikiPlanState) in (job, state) },",
                    in: "WikiDocScreens.swift")
         assertOrder(arms, ["Label(WikiPlanCopy.redraft", "if let version = WikiPlanLogic.startOver(state) { moreMenu(version) }"], "the ⋯ menu after Redraft…")
-        assertOrder(nativePage, ["private func moreMenu(_ version: Int) -> some View {", "Button(WikiPlanCopy.startOver) { actions.startOver(version) }",
-                                 ".accessibilityLabel(WikiPlanCopy.more)"], "the native ⋯ menu")
+        assertOrder(nativePage, ["private func moreMenu(_ version: Int) -> some View {", "OrbitMenuAction(WikiPlanCopy.startOver",
+                                 "actions.startOver(version)", ".accessibilityLabel(WikiPlanCopy.more)"], "the native ⋯ menu")
         let startOver = try native("Views/WikiDocScreens.swift")
         assertSays(startOver, "startOver: { version in startingOver = version },", in: "WikiDocScreens.swift")
         assertOrder(startOver, [".alert(WikiPlanCopy.startOverTitle, isPresented:", "Button(WikiPlanCopy.cancel, role: .cancel) { startingOver = nil }",

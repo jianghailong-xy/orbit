@@ -4,6 +4,7 @@ import {
   acceptedUserTurnLanded,
   clearAcceptedUserTurnsForSession,
   clearAcceptedUserTurnsForTurn,
+  queuedTurnEvent,
   queuedTurnsOutsideTranscript,
   reconcileAcceptedUserTurnSnapshot,
   reconcileQueuedTurnSnapshot,
@@ -108,6 +109,22 @@ describe('an accepted user turn before its transcript event arrives', () => {
         attachments: [{ id: 'attachment-a', mime: 'image/png', name: 'proof.png' }],
       },
     });
+  });
+
+  it('keeps a queued file\'s name on the event it is drawn as', () => {
+    const event = queuedTurnEvent({
+      turnId: 'turn-q',
+      content: 'debug it',
+      attachments: [
+        { id: 'attachment-log', mimeType: 'text/plain', name: 'build.log' },
+        { id: 'attachment-anon', mimeType: 'text/plain' },
+      ],
+    });
+
+    expect(event.payload.attachments).toEqual([
+      { id: 'attachment-log', mime: 'text/plain', name: 'build.log' },
+      { id: 'attachment-anon', mime: 'text/plain' },
+    ]);
   });
 
   it('renders one copy when queued REST overlaps an accepted or durable user event', () => {
@@ -298,6 +315,19 @@ describe('accepted active-snapshot reconciliation', () => {
     expect(
       reconcileAcceptedUserTurnSnapshot([server], [local], 'session-a', new Set([local.key])),
     ).toEqual([local]);
+  });
+
+  it('refreshes the translation on a local accepted bubble before the runner echoes it', () => {
+    const local = accepted({
+      translation: { state: 'TRANSLATING', from: 'en', original: 'ship it' },
+    });
+    const translation = { state: 'DONE', from: 'en', original: 'ship it' } as const;
+    const server = recovered({ key: local.key, turnId: local.turnId, translation });
+
+    const next = reconcileAcceptedUserTurnSnapshot([server], [local], 'session-a', new Set([local.key]));
+
+    expect(next).toEqual([{ ...local, translation }]);
+    expect(acceptedUserTurnEvent(next[0], 1).payload).toMatchObject({ translation });
   });
 
   it('the opening this tab drew gives way to the same opening the snapshot lists: one copy', () => {

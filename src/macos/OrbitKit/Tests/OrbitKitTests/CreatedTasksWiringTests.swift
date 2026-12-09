@@ -76,7 +76,7 @@ final class CreatedTasksWiringTests: XCTestCase {
     /// run starting or settling on a task the card draws all make the focused card read again.
     func testTaskEventsAndReconnectsMakeTheFocusedCardReadAgain() throws {
         let app = code(try source("AppModel.swift"))
-        XCTAssertTrue(try slice(app, from: "private func reconcileOnConnect() async {", to: "\n    }\n")
+        XCTAssertTrue(try slice(app, from: "private func alignOnScreenAfterConnect() async {", to: "\n    }\n")
             .contains("nudgeCreatedTasks()"))
         XCTAssertTrue(try slice(app, from: "case .tasks:\n", to: "case .taskLists:")
             .contains("nudgeCreatedTasks()"))
@@ -108,6 +108,26 @@ final class CreatedTasksWiringTests: XCTestCase {
                                   from: "private func creatorChip(", to: "\n    }"))
         XCTAssertTrue(chip.contains("SessionCreatedTasksCopy.createdIn(creator.sessionTitle)"))
         XCTAssertTrue(chip.contains("tasks.clearCreatorFilter()"), "the chip is removable")
+    }
+
+    /// Folded, a running task is the spinner alone, the Agents row's running mark, so the three band rows'
+    /// spinners stand in one column; every other state keeps its pill, and the opened list keeps them all.
+    func testTheFoldedLineDrawsARunningTaskAsTheSpinnerAlone() throws {
+        let card = try source("Views/CreatedTasksCard.swift")
+        let header = code(try slice(card, from: "private func header(", to: "\n    }\n"))
+        XCTAssertEqual(header.components(separatedBy: "trailing(").count - 1, 2, "both the one-task and the band line")
+        XCTAssertFalse(header.contains("TaskStatusPill("), "the folded line draws its pill through trailing(_:)")
+        let trailing = code(try slice(card, from: "private func trailing(", to: "\n    }\n"))
+        let running = try XCTUnwrap(trailing.range(of: "if pill.kind == .running {"))
+        let spinner = try XCTUnwrap(trailing.range(of: "SpinnerGlyph(color: .accentColor)"))
+        let pill = try XCTUnwrap(trailing.range(of: "TaskStatusPill(pill: pill)"))
+        XCTAssertLessThan(running.lowerBound, spinner.lowerBound)
+        XCTAssertLessThan(spinner.lowerBound, pill.lowerBound, "the pill is the else branch")
+        let agents = code(try slice(source("Views/Console/AgentBlockViews.swift"),
+                                    from: "struct AgentsBandRow: View {", to: "\n}\n"))
+        XCTAssertTrue(agents.contains("SpinnerGlyph(color: .accentColor)"), "the Agents row's mark changed; match it")
+        let list = code(try slice(card, from: "private func taskRow(", to: "\n    }\n"))
+        XCTAssertTrue(list.contains("TaskStatusPill(pill: pill)"), "the opened list keeps every pill")
     }
 
     /// View all narrows the page, its tab counts and the rows events fold in — the same scope on every
@@ -217,10 +237,10 @@ final class CreatedTasksWiringTests: XCTestCase {
                       "on a phone, on top of the conversation it was opened from")
         let console = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(console.contains("@Environment(\\.opensPagesOverConsole) private var opensPagesOverConsole"))
-        let menu = try slice(console, from: "private func sessionMenu(",
-                             to: "Label(\"Open Project\", systemImage: \"arrow.up.right\")")
+        let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
         XCTAssertTrue(menu.contains("} else if let projectID = session.projectId {"),
                       "a coordinator conversation's menu is a door to its project…")
+        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Open Project\", systemImage: \"arrow.up.right\")"))
         XCTAssertTrue(menu.contains("appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)"),
                       "…through the same door a project link takes")
 
@@ -244,5 +264,40 @@ final class CreatedTasksWiringTests: XCTestCase {
         XCTAssertTrue(code(try source("Views/WorktreeBar.swift"))
             .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 30, maxHeight: 320)"),
                       "and the Background processes list keeps its floor too")
+    }
+
+    /// `CreatedTasksCard` must read `console.createdTasks.snapshot` and `app.watches` directly in
+    /// `body` — outside `TimelineView` — so SwiftUI Observation invalidates the instant the snapshot
+    /// arrives instead of delaying until the 30s timeline tick. And `TimelineView` is only mounted
+    /// when this session actually has live watches.
+    func testTheTasksCardObservesSnapshotOutsideTimelineView() throws {
+        let card = code(try source("Views/CreatedTasksCard.swift"))
+        let body = try slice(card, from: "var body: some View {", to: "\n    }\n")
+        let timeline = try XCTUnwrap(body.range(of: "TimelineView(.periodic(from: .now, by: 30))"))
+        let beforeTimeline = String(body[..<timeline.lowerBound])
+        XCTAssertTrue(beforeTimeline.contains("console.createdTasks.snapshot"),
+                      "body must read createdTasks.snapshot before TimelineView so Observation tracks it")
+        XCTAssertTrue(beforeTimeline.contains("app.watches?.summary(for: console.sessionID)"),
+                      "body must read watches summary before TimelineView")
+        XCTAssertTrue(beforeTimeline.contains("if let summary {"),
+                      "TimelineView is only mounted when the session has live watches")
+    }
+
+    /// The Agents band must load on focus even when a long session's `delegate` calls scrolled above
+    /// the loaded tail page, must never wipe `subagentRuns` just because the loaded window holds no
+    /// delegate calls, and must refresh on reconnect alongside any missing/failed Tasks snapshot.
+    func testAgentsBandLoadsOnFocusWithoutRequiringTailDelegates() throws {
+        let console = code(try source("ConsoleModel.swift"))
+        let start = try slice(console, from: "func startStreaming() {", to: "\n    }")
+        XCTAssertTrue(start.contains("refreshSubagentRunsOnFocus()"),
+                      "focusing a console must fetch sessionSubagents even when the tail holds no delegate calls")
+        let stop = try slice(console, from: "func stopStreaming() {", to: "\n    }")
+        XCTAssertTrue(stop.contains("subagentRunsFetch?.cancel()"))
+        let refresh = try slice(console, from: "private func refreshSubagentRunsIfNeeded() {", to: "\n    }")
+        XCTAssertFalse(refresh.contains("subagentRuns = [:]"),
+                       "an empty tail window must not wipe subagentRuns loaded for earlier turns")
+        let reconnect = try slice(console, from: "if isReconnect {", to: "\n            }")
+        XCTAssertTrue(reconnect.contains("refreshSubagentRunsOnReconnect()"))
+        XCTAssertTrue(reconnect.contains("refreshCreatedTasksOnReconnect()"))
     }
 }

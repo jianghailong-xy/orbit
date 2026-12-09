@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +78,7 @@ func askKimiRegion() string {
 func probeKimiLoginRegion(binPath string, env []string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binPath, "provider", "list", "--json")
+	cmd := engineCommandContext(ctx, binPath, "provider", "list", "--json")
 	cmd.Env = env
 	// Output(), not CombinedOutput(): the payload carries every configured provider's api_key, which
 	// must not reach a log. Nothing but the site is kept from it.

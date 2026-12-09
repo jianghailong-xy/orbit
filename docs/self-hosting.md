@@ -10,7 +10,9 @@ and [runner troubleshooting](runner-troubleshooting.md) when enrollment or execu
 
 ## Requirements
 
-- Docker Engine with the Compose plugin
+- Docker Engine with the Compose and buildx plugins. Ubuntu's and Debian's `docker.io` packages leave buildx out:
+  `scripts/install-server.sh` installs `docker-buildx` with apt where it is missing, and without it Compose warns
+  on every build and falls back to its own builder
 - Enough CPU, memory, and disk to build the images and retain Postgres data
 - A Linux host for the server deployment
 - One or more runner machines with a supported runtime installed and authenticated, or room on this host for
@@ -37,8 +39,9 @@ cd orbit
 ```
 
 For a new deployment, `scripts/install-server.sh` does the rest of this section and the next: it writes `.env`
-with two independently generated secrets, prepares [managed runners](#managed-runners), firewalls their network on
-this host, sets up the [runner link](#runner-link), and starts the stack. Give it the external origin when you serve
+with two independently generated secrets, sets up the [runner link](#runner-link), and starts the stack. With
+`--managed-runners` it also prepares [managed runners](#managed-runners) (Orbit Cloud) and firewalls their network on
+this host; without it they are off. Give it the external origin when you serve
 Orbit on a domain or at an address of its own:
 
 ```bash
@@ -127,6 +130,8 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
 - list the proxy's addresses (a CDN's published ranges) in `TRUSTED_PROXIES`, so Orbit sees each visitor's own address
   rather than the proxy's ([configuration](configuration.md));
 - allow long-lived SSE responses without proxy buffering or a short idle timeout;
+- where managed runners on Kubernetes share a private network with this host, they can skip the proxy:
+  [an internal route](#an-internal-route-for-managed-runners-on-kubernetes);
 - pass WebSocket upgrades on to `/runner-link`, which is how runners [reach the link](#how-a-runner-reaches-the-link).
   Cloudflare, Caddy and Traefik do so as they stand. nginx needs it said:
 
@@ -143,6 +148,9 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
   }
   ```
 
+- with sandboxes on (docs/sandbox-design.md), also pass WebSocket upgrades on to `/api/sandboxes/<id>/exec`, with no
+  buffering and an idle timeout over a minute: Orbit pings each exec every 30 s, and a copy streams up to 2 GiB. A
+  proxy that logs request lines should drop this path's query, which carries the command line;
 - pass on the `Content-Security-Policy` headers of Orbit's pages (`src/web/nginx.conf`), and add no script to the
   pages: the browser refuses any script but Orbit's own files, so a CDN feature that writes one in (on Cloudflare:
   Rocket Loader, Zaraz, automatic Web Analytics, JavaScript Detections) reports an error in the console, and can stop
@@ -243,10 +251,11 @@ Each session works in a checkout of its own, under `<ORBIT_HOME>/worktrees` (`~/
 Three things keep them from filling the runner's disk:
 
 - **Keep Free.** Set on the runner's page (Capacity), it is the free space below which the runner reclaims
-  checkouts: finished sessions' first, then those of resting sessions left unwritten for two weeks, when nothing
-  in them would be lost. With none set, a registered runner reclaims only finished sessions' checkouts beyond the
-  32 most recent. Set it at least as high as whatever else guards that disk. A managed runner has a default floor,
-  and takes resting sessions' checkouts sooner ([Their storage](#their-storage)).
+  checkouts: finished sessions' first, then resting sessions' least recently worked in, when nothing in them would
+  be lost (their work stays on their branch and the checkout comes back from it). Whatever the floor, a runner
+  keeps no more than the 32 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
+  it at least as high as whatever else guards that disk. A managed runner has a default floor
+  ([Their storage](#their-storage)).
 - **Cloned checkouts.** Where the filesystem can clone files, on APFS, XFS made with `reflink=1`, btrfs, or
   OpenZFS 2.2 or later with block cloning enabled, a session's checkout is cloned from the workspace's own
   checkout and costs next to nothing on disk until its files change. The workspace's checkout has to be on the
@@ -272,7 +281,7 @@ base backups and archived WAL to `./data/pg-archive`.
   anything else there. A same-disk backup does not protect against disk or host loss.
 - The same setting copies `./data/files` to the directory beside the target, `<target>-files`, leaving out `tmp/`.
   With no target, `./data/files` is the only copy of those bytes: they are not in Postgres or
-  in any local backup. With `ORBIT_FILES_BACKEND=s3` the bucket holds them, and its versioning or replication is what
+  in any local backup. With `ORBIT_DRIVE_BACKEND=s3` the bucket holds them, and its versioning or replication is what
   protects them. See [Attachment files](postgres-backup-restore.md#attachment-files).
 - The sidecar reads the target before mirroring, and refuses one holding another cluster's archive, with the reason in
   its log, rather than replace it: [The off-host mirror](postgres-backup-restore.md#the-off-host-mirror).
@@ -286,7 +295,8 @@ base backups and archived WAL to `./data/pg-archive`.
   restore the archive before the first `docker compose up -d`, or you have a new, empty cluster to move aside first:
   [Restore on a replacement host](postgres-backup-restore.md#restore-on-a-replacement-host).
 - Periodically perform the verification procedure in the [backup and restore runbook](postgres-backup-restore.md).
-- Monitor container health, free disk, failed backups, runner heartbeat status, and HTTP error rates.
+- Monitor container health, free disk, failed backups, runner heartbeat status, and HTTP error rates: the
+  [monitoring profile](#monitoring) collects the metrics for it.
 - Decide an attachment/artifact retention policy appropriate for your deployment.
 
 ### File retention and quota
@@ -316,10 +326,710 @@ takes the session and its rows, an expired file's included, though that file's b
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
 
-Settings shows an account's storage, its largest projects and tasks, and what each week added. Set `ORBIT_FILES_QUOTA_BYTES` in
-`.env` to limit what one account may keep; past it an upload is refused with `413` and the code `FILE_QUOTA_EXCEEDED`. A
-self-hosted deployment needs no limit, and has none unless you set one. Each content counts once, an expired file no longer
-counts, and uploads racing at the limit can pass it by at most 25 MiB each.
+Settings shows an account's storage, its largest projects and tasks, and what each week added. Attachments are never limited.
+To limit what one account's Drive may keep, set `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` in `.env` as the default, and give an account
+its own limit, or none, from Admin → Users → Drive quota. Past it a Drive upload or mount write is refused with `507` and the
+code `DRIVE_STORAGE_FULL` (the mount answers "No space left on device"); nothing is deleted. Current files, older versions,
+Trash and uploads in progress all count, each content once, and writes racing at the limit can pass it by what they carry. A
+self-hosted deployment needs no limit, and has none unless you set one. `ORBIT_DRIVE_QUOTA_BYTES`, the attachment quota of
+earlier releases, is no longer read.
+
+### Monitoring
+
+The `monitoring` Compose profile runs Prometheus beside the stack, with its exporters, and collects the metrics of
+every apiserver, the link gateway, the web gateway, the runner link's NATS, the [database
+proxy](postgres-standby.md#database-proxy), PostgreSQL and the host; [Grafana](#grafana) shows them. Loki keeps the
+stack's container logs, which Alloy ships to it ([Logs](#logs)). The only port it publishes on the host is Grafana's, on
+`127.0.0.1`, and no monitoring container is given the Docker socket.
+
+**It is on by default.** A fresh install (`scripts/install-server.sh`) writes `ORBIT_MONITORING=on`, a generated
+`GRAFANA_ADMIN_PASSWORD` and a last `COMPOSE_PROFILES` line that repeats the profiles above it with `monitoring`, then
+starts the eight services. The first upgrade (`/upgrade`'s script) of a deployment whose `.env` has no `ORBIT_MONITORING`
+does the same, the way it adds the [runner link](#runner-link): it appends those lines at the end of `.env`, leaves every
+line already there as it was, and starts the services. postgres-exporter's password is not in `.env`: the `pg-monitor-role`
+service makes it into a volume. An upgrade that finds `ORBIT_MONITORING` in `.env` never adds the profile, whatever
+`COMPOSE_PROFILES` says, so it happens once. A deployment that already lists `monitoring` has only `ORBIT_MONITORING=on`
+recorded. A two-stage release (`ORBIT_REGISTRY`) leaves `.env` alone, as it does for the runner link: add the profile by hand.
+The upgrade also warns when the disk is over 90% full, since Loki refuses every write past that, and Alloy reads each
+container's log file from its start the first time it runs, dropping lines older than an hour.
+
+To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then make the directories of
+[your own targets](#extra-targets) and start it:
+
+```bash
+COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry)
+docker compose up -d --wait prometheus node-exporter postgres-exporter nginx-exporter nats-exporter grafana loki alloy
+```
+
+**What it runs.** Every image is pinned by version and digest; set the variable to use another
+([configuration reference](configuration.md#images-and-the-two-stage-release)).
+
+| Service | What it does | Memory limit |
+| --- | --- | --- |
+| `prometheus` | Scrapes the targets below every 15 seconds and keeps the series in the `prometheus-data` volume. | 1 GB |
+| `node-exporter` | The host's CPU, memory, load and disks, from the host's `/proc`, `/sys` and `/` mounted read-only, and [the backup metrics](#the-backup-metrics) `pgbackup` writes. | 128 MB |
+| `postgres-exporter` | PostgreSQL's statistics, read as the `orbit_monitor` role. | 128 MB |
+| `nginx-exporter` | The web gateway's request and connection counters, read from its [`stub_status` port](#the-edge). | 64 MB |
+| `nats-exporter` | The runner link's NATS, read from its monitoring port. Without the [runner link](#runner-link) it runs with nothing to read, and Prometheus does not scrape it. | 64 MB |
+| `grafana` | The dashboards, on `127.0.0.1` only ([below](#grafana)). | 384 MB |
+| `pg-monitor-role` | Runs once each time the profile comes up and exits: it makes `orbit_monitor` and sets its password. | 64 MB |
+| `loki` | Keeps the log lines Alloy sends, in the `loki-data` volume ([Logs](#logs)). | 512 MB |
+| `alloy` | Reads this project's container logs from `/var/lib/docker/containers`, mounted read-only, and sends them to Loki. | 256 MB |
+
+**What it costs.** Measured on a test stack (postgres and one apiserver idle, no runners, no traffic) with the whole profile
+up for about 15 minutes. Memory is `docker stats` in MiB; disk is `du -sb` of the volume, taken three times over 20 minutes.
+
+| Service | Idle memory (MiB) | Limit (MiB) | Disk |
+| --- | --- | --- | --- |
+| `prometheus` | 26.3 | 1024 | About 296 MiB a day measured (736 samples a second, 11,085 series, 0.4 MiB a minute while the data sits in the write-ahead log). At 15 days that exceeds the 4 GB size cap, so the cap is what bounds it |
+| `node-exporter` | 13.1 | 128 | None |
+| `postgres-exporter` | 14.0 | 128 | None |
+| `nginx-exporter` | 12.7 | 64 | None |
+| `nats-exporter` | 15.6 | 64 | None |
+| `grafana` | 24.9 | 384 | 50 MiB, fixed (`grafana-data`) |
+| `loki` | 20.9 | 512 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
+| `alloy` | 21.6 | 256 | Under 1 MiB (`alloy-data`) |
+| `pg-monitor-role` | 0 (exited after it runs) | 64 | None |
+| **Total** | **149.0** | | |
+
+The `nginx-exporter` and `nats-exporter` rows were measured later, on a stack with one runner and steady traffic.
+
+Loki's figure is an estimate from the json-file logs of Compose stacks on one host that had run for about a day
+(`du` of each container's `*-json.log`, divided by its age): the web gateway wrote 0.7 to 4.0 MiB a day, the link gateway
+0.1 to 6.3 MiB, PostgreSQL 0.14 MiB, so one stack is about 7 MiB a day. Those logs compress 7 to 26 times with gzip, 13 times
+in the median; Loki's own ratio was not measured, so the table's upper figure assumes none. The apiserver's log, which
+dominates on a loaded deployment, had no steady-state window and is not in it. Multiply by your own traffic.
+
+A busy stack costs more: memory with more series and logs, and Loki's disk with the log volume. The Prometheus figure is the
+write-ahead log before compaction, so it is an upper bound on the daily growth.
+
+**What Prometheus scrapes** (`deploy/monitoring/prometheus.yml`):
+
+| Job | Target | Found by |
+| --- | --- | --- |
+| `apiserver` | Every apiserver, on its internal metrics listener (port 9091) | DNS on `orbit-apiservers`, the name every apiserver answers to: `apiserver`, `apiserver-2` and on from [an override](#several-apiservers), and a two-stage release's `apiserver-next` while it runs |
+| `link-gateway` | The link gateway's `/metrics` (port 9464) | DNS on `link-gateway`, which resolves only while the `runner-link` profile runs it. Without the link the job has no target, rather than one that is down |
+| `nginx` | `nginx-exporter:9113`, the [web gateway's](#the-edge) counters | Its name |
+| `nats` | `nats-exporter:7777`, the [runner link's NATS](#the-edge) | DNS on `nats`, which resolves only while the `runner-link` profile runs it; the address is then the exporter's. Without the link there is no target |
+| `db-proxy` | HAProxy's own exporter in the [database proxy](#the-edge) (port 8404) | DNS on `db-proxy`, which resolves only where `COMPOSE_FILE` lists `deploy/db-proxy.yml`. Without it there is no target |
+| `node` | `node-exporter:9100` | Its name |
+| `postgres` | `postgres-exporter:9187` | Its name |
+| `prometheus` | Prometheus itself | `localhost:9090` |
+| `ceph` | A [Ceph cluster](#ceph) of yours | Files in `./data/monitoring/targets/ceph/` ([Extra targets](#extra-targets)) |
+| `node-extra` | node-exporters on other machines | Files in `./data/monitoring/targets/node/` |
+| `postgres-standby` | postgres-exporter beside a [hot standby](#a-standby) of this database | Files in `./data/monitoring/targets/postgres-standby/` |
+| `kube-state-metrics` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) of yours | Files in `./data/monitoring/targets/kube-state-metrics/` |
+| `kubelet`, `kubelet-resource` | That cluster's kubelet, behind its metrics proxy: `/metrics` and `/metrics/resource` of the same target | Files in `./data/monitoring/targets/kubelet/` |
+| `registry` | The [image registry](#the-image-registry) your releases go through | Files in `./data/monitoring/targets/registry/` |
+
+The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
+A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
+so after it is dropped: on a stack whose link gateway was removed, `up{job="link-gateway"}` had no series 60 seconds
+later, and none at all in a Prometheus started while the link was off.
+Each apiserver is a target of its own, labelled by its address in the project network, which changes when the
+container is recreated.
+
+**What the apiserver reports.** Beside the database-conflict, Watch and wiki counters it always served, each
+apiserver's `/metrics` carries these. Every label comes from a closed set; none names a runner, a user, a session or a
+task.
+
+| Metric | What it is |
+| --- | --- |
+| `orbit_http_request_duration_seconds` | A histogram of the time from a request reaching the apiserver to its answer being written, labelled `route` (the template, such as `/api/sessions/:id`, never the URL; `unmatched` when no route matched), `method` (`GET`, `POST` and the other five, or `other`) and `status` (`2xx` to `5xx`, or `other`). Recorded when the answer is written, so the status is the one sent, 500s from a failed handler included. Past 1,024 label combinations, new ones are counted in one `overflow` series. |
+| `orbit_runners{state}` | Runners by state: `online` and `draining` were heard from in the last 90 seconds, `draining` taking no new work; `silent` were not, and did not sign off; `offline` signed off. |
+| `orbit_runner_oldest_heartbeat_age_seconds` | Seconds since the least recently heard of the `online` and `draining` runners last beat, 0 with none. Runners beat every 30 seconds, so it sits near 30 and climbs to 90 as beats stop; a runner past that is counted `silent`. A runner on the link is also heard each time it opens a connection, for up to 5 minutes past its last beat. |
+| `orbit_runner_reconcile_stale` | How many `online` and `draining` runners on the link last reconciled in full more than 5 minutes and 45 seconds ago (a runner reconciles at least once every 5 minutes). A runner whose reconcile is still owed is not counted. |
+| `orbit_link_heartbeat_outcomes_total{outcome}` | Link heartbeats by how they were answered: `quiet` (nothing changed), `report` (changed facts written by one statement) or `full` (reconciled in full). A counter since the process started; the rate of `full` against the other two is the cost of heartbeats. |
+| `orbit_link_heartbeat_reports_total{kind}` | The fact kinds `report` beats wrote, one count per kind. |
+| `orbit_link_heartbeat_full_reconciles_total{reason}` | Why a beat reconciled in full: `no_record` (no reconcile recorded, or the last left something pending), `lease`, `changed` (the runner's change count moved), `inputs` (a fact that decides the answer changed), `period` (the 5-minute cycle), `managed` (a managed runner always does) or `report_unwritable`. |
+| `orbit_sessions{state}` | Sessions not in the Trash whose turn is `queued` for a runner or `running` on one. |
+| `orbit_tasks{state}` | Tasks a session is working on, as the task list shows them: `queued` while its turn waits for a runner, `running` otherwise, which includes a session waiting for something that will wake it. |
+| `orbit_fleet_gauges_up` | 1 when the five above could be read from the database, 0 when they could not; they are then absent. |
+
+The histogram leaves out the requests that are held open on purpose, because their time is what they wait for: the
+event streams (`/api/events`, `/api/sessions/:id/events` and the share-link and guest streams), the approval
+`orbit mcp` waits on for up to 25 seconds, and the model gateways under `/api/gw/`. The browser viewer's WebSocket
+never reaches it. A request whose client left before the answer was written is not counted either; the web gateway's
+access log has it, as a 499. Two routes can still hold for a while when asked to: a merge with `waitSeconds`, and the
+Cursor key check. They are counted under their own routes, so they move only those routes' quantiles.
+
+The runner, session and task gauges are read from the database at most once every 30 seconds by each apiserver, and
+scrapes in between are answered from that read. Every apiserver reads the same rows, so combine them across
+apiservers with `max`, never `sum`; the histogram is each apiserver's own requests, so `sum` it.
+
+<a id="capacity-metrics"></a>**The capacity gauges.** Orbit enforces several limits, and each apiserver reports every
+one as a limit beside what is taken of it. They are read from the database the same way, at most once every 30 seconds
+by each apiserver, so combine them with `max` too. A deployment without a limit does not serve its gauges: the pool
+and storage ones need [managed runners](#managed-runners) on, the sandbox ones `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED`,
+and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a runner or a pool.
+
+| Metric | What it is |
+| --- | --- |
+| `orbit_managed_runner_pool_limit{resource}`, `orbit_managed_runner_pool_reserved{resource}` | The managed runners' compute budget (`capacity` in the managed runner profile) and what admission has reserved of it. `resource` is `cpu` (cores), `memory` and `ephemeral_storage` (bytes), `pods`, `attachments` and `active_users` (counts; `active_users` is the profile's `maxActiveUsers`). With several Docker channel hosts each host is a pool of its own and these are their sums. |
+| `orbit_managed_runner_pool_fullest_ratio{resource}` | Reserved over limit in the fullest single pool, for the six resources above and `storage`. With one pool it is the ratio of the two gauges; with several it is the fullest host's, which the sums would hide. The alerts read this one. |
+| `orbit_managed_runner_pools` | How many pools were read: one, or one for each Docker channel host that has admitted a runner. |
+| `orbit_managed_runner_storage_usable_bytes`, `orbit_managed_runner_storage_headroom_bytes`, `orbit_managed_runner_storage_reserved_bytes` | The runners' storage pool: its usable bytes, the headroom kept free, and the bytes reserved for data volumes. New volumes are refused once reserved would pass usable less headroom. |
+| `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
+| `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
+| `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
+| `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
+| `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
+| `orbit_sandbox_queue_wait_seconds` | A histogram of how long a queued request waited before its sandbox ran, with buckets from 10 seconds to 8 hours. |
+| `orbit_sandbox_queue_ended_total{outcome}` | Requests that left the queue, by how: `started`, `cancelled` or `cannot_fit`; `timed_out` counts only requests that reached the 30-minute limit before it was removed (2026-12-05). |
+| `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
+| `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
+| `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
+| `orbit_drive_direct_probe_passed`, `orbit_drive_direct_probe_timestamp_seconds`, `orbit_drive_direct_probe_failures_total` | Direct chunk transfer (`ORBIT_DRIVE_S3_DIRECT_ENDPOINT`): whether this API process's last integrity probe of the direct endpoint passed (1) or failed (0), when it finished, and how many have failed since the process started. Chunks go straight between runners and the bucket only while the first is 1; at 0 they go through the API. Absent when the setting is unset. |
+| `orbit_capacity_gauges_up` | 1 when the gauges above could be read from the database, 0 when they could not; they are then absent. |
+
+<a id="the-edge"></a>**The web gateway, NATS and the database proxy.** Each is read inside the project's network, on a port nothing
+publishes:
+
+| Service | Read from | Metrics |
+| --- | --- | --- |
+| `gateway` (nginx) | `stub_status` on port 8081, a `server` of its own in `gateway/nginx.conf`; the public server on port 80 has no route to it, and only port 80 is published | `nginx_up`, `nginx_http_requests_total`, `nginx_connections_*` |
+| `nats` | Its monitoring port, 8222 (`src/link-gateway/nats.conf`) | `gnatsd_varz_*`: connections, messages and bytes, slow consumers, memory |
+| `db-proxy` (HAProxy) | A frontend on port 8404 running HAProxy's built-in Prometheus exporter, `/metrics` alone | `haproxy_*`: the `postgres` backend's healthy servers, sessions, traffic and failures |
+
+`stub_status` counts requests but not how they ended, so the gateway's 5xx rate comes from its access log in
+[Loki](#logs), both in the alert and on the Edge dashboard.
+
+**The first upgrade to a release with these metrics** changes `gateway/nginx.conf` and, where you run it,
+`deploy/db-proxy/haproxy.cfg`, each mounted as a single file that a running container keeps from its start:
+
+- The web gateway is recreated, **a brief break** of the web UI, the API and a same-origin runner link; clients
+  reconnect. `/upgrade` does it by itself, as does a two-stage release's deploy.
+- `db-proxy` is recreated, which ends every database connection once; the apiserver reconnects. A two-stage release
+  does it by itself. On a single host, run `docker compose up -d --no-deps --force-recreate db-proxy`.
+- A running Prometheus and Grafana keep the scrape jobs and alert rules they started with. Recreate them, and start the
+  two new exporters, where `monitoring` is on:
+  `docker compose up -d --wait --no-deps --force-recreate prometheus grafana nginx-exporter nats-exporter`.
+  A two-stage release leaves the monitoring services as they are, so run it on that host too, from the images the
+  release names.
+
+#### Extra targets
+
+Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
+deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
+overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
+upgrade scripts make the six directories; if you start the profile by hand, make them first, or Prometheus logs that it
+cannot watch them:
+
+```bash
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry)
+```
+
+| Job | Files | For |
+| --- | --- | --- |
+| `ceph` | `data/monitoring/targets/ceph/*.yml` | Ceph's manager metrics ([below](#ceph)) |
+| `node-extra` | `data/monitoring/targets/node/*.yml` | node-exporter on other machines |
+| `postgres-standby` | `data/monitoring/targets/postgres-standby/*.yml` | postgres-exporter beside a [standby](#a-standby) |
+| `kube-state-metrics` | `data/monitoring/targets/kube-state-metrics/*.yml` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) |
+| `kubelet`, `kubelet-resource` | `data/monitoring/targets/kubelet/*.yml` | The kubelet metrics proxy of that cluster, read by both jobs |
+| `registry` | `data/monitoring/targets/registry/*.yml` | An [image registry](#the-image-registry) of your own |
+
+Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
+list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
+
+```yaml
+# Every manager of the cluster: the standby ones answer with no series, so whichever is active is scraped.
+- targets:
+    - 10.66.0.2:9283
+    - 10.66.0.3:9283
+```
+
+For node-exporter on another machine, `data/monitoring/targets/node/hosts.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.7:9100
+  labels:
+    host: build-server
+```
+
+These jobs are scraped every 15 seconds over plain HTTP, at `/metrics` (the two `kubelet` jobs [differ](#kubernetes)). Prometheus watches the files and applies a change
+by itself, with no restart; a job with no file has no target, and nothing alerts. The files must be readable by any user
+(`chmod 644`), because Prometheus runs as `nobody`.
+
+**Keep the path private.** These endpoints have no password and no TLS, and node-exporter and Ceph's metrics describe the
+machine in detail. Reach them over a private network, such as a [WireGuard](https://www.wireguard.com/) tunnel between
+this host and the others, and never publish ports 9283 or 9100, or a cluster's metrics NodePorts, on the internet. The `prometheus` container reaches
+whatever this host can route to. node-exporter on the other machine should listen on its private address
+(`--web.listen-address=10.66.0.7:9100`).
+
+##### A standby
+
+A hot standby of this deployment's PostgreSQL is invisible to the stack's own `postgres-exporter`, which reads the
+primary. Run a second [postgres-exporter](https://github.com/prometheus-community/postgres_exporter) beside the
+standby and list it in `data/monitoring/targets/postgres-standby/standby.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.7:9187
+  labels:
+    host: standby-server
+```
+
+It signs in as `orbit_monitor`, which [`pg-monitor-role`](#monitoring) makes on the primary and which replicates to
+the standby; its password is the one in the `pg-monitor-secret` volume. Start it with `--collector.stat_wal_receiver`,
+which is off by default and which the WAL receiver alert and panels need. Publish it on a private address alone.
+[`deploy/pg-standby/standby.yaml`](../deploy/pg-standby/standby.yaml) runs one such exporter beside a standby on
+Kubernetes ([PostgreSQL standby](postgres-standby.md#monitoring-the-standby)).
+
+It is a job of its own, not more targets of `postgres`: the standby serves the same `pg_*` series as the primary, and
+every dashboard query and rule about the primary selects `job="postgres"`, so a standby never adds to the primary's
+figures. A query of your own should name the job too. With a target listed, the `Orbit database` [dashboard](#grafana)
+shows the standby and these [alerts](#alerts) watch it. Without one they have no data, which is treated as OK.
+
+##### Ceph
+
+Ceph's manager serves the metrics once its module is on, on port 9283 of the active manager:
+
+```bash
+ceph mgr module enable prometheus
+```
+
+With a target listed, the `Ceph` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it. Without one,
+all of them have no data, which is treated as OK, so a deployment without Ceph never alerts. A busy cluster's manager can
+miss a scrape, so the rules about the cluster read its last value of the past 5 minutes: a single miss does not restart
+their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
+cluster: with several, the dashboard and the rules combine them.
+
+##### Kubernetes
+
+A Kubernetes cluster that runs this deployment's [managed runners](#managed-runners) and sandboxes is watched through
+two small components that run in it, in a namespace of their own, `orbit-monitoring`
+([`deploy/monitoring/k8s/`](../deploy/monitoring/k8s/kube-state-metrics.yaml)):
+
+```bash
+kubectl apply -f deploy/monitoring/k8s/
+```
+
+| Component | Serves | NodePort |
+| --- | --- | --- |
+| [kube-state-metrics](https://github.com/kubernetes/kube-state-metrics) | What the API server knows of Pods, nodes, volume claims and ResourceQuotas: phases, restarts, conditions, quota used and hard. | 30808 |
+| The kubelet metrics proxy | The kubelet's own figures: how full each mounted volume is (`kubelet_volume_stats_*`), and the CPU and memory of every container, Pod and the node. | 30910 |
+
+Both are read-only. kube-state-metrics may list and watch those four kinds of object and nothing else: not Secrets or
+ConfigMaps, which it reads by default. The kubelet answers its metrics only to a token allowed to get `nodes/metrics`;
+rather than keep one on this host, the proxy adds its own, the ServiceAccount token the kubelet mounts into its Pod and
+renews. It forwards `GET /metrics` and `GET /metrics/resource` to the kubelet of the node it runs on and answers 404
+to everything else. So no Kubernetes credential is stored outside the cluster, and Prometheus needs none. The manifest
+is written for one node and for a cluster whose CA signs the kubelet's certificate, as k3s does. Both images are
+pinned by digest.
+
+List the two NodePorts, at an address of the node this host can reach, in `data/monitoring/targets/kube-state-metrics/cluster.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30808
+  labels:
+    cluster: runners
+```
+
+and `data/monitoring/targets/kubelet/cluster.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30910
+  labels:
+    cluster: runners
+```
+
+Three jobs read them. `kube-state-metrics` is scraped like the other extra targets. `kubelet` asks the proxy for
+`/metrics` once a minute, waiting up to 30 seconds for it, and keeps the `kubelet_volume_stats_*` series alone: the kubelet's answer is megabytes of its
+own internals, and how full a volume is moves slowly. `kubelet-resource` asks the same target for `/metrics/resource`
+every 15 seconds.
+
+**Keep the NodePorts private.** They have no password and no TLS, and they name every Pod and volume of the cluster.
+A NodePort listens on every address of a node unless kube-proxy is told otherwise: start it with
+`--nodeport-addresses=<the node's private address>/32` (k3s: `kube-proxy-arg: ["nodeport-addresses=10.66.0.3/32"]` in
+`/etc/rancher/k3s/config.yaml`), or close the two ports to everything but this host in the node's firewall.
+
+With targets listed, the `Kubernetes` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it.
+Without them, all of them have no data, which is treated as OK, so a deployment without Kubernetes never alerts. The
+rules about state read the last value of the past few minutes, so one missed scrape does not restart their wait. "Pod restarting
+repeatedly" looks only at namespaces whose name starts with `orbit-`, which Orbit's own are; the other rules look at
+the whole cluster. The kubelet reports a volume only while a Pod mounts it, so the volume of a sleeping runner has no
+figure and cannot alert.
+
+##### The image registry
+
+A deployment that [releases through a registry](configuration.md#images-and-the-two-stage-release) pushes to it and
+pulls from it at every deploy. [registry:2](https://distribution.github.io/distribution/) serves Prometheus metrics
+from its debug server, which is off until three environment variables turn it on:
+
+```bash
+REGISTRY_HTTP_DEBUG_ADDR=:5001
+REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED=true
+REGISTRY_HTTP_DEBUG_PROMETHEUS_PATH=/metrics
+```
+
+[`deploy/registry/registry.yaml`](../deploy/registry/registry.yaml), which runs one on Kubernetes, sets them and
+publishes the port as NodePort 30501. For a registry run with `docker run`, add the three with `-e` and publish the port
+on a private address alone, such as `-p 10.66.0.7:5001:5001`. Either way the registry restarts to take them, so do it
+while nothing builds or deploys. Then list the port in `data/monitoring/targets/registry/registry.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30501
+```
+
+**Keep the port private.** The debug server has no password and serves more than `/metrics`: `/debug/health`,
+`/debug/vars` and Go's profiler under `/debug/pprof/`. [Extra targets](#extra-targets) says how a NodePort is kept to
+one address.
+
+With a target listed, the Registry row of the `Edge` [dashboard](#grafana) shows requests by method and status, latency,
+pushed and pulled manifests and the volume's space, and these [alerts](#alerts) watch it. Without one they have no data,
+which is treated as OK. The space panels and the volume alert read the claim `orbit-registry/registry-data` of that
+manifest from the [Kubernetes](#kubernetes) `kubelet` job, so they need that target too, and stay empty for a registry
+that keeps its images elsewhere: there, "Disk over 85%" watches its disk once node-exporter on that machine is a
+`node-extra` target.
+
+A running Prometheus and Grafana keep the scrape jobs and alert rules they started with: after the first upgrade or
+release with this job, run `docker compose up -d --wait --no-deps --force-recreate prometheus grafana` where
+`monitoring` is on.
+
+#### The backup metrics
+
+`pgbackup` writes `./data/pg-archive/metrics/pgbackup.prom` on every poll, which is at least every 15 minutes, and
+node-exporter serves it from that directory alone, mounted read-only; it does not see the rest of the archive. The
+off-host mirror leaves that directory out.
+
+| Metric | What it is |
+| --- | --- |
+| `orbit_backup_base_last_success_timestamp_seconds` | When the newest completed base backup was finished, in Unix seconds; 0 with none. |
+| `orbit_backup_base_interval_seconds` | `ORBIT_BASE_BACKUP_INTERVAL`, so that a rule can say "older than its interval" without repeating the setting: `time() - orbit_backup_base_last_success_timestamp_seconds > orbit_backup_base_interval_seconds + 3600`. The hour covers the poll and the backup's own run time. |
+| `orbit_backup_wal_archive_failures_total` | Failed WAL archive attempts, `pg_stat_archiver.failed_count`. Postgres retries a failed segment about once a minute, so it keeps climbing while archiving is broken. It restarts from 0 when Postgres's statistics are reset. |
+| `orbit_backup_wal_archive_failing` | 1 while archiving is failing (its last failure is newer than its last success), the state the sidecar logs `ERROR: WAL archiving is failing` in. |
+| `orbit_backup_mirror_failures_total{copy}` | Polls whose off-host copy failed since the sidecar started, by `copy`: `archive`, `files` and `bucket`. A mirror the sidecar refuses counts as failed. Always 0 with no `ORBIT_BACKUP_SYNC_TARGET`. |
+
+The two WAL lines are left out of a poll that could not read `pg_stat_archiver`. node-exporter adds
+`node_textfile_mtime_seconds{file="/textfile/pgbackup.prom"}`, the file's own time: if it stops moving, the sidecar
+has stopped. The sidecar picks up a new `scripts/pg-backup.sh` only when its container is recreated, so after an
+upgrade that changes it, check that the file exists.
+
+**Reading it.** Prometheus is reached inside the project network only. Ask it from its own container:
+
+```bash
+docker compose exec prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/targets?state=active' | head -c 2000
+docker compose exec prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=up'
+```
+
+**The apiserver's metrics listener.** Each apiserver serves its metrics to Prometheus on a listener of its own, port
+9091 (`METRICS_INTERNAL_PORT`), beside its API. It answers `GET /metrics` with the same body as `GET /api/metrics`,
+without a token, and refuses every other path with 404 and every other method with 405; no request on it reaches the
+API. It binds every interface of the container, so Prometheus reaches it over the project network, and it is
+published nowhere. It opens whether or not the profile is on, and it stops with the API when the apiserver stops.
+`GET /api/metrics` through the web gateway is unchanged and still needs a bearer token.
+
+It carries no token because nothing outside the project network can reach it. A [managed runner](#managed-runners)
+runs on a network of its own, `orbit-cloud-runners`, and Docker keeps traffic between two bridge networks apart, with
+or without `managed-runner-firewall`: from a network made the way the install makes that one, with no firewall rules,
+a connection to the listener's port fails on the apiserver's address, on the project network's gateway address and on
+the host's own address, while the same port answers from inside the project network. Two things would undo that:
+attaching a managed runner, or any container you do not trust, to the project network, and running Docker with
+`"iptables": false`, which turns off that separation. Do neither.
+
+**postgres-exporter's role.** `pg-monitor-role` connects over the Postgres socket, as `pgbackup` does, and makes
+`orbit_monitor`: a login role in `pg_monitor`, which reads PostgreSQL's statistics views and settings and none of the
+application's tables, with no other right and a connection limit of 3, which the
+[connection budget](#database-connections) counts. Its password is 64 random hex digits that `pg-monitor-role`
+generates the first time and keeps in the `pg-monitor-secret` volume, which postgres-exporter reads it from. It is not
+in `.env` or in any environment. Every run sets the role's rights and password again. To replace the password:
+
+```bash
+docker compose rm -sf postgres-exporter pg-monitor-role
+docker volume rm "$(docker compose config --format json | jq -r .name)_pg-monitor-secret"
+docker compose up -d --wait postgres-exporter
+```
+
+**The host's disks.** node-exporter reports every filesystem the host mounts, under the host's own mount point. The
+one that holds `./data`, where the database, its archive and the attachments are, is the mount point `df` names:
+
+```bash
+df --output=target ./data | tail -1     # for example /, or /mnt/data
+```
+
+Its free space is `node_filesystem_avail_bytes{mountpoint="<that mount point>"}`. node-exporter runs in the project
+network rather than the host's, so that its port is reached by Prometheus alone; its network counters are therefore its
+own container's, not the host's. The host's `/` shows it the path of the Docker socket too, which it cannot open: it
+runs as `nobody`, with every capability dropped, and the socket belongs to root and the `docker` group.
+
+#### Grafana
+
+Grafana shows what Prometheus collects, in eight dashboards that ship in the repository
+(`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
+provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
+edit its file: Grafana picks the change up within a minute.
+
+**It is never on the Orbit origin.** Grafana is published as `127.0.0.1:3030` (`GRAFANA_PORT`) and nowhere else, and
+neither the web gateway nor `gateway/nginx.conf` has a location for it. That is on purpose: the web app keeps its login
+token in the browser's `localStorage`, and a script served from the same origin can read it. Grafana can run scripts
+of its own making (panels and plugins), so it must not share an origin with Orbit. Do not add a `location /grafana`
+to either nginx configuration.
+
+**Reach it** from the host itself at `http://127.0.0.1:3030`, or from your own machine through an SSH tunnel:
+
+```bash
+ssh -L 3030:127.0.0.1:3030 you@your-server      # then open http://localhost:3030
+```
+
+Or serve it from a hostname of its own, one that is not the Orbit origin (not a subdomain's path, not a route of it), with
+a reverse proxy on the host that forwards to `127.0.0.1:3030`, and set `GRAFANA_ROOT_URL` in `.env` to that address.
+Put your own authentication or an IP allow-list in front of it as well: Grafana's login is its only lock.
+
+**Signing in.** The user is `admin`. The password is `GRAFANA_ADMIN_PASSWORD` in `.env`, which a fresh install
+(`scripts/install-server.sh`) generates (32 hex digits), and the upgrade script adds where it turns `monitoring` on or `.env` lists it and has none; neither replaces one.
+Without one the `grafana` container refuses to start, so it can never come up on Grafana's own default password.
+Sign-up, creating organizations and anonymous access are off. Grafana stores the password in its database the first
+time it starts, and changing the line later does not change it; to set a new one:
+
+```bash
+docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADMIN_PASSWORD"
+```
+
+##### The dashboards
+
+| Dashboard | What it answers |
+| --- | --- |
+| Orbit overview | Are the targets up; requests per second, 5xx ratio and p95 latency; the slowest routes; queued work; the fullest disk. |
+| Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
+| Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures; with a [standby](#a-standby) target, whether it is up, in recovery and streaming, the age of its last replayed transaction and the WAL it has not received. |
+| Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network; in its Machines row, whether each node-exporter target ([extra](#extra-targets) ones included) is up and when it was last scraped. |
+| Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures; the [image registry](#the-image-registry): whether it is read, requests by method and status, latency, space used and free, and pushed and pulled manifests. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy), the registry's without a registry target. |
+| Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
+| Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
+| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+
+The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
+`max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
+same way when you build a panel of your own.
+
+Grafana's own data is in the `grafana-data` volume (a few MB). Its image is pinned like the others
+(`ORBIT_GRAFANA_IMAGE`).
+
+**Retention.** Prometheus keeps 15 days (`ORBIT_PROMETHEUS_RETENTION`) and never more than 4 GB on disk
+(`ORBIT_PROMETHEUS_RETENTION_SIZE`), whichever comes first; the oldest data goes first. It lives in the
+`prometheus-data` volume, in Docker's data root rather than in `./data`, and is not backed up.
+
+#### Alerts
+
+Grafana's own alerting watches the metrics and sends to your phone. There is no Alertmanager. Every rule, contact point
+and routing choice is a file in `deploy/monitoring/grafana/provisioning/alerting/`, loaded when Grafana starts and not
+editable from its UI; to change a threshold, edit `rules.yml` and restart `grafana`.
+
+| Alert | Fires when | For |
+| --- | --- | --- |
+| Apiserver down | No apiserver target is up. Judged across all of them, so a two-stage handover, where `apiserver-next` runs beside `apiserver` and one or the other is briefly gone, does not fire it. | 2 min |
+| High HTTP 5xx rate | More than 5% of the answers of the last 5 minutes were 5xx. | 5 min |
+| High gateway 5xx rate | More than 5% of the lines of the web gateway's access log over the last 5 minutes were 5xx. It also counts the 502s and 504s the gateway answers itself, which no apiserver sees. Read from [Loki](#logs). | 5 min |
+| NATS slow consumers | NATS dropped a client too slow to keep up, in the last 5 minutes. | at once |
+| NATS has no client while runners are online | NATS has no connection at all, neither the apiserver's nor the link gateway's, while a runner is `online`. | 5 min |
+| Database proxy backend down | HAProxy's `postgres` backend has no healthy server. | 2 min |
+| Gateway, NATS or database proxy metrics unreachable | The `nginx`, `nats` or `db-proxy` target does not answer, or nginx-exporter cannot read the gateway. | 5 min |
+| Internal gateway certificate expires within 14 days | The certificate of the web gateway's [internal TLS listener](../gateway/internal-listener/README.md) ends within 14 days, so its renewal has failed for two weeks. Quiet where the deployment has no such listener. | 1 h |
+| High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
+| Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
+| Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
+| Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
+| WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
+| Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
+| Postgres conflict spike | Conflict 503s plus PostgreSQL deadlocks exceed 0.1 per second. | 5 min |
+| Machine down | A node-exporter target (job `node` or `node-extra`) does not answer. One alert for each target, naming its instance and `host` label. Critical. See [a machine that stops answering](#a-machine-that-stops-answering). | 3 min |
+| Machine unreachable from several jobs | Every target at one address, whatever its job, does not answer, and there are at least two (`host:port`) there. One alert for each address. Critical. | 3 min |
+| Managed runner pool over 80% | More than 80% of a resource of a managed runner pool is reserved: CPU, memory, temporary storage, runner slots, attachments, active users, or the storage pool (against usable less headroom). One alert for each resource, named in its summary. | 15 min |
+| Managed runner pool over 95% | The same, over 95%. Critical: the next runners will wait for room. | 15 min |
+| Files and Drive store over 80% | The S3 store holds more than 80% of `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | 15 min |
+| Files and Drive store over 95% | The same, over 95%. Critical. | 15 min |
+| Drive accounts at their quota | At least one account's Drive is at or over its quota, so its writes are refused. | 15 min |
+| Postgres standby down | A configured [standby](#a-standby) exporter does not answer, or cannot reach its PostgreSQL. | 5 min |
+| Postgres standby not in recovery | `pg_is_in_recovery()` is false on the standby: it was promoted, or started as a primary. | 1 min |
+| Postgres standby replay lag | The newest replayed transaction is over 5 minutes old while the primary wrote more than 1 MiB of WAL in the last 5 minutes. A primary with no writes counts as no lag. | 2 min |
+| Postgres standby not streaming | The standby has no WAL receiver in the `streaming` state. | 5 min |
+| Ceph health ERR | The cluster reports `HEALTH_ERR`. | 5 min |
+| Ceph health WARN | The cluster reports `HEALTH_WARN`. One alert for each active health check, named in its summary. | 15 min |
+| Ceph OSD down or out | An OSD is down or out. | 5 min |
+| Ceph pool over 80% | A pool is over 80% used. | 15 min |
+| Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
+| Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
+| Pod restarting repeatedly | In a [Kubernetes](#kubernetes) namespace whose name starts with `orbit-`, a container restarted more than 3 times in 15 minutes, or is crash-looping: waiting in `CrashLoopBackOff`, or ended in error after a restart and not running again. One alert for each Pod. | 5 min |
+| Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
+| Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
+| Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
+| Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
+| Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
+| High image registry 5xx rate | More than 5% of the registry's answers of the last 5 minutes were 5xx, its `/v2/` check not counted. | 10 min |
+| Image pushes or pulls failing | More than 5 failed requests in the last 15 minutes: for pushes any 4xx or 5xx answer to an upload, for pulls a 5xx answer to reading a blob or a manifest. One alert for each of the two. | 5 min |
+| Image registry volume over 85% | The claim `orbit-registry/registry-data` is over 85% full and has less than 20 GiB free. | 5 min |
+| Watchdog | Always. See [the Watchdog](#the-watchdog). | |
+
+The NATS, database proxy and gateway rules treat no data as OK too, so a deployment without the runner link or
+`deploy/db-proxy.yml` never raises theirs. A NATS or `db-proxy` container that is stopped rather than failing leaves no
+target, since its name no longer resolves: `docker compose ps` shows it, and a stopped `db-proxy` also fails the
+apiserver's own checks.
+
+The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
+standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
+rule watches the sandboxes' total, because Orbit does not know it: watch `orbit_sandbox_reserved` against your
+ResourceQuota on the Orbit capacity dashboard.
+
+A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
+
+<a id="a-machine-that-stops-answering"></a>**A machine that stops answering.** "Machine down" says that one machine's
+node-exporter is silent, which a stopped exporter does too. "Machine unreachable from several jobs" says that nothing at
+its address answers: it takes the part of `instance` before the port, so on a node that runs node-exporter,
+kube-state-metrics and the kubelet metrics proxy it needs all of their jobs down. The machine or the network path to it
+is then gone. It needs at least two `host:port` pairs at the address; `kubelet` and `kubelet-resource` share one, and a
+machine with a single target has "Machine down" or its job's own rule. List each machine under one address in every
+target file, either its IP or one name, or the two count as two machines. With no target of your own, every target
+of the stack's has a name to itself, so the second rule has nothing to combine, and both treat no data as OK. The
+machine Orbit runs on cannot report its own death: that is what the [Watchdog](#the-watchdog) is for.
+
+Alerts about a target that does not answer (these two, "Ceph metrics unreachable", "Postgres standby down",
+"Kubernetes metrics unreachable" and "Image registry metrics unreachable") carry an `address` label, and `policies.yml` groups them by it rather than by alert
+name, for the Orbit app and for `ORBIT_ALERT_CONTACT` alike. So a machine that dies sends one notification, titled
+`[FIRING:n] Machine <address>`, with a line for each alert. The price is time: the first notification of a group waits
+3 min 30 s after its first alert, for the 5-minute rules to join it, so a dead machine reaches your phone about 7 to 8
+minutes after it stops, and so does a single exporter's "Machine down". An alert that comes later still, such as the
+once-a-minute `kubelet` job's on a slow round, follows in an update of the same group up to 5 minutes after the first.
+The gateway, NATS and database proxy rule keeps its own grouping: those exporters are containers of this stack, not
+machines, and if this host dies Grafana dies with it.
+
+**Where alerts go.** Set these in `.env`, then `docker compose up -d grafana`:
+
+| Variable | Meaning |
+| --- | --- |
+| `ORBIT_ALERT_CONTACT` | `orbit-ntfy` (the default), `orbit-email` or `orbit-webhook`. |
+| `ORBIT_NTFY_SERVER` | The ntfy server; `https://ntfy.sh` by default. |
+| `ORBIT_NTFY_TOPIC` | The topic your phone subscribes to. With none, ntfy refuses every alert and Grafana's contact point shows the error. |
+| `ORBIT_ALERT_EMAIL` | `orbit-email`: the addresses, separated by `;`. Also set `GF_SMTP_ENABLED=true`, `GF_SMTP_HOST`, `GF_SMTP_USER`, `GF_SMTP_PASSWORD` and `GF_SMTP_FROM_ADDRESS`. |
+| `ORBIT_ALERT_WEBHOOK_URL` | `orbit-webhook`: Grafana POSTs its standard webhook JSON here. |
+| `ORBIT_NOTIFY_TOKEN` | Also push every alert but the Watchdog to your Orbit app. See [the Orbit app](#alerts-in-the-orbit-app). |
+
+**ntfy, the default.** Install the ntfy app on your phone, subscribe to a topic name, and put the same name in
+`ORBIT_NTFY_TOPIC`. Pick a long random one (`openssl rand -hex 16`): on the public `ntfy.sh` service the topic is the
+only secret, and anyone who knows it can read your alerts and send you fake ones. The service also sees the alert text
+(the alert's name and summary, with the addresses and `host` labels they name, and a mount point for a disk alert); nothing else leaves the host. To keep alerts off a
+public service, run your own ntfy server and set `ORBIT_NTFY_SERVER` to it, or choose email or a webhook.
+
+<a id="alerts-in-the-orbit-app"></a>**Alerts in the Orbit app.** Grafana can also push each alert to the Orbit app on your
+iPhone or Android phone, through the "Orbit app" contact point (`orbit-app`). It calls this server's
+[`POST /api/notify`](api-reference.md#sending-a-notification) over the project's own network, at
+`http://orbit-apiservers:3000`, never through the public origin, and Orbit pushes the alert to the devices signed in to
+the account that owns the token. To turn it on:
+
+1. Sign in to Orbit as the account whose phone should ring, open Settings → Access tokens → New token, name it (for
+   example "Grafana alerts"), choose Custom, untick every Read box, tick Notifications: Send, and create it. The token
+   can send notifications to that account's apps and do nothing else.
+2. Put it in `.env` as `ORBIT_NOTIFY_TOKEN=orbit_pat_…`, then `docker compose up -d grafana`.
+
+Every alert but the Watchdog then goes to the Orbit app as well as to `ORBIT_ALERT_CONTACT`; firing alerts are sent at
+high priority, resolved ones at normal. ntfy (or email, or the webhook) keeps receiving all of them, and has to: when the
+apiserver is down there is nothing to send the push, so "Apiserver down" reaches you only there. With
+`ORBIT_NOTIFY_TOKEN` empty, the route to the Orbit app matches nothing and alerts go to `ORBIT_ALERT_CONTACT` alone.
+
+Orbit pushes only with this server's own Apple and Firebase keys (`APNS_*`, `FCM_*`, see
+[configuration](configuration.md)). A server without them still accepts the call and answers
+`{"delivered": false, "reason": "PUSH_NOT_CONFIGURED"}`: Grafana counts that as sent, nothing reaches the phone, and the
+alert still goes to ntfy. `NO_DEVICES` means no Orbit app is signed in to the token's account. A token may send 20
+notifications a minute, far more than Grafana sends; revoking it in Settings → Access tokens stops the pushes at once.
+
+<a id="the-watchdog"></a>**The Watchdog.** The Watchdog is an alert that always fires. Grafana sends it to `ORBIT_ALERT_HEARTBEAT_URL` once a minute (a ping every 60 seconds, give or take a second), as
+a POST with the webhook JSON. It reads no data source, so it stops only when Grafana, or the host, stops. Give the URL
+of a dead-man's-switch service (healthchecks.io, Uptime Kuma's push monitor, Better Stack and the like) and let it
+alert you when the pings stop; set its period to 1 minute and its grace to 3 to 5 minutes. With no URL the heartbeat goes to Prometheus on this host, and nothing leaves it.
+
+**A whole-host outage cannot alert from the host.** If the machine, its network or Docker is down, Grafana is down with
+it and sends nothing, so none of the alerts above can reach you. The only way to hear of it is the off-host Watchdog
+check: the heartbeat service notices the silence. Without `ORBIT_ALERT_HEARTBEAT_URL` pointing at one, a dead host is silent.
+
+**Turn it off.** Remove `monitoring` from `COMPOSE_PROFILES` in `.env` (the last `COMPOSE_PROFILES` line is the one
+Compose takes), and keep the `ORBIT_MONITORING` line: it is the record that makes a later upgrade leave monitoring off.
+Then stop and remove its containers. The apiserver's listener stays open, reached by nothing. The volumes stay until you remove them:
+
+```bash
+docker compose --profile monitoring rm -sf grafana prometheus node-exporter postgres-exporter nginx-exporter nats-exporter pg-monitor-role loki alloy
+docker volume rm "$(docker compose config --format json | jq -r .name)_prometheus-data"   # only to drop the history
+docker volume rm "$(docker compose config --format json | jq -r .name)_loki-data"         # only to drop the logs
+```
+
+#### Logs
+
+Loki keeps the container logs of this Compose project, and Grafana searches them (**Explore**, data source **Loki**).
+`docker compose logs` and `docker logs` read the same lines as before, from Docker's own files.
+
+**What is collected.** Alloy reads Docker's json-file logs from `/var/lib/docker/containers`, mounted read-only. It
+has no Docker socket, so it cannot ask Docker which container is which. Every 5 seconds it reads each container's
+`config.v2.json` in that directory instead and keeps a container only when Compose's `com.docker.compose.project`
+label names this project. It leaves out any container with an `orbit.managed-runner.*` label, which the Docker channel
+puts on every [managed runner](#managed-runners) it makes, even when another label matches. A runner's log file, or
+another project's on the same host, is therefore never opened, and nothing of a runner's reaches Loki. The list it
+writes is in `deploy/monitoring/alloy/log-targets.sh`, the pipeline in `deploy/monitoring/alloy/config.alloy`. Lines a
+container wrote more than an hour before Alloy read them are dropped, so that its first start sends no backlog. Docker
+in another data root than `/var/lib/docker` needs that mount changed.
+
+**Labels.** Every stream has `service` (the Compose service: `apiserver`, `gateway`, `postgres`…), `container` and
+`stream` (`stdout` or `stderr`); an apiserver's also has `level` (`log`, `warn`, `error`…). The request id is not a
+label, since there is one per request: it is carried as structured metadata named `request_id`.
+
+**The request id.** The web gateway makes a 32-hex-digit id for every request (nginx's `$request_id`), writes it as
+the last field of its access-log line and sends it to the apiserver as `X-Request-Id`, replacing any header of that
+name a client sent. The apiserver writes its log as one JSON object a line (`ORBIT_LOG_FORMAT=json`, which Compose
+sets), with `level`, `timestamp` (Unix milliseconds), `message` and `context`, a `stack` for an error, and
+`requestId` on each line written while it served that request. The apiserver writes lines for few requests: slow
+ones, failures and the events it logs anyway. One request's gateway line and apiserver lines are found together with:
+
+```logql
+{service=~"gateway|apiserver.*"} | request_id="3f1c9a0b5d7e4f2a8c6b1d0e9f8a7b6c"
+```
+
+And, for instance, an apiserver's errors: `{service=~"apiserver.*", level="error"}`.
+
+**Reading logs with grep.** Each apiserver message is the text it always was, inside the JSON line, so every
+`docker compose logs apiserver | grep …` in these docs matches as before. A line that is not JSON, such as the
+migration's at boot, is written as it was. Set `ORBIT_LOG_FORMAT=text` in `.env` and recreate the apiserver to get
+Nest's text lines back; their messages carry no request id.
+
+**Who can read them.** The logs hold what the containers print: the web gateway's access log has every client's
+address, user agent and request line (a query's `access_token` is removed first, as before), and the apiserver's lines
+name ids of accounts, sessions and runners, and error messages. They are not credentials, but they are not public.
+
+- Anyone signed in to Grafana with a role that can query a data source, which is `admin` unless you add users. Give
+  others Grafana access only as you would give them the host's `docker logs`.
+- Anyone who can run `docker` on the host, as before: root and the `docker` group.
+- Any container on this project's network can query Loki, which has no login and publishes no port. Do not attach a
+  container you do not trust to that network.
+
+Alloy runs as root, which reading `/var/lib/docker/containers` takes, with every capability dropped. That directory
+also holds each container's settings, environment included, so treat Alloy as you treat Docker itself.
+
+**Retention.** Loki keeps 7 days (`ORBIT_LOKI_RETENTION`, in hours: `168h`) in the `loki-data` volume, in Docker's
+data root rather than in `./data`, and it is not backed up. Its compactor deletes older lines every 10 minutes, at
+most two hours after they expire. Alloy keeps where it has read each file to in the `alloy-data` volume. Loki has no
+size limit, so its disk use grows with traffic until lines start to expire. It does stop at a full disk: while the disk
+its volume is on is more than 90% full, Loki refuses every line (it logs `disk usage exceeded threshold`, and Alloy
+logs pushes answered `500 … Ingester is shutting down`). Logs therefore never take the last tenth of the disk that
+`./data` and the database usually share; what arrives meanwhile is lost to Loki, and stays in `docker logs`. Free
+space and it accepts lines again by itself.
+
+**When disk is tight,** shorten the retention: set `ORBIT_LOKI_RETENTION` in `.env` to fewer hours (`72h` keeps 3 days, `24h` one),
+then `docker compose up -d loki`. The compactor deletes the older lines within two hours. Prometheus has its own
+setting: lower `ORBIT_PROMETHEUS_RETENTION_SIZE`.
+
+**Check it.** Both stay inside the project network. Ask from Grafana's container:
+
+```bash
+docker compose exec grafana wget -qO- 'http://loki:3100/loki/api/v1/labels'
+docker compose exec grafana wget -qO- 'http://loki:3100/loki/api/v1/label/service/values'
+```
 
 ## Google sign-in
 
@@ -534,6 +1244,30 @@ pasted again.
 The apiserver logs a `401` or `403` from Resend under `EmailOutbox`
 (`docker compose logs apiserver | grep EmailOutbox`). The line names the account's id and Resend's message,
 never the key.
+
+## Drive
+
+Drive is the drive every account keeps files in, which its agents read and write with the drive tools. A
+self-deployed server has it **off** until you turn it on:
+
+```sh
+# in .env
+ORBIT_DRIVE_ENABLED=true
+```
+
+then `docker compose up -d apiserver`. Turning it off again hides it: the drive's routes answer
+`404 DOCUMENTS_DISABLED`, share links to drive files stop opening, the clients show no Drive entry and new
+sessions are started without the drive tools. What the drive holds stays on disk and in the database, and is all
+there again when you turn it back on.
+
+**Renamed settings.** While the drive was called Documents its settings were `ORBIT_DOCUMENTS_*`, and before that
+`ORBIT_FILES_*`. Every `ORBIT_DRIVE_*` setting (the switch, the bucket and key pair, the quotas, the files directory, the
+mount credential) reads the older names, newest first, whenever it is unset or empty, and Compose, the backup sidecar
+and the mount daemon do the same, so an `.env` written under either old name keeps working through an upgrade with no
+edit. Rename the lines when it suits you. If a new and an older name are both set, the new one wins.
+
+A fresh install writes `ORBIT_DRIVE_ENABLED=false`, and an upgrade never writes the line: a deployment that
+predates the switch has Drive off after its upgrade, with what its drive held kept, until you set it to `true`.
 
 ## Wiki System model
 
@@ -961,17 +1695,46 @@ live deltas too. What the table gives as measured comes from those two hours, th
 evidence 23). [The load test's README](../scripts/runner-link/README.md#re-testing-at-cell-scale-task-c2b) gives the
 runs, the arithmetic, and how to repeat both.
 
+On 2026-12-01 the criterion's hour was run again at a newer code base (task 356ufaRkBDYN9f33iep3p), on the same kind
+of machine and the cell's size, with two gateway nodes behind a balancer, migration 1900's index, and migrations 2000
+and 2010 (below, "The database's share"). The database's 10-second peak was 57.5% of 11 cores (6.32 cores; 4.99 on
+average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' hour was not repeated.
+
 | Part | For a cell | Measured | Projected, at the peak |
 | --- | --- | --- | --- |
 | Link gateway | 3 nodes, each 2 cores and 4 GB, behind a TCP (layer 4) load balancer | One node carried all 15,000 connections: 0.8 cores on average (1.5 with the live deltas) and 2.2 GiB | 5,000 connections a node, 7,500 with one node down (1.1 GiB of them); 1.5 cores across the cell |
-| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
-| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas | 4.2 cores on average, 6.3 at its 10-second peak |
+| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB. On 2026-12-01, without them, each process's whole CPU peaked at 0.44–0.46 cores over 10 seconds, the first one's at 0.63, and used under 1 GiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
+| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas. On 2026-12-01: 6.32 cores, 57.5% | 4.2 cores on average, 6.3 at its 10-second peak |
 | NATS | 1 node, 1 core | 0.34 cores with the live deltas | 0.3 cores |
 
 - **Why six and 11.** The cell was first sized at four apiservers and 8 database cores, from a fifth of its load. On
   the same machine, four apiservers carrying the live deltas ran their main threads 63–64% busy at the 10-second peak,
   and the database's peak measured above would be 73.1% of 8 cores (C2b evidence 23, 26). Six and 11 are the
   projection from the costs measured there; the two hours above then measured a cell of that size.
+- **The database's share, December 2026.** Between C2b and the rerun, an event's database cost had grown from 1.032 ms
+  to 1.91 ms, and the cell's peak to 74% of 11 cores. Two changes made since did it: the trigram index over events' text
+  had been set to take every entry inside the insert (migration 1220), which a merged link call's insert of about 100
+  events pays for all at once; and the Open list's counters (migrations 0484 to 1464) compared every changed session row
+  as JSON and bumped each owner's counter one statement at a time. Migration 2010 lets that index queue its entries
+  again, in a pending list of 256 kB, and 2000 compares the columns the ingest writes first and bumps every counter in
+  one statement. After them an event costs the database 1.226 ms and a heartbeat 5.07 ms (3.35 at C2b; 5.91 before
+  them). The headroom is thinner than C2b's: projected from these costs with the live deltas and the peak taken as 1.5
+  times the mean, as `cell-inputs.json` does, the cell would need 14 database cores and 7 apiservers; the hour measured
+  above, without the live deltas, ran at 1.27 times its mean.
+- **As `run_event` grows.** An event's database cost grows with the table: two runs of the criterion's hour on the same
+  code (2026-12-01 and 2026-12-02, main 7f3713b0c5 and 4df058cf87) cost the database 1.445 ms an event with 18.9
+  million stored events and 1.155 ms on a fresh database, while a heartbeat cost 5.11 and 5.13 ms. The first peaked at
+  63.3% of 11 cores, with two batch inserts cancelled by the statement timeout while a 4.4 GB checkpoint was syncing;
+  the second at 57.0%, with no error. One hour at the cell's peak adds about 7.9 million events (8.4 GB with indexes).
+- **Past 15,000 runners, December 2026.** On the same machine (2026-12-02, main 4df058cf87, 20-minute windows, the
+  events scaled with the runners), 30,000 runners kept 11 database cores at 9.5 on average and 97.5% at the 10-second
+  peak, throttled. With 22 cores the same load took 9.8 cores on average (49.8% at the peak), and 36,000 runners took
+  11.7 (58.7%), with no error a caller saw. The next limit was not CPU: each apiserver used about one core and each
+  gateway node under one, yet the heartbeat's answer slowed from a p99 of 80 ms at 15,000 runners to 440 ms at
+  30,000 and 1.3 s at 36,000 (p99.9 5.9 s). The slowest statements were the session updates of the event ingest and of
+  the heartbeat's worktree snapshot (up to 3.6–4.7 s) while few waited on a lock, and WAL grew from 15 to 46 MiB a
+  second, a checkpoint about every two minutes; the disk (500 GB of pd-ssd) is the likely limit, not measured. When
+  all 36,000 runners left at once the reaper held them as one mass disconnection, with no error.
 - **The apiservers' limit is the main thread.** It does nine tenths of a process's work, so a process carries about one
   core. The count leaves room for one process to fail: five carry the peak at 62% (projected).
 - **Losing a gateway node.** Its 5,000 runners reconnect to the other two, which let in 200 handshakes a second each,
@@ -981,7 +1744,8 @@ runs, the arithmetic, and how to repeat both.
   runners came back at 200 a second over about 110 seconds, and the database's busiest 5 seconds took 6.5 cores (with
   four apiservers and 8 cores then; C2b evidence 20).
 - **Commands and changes.** On the test's machine a heartbeat cost the database 3.35 ms on average, 11.4% of them
-  reconciled in full (C2b evidence 17, 23); the two kinds were not measured apart there. On another host (task O1) a heartbeat cost the
+  reconciled in full (C2b evidence 17, 23), and 5.07 ms in the 2026-12-01 rerun; the two kinds were not measured apart
+  there. On another host (task O1) a heartbeat cost the
   database 0.63 ms, or 6.37 ms when it was reconciled in full: when something it delivers changed (a merge, a commit, a
   sign-in, a cancellation), and at least every five minutes. Each percent of beats reconciled in full added about
   0.03 database cores there.
@@ -1012,8 +1776,8 @@ runs, the arithmetic, and how to repeat both.
     thread was 98% busy and the others' about 40%. Every delta still reached its watcher, but the other work of that
     process waited, the link tokens it alone signed among it.
 - **Not measured here:** a cell of three gateway nodes, since the test's one node carried every connection; how the
-  database's peak moves as its tables grow, each autovacuum longer and heavier (the judging hour began with 19.8
-  million stored events); people's own requests (web and apps), which go to the first apiserver, their session
+  database's peak moves as its tables grow past the 18.9 million stored events above, each autovacuum longer and
+  heavier; people's own requests (web and apps), which go to the first apiserver, their session
   streams apart; and what each apiserver's own background work costs a production database. Each process's figures
   leave room for them.
 
@@ -1125,6 +1889,10 @@ stops by itself and loses nothing that is in flight (`src/apiserver/src/common/g
    stream picks up after the last stored event it had. The long polls end too, with the answer they give when their
    wait runs out: a runner's approval long poll says the card is still pending, and its reader asks again at once,
    of another apiserver; a merge called with `waitSeconds` says it has no outcome yet, and the merge goes on.
+   Its sandbox exec WebSockets end the same way: a command's socket closes 1012 and its client reattaches on
+   another apiserver, while a copy in flight (a checkout seed's, `orbit sandbox cp`'s) cannot reattach, so it is
+   let to finish for up to 15 seconds (`ORBIT_SANDBOX_COPY_DRAIN_MS`) before its socket closes 1012 with
+   "retry the copy" — which a runner's seed copy does on its own.
 3. It finishes the requests in flight, for up to 23 seconds. Each answer tells the caller to close the connection, and
    the apiserver closes it once the answer is sent. It closes idle connections at once.
 4. It then stops its background work and closes NATS, its coordination connection and the database. The leader's lock
@@ -1245,8 +2013,9 @@ Each apiserver process opens at most 12 connections to PostgreSQL:
 
 The wiki worker opens as many: its pool of ten, and a listener for each of its two queues.
 
-So N apiservers and the wiki worker need up to 12 × (N + 1) connections, and the backup sidecar and anyone working
-in `psql` a few more. The default `max_connections` is 100, which is reached at about seven apiservers. Raise it,
+So N apiservers and the wiki worker need up to 12 × (N + 1) connections. With the [monitoring profile](#monitoring)
+on, postgres-exporter's role `orbit_monitor` adds at most 3, its connection limit: 12 × (N + 1) + 3. The backup sidecar
+and anyone working in `psql` need a few more. The default `max_connections` is 100, which is reached at about seven apiservers. Raise it,
 then restart PostgreSQL:
 
 ```bash
@@ -1277,7 +2046,8 @@ optimization left. Only statements whose text is fixed can be named:
 
 ## Managed runners
 
-A new deployment gives every account a runner of its own, so nobody has to register a machine before a first
+Managed runners (Orbit Cloud) are off in a new deployment unless it is installed with `--managed-runners`, or an
+administrator switches them on later (below). Where they are on, every account gets a runner of its own, so nobody has to register a machine before a first
 session. It is a container on this host's Docker, given when the account signs in, with a data volume that keeps
 its checkouts, sessions and engine sign-ins. After an hour with nothing to do it sleeps: the container stops and
 the volume stays. A new message, a task that can run or a scheduled wakeup starts it again, on the same volume.
@@ -1290,7 +2060,7 @@ Runners that people register themselves keep working beside it.
 
 ### What the install sets up
 
-`scripts/install-server.sh` prepares managed runners, then writes three lines into `.env`:
+`scripts/install-server.sh --managed-runners` prepares managed runners, then writes three lines into `.env`:
 
 ```dotenv
 ORBIT_MANAGED_RUNNERS_ENABLED=true
@@ -1320,9 +2090,9 @@ COMPOSE_PROFILES=managed-runners-docker,managed-runner-firewall
   ([where each setting lives](managed-runner-docker-operations.md#where-each-setting-lives)).
 - **The image.** The script builds the managed runner image from
   [deploy/managed-runner/image](../deploy/managed-runner/image/Dockerfile) on this host, as
-  `orbit-managed-runner:local`, and pushes it nowhere. Both files name it by its local image ID. To use an image
+  `orbit-cloud-runner:local`, and pushes it nowhere. Both files name it by its local image ID. To use an image
   built elsewhere from a commit you reviewed, load it with `docker load` and pass `--managed-runner-image <image>`.
-- **Their network.** `orbit-managed-runners`, an IPv4-only bridge network on which containers cannot reach one
+- **Their network.** `orbit-cloud-runners`, an IPv4-only bridge network on which containers cannot reach one
   another. A runner reaches the internet (its model's endpoint, Git hosts) and reaches this deployment the way a
   runner on another machine does: through the gateway's published port 2086, at the host's address on that network.
   It reaches neither another runner nor the stack's own containers.
@@ -1332,14 +2102,15 @@ COMPOSE_PROFILES=managed-runners-docker,managed-runner-firewall
   writing anything the install checks that this host can carry the rules; then it applies them once and checks from
   the network that this host and a private address are refused and that DNS still resolves, and once the stack is up
   that the gateway's port is reached. Where any of that fails it stops and says why.
-- **Their server address.** `profile.json` gives each runner `http://<gateway of orbit-managed-runners>:2086`. A
+- **Their server address.** `profile.json` gives each runner `http://<gateway of orbit-cloud-runners>:2086`. A
   runner sends its credential with every request, and a managed runner accepts plain HTTP to any private address,
   so keep `runner.serverUrl` on this host's own address on that network, or make it `https://`. Never point it at
   another machine over plain HTTP, a LAN address included.
 
 The first account, the administrator created at `/setup`, is given its runner when it signs in. The runner takes
 sessions once a runtime is signed in on it; until then it reports that none is installed and signed in.
-`--no-managed-runners` installs with `ORBIT_MANAGED_RUNNERS_ENABLED=false` and prepares none of the above.
+Without `--managed-runners` the install writes `ORBIT_MANAGED_RUNNERS_ENABLED=false` and prepares none of the above
+(`--no-managed-runners` says the same explicitly).
 `--no-managed-runner-firewall` installs managed runners without their firewall and leaves this host's firewall alone:
 `COMPOSE_PROFILES` then names `managed-runners-docker` alone, `.env` carries a note that the firewall is off, and the
 install says so as it starts and as it ends. Read [Isolation and its limits](#isolation-and-its-limits) before
@@ -1379,6 +2150,10 @@ while the firewall does not report them in force, so a runner never starts unpro
 check the rules, let runners reach an internal model endpoint, turn the firewall off and remove its rules:
 [the managed runners' firewall](managed-runner-docker-operations.md#the-managed-runners-firewall).
 
+That firewall is the Docker backend's. Managed runners on Kubernetes get the same limit from a NetworkPolicy the
+cluster operator applies to the runner namespace:
+[deploy/managed-runner/network](../deploy/managed-runner/network/README.md).
+
 The firewall needs Docker's iptables (or iptables with firewalld) firewall backend, nft or legacy iptables underneath,
 and Docker run as root. With rootless Docker, Docker's nftables backend, or `"iptables": false`, the install stops
 before it writes anything. A cloud provider's firewall or security groups are neither changed nor needed. The firewall
@@ -1407,7 +2182,7 @@ runner reclaims checkouts before that:
   nothing in them would be lost; each comes back at its session's next message.
 - **A checkout is never refused,** and a session at work, or whose engine is still warm (up to four hours after
   its turn), keeps its checkout. So the volume has to hold the workspace and its runner's Max Concurrent + 1
-  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 2) holds that
+  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 4) holds that
   for a repository the size of Orbit's, whose checkout is about 1.75 GiB, or 0.93 GiB with the paths it leaves out.
 - **Clones count at full size.** Docker sizes a volume by adding up its files' apparent sizes, so the channel's
   limit counts a cloned file as much as a copy. Putting Docker's data root on XFS (`reflink=1`) or btrfs saves this
@@ -1426,7 +2201,7 @@ Managed runners are switched in `.env`, and only there. An upgrade never writes 
   that is running keeps running, every volume stays, and switching them on again carries on from where they were.
 - **On again:** set `ORBIT_MANAGED_RUNNERS_ENABLED=true` and run `docker compose up -d apiserver`.
 - **On, for a deployment installed without them:** every deployment installed before managed runners existed, and
-  one installed with `--no-managed-runners`. Upgrade it first, then, from its checkout:
+  one installed without `--managed-runners`. Upgrade it first, then, from its checkout:
 
   ```bash
   scripts/install-server.sh --enable-managed-runners
@@ -1441,6 +2216,52 @@ Managed runners are switched in `.env`, and only there. An upgrade never writes 
   existed, or with `--no-managed-runner-firewall`. Upgrade it first, then run
   `scripts/install-server.sh --enable-managed-runner-firewall`. Turning the firewall off and removing its rules are in
   [the runbook](managed-runner-docker-operations.md#turn-it-off).
+
+### Sandboxes
+
+With managed runners on Kubernetes, a deployment can also offer agents **Orbit Cloud sandboxes**: a disposable
+machine from any public container image, run under gVisor in its own namespace, with its own volume and no route to
+the cluster's private network ([design](sandbox-design.md)). They are off unless `.env` says
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`, and neither the install nor an upgrade writes that line. Under the Docker
+backend they stay off, with one warning in the apiserver's log.
+
+Switching them on takes work on the cluster that Orbit does not do for you:
+
+- gVisor and its containerd shim on every node, and k3s's network policy controller left on;
+- the objects in [deploy/managed-runner/sandbox](../deploy/managed-runner/sandbox/README.md): the namespace, the
+  `gvisor` RuntimeClass, the StorageClass, the egress NetworkPolicy, the ResourceQuota that holds the sandboxes'
+  totals, the manager's own ServiceAccount and Role, and two admission webhook configurations;
+- the release's sandbox images in your registry (`deploy/two-stage/publish-sandbox-images.sh`), and a `sandbox`
+  section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
+  and the addresses a sandbox's network check must find refused.
+
+In short, once the cluster is prepared:
+
+- **Enable:** set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env`, then `docker compose up -d apiserver`.
+- **Check:** within about a minute, `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows the runtime,
+  the storage and the network ready (a line is written only when one changes). The network is proven by a canary Pod,
+  and nothing starts until it has passed.
+  `kubectl -n orbit-cloud-sandboxes describe resourcequota sandbox-budget` shows what the sandboxes hold of their
+  totals; `kubectl edit` changes them.
+- **Turn off:** set the switch to `false` and `docker compose up -d apiserver`. Every running sandbox is stopped and
+  the stopped ones' volumes are kept until their 30-day purge. Keep the profile's `sandbox` section and the cluster
+  objects until none is kept.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, the refusal codes, a check from inside a sandbox, and
+what to do when a public address of yours changes.
+
+Once they are on, each account also has a switch of its own, which only its owner turns: **Settings → Sandboxes**, on
+by default. Off, that account's running sandboxes stop (their volumes kept the same 30 days) and its agents cannot
+create or wake one until the owner turns it on again. The page also lists every sandbox the account has had, each
+with its history, and the account's usage in **core-hours** (CPU cores requested × hours running) per calendar month.
+Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
+an operator reads it.
+
+An account has no running cap (submissions queue when the ResourceQuota is full) and keeps at most 1000 sandboxes,
+running and stopped together. A create at 1000 kept is not refused while any stopped sandbox exists: it deletes the
+account's oldest stopped sandbox to make room (recycling), and never a running or queued one. This limit is not a
+setting. All accounts together are bounded by the ResourceQuota you set, which is usually reached first;
+[the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each looks like.
 
 ### What an upgrade does
 
@@ -1466,7 +2287,7 @@ runner in their image never updates itself, so each upgrade:
 1. stops before building anything unless `channel.json` and `profile.json` are in the managed runners' directory,
    as Compose binds it into `docker-channel`;
 2. rebuilds `docker-channel` with the other images, then the managed runner image from this checkout, as
-   `orbit-managed-runner:local`, on this host and pushed nowhere;
+   `orbit-cloud-runner:local`, on this host and pushed nowhere;
 3. when the image ID is new, writes it into both files (the channel's `image`, the profile's `runner.image`), each
    file replaced whole by a rename;
 4. recreates the other services, then the apiserver if that did not recreate it, and with it any
@@ -1551,6 +2372,58 @@ above do not include it, and neither switching managed runners off nor disabling
 volumes up, restore them, and handle a full disk, a memory limit, a channel or apiserver outage and a host restart as
 [Managed runners on Docker: backup, restore and failure handling](managed-runner-docker-operations.md) describes.
 
+### An internal route for managed runners on Kubernetes
+
+Where managed runners run on a Kubernetes cluster that shares a private network with this deployment, and the public
+route goes through a CDN, the runners can reach the server over that network instead. It is a split horizon: runner
+Pods resolve the **public** host name to a **private** address of this host, where the web gateway serves the same
+routes with a publicly trusted certificate for that name. Nothing else changes: `runner.serverUrl`, `PUBLIC_ORIGIN`
+and every link a runner is given stay the public ones, and runners anywhere else keep the public route.
+
+Four steps, in this order. Each leaves the deployment working if the next never happens.
+
+1. **Limit runner egress** ([deploy/managed-runner/network](../deploy/managed-runner/network/README.md)): without that
+   NetworkPolicy, opening the internal address to runner Pods would be one more private address among many.
+2. **The gateway's internal listener and its certificate**
+   ([gateway/internal-listener](../gateway/internal-listener/README.md)), reachable from the cluster's node only.
+3. **The hole and the profile field.** Give the runner policy its one rule for the listener, the address as a `/32`
+   and TCP 443 ([the deployment's internal address](../deploy/managed-runner/network/README.md#the-deployments-internal-address)),
+   and check it with `verify.sh --reached`. Then add to the manager's profile, under `runner`:
+
+   ```json
+   "hostAliases": [{ "ip": "10.66.0.4", "hostnames": ["orbit.example.com"] }]
+   ```
+
+   The names must include `runner.serverUrl`'s host, and that URL must be `https`: the certificate for the public
+   name is what proves the private address is this deployment. A Docker profile that names the field is refused,
+   as the Docker channel gives a runner no host entries. The apiserver reads the profile at its start; a running
+   runner Pod keeps its route, and each one takes the alias at its next start, which also makes the rollout one
+   runner at a time. Where the runner link has [a host name of its own](#a-link-gateway-of-its-own), add that name
+   to the same entry and render the listener's
+   [link server](../gateway/internal-listener/README.md#the-runner-link), or the link stays on its public route.
+4. **The Drive plugin**: the same alias in [its DaemonSet](../deploy/managed-runner/drive-csi/README.md#network) and
+   the same hole in its policy, so the Drive's uploads take the route too.
+
+What changes for the operator:
+
+- **The region check reads unknown** for those runners: requests on the internal listener carry no `CF-IPCountry`,
+  and unknown counts as allowed ([Claude region check](configuration.md#claude-region-check)). A runner keeps its
+  last decided result for 24 hours, then reads unknown. Only take the route where those runners' current result is
+  allowed: they all leave from the cluster's addresses, so the check tells nothing new about them.
+- **They share one source address**, the node's on the private network. An access token used inside one of them
+  records that address as where it was last used, a device sign-in started there shows it as the visitor's address,
+  and `/shared` links fetched from them share one per-visitor budget. No runner route is limited by address.
+- **`TRUSTED_PROXIES` must not cover the node's private address**, or code in a runner could write its own
+  `X-Forwarded-For` and `CF-IPCountry` and be believed.
+
+**Check** from a runner Pod started after the change: `getent hosts <public name>` prints the private address,
+`curl -sS -o /dev/null -w '%{remote_ip} %{ssl_verify_result}\n' https://<public name>/healthz` prints it and `0`, and
+the gateway's access log shows the node's private address as the source of `/api/runner/` requests.
+
+**Switch it off** in the reverse order: take the field out of the profile and restart the apiservers, then put the
+runners that started in between to sleep and wake them; then the Drive plugin's alias and hole; then the runner
+policy's rule. A Pod with the alias and without the rule has no server.
+
 ### Managed runners on another host
 
 The runners' containers and volumes can live on other machines than the server, each one a **channel host**. The
@@ -1562,7 +2435,7 @@ the way any runner on the internet does, at its public `https://` address. The d
 server (10.66.0.1)                                   channel host (10.66.0.3)
 apiserver ── HTTP + bearer token, private link ──▶  docker-channel   listens on 10.66.0.3:7300 only, for 10.66.0.1 only
   profile.json: docker.hosts[].channel.url            managed-runner-firewall   rules on this host
-                                                      orbit-managed-runner image   built here, from the server's commit
+                                                      orbit-cloud-runner image   built here, from the server's commit
                                                       mr-<runner> containers ── https://<server> ──▶ the server
 ```
 
@@ -1572,7 +2445,7 @@ What a channel host needs:
   others share. The channel speaks plain HTTP with a bearer token, and answers only the source addresses you name.
 - Docker with the Compose plugin, rootful, on its iptables firewall backend, as for the
   [managed runners' firewall](#isolation-and-its-limits) on a single host. No deployment with managed runners on the
-  same host: the kit's containers have the same names (`orbit-docker-channel`, `orbit-managed-runner-firewall`).
+  same host: the kit's containers have the same names (`orbit-docker-channel`, `orbit-cloud-runner-firewall`).
 - A checkout of this repository, for the kit to build from, and root.
 - The server at a public `https://` address its runners can reach. The firewall refuses every private address, so a
   runner never reaches the server over the private link, and the profile refuses a plain `http://` `runner.serverUrl`
@@ -1596,8 +2469,8 @@ the channel makes) are optional; without `--commit` it builds the checkout as it
 changes. It then does what a single host's install does for its managed runners, with the same code
 (`deploy/managed-runner/host.sh`):
 
-1. checks that the host can carry the firewall's rules, makes the `orbit-managed-runners` network, and builds the
-   managed runner image as `orbit-managed-runner:local`, pushed nowhere;
+1. checks that the host can carry the firewall's rules, makes the `orbit-cloud-runners` network, and builds the
+   managed runner image as `orbit-cloud-runner:local`, pushed nowhere;
 2. writes `data/channel-host` (mode 0700): the channel's `token`, `channel.json` (listening on `--listen` for the
    `--allow-peer` addresses alone, naming the image by its ID) after the channel's own check of it, `firewall/config.json`,
    and `compose.env`, which names the directory for
@@ -1608,7 +2481,7 @@ changes. It then does what a single host's install does for its managed runners,
 5. prints the entry for the server's profile and where the token is:
 
    ```text
-   { "instanceId": "orbit-1a2b3c4d", "channel": { "url": "http://10.66.0.3:7300" }, "tokenFile": "/var/lib/orbit-managed-runners/orbit-1a2b3c4d.token" }
+   { "instanceId": "orbit-1a2b3c4d", "channel": { "url": "http://10.66.0.3:7300" }, "tokenFile": "/var/lib/orbit-cloud-runners/orbit-1a2b3c4d.token" }
    ```
 
 `remote-host.sh status` says what runs there: the instance and its listener, the image `channel.json` names and the
@@ -1637,14 +2510,14 @@ Copy the channel host's `data/channel-host/token` into the server's `data/manage
   "resourceProfileId": "docker-default",
   "docker": {
     "hosts": [
-      { "instanceId": "orbit-1a2b3c4d", "channel": { "url": "http://10.66.0.3:7300" }, "tokenFile": "/var/lib/orbit-managed-runners/orbit-1a2b3c4d.token" }
+      { "instanceId": "orbit-1a2b3c4d", "channel": { "url": "http://10.66.0.3:7300" }, "tokenFile": "/var/lib/orbit-cloud-runners/orbit-1a2b3c4d.token" }
     ]
   },
   "storage": { "capacity": "20Gi" },
   "runner": {
     "image": "channel",
     "serverUrl": "https://orbit.example.com",
-    "maxConcurrent": 2,
+    "maxConcurrent": 4,
     "tmpSizeLimit": "1Gi",
     "resources": { "cpu": "2", "memory": "4Gi", "pids": 4096 }
   },
@@ -1774,6 +2647,16 @@ Run without root, it changes nothing and says what to run instead:
 orbit host: setup writes machine-wide systemd units and must run as root — re-run: sudo /usr/local/bin/orbit host setup --server https://orbit.example.com
 ```
 
+Run without root from any other copy, such as the account's own one where install.sh put it, it names the copy to put
+in place first, since setup would refuse to run from that copy under sudo too:
+
+```text
+orbit host: setup writes machine-wide systemd units, so it must run as root and from /usr/local/bin/orbit, the one binary the host broker runs, rather than /home/alice/.orbit/bin/orbit.
+Put a root-owned copy in place, then set the host up from it:
+  sudo install -o 0 -g 0 -m 0755 /home/alice/.orbit/bin/orbit /usr/local/bin/orbit
+  sudo /usr/local/bin/orbit host setup --server https://orbit.example.com
+```
+
 Setup refuses any binary other than `/usr/local/bin/orbit` before it writes or runs anything. Root's own copy, where
 install.sh puts it, is one:
 
@@ -1821,7 +2704,7 @@ A machine set up by an earlier release, whose runners are `orbit-runner@<uid>`, 
 Each account registers its own runner, as itself:
 
 ```bash
-orbit register --server https://orbit.example.com --name build-01-alice
+orbit register --server https://orbit.example.com --name test-user-e2e
 ```
 
 `--server` can be left off when the binary came from this deployment, whose origin is then its default. The name
@@ -1853,15 +2736,15 @@ register from the account's own copy there.
 The broker enables and starts the account's instance, nothing asks for a password, and the command ends with:
 
 ```text
-    ✓ Approved — build-01-alice is now a runner.
+    ✓ Approved — test-user-e2e is now a runner.
     ✓ Put this account's own copy of orbit at /home/alice/.orbit/bin/orbit, which its runner runs and updates.
     Waiting for the runner to reach https://orbit.example.com (up to 2m0s)…
     ✓ Background service started as alice (runs at boot).
       Stop or remove it later with `orbit unregister`.
 
-✓ Setup complete — build-01-alice is online.
+✓ Setup complete — test-user-e2e is online.
 
-    Machine  build-01-alice (build-01)
+    Machine  test-user-e2e (build-01)
     Next     Start a session
              https://orbit.example.com/runners/30tWePD4IYjCW1G8zmKpO/new
     orbit status · orbit doctor · orbit unregister
@@ -1917,8 +2800,8 @@ config is removed. Its own copy of orbit stays. Every other account's runner kee
 
 ```text
 ✓ removed the orbit-runner@alice.service runner service
-✓ deleted "build-01-alice" from the control plane
-✓ unregistered "build-01-alice"
+✓ deleted "test-user-e2e" from the control plane
+✓ unregistered "test-user-e2e"
 ```
 
 ### Moving a machine set up by an earlier release
@@ -2168,17 +3051,35 @@ its steps after the ones above:
 
 ```bash
 docker build -f deploy/managed-runner/image/Dockerfile --build-arg "ORBIT_SOURCE_SHA=$(git rev-parse HEAD)" \
-  -t orbit-managed-runner:local .
-docker image inspect -f '{{.Id}}' orbit-managed-runner:local
+  -t orbit-cloud-runner:local .
+docker image inspect -f '{{.Id}}' orbit-cloud-runner:local
 # Write that ID as "image" in data/managed-runners/channel.json and as runner.image in profile.json, then:
 docker compose up -d --wait --no-deps --force-recreate apiserver
 docker compose up -d --wait --no-deps --force-recreate docker-channel
 ```
 
+### The runner protocol switch
+
+`ORBIT_SESSION_RELEASE_V1` ([configuration](configuration.md)) is off by default. While it is off, runners report a
+failed turn and the end of a run as they always have. When it is `on`, runners from a release that knows the protocol
+report a failed turn as the turn's outcome, and the session's release as a report of its own. Nothing turns it on for
+you: no install, upgrade or Compose default sets it.
+
+- **When to turn it on.** Only after the release that brought it is live on every apiserver. With
+  [several apiservers](#several-apiservers), that means all of them have been recreated on it. Then set
+  `ORBIT_SESSION_RELEASE_V1=on` in `.env` and run `docker compose up -d --no-deps apiserver` (and the same for each
+  further apiserver). An apiserver without the protocol would release a session held by a failed turn as a stop. The
+  failure would be lost, along with any retry armed for it.
+- **Apiservers that disagree** (one on, one off, or one recreated without it) do no harm. A runner declares the
+  protocol only while its latest heartbeat answer says so, and stops at the first answer that does not. A session that
+  is already held still ends through its release, which every apiserver from that release onward serves.
+- **Going back.** Turn it off, recreate the apiservers, and only then go back to a release older than the one that
+  brought it.
+
 ### Moving old attachments out of Postgres
 
 Attachments uploaded before the `./data/files` mount existed keep their bytes in Postgres. They move to the file store
-(`./data/files`, or the bucket with `ORBIT_FILES_BACKEND=s3`) in two steps: a copy that runs by itself and can be undone,
+(`./data/files`, or the bucket with `ORBIT_DRIVE_BACKEND=s3`) in two steps: a copy that runs by itself and can be undone,
 and a clear that you run yourself and cannot undo. Attachments stay readable and uploads keep working during both, so
 neither needs downtime.
 
@@ -2270,7 +3171,7 @@ to the host, run `VACUUM FULL attachment` in `psql` at a quiet time. Attachments
 ### Going back to an older version
 
 An apiserver with the `./data/files` mount keeps each new attachment's bytes there (or in the bucket, with
-`ORBIT_FILES_BACKEND=s3`), and Postgres only names them. An older apiserver reads attachment bytes from Postgres alone,
+`ORBIT_DRIVE_BACKEND=s3`), and Postgres only names them. An older apiserver reads attachment bytes from Postgres alone,
 so what it can read after you go back depends on where the bytes are:
 
 - **Until the clear, attachments from before the upgrade work on both versions**, whether or not the copy has reached
@@ -2312,4 +3213,5 @@ has no certificate to start with and restarts over and over, which harms nothing
       deliberate choice and this host's services and private networks are firewalled otherwise.
 - [ ] Backups are copied off-host and a restore has been tested.
 - [ ] Container health, disk space, backup failures, and runner availability are monitored.
+- [ ] [Monitoring](#monitoring) is on or off by a deliberate choice; where it is on, you can sign in to Grafana, `ORBIT_NTFY_TOPIC` (or another alert contact) is set and a test alert reached you, `ORBIT_ALERT_HEARTBEAT_URL` points at an off-host dead-man's-switch, and the disk has room for the retention above.
 - [ ] The deployment is pinned to a known release or commit and has a documented upgrade cadence.

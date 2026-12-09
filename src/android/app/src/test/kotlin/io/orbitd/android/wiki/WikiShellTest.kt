@@ -175,9 +175,8 @@ class WikiShellTest {
         awaitTag("watch-detail:${WikiShell.WATCH}")
         compose.onNodeWithTag("watch:${WikiShell.WATCH}:WATCH_PAUSE").performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isNotEmpty() }
-        // Settings, from the drawer, goes on the same stack, over the watch.
-        compose.onNodeWithContentDescription("Open navigation").performClick()
-        compose.onNodeWithText("Settings").performScrollTo().performClick()
+        // Settings pushed over the watch (via a link — pushed pages reserve edge swipes for Back, not the drawer).
+        open("orbit://settings/providers")
         awaitThat("Settings over the watch") { compose.onAllNodesWithTag("watch-detail:${WikiShell.WATCH}").fetchSemanticsNodes().isEmpty() }
         back()
         awaitTag("watch-detail:${WikiShell.WATCH}")

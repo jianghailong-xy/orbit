@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubagentRunView } from '@orbit/shared';
 import { type RunEvent, SubagentRunsCtx, Transcript } from './Transcript';
-import { delegateResultText, delegateRunsSignature, subagentMeta, subagentWhy } from '../lib/subagentRuns';
+import { delegateResultText, delegateRunsSignature, indexSubagentRuns, subagentMeta, subagentWhy } from '../lib/subagentRuns';
+import { hoverTooltip } from '../test/tooltipHover';
 
 /**
  * Orbit's SubAgent (`mcp__orbit__delegate`) drawn as docs/mocks/subagent/02.png: the Agent card's purple
@@ -184,6 +185,20 @@ describe('the SubAgent block', () => {
     expect(bg.textContent).not.toContain('"status":"running"');
   });
 
+  it("draws a background run's end, not its call's receipt: a run that did not finish is red, a stopped one grey, never checked", () => {
+    for (const status of ['INTERRUPTED', 'FAILED'] as const) {
+      render([FG, { ...BG_RUNNING, status, endedAt: '2026-11-11T10:03:13.000Z' }], false);
+      const bg = card(5);
+      expect(bg.querySelector('.chat-tool-status.ok')).toBeNull();
+      expect(bg.querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe(status.toLowerCase());
+    }
+    render([FG, { ...BG_RUNNING, status: 'STOPPED', endedAt: '2026-11-11T10:03:13.000Z' }], false);
+    expect(card(5).querySelector('.chat-tool-status.ok, .chat-tool-status.err')).toBeNull();
+    expect(card(5).querySelector('.chat-tool-status.stopped')?.getAttribute('aria-label')).toBe('stopped');
+    render([FG, { ...BG_RUNNING, status: 'DONE', endedAt: '2026-11-11T10:03:13.000Z' }], false);
+    expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
+  });
+
   it('opens on a grey Why line first, then the child steps and the result as Markdown', () => {
     render([FG, BG_RUNNING]);
     const fg = card(1);
@@ -204,12 +219,12 @@ describe('the SubAgent block', () => {
     expect(detail.textContent).not.toContain('Find them.');
   });
 
-  it('keeps the full reasons and every removed candidate behind the Why: a tooltip and a Details list', () => {
+  it('keeps the full reasons and every removed candidate behind the Why: a tooltip and a Details list', async () => {
     render([FG]);
     const fg = card(1);
     act(() => (fg.querySelector('.chat-tool-row') as HTMLElement).click());
     const why = fg.querySelector('.chat-subagent-why') as HTMLElement;
-    const tooltip = why.getAttribute('title')!;
+    const tooltip = (await hoverTooltip(why))!;
     expect(tooltip.split('\n')[0]).toBe('Tier S, set by the caller: a search');
     expect(tooltip).toContain('Picked claude-sonnet-5-5 · low on claude (Cost)');
     expect(tooltip).toContain("- kimi: kimi is not installed on the parent's runner");
@@ -227,14 +242,14 @@ describe('the SubAgent block', () => {
     expect(fg.querySelector('.chat-tool-detail')).not.toBeNull();
   });
 
-  it("an older run's Why is its reasons, with nothing behind it", () => {
+  it("an older run's Why is its reasons, with nothing behind it", async () => {
     render([run({ why: null, removed: [] })]);
     const fg = card(1);
     act(() => (fg.querySelector('.chat-tool-row') as HTMLElement).click());
     const why = fg.querySelector('.chat-subagent-why')!;
     expect(why.textContent).toBe('Why · Tier S, set by the caller: a search · Optimize For: Cost');
     expect(why.querySelector('.chat-subagent-why-more')).toBeNull();
-    expect(why.getAttribute('title')).toBeNull();
+    expect(await hoverTooltip(why)).toBeNull();
   });
 
   it("shows the result once when the child's own last message already says it", () => {
@@ -279,6 +294,54 @@ describe('the SubAgent block', () => {
     expect(text(card(5).querySelector('.chat-tool-meta'))).toBe('M · Opus 5.5 · medium');
   });
 
+  describe('with no runs to read (a share link)', () => {
+    const renderBare = (extra: RunEvent[]) =>
+      act(() =>
+        root.render(
+          <MemoryRouter>
+            <Transcript events={[...events, ...extra]} />
+          </MemoryRouter>,
+        ),
+      );
+    const wake = (status: string): RunEvent => {
+      const note =
+        `<orbit-subagent-finished>\n  SubAgent Write the backoff spec (run run2) finished: ${status}\n  (no result)\n` +
+        '  The control plane opened this turn for it.\n</orbit-subagent-finished>';
+      return { seq: 9, type: 'user', turnId: 'turn-9', ts: '2026-11-11T10:00:09.000Z', payload: { text: note, controlPlaneNote: note } };
+    };
+
+    it('spins a background run from its launch receipt, never checking it off before it ends', () => {
+      renderBare([]);
+      expect(card(5).querySelector('.chat-tool-status.running')).not.toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).toBeNull();
+      // A foreground call's own result is its end.
+      expect(card(1).querySelector('.chat-tool-status.ok')).not.toBeNull();
+    });
+
+    it('ends it as its terminal background_task says', () => {
+      renderBare([ev(8, 'background_task', { toolUseId: 'toolu_bg', status: 'completed' })]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
+      renderBare([ev(8, 'background_task', { toolUseId: 'toolu_bg', status: 'failed' })]);
+      expect(card(5).querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe('failed');
+      // Pre-beta.173 fallback toolUseId (`delegate_*`) still ends the card via subagentRunId.
+      renderBare([ev(8, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' })]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
+    });
+
+    it('ends it as its end turn says, which alone tells an interrupted run', () => {
+      renderBare([wake('INTERRUPTED')]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe('interrupted');
+    });
+
+    it('defers to the run where the page has read it', () => {
+      render([FG, BG_RUNNING], false);
+      expect(card(5).querySelector('.chat-tool-status.running')).not.toBeNull();
+    });
+  });
+
   it('draws the row before its run is read, with no meta and no Why', () => {
     render([]);
     const fg = card(1);
@@ -296,6 +359,45 @@ describe('subagentRuns helpers', () => {
     expect(
       delegateRunsSignature([...events, ev(9, 'background_task', { toolUseId: 'toolu_bg', status: 'completed' })]),
     ).toBe('1,4,5,6,9');
+    // Fallback toolUseId on background_task or an end outside the loaded launch window still moves the signature.
+    expect(
+      delegateRunsSignature([
+        ...events,
+        ev(9, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' }),
+      ]),
+    ).toBe('1,4,5,6,9');
+    expect(
+      delegateRunsSignature([ev(12, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' })]),
+    ).toBe('12');
+    // A recorded <orbit-subagent-finished> wake turn moves the signature even without a background_task (e.g. a remote run after parent restart).
+    const wakeNote =
+      '<orbit-subagent-finished>\n  SubAgent Write the backoff spec (run run2) finished: DONE\n  (no result)\n' +
+      '  The control plane opened this turn for it.\n</orbit-subagent-finished>';
+    expect(delegateRunsSignature([...events, ev(10, 'user', { text: wakeNote, controlPlaneNote: wakeNote })])).toBe('1,4,5,6,10');
+    expect(delegateRunsSignature([ev(10, 'user', { text: wakeNote, controlPlaneNote: wakeNote })])).toBe('10');
+    // Plain user text without a recorded controlPlaneNote is ignored.
+    expect(delegateRunsSignature([ev(10, 'user', { text: wakeNote })])).toBe('');
+  });
+
+  it('re-keys a run with a fallback delegate_* toolUseId onto its transcript call by runId without duplicating it', () => {
+    const fallbackRow = run({
+      runId: 'run2',
+      toolUseId: 'delegate_deadbeef',
+      status: 'DONE',
+      background: true,
+    });
+    const scrolledOut = run({
+      runId: 'run_old',
+      toolUseId: 'delegate_older',
+      status: 'DONE',
+      background: true,
+    });
+    const indexed = indexSubagentRuns([FG, fallbackRow, scrolledOut], events);
+    expect(indexed.size).toBe(3);
+    expect(indexed.get('toolu_fg')).toBe(FG);
+    expect(indexed.get('toolu_bg')).toBe(fallbackRow);
+    expect(indexed.has('delegate_deadbeef')).toBe(false);
+    expect(indexed.get('delegate_older')).toBe(scrolledOut);
   });
 
   it("adds ' · on <workspace>' to a remote run's meta, and leads a routed Why with the workspace's choice", () => {

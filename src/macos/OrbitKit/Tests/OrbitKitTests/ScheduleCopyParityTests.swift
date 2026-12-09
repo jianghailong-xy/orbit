@@ -128,15 +128,13 @@ final class ScheduleBoardPhraseTests: XCTestCase {
 
     func testCostsAllowedUsageAndMay() throws {
         for row in try rows("costs") {
-            let parts = ScheduleDisplay.costsParts(runsPerWeek: row["runsPerWeek"]!.intValue!,
-                                                   runLimitMinutes: row["runLimitMinutes"]!.intValue!)
+            let parts = ScheduleDisplay.costsParts(runsPerWeek: row["runsPerWeek"]!.intValue!)
             XCTAssertEqual(parts.text, row["text"]?.stringValue)
             XCTAssertEqual(parts.emphasis, row["emphasis"]?.stringValue)
             XCTAssertEqual(parts.before + parts.emphasis + parts.after, parts.text)
         }
         for row in try rows("allowed") {
-            XCTAssertEqual(ScheduleDisplay.allowedText(runsPerWeek: row["runsPerWeek"]!.intValue!,
-                                                       runLimitMinutes: row["runLimitMinutes"]!.intValue!),
+            XCTAssertEqual(ScheduleDisplay.allowedText(runsPerWeek: row["runsPerWeek"]!.intValue!),
                            row["text"]?.stringValue)
         }
         for row in try rows("usage") {

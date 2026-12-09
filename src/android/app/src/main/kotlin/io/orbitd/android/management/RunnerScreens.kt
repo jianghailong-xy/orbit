@@ -1,8 +1,22 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.composer.WelcomeCopy
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -70,17 +84,22 @@ import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.composer.EngineCopy
 import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.MachineSetupCopy
+import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.ManagedRunnerIdentity
+import io.orbitd.android.composer.ManagedRunnerCopy
 import io.orbitd.android.composer.ManagedRunnerNotice
+import io.orbitd.android.composer.ManagedRunnerUpdateLogic
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
+import io.orbitd.android.navigation.newWorkspaceRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +113,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -256,10 +277,11 @@ private fun styled(text: String, strong: List<String> = emptyList(), code: List<
 }
 
 /** Machines & models' machines (iOS 5e75edbde's Machines section): every runner — a row opens it, its handle reorders it and its ⋯ menu
- * removes it, with no Edit mode (iOS 91316c246). The managed runner is pinned above the reorderable rows. */
+ * removes it, with no Edit mode (iOS 91316c246). The managed runner is pinned above the reorderable rows. Without [remove] (Settings'
+ * Machines group, owner 2026-11-30) a row only opens its machine: no ⋯, no handle, no Move actions, so its lines keep the width. */
 @Composable
 internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) -> Unit, managed: ManagedRunner.Status? = null,
-                         remove: (JsonObject) -> Unit) {
+                         remove: ((JsonObject) -> Unit)?) {
     val scope = rememberCoroutineScope()
     var drag by remember { mutableStateOf<RunnerDrag?>(null) }
     val heights = remember { mutableStateMapOf<String, Int>() }
@@ -306,8 +328,8 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
                         translationY = if (pinned.isNotEmpty() && index == pinned.size) offset.coerceAtLeast(0f) else offset
                     }) {
                     RunnerRow(runner, model.workspacesOf(id), model.latestVersion, now, ManagedRunner.row(id, managed), isPinned, managedId,
-                        canMoveUp = index > pinned.size, canMoveDown = !isPinned && index < shown.lastIndex,
-                        open = { openRunner(id) }, remove = { remove(runner) },
+                        canMoveUp = remove != null && index > pinned.size, canMoveDown = remove != null && !isPinned && index < shown.lastIndex,
+                        open = { openRunner(id) }, remove = remove?.let { { it(runner) } },
                         move = { by -> scope.launch {
                             val at = current.indexOf(id)
                             if (at >= 0 && at + by in current.indices) {
@@ -316,7 +338,8 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
                                 model.reorder(pinnedIds + ids)
                             }
                         } },
-                        handle = Modifier.onGloballyPositioned { at -> list?.takeIf { it.isAttached }?.let { handles[id] = it.localBoundingBoxOf(at) } })
+                        handle = Modifier.onGloballyPositioned { at -> list?.takeIf { it.isAttached }?.let { handles[id] = it.localBoundingBoxOf(at) } },
+                        updateDot = isPinned && ManagedRunnerUpdateLogic.showsDot(managed))
                 }
             }
         }
@@ -340,14 +363,15 @@ internal data class RunnerDrag(val id: String, val order: List<String>, val offs
     }
 }
 
-/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it how many of them
- * run and how many of its engines are signed out, in amber, or where its engines stand (MachinesAndModels.machineLine); and, only when
- * something needs a person, the list's third line. A press opens it, its handle — the list's drag — moves it, and its ⋯ menu removes it
- * (iOS's swipe). TalkBack, which cannot drag, moves it with the row's Move up and Move down actions. */
+/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it where its engines
+ * stand (MachinesAndModels.machineLine) — or, when something needs a person, its first item in place of the engines' summary, only its
+ * words coloured and "+1" for the rest: no triangle, no third line (docs/mocks/machines-list-quiet-attention, A). A press opens it, its
+ * handle — the list's drag — moves it, and its ⋯ menu removes it (iOS's swipe). TalkBack, which cannot drag, moves it with the row's
+ * Move up and Move down actions. */
 @Composable
 private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: String?, now: Long, managed: ManagedRunner.Row?,
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
-                      remove: () -> Unit, move: (Int) -> Unit, handle: Modifier) {
+                      remove: (() -> Unit)?, move: (Int) -> Unit, handle: Modifier, updateDot: Boolean = false) {
     val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned)
     val name = RunnerPage.displayName(runner, managedId)
     var menu by remember { mutableStateOf(false) }
@@ -374,31 +398,51 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f), maxLines = 2, fontWeight = FontWeight.SemiBold.takeIf { pinned })
+                    // An older build is running and nothing is moving it yet: the machine row's update dot.
+                    if (updateDot) Box(Modifier.padding(horizontal = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .semantics { contentDescription = ManagedRunnerCopy.ROW_TITLE }.testTag("runner-update-dot"))
                     val slots = RunnerPage.slots(runner, now)
                     // The account's managed runner says the shared state's short label, never the heartbeat's Offline (D4).
                     if (managed != null) Text(managed.label, Modifier.testTag("managed-runner-label"), style = MaterialTheme.typography.bodySmall,
                         color = managedToneColour(managed.tone))
                     else if (slots != null) {
                         val (active, max) = slots
-                        Gauge(if (max > 0) active.toFloat() / max else 0f, if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
+                        // Blue even when every slot is taken: a busy machine is not a fault in the list
+                        // (docs/mocks/machines-list-quiet-attention). The machine's own page still turns its gauge amber.
+                        Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                // The asleep line is a whole sentence: it wraps rather than being cut.
-                Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
-                    maxLines = if (managed?.detail != null) 2 else 1)
-                RunnerPage.listAttentionLine(items)?.let { line ->
-                    Text("⚠ $line", style = MaterialTheme.typography.bodySmall, color = Ink.tone(RunnerPage.listTone(items) ?: "warn"), maxLines = 2)
+                // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
+                // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
+                val detail = managed?.detail
+                val attention = MachinesAndModels.attentionLine(runner, items)
+                if (detail != null) {
+                    // The asleep line is a whole sentence: it wraps rather than being cut.
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else if (attention != null) {
+                    // Only its words are coloured.
+                    val ink = Ink.tone(RunnerPage.listTone(items) ?: "warn")
+                    Text(buildAnnotatedString {
+                        append(attention.lead)
+                        withStyle(SpanStyle(color = ink)) { append(attention.attention) }
+                        attention.more?.let { append(" $it") }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else {
+                    Text(MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                 }
             }
         }
-        Box {
+        if (remove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
             }
         }
         // The handle a row is dragged by; the drag itself is the list's.
-        if (!pinned) Box(handle.size(48.dp).testTag("runner-handle:${runner.text("id")}").clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        // An open-only row (Settings) says it goes somewhere with iOS's disclosure chevron.
+        if (remove == null) Icon(painterResource(R.drawable.ic_chevron_forward), null,
+            Modifier.padding(start = 8.dp).size(14.dp).testTag("runner-chevron:${runner.text("id")}"), tint = Ink.muted)
+        if (remove != null && !pinned) Box(handle.size(48.dp).testTag("runner-handle:${runner.text("id")}").clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_reorder), null, tint = Ink.muted)
         }
     }
@@ -409,10 +453,10 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
 fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revision: Long, open: (OrbitRoute) -> Unit,
                  back: () -> Unit, openWorkspace: (String) -> Unit) {
     when {
-        runnerId == null -> MachinesAndModelsPage(api, revision, open)
+        runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
         record == "name" -> RunnerNamePage(api, runnerId, revision, back)
         record?.startsWith("engine:") == true -> RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open)
-        else -> RunnerDetail(api, runnerId, revision, open, back, openWorkspace)
+        else -> RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace)
     }
 }
 
@@ -424,14 +468,15 @@ private fun RunnerGone(title: String) {
     }
 }
 
-/** RunnerDetailContent: Needs Attention, Capacity, Engines, Workspaces, About, then rotate and remove. */
+/** RunnerDetailContent: Needs Attention, Capacity, Engines, Workspaces, its approved terminals, About, then rotate and remove. */
 @Composable
-private fun RunnerDetail(api: ManagementApi, id: String, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
+private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
     val resumed = rememberResumed()
     val now = rememberNow()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val uri = LocalUriHandler.current
     val notice = remember { Notice() }
     LaunchedEffect(model, revision, resumed) {
         if (!resumed) return@LaunchedEffect
@@ -439,6 +484,10 @@ private fun RunnerDetail(api: ManagementApi, id: String, revision: Long, open: (
         // A machine checks in every 30s: read it again while its page is up.
         while (true) { delay(15_000); model.load(); model.loadSessionCounts() }
     }
+    val terminalStore = remember(api) { TerminalRequestStore.of(api) }
+    val terminals = rememberLiveTerminalRequests(terminalStore)
+    // Opened from a terminal's notice ([record] `terminal:<id>`): that card is lit for a moment.
+    val litTerminal = TerminalNeedsYou.requestOf(record)
     // The account's managed runner: its state's label in the head and the banner at the top; nothing is read without the capability.
     val managedReader = rememberManagedRunner(api, ask = true)
     FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
@@ -488,8 +537,13 @@ private fun RunnerDetail(api: ManagementApi, id: String, revision: Long, open: (
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             RunnerHead(runner, now, managedRow)
             managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
+            // This machine's terminals asking to be approved, under its head (docs/mocks/waiting-on-you-removal/02 ①).
+            TerminalRequestStore.on(terminals, id).takeIf { it.isNotEmpty() }?.let {
+                FormSection(TerminalNeedsYou.TO_APPROVE) { TerminalRequestCards(it, terminalStore, litTerminal, notice::show) }
+            }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
-            if (!managedWaiting) RunnerPage.updateCard(runner, now)?.let { card ->
+            if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show)
+            else if (!managedWaiting) RunnerPage.updateCard(runner, now)?.let { card ->
                 // Update Now… interrupts the turns in flight on a runner that takes it (available, draining, postponed); an older one's
                 // postponed card keeps the Update Now… that ends the postponement through Update Runner Now.
                 val updateNow = RunnerUpdateNow.offered(runner)
@@ -575,7 +629,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, revision: Long, open: (
                 engineRows.forEachIndexed { index, health ->
                     if (index > 0) HorizontalDivider()
                     EngineRow(runner, health, offline, now, checking = id in model.regionChecking, checkAgain = ::checkRegion,
-                        dismissing = dismissing, dismiss = { dismissUpdateWarning(health.text("engine")) }) {
+                        dismissing = dismissing, dismiss = { dismissUpdateWarning(health.text("engine")) },
+                        addKey = { runCatching { uri.openUri(api.handle.account.server.trimEnd('/') + EngineCopy.DEEPSEEK_CONNECT_PATH) } }) {
                         open(OrbitRoute(Destination.RUNNER, id, recordId = "engine:${health.text("engine")}"))
                     }
                 }
@@ -609,7 +664,20 @@ private fun RunnerDetail(api: ManagementApi, id: String, revision: Long, open: (
                         WorktreeIsolationSwitch(api, workspace, reload = { model.load() }, failed = notice::show)
                     }) { openWorkspace(workspace.text("id")) }
                 }
+                // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet, Start a
+                // session above is the way to its first.
+                if (workspaces.isNotEmpty()) {
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(newWorkspaceRoute(id, hasWorkspace = true, Origin.LIST)) }
+                        .padding(vertical = 10.dp).testTag("machine-new-workspace"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(painterResource(R.drawable.ic_add_circle), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(NewWorkspaceCopy.NEW_WORKSPACE, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
+            // The terminals approved on this machine, with Revoke (docs/mocks/terminals-on-machine-page); nothing while it has none.
+            MachineTerminals(api, id, notice, reread = terminals)
             FormSection(RunnerCopy.ABOUT, footer = if (runner.bool("runsAsRoot") == true) RunnerCopy.ROOT_NO_BYPASS else null) {
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -682,7 +750,7 @@ private fun RunnerHead(runner: JsonObject, now: Long, managed: ManagedRunner.Row
                     if (line.startsWith(word)) addStyle(SpanStyle(color = wordColor, fontWeight = FontWeight.Medium), 0, word.length)
                 }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
-            RunnerPage.hostLine(runner, managed = managed != null || RunnerPage.isManaged(runner)).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
+            RunnerPage.headLine(runner, managed = managed != null || RunnerPage.isManaged(runner)).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
         }
     }
 }
@@ -805,7 +873,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
             Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 10.dp)) {
                 Text(RunnerCopy.KEEP_FREE, Modifier.weight(1f)); Text(RunnerPage.keepFreeLabel(current), color = Ink.muted)
             }
-            DropdownMenu(expanded, { expanded = false }) {
+            OrbitDropdownMenu(expanded, { expanded = false }) {
                 RunnerPage.keepFreeChoices(current).forEach { (mb, label) ->
                     DropdownMenuItem(text = { Text(label) }, trailingIcon = if (mb == current) { { Text("✓") } } else null, onClick = {
                         expanded = false
@@ -825,7 +893,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
  * Region not supported, reads no usage and names no next account, and offers Check Again in Sign In's place: a press of its own. */
 @Composable
 private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, now: Long, checking: Boolean, checkAgain: () -> Unit,
-                      dismissing: Boolean, dismiss: () -> Unit, open: () -> Unit) {
+                      dismissing: Boolean, dismiss: () -> Unit, addKey: () -> Unit, open: () -> Unit) {
     val engine = health.text("engine")
     val installed = health.bool("installed") == true
     val status = RunnerPage.engineStatus(health, runner)
@@ -861,6 +929,16 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             cursorHint?.let { Text(it, Modifier.testTag("cursor-state-hint"), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             if (RunnerPage.claudeRegionBlocked(runner, engine)) Box(Modifier.testTag("engine-row:$engine:check-again")) {
                 AttentionButton(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE, enabled = !offline && !checking, onClick = checkAgain)
+            }
+            // DeepSeek Harness runs on the account's DeepSeek keys: where it is ready, Add key opens the web's form for one. The keys are
+            // the account's, so an offline machine doesn't hold it.
+            else if (engine == ProviderEngines.DSH && status?.first == RunnerCopy.USES_API_KEYS) Box(Modifier.testTag("engine-row:dsh:add-key")) {
+                // The API keys list's "+ Add key": a blue text link, not a filled press (provider-engine-decoupling board).
+                TextButton(onClick = addKey, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+                    Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(RunnerCopy.ADD_KEY, style = MaterialTheme.typography.labelLarge)
+                }
             }
             else if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             else if (RunnerPage.needsSignIn(health, runner)) Text(RunnerCopy.SIGN_IN, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))
@@ -952,6 +1030,15 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
     var renaming by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
     var removing by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
     var pausing by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
+    // Set as default (Claude Code, added accounts): the runner swaps that login with the one in ~/.claude, after any turn in progress on
+    // either account ends. One swap per runner at a time; busy from the press until the list says where it stands.
+    var settingDefault by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
+    var swapPressing by remember(id, engine) { mutableStateOf(false) }
+    // Default's Sign out…: the first question, then — once the runner refuses over sessions running on Default — the second, which resends
+    // with force. [signOutSent] is this page's own request awaiting the runner's word in the list's `accountRemove`.
+    var signingOut by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
+    var forcingSignOut by remember { mutableStateOf<RunnerPage.AccountLine?>(null) }
+    var signOutSent by remember(id, engine) { mutableStateOf(false) }
     fun show(failure: String?) { failure?.let(notice::show) }
     fun closeSignIn() { signingIn = null; landedHere = null; scope.launch { model.load() } }
     // Said for a moment, then read again now rather than on the next pass.
@@ -1037,10 +1124,13 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
                             foldsBack = signingIn == line.id && landedHere == line.id && line.auth == "yes" && RunnerPage.loginExpiresLine(line, now) == null,
                             signIn = { signingIn = line.id }, close = ::closeSignIn, landed = { landed(line.id) },
                             rename = { renaming = line }, remove = { removing = line }, pause = { pausing = line },
+                            signOut = if (RunnerPage.offersSignOut(engine, line, runner)) { { signingOut = line } } else null,
+                            setDefault = if (RunnerPage.offersSetDefault(engine, line)) { { settingDefault = line } } else null,
+                            setDefaultBlocked = RunnerPage.setDefaultBlocked(runner, offline, swapPressing),
                             resume = { scope.launch { show(pause(line, null)) } }, openSession = ::openSession)
                     }
                     // A Default removed from Orbit ends the accounts that remain, with the way back.
-                    RunnerPage.removedDefault(health)?.let { removed ->
+                    RunnerPage.removedDefault(health)?.takeIf(RunnerPage::removedDefaultShown)?.let { removed ->
                         HorizontalDivider()
                         RemovedDefaultRow(RunnerPage.removedDefaultLine(removed), busy = restoring) { useAgain(RunnerPage.removedDefaultName(removed)) }
                     }
@@ -1119,6 +1209,51 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
             } }) { Text("Remove", color = Ink.red) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
     }
+    settingDefault?.let { line ->
+        val question = health?.let { RunnerPage.setDefaultQuestion(runner, it, line) }
+        if (question != null) AlertDialog(onDismissRequest = { settingDefault = null }, title = { Text(question.first) }, text = { Text(question.second) },
+            confirmButton = { TextButton(onClick = { settingDefault = null; scope.launch {
+                swapPressing = true
+                model.press { api.post("runners/$id/accounts/$engine/${line.id}/set-default") }?.let {
+                    notice.show("${RunnerAccountCopy.setDefaultFailed(line.name)} — $it")
+                    model.load()
+                }
+                swapPressing = false
+            } }) { Text(RunnerAccountCopy.SET_DEFAULT_CONFIRM) } },
+            dismissButton = { TextButton(onClick = { settingDefault = null }) { Text("Cancel") } })
+    }
+    // The runner's word on this page's own sign-out: sessions running on Default raise the second question; any other end settles it.
+    val signOutState = runner.obj("accountRemove")
+    LaunchedEffect(signOutState) {
+        if (!signOutSent || signOutState == null || signOutState.str("engine") != engine || signOutState.str("account") != "default" ||
+            signOutState.str("status") == "pending") return@LaunchedEffect
+        signOutSent = false
+        if (signOutState.str("status") == "failed" && RunnerPage.inUseSessions(signOutState, engine, "default").isNotEmpty()) {
+            forcingSignOut = health?.let { RunnerPage.accountLines(it, EngineAccounts.usage(engine, runner)) }?.firstOrNull { it.isDefault }
+        }
+    }
+    fun signOut(line: RunnerPage.AccountLine, force: Boolean) = scope.launch {
+        signOutSent = true
+        model.press { api.post("runners/$id/accounts/$engine/default/sign-out", buildJsonObject { put("force", force) }) }?.let {
+            signOutSent = false
+            notice.show("${RunnerAccountCopy.defaultSignOutFailed(line.name)} — $it")
+        }
+    }
+    signingOut?.let { line ->
+        val question = RunnerPage.signOutQuestion(runner, engine, line)
+        AlertDialog(onDismissRequest = { signingOut = null }, title = { Text(question.first) }, text = { Text(question.second) },
+            confirmButton = { TextButton(onClick = { signingOut = null; signOut(line, false) }, modifier = Modifier.testTag("sign-out-confirm")) {
+                Text(RunnerAccountCopy.DEFAULT_SIGN_OUT_CONFIRM, color = Ink.red) } },
+            dismissButton = { TextButton(onClick = { signingOut = null }) { Text("Cancel") } })
+    }
+    forcingSignOut?.let { line ->
+        val count = RunnerPage.inUseSessions(runner.obj("accountRemove"), engine, line.id).size
+        val question = RunnerPage.signOutAgainQuestion(line, count)
+        AlertDialog(onDismissRequest = { forcingSignOut = null }, title = { Text(question.first) }, text = { Text(question.second) },
+            confirmButton = { TextButton(onClick = { forcingSignOut = null; signOut(line, true) }, modifier = Modifier.testTag("sign-out-force")) {
+                Text(RunnerAccountCopy.DEFAULT_SIGN_OUT_CONFIRM, color = Ink.red) } },
+            dismissButton = { TextButton(onClick = { forcingSignOut = null }) { Text("Cancel") } })
+    }
     pausing?.let { line -> AccountPauseDialog(line.name, PAUSE_SCOPE, onDismiss = { pausing = null }) { minutes -> pause(line, minutes) } }
 }
 
@@ -1175,14 +1310,16 @@ private const val PAUSE_SCOPE = "Personal account · This runner. Paused session
  * One account: its name — NEXT beside it where a new session starts on it ([next]) — and where it lives, where it stands,
  * its windows — a login about to lapse, a pause, what being signed out costs — and its way (back) in where it is out. Its
  * presses are its ⋯ menu's (the swipe iOS gives it): Rename…, Sign In Again, Pause… or Resume Now and Change Duration…,
- * Remove… where it is [removable] — an added one, and Default while another account stays. None reach an offline machine but
+ * Set as default on an added Claude Code account ([setDefault]), Remove… where it is [removable] — an added one, and Default
+ * while another account stays. None reach an offline machine but
  * Rename…, the pause and Default's Remove…, which Orbit keeps.
  */
 @Composable
 private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, line: RunnerPage.AccountLine, offline: Boolean, now: Long,
                        signingIn: Boolean, next: Boolean, canPause: Boolean, alone: Boolean, removable: Boolean, foldsBack: Boolean, signIn: () -> Unit,
                        close: () -> Unit, landed: () -> Unit, rename: () -> Unit, remove: () -> Unit, pause: () -> Unit, resume: () -> Unit,
-                       openSession: (String) -> Unit, regionBlocked: Boolean = false) {
+                       openSession: (String) -> Unit, regionBlocked: Boolean = false, setDefault: (() -> Unit)? = null,
+                       setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null) {
     val windows = RunnerPage.accountWindows(runner, engine, line.id)
     val removal = RunnerPage.removal(runner.obj("accountRemove"), engine, line.id)
     val paused = RunnerPage.isPaused(line.pausedUntil, now)
@@ -1209,7 +1346,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
             else RunnerPage.authStatus(line.auth)?.let { (text, tone) -> Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.tone(tone)) }
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${line.name}" }) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(AccountCopy.RENAME) }, onClick = { menu = false; rename() })
                     if (line.auth == "yes" && !line.envKey && canSignIn) DropdownMenuItem(text = { Text(AccountCopy.SIGN_IN_AGAIN) },
                         enabled = !signInBlocked, onClick = { menu = false; signIn() })
@@ -1219,10 +1356,23 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                             DropdownMenuItem(text = { Text(AccountCopy.CHANGE_DURATION) }, onClick = { menu = false; pause() })
                         } else if (line.auth == "yes") DropdownMenuItem(text = { Text(AccountCopy.PAUSE) }, onClick = { menu = false; pause() })
                     }
+                    // What it does under its name, or why it can't be chosen now.
+                    if (setDefault != null) DropdownMenuItem(text = {
+                        Column {
+                            Text(RunnerAccountCopy.SET_DEFAULT)
+                            Text(setDefaultBlocked ?: RunnerAccountCopy.SET_DEFAULT_HINT, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+                        }
+                    }, enabled = setDefaultBlocked == null, modifier = Modifier.testTag("account-set-default"), onClick = { menu = false; setDefault() })
+                    if (signOut != null) {
+                        OrbitMenuDivider()
+                        DropdownMenuItem(text = { Text(RunnerAccountCopy.DEFAULT_SIGN_OUT, color = if (RunnerPage.canSignOut(offline, removal?.first == true)) Ink.red else Ink.muted) },
+                            enabled = RunnerPage.canSignOut(offline, removal?.first == true), modifier = Modifier.testTag("account-sign-out"),
+                            onClick = { menu = false; signOut() })
+                    }
                     if (removable) {
                         // Default comes off Orbit's list, not the machine: nothing goes to the runner, so it is offered offline too.
                         val enabled = line.isDefault || !offline
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = if (enabled) Ink.red else Ink.muted) }, enabled = enabled,
                             onClick = { menu = false; remove() })
                     }
@@ -1253,10 +1403,28 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
         RunnerPage.movingLine(runner.obj("accountRemove"), engine, line.id)?.let {
             Text(it, Modifier.testTag("account-moving"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
+        // Becoming the Default: said under the account, as a removal's move is, until the swap is done.
+        RunnerPage.settingDefaultLine(runner, line)?.let {
+            Text(it, Modifier.testTag("account-setting-default"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+        }
+        // The machine could not swap the logins, and put both back: its reason, as a refused removal's.
+        RunnerPage.failedSwap(runner, line)?.let { failed ->
+            Column(Modifier.testTag("account-swap-failed")) {
+                Text(RunnerAccountCopy.setDefaultFailed(line.name), style = MaterialTheme.typography.labelMedium, color = Ink.red)
+                failed.str("message")?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
+                Text(RunnerAccountCopy.SET_DEFAULT_UNCHANGED, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+            }
+        }
         // Refused over sessions running in it: those sessions, each a way to it, in place of the machine's sentence.
         val inUse = RunnerPage.inUseSessions(runner.obj("accountRemove"), engine, line.id)
-        if (inUse.isNotEmpty()) AccountInUse(engine, inUse, openSession)
+        if (line.isDefault && removal?.first == true && RunnerPage.offersSignOut(engine, line, runner)) {
+            Text(RunnerAccountCopy.DEFAULT_SIGNING_OUT, Modifier.testTag("account-signing-out"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+        }
+        if (inUse.isNotEmpty() && !line.isDefault) AccountInUse(engine, inUse, openSession)
+        else if (inUse.isNotEmpty()) Text(RunnerPage.signOutInUse(line.name, inUse.size), style = MaterialTheme.typography.labelMedium, color = Ink.red)
         else removal?.second?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
+        // A refusal the provider stated, or runs that would not start: why Orbit passes over this account, with Check again.
+        runner.text("id").takeIf { it.isNotEmpty() }?.let { AccountHealthLine(api, it, engine, line.id) }
         if (signingIn) RunnerSignInCard(api, runner, engine, account = line.signInAccount, autoStart = true, onClose = close, onSignedIn = landed)
         else {
             // Paused is the row's state; Resume and a new duration are its menu's.
@@ -1648,8 +1816,34 @@ private fun PasteBack(relay: SignInRelay, page: String?, open: (String) -> Unit,
 }
 
 /** AddRunnerSheet: the install command, waiting for the new machine, and approving or denying one with no browser. */
+/**
+ * The sentence for the agent already on that computer (docs/mocks/add-runner-with-agent): it installs Orbit, registers in the background
+ * and brings the person the approval. Copy, or Share to the computer it has to reach. A new account's welcome card's first step, and Add a
+ * machine's first section; iOS AgentSetupPromptBox.
+ */
 @Composable
-internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (String) -> Unit) {
+internal fun AgentSetupPromptBox(origin: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prompt = WelcomeCopy.welcomeAgentPrompt(origin)
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SelectionContainer { Text(prompt, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { copyText(context, "Agent prompt", prompt); copied = true }) {
+                Text(if (copied) "Copied" else WelcomeCopy.WELCOME_COPY_PROMPT)
+            }
+            FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, prompt), null)) }) { Text(RunnerCopy.SHARE) }
+        }
+    }
+}
+
+/** [enrollCode]: the code an `/enroll?code=…` link carried — the dialog is then that one machine's approval (the web's /enroll page),
+ * looked up at once, and none of the ways to set up a new one. */
+@Composable
+internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCode: String? = null, open: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1657,7 +1851,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
     var copied by remember { mutableStateOf(false) }
     var baseline by remember { mutableStateOf<Set<String>?>(null) }
     var arrived by remember { mutableStateOf<JsonObject?>(null) }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf(enrollCode.orEmpty()) }
     var lookedUp by remember { mutableStateOf<String?>(null) }
     var device by remember { mutableStateOf<JsonObject?>(null) }
     var looking by remember { mutableStateOf(false) }
@@ -1665,11 +1859,15 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
     var deciding by remember { mutableStateOf(false) }
     var approved by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
+    /** The link's request no longer exists: past its ten minutes, used, or decided by another account (a 404). */
+    var gone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    /** A 404 on a link's request opens the expired page, as the web /enroll page does, not the server's sentence. */
+    fun failed(e: Exception) { if (enrollCode != null && e is ApiError && e.status == 404) gone = true else message = personalFailure(e) }
     val command = RunnerPage.installCommand(platform, RunnerPage.origin(api.handle.account.server))
     LaunchedEffect(model) {
-        // No push says a runner came online, so the list is read until one does.
-        while (true) {
+        // No push says a runner came online, so the list is read until one does. An approval by link waits for no new runner.
+        while (enrollCode == null) {
             model.load()
             if (baseline != null) { if (arrived == null) arrived = RunnerPage.newlyOnline(model.runners, baseline!!) }
             else if (model.loaded && !model.failed) baseline = model.runners.filter { it.bool("online") == true }.map { it.text("id") }.toSet()
@@ -1678,13 +1876,13 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
     }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     fun lookUp(userCode: String) {
-        lookedUp = userCode; device = null; approved = false; denied = false; message = null; looking = true
+        lookedUp = userCode; device = null; approved = false; denied = false; gone = false; message = null; looking = true
         scope.launch {
             try {
                 val info = api.get("runners/device/$userCode").jsonObject
                 if (lookedUp == userCode) { device = info; approved = info.str("status") == "APPROVED"; denied = info.str("status") == "DENIED" }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (lookedUp == userCode) message = personalFailure(e) }
+            catch (e: Exception) { if (lookedUp == userCode) failed(e) }
             finally { looking = false }
         }
     }
@@ -1697,89 +1895,282 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
             try {
                 api.post("runners/device/$userCode/${if (approve) "approve" else "deny"}")
                 if (lookedUp == userCode) { if (approve) approved = true else denied = true }
+                // The runner the approval minted, for a link's Start a session.
+                if (approve && enrollCode != null) runCatching { api.get("runners/device/$userCode").jsonObject }.getOrNull()
+                    ?.takeIf { lookedUp == userCode }?.let { device = it }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (lookedUp == userCode) message = personalFailure(e) }
+            catch (e: Exception) { if (lookedUp == userCode) failed(e) }
             finally { deciding = false }
         }
     }
     LaunchedEffect(code) { RunnerPage.deviceCode(code)?.takeIf { it != lookedUp }?.let(::lookUp) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            // A link's page: the login's faint wash of blue from the top, as the web /enroll page has.
+            val wash = if (enrollCode == null) Modifier else Modifier.background(
+                Brush.verticalGradient(0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.07f), 0.5f to Color.Transparent))
+            Column(Modifier.fillMaxSize().then(wash).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(RunnerCopy.ADD, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    // A link's page carries its own title, large, under the mark.
+                    Text(if (enrollCode == null) RunnerCopy.ADD else "", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
-                Text(RunnerCopy.ADD_LEAD, Modifier.padding(vertical = 12.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
-                        SegmentedButton(selected = platform == choice, onClick = { platform = choice },
-                            shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
+                if (enrollCode != null) EnrollLinkPage(lookedUp ?: enrollCode, device, looking, gone, approved, denied, deciding, message,
+                    decide = ::decide, retry = { lookUp(lookedUp ?: enrollCode) }, start = open)
+                else {
+                    // The agent already on the new machine does the setup, first (the web's Add a machine page).
+                    Text(RunnerCopy.ASK_AGENT, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(RunnerCopy.ASK_AGENT_HELP, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AgentSetupPromptBox(RunnerPage.origin(api.handle.account.server), Modifier.padding(top = 8.dp))
+                    Text(RunnerCopy.RUN_YOURSELF, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+                    // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
+                    Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
+                            SegmentedButton(selected = platform == choice, onClick = { platform = choice },
+                                shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
+                        }
                     }
-                }
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
-                        color = Color.White, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { copyText(context, "Install command", command); copied = true }) { Text(if (copied) "Copied" else RunnerCopy.COPY) }
-                        FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, command), null)) }) { Text(RunnerCopy.SHARE) }
+                    if (platform == "Windows") Text(RunnerCopy.WINDOWS_NOTE, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp).testTag("windows-note"))
+                    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
+                            color = Color.White, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { copyText(context, "Install command", command); copied = true }) { Text(if (copied) "Copied" else RunnerCopy.COPY) }
+                            FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, command), null)) }) { Text(RunnerCopy.SHARE) }
+                        }
                     }
-                }
-                FormSection {
-                    val newRunner = arrived
-                    if (newRunner != null) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("✓ Runner online — “${RunnerPage.displayName(newRunner)}” is ready", color = Ink.green, fontWeight = FontWeight.SemiBold)
-                        Text(MachineSetupCopy.REGISTER_NEXT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                        Button(onClick = { open(newRunner.text("id")) }) { Text(MachineSetupCopy.START_A_SESSION) }
-                    } else Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(RunnerCopy.WAITING_FOR_NEW)
+                    FormSection {
+                        val newRunner = arrived
+                        if (newRunner != null) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("✓ Runner online — “${RunnerPage.displayName(newRunner)}” is ready", color = Ink.green, fontWeight = FontWeight.SemiBold)
+                            Text(MachineSetupCopy.REGISTER_NEXT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                            Button(onClick = { open(newRunner.text("id")) }) { Text(MachineSetupCopy.START_A_SESSION) }
+                        } else Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(RunnerCopy.WAITING_FOR_NEW)
+                        }
                     }
-                }
-                FormSection(RunnerCopy.NO_BROWSER, footer = RunnerCopy.DEVICE_CODE_FOOTER) {
-                    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(RunnerCopy.DEVICE_CODE) },
-                        placeholder = { Text(RunnerCopy.DEVICE_CODE_PLACEHOLDER) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { code.trim().uppercase().takeIf { it.isNotEmpty() }?.let { lookUp(RunnerPage.deviceCode(it) ?: it) } }))
-                    if (looking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    device?.let { info ->
-                        val name = info.text("name")
-                        Row(Modifier.padding(vertical = 6.dp)) { Text("Runner", Modifier.weight(1f)); Text(name, color = Ink.muted) }
-                        info.str("hostname")?.takeIf { it.isNotEmpty() && it != name }?.let { host ->
-                            Row(Modifier.padding(vertical = 6.dp)) { Text(RunnerCopy.ABOUT_HOSTNAME, Modifier.weight(1f)); Text(host, color = Ink.muted) }
-                        }
-                        (info["labels"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotEmpty() }?.let { labels ->
-                            Row(Modifier.padding(vertical = 6.dp)) { Text("Labels", Modifier.weight(1f)); Text(labels.joinToString(", "), color = Ink.muted) }
-                        }
-                        if (approved) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("✓ ${RunnerCopy.DEVICE_APPROVED}", color = Ink.green, fontWeight = FontWeight.SemiBold)
-                            Text(RunnerCopy.deviceApprovedDetail(name), color = Ink.green, style = MaterialTheme.typography.labelMedium)
-                        }
-                        else if (denied) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("✕ ${RunnerCopy.DEVICE_DENIED}", color = Ink.muted, fontWeight = FontWeight.SemiBold)
-                            Text(RunnerCopy.DEVICE_DENIED_DETAIL, color = Ink.muted, style = MaterialTheme.typography.labelMedium)
-                        }
-                        else {
-                            val conflict = info.bool("nameConflict") == true
-                            if (conflict) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(RunnerCopy.deviceNameTaken(name), color = Ink.amber, fontWeight = FontWeight.SemiBold)
-                                Text(RunnerPage.deviceNameTakenDetail(info, System.currentTimeMillis()), color = Ink.amber,
-                                    style = MaterialTheme.typography.labelMedium)
+                    FormSection(RunnerCopy.NO_BROWSER, footer = RunnerCopy.DEVICE_CODE_FOOTER) {
+                        OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(RunnerCopy.DEVICE_CODE) },
+                            placeholder = { Text(RunnerCopy.DEVICE_CODE_PLACEHOLDER) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { code.trim().uppercase().takeIf { it.isNotEmpty() }?.let { lookUp(RunnerPage.deviceCode(it) ?: it) } }))
+                        if (looking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        device?.let { info ->
+                            val name = info.text("name")
+                            Row(Modifier.padding(vertical = 6.dp)) { Text("Runner", Modifier.weight(1f)); Text(name, color = Ink.muted) }
+                            info.str("hostname")?.takeIf { it.isNotEmpty() && it != name }?.let { host ->
+                                Row(Modifier.padding(vertical = 6.dp)) { Text(RunnerCopy.ABOUT_HOSTNAME, Modifier.weight(1f)); Text(host, color = Ink.muted) }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(enabled = !deciding, onClick = { decide(approve = true) },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = if (conflict) Ink.red else MaterialTheme.colorScheme.primary)) {
-                                    Text(if (conflict) RunnerCopy.REREGISTER else RunnerCopy.APPROVE)
+                            (info["labels"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotEmpty() }?.let { labels ->
+                                Row(Modifier.padding(vertical = 6.dp)) { Text("Labels", Modifier.weight(1f)); Text(labels.joinToString(", "), color = Ink.muted) }
+                            }
+                            if (approved) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("✓ ${RunnerCopy.DEVICE_APPROVED}", color = Ink.green, fontWeight = FontWeight.SemiBold)
+                                Text(RunnerCopy.deviceApprovedDetail(name), color = Ink.green, style = MaterialTheme.typography.labelMedium)
+                            }
+                            else if (denied) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("✕ ${RunnerCopy.DEVICE_DENIED}", color = Ink.muted, fontWeight = FontWeight.SemiBold)
+                                Text(RunnerCopy.DEVICE_DENIED_DETAIL, color = Ink.muted, style = MaterialTheme.typography.labelMedium)
+                            }
+                            else {
+                                val conflict = info.bool("nameConflict") == true
+                                if (conflict) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(RunnerCopy.deviceNameTaken(name), color = Ink.amber, fontWeight = FontWeight.SemiBold)
+                                    Text(RunnerPage.deviceNameTakenDetail(info, System.currentTimeMillis()), color = Ink.amber,
+                                        style = MaterialTheme.typography.labelMedium)
                                 }
-                                TextButton(enabled = !deciding, onClick = { decide(approve = false) }) { Text(RunnerCopy.DENY) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(enabled = !deciding, onClick = { decide(approve = true) },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = if (conflict) Ink.red else MaterialTheme.colorScheme.primary)) {
+                                        Text(if (conflict) RunnerCopy.REREGISTER else RunnerCopy.APPROVE)
+                                    }
+                                    TextButton(enabled = !deciding, onClick = { decide(approve = false) }) { Text(RunnerCopy.DENY) }
+                                }
                             }
                         }
+                        message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
                     }
-                    message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
                 }
             }
         }
+    }
+}
+
+/** How a link's request stands, as the mark's badge says it. */
+private enum class EnrollMarkState { PENDING, APPROVED, DENIED, EXPIRED }
+
+/**
+ * The request an `/enroll?code=…` link carried, drawn as the web /enroll page draws it (EnrollPage.tsx, and iOS AddRunnerSheet's
+ * linkPage): the machine and the account it joins with a line between them that says how it went, a title, the lines under it, and what
+ * to press — centred, not in form rows. A request that is gone says the link has expired and offers `orbit register` to copy.
+ */
+@Composable
+private fun EnrollLinkPage(code: String, device: JsonObject?, looking: Boolean, gone: Boolean, approved: Boolean, denied: Boolean,
+                           deciding: Boolean, message: String?, decide: (Boolean) -> Unit, retry: () -> Unit, start: (String) -> Unit) {
+    val mark = when { gone -> EnrollMarkState.EXPIRED; approved -> EnrollMarkState.APPROVED; denied -> EnrollMarkState.DENIED
+        else -> EnrollMarkState.PENDING }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("enroll-link-page"), horizontalAlignment = Alignment.CenterHorizontally) {
+        EnrollMark(mark, Modifier.padding(top = 64.dp, bottom = 44.dp))
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        @Composable fun title(text: String) = Text(text, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            textAlign = TextAlign.Center)
+        @Composable fun lead(text: String, strong: String? = null) = Text(enrollStyled(text, strong), Modifier.padding(top = 10.dp),
+            color = muted, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        val info = device
+        when {
+            gone -> {
+                title(RunnerCopy.ENROLL_EXPIRED)
+                lead(RunnerCopy.ENROLL_EXPIRED_DETAIL)
+                RegisterCommandChip(Modifier.padding(top = 28.dp))
+            }
+            info != null && approved -> {
+                val name = info.text("name")
+                title(RunnerCopy.DEVICE_APPROVED)
+                lead(RunnerCopy.deviceApprovedDetail(name), strong = name)
+                Text(MachineSetupCopy.REGISTER_NEXT, Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
+                    .background(enrollFill()).padding(14.dp), color = muted,
+                    style = MaterialTheme.typography.bodySmall)
+                info.str("runnerId")?.let { runnerId ->
+                    Button(onClick = { start(runnerId) }, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 50.dp)) {
+                        Text(MachineSetupCopy.START_A_SESSION)
+                    }
+                }
+            }
+            info != null && denied -> {
+                title(RunnerCopy.DEVICE_DENIED)
+                lead(RunnerCopy.DEVICE_DENIED_DETAIL)
+            }
+            info != null -> {
+                val name = info.text("name")
+                val conflict = info.bool("nameConflict") == true
+                title(if (conflict) RunnerCopy.ENROLL_REREGISTER_TITLE else RunnerCopy.ENROLL_TITLE)
+                lead(RunnerCopy.ENROLL_LEAD)
+                SelectionContainer {
+                    Text(info.str("userCode") ?: code, Modifier.padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
+                        .background(enrollFill()).padding(horizontal = 22.dp, vertical = 12.dp),
+                        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
+                }
+                Text(RunnerCopy.ENROLL_CODE_HINT, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
+                    .background(enrollFill()).padding(horizontal = 14.dp)) {
+                    @Composable fun fact(label: String, value: String, strong: Boolean = false) =
+                        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                            Text(label, Modifier.weight(1f), color = muted)
+                            Text(value, fontWeight = if (strong) FontWeight.SemiBold else null, textAlign = TextAlign.End)
+                        }
+                    fact("Machine", name, strong = true)
+                    info.str("hostname")?.takeIf { it.isNotEmpty() && it != name }?.let { HorizontalDivider(); fact(RunnerCopy.ABOUT_HOSTNAME, it) }
+                    (info["labels"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotEmpty() }?.let {
+                        HorizontalDivider(); fact("Labels", it.joinToString(", "))
+                    }
+                }
+                if (conflict) Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Ink.amber.copy(alpha = 0.1f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(RunnerCopy.deviceNameTaken(name), color = Ink.amber, fontWeight = FontWeight.SemiBold)
+                    Text(enrollStyled(RunnerPage.deviceNameTakenDetail(info, System.currentTimeMillis()), null,
+                        code = "orbit register --name <new-name>"), color = Ink.amber,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                message?.let { Text(it, Modifier.padding(top = 16.dp), color = Ink.red, style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center) }
+                Button(onClick = { decide(true) }, Modifier.fillMaxWidth().padding(top = 24.dp).heightIn(min = 50.dp), enabled = !deciding,
+                    colors = if (conflict) ButtonDefaults.buttonColors(containerColor = Ink.red) else ButtonDefaults.buttonColors()) {
+                    Text(if (conflict) RunnerCopy.REREGISTER else RunnerCopy.APPROVE)
+                }
+                FilledTonalButton(onClick = { decide(false) }, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 50.dp),
+                    enabled = !deciding) { Text(RunnerCopy.DENY) }
+                Text(RunnerCopy.ENROLL_NOTE, Modifier.padding(top = 20.dp), color = muted, style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center)
+            }
+            looking -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            message != null -> {
+                Text(message, color = Ink.red, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                FilledTonalButton(onClick = retry, Modifier.padding(top = 16.dp)) { Text("Try again") }
+            }
+        }
+    }
+}
+
+/** The code's chip, the facts card and the command's chip: a neutral grey, as iOS draws them (the scheme's containers are tinted). */
+@Composable
+private fun enrollFill() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+
+/** A sentence with `orbit register` (or [code]) in monospace on a faint chip, and [strong] (a machine's name) in the weight of a title. */
+@Composable
+private fun enrollStyled(text: String, strong: String?, code: String = "orbit register"): AnnotatedString {
+    val chip = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    return buildAnnotatedString {
+        append(text)
+        val at = text.indexOf(code)
+        if (at >= 0) addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = chip), at, at + code.length)
+        if (!strong.isNullOrEmpty()) text.indexOf(strong).takeIf { it >= 0 }?.let {
+            addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface), it, it + strong.length)
+        }
+    }
+}
+
+/** The machine and the account it joins, and a dashed line between them whose badge says how it went: none while it waits, a check once
+ * approved, a cross once denied, a clock once the link is gone (the web /enroll page's EnrollMark, with the login's rings behind it). */
+@Composable
+private fun EnrollMark(state: EnrollMarkState, modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val tile = if (dark) Color(0xFF2C2C2E) else Color.White
+    val line = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val badge = when (state) {
+        EnrollMarkState.PENDING -> null
+        EnrollMarkState.APPROVED -> R.drawable.ic_check to Ink.green
+        EnrollMarkState.DENIED -> R.drawable.ic_close to Ink.red
+        EnrollMarkState.EXPIRED -> R.drawable.ic_clock to Color(0xFFFF8A1F)
+    }
+    Row(modifier.clearAndSetSemantics {}.drawBehind {
+        listOf(155.dp, 118.dp).forEach { drawCircle(accent.copy(alpha = 0.13f), it.toPx(), style = Stroke(1.dp.toPx())) }
+    }, verticalAlignment = Alignment.CenterVertically) {
+        val corner = RoundedCornerShape(16.dp)
+        Box(Modifier.size(60.dp).shadow(6.dp, corner, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
+            .background(tile, corner).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), corner),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_runner), null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box(Modifier.size(width = 64.dp, height = 34.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawLine(line, Offset(4.dp.toPx(), size.height / 2), Offset(size.width - 4.dp.toPx(), size.height / 2), 2.dp.toPx(),
+                    StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx())))
+            }
+            badge?.let { (icon, colour) ->
+                Box(Modifier.size(34.dp).background(tile, CircleShape).padding(3.dp).background(colour, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(icon), null, Modifier.size(16.dp), tint = Color.White)
+                }
+            }
+        }
+        Image(painterResource(R.drawable.orbit_app_icon), null, Modifier.shadow(10.dp, RoundedCornerShape(percent = 22),
+            ambientColor = accent, spotColor = accent).size(60.dp))
+    }
+}
+
+/** `$ orbit register` on a faint chip, copied on a press: what a link past its ten minutes asks for. */
+@Composable
+private fun RegisterCommandChip(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.clip(RoundedCornerShape(16.dp)).background(enrollFill())
+        .clickable(onClickLabel = "Copy orbit register", role = Role.Button) { copyText(context, "Command", "orbit register"); copied = true }
+        .padding(horizontal = 22.dp, vertical = 14.dp).testTag("enroll-register-command"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("$", color = muted, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+        Text("orbit register", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+        Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), if (copied) "Copied" else null,
+            Modifier.size(20.dp), tint = muted)
     }
 }
 

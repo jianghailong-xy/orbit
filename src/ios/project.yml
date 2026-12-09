@@ -39,6 +39,9 @@ targets:
     sources:
       - path: Sources
       - path: Support/Assets.xcassets
+      # The privacy manifest (required-reason APIs, collected data): a resource at the bundle root.
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # Shared SwiftUI + view-models from the macOS shell, minus the macOS-only files (app entry,
       # menu-bar tray, local-runner control, Sparkle updater, global hotkey). Keep this exclude
       # list in sync with the macOS-only files in OrbitApp/Sources/OrbitApp.
@@ -92,6 +95,9 @@ targets:
         excludes:
           - "Info.plist"
           - "*.entitlements"
+          - "PrivacyInfo.xcprivacy"
+      - path: OrbitShare/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: OrbitKit
         product: OrbitKit
@@ -107,6 +113,24 @@ targets:
         SKIP_INSTALL: YES
         PROVISIONING_PROFILE_SPECIFIER: $(ORBIT_SHARE_PROFILE)
 
+  OrbitPanelTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/SessionSandboxShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/ScheduledRunCardShotsTests.swift
+      - path: ../web/src/test/sandboxPayloads.json
+        buildPhase: resources
+      - path: ../web/src/test/sandboxQueuePayloads.json
+        buildPhase: resources
+    dependencies:
+      - target: Orbit
+      - package: OrbitKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.orbitd.app.panel-tests
+
 # Explicit shared scheme so `xcodebuild -scheme Orbit` resolves the SwiftPM dependencies
 # (OrbitKit + swift-markdown) reliably — `-target` can miss package resolution.
 schemes:
@@ -114,3 +138,5 @@ schemes:
     build:
       targets:
         Orbit: all
+    test:
+      targets: [OrbitPanelTests]

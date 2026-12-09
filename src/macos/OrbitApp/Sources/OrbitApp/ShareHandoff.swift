@@ -22,21 +22,39 @@ extension AppModel {
     // MARK: the picker's snapshot
 
     /// Writes the extension's snapshot of the Open list, if it changed. Called whenever the server
-    /// answers the list.
+    /// answers the list, and when the person opens another workspace. The workspace they last opened
+    /// (`selectedAgentID`, remembered across launches and while another section is in front) goes
+    /// first: it is where the share sheet's New session starts. Each workspace says whether its
+    /// machine is known to be offline.
     func writeShareSnapshot() {
         guard let root = shareContainer else { return }
         let ordered = orderedAgents
-        let first = currentAgentID
+        let first = ordered.contains(where: { $0.id == selectedAgentID }) ? selectedAgentID : currentAgentID
         let workspaces = (ordered.filter { $0.id == first } + ordered.filter { $0.id != first })
-            .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name) }
-        let snapshot = RecentSessionsSnapshot.from(sessions: sessions, workspaces: workspaces)
-        guard snapshot != lastShareSnapshot else { return }
-        lastShareSnapshot = snapshot
-        try? RecentSessionsSnapshotStore(root: root).save(snapshot)
+            .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name,
+                                                    offline: agents?.runnerIsOffline($0.runnerId) ?? false) }
+        let currentSessions = sessions
+        let previous = lastShareSnapshot
+        shareSnapshotTask?.cancel()
+        // Coalesce startup bursts (launch snapshot, workspace load, first Open fetch) and run the
+        // recency sort, JSON encode and atomic file write off the main thread.
+        shareSnapshotTask = Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            let snapshot = RecentSessionsSnapshot.from(sessions: currentSessions, workspaces: workspaces)
+            guard snapshot != previous else { return }
+            try? RecentSessionsSnapshotStore(root: root).save(snapshot)
+            await MainActor.run { [weak self] in
+                guard !Task.isCancelled, let self else { return }
+                self.lastShareSnapshot = snapshot
+            }
+        }
     }
 
     /// Sign-out: the extension then says "Sign in to Orbit first".
     func removeShareSnapshot() {
+        shareSnapshotTask?.cancel()
+        shareSnapshotTask = nil
         lastShareSnapshot = nil
         pendingShareClaim = nil
         guard let root = shareContainer else { return }

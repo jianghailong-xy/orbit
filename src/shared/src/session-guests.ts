@@ -3,7 +3,9 @@
  * reply in it, and each guest's messages are turns of the owner's own session, sent as external sender ORBIT_GUEST.
  */
 
+import type { SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
 import type { SessionActivity } from './task-run-reason';
+import type { TurnTranslation } from './translation';
 
 /** One person who can reply, as the owner's `GET /sessions/:id/guests` lists them. */
 export interface SessionGuestPerson {
@@ -50,6 +52,47 @@ export interface GuestSessionSummary {
   lifecycleState: string;
   /** What the session is doing beyond its status (SessionActivity); absent from an older server. */
   activity?: SessionActivity | null;
+  /** The three-state field and the facts beside it (session-phase.ts, contracts/session-state.contract.json).
+   *  Absent from an older control plane. */
+  phase?: SessionPhase;
+  released?: boolean;
+  lastTurnOutcome?: SessionTurnOutcome | null;
+  waitingOn?: SessionWaitingOn | null;
+  endReason?: string | null;
+  workFinished?: boolean;
+  /** Runner-hosted jobs and shells still running, the other input of the Background mark (SessionBackgroundFields);
+   *  absent from an older server. */
+  runningBgCount?: number;
   addedAt: string;
   lastTurnAt: string | null;
 }
+
+/**
+ * One of the caller's own messages to a session they are a guest of, not delivered yet, as
+ * `GET /guest-sessions/:id/turns` lists them: queued (PENDING) or held for its translation (HELD), oldest first. The
+ * fields are those of the owner's queue (`GET /sessions/:id/turns`) for the same row. Only the calling guest's own
+ * messages are listed: the owner's, another guest's and a link's visitor's never are.
+ */
+export interface GuestQueuedTurn {
+  turnId: string;
+  /** A message waiting its turn, or one on its way into the turn running now. */
+  kind: 'message' | 'steer';
+  /** What the agent will be given: the translation once there is one, otherwise what the guest typed. */
+  content: string;
+  /** The guest's own images on the message, served by `GET /guest-sessions/:id/attachments/:attachmentId`. */
+  attachments: { id: string; mimeType: string }[];
+  /** Present when the message is or was translated. TRANSLATING or FAILED means it is held, not delivered, and
+   *  FAILED is what Retry (`POST …/turns/:turnId/translation/retry`) and Send as written
+   *  (`POST …/turns/:turnId/translation/send-as-written`) act on. */
+  translation?: TurnTranslation;
+  createdAt: string;
+}
+
+/**
+ * The frame the guest's stream (`GET /guest-sessions/:id/stream`) sends when the caller's own list
+ * (`GET /guest-sessions/:id/turns`) has changed: `{ seq: 0, type: 'guest_turns_changed', payload: {} }`. It carries
+ * nothing; the guest page reads its list again. Only a stream whose own list changed is sent it: another guest's
+ * stream is not, and a link's stream never is. Read the list once the stream has opened (after its first `head`),
+ * and again on each of these.
+ */
+export const GUEST_TURNS_CHANGED_FRAME = 'guest_turns_changed';

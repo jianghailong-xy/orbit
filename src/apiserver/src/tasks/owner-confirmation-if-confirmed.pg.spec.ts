@@ -17,8 +17,8 @@
  *   (4) the branch: lines and files as `changedFiles` counts them, and whether it is on main — a
  *       merge receipt decides even where the branch is not an ancestor (squash), the runner's
  *       verdict answers where no receipt does, and with neither the answer is UNKNOWN;
- *   (5) the landing: NONE outside a project, LINE_THEN_OWNER on a MAIN line or a project branch with
- *       Automatic off, AUTO_MAIN on a project branch with Automatic on, AGENT_PUSHED on a MAIN line
+ *   (5) the landing: NONE outside a project, LINE_THEN_OWNER on a MAIN line or the branch of a paused
+ *       project, AUTO_MAIN on a project branch, AGENT_PUSHED on a MAIN line
  *       whose project delivers by AGENT_PUSH (§10.5 O-L2) — and the dependents wait for the landing
  *       until a receipt says the work is on the line;
  *   (6) an item that cannot be read is left out, and the card is still drawn;
@@ -45,23 +45,29 @@ import {
   CreatorType,
   Prisma,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
-import { RunEventType, uuidToBase62 } from '@orbit/shared';
+import { RunStatus } from '@orbit/shared';
+import { RunEventType } from '@orbit/shared';
 
+import { isReleasedStatus } from '../common/session-release';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
+import { branchName } from '../projects/project-criterion-landing';
 import { configureProjectIntegration } from '../projects/project-integration-line';
+import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { readOwnerConfirmation } from './owner-confirmation-read';
 import { TaskOwnerConfirmationService } from './task-owner-confirmation.service';
+import { prerequisiteLandedSql } from './task-dependencies';
 import { TasksService } from './tasks.service';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import type { SessionFixture } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -164,17 +170,19 @@ async function waitingRun(
     declared?: string;
     stopped: string;
     legacy?: boolean;
-    session?: Partial<Prisma.SessionUncheckedCreateInput>;
+    session?: SessionFixture;
   },
 ): Promise<{ sessionId: string; requestId: string }> {
   const sessionId = randomUUID();
+  const { status = RunStatus.AWAITING_INPUT, ...session } = run.session ?? {};
   await db.session.create({
     data: {
       id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, taskId, workspaceId: w.workspaceId,
       assignedRunnerId: w.runnerId, title: `run of ${taskId}`, prompt: 'do the work', provider: 'claude',
-      status: RunStatus.AWAITING_INPUT, dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+      turnState: turnStateOfWord(status), dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
       startedAt: new Date(),
-      ...run.session,
+      ...session,
+      ...(isReleasedStatus(status) ? { finishedAt: session.finishedAt ?? new Date()} : {}),
     },
   });
   let seq = 1;
@@ -240,13 +248,12 @@ async function lineProject(
   w: World,
   label: string,
   line: 'MAIN' | 'PROJECT_BRANCH',
-  automatic: boolean,
 ): Promise<string> {
   const projectId = randomUUID();
   await db.project.create({
     data: {
       id: projectId, ownerId: w.ownerId, title: `${label}-${RUN}`, startedAt: new Date(),
-      coordinatorEnabled: automatic, coordinatorWorkspaceId: w.workspaceId,
+      coordinatorWorkspaceId: w.workspaceId,
     },
   });
   await db.$transaction((tx) => configureProjectIntegration(tx, {
@@ -282,7 +289,7 @@ test('(1) the card names the dependents NOW / WHEN_SLOT_FREES / MANUAL exactly a
       data: {
         id: randomUUID(), ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: busy.workspaceId,
         assignedRunnerId: busy.runnerId, title: 'the run the busy runner is on', prompt: 'busy',
-        provider: 'claude', status: RunStatus.RUNNING, dispatchOrigin: SessionDispatchOrigin.USER,
+        provider: 'claude', turnState: 'IN_FLIGHT', dispatchOrigin: SessionDispatchOrigin.USER,
         startedAt: new Date(),
       },
     });
@@ -296,7 +303,7 @@ test('(1) the card names the dependents NOW / WHEN_SLOT_FREES / MANUAL exactly a
     const occupying = await s.db.task.count({
       where: {
         projectId, status: { notIn: [TaskStatus.DONE, TaskStatus.CANCELLED] },
-        sessions: { some: { status: { in: [RunStatus.AWAITING_INPUT] } } },
+        sessions: { some: { finishedAt: null, turnState: null } },
       },
     });
     assert.equal(occupying, 1, 'CONTROL: the project is at its limit, held by the confirmed task\'s own run');
@@ -456,8 +463,8 @@ test('(4) the branch counts lines as changedFiles does, and is on main by its re
 
 // ═══ (5) how it lands, and the session it ends ═══════════════════════════════════════════════════
 
-test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line or with Automatic off, '
-  + 'AUTO_MAIN on a project branch with Automatic on, AGENT_PUSHED on an AGENT_PUSH line; the session it '
+test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line or a paused project\'s branch, '
+  + 'AUTO_MAIN on a project branch, AGENT_PUSHED on an AGENT_PUSH line; the session it '
   + 'ends and its running jobs',
 { skip, timeout: 300_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
@@ -476,10 +483,11 @@ test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line 
       return { taskId, ...run };
     };
 
-    // NONE: in no project — and in a project, a codeless task or one whose run took no branch.
+    // NONE: in no project — and in a project, a task whose run took no branch. A task flagged codeless
+    // whose run made a branch is code work like any other (§12.15 P-M3) and lands.
     const outside = await codeTask(null, 'outside-any-project');
     assert.deepEqual(await landingOf(outside.taskId), { landing: 'NONE', startsAfterLanding: false });
-    const mainLine = await lineProject(s.db, w, 'main-line', 'MAIN', true);
+    const mainLine = await lineProject(s.db, w, 'main-line', 'MAIN');
     const codeless = await seedTask(s.db, w, mainLine, 'codeless', {
       completionCriterion: 'OWNER_CONFIRMED', status: TaskStatus.IN_PROGRESS,
       codeless: true, codelessReason: 'a decision, no code',
@@ -487,33 +495,38 @@ test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line 
     await waitingRun(s.db, w, codeless, {
       declared: DECLARED_REPORT, stopped: DECLARED_REPORT, session: onBranch('orbit/codeless'),
     });
-    assert.deepEqual(await landingOf(codeless), { landing: 'NONE', startsAfterLanding: false });
+    assert.deepEqual(await landingOf(codeless), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
     const noBranch = await confirmedTask(s.db, w, mainLine, 'no-worktree');
     await waitingRun(s.db, w, noBranch, { declared: DECLARED_REPORT, stopped: DECLARED_REPORT });
     assert.deepEqual(await landingOf(noBranch), { landing: 'NONE', startsAfterLanding: false });
 
-    // LINE_THEN_OWNER: a MAIN line asks the owner whatever Automatic says, and so does a project
-    // branch with Automatic off.
+    // LINE_THEN_OWNER: a MAIN line asks the owner, and so does the branch of a project the owner
+    // paused: a pause withdraws the platform's merge (automaticAuthorizationRefusal).
     const onMainLine = await codeTask(mainLine, 'on-a-main-line');
     assert.deepEqual(await landingOf(onMainLine.taskId), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
-    const manualBranch = await lineProject(s.db, w, 'branch-automatic-off', 'PROJECT_BRANCH', false);
-    const onManualBranch = await codeTask(manualBranch, 'on-a-project-branch-automatic-off');
-    assert.deepEqual(await landingOf(onManualBranch.taskId), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
+    const pausedBranch = await lineProject(s.db, w, 'branch-paused', 'PROJECT_BRANCH');
+    await s.db.project.update({ where: { id: pausedBranch }, data: { pausedAt: new Date(), pausedReason: 'OWNER' } });
+    const onPausedBranch = await codeTask(pausedBranch, 'on-a-paused-project-branch');
+    assert.deepEqual(await landingOf(onPausedBranch.taskId), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
 
-    // AUTO_MAIN: the project's own branch, with Automatic on.
-    const autoBranch = await lineProject(s.db, w, 'branch-automatic-on', 'PROJECT_BRANCH', true);
-    const onAutoBranch = await codeTask(autoBranch, 'on-a-project-branch-automatic-on');
+    // AUTO_MAIN: the project's own branch.
+    const autoBranch = await lineProject(s.db, w, 'branch-automatic', 'PROJECT_BRANCH');
+    const onAutoBranch = await codeTask(autoBranch, 'on-a-project-branch-automatic');
     assert.deepEqual(await landingOf(onAutoBranch.taskId), { landing: 'AUTO_MAIN', startsAfterLanding: true });
-    // Once a receipt puts the work on the line, its dependents no longer wait for the landing.
+    // Once a receipt puts the work on the line, its dependents no longer wait for the landing. The line is the
+    // branch its binding stores (named from the project's title since 4f887a58d9), not one the spec spells itself.
+    const autoLine = await s.db.projectCodebase.findFirstOrThrow({
+      where: { projectId: autoBranch, slot: 'primary' }, select: { integrationRef: true },
+    });
     await mergedInto(s.db, w, {
       sessionId: onAutoBranch.sessionId, taskId: onAutoBranch.taskId, projectId: autoBranch,
-      sourceBranch: `orbit/on-a-project-branch-automatic-on-${RUN}`, targetBranch: `project/${uuidToBase62(autoBranch)}`,
+      sourceBranch: `orbit/on-a-project-branch-automatic-${RUN}`, targetBranch: branchName(autoLine.integrationRef),
     });
     assert.deepEqual(await landingOf(onAutoBranch.taskId), { landing: 'AUTO_MAIN', startsAfterLanding: false });
 
     // AGENT_PUSHED (§10.5 O-L2): an AGENT_PUSH project on its MAIN line builds no candidate, so no merge
     // card follows — and the dependents still wait, for the observation's receipt.
-    const pushedLine = await lineProject(s.db, w, 'agent-push-main-line', 'MAIN', false);
+    const pushedLine = await lineProject(s.db, w, 'agent-push-main-line', 'MAIN');
     await s.db.projectCodebase.updateMany({
       where: { projectId: pushedLine, slot: 'primary' },
       data: { deliveryMode: 'AGENT_PUSH', deliveryModeChosenAt: new Date() },
@@ -612,7 +625,7 @@ test('(7) a branch measured empty, on a task nothing says has commits, lands not
   const s = connect();
   try {
     const w = await world(s.db, 'no-changes');
-    const mainLine = await lineProject(s.db, w, 'no-changes-main-line', 'MAIN', false);
+    const mainLine = await lineProject(s.db, w, 'no-changes-main-line', 'MAIN');
     const running = async (
       projectId: string,
       label: string,
@@ -686,12 +699,12 @@ test('(7) a branch measured empty, on a task nothing says has commits, lands not
     assert.deepEqual(await answerOf(alreadyRun.taskId),
       { landing: 'NONE', startsAfterLanding: false, files: 0, onMain: 'YES' });
 
-    // Whatever the line would have done with work: Automatic's branch, and an AGENT_PUSH line.
-    const autoBranch = await lineProject(s.db, w, 'no-changes-automatic', 'PROJECT_BRANCH', true);
+    // Whatever the line would have done with work: a project's branch, and an AGENT_PUSH line.
+    const autoBranch = await lineProject(s.db, w, 'no-changes-automatic', 'PROJECT_BRANCH');
     const onAutoBranch = await running(autoBranch, 'no-changes-automatic', noChanges('orbit/no-changes-automatic'));
     assert.deepEqual(await answerOf(onAutoBranch.taskId),
       { landing: 'NONE', startsAfterLanding: false, files: 0, onMain: 'UNKNOWN' });
-    const pushedLine = await lineProject(s.db, w, 'no-changes-agent-push', 'MAIN', false);
+    const pushedLine = await lineProject(s.db, w, 'no-changes-agent-push', 'MAIN');
     await s.db.projectCodebase.updateMany({
       where: { projectId: pushedLine, slot: 'primary' },
       data: { deliveryMode: 'AGENT_PUSH', deliveryModeChosenAt: new Date() },
@@ -704,42 +717,51 @@ test('(7) a branch measured empty, on a task nothing says has commits, lands not
   }
 });
 
-test('(8) DONE on a branch with no changes queues the check or the landing it always did, and its '
-  + 'dependents wait for the line\'s answer',
+test('(8) DONE on a branch with no changes queues nothing while its work moves, and the finish that '
+  + 'measures no commit of its own queues nothing either and releases its dependents (§12.15 P-M1)',
 { skip, timeout: 300_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
   try {
     const w = await world(s.db, 'no-changes-done');
-    for (const [line, kind] of [['MAIN', 'CHECK_PROMOTION'], ['PROJECT_BRANCH', 'LAND_TASK']] as const) {
-      const projectId = await lineProject(s.db, w, `no-changes-done-${line}`, line, false);
+    for (const line of ['MAIN', 'PROJECT_BRANCH'] as const) {
+      const projectId = await lineProject(s.db, w, `no-changes-done-${line}`, line);
       const taskId = await confirmedTask(s.db, w, projectId, `no-changes-done-${line}`);
       const branch = noChanges(`orbit/no-changes-done-${line}`);
-      const { requestId } = await waitingRun(s.db, w, taskId, {
+      const { sessionId, requestId } = await waitingRun(s.db, w, taskId, {
         declared: DECLARED_REPORT, stopped: DECLARED_REPORT, session: branch,
       });
       const dependent = await seedTask(s.db, w, projectId, `after-no-changes-${line}`, { autoRunWhenReady: true });
       await s.db.taskDependency.create({ data: { taskId: dependent, dependsOnTaskId: taskId } });
+      const released = async () => (await s.db.$queryRaw<Array<{ landed: boolean }>>(Prisma.sql`
+        SELECT ${Prisma.raw(prerequisiteLandedSql('t'))} AS "landed" FROM "task" t WHERE t."id" = ${taskId}::uuid`))[0]?.landed;
 
       const card = (await s.confirmations.read(w.ownerId, taskId)).ifConfirmed;
       assert.equal(card?.landing, 'NONE', `CONTROL: the card says nothing lands on a ${line} line`);
       assert.deepEqual(card?.startsTasks?.map((task) => task.id), [dependent]);
-      assert.equal(await s.db.projectIntegrationJob.count({ where: { projectId } }), 0,
-        `CONTROL: nothing is queued on a ${line} line before the DONE`);
 
       const receipt = await s.confirmations.decide(
         w.ownerId, taskId, { door: 'USER', userId: w.ownerId }, { decision: 'CONFIRM', requestId },
       );
       assert.equal(receipt.completed, true, 'CONTROL: the confirmation settled the task');
-      assert.deepEqual(
-        await s.db.projectIntegrationJob.findMany({
-          where: { projectId },
-          select: { kind: true, state: true, sourceRef: true },
-        }),
-        [{ kind, state: 'QUEUED', sourceRef: `refs/heads/${branch.branch}` }],
-        `DONE on a ${line} line asks the line once, as it does for a branch with work`,
-      );
-      assert.equal(await runs(s.db, dependent), 0, 'the dependent started before the line answered');
+      assert.equal(await s.db.projectIntegrationJob.count({ where: { projectId } }), 0,
+        `DONE on a ${line} line while its run is open decides nothing yet: the finish does`);
+      assert.equal(await runs(s.db, dependent), 0, 'the dependent does not start before the work settles');
+      assert.equal(await released(), false, 'J9: the work may still commit');
+
+      // The runner's finish: the tip it reports is the commit the branch forked at.
+      await s.db.$transaction(async (tx) => {
+        const finished = await tx.session.update({
+          where: { id: sessionId },
+          data: { turnState: null, finishedAt: new Date(), branchSha: 'b'.repeat(40) },
+          select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
+        });
+        await settleDeliveredIdentityAfterFinish(tx, finished);
+      });
+      assert.equal(await s.db.projectIntegrationJob.count({ where: { projectId } }), 0,
+        `no commit of its own: nothing is queued on a ${line} line (§12.15 P-M1)`);
+      assert.equal(await s.db.projectPromotion.count({ where: { projectId } }), 0);
+      assert.equal(await released(), true, 'J9: nothing to land, so its dependents go');
     }
   } finally {
     await s.db.$disconnect();
@@ -756,7 +778,7 @@ test('(9) a branch whose rework landed on the project line after an older promot
   const s = connect();
   try {
     const w = await world(s.db, 'rework');
-    const projectId = await lineProject(s.db, w, 'rework-line', 'PROJECT_BRANCH', false);
+    const projectId = await lineProject(s.db, w, 'rework-line', 'PROJECT_BRANCH');
     const codebase = await s.db.projectCodebase.findFirstOrThrow({
       where: { projectId, slot: 'primary' },
       select: { integrationRef: true, upstreamRef: true },

@@ -45,7 +45,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient } from '@prisma/client';
-import { toUuid, WIKI_IMPORT_JOB, WIKI_REPO_OP_CAPABILITY } from '@orbit/shared';
+import { toUuid, WIKI_IMPORT_JOB, WIKI_REPO_INDEX_VERSION, WIKI_REPO_OP_CAPABILITY } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -355,6 +355,8 @@ async function importer(h: Harness, mode: Mode): Promise<Importer> {
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);
   expectStatus(await call(h, { bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { reviewMode: mode }), 200, `the space goes ${mode}`);
+  // An import reaches the space the session's workspace is bound to, and no other (contract `import.note.who`).
+  expectStatus(await call(h, { bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId }), 200, 'the owner binds the workspace');
   const session = await sessionOf(h, ownerId, workspaceId, runnerId);
   return { ownerId, bearer, runnerId, workspaceId, spaceId, session, as: { runner: token, session } };
 }
@@ -377,13 +379,16 @@ async function note(h: Harness, who: Importer, path: string, text: string): Prom
   return answer.body as { id: string };
 }
 
-/** The space's snapshot, as a settled snapshot operation leaves it: the tree and the commits origin/main reaches. */
-async function snapshot(h: Harness, who: Importer, sha: string, files: string[], commits: string[]): Promise<void> {
+/**
+ * The space's snapshot, as a settled snapshot operation leaves it: the tree and the commits origin/main reaches, built by
+ * the current index unless `indexVersion` says an older one built it (0: kept before the version was recorded).
+ */
+async function snapshot(h: Harness, who: Importer, sha: string, files: string[], commits: string[], indexVersion = WIKI_REPO_INDEX_VERSION): Promise<void> {
   const index = JSON.stringify({ sha, files: files.map((path) => ({ path, size: 1 })), commits });
   await h.prisma.wikiRepoSnapshot.deleteMany({ where: { spaceId: who.spaceId } });
   await h.prisma.wikiRepoSnapshot.create({
     data: {
-      spaceId: who.spaceId, ownerId: who.ownerId, sha,
+      spaceId: who.spaceId, ownerId: who.ownerId, sha, indexVersion,
       digest: createHash('sha256').update(index).digest('hex'), sizeBytes: BigInt(Buffer.byteLength(index)), fragmentCount: 1,
     },
   });
@@ -602,7 +607,7 @@ test('what needs review is proposed a batch at a time, and the rest waits for th
   for (let i = 0; i < 6; i += 1) {
     const filler = await sessionOf(h, who.ownerId, who.workspaceId, who.runnerId);
     for (let j = 0; j < 2 && (i * 10 + j * 5) < 30 - 7; j += 1) {
-      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler, toolCallId: null }, who.spaceId, {
+      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler }, who.spaceId, {
         rationale: 'filling the review queue',
         ops: Array.from({ length: 5 }, (_, k) => ({
           op: 'add',
@@ -899,6 +904,86 @@ test("the anchors are held to a fresh snapshot when the space's runner can take 
   const none = await drive(h, who, await makeJob(h, who, [{ noteId: three.id, file: 'memory/feedback-3.md', date }]), w);
   assert.equal(none.body.report.snapshot, null);
   assert.equal((proposed(h)[0] as { entry: Record<string, unknown> }).entry.anchors, undefined);
+});
+
+// ── 10b. a snapshot an older indexer built ───────────────────────────────────────────────────────────
+
+test('a snapshot an older indexer built is built again on an unchanged commit, and one the current index built is skipped', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const who = await importer(h, 'tiered');
+  // origin/main has not moved: the space holds its tip, but read by an indexer older than the version recorded (0, as
+  // every snapshot kept before the column reads), so it has none of the Java file's symbols.
+  const TIP = createHash('sha1').update(`tip-${randomUUID()}`).digest('hex');
+  await snapshot(h, who, TIP, ['src/old.go'], [TIP], 0);
+  await h.sql.query(`UPDATE "wiki_space" SET "settings" = jsonb_build_object('maintenance', jsonb_build_object('workspaceId', $2::text)) WHERE "id" = $1`, [
+    who.spaceId, who.workspaceId,
+  ]);
+  const ops = new WikiRepoOps(h.prisma as unknown as PrismaService);
+  const w = worker(h, { snapshotWaitMs: 15_000 });
+  const held = async () => {
+    const row = await h.prisma.wikiRepoSnapshot.findFirstOrThrow({ where: { spaceId: who.spaceId }, select: { sha: true, indexVersion: true } });
+    const index = (await h.prisma.wikiRepoSnapshotFragment.findMany({ where: { spaceId: who.spaceId }, orderBy: { ordinal: 'asc' } }))
+      .map((fragment) => fragment.content).join('');
+    return { sha: row.sha, indexVersion: row.indexVersion, index };
+  };
+  // One import job, the runner answering its snapshot operation as `answer` says; what the job asked with is returned.
+  let n = 0;
+  const importOnce = async (answer: (input: Record<string, unknown>) => Record<string, unknown>): Promise<{ input: Record<string, unknown>; report: unknown }> => {
+    n += 1;
+    const file = `memory/feedback-v${n}.md`;
+    const one = await note(h, who, file, `src/Main.java, round ${n}.`);
+    h.model.answer = scripted({ [file]: `[{"kind":"concept","title":"Round ${n}","summary":"s","definition":"d","boundaries":"b","anchors":{"paths":["src/Main.java"]}}]` });
+    let asked: Record<string, unknown> | null = null;
+    const playRunner = (async () => {
+      for (let i = 0; i < 400; i += 1) {
+        const claimed = await ops.dispatch({ runnerId: who.runnerId, leaseOwner: randomUUID(), draining: false, capabilities: [WIKI_REPO_OP_CAPABILITY] });
+        const op = claimed.find((c) => c.kind === 'snapshot');
+        if (op) {
+          asked = op.input;
+          await ops.applyWikiRepoOpResult({
+            id: op.id, runnerId: who.runnerId,
+            body: { claimGeneration: op.claimGeneration, leaseOwner: op.leaseOwner, state: 'succeeded', result: answer(op.input) },
+          });
+          return;
+        }
+        await delay(25);
+      }
+      assert.fail('no snapshot operation was handed to the runner');
+    })();
+    const job = await drive(h, who, await makeJob(h, who, [{ noteId: one.id, file, date }]), w);
+    await playRunner;
+    assert.ok(asked, 'the job asked for a snapshot');
+    return { input: asked, report: job.body.report.snapshot };
+  };
+  // What the runner's indexer reads at the tip now: the Java file and its class.
+  const reindexed = JSON.stringify({ sha: TIP, files: [{ path: 'src/Main.java', size: 1 }, { path: 'src/old.go', size: 1 }], symbols: { 'src/Main.java': ['Main'] }, commits: [TIP] });
+  const built = (indexVersion: number | undefined) => (): Record<string, unknown> =>
+    ({ sha: TIP, index: reindexed, ...(indexVersion === undefined ? {} : { indexVersion }) });
+  // The runner, as wiki_repo_ops.go is: a skipSha that is the tip it resolved is skipped, and anything else is built.
+  const current = (input: Record<string, unknown>): Record<string, unknown> =>
+    input.skipSha === TIP ? { sha: TIP, skipped: true } : built(WIKI_REPO_INDEX_VERSION)();
+
+  // 1. An older runner, which reports no version: the old snapshot is not held for skipping, so the unchanged tip is built
+  //    again; what it built is kept, as version 0, since nothing says which indexer built it.
+  const older = await importOnce(built(undefined));
+  assert.deepEqual(older.input, { skipSha: null }, 'a snapshot at version 0 is not named, though its commit is the tip');
+  assert.deepEqual(older.report, { sha: TIP, fresh: true });
+  assert.deepEqual(await held(), { sha: TIP, indexVersion: 0, index: reindexed }, 'an older runner\'s snapshot is kept, as version 0');
+
+  // 2. Still version 0: asked for in full again — the runner is upgraded meanwhile, and its index replaces the old one.
+  const upgraded = await importOnce(current);
+  assert.deepEqual(upgraded.input, { skipSha: null }, 'an older runner\'s snapshot is never held for skipping');
+  assert.deepEqual(await held(), { sha: TIP, indexVersion: WIKI_REPO_INDEX_VERSION, index: reindexed },
+    'the unchanged commit re-indexed, the version recorded');
+
+  // 3. At the current version: the tip is named, and the runner skips it — nothing is built or sent again.
+  const skipped = await importOnce(current);
+  assert.deepEqual(skipped.input, { skipSha: TIP }, 'a snapshot at the current version is held, so its commit is named');
+  assert.deepEqual(skipped.report, { sha: TIP, fresh: true });
+  assert.deepEqual(await held(), { sha: TIP, indexVersion: WIKI_REPO_INDEX_VERSION, index: reindexed }, 'the skip leaves the snapshot as it was');
+  assert.deepEqual((proposed(h).at(-1) as { entry: Record<string, unknown> }).entry.anchors, [{ type: 'path', path: 'src/Main.java' }],
+    'the anchor the old index could not hold is held by the new one');
 });
 
 // ── 11. a worker that dies ───────────────────────────────────────────────────────────────────────────

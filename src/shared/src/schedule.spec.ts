@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { sessionOriginTag } from './driveChat';
 import {
+  SCHEDULE_PAGE_CHAT_COPY,
   SCHEDULE_RUN_STATES,
   type ScheduleCreateCard,
   type ScheduleListRow,
@@ -9,15 +11,20 @@ import {
   scheduleCircle,
   scheduleCreateWhen,
   scheduleFailedWaiting,
+  scheduleLastRunLine,
   scheduleHeldWaiting,
   scheduleNeedsCount,
   scheduleNeedsYou,
+  schedulePageChatOpening,
   scheduleReportedText,
   scheduleRowCircle,
+  scheduleRenamedText,
   scheduleRowLine,
   scheduleRunCircle,
   scheduleRunLine,
   scheduleRunOfText,
+  scheduleRuleRepeats,
+  scheduleRuleText,
   scheduleRunStripText,
   scheduleTimeline,
   scheduleWhenText,
@@ -45,9 +52,8 @@ function schedule(over: Partial<ScheduleListRow> = {}): ScheduleListRow {
     agentId: null,
     accessLevel: 'CHECK_ONLY',
     may: '',
-    runLimitMinutes: 30,
     runsPerWeek: 7,
-    envelope: { workspaceId: 'w1', accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 },
+    envelope: { workspaceId: 'w1', accessLevel: 'CHECK_ONLY', runsPerWeek: 7 },
     state: 'ACTIVE',
     heldReason: null,
     endedReason: null,
@@ -185,21 +191,49 @@ describe('scheduleTimeline', () => {
     expect(scheduleTimeline({ schedules: [s], now: NOW, timezone: TZ }).map((g) => g.title)).toEqual(['Today']);
   });
 
-  it('shows ended runs only with Show past runs, and only today\'s', () => {
+  it('always shows today\'s ended runs, and only today\'s', () => {
     const s = schedule({ title: 'Codex stable check', nextDueAt: sh('2025-11-15T09:00') });
     const runs = [
       run(s, 'CHANGED', sh('2025-11-14T10:00')),
       run(s, 'NO_CHANGE', sh('2025-11-13T10:00')),
     ];
-    const hidden = scheduleTimeline({ schedules: [s], runs, now: NOW, timezone: TZ });
-    expect(hidden.map((g) => g.title)).toEqual(['Tomorrow']);
-    const shown = scheduleTimeline({ schedules: [s], runs, showPastRuns: true, now: NOW, timezone: TZ });
+    const shown = scheduleTimeline({ schedules: [s], runs, now: NOW, timezone: TZ });
     expect(names(shown)).toEqual([
       ['Today', 'Fri, Nov 14', ['Codex stable check']],
       ['Tomorrow', 'Sat, Nov 15', ['Codex stable check']],
     ]);
     const item = shown[0]!.items[0]!;
     expect(item.kind === 'RUN' && item.run.state).toBe('CHANGED');
+  });
+
+  it('shows one run per schedule, its most recent, and no skipped or cancelled one', () => {
+    const s = schedule({ title: 'Ceph guard', nextDueAt: null });
+    const runOf = (rs: ScheduleRunView[]) => scheduleTimeline({ schedules: [s], runs: rs, now: NOW, timezone: TZ })
+      .flatMap((g) => g.items).map((i) => (i.kind === 'RUN' ? i.run.state : i.kind));
+    // Under way: the started run, not the queued one behind it, the skipped ones or today's ended one.
+    expect(runOf([
+      run(s, 'NO_CHANGE', sh('2025-11-14T08:00')),
+      run(s, 'RUNNING', sh('2025-11-14T10:00')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:05')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:06')),
+      run(s, 'QUEUED', sh('2025-11-14T10:07')),
+    ])).toEqual(['RUNNING']);
+    expect(runOf([run(s, 'SKIPPED', sh('2025-11-14T10:05')), run(s, 'QUEUED', sh('2025-11-14T10:07'))])).toEqual(['QUEUED']);
+    // Ended: the latest of today's runs that did not give its place away.
+    expect(runOf([
+      run(s, 'FAILED', sh('2025-11-14T08:00')),
+      run(s, 'CHANGED', sh('2025-11-14T09:00')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:00')),
+      run(s, 'CANCELLED', sh('2025-11-14T11:00')),
+    ])).toEqual(['CHANGED']);
+    expect(runOf([run(s, 'SKIPPED', sh('2025-11-14T10:00'))])).toEqual([]);
+    // A latest MISSED run keeps the streak it ends, so it still collapses into one row.
+    expect(runOf([
+      run(s, 'MISSED', sh('2025-11-14T07:00')),
+      run(s, 'NO_CHANGE', sh('2025-11-14T08:00')),
+      run(s, 'MISSED', sh('2025-11-14T09:00')),
+      run(s, 'MISSED', sh('2025-11-14T10:00')),
+    ]).sort()).toEqual(['MISSED', 'MISSED']);
   });
 
   it('places a draft on the day of its first run', () => {
@@ -218,8 +252,8 @@ describe('circles', () => {
     QUEUED: ['open', 'clock', null],
     RUNNING: ['running', null, null],
     AWAITING_APPROVAL: ['held', 'alert', 'Waiting for you'],
-    NO_CHANGE: ['done', 'check', 'No change'],
-    CHANGED: ['done', 'check', 'Known'],
+    NO_CHANGE: ['new', 'check', 'Passed'],
+    CHANGED: ['new', 'check', 'Known'],
     FAILED: ['failed', 'alert', 'Failed'],
     SKIPPED: ['muted', 'check', 'Skipped'],
     MISSED: ['muted', 'check', 'Missed'],
@@ -310,6 +344,28 @@ describe('row lines', () => {
     })).toBe('Every day at 08:00 · web · paused Nov 7');
     expect(scheduleRowLine(schedule({ rule: { kind: 'WEEKLY', time: '09:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] } }), { draft: true }))
       .toBe('Weekdays at 09:00 · apiserver · Check only · draft, waiting for you');
+  });
+
+  it('a schedule\'s last run (docs/mocks/schedule-last-run ②④)', () => {
+    const line = (lastRun: ScheduleRunView | null, phone = false) =>
+      scheduleLastRunLine({ lastRun }, { now: NOW, timezone: TZ, phone });
+    const s = schedule();
+    expect(line(null)).toBeNull();
+    // Planned today: Today lists the run itself, so the row says nothing (D6).
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-14T02:00')))).toBeNull();
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-13T09:00'), { summary: 'All 6 runners on image 2026.12.01' }))).toEqual({
+      tone: 'new', when: 'Last run yesterday 09:00', state: 'Passed', detail: 'All 6 runners on image 2026.12.01',
+      text: 'Last run yesterday 09:00 · Passed · All 6 runners on image 2026.12.01',
+    });
+    expect(line(run(s, 'CHANGED', sh('2025-11-10T10:00'), { summary: 'Bumped to 2.1.310' }))?.text)
+      .toBe('Last run Monday 10:00 · Changed · Bumped to 2.1.310');
+    expect(line(run(s, 'FAILED', sh('2025-11-13T02:00'), { failureReason: 'REPORTED_FAILED', summary: 'The releases page returned 503.' }))).toMatchObject({
+      tone: 'fail', state: 'Failed', detail: 'Reported a failure: The releases page returned 503',
+    });
+    expect(line(run(s, 'MISSED', sh('2025-11-01T06:00'), { failureReason: 'RUNNER_UNAVAILABLE' }))?.text)
+      .toBe('Last run Nov 1 06:00 · Missed · Found no runner online');
+    expect(line(run(s, 'SKIPPED', sh('2025-11-13T09:00')))).toMatchObject({ tone: 'mute', detail: null });
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-13T09:00')), true)?.text).toBe('Yesterday 09:00 · Passed');
   });
 
   it('past runs', () => {
@@ -411,7 +467,102 @@ describe('the run\'s session (board 2/2 ⑥)', () => {
     );
     expect(scheduleRunOfText(r, TZ)).toBe('run of Nov 13');
     expect(scheduleReportedText(r, { notified: true })).toBe('Reported: Changed · codex@0.49.0 · you were notified');
-    expect(scheduleReportedText({ state: 'NO_CHANGE', key: null })).toBe('Reported: No change');
+    expect(scheduleReportedText({ state: 'NO_CHANGE', key: null })).toBe('Reported: Passed');
   });
 
+});
+
+describe('an EVERY rule (design §3, §9.2)', () => {
+  const WORK = ['MON', 'TUE', 'WED', 'THU', 'FRI'] as const;
+  const ALL = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+  it('reads as the doc\'s rule sentence, the same short and long, with seven weekdays left unsaid', () => {
+    const window = { kind: 'EVERY', minutes: 30, time: '09:00', until: '18:00', weekdays: [...WORK] } as const;
+    expect(scheduleRuleText(window)).toBe('Every 30 min, 09:00–18:00, Mon–Fri');
+    expect(scheduleRuleText(window, 'long')).toBe('Every 30 min, 09:00–18:00, Mon–Fri');
+    expect(scheduleRuleText({ kind: 'EVERY', minutes: 60, time: '00:00', weekdays: [...ALL] })).toBe('Every hour');
+    expect(scheduleRuleText({ kind: 'EVERY', minutes: 120, time: '08:00', weekdays: ['SUN', 'SAT'] }))
+      .toBe('Every 2 hours from 08:00, weekends');
+    expect(scheduleRuleText({ kind: 'EVERY', minutes: 720, time: '00:00', weekdays: ['MON', 'THU'] })).toBe('Every 12 hours, Mon, Thu');
+  });
+
+  it('shows the repeat mark, and its row line carries the sentence', () => {
+    const rule = { kind: 'EVERY', minutes: 30, time: '09:00', until: '18:00', weekdays: [...WORK] } as const;
+    expect(scheduleRuleRepeats(rule)).toBe(true);
+    expect(scheduleRowLine(schedule({ rule }))).toBe('Every 30 min, 09:00–18:00, Mon–Fri · apiserver · Check only');
+  });
+});
+
+describe('a rename in the history (design §8.4 Rename)', () => {
+  it('names the old title for a person’s change of the title alone, and nothing else', () => {
+    const change = { before: { title: 'Codex check' }, after: { title: 'Codex stable check' } };
+    expect(scheduleRenamedText({ changedBy: 'USER', ...change })).toBe('Renamed from “Codex check”');
+    expect(scheduleRenamedText({ changedBy: 'SESSION', ...change })).toBeNull();
+    expect(scheduleRenamedText({ changedBy: 'RUN', ...change })).toBeNull();
+    expect(scheduleRenamedText({ changedBy: 'USER', before: null, after: { title: 'Codex check' } })).toBeNull();
+    expect(scheduleRenamedText({
+      changedBy: 'USER', before: { title: 'a', prompt: 'p' }, after: { title: 'b', prompt: 'q' },
+    })).toBeNull();
+  });
+});
+
+describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)', () => {
+  const now = new Date('2026-11-28T04:00:00Z');
+  const counts = (c: Partial<Parameters<typeof schedulePageChatOpening>[0]['counts']>) =>
+    ({ total: 0, active: 0, paused: 0, held: 0, failing: 0, ...c });
+
+  it('words the design example: active and paused, none failing, the next run tomorrow', () => {
+    const opening = schedulePageChatOpening({
+      counts: counts({ total: 4, active: 2, paused: 2 }),
+      next: {
+        scheduleId: 's', title: 'Nightly dependency audit', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
+        workspaceId: 'w', workspaceName: 'dev-box',
+      },
+      now,
+      viewerTimezone: 'Asia/Shanghai',
+    });
+    expect(opening.summary).toBe('You have 4 scheduled tasks: 2 active, 2 paused, none failing.');
+    expect(opening.nextText).toBe('Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.');
+    expect(opening.examples).toEqual([...SCHEDULE_PAGE_CHAT_COPY.examples]);
+    expect(opening.closing).toBe(SCHEDULE_PAGE_CHAT_COPY.envelope);
+  });
+
+  it('says one task, none active, a held one, and nothing next', () => {
+    const opening = schedulePageChatOpening({ counts: counts({ total: 1, held: 1 }), next: null, now });
+    expect(opening.summary).toBe('You have 1 scheduled task: none active, 1 held, none failing.');
+    expect(opening.nextText).toBeNull();
+  });
+
+  it('names a later day and a deleted workspace', () => {
+    const opening = schedulePageChatOpening({
+      counts: counts({ total: 1, active: 1, failing: 1 }),
+      next: { scheduleId: 's', title: 'Docs', at: '2026-12-01T01:00:00Z', timezone: 'UTC', workspaceId: 'w', workspaceName: null },
+      now,
+    });
+    expect(opening.summary).toBe('You have 1 scheduled task: 1 active, 1 failing.');
+    expect(opening.nextText).toBe('Next: Docs, Tuesday at 01:00 UTC on a deleted workspace.', 'no viewer zone: the zone is named');
+  });
+
+  it("names the schedule's zone when the viewer's clock reads differently, and not when it reads the same", () => {
+    const next = {
+      scheduleId: 's', title: 'Nightly dependency audit', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
+      workspaceId: 'w', workspaceName: 'dev-box',
+    };
+    const at = (viewerTimezone: string) =>
+      schedulePageChatOpening({ counts: counts({ total: 1, active: 1 }), next, now, viewerTimezone }).nextText;
+    expect(at('Europe/Berlin')).toBe('Next: Nightly dependency audit, tomorrow at 06:00 Asia/Shanghai on dev-box.');
+    expect(at('Asia/Singapore')).toBe('Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.', 'same clock, another name');
+  });
+
+  it('on an empty account offers what to say, and says nothing runs until then', () => {
+    const opening = schedulePageChatOpening({ counts: counts({}), next: null, now });
+    expect(opening.summary).toBe('You have no scheduled tasks yet.');
+    expect(opening.examples).toEqual([...SCHEDULE_PAGE_CHAT_COPY.empty.examples]);
+    expect(opening.closing).toBe('Nothing runs until you say something.');
+  });
+
+  it('tags the chat From Scheduled from the one origin table', () => {
+    expect(sessionOriginTag('SCHEDULE_CHAT')).toBe('From Scheduled');
+    expect(sessionOriginTag('WIKI_CHAT')).toBe('From Wiki');
+    expect(sessionOriginTag(null)).toBeNull();
+  });
 });

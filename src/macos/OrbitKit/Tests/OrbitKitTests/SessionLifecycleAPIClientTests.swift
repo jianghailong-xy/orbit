@@ -99,8 +99,29 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
         }
 
         try await client().completeSession("session-1")
+        try await client().completeSession("session-1", withdrawPendingQuestions: false)
 
+        XCTAssertEqual(recorder.paths, Array(repeating: "/api/sessions/session-1/complete", count: 2))
+        XCTAssertEqual(recorder.methods, ["POST", "POST"])
+        XCTAssertEqual(recorder.bodies, [nil, nil])
+    }
+
+    func testCompleteSessionSendsWithdrawalFlagOnlyOnTheCanonicalEndpoint() async throws {
+        let recorder = RequestPathRecorder()
+        SessionLifecycleURLProtocol.handler = { request in
+            recorder.append(request)
+            return (405, Data())
+        }
+
+        do {
+            try await client().completeSession("session-1", withdrawPendingQuestions: true)
+            XCTFail("An unsupported withdrawal should fail without replaying a bodyless completion")
+        } catch APIError.http(let status, _) {
+            XCTAssertEqual(status, 405)
+        }
         XCTAssertEqual(recorder.paths, ["/api/sessions/session-1/complete"])
+        XCTAssertEqual(recorder.methods, ["POST"])
+        XCTAssertEqual(recorder.bodies, [Data(#"{"withdrawPendingQuestions":true}"#.utf8)])
     }
 
     func testCompleteSessionFallsBackToLegacyEndpointOnOldServer() async throws {

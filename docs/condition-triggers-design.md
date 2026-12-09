@@ -177,6 +177,16 @@ One transaction: write the `FIRED` event, set the state, and start the work.
 - **Schedule:** insert a run (`trigger: CONDITION`). From there everything is the schedule's own: overlap,
   the weekly budget, start checks, the report, findings, who hears. A crossing over budget is a run recorded
   MISSED (`OVER_BUDGET`), and the condition still waits for `rearm` before it can fire again.
+- **A firing always tells the owner, once** (owner, 2026-11-18). For a timed schedule the news is the finding, so a
+  CHANGED report under a known key is rightly silent. For a `WHEN` schedule the news is the crossing: the server
+  already recorded it (the `FIRED` event), and the run only describes it, so the key the run chooses cannot silence
+  it. When a `CONDITION` run reports, the owner gets one push whatever the key: CHANGED says what it found, even under
+  a known key or the create's baseline; NO_CHANGE says the condition fired and the run found nothing to report. The
+  finding is still written or refreshed under its key as for any run, so the history and the run block's "Already
+  reported" list stay right, and a new key is not a second banner. A `LAND` run is told when its landing settles.
+  Exactly one push per firing: a firing whose run is MISSED (`OVER_BUDGET`), FAILED (its report, its landing, its
+  limit) or ends on `APPROVAL_TIMEOUT` is told by that outcome's own notice and nothing else. A repeat (§5.1) is its
+  own firing, with its own run and its own push. Runs of time (`SCHEDULED`, `CATCH_UP`, `MANUAL`) notify as before.
 - **Task:** make the task due, as an arrived `runAt` does. `SCHEDULED_DUE_SQL` in `tasks.service.ts` gains the
   disjunct "its condition is FIRED"; the retained-not-consumed rule holds, so an unassigned or held task stays
   due and starts when it can. The start clears the condition (ENDED), as a start clears `runAt`. `task_start`
@@ -210,7 +220,12 @@ while it waits." (§4.2). The condition's read says so as `keepsWorkspaceAwake`.
 
 A run started by a condition gets the firing in its run block: the reading, since when, and the recent samples. A
 repeat's block also says that it is a repeat, when the condition first fired, and how many runs it has started since.
-The run's report key is its own choice, as today (`above-90@2026-11-21`).
+The run's report key is its own choice, as today (`above-90@2026-11-21`), but it decides only the finding row, never
+whether the owner hears: a firing is told once when its run reports (§5.2). The push is the board's frame 5: its title
+names the schedule, the condition's words and the firing reading ("Ceph capacity guard: raw used above 90%, read
+90.4%"), its body the run's summary, or "The condition fired and the run found nothing to report." for NO_CHANGE. It
+opens the run's session, rings as the schedule's `FINDING` kind (no new push kind), and collapses per run, so a
+repeat's banner does not replace the crossing's.
 
 ### 6.2 A task's startWhen (P3: A)
 
@@ -225,23 +240,138 @@ no longer holds, the run says so and ends, and the owner decides whether to wait
 A condition that has not fired for 30 days asks the owner once ("Still waiting for a third OSD. Keep waiting?"):
 **Keep waiting** asks again in 30 days, **Stop** ends the condition and leaves the task OPEN.
 
-## 7. Acting: propose first
+## 7. Acting: a guard's diagnostic commands
 
-Nothing new is built for this, by decision.
+Found by the production proof (task C7, 2026-11-17): a guard's run is unattended, and on Claude Code every shell
+command its engine does not judge read-only raised an approval card; the proof's run waited about 40 minutes for the
+owner to approve `ceph df`, `ceph osd df` and `ceph -s`, and unattended it would have ended after 2 hours having looked
+at nothing. Owner rulings 2026-11-18 ("approving a guard should also approve the read-only commands it will use to
+diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands, no prefixes or wildcards, as ruled
+2026-11-16 for `CHECK_ONLY`). Project criterion 11 calls the list "the grant"; the product says "diagnostic commands".
 
-- A `WHEN` schedule is `CHECK_ONLY`, `OPEN_PR` or `LAND`, as a timed schedule is; `LAND` lands code on main and acts on
-  no outside system. A run that wants to change the outside system runs the command,
-  and that command is an approval card: the run is AWAITING_APPROVAL and the card is in **Waiting on you**
-  (schedule design §6.4). Unanswered for 2 hours, the run ends and nothing was done. "Always allow" on such a card
-  is how an owner later lets a guard act by itself, one command pattern at a time.
+- **Proposed with the guard.** `schedule_create`'s `WHEN` rule carries `diagnosticCommands`: at most 10 exact shell
+  commands, each one line, which the agent ran once itself, as it ran the probe for the baseline. A command ending in
+  `:*` or ` *` is refused (no prefix is taken), and so is the probe command itself.
+- **Shown beside the probe, approved by the same press.** The create card's When block carries the probe's lines and
+  command, then its own line: "Its runs may run" and the commands verbatim (`ScheduleWhenLines.diagnostics`). One
+  Create approves both. In the model they stay apart: the envelope keeps the probe as its hash (`PROBE_COMMAND`) and
+  the list as the commands (`schedule.envelope_diagnostic_commands`, migration 2137, part `DIAGNOSTIC_COMMANDS`), so
+  the probe is never a diagnostic command nor the reverse. Only the owner's press writes the list: a session's
+  change that names a command the envelope does not have waits for Allow ("Let {title} run new diagnostic
+  commands?"); dropping one applies at once, like any narrowing.
+- **The approval door answers a condition run itself, and never with a card.** For a run whose trigger is
+  `CONDITION`, whatever its level: the level's own denials (`scheduleRunDeniesApproval`, `checkOnlyRefusesApproval`)
+  come first and no list names a denied command back in; then a shell command that is, whole and as written, one of
+  the schedule's diagnostic commands (the rule's, as far as the envelope approved them) is ALLOWED, and every other
+  request (another command, the probe command, a command with its own environment, one a runner-hosted job asks
+  about, any other tool) is DENIED at once. The workspace's Always-allow rules are not read for it, so they never
+  widen a condition run. The run is told the list in its run block, goes on without what was refused, and reports;
+  the run record keeps what was refused (`schedule_run.refused_commands`, `refusedCommands` on the run's view).
+- **On Claude Code the run is claimed in Default, so that its commands reach that door.** Found by the second
+  production proof (2026-12-03): a guard listing `ceph df`, `ceph osd df` and `ceph -s` also ran
+  `ceph health detail`, with no card and nothing recorded as refused. Every scheduled run on Claude Code was claimed
+  in Auto (docs/scheduled-tasks-design.md §6.2), where the runner's hook answers "allow" for a shell command and
+  Claude Code's classifier approves most of the rest, so the door was never asked and the list restricted nothing.
+  Owner ruling 2026-12-03 ("Guard runs ask again"): a run its condition started gets no automatic allow.
+  `scheduleRunPermissionMode` gives it `default`, at every level and whatever mode was asked for, on each path that
+  sets the engine's mode: the claim, the resume or retry of the same run, a config change, and the spawn of a
+  SubAgent on this runner or another (`claimPermissionMode`, which records the substitution with the reason
+  `CONDITION_RUN`, migration 2203). In Default the hook gives no verdict, a command Claude Code does not judge
+  read-only asks, and the door answers at once, so nothing waits on a person. A model with no Auto started in Default
+  already. The timed, catch-up and run-now runs of the same schedule, and task runs, keep Auto.
+- **Nothing else on Claude Code lets a command past the door.** The claim of such a run, and of its SubAgents,
+  carries Orbit's own tools as its allow list and none of the workspace's Always-allow rules
+  (`conditionRunAllowedTools`): Claude Code applies an allow rule itself, before it asks anybody. The claim also says
+  `conditionRun`, and the runner then starts Claude Code with none of its own settings files
+  (`--setting-sources ""`), so neither a `permissions.allow` rule nor a hook in the checkout's or the user's
+  settings runs a command unasked; the runner's own settings file still applies, with what of the user's settings
+  the engine needs to reach its endpoint (as for a `CHECK_ONLY` run, `checkOnlyUserSettings`). A runner-hosted job
+  (`bg_run`) asks before it starts in Default and the door refuses it; a `CHECK_ONLY` run is denied the tool by
+  name. A runner released before `conditionRun` ignores the field: the mode and the allow list are the server's, so
+  its `CHECK_ONLY` condition runs are closed all the same (such a run has loaded no settings file since S2e), while
+  its `OPEN_PR` and `LAND` ones still load the settings files until the runner is updated.
+- **What still runs without being listed.** The list is the commands that would otherwise ask, not everything the
+  run does. Claude Code runs a shell command it judges read-only itself with no ask (`ls`, `cat`, `grep`,
+  `git log`, `git status`), reads files with its own tools, and calls Orbit's tools within the level's denials; at
+  `OPEN_PR` and `LAND` the runner also allows its own Orbit CLI. A command that reads another system
+  (`ceph health detail`) is not one Claude Code judges read-only: it asks, and is refused unless it is listed
+  (measured on Claude Code 2.1.335 with a stand-in that writes:
+  `TestRealClaudeConditionRunIsHeldToItsDiagnosticCommands`). At `OPEN_PR` and `LAND` the same holds for what the
+  level would otherwise let the run do: `git commit` and `git push` are such commands, and a file edit asks in
+  Default too and the door refuses every tool that is not a listed command, so a condition run on Claude Code no
+  longer changes its checkout either. A create Orbit would put on a card (a task, a session) asks the same door
+  and is refused.
+- **Codex, Antigravity and DeepSeek Harness are held the same way (condition guards G6, 2026-12-04).** Each let an
+  unlisted command run without the door: Codex ran every command unasked in its read-only sandbox at `CHECK_ONLY`
+  and accepted file changes unasked at `OPEN_PR` and `LAND`; Antigravity's `CHECK_ONLY` mode (Plan) is agy's own,
+  with no Orbit hook, and the workspace's Always-allow rules were exported to Orbit's hook, which applies a whole-shell
+  rule (`Bash`) itself, so at `OPEN_PR` and `LAND` every command ran unasked under one (measured on agy 1.5.23);
+  DeepSeek Harness ran a command in its file sandbox unasked, and that sandbox confines no command's network.
+  `CONDITION_RUN_HELD_ENGINES` now names them beside Claude Code: on every path above the run, and its SubAgents,
+  are claimed in Default with Orbit's own tools and none of the workspace's rules (`conditionRun` set), whatever the
+  level and whatever mode was asked for, and the substitution is recorded as `CONDITION_RUN`. What only the runner
+  can close, it closes (runner-go `condition_run.go`):
+  - **Codex** asks in Default about every command, `ls` included (measured on 0.173 and 0.174), and every edit, so the door
+    hears all of them. A command an exec-policy rule allows runs with no ask at all: a `.rules` file in the Codex
+    home's `rules/` (where Codex's own "always allow" writes) or in `.codex/rules/` of the checkout or a folder above
+    it, which Codex reads because it trusts the session's folder. App-server has no switch to leave them out, so a
+    condition run does not start while one is there, and says which file (fail closed: the owner moves the file, or
+    runs the guard on another engine). The runner hands the door the command Codex's shell wrapper runs (`/bin/bash -lc 'ceph df'`
+    is asked as `ceph df`), so a listed command matches as written.
+  - **DeepSeek Harness**: Orbit's tool gate asks before every shell command of such a run (`everyCommand`), and the
+    bridge hands each ask to the door. Default's file sandbox is read-only, so a listed command that writes a file
+    fails there; a listed command that reads another system runs. At `OPEN_PR` and `LAND` such a run cannot be held:
+    those levels' runs carry a deny list (`OPEN_PR_DISALLOWED_TOOLS`), which DeepSeek Harness cannot enforce and its
+    runner refuses at session start (`DSH_TOOL_POLICY_UNSUPPORTED`; timed runs at those levels fail the same way, as
+    before). So a condition run on DeepSeek Harness at `OPEN_PR` or `LAND` is held before it starts,
+    `ACCESS_NOT_ENFORCEABLE` ("the engine it would run on cannot enforce its access level"), on any runner (fail
+    closed: the owner lowers the guard to `CHECK_ONLY`, or runs it on another engine).
+  - **Antigravity** needs nothing of the runner: in Default every `run_command` asks through Orbit's hook, whose
+    allow list is now the claim's, and a hook or setting in the checkout stops the session before it starts.
+
+  On all three a read-only SubAgent of such a run keeps Default instead of its engine's read-only setup (Codex's
+  read-only sandbox runs every command unasked; agy's Plan has no Orbit hook): its commands reach the door, and its
+  edits are refused as before.
+
+  A runner advertises `condition-run-held/v1` when it does the above. A condition run on Codex or DeepSeek Harness
+  whose workspace's runner does not is held, `ACCESS_NOT_ENFORCEABLE`, and a SubAgent of a condition run on either
+  engine is refused on such a runner, locally or handed to another ("update the runner, or run the SubAgent on
+  another engine"); Resume after the runner update starts it. An Antigravity run on such a runner is held by the
+  claim alone. Timed, catch-up and run-now runs of the same schedules, and task runs, are handed exactly what they
+  were before on every engine (owner decision 2026-12-03T15:01Z). Measured with each real CLI against a scripted
+  model, from the claims and door answers `condition-run-claim-mode.pg.spec.ts` produces
+  (`TestRealCodexConditionRun*`, `TestRealAgyConditionRun*`, `TestRealDshConditionRun*`).
+
+  What this takes away from the owner: a condition run on Codex or DeepSeek Harness no longer reads by shell
+  (`ls`, `cat`, `git log` ask, and are refused unless listed); on DeepSeek Harness a listed command that writes a
+  file fails in the read-only sandbox, and a guard there at `OPEN_PR` or `LAND` is held instead of run; a Codex
+  condition run does not start beside an exec-policy rules file; and at `OPEN_PR` and `LAND` none of the three
+  changes its checkout any more.
+
+  | Engine | A condition run, at every level |
+  | --- | --- |
+  | Claude Code, Codex, Antigravity | Held to its diagnostic commands, as above |
+  | DeepSeek Harness | `CHECK_ONLY`: held to its diagnostic commands, as above; `OPEN_PR` and `LAND`: held before it starts, `ACCESS_NOT_ENFORCEABLE` |
+  | Kimi | As before: at `CHECK_ONLY` every shell command asks and an unlisted one is refused; at `OPEN_PR` and `LAND` the runner accepts file edits unasked, and a command Kimi does not deem safe asks (shell in this mode not measured) |
+  | OpenCode | As before: at `CHECK_ONLY` no command runs, listed or not; `OPEN_PR` and `LAND` are refused when the schedule is created (`SCHEDULE_ACCESS_NOT_ENFORCEABLE`) |
+  | Cursor CLI | Not held (outside G6): a command on Cursor's own allowlist (the runner resets it to `Shell(ls)`) runs unasked; in Plan the runner refuses every other request, so no listed command runs either; at `OPEN_PR` and `LAND` a write in the workspace runs unasked |
+
+  Closing Cursor CLI would take: the claim in Default for its condition runs; the runner writing an empty allow
+  list (`permissions.allow: []`) into the session's `cli-config.json` for such a run and measuring with the real CLI
+  that every command, `ls` included, then asks over ACP (the checkout's `.cursor/cli.json` is already switched off,
+  `--disable-project-configs`); and the same runner capability gate as Codex and DeepSeek Harness, since an older
+  runner would keep `Shell(ls)` allowed.
+- **Changing the outside system is the owner's.** A guard whose run wants to act names the step in its report; the
+  owner acts, or widens the schedule. Timed schedules and task runs are unchanged: their commands ask as before.
 - A `startWhen` task runs in its workspace's permission mode like any task. The agent files it so that the changing
   step waits for the owner: `OWNER_CONFIRMED` with reason `IRREVERSIBLE` or `DEPLOY` when the step is one.
 
 ## 8. Agents
 
-- `schedule_create`: `rule: { kind: "WHEN", condition }`; `task_create`: `startWhen: condition`. The condition is
-  `{ text, command, compare, holdSeconds?, rearm?, intervalSeconds?, unit?, repeatSeconds? }`, and `baseline` is
-  required: the agent ran the command and passes what it read. `repeatSeconds` is accepted on a `WHEN` rule only.
+- `schedule_create`: `rule: { kind: "WHEN", condition, diagnosticCommands? }`; `task_create`: `startWhen: condition`.
+  The condition is `{ text, command, compare, holdSeconds?, rearm?, intervalSeconds?, unit?, repeatSeconds? }`, and
+  `baseline` is required: the agent ran the command and passes what it read. `repeatSeconds` and `diagnosticCommands`
+  (§7) are accepted on a `WHEN` rule only.
 - Tool descriptions gain the fifth row of the schedule design's "which timer" table: "when something outside Orbit
   becomes true" is a condition, not a `bg_run` poll and not a daily check.
 - When a person answers a question with "wait until X", the agent proposes the card instead of writing a note.
@@ -264,7 +394,8 @@ Board: `docs/mocks/condition-triggers/01-board.png`, iOS as the reference.
 
 ## 10. Out of scope for v1
 
-- Acting unattended inside a pre-approved envelope (decision 2). The path to it is §7's "Always allow".
+- Acting unattended inside a pre-approved envelope (decision 2). A guard's run may look further with its diagnostic
+  commands (§7), which are read-only; acting on the outside system stays the owner's.
 - An inbound event door (Alertmanager, Ceph health, a webhook). It would feed the same `Condition` as another
   source of samples.
 - Conditions over more than one probe, and probes on a runner other than the workspace's.

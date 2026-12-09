@@ -6,7 +6,9 @@
  *   2. By `needs` with two candidates: the one with more quota headroom is chosen, and its reason says so.
  *   3. By `needs` with none: refused, listing what each candidate lacked, including other repositories.
  *   4. By name: another repository and an empty repoUrl on either side are allowed.
- *   5. SUBAGENT_WORKSPACE_NOT_GIT: a workspace whose work dir is not a git repository.
+ *   5. SUBAGENT_WORKSPACE_NOT_GIT: a workspace whose work dir is not a git repository refuses a SubAgent that may
+ *      change files, naming the read-only route and warning off git init; a read-only one is placed there in place,
+ *      its claim saying so, unless the target runner does not declare SUBAGENT_REMOTE_IN_PLACE_V1.
  *   6. A target whose agent has SubAgents off is refused.
  *   7. An event for the run from a runner other than target_runner_id is refused, and writes nothing.
  *   8. Events from the target runner land in the PARENT session's stream under the delegate call, with every child
@@ -24,6 +26,16 @@
  *  13. Resume: a finished remote run is continued on the workspace and runner that ran it, whose claim names it in
  *      `resumeOf`; refused while it runs, with a placement, for a run that did not run elsewhere, for a runner that
  *      does not declare SUBAGENT_REMOTE_RESUME_V1, and once the workspace has moved to another runner.
+ *  14. Subscription first, then API key (owner, 2026-12-03): a workspace whose default is an API key runs an unnamed
+ *      delegate on a subscription of its runner when one can run it, the reason in the decision; with none (signed
+ *      out, over quota) or with Route by tier off the key default runs, not refused; a subscription default and a
+ *      named model, a resume's included, are as before.
+ *
+ *  15. Account (§10.3): an Automatic target workspace whose Default account is spent runs on the free account B — the
+ *      decision, the attempt, the claim's CLAUDE_CONFIG_DIR and the success account health hears of all name B on the
+ *      target runner, and a claim stays on it after Automatic's pick changes; a pinned workspace stays on its pin; a
+ *      resume stays on the attempt's account (a row with none: the workspace's own pick), and is refused
+ *      SUBAGENT_RESUME_CANNOT_START once that account cannot start.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/subagent-remote.pg.spec.ts
  *
@@ -33,8 +45,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { type PrismaClient, type Runner, RunStatus, SessionDispatchOrigin } from '@prisma/client';
-import { CLAUDE_REGION_V1, RunEventType, SUBAGENT_REMOTE_RESUME_V1, type SubagentRemoteRunCreateResponse } from '@orbit/shared';
+import { type PrismaClient, type Runner, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import {
+  CLAUDE_REGION_V1,
+  RunEventType,
+  SUBAGENT_REMOTE_IN_PLACE_V1,
+  SUBAGENT_REMOTE_RESUME_V1,
+  type SubagentRemoteRunCreateResponse,
+} from '@orbit/shared';
 import { HttpException } from '@nestjs/common';
 import { Client } from 'pg';
 
@@ -160,7 +179,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       data: {
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runner.id,
         title: 'ship the iOS build', prompt: 'ship the iOS build', provider: 'claude', engine: 'claude',
-        model: 'claude-opus-5-5', effort: 'high', status: RunStatus.AWAITING_INPUT, numTurns: 1,
+        model: 'claude-opus-5-5', effort: 'high', turnState: null, numTurns: 1,
         dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
       },
     });
@@ -309,20 +328,46 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     }
   });
 
-  await t.test('SUBAGENT_WORKSPACE_NOT_GIT: a work dir that is not a git repository is refused', async () => {
+  await t.test('SUBAGENT_WORKSPACE_NOT_GIT: a work dir that is not a git repository takes only a read-only SubAgent, in place', async () => {
     const ownerId = await account();
     const hpc = await machine(ownerId, 'workstation-gpu');
-    const mac = await machine(ownerId, 'mac-mini', { capabilities: ['os:darwin'] });
+    const mac = await machine(ownerId, 'mac-mini', { capabilities: ['os:darwin', SUBAGENT_REMOTE_IN_PLACE_V1] });
+    const old = await machine(ownerId, 'old-mac', { capabilities: ['os:darwin'] });
     const develop = await workspace(ownerId, hpc, 'orbit-develop');
-    await workspace(ownerId, mac, 'orbit-macos', { workDirIsGit: false });
+    const macos = await workspace(ownerId, mac, 'orbit-macos', { workDirIsGit: false });
+    await workspace(ownerId, old, 'old-macos', { workDirIsGit: false });
     const sessionId = await parentIn(ownerId, develop, hpc);
     let message = '';
     await assert.rejects(
       subagents.openSubagentRun(hpc, sessionId, create({ toolUseId: 'toolu_01NotGit', workspace: 'orbit-macos' })),
       refusedWith('SUBAGENT_WORKSPACE_NOT_GIT', (said) => { message = said; }),
     );
-    assert.equal(message, "orbit-macos's work directory is not a git repository, so a SubAgent cannot run there in a worktree of its own.");
+    assert.equal(message,
+      "orbit-macos's work directory is not a git repository. A SubAgent that may change files runs in a worktree of its own, " +
+      'so it cannot run there; a read-only one (type "explore", or a definition with readonly: true) runs in the work ' +
+      'directory itself. Delegate the work as read-only, or open a session on orbit-macos. Do not make that directory a git ' +
+      'repository to get round this: git init and a first commit change it, and commit whatever it holds, secrets included.');
     assert.equal(await prisma.subagentRun.count({ where: { sessionId } }), 0);
+
+    const opened = await subagents.openSubagentRun(hpc, sessionId, create({
+      toolUseId: 'toolu_01NotGitReadonly', workspace: 'orbit-macos', type: 'explore', readonly: true,
+    })) as SubagentRemoteRunCreateResponse;
+    assert.deepEqual(opened.remote, { workspaceId: macos, workspaceName: 'orbit-macos' });
+    assert.equal(opened.decision.workspace?.reason,
+      'Named by the delegate call: orbit-macos, read-only in its work directory, which is not a git repository');
+    const claim = await subagents.claimRemoteSubagentRun(mac, opened.runId);
+    assert.equal(claim.inPlace, true, 'the claim tells the target runner to run in the work dir itself');
+    assert.equal(claim.workDir, '/work/orbit-macos');
+
+    let tooOld = '';
+    await assert.rejects(
+      subagents.openSubagentRun(hpc, sessionId, create({
+        toolUseId: 'toolu_01NotGitOld', workspace: 'old-macos', type: 'explore', readonly: true,
+      })),
+      refusedWith('SUBAGENT_WORKSPACE_LACKS_NEEDS', (said) => { tooOld = said; }),
+    );
+    assert.equal(tooOld, 'old-macos cannot run this SubAgent: its work directory is not a git repository, and its runner is too ' +
+      'old to run a read-only SubAgent in it.');
   });
 
   await t.test('a target whose agent has SubAgents off is refused', async () => {
@@ -386,6 +431,9 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     assert.equal(claim.exec.provider, 'claude', "the target workspace's own default engine");
     assert.equal(claim.exec.model, 'claude-sonnet-5-5', "and its runner's default model");
     assert.ok(Array.isArray(claim.exec.allowedTools) && typeof claim.exec.permissionMode === 'string', "in a session claim's shape");
+    const parentRow = await prisma.session.findUniqueOrThrow({ where: { id: e.sessionId }, select: { permissionMode: true } });
+    assert.equal(claim.parentPermissionMode, parentRow.permissionMode ?? 'auto',
+      "the claim names the parent's mode, which the target runner answers a read-only child's requests by");
     assert.deepEqual(await remoteSubagentHeartbeat(prisma, e.mac.id), { remoteSubagentRuns: [], stopSubagentRunIds: [] },
       'claimed, it is no longer listed to claim');
 
@@ -557,7 +605,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const fine = await estateWithMac({ engines: CODEX_SIGNED_IN, catalog: CODEX_CATALOG });
     const plain = await subagents.openSubagentRun(fine.hpc, fine.sessionId, create({ toolUseId: 'toolu_01Default', workspace: 'orbit-macos' }));
     assert.deepEqual([plain.decision.tierSource, plain.decision.engine, plain.decision.model], ['not-routed', 'claude', 'claude-sonnet-5-5']);
-    assert.equal(plain.decision.policyVersion, 'subagent-remote-v2');
+    assert.equal(plain.decision.policyVersion, 'subagent-remote-v3');
   });
 
   await t.test('nothing usable on the target: NO_SUBAGENT_PROVIDER with each provider\'s reason, never the parent\'s model', async () => {
@@ -611,6 +659,146 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     assert.deepEqual([opened.decision.provider, opened.decision.engine], [deepseek.slug, 'claude'], 'the DeepSeek key on Claude Code runs it');
   });
 
+  /**
+   * The estate, with a DeepSeek key of the account that the Mac workspace's last person-opened session ran on: that
+   * key, on Claude Code, is the workspace's default (workspace-provider.ts).
+   */
+  async function estateOnKey(mac: Parameters<typeof machine>[2]) {
+    const e = await estateWithMac(mac);
+    const key = await prisma.modelProvider.create({
+      data: {
+        runtime: 'claude', apiKeyEnc: encryptSecret(`sk-${randomUUID()}`), ownerId: e.ownerId, position: 0,
+        slug: `deepseek-${e.macos.slice(0, 8)}`, label: 'DeepSeek', presetSlug: 'deepseek', followsPreset: true,
+        baseUrl: 'https://api.deepseek.com/anthropic',
+      },
+    });
+    await prisma.session.create({
+      data: {
+        id: randomUUID(), ownerId: e.ownerId, creatorId: e.ownerId, workspaceId: e.macos, assignedRunnerId: e.mac.id,
+        title: 'a person on the key', prompt: 'a person on the key', provider: key.slug, providerBuiltin: false, engine: 'claude',
+        model: 'deepseek-flash', turnState: null, numTurns: 1,
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
+      },
+    });
+    const keyIsDefault = `orbit-macos's default ${key.slug} (claude) is an API key`;
+    return { ...e, key, keyIsDefault };
+  }
+  const CLAUDE_SIGNED_OUT = [{ engine: 'claude', installed: true, auth: 'no' }];
+
+  await t.test('a default on an API key gives way to a subscription of the target runner, and the decision says why', async () => {
+    const e = await estateOnKey({});
+    const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyDefault', workspace: 'orbit-macos',
+    })) as SubagentRemoteRunCreateResponse;
+    t.diagnostic(`reasons ${JSON.stringify(opened.decision.reasons)}`);
+    assert.deepEqual([opened.decision.provider, opened.decision.engine], ['claude', 'claude'], "the Mac's Claude subscription, not its key");
+    assert.match(String(opened.decision.model), /^claude-/);
+    assert.equal(opened.decision.tierSource, 'type-default', 'routed on the target runner');
+    assert.equal(opened.decision.reasons[0], 'Named by the delegate call: orbit-macos');
+    assert.equal(opened.decision.reasons[1], `${e.keyIsDefault}: routed, subscriptions first`);
+    const row = await prisma.subagentRun.findUniqueOrThrow({ where: { id: opened.runId } });
+    assert.deepEqual((row.attempts as Array<{ provider: string; model: string }>).map((a) => [a.provider, a.model]),
+      [['claude', opened.decision.model]]);
+    const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+    t.diagnostic(`claim exec ${claim.exec.provider}/${claim.exec.model}`);
+    assert.deepEqual([claim.exec.provider, claim.exec.model], ['claude', opened.decision.model], 'the claim runs what the decision names');
+    assert.equal(claim.exec.env?.ANTHROPIC_BASE_URL, undefined, "on the runner's own sign-in, with no key's endpoint");
+
+    // A size the call gives is the tier it is routed at.
+    const sized = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyDefaultSized', workspace: 'orbit-macos', size: 'L',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.deepEqual([sized.decision.provider, sized.decision.tierSource, sized.decision.level], ['claude', 'size', 'L']);
+  });
+
+  await t.test('a default on an API key with no usable subscription there still runs, on the key default', async () => {
+    const without = ", and no subscription on orbit-macos's runner can run this SubAgent";
+    for (const [why, mac, removed] of [
+      ['signed out', { engines: CLAUDE_SIGNED_OUT }, "claude is signed out on orbit-macos's runner"],
+      ['over its quota', { claudeUsed: 95 }, /^The account is at 95% of its .* quota$/],
+    ] as const) {
+      const e = await estateOnKey(mac);
+      const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+        toolUseId: 'toolu_01KeyOnly', workspace: 'orbit-macos',
+      })) as SubagentRemoteRunCreateResponse;
+      t.diagnostic(`${why}: reasons ${JSON.stringify(opened.decision.reasons)} candidates ${JSON.stringify(opened.decision.candidates)}`);
+      assert.deepEqual(
+        [opened.decision.tierSource, opened.decision.provider, opened.decision.engine, opened.decision.model],
+        ['not-routed', e.key.slug, 'claude', 'deepseek-flash'], `Claude ${why}: the key default runs`);
+      assert.equal(opened.decision.policyVersion, 'subagent-remote-v3');
+      assert.deepEqual(opened.decision.reasons, [
+        'Named by the delegate call: orbit-macos',
+        "Runs on orbit-macos's own default engine and model, deepseek-flash",
+        `${e.keyIsDefault}${without}`,
+      ]);
+      const claude = opened.decision.candidates.find((c) => c.provider === 'claude' && c.engine === 'claude');
+      assert.ok(claude && (typeof removed === 'string' ? claude.reason === removed : removed.test(claude.reason)),
+        'why the subscription did not take it is in the decision');
+      const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+      assert.equal(claim.exec.model, 'deepseek-flash');
+      assert.equal(claim.exec.env?.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic', "on the key's endpoint");
+    }
+
+    // Route by tier off routes nothing: the default runs as it did, a usable subscription or not.
+    const off = await estateOnKey({});
+    await prisma.user.update({ where: { id: off.ownerId }, data: { preferences: { modelRouting: false } } });
+    const plain = await subagents.openSubagentRun(off.hpc, off.sessionId, create({ toolUseId: 'toolu_01RoutingOff', workspace: 'orbit-macos' }));
+    assert.deepEqual([plain.decision.tierSource, plain.decision.provider, plain.decision.model], ['not-routed', off.key.slug, 'deepseek-flash']);
+    assert.deepEqual(plain.decision.reasons, [
+      'Named by the delegate call: orbit-macos', "Runs on orbit-macos's own default engine and model, deepseek-flash",
+    ]);
+  });
+
+  await t.test('a default on a subscription is as before, whatever keys the account has', async () => {
+    const e = await estateOnKey({});
+    // A person's newer session on the Mac's Claude sign-in: the workspace's default is the subscription again.
+    await prisma.session.create({
+      data: {
+        id: randomUUID(), ownerId: e.ownerId, creatorId: e.ownerId, workspaceId: e.macos, assignedRunnerId: e.mac.id,
+        title: 'a person on the sign-in', prompt: 'a person on the sign-in', provider: 'claude', providerBuiltin: true, engine: 'claude',
+        model: 'claude-opus-5-5', turnState: null, numTurns: 1, createdAt: new Date(Date.now() + 60_000),
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
+      },
+    });
+    const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01SubDefault', workspace: 'orbit-macos' }));
+    assert.deepEqual(
+      [opened.decision.tierSource, opened.decision.provider, opened.decision.engine, opened.decision.model],
+      ['not-routed', 'claude', 'claude', 'claude-sonnet-5-5'], "the workspace's own default engine and its runner's default model");
+    assert.deepEqual(opened.decision.reasons, [
+      'Named by the delegate call: orbit-macos', "Runs on orbit-macos's own default engine and model, claude-sonnet-5-5",
+    ]);
+    assert.deepEqual(opened.decision.candidates, []);
+    const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+    assert.deepEqual([claim.exec.provider, claim.exec.model], ['claude', 'claude-sonnet-5-5']);
+  });
+
+  await t.test('a named model on a workspace whose default is an API key runs as named, a resume on its key included', async () => {
+    const e = await estateOnKey({ capabilities: ['os:darwin', SUBAGENT_REMOTE_RESUME_V1] });
+    const named = async (toolUseId: string, model: string) => (await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId, workspace: 'orbit-macos', model,
+    })) as SubagentRemoteRunCreateResponse).decision;
+    // The key's own model stays on the key, with a subscription usable there; a subscription's model runs on it.
+    for (const [model, provider] of [['deepseek-flash', e.key.slug], ['claude-opus-5-5', 'claude']] as const) {
+      const decision = await named(`toolu_01Named-${model}`, model);
+      assert.deepEqual([decision.tierSource, decision.provider, decision.engine, decision.model], ['named-model', provider, 'claude', model]);
+      assert.deepEqual(decision.reasons, ['Named by the delegate call: orbit-macos', `Model named by the caller: ${model}`]);
+    }
+
+    // A run that went to the key default while Claude was signed out is continued on that key once Claude is back:
+    // the resume names the model it last ran on.
+    await prisma.runner.update({ where: { id: e.mac.id }, data: { engines: CLAUDE_SIGNED_OUT } });
+    const first = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01KeyFirst', workspace: 'orbit-macos' }));
+    assert.deepEqual([first.decision.tierSource, first.decision.provider], ['not-routed', e.key.slug]);
+    await subagents.claimRemoteSubagentRun(e.mac, first.runId);
+    await subagents.endRemoteSubagentRun(e.mac, first.runId, update({ status: 'DONE', resultSummary: 'Built.' }));
+    await prisma.runner.update({ where: { id: e.mac.id }, data: { engines: [{ engine: 'claude', installed: true, auth: 'yes' }] } });
+    const resumed = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyAgain', resumeOf: first.runId, prompt: 'Now run the tests.',
+    }));
+    assert.deepEqual([resumed.decision.tierSource, resumed.decision.provider, resumed.decision.model],
+      ['named-model', e.key.slug, 'deepseek-flash'], 'on the key its conversation is on, not routed onto the subscription');
+  });
+
   await t.test('resume: back to the workspace and runner that ran it, with the run it continues in the claim', async () => {
     const e = await estate();
     const first = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01First', workspace: 'orbit-macos' }));
@@ -628,7 +816,8 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const local = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01Local' }));
     await assert.rejects(
       subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01NotRemote', resumeOf: local.runId })),
-      refusedWith('SUBAGENT_RESUME_NOT_FOUND'), "a run on the parent's own machine is resumed there, not through the server");
+      refusedWith('SUBAGENT_RESUME_RUNNING'),
+      "a run on the parent's own machine is resumed on this machine where it ran (resumeInPlace), and not while it runs");
 
     const resumed = await again('toolu_01Again') as SubagentRemoteRunCreateResponse;
     assert.deepEqual(resumed.remote, { workspaceId: e.macos, workspaceName: 'orbit-macos' });
@@ -648,5 +837,122 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     let message = '';
     await assert.rejects(again('toolu_01Moved'), refusedWith('SUBAGENT_RESUME_MOVED', (said) => { message = said; }));
     assert.match(message, /orbit-macos has moved to another machine/);
+  });
+
+  await t.test('account: the run is launched on the account routing judged, records it, and a resume stays on it', async () => {
+    const B = 'bbbbbbbb';
+    const e = await estate();
+    const inTwoDays = new Date(Date.now() + 48 * 3_600_000).toISOString();
+    const usage = (defaultUsed: number, bUsed: number) => ({
+      claude: {
+        fiveHour: { utilization: defaultUsed, resetsAt: inAnHour },
+        accounts: { [B]: { fiveHour: { utilization: bUsed, resetsAt: inTwoDays } } },
+      },
+    });
+    const engines = (...ids: string[]) => [{
+      engine: 'claude', installed: true, auth: 'yes',
+      accounts: [
+        { id: 'default', home: '/home/u/.claude', auth: 'yes' },
+        ...ids.map((id) => ({ id, name: 'Work', home: `/home/u/.claude-${id}`, auth: 'yes' })),
+      ],
+    }];
+    const report = (data: { planUsage?: object; engines?: object }) => prisma.runner.update({ where: { id: e.mac.id }, data });
+    await report({ engines: engines(B), planUsage: usage(100, 10) });
+    await prisma.runner.update({ where: { id: e.mac.id }, data: { capabilities: ['os:darwin', SUBAGENT_REMOTE_RESUME_V1] } });
+    const heard: Array<{ runnerId: string | null; workspaceId: string | null; account?: string }> = [];
+    const heardFailed: Array<{ runnerId: string | null; workspaceId: string | null; account?: string; failure: unknown }> = [];
+    const door = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined, undefined, {
+      afterSubagentAttempt: async (args: {
+        runnerId: string | null; workspaceId: string | null; attempt: { account?: string }; failed: boolean; failure: unknown;
+      }) => {
+        if (args.failed) heardFailed.push({ runnerId: args.runnerId, workspaceId: args.workspaceId, account: args.attempt.account, failure: args.failure });
+        else heard.push({ runnerId: args.runnerId, workspaceId: args.workspaceId, account: args.attempt.account });
+      },
+    } as never);
+    const open = (toolUseId: string, fields: Partial<SubagentRunCreateDto> = {}) => door.openSubagentRun(
+      e.hpc, e.sessionId, create({ toolUseId, ...(fields.resumeOf ? {} : { workspace: 'orbit-macos' }), ...fields }),
+    ) as Promise<SubagentRemoteRunCreateResponse>;
+    const accountOf = async (runId: string) =>
+      ((await prisma.subagentRun.findUniqueOrThrow({ where: { id: runId } })).attempts as Array<{ account?: string }>)[0].account;
+    const named = "Runs on the Claude account Work of orbit-macos's runner";
+    const done = async (runId: string) => door.endRemoteSubagentRun(e.mac, runId, update({ status: 'DONE', resultSummary: 'Built.' }));
+
+    // The workspace's own default engine, and a model the call names: both on B.
+    const first = await open('toolu_01Auto');
+    assert.equal(first.decision.tierSource, 'not-routed');
+    assert.equal(first.decision.reasons.at(-1), named);
+    assert.equal(await accountOf(first.runId), B);
+    const byName = await open('toolu_01AutoNamed', { model: 'claude-opus-5-5' });
+    assert.equal(byName.decision.reasons.at(-1), named);
+    assert.equal(await accountOf(byName.runId), B);
+    assert.equal((await door.claimRemoteSubagentRun(e.mac, byName.runId)).exec.env?.CLAUDE_CONFIG_DIR, `/home/u/.claude-${B}`);
+
+    // A run ending FAILED on a usage limit tells account health, under B on the target runner — not the parent's
+    // runner (e.hpc), not Default — and never moves account: its attempts stay the one on B.
+    await door.endRemoteSubagentRun(e.mac, byName.runId, update({
+      status: 'FAILED', resultSummary: 'The SubAgent failed.', error: "You've hit your limit · resets 5pm",
+      failure: { kind: 'USAGE_LIMIT', said: "You've hit your limit · resets 5pm" },
+    } as never));
+    assert.deepEqual(heardFailed, [{
+      runnerId: e.mac.id, workspaceId: e.macos, account: B,
+      failure: { kind: 'USAGE_LIMIT', said: "You've hit your limit · resets 5pm" },
+    }]);
+    const failedRow = await prisma.subagentRun.findUniqueOrThrow({ where: { id: byName.runId } });
+    assert.equal(failedRow.status, 'FAILED');
+    assert.deepEqual((failedRow.attempts as Array<{ account?: string }>).map((a) => a.account), [B]);
+    assert.equal(heard.length, 0, 'a failed end is not a success');
+
+    // An older runner's FAILED end carries neither: accepted, and records no health, as before.
+    const older = await open('toolu_01AutoOlderRunner');
+    await door.claimRemoteSubagentRun(e.mac, older.runId);
+    const olderEnd = await door.endRemoteSubagentRun(e.mac, older.runId, update({ status: 'FAILED', resultSummary: 'The SubAgent failed.' }));
+    assert.equal(olderEnd.applied, true);
+    assert.equal(heardFailed.length, 1, 'an end without the classification records nothing');
+    assert.equal((await prisma.subagentRun.findUniqueOrThrow({ where: { id: older.runId } })).status, 'FAILED');
+
+    // Automatic would now pick Default: the run opened on B is still claimed on B, and so is its resume.
+    await report({ planUsage: usage(10, 50) });
+    assert.equal((await door.claimRemoteSubagentRun(e.mac, first.runId)).exec.env?.CLAUDE_CONFIG_DIR, `/home/u/.claude-${B}`);
+    await done(first.runId);
+    assert.deepEqual(heard, [{ runnerId: e.mac.id, workspaceId: e.macos, account: B }], "the target runner's account B");
+    const resumed = await open('toolu_01AutoAgain', { resumeOf: first.runId, prompt: 'Now run the tests.' });
+    assert.equal(resumed.decision.reasons.at(-1), named);
+    assert.equal(await accountOf(resumed.runId), B);
+    assert.equal((await door.claimRemoteSubagentRun(e.mac, resumed.runId)).exec.env?.CLAUDE_CONFIG_DIR, `/home/u/.claude-${B}`);
+    await done(resumed.runId);
+
+    // A new run goes where Automatic now picks, and records that it is Default.
+    const fresh = await open('toolu_01AutoDefault');
+    assert.equal(await accountOf(fresh.runId), 'default');
+    assert.equal((await door.claimRemoteSubagentRun(e.mac, fresh.runId)).exec.env?.CLAUDE_CONFIG_DIR, undefined);
+    await done(fresh.runId);
+
+    // A row from before accounts were recorded ran on the workspace's own pick (none: Default), not Automatic's.
+    await prisma.subagentRun.update({ where: { id: fresh.runId }, data: { attempts: [{ model: 'claude-sonnet-5-5' }] } });
+    await report({ planUsage: usage(100, 10) });
+    await assert.rejects(open('toolu_01Legacy', { resumeOf: fresh.runId, prompt: 'Again.' }),
+      refusedWith('SUBAGENT_TARGET_CANNOT_RUN'), 'Default is spent, and the resume does not go to B');
+
+    // B spent: refused, not continued on Default. B gone: the same.
+    await report({ planUsage: usage(10, 100) });
+    await assert.rejects(open('toolu_01Spent', { resumeOf: first.runId, prompt: 'Again.' }), refusedWith('SUBAGENT_RESUME_CANNOT_START'));
+    await report({ engines: engines(), planUsage: usage(10, 10) });
+    let message = '';
+    await assert.rejects(open('toolu_01Gone', { resumeOf: first.runId, prompt: 'Again.' }),
+      refusedWith('SUBAGENT_RESUME_CANNOT_START', (said) => { message = said; }));
+    assert.match(message, /on the Claude account it ran on \(bbbbbbbb\): that account is not signed in on its runner/);
+
+    // An account gone between open and claim ends the run rather than launching it on Default.
+    await report({ engines: engines(B), planUsage: usage(100, 10) });
+    const orphan = await open('toolu_01Orphan');
+    await report({ engines: engines() });
+    await assert.rejects(door.claimRemoteSubagentRun(e.mac, orphan.runId), refusedWith('SUBAGENT_TARGET_CANNOT_RUN'));
+
+    // A pinned workspace stays on its pin, spent or not elsewhere.
+    await report({ engines: engines(B), planUsage: usage(50, 10) });
+    await prisma.workspace.update({ where: { id: e.macos }, data: { claudeAccount: 'default' } });
+    const pinned = await open('toolu_01Pinned');
+    assert.equal(await accountOf(pinned.runId), 'default');
+    assert.equal((await door.claimRemoteSubagentRun(e.mac, pinned.runId)).exec.env?.CLAUDE_CONFIG_DIR, undefined);
   });
 });

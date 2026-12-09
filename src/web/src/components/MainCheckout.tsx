@@ -1,13 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { CheckOutlined, ExclamationOutlined } from '@ant-design/icons';
 import {
   MAIN_CHECKOUT_CARD_HANDLED_COPY,
   MAIN_CHECKOUT_CARD_VISIBLE_FILES,
   MAIN_CHECKOUT_COPY,
+  MAIN_CHECKOUT_IDENTITY_COPY,
   mainCheckoutBarStatus,
   mainCheckoutCardHandled,
   mainCheckoutCardSubtitle,
   mainCheckoutCardTitle,
+  mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityFieldError,
+  mainCheckoutIdentityNote,
   mainCheckoutMoreFiles,
   mainCheckoutMoveHint,
   mainCheckoutPushLabel,
@@ -15,6 +20,7 @@ import {
   mainCheckoutReviewAndCommit,
   mainCheckoutTruncatedNote,
   shortSha,
+  type MainCheckoutActionRequest,
   type MainCheckoutActionResult,
   type MainCheckoutChangedNotice,
   type MainCheckoutLinkAction,
@@ -30,7 +36,12 @@ import {
   useMainCheckoutResults,
   type MainCheckoutHost,
 } from '../lib/mainCheckout';
+import { getMainCheckout } from '../api';
+import { checkedAgo, MainCheckoutCommitDrawer, mainCheckoutQueryKey } from './MainCheckoutDrawer';
+import { CommitList } from './SessionCommits';
+import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
+import { Tooltip } from './ui/Tooltip';
 
 const LEFT_KEY = 'mck-card-left:';
 
@@ -96,18 +107,21 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
       </div>
       <div className="mck-card-files">
         {shown.map((f) => (
-          <button
-            key={f.path}
-            type="button"
-            className="mck-file"
-            disabled={!actions || !!handled}
-            onClick={() => host?.openReview(f.path)}
-            title={actions && !handled ? `Review ${f.path}` : f.path}
-          >
-            <span className={`mck-file-st st-${f.status.toLowerCase()}`}>{f.status}</span>
-            <span className="mck-file-path">{f.path}</span>
-            <FileStat file={f} />
-          </button>
+          // The span takes the pointer while the row is disabled, so its path still shows whole.
+          <Tooltip key={f.path} content={actions && !handled ? `Review ${f.path}` : f.path} mono align="start">
+            <span style={{ display: 'block' }}>
+              <button
+                type="button"
+                className="mck-file"
+                disabled={!actions || !!handled}
+                onClick={() => host?.openReview(f.path)}
+              >
+                <span className={`mck-file-st st-${f.status.toLowerCase()}`}>{f.status}</span>
+                <span className="mck-file-path">{f.path}</span>
+                <FileStat file={f} />
+              </button>
+            </span>
+          </Tooltip>
         ))}
         {hidden > 0 && <div className="mck-card-more">{mainCheckoutMoreFiles(hidden)}</div>}
         {notice.truncated && <div className="mck-card-more">{mainCheckoutTruncatedNote()}</div>}
@@ -214,14 +228,29 @@ export function MainCheckoutResultRow({
   notice,
   seq,
   isolated = true,
+  identityHost,
 }: {
   notice: MainCheckoutResultNotice;
   seq?: number;
   isolated?: boolean;
+  /** What answers a GIT_IDENTITY_MISSING line where no MainCheckoutCtx is provided (the review drawer). */
+  identityHost?: MainCheckoutHost;
 }) {
   const host = useMainCheckoutHost();
+  const answerer = host ?? identityHost ?? null;
+  const transcript = useMainCheckoutResults();
   const r = notice.result;
   const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, isolated });
+  // A missing git identity is asked for under its line, until a set_identity written after it saved one.
+  const asksIdentity =
+    r.code === 'GIT_IDENTITY_MISSING' &&
+    !!notice.retry &&
+    !!answerer?.setIdentity &&
+    answerer.actionsSupported &&
+    !mainCheckoutIdentityAnswered(
+      r,
+      transcript.results.filter((x) => seq === undefined || x.seq > seq).map((x) => x.result),
+    );
   // The server wrote the line knowing the target session's title; its words win, the lead and link are the same.
   const text = notice.notice || line.text;
   const lead = text.startsWith(line.lead) ? line.lead : '';
@@ -235,7 +264,7 @@ export function MainCheckoutResultRow({
       {line.link.label}
     </button>
   );
-  return (
+  const row = (
     <div className={`mck-result mck-result-${line.tone}`} data-seq={seq}>
       <span className="mck-result-icon" aria-hidden="true">
         {line.tone === 'ok' ? <CheckOutlined /> : <ExclamationOutlined />}
@@ -256,6 +285,112 @@ export function MainCheckoutResultRow({
         )}
       </span>
     </div>
+  );
+  if (!asksIdentity) return row;
+  return (
+    <>
+      {row}
+      <MainCheckoutIdentityForm result={r} retry={notice.retry!} host={answerer!} />
+    </>
+  );
+}
+
+/** Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one of them
+ *  (never guessed from the Orbit account). Saving sends set_identity, then the refused action again. */
+export function MainCheckoutIdentityForm({
+  result,
+  retry,
+  host,
+}: {
+  result: MainCheckoutActionResult;
+  retry: Omit<MainCheckoutActionRequest, 'requestId'>;
+  host: MainCheckoutHost;
+}) {
+  const [name, setName] = useState(result.identityName ?? '');
+  const [email, setEmail] = useState(result.identityEmail ?? '');
+  const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const nameError = tried ? mainCheckoutIdentityFieldError('name', name) : null;
+  const emailError = tried ? mainCheckoutIdentityFieldError('email', email) : null;
+  if (saved) return null;
+  const busy = saving || !!host.inFlight;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (mainCheckoutIdentityFieldError('name', name) || mainCheckoutIdentityFieldError('email', email)) return;
+    setSaving(true);
+    setRefusal(null);
+    try {
+      const answer = await host.setIdentity!({ name: name.trim(), email: email.trim(), retry });
+      if (!mounted.current) return;
+      if (answer?.status === 'done') setSaved(true);
+      else if (answer) setRefusal(mainCheckoutResultLine(answer).text);
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  };
+
+  return (
+    <form className="mck-identity" onSubmit={(e) => void submit(e)} noValidate>
+      <div className="mck-identity-fields">
+        <label className="mck-identity-field">
+          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.name}</span>
+          <Input
+            size="small"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            invalid={!!nameError}
+            disabled={saving}
+            autoComplete="name"
+            aria-describedby={nameError ? 'mck-identity-name-error' : undefined}
+          />
+          {nameError && (
+            <span className="mck-identity-error" id="mck-identity-name-error" role="alert">
+              {nameError}
+            </span>
+          )}
+        </label>
+        <label className="mck-identity-field">
+          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.email}</span>
+          <Input
+            size="small"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            invalid={!!emailError}
+            disabled={saving}
+            autoComplete="email"
+            aria-describedby={emailError ? 'mck-identity-email-error' : undefined}
+          />
+          {emailError && (
+            <span className="mck-identity-error" id="mck-identity-email-error" role="alert">
+              {emailError}
+            </span>
+          )}
+        </label>
+      </div>
+      <div className="mck-identity-note">{mainCheckoutIdentityNote(result.root)}</div>
+      {refusal && (
+        <div className="mck-identity-error" role="alert">
+          {refusal}
+        </div>
+      )}
+      <div className="mck-identity-actions">
+        <button type="submit" className="mck-btn mck-btn-primary" disabled={busy}>
+          {saving ? MAIN_CHECKOUT_IDENTITY_COPY.saving : MAIN_CHECKOUT_IDENTITY_COPY.submit}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -318,31 +453,135 @@ export function mainCheckoutFileCount(health: MainCheckoutRepoHealth | null | un
 export function MainCheckoutBar({ shared }: { shared?: boolean }) {
   const host = useMainCheckoutHost();
   const health = host?.health;
+  const files = health ? mainCheckoutFileCount(health) : 0;
+  const ahead = health?.ahead ?? 0;
+  const [open, setOpen] = useState(false);
+  const [openSha, setOpenSha] = useState<string | null>(null);
+  // The heartbeat has only counts: the commits come from the snapshot, read while there is something not pushed.
+  const ws = host?.workspaceId ?? '';
+  const snapshotQ = useQuery({
+    queryKey: mainCheckoutQueryKey(ws),
+    meta: { entities: ['checkout'] },
+    queryFn: ({ signal }) => getMainCheckout(ws, [], signal),
+    enabled: !!ws && ahead > 0,
+    staleTime: 0,
+    retry: false,
+  });
+  const refetch = snapshotQ.refetch;
+  const seen = useRef(`${ahead}:${health?.head ?? ''}`);
+  const now = `${ahead}:${health?.head ?? ''}`;
+  useEffect(() => {
+    if (seen.current === now) return;
+    seen.current = now;
+    if (ahead > 0) void refetch();
+  }, [now, ahead, refetch]);
   if (!host || !health) return null;
-  const files = mainCheckoutFileCount(health);
-  const ahead = health.ahead ?? 0;
   if (files === 0 && ahead === 0) return null;
+  const snapshot = ahead > 0 ? snapshotQ.data?.snapshot : undefined;
+  // A runner that does not list them (no `commits`) keeps today's bar: no caret, no toggle.
+  const commits = snapshot?.commits;
   const upstream = health.upstream ?? (health.branch ? `origin/${health.branch}` : 'origin');
   const busy = !!host.inFlight;
+  const toggle = ahead > 0 && !!commits;
+  const expanded = toggle && open;
+  const pendingFiles = snapshot?.files ?? [];
+  const pendingAdd = pendingFiles.reduce((n, f) => n + (f.additions ?? 0), 0);
+  const pendingDel = pendingFiles.reduce((n, f) => n + (f.deletions ?? 0), 0);
+  const branch = snapshot?.branch ?? health.branch;
+  const range = `${snapshot?.upstream ?? upstream}..${branch ?? 'HEAD'}`;
+  const more = (snapshot?.commitsTruncated ? ahead - (commits?.length ?? 0) : 0);
   return (
     <div className="wt-bar mck-bar">
-      <div className="wt-row">
+      <div
+        className={toggle ? 'wt-row wt-row-toggle' : 'wt-row'}
+        onClick={
+          toggle
+            ? () => {
+                setOpen(!open);
+                if (!open) void refetch();
+              }
+            : undefined
+        }
+        aria-expanded={toggle ? open : undefined}
+      >
         {files > 0 && <span className="mck-bar-dot" aria-hidden="true" />}
         <span className="mck-bar-label">{MAIN_CHECKOUT_COPY.label}</span>
         {health.branch && <code className="mck-bar-branch">{health.branch}</code>}
         <span className="mck-bar-status">{mainCheckoutBarStatus(files, ahead)}</span>
         <span className="wt-spacer" />
         {host.actionsSupported && files > 0 && (
-          <button type="button" className="wt-merge-btn mck-bar-btn" disabled={busy} onClick={() => host.openReview()}>
+          <button
+            type="button"
+            className="wt-merge-btn mck-bar-btn"
+            disabled={busy}
+            onClick={(e) => {
+              e.stopPropagation();
+              host.openReview();
+            }}
+          >
             {shared ? MAIN_CHECKOUT_COPY.reviewAndCommitShort : MAIN_CHECKOUT_COPY.review}
           </button>
         )}
         {host.actionsSupported && ahead > 0 && (
-          <button type="button" className="wt-merge-btn mck-bar-btn" disabled={busy} onClick={host.push}>
+          <button
+            type="button"
+            className="wt-merge-btn mck-bar-btn"
+            disabled={busy}
+            onClick={(e) => {
+              e.stopPropagation();
+              host.push();
+            }}
+          >
             {mainCheckoutPushLabel(upstream)}
           </button>
         )}
+        {toggle && (
+          <span className="wt-commits-caret" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+        )}
       </div>
+      {expanded && commits && (
+        <CommitList
+          commits={commits}
+          dirty={files > 0}
+          fileCount={files}
+          onOpenCommit={setOpenSha}
+          onOpenAll={() => host.openReview()}
+          pending={{
+            meta: `${files} ${files === 1 ? 'file' : 'files'} · not committed yet · opens Review`,
+            add: pendingAdd,
+            del: pendingDel,
+          }}
+          foot={
+            <div className="mck-commits-foot">
+              {more > 0 && (
+                <div className="wt-commits-foot">
+                  <span className="wt-dim">and {more} more not listed</span>
+                  <span className="wt-dim">·</span>
+                  <code>git log {range}</code>
+                </div>
+              )}
+              <div className="wt-commits-foot">
+                <span className="wt-dim">
+                  On {branch ?? 'HEAD'}, not on {snapshot?.upstream ?? upstream}.
+                </span>
+                <span className="wt-spacer" />
+                <span className="wt-dim">{checkedAgo(snapshot?.checkedAt)}</span>
+              </div>
+            </div>
+          }
+        />
+      )}
+      {expanded && commits && openSha && (
+        <MainCheckoutCommitDrawer
+          workspaceId={host.workspaceId}
+          commits={commits}
+          openSha={openSha}
+          onSelectCommit={setOpenSha}
+          onClose={() => setOpenSha(null)}
+        />
+      )}
     </div>
   );
 }

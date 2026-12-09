@@ -23,7 +23,8 @@ import (
 // makes a temporary detached worktree of that workspace's workDir at its own HEAD (outside the workDir, under this
 // machine's ~/.orbit), runs the child engine there exactly as a same-machine SubAgent runs (child mode, preamble,
 // definition, permission rules: the subagentChildRunners), relays its events to the server, and removes the worktree
-// at the end. The result is text only: when the child changed anything, the runner says what it discarded
+// at the end. A claim marked inPlace (a read-only run on a work dir that is not a git repository) runs the child in the
+// workDir itself, read-only, and makes and removes no worktree. The result is text only: when the child changed anything, the runner says what it discarded
 // (discardedChangesLine). The run's conversation is kept after it ends (remoteSubagentKeep), so a claim that names it
 // in resumeOf continues it, in a new worktree at the same path, which is where the engine looks for it. A run the heartbeat says to stop (stopSubagentRunIds) is stopped with the same grace a
 // same-machine SubAgent gets; a run this process was hosting when it stopped is reported INTERRUPTED, by the stop
@@ -37,6 +38,11 @@ import (
 // claim's resumeOf: @orbit/shared's SUBAGENT_REMOTE_RESUME_V1. The server refuses a resume for a runner without it.
 const subagentRemoteResumeCapabilityV1 = "subagent-remote-resume/v1"
 
+// subagentRemoteInPlaceCapabilityV1 declares that this runner runs a read-only remote SubAgent in a work dir that is
+// not a git repository, in that directory itself, on a claim's inPlace: @orbit/shared's SUBAGENT_REMOTE_IN_PLACE_V1.
+// The server places no such run on a runner without it.
+const subagentRemoteInPlaceCapabilityV1 = "subagent-remote-in-place/v1"
+
 // subagentStopParent is why the target stops a remote run: its parent session stopped it or ended.
 const subagentStopParent = "parent_stopped"
 
@@ -45,7 +51,10 @@ const subagentStopParent = "parent_stopped"
 type remoteSubagentRecord struct {
 	RunID   string `json:"runId"`
 	WorkDir string `json:"workDir"`
+	// Tree is the temporary worktree the run works in; "" for a run in place, which works in WorkDir and must never
+	// have it removed.
 	Tree    string `json:"tree"`
+	InPlace bool   `json:"inPlace,omitempty"`
 	// The conversation a resume continues: its engine, the engine's id for it, and the directory holding the engine's
 	// state for it. A resume runs in Tree again, which may be another run's directory's, and so may StateDir be.
 	Engine        string `json:"engine,omitempty"`
@@ -130,6 +139,35 @@ type remoteSubagentClaim struct {
 	Background       bool            `json:"background"`
 	Prompt           string          `json:"prompt"`
 	Exec             AgentExecConfig `json:"exec"`
+	// ParentPermissionMode is the parent session's mode, which a read-only child's requests are answered by
+	// (readonlySubagentAnswer); "" from a server that does not send it, when the child's own mode stands in.
+	ParentPermissionMode string `json:"parentPermissionMode"`
+	// InPlace runs the child read-only in WorkDir itself, which is not a git repository: no worktree is made.
+	InPlace bool `json:"inPlace"`
+}
+
+// remoteSubagentParent is the parent session's claim as far as a remote child needs one, and the child's exec:
+// approvals are filed under the parent's id (the server lets this runner, the run's target, file them), and the
+// server's exec is the child's engine and mode. The parent's mode is the one the claim names, as it was at the claim:
+// a read-only child's requests are answered by it (readonlySubagentAnswer), and the child's Plan gate reads it, as a
+// local child's reads the parent's socket — this machine hosts no socket for the parent session. A server that does
+// not name it leaves the child's own mode in its place.
+func remoteSubagentParent(claim remoteSubagentClaim, cwd string) (AgentExecConfig, *ClaimedSession) {
+	childExec := claim.Exec
+	childExec.Env = map[string]string{}
+	for k, v := range claim.Exec.Env {
+		childExec.Env[k] = v
+	}
+	parentMode := firstNonEmpty(strings.TrimSpace(claim.ParentPermissionMode), strings.TrimSpace(childExec.PermissionMode))
+	if parentMode != "" {
+		childExec.Env[envSubagentRemoteMode] = parentMode
+	}
+	parent := &ClaimedSession{
+		SessionID: claim.SessionID, Provider: childExec.Provider, Agent: childExec, WorkDir: cwd,
+		WatchesDisabled: true, WikiDisabled: true,
+	}
+	parent.Agent.PermissionMode = parentMode
+	return childExec, parent
 }
 
 // remoteSubagentTask is one remote run this process hosts.
@@ -174,8 +212,12 @@ func (h *remoteSubagentHost) releaseTree(tree string) {
 }
 
 // onHeartbeat acts on what one heartbeat said of the remote runs this runner is the target of: claims the new
-// ones (not while draining) and stops the ones whose parent stopped them or ended.
-func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, draining bool) {
+// ones (not while draining) once a slot in pool is free, and stops the ones whose parent stopped them or ended.
+func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, draining bool, pools ...*sessionPool) {
+	var pool *sessionPool
+	if len(pools) > 0 {
+		pool = pools[0]
+	}
 	stopping := map[string]bool{}
 	for _, id := range stop {
 		stopping[id] = true
@@ -205,7 +247,7 @@ func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, dra
 					cancel()
 					close(task.done)
 				}()
-				runRemoteSubagent(ctx, t, task)
+				runRemoteSubagent(ctx, t, pool, task)
 			}()
 		}
 		h.mu.Unlock()
@@ -233,8 +275,11 @@ func (h *remoteSubagentHost) stop(runID, reason string) bool {
 	logln("stopping remote SubAgent", runID, "("+reason+")")
 	if cmd != nil {
 		_ = interruptSessionProcessGroup(cmd)
+		time.AfterFunc(subagentStopGrace, task.cancel)
+	} else {
+		// Queued waiting for a runner slot or before child spawn: unblock immediately.
+		task.cancel()
 	}
-	time.AfterFunc(subagentStopGrace, task.cancel)
 	return true
 }
 
@@ -318,8 +363,19 @@ func recoverRemoteSubagents(t *Transport) {
 	gcRemoteSubagentConversations(time.Now())
 }
 
-// runRemoteSubagent claims one remote run and runs it to its reported end.
-func runRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask) {
+// runRemoteSubagent waits for a concurrency slot in pool, claims one remote run, and runs it to its reported end.
+func runRemoteSubagent(ctx context.Context, t *Transport, pool *sessionPool, task *remoteSubagentTask) {
+	if err := pool.acquireSubagentSlot(ctx, task.runID, "", false); err != nil {
+		remoteSubagents.mu.Lock()
+		stopReason := task.stopReason
+		remoteSubagents.mu.Unlock()
+		if stopReason == subagentStopParent {
+			reportRemoteSubagentEnd(t, task.runID, subagentStatusStopped,
+				"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0)
+		}
+		return
+	}
+	defer pool.releaseSubagentSlot(task.runID)
 	var claim remoteSubagentClaim
 	if err := t.do(ctx, "POST", "/runner/subagent-runs/"+url.PathEscape(task.runID)+"/claim", map[string]interface{}{}, &claim, 30*time.Second); err != nil {
 		// A 409 is the server ending it (stopped, or the workspace cannot run it); anything else is tried again at
@@ -330,16 +386,16 @@ func runRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTa
 	if claim.RunID == "" {
 		claim.RunID = task.runID
 	}
-	status, result, cost, usage := runClaimedRemoteSubagent(ctx, t, task, claim)
-	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost)
+	status, result, cost, usage, failed := runClaimedRemoteSubagent(ctx, t, task, claim)
+	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost, failed)
 	rec, _ := readRemoteSubagentRecord(claim.RunID)
 	endRemoteSubagentRecord(remoteSubagentDir(claim.RunID), rec)
 }
 
 // runClaimedRemoteSubagent runs a claimed run in a temporary worktree and removes it, answering the run's end.
-func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage) {
-	fail := func(why string) (string, string, float64, *TokenUsage) {
-		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil
+func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage, *ExecResult) {
+	fail := func(why string) (string, string, float64, *TokenUsage, *ExecResult) {
+		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil, nil
 	}
 	workDir := strings.TrimSpace(expandTilde(claim.WorkDir))
 	if workDir == "" {
@@ -352,22 +408,36 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	scratch := filepath.Join(dir, "scratch")
 	_ = os.MkdirAll(scratch, 0o700)
 	// A new conversation runs in this run's own tree. A resume runs in the tree of the run that opened the
-	// conversation, at the same path, which is where the engine finds it, and on that run's engine state.
-	rec := remoteSubagentRecord{RunID: claim.RunID, WorkDir: workDir, Tree: filepath.Join(dir, "tree"), StateDir: scratch}
+	// conversation, at the same path, which is where the engine finds it, and on that run's engine state. A run in
+	// place has no tree: it works in workDir, which is never removed.
+	rec := remoteSubagentRecord{RunID: claim.RunID, WorkDir: workDir, Tree: filepath.Join(dir, "tree"), StateDir: scratch, InPlace: claim.InPlace}
+	if claim.InPlace {
+		rec.Tree = ""
+	}
 	if claim.ResumeOf != "" {
 		prev, ok := readRemoteSubagentRecord(claim.ResumeOf)
 		if !ok || !prev.Ended || prev.EngineSession == "" {
 			return fail("this runner no longer has the conversation of the SubAgent it was to continue (an ended one's is" +
 				" kept for 7 days after its last run). Start a new SubAgent with the full brief instead.")
 		}
+		if prev.InPlace != claim.InPlace {
+			return fail("its work directory has become or stopped being a git repository since that SubAgent ran, so its" +
+				" conversation is not where the engine would look for it. Start a new SubAgent with the full brief instead.")
+		}
 		rec.Tree, rec.StateDir, rec.Engine, rec.EngineSession = prev.Tree, prev.StateDir, prev.Engine, prev.EngineSession
 	}
 	tree := rec.Tree
-	if !remoteSubagents.takeTree(tree) {
+	cwd := tree
+	// Two runs may not continue one conversation at once: its worktree, or for a run in place its engine state.
+	busy := tree
+	if claim.InPlace {
+		cwd, busy = workDir, rec.StateDir
+	}
+	if !remoteSubagents.takeTree(busy) {
 		return fail("another run is already continuing that SubAgent's conversation; resume it once that run has ended.")
 	}
-	defer remoteSubagents.releaseTree(tree)
-	if claim.ResumeOf != "" {
+	defer remoteSubagents.releaseTree(busy)
+	if claim.ResumeOf != "" && !claim.InPlace {
 		// A worktree an earlier run of the conversation left behind, of the work dir it had then.
 		if prev, ok := readRemoteSubagentRecord(claim.ResumeOf); ok {
 			removeRemoteSubagentTree(firstNonEmpty(prev.WorkDir, workDir), tree)
@@ -375,23 +445,28 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	}
 	// Recorded before the worktree exists, so a crash while it is made still leaves the next start a record to clean.
 	_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
-	if err := addRemoteSubagentTree(claim.RunID, workDir, tree); err != nil {
-		return fail(err.Error())
+	if claim.InPlace {
+		if info, err := os.Stat(workDir); err != nil || !info.IsDir() {
+			return fail(fmt.Sprintf("the work directory %s of the workspace it was handed to does not exist on this machine.", workDir))
+		}
+	} else {
+		if err := addRemoteSubagentTree(claim.RunID, workDir, tree); err != nil {
+			return fail(err.Error())
+		}
+		defer removeRemoteSubagentTree(workDir, tree)
 	}
-	defer removeRemoteSubagentTree(workDir, tree)
 
-	// The definition as the target workspace's own HEAD has it, read from the worktree the child runs in.
-	def, err := findSubagentDefinition(sessionSubagentDefinitions(tree), claim.Type)
+	// The definition as the target workspace has it, read from the directory the child runs in.
+	def, err := findSubagentDefinition(sessionSubagentDefinitions(cwd), claim.Type)
 	if err != nil {
 		return fail(err.Error())
 	}
-	// The parent session's claim as far as a child needs one: approvals are filed under the parent's id (the server
-	// lets this runner, the run's target, file them), and the server's exec is the child's engine and mode.
-	parent := &ClaimedSession{
-		SessionID: claim.SessionID, Provider: claim.Exec.Provider, Agent: claim.Exec, WorkDir: tree,
-		WatchesDisabled: true, WikiDisabled: true,
+	if claim.InPlace {
+		// Nothing discards what a run in place writes: it is read-only whatever the definition found here says.
+		def.Readonly = true
 	}
-	engine := subagentEngine(claim.Exec, parent)
+	childExec, parent := remoteSubagentParent(claim, cwd)
+	engine := subagentEngine(childExec, parent)
 	runChild, ok := subagentChildRunners[engine]
 	if !ok {
 		return fail(fmt.Sprintf("SubAgents cannot run on the %s engine on this runner.", engine))
@@ -405,9 +480,11 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		if err := subagentResumeRefusal(&subagentRecord{RunID: claim.ResumeOf, Engine: rec.Engine, EngineSession: rec.EngineSession}); err != nil {
 			return fail(err.Error())
 		}
-		head, _ := git(tree, "rev-parse", "--short", "HEAD")
-		prompt = fmt.Sprintf("(From Orbit: you continue in a new worktree of this workspace at %s. The worktree you"+
-			" worked in before was discarded when you ended, so anything you changed there is gone.)\n\n%s", head, prompt)
+		if !claim.InPlace {
+			head, _ := git(tree, "rev-parse", "--short", "HEAD")
+			prompt = fmt.Sprintf("(From Orbit: you continue in a new worktree of this workspace at %s. The worktree you"+
+				" worked in before was discarded when you ended, so anything you changed there is gone.)\n\n%s", head, prompt)
+		}
 	} else {
 		rec.Engine = engine
 		if engine == providerClaude {
@@ -433,11 +510,15 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	remoteSubagents.mu.Unlock()
 	var res ExecResult
 	if !stopped && ctx.Err() == nil {
-		logln(fmt.Sprintf("remote SubAgent %s — running %s in a worktree of %s", claim.RunID, engine, workDir))
+		where := "in a worktree of"
+		if claim.InPlace {
+			where = "read-only in"
+		}
+		logln(fmt.Sprintf("remote SubAgent %s — running %s %s %s", claim.RunID, engine, where, workDir))
 		var conversation string
 		res, conversation, err = runChild(withSubagentApprovals(ctx, claim.RunID), subagentChild{
-			t: t, parent: parent, exec: claim.Exec, def: def, runID: claim.RunID, engineSession: rec.EngineSession,
-			resume: claim.ResumeOf != "", cwd: tree, scratch: scratch, stateDir: rec.StateDir, prompt: prompt,
+			t: t, parent: parent, exec: childExec, def: def, runID: claim.RunID, engineSession: rec.EngineSession,
+			resume: claim.ResumeOf != "", cwd: cwd, scratch: scratch, stateDir: rec.StateDir, prompt: prompt,
 			emit: relay.add, spawned: spawned,
 		})
 		if conversation != "" && conversation != rec.EngineSession {
@@ -446,7 +527,10 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 			_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
 		}
 	}
-	changed := remoteSubagentTreeChanges(tree)
+	var changed []string
+	if !claim.InPlace {
+		changed = remoteSubagentTreeChanges(tree)
+	}
 	relay.close(15 * time.Second)
 
 	remoteSubagents.mu.Lock()
@@ -477,7 +561,10 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	}
 	// spawnClaude makes the parent session's uploads dir; on this machine nothing else uses it.
 	_ = os.Remove(uploadsDir(claim.SessionID))
-	return status, result, res.CostUsd, res.Usage
+	if status != subagentStatusFailed {
+		return status, result, res.CostUsd, res.Usage, nil
+	}
+	return status, result, res.CostUsd, res.Usage, &res
 }
 
 // addRemoteSubagentTree makes the temporary detached worktree of workDir at its own HEAD, leaving out what the
@@ -556,10 +643,23 @@ func discardedChangesLine(paths []string) string {
 }
 
 // reportRemoteSubagentEnd sends a remote run's end, tried again while the control plane does not answer. True once
-// the server has it (a 404 or 409 included: there is nothing more to tell it).
-func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64) bool {
+// the server has it (a 404 or 409 included: there is nothing more to tell it). A failed run's child result, when it
+// ran, rides along: how its adapter classified the failure and its admission, which account health reads (§10.3).
+func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64, failed ...*ExecResult) bool {
 	body := map[string]interface{}{
 		"status": status, "resultSummary": result, "changedFiles": []string{}, "costUsd": costUsd, "wake": false,
+	}
+	if len(failed) > 0 && failed[0] != nil {
+		res := failed[0]
+		if text := strings.TrimSpace(firstNonEmpty(res.ErrorMsg, res.Result)); text != "" {
+			body["error"] = text
+		}
+		if res.Failure != nil {
+			body["failure"] = res.Failure
+		}
+		if res.Admission != nil {
+			body["admission"] = *res.Admission
+		}
 	}
 	if usage != nil {
 		body["usage"] = usage
@@ -746,7 +846,8 @@ func (s *bgJobService) followRemoteSubagent(ctx context.Context, run *subagentRu
 	run.status, run.result = status, result
 	answeredElsewhere := run.background || run.detached
 	s.subagents.mu.Unlock()
-	if answeredElsewhere || status == subagentStatusStopped || status == subagentStatusInterrupted {
+	// A workflow's call is answered to its script (subagent_workflow.go), not as a background_task.
+	if run.workflowID == "" && (answeredElsewhere || status == subagentStatusStopped || status == subagentStatusInterrupted) {
 		bgStatus := map[string]string{subagentStatusDone: bgStatusCompleted, subagentStatusFailed: bgStatusFailed}[status]
 		if bgStatus == "" {
 			bgStatus = bgStatusKilled

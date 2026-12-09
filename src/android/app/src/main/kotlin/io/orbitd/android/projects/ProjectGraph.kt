@@ -111,6 +111,60 @@ internal fun PlanGraphCanvas(layout: ProjectGraphLayout.Layout, edges: List<Grap
     Box(modifier.size(width.dp, height.dp).clipToBounds()) { GraphContent(layout, edges, scale, Offset.Zero, width, height, null, press) }
 }
 
+/** A window onto the plan at [scale], moved by [pan] (dp) and clipped to the window's own size: the start review's fixed-height
+ * preview, which does not pan — it scrolls with the sheet. */
+@Composable
+internal fun PlanGraphWindow(layout: ProjectGraphLayout.Layout, edges: List<GraphEdge>, scale: Float, pan: Offset, modifier: Modifier = Modifier,
+    press: (GraphMark) -> Unit) {
+    BoxWithConstraints(modifier.clipToBounds()) { GraphContent(layout, edges, scale, pan, maxWidth.value, maxHeight.value, null, press) }
+}
+
+/** The start review's plan in the wide layout's left column when the whole of it does not fit (docs/design/start-card-system.md,
+ * section 4): opened at [scale] on [pan] (its frontier), dragged and pinched in place, with its tally and how to see the rest
+ * ([chip]), ⤢ to the full-screen graph, and +, − and fit. */
+@Composable
+internal fun PannablePlanGraph(layout: ProjectGraphLayout.Layout, edges: List<GraphEdge>, scale: Float, pan: Offset, chip: String, modifier: Modifier,
+    tag: String, open: () -> Unit, press: (GraphMark) -> Unit) {
+    var zoom by remember(layout) { mutableFloatStateOf(scale) }
+    var moved by remember(layout) { mutableStateOf(pan) }
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val width = maxWidth.value
+        val height = maxHeight.value
+        val currentZoom by rememberUpdatedState(zoom)
+        val currentPan by rememberUpdatedState(moved)
+        /** Zoom about the window's middle, between the whole plan fitted and natural size twice over. */
+        fun zoomTo(next: Float) {
+            val bounded = next.coerceIn(min(0.2f, layout.fit(width.toDouble()).toFloat()), 2f)
+            val middle = Offset(width / 2, height / 2)
+            moved = middle - (middle - moved) * (bounded / zoom)
+            zoom = bounded
+        }
+        Box(Modifier.fillMaxSize().pointerInput(layout) {
+            detectTransformGestures { _, move, gesture, _ ->
+                zoom = (currentZoom * gesture).coerceIn(0.2f, 2f)
+                moved = currentPan + Offset(move.x / density.density, move.y / density.density)
+            }
+        }.testTag("$tag-pannable-canvas")) { GraphContent(layout, edges, zoom, moved, width, height, null, press) }
+        Text(chip, Modifier.align(Alignment.TopStart).padding(8.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
+            .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp)
+            .testTag("$tag-chip"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OpenGraphControl(Modifier.align(Alignment.TopEnd).padding(8.dp), "$tag-open", open)
+        Column(Modifier.align(Alignment.BottomStart).padding(8.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
+            .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(6.dp))) {
+            listOf(Triple("+", "Zoom in") { zoomTo(zoom * 1.25f) }, Triple("−", "Zoom out") { zoomTo(zoom / 1.25f) },
+                Triple("⤡", "Fit the whole plan") {
+                    val fit = layout.fit(width.toDouble()).toFloat()
+                    zoom = fit; moved = Offset(((width - layout.width * fit) / 2).toFloat(), 0f)
+                }).forEachIndexed { index, (glyph, label, act) ->
+                if (index > 0) HorizontalDivider(Modifier.width(32.dp))
+                Box(Modifier.size(32.dp).clickable(role = Role.Button, onClick = act).semantics { contentDescription = label }.testTag("$tag-zoom:$index"),
+                    contentAlignment = Alignment.Center) { Text(glyph, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
 /** The task page's dependency component: inline only, the task being read outlined and inert. */
 @Composable
 fun TaskDependencyGraphView(graph: JsonObject, focusTaskId: String?, openTask: (String) -> Unit) {

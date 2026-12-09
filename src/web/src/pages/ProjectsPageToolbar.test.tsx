@@ -451,13 +451,13 @@ describe('ProjectsPage — status filter', () => {
     await click(row, () => {
       expect(currentLocation()).toBe(`/projects/${projectId}`);
       expect(apiMock).toHaveBeenCalledWith(`/projects/${projectId}`);
-      expect(text()).toContain('← Projects');
+      expect(text()).toContain('← Back');
     });
     expect(currentLocation()).toBe(`/projects/${projectId}`);
     expect(apiMock).toHaveBeenCalledWith(`/projects/${projectId}`);
 
     const back = [...mountedContainer().querySelectorAll('a')].find(
-      (candidate) => candidate.textContent?.trim() === '← Projects',
+      (candidate) => candidate.textContent?.trim() === '← Back',
     );
     expect(back).toBeTruthy();
     await click(back! as HTMLAnchorElement, () => {
@@ -492,13 +492,13 @@ describe('ProjectsPage — status filter', () => {
       mountedContainer().querySelector('a.project-row-link') as HTMLAnchorElement,
       () => {
         expect(currentLocation()).toBe(`/projects/${projectId}`);
-        expect(text()).toContain('← Projects');
+        expect(text()).toContain('← Back');
       },
     );
     expect(currentLocation()).toBe(`/projects/${projectId}`);
 
     const back = [...mountedContainer().querySelectorAll('a')].find(
-      (candidate) => candidate.textContent?.trim() === '← Projects',
+      (candidate) => candidate.textContent?.trim() === '← Back',
     );
     expect(back).toBeTruthy();
     await click(back! as HTMLAnchorElement, () => {

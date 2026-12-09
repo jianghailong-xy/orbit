@@ -1,13 +1,15 @@
 {
-  "_comment": "Main checkout Git contract examples (docs/main-checkout-git-contract.md). Read by src/shared/src/mainCheckoutGit.spec.ts and src/runner-go/main_checkout_types_test.go; neither writes it.",
+  "_comment": "Main checkout Git contract examples (docs/main-checkout-git-contract.md). Read by src/shared/src/mainCheckoutGit.spec.ts and src/runner-go/main_checkout_types_test.go; neither writes it. unpushedSnapshot's commits are abridged: a real runner lists commitsMax of them before it sets commitsTruncated.",
   "capability": "main-checkout-git/v1",
   "fileLimit": 200,
+  "commitsMax": 20,
   "actionKinds": [
     "move",
     "commit",
     "push",
     "rescue",
-    "discard"
+    "discard",
+    "set_identity"
   ],
   "refusalCodes": [
     "FINGERPRINT_STALE",
@@ -25,6 +27,7 @@
     "PUSH_FAILED",
     "RESCUE_FAILED",
     "ACTION_FAILED",
+    "GIT_IDENTITY_MISSING",
     "ACTION_IN_FLIGHT",
     "CHECKOUT_NOT_REPORTED",
     "RUNNER_OFFLINE",
@@ -184,6 +187,66 @@
     "fingerprint": "mc1:62325fb4a1c0d3e5f6a7b8c9d0e1f2a3b4c5d6e7:0000000000000000000000000000000000000000000000000000000000000000",
     "checkedAt": "2026-11-12T08:00:00.000Z"
   },
+  "unpushedSnapshot": {
+    "root": "/root/orbit",
+    "branch": "main",
+    "head": "9a1f3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f70",
+    "state": "clean",
+    "upstream": "origin/main",
+    "ahead": 23,
+    "behind": 0,
+    "commits": [
+      {
+        "sha": "9a1f3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f70",
+        "subject": "Add retry backoff",
+        "body": "A flaky upstream answered 503.",
+        "committedAt": "2026-11-12T07:55:00Z",
+        "files": [
+          {
+            "path": "src/api/client.ts",
+            "additions": 12,
+            "deletions": 3
+          },
+          {
+            "path": "assets/logo.png",
+            "additions": -1,
+            "deletions": -1
+          }
+        ]
+      },
+      {
+        "sha": "62325fb4a1c0d3e5f6a7b8c9d0e1f2a3b4c5d6e7",
+        "subject": "Save uncommitted work",
+        "committedAt": "2026-11-12T07:40:00Z",
+        "savedBy": "session-end",
+        "files": [
+          {
+            "path": "src/api/retry.ts",
+            "additions": 41,
+            "deletions": 0
+          }
+        ],
+        "filesTruncated": true
+      }
+    ],
+    "commitsTruncated": true,
+    "files": [],
+    "fileCount": 0,
+    "truncated": false,
+    "fingerprint": "mc1:9a1f3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f70:e41e1324d42de2d338b2beab13f160492f06c9220a4bfa418a70d83fd7419152",
+    "checkedAt": "2026-11-12T08:00:00.000Z"
+  },
+  "snapshotRequest": {
+    "id": "read-1",
+    "op": "snapshot",
+    "root": "/root/orbit",
+    "diffPaths": [
+      "src/api/client.ts"
+    ],
+    "commit": "9a1f3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f70",
+    "requestedAt": "2026-11-12T08:00:00.000Z",
+    "expiresAt": "2026-11-12T08:00:20.000Z"
+  },
   "heartbeatRepo": {
     "root": "/root/orbit",
     "branch": "main",
@@ -249,6 +312,14 @@
         "src/api/retry.ts"
       ],
       "requestId": "req-discard"
+    },
+    {
+      "kind": "set_identity",
+      "root": "/root/orbit",
+      "fingerprint": "mc1:62325fb4a1c0d3e5f6a7b8c9d0e1f2a3b4c5d6e7:27a2714bb42c00aee96da70da7154696ed3f0e90e9fa66183614c6e8fdc54ba8",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "requestId": "req-set-identity"
     }
   ],
   "command": {
@@ -794,6 +865,107 @@
       "view": {},
       "lead": "Cancelled:",
       "text": "Cancelled: nothing was changed."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING move",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "move",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing moved:",
+      "text": "Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING rescue",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "rescue",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing saved:",
+      "text": "Nothing saved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING discard",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "discard",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing discarded:",
+      "text": "Nothing discarded: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING commit",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "commit",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc",
+        "identityName": "Ada Lovelace"
+      },
+      "view": {},
+      "lead": "Nothing committed:",
+      "text": "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "set_identity done",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "set_identity",
+        "status": "done",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Saved the git name and email for /root/orbit",
+      "text": "Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only."
+    },
+    {
+      "name": "set_identity ACTION_FAILED",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "set_identity",
+        "status": "refused",
+        "code": "ACTION_FAILED",
+        "gitMessage": "the git email must be one line",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing set:",
+      "text": "Nothing set: git couldn't set the name and email (“the git email must be one line”). The main checkout was left as it was."
     }
   ],
   "cardHandled": {
@@ -1247,5 +1419,60 @@
         "message": "Add a, b, c and 2 more files"
       }
     ]
+  },
+  "identityNotice": {
+    "about": "The GIT_IDENTITY_MISSING notice exactly as the apiserver writes it into the session (main-checkout.pg.spec.ts asserts the stored payload equals `payload`, once its requestId is set to req-1): a commit refused for a missing identity, git already knowing an email. `setIdentityBody` and `retryBody` are what a client sends from it after the person fills the form with `submit`, under the request ids `setIdentityRequestId` and `retryRequestId`.",
+    "payload": {
+      "noticeKind": "main-checkout-action-result",
+      "notice": "Nothing committed: git on orbit-hpc has no name or email for /srv/repo, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue.",
+      "result": {
+        "requestId": "req-1",
+        "kind": "commit",
+        "root": "/srv/repo",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc",
+        "identityName": "Ada Lovelace",
+        "identityEmail": "ada@old.example",
+        "finishedAt": "2026-11-12T08:00:00.000Z"
+      },
+      "retry": {
+        "kind": "commit",
+        "root": "/srv/repo",
+        "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "files": [
+          "src/a.ts"
+        ],
+        "message": "Add retry backoff"
+      }
+    },
+    "submit": {
+      "name": " Ada Lovelace ",
+      "email": "ada@example.com\n"
+    },
+    "setIdentityRequestId": "req-set-identity",
+    "retryRequestId": "req-retry",
+    "sessionId": "sess-1",
+    "setIdentityBody": {
+      "kind": "set_identity",
+      "root": "/srv/repo",
+      "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "requestId": "req-set-identity",
+      "initiatedFromSessionId": "sess-1"
+    },
+    "retryBody": {
+      "kind": "commit",
+      "root": "/srv/repo",
+      "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "files": [
+        "src/a.ts"
+      ],
+      "message": "Add retry backoff",
+      "requestId": "req-retry",
+      "initiatedFromSessionId": "sess-1"
+    }
   }
 }

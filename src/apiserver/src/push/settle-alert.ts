@@ -1,8 +1,13 @@
-import { RunStatus } from '@prisma/client';
+import {
+  isReleased,
+  releaseFinishedTheWork,
+  releaseWasFailure,
+  type SessionReleaseFacts,
+} from '../common/session-release';
 
-/** The session fields the decision below reads — nothing else is load-bearing. */
-export interface SettleInput {
-  status: RunStatus | string;
+/** The session fields the decision below reads — nothing else is load-bearing. The release facts
+ *  (common/session-release.ts, selected with RELEASE_FACTS_SELECT) say whether and how it was released. */
+export interface SettleInput extends SessionReleaseFacts {
   retryAt: Date | null;
   completedAt: Date | null;
   deletedAt: Date | null;
@@ -30,8 +35,8 @@ const MAX_ERROR_CHARS = 120;
 const MAX_BODY_CHARS = 200;
 
 /**
- * Whether a session that just reached a terminal status is worth pushing to its owner's phone,
- * and what to say. Pure so the edge cases below are testable without Prisma or APNs.
+ * Whether a session that was just released is worth pushing to its owner's phone, and what to say.
+ * Pure so the edge cases below are testable without Prisma or APNs.
  *
  * The rule is "did this happen on its own, and is it over": a notification exists to pull
  * someone back who has walked away, so anything they did themselves — ending the session,
@@ -53,20 +58,23 @@ export function settleAlert(s: SettleInput): SettleAlert | null {
   if (s.retryAt) return null;
   // Trashed — whatever it did, its owner is done with it.
   if (s.deletedAt) return null;
-  // SUCCEEDED is only ever reached by a run that finished on its own: either the runner
-  // finalized it that way, or a task ran to DONE and `gracefulEndStatus` settled it. Both mean
-  // nobody was necessarily watching. `completedAt` is deliberately NOT checked here — the
-  // task_done path files the session in Completed as part of ending it, so requiring an
-  // unfiled row would drop the single most important notification this function exists for.
-  const kind: SettleAlert['kind'] | null =
-    s.status === RunStatus.SUCCEEDED
+  // Read off the release, its end reason and the last turn's outcome, never off the terminal status value
+  // (decision D2, decided 2026-11-21: success and finish are not states of a session; design §12.3). A held
+  // session has not settled.
+  // Finished is a release that finished the work: its task ran to DONE, or a landing container's
+  // landing settled; nobody was necessarily watching. `completedAt` is
+  // deliberately NOT checked here — the task_done path files the session in Completed as part of
+  // ending it, so requiring an unfiled row would drop the single most important notification this
+  // function exists for. A plain conversation never finishes: it is ended, or failed.
+  const kind: SettleAlert['kind'] | null = !isReleased(s)
+    ? null
+    : releaseFinishedTheWork(s)
       ? 'finished'
       : // A failure its owner has already filed to Completed is one they have already seen.
-        s.status === RunStatus.FAILED && !s.completedAt
+        releaseWasFailure(s) && !s.completedAt
         ? 'failed'
-        : // Everything else that is terminal is CANCELLED, which is only ever reached
-          // deliberately — the user ended the session, stopped the run, or cancelled its task.
-          // INTERRUPTED isn't terminal at all, and neither are the live statuses.
+        : // Every other release is a stop: one somebody asked for (the user ended the session,
+          // stopped the run, or cancelled its task), or an engine that exited by itself.
           null;
   if (!kind) return null;
   const recap = recapBody(s.recapText);
@@ -106,20 +114,20 @@ export interface StarterInput {
   runSource?: string | null;
   parentSessionId?: string | null;
   coordinatorForProject?: { id: string } | null;
-  task?: { project: { coordinatorEnabled: boolean } | null } | null;
+  task?: { projectId: string | null } | null;
 }
 
 /**
  * Whether the session's owner started it themselves — the only kind whose settling is worth their
  * phone by default. A session another session's agent spawned is read by that agent; a task run a
- * task list or a coordinator dispatched, a coordinator itself, and any task run in a project with a
- * coordinator are read by the coordinator, and the project ending is told once by `notifyProjectDone`.
+ * task list or a coordinator dispatched, a coordinator itself, and any task run in a project — every
+ * project is Automatic (owner, 2026-12-04) — are read by the coordinator, and the project ending is told once by `notifyProjectDone`.
  * Ten task runs in a project were ten banners for one thing the owner was waiting on.
  */
 export function ownerStarted(s: StarterInput): boolean {
   if (s.runSource === 'TASK_LIST_AUTO' || s.runSource === 'PROJECT_COORDINATOR' || s.runSource === 'SCHEDULE') return false;
   if (s.parentSessionId) return false;
   if (s.coordinatorForProject) return false;
-  if (s.task?.project?.coordinatorEnabled) return false;
+  if (s.task?.projectId) return false;
   return true;
 }

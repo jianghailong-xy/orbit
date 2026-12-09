@@ -8,11 +8,11 @@ import { test } from 'node:test';
 
 import {
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { RunStatus as SharedRunStatus, uuidToBase62, type TaskDispatchRefusal } from '@orbit/shared';
@@ -33,7 +33,6 @@ import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.produc
 import { ProjectTasksSettledProducer } from '../projects/project-tasks-settled.producer';
 import { freezeSessionSourcePin } from '../projects/session-source';
 import {
-  DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED,
   TaskDispatchRefusalProducer,
 } from '../projects/task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from '../projects/task-exception-input.producer';
@@ -45,6 +44,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { PREREQUISITE_NOT_LANDED_MESSAGE } from './task-dependencies';
 import { DISPATCH_REFUSED_SIGNAL_CODE, dispatchRefusalNextStep } from './task-dispatch-refusal';
 import { TasksService } from './tasks.service';
+import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 /**
  * A start the runner refuses before its run can begin is a fact somebody can see.
@@ -226,7 +226,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -257,7 +256,7 @@ async function fixture(
     data: {
       id: coordinatorSessionId, ownerId, creatorId: ownerId, workspaceId,
       assignedRunnerId: runnerId, title: `协调：${label}`, prompt: `协调：${label}`,
-      provider: 'claude', status: RunStatus.AWAITING_INPUT,
+      provider: 'claude', turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER, titleManagedByProject: true,
     },
   });
@@ -273,7 +272,6 @@ async function fixture(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} 项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -332,7 +330,7 @@ async function prerequisite(
     data: {
       id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId,
       workspaceId: f.workspaceId, assignedRunnerId: f.runnerId, title, prompt: title,
-      provider: 'claude', status: RunStatus.SUCCEEDED,
+      provider: 'claude', turnState: null, finishedAt: new Date(), 
       dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
       isolationStatus: 'worktree', branch, completedAt: new Date(),
     },
@@ -396,7 +394,7 @@ async function start(stack: Stack, f: Fixture, taskId: string): Promise<string> 
 async function claimWrite(stack: Stack, sessionId: string): Promise<void> {
   await stack.db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
-    await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+    await tx.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
   });
 }
 
@@ -574,9 +572,9 @@ test('(a) a start whose pinned commit lacks the prerequisite\'s landed commit is
       assert.deepEqual(outcome.missing, [p.landedSha], 'the runner admitted a checkout it should have refused');
       assert.equal(outcome.checkout, null);
       const run = await stack.db.session.findUniqueOrThrow({
-        where: { id: sessionId }, select: { status: true, sourceBaseSha: true, error: true },
+        where: { id: sessionId }, select: { ...WORD_SELECT, sourceBaseSha: true, error: true },
       });
-      assert.equal(run.status, RunStatus.FAILED, 'the refused run is over');
+      assert.equal(wordOf(run), RunStatus.FAILED, 'the refused run is over');
       assert.equal(run.sourceBaseSha, outcome.pin);
 
       // The task says so: code, time, the commit it stood on, what that commit lacked and whose
@@ -744,37 +742,6 @@ test('(d) a start whose prerequisite has not landed is still refused, before any
     }
   });
 
-test('a refused start under a switched-off coordinator is recorded on the task and wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    const f = await fixture(stack, 'switched-off', { coordinatorEnabled: false });
-    try {
-      await lineExists(stack, f);
-      const p = await prerequisite(stack, f, 'landed-on-main-off', { onto: 'main' });
-      const dependent = await dependentOf(stack, f, 'refused-off', p.taskId);
-      const sessionId = await start(stack, f, dependent);
-      const outcome = await runnerTakes(stack, f, sessionId);
-      assert.deepEqual(outcome.missing, [p.landedSha]);
-
-      // The switch governs who is woken, not whether the task says it could not start.
-      const refusal = await refusalOf(stack.db, dependent);
-      assert.equal(refusal?.code, 'DEPENDENCY_BASE_NOT_LANDED');
-      assert.equal(refusal?.sessionId, sessionId);
-
-      const [wake, ...more] = await refusalWakes(stack.db, f.projectId);
-      assert.deepEqual(more, [], 'one refused start, one wake row');
-      assert.ok(wake, 'the refusal never reached the ledger: a switched-off control over a producer nobody calls');
-      assert.equal(wake.status, 'REFUSED');
-      assert.equal(wake.refusalCode, DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wake.sessionId, null);
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      assert.deepEqual(await coordinatorMessages(stack.db, f), [], 'a switched-off coordinator was told');
-    } finally {
-      release(f, []);
-      await stack.db.$disconnect();
-    }
-  });
-
 test('a run that fails for any other reason is not taken for a refused start',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
@@ -894,7 +861,7 @@ test('a start refused for a task in no project records the refusal and opens no 
           id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId: orphan.id,
           workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
           title: 'refused-without-a-project', prompt: 'do the thing', provider: 'claude',
-          providerBuiltin: true, status: RunStatus.PENDING,
+          providerBuiltin: true, turnState: 'QUEUED',
           dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
           // The frozen selector a run of a code task carries (SR28) — the one part of this row the
           // fixture has to state, because no door resolves a SOURCE for a task in no project.
@@ -1048,7 +1015,7 @@ test('a checkout refusal for a task in no project records the refusal and opens 
           id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId: orphan.id,
           workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
           title: 'refused-at-checkout-without-a-project', prompt: 'do the thing', provider: 'claude',
-          providerBuiltin: true, status: RunStatus.RUNNING,
+          providerBuiltin: true, turnState: 'IN_FLIGHT',
           dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
           // The other half of the fixture the resolution case states: a checkout refusal is decided
           // AFTER the pin froze (G4/G5/G6), so the row carries the pin this run stood on. That is

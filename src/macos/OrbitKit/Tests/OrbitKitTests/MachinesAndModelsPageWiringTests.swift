@@ -87,7 +87,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testThePageHoldsTheMocksBlocksInOrder() throws {
         let page = try XCTUnwrap(try lists().first?.code)
         let body = try slice(page, from: "List(selection:", to: ".orbitRevealSurface()")
-        try assertInOrder(body, ["if lists.settled {", "if !attention.isEmpty {", "MachinesAndModelsNeedsYouSection(",
+        try assertInOrder(body, ["if !terminals.isEmpty || lists.settled {",
+                                 "if !attention.isEmpty || !terminals.isEmpty {",
+                                 "MachinesAndModelsNeedsYouSection(",
                                  "ForEach(movable)", "RunnerSectionHeader(MachinesAndModels.machines,",
                                  "Text(MachinesAndModels.machinesDetail)", "RunnerAddSection { addingRunner = true }",
                                  "MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,",
@@ -95,9 +97,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                           "the page's blocks")
         XCTAssertTrue(page.contains(".navigationTitle(title)"))
         XCTAssertTrue(page.contains("case .all:       return AppSection.runners.title"))
-        // iOS Settings shows it in two halves, Machines and Providers, as the web's Settings nav groups them.
+        // iOS Settings shows its Providers half, as the web's Settings nav has that group; the machines are
+        // Settings' own Machines group.
+        XCTAssertTrue(page.contains("enum Part { case all, providers }"))
         try assertInOrder(body, ["if part != .providers {", "ForEach(movable)", "RunnerAddSection { addingRunner = true }",
-                                 "if part != .machines {", "MachinesAndModelsPoolsSection("], "the two halves")
+                                 "MachinesAndModelsPoolsSection("], "the machines, then the pools")
         // The machines are read again while the page is up, so a row's Offline and its "N / M running"
         // never come from two different reads' worth of time.
         try assertInOrder(page, ["await runners.load()",
@@ -190,8 +194,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     }
 
     /// ②–⑤ Dot — the web card's, ringed — name, the slots' bar — or Offline — then "2 / 4 running · 1 of 3
-    /// signed in" in grey (03-ios.png, without the count of engines signed out the web's card dropped), and
-    /// the third line only when something needs a person — `RunnerAttention`'s.
+    /// signed in" in grey (03-ios.png, without the count of engines signed out the web's card dropped) — or,
+    /// when something needs a person, its first item in place of the summary (machines-list-quiet-attention, A).
     func testTheRowIsTheMocksRow() throws {
         let row = code(try slice(try runners(), from: "struct RunnerRow: View {", to: "struct RunnerDetailView: View {"))
         XCTAssertFalse(row.contains("signedOut"), "a machine's row counts no engine signed out")
@@ -200,16 +204,18 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "RunnerSlotBar(slots: slots)",
                       "Text(RunnerPageCopy.RUNNER_OFFLINE)",
                       "Text(MachinesAndModels.machineLine(runner, now: now))",
-                      "if let line = RunnerAttention.listAttentionLine(items) {",
-                      "Image(systemName: \"exclamationmark.triangle.fill\")",
+                      "} else if let line = MachinesAndModels.attentionLine(runner, items: items) {",
                       "RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn)",
+                      "Text(line.attention).foregroundColor(ink)",
                       "RunnerChevron()"] {
             XCTAssertTrue(row.contains(piece), "the row lost \(piece)")
         }
+        XCTAssertFalse(row.contains("exclamationmark.triangle"),
+                       "what needs a person is coloured words on the second line, no triangle (machines-list-quiet-attention)")
         let bar = code(try slice(try appSource("Views/RunnerPageParts.swift"),
                                  from: "struct RunnerSlotBar: View {", to: "/// The disclosure a pushing row draws"))
         XCTAssertTrue(bar.contains(".frame(width: 44)"), "the web card's 44pt slot bar")
-        XCTAssertTrue(bar.contains("slots.full ? RunnerInk.full : Color.accentColor"), "amber once every slot is taken")
+        XCTAssertTrue(bar.contains("tint: Color.accentColor)"), "blue even when every slot is taken: busy is not a fault")
     }
 
     /// ⑥ Add Runner is the list's last card, with its footer, and opens the sheet — which is where
@@ -245,7 +251,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "SwiftUI.ShareLink(item: command)",
                       "Text(RunnerPageCopy.RUNNER_WAITING_FOR_NEW)",
                       "arrived = RunnerPageFormat.newlyOnline(runners.runners, baseline: baseline)",
-                      "try? await Task.sleep(for: .seconds(5))",
+                      "await VisibilityGate.app.pause(5)",
                       "Text(MachineSetupCopy.REGISTER_NEXT)",
                       "Button(MachineSetupCopy.START_A_SESSION) { start(arrived) }",
                       "model.startSession(onMachine: runner.id)",
@@ -301,6 +307,32 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("RunnersModel.swift")).contains("self.api.denyDevice(userCode: userCode)"))
     }
 
+    /// The sheet a register link opens is the web /enroll page, not form rows: the mark over a title,
+    /// and a request that is gone — a 404 on the lookup or on a press — says the link has expired and
+    /// offers `orbit register` to copy, where it used to print the server's "not found or expired".
+    func testARegisterLinkOpensTheEnrollPageAndAGoneRequestSaysTheLinkExpired() throws {
+        let sheet = code(try appSource("Views/AddRunnerSheet.swift"))
+        try assertInOrder(sheet, ["if enrollCode != nil {", "linkPage", "} else {", "Form {"], "a link's page in place of the form")
+        let page = try slice(sheet, from: "private var linkPage: some View {", to: "private struct EnrollMark: View {")
+        try assertInOrder(page, ["EnrollMark(state: linkMark)", "linkContent",
+                                 "if gone { return .expired }",
+                                 "if gone {", "linkTitle(RunnerPageCopy.RUNNER_ENROLL_EXPIRED)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL", "RegisterCommandButton()",
+                                 "linkTitle(RunnerPageCopy.RUNNER_DEVICE_APPROVED)",
+                                 "linkTitle(RunnerPageCopy.RUNNER_DEVICE_DENIED)",
+                                 "pendingRequest(device, name: name)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE : RunnerPageCopy.RUNNER_ENROLL_TITLE",
+                                 "RunnerPageCopy.RUNNER_ENROLL_CODE_HINT",
+                                 "decide(approve: true)", "decide(approve: false)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_NOTE"],
+                          "the link's page")
+        XCTAssertTrue(sheet.contains("PlatformPasteboard.copyString(\"orbit register\")"))
+        XCTAssertEqual(sheet.components(separatedBy: "if failure.gone, enrollCode != nil { gone = true } else { message = failure.reason }").count - 1,
+                       2, "a lookup and a press both turn a gone request into the expired page")
+        let model = code(try appSource("RunnersModel.swift"))
+        XCTAssertTrue(model.contains("if case APIError.http(status: 404, _) = error { gone = true }"))
+    }
+
     /// The list's own move and delete, a move saved as the web list's drag order is, and a delete
     /// that asks first. The list does not show an Edit button.
     func testListReordersAndRemovesAfterAsking() throws {
@@ -336,7 +368,12 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// → Resources → Capacity → Engines → Workspaces → About → Rotate Token… → Remove Runner.
     func testTheSectionsComeInTheMocksOrder() throws {
         let page = try detail()
-        let body = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        let wholeBody = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        // The Mac follows the web (Resources, Engines, Capacity); the iPhone keeps the mocks' order.
+        let macBlock = try slice(wholeBody, from: "#if os(macOS)\n            if managedWaiting {", to: "#else\n")
+        try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
+                                     "capacitySection(now: now)"], "the Mac's sections")
+        let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
         try assertInOrder(body, ["head(now: now)", "if !items.isEmpty {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
                                  "workspacesSection(workspaces)", "aboutSection(now: now)", "rotateSection",
@@ -359,9 +396,16 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let head = try slice(try detail(), from: "private func head(now: Date) -> some View {",
                              to: "private func attentionSection(")
         for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))",
-                      "Text(statusLine(now: now))", "let host = RunnerPageFormat.hostLine(runner, managed: managedRow != nil)",
+                      "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: managedRow != nil)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
+        }
+        // The Mac's head follows the web: no tile, the presence in the status pill beside the name.
+        let macHead = try slice(head, from: "#if os(macOS)\n            VStack(alignment: .leading, spacing: 6) {", to: "#else\n")
+        XCTAssertFalse(macHead.contains("RunnerMachineTile"), "the Mac's head has no icon tile")
+        for piece in ["RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)",
+                      "Text(statusLine(now: now))", "Text(host)"] {
+            XCTAssertTrue(macHead.contains(piece), "the Mac's head lost \(piece)")
         }
     }
 
@@ -593,6 +637,49 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Use again reads the runners again after the write")
     }
 
+    /// Set as default on an added Claude Code account (web RunnerEngines / Android SetDefaultPageTest):
+    /// the long-press menu offers it with what it does under its name, or why it can't be chosen; the
+    /// confirmation is the web's and Make default POSTs …/set-default; while the swap waits the account
+    /// says how many sessions' turns it waits on; a failed swap shows the machine's reason and that both
+    /// logins are as they were.
+    func testSetAsDefaultIsOnTheMenuWithItsQuestionWaitingLineAndResult() throws {
+        let page = code(try appSource("Views/RunnerEnginePage.swift"))
+        let menu = try slice(page, from: "private func accountMenu(", to: "private func addAccountRow(")
+        try assertInOrder(menu, ["if RunnerPageFormat.offersSetDefault(line, engine: engine) {",
+                                 "RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing)",
+                                 "pendingSetDefault = line",
+                                 "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
+                                 ".disabled(blocked != nil)"],
+                          "Set as default is the menu's, with its hint or why it can't be chosen")
+        try assertInOrder(page, [".orbitConfirmation({ _ in setDefaultTitle },",
+                                 "Button(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM) { setDefault(line) }",
+                                 "Text(setDefaultNote(line))"],
+                          "Make default asks first")
+        let row = try slice(page, from: "private func accountRow(", to: "private func withActions<")
+        try assertInOrder(row, ["PoolChip(text: RunnerEngineSetDefaultViews.defaultChip)",
+                                "RunnerEngineSetDefaultViews.SwapStatus(runner: runner, line: line)"],
+                          "DEFAULT chip and the waiting/failed chrome sit under the account")
+        let chrome = code(try appSource("Views/RunnerEngineSetDefaultViews.swift"))
+        for piece in ["struct MenuItemLabel: View", "struct Confirm: View", "struct SwapStatus: View",
+                      "struct AccountRow: View", "struct MenuPanel: View",
+                      "RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT",
+                      "RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_HINT",
+                      "RunnerPageFormat.settingDefaultLine",
+                      "RunnerAccountCopy.runnerAccountSetDefaultFailed",
+                      "RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED"] {
+            XCTAssertTrue(chrome.contains(piece), "Set as default chrome lost \(piece)")
+        }
+        let press = try slice(page, from: "private func setDefault(", to: "private func restoreDefault(")
+        try assertInOrder(press, ["swapPressing = true",
+                                  "await runners.setDefaultAccount(id, engine: login, account: line.id)",
+                                  "RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name)",
+                                  "swapPressing = false"],
+                          "a refusal is said over the web's failed title; the menu stays busy until it lands")
+        let model = code(try appSource("RunnersModel.swift"))
+        XCTAssertTrue(model.contains("api.setDefaultRunnerAccount(id, engine: engine, account: account)"),
+                      "Make default POSTs …/set-default and reads the runners again")
+    }
+
     /// On a phone an account's row says only where it stands, and its presses are on its left swipe
     /// and its long-press menu (docs/mocks/account-pause-swipe-ios.html): Pause — Resume while it is
     /// paused — inside Remove on the swipe, drawn as the session list's circles on iOS 26; Rename…,
@@ -620,8 +707,10 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                  "Label(\"Resume Now\", systemImage: \"play.fill\")",
                                  "Label(\"Change Duration…\", systemImage: \"clock\")",
                                  "Label(\"Pause…\", systemImage: \"pause.fill\")",
+                                 "RunnerPageFormat.offersSetDefault(line, engine: engine)",
+                                 "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
                                  "Label(\"Remove…\", systemImage: \"trash\")"],
-                          "the menu holds everything the row and its swipe offer")
+                          "the menu holds everything the row and its swipe offer, and Set as default")
 
         let row = try slice(page, from: "private func accountRow(", to: "private func withActions<")
         XCTAssertTrue(row.contains("AccountPauseLine(pausedUntil: line.pausedUntil)"), "Paused stays, as a line")

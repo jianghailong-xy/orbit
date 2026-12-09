@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 
-import { Prisma, RunStatus, TaskStatus } from '@prisma/client';
+import { Prisma, TaskStatus } from '@prisma/client';
 import type {
   AcceptedGap,
   DoneState,
@@ -16,10 +16,12 @@ import type {
 
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SessionsService } from '../sessions/sessions.service';
+import { TURN_STATE_SELECT, turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
 import { storeDerivedProjectStatus, type StoreDerivedProjectStatusOptions } from './project-done-derived';
 import { tellCoordinatorDoneRequestSuperseded } from './project-started';
 
 import {
+  IN_FLIGHT_CANDIDATE_STATES,
   IN_FLIGHT_JOB_STATES,
   LANDING_JOB_KINDS,
   LANDING_REASON_SERVING_WORK_SELECT,
@@ -33,6 +35,7 @@ import {
 } from './project-acceptance';
 import {
   criterionLanding,
+  landingDeferredSql,
   readLandingBranches,
   readLandingJobsByTask,
   taskHasNothingToLand,
@@ -58,7 +61,7 @@ import { START_REQUEST_KIND } from './project-start-request';
  * `task-plan-preflight`'s shape, as the start request is (`project-start-request.ts`): `REFUSE`
  * findings stop the request (409 `DONE_REQUEST_NOT_READY`, every finding at once) — a criterion its
  * work has not met, work still running, queued or IN_PROGRESS, an open item waiting on the owner, a
- * landing or a merge into main queued or running — and `WARN` findings are filed with it: every
+ * deferred or queued landing, or integration work running — and `WARN` findings are filed with it: every
  * criterion not LANDED, with why (`criterion-landing-reason.ts`). `doneReadiness` is pure, and the
  * facts it reads are `readDoneState`'s.
  *
@@ -155,16 +158,19 @@ export async function readDoneState(
     (await readCriterionSatisfaction(tx, ownerId, projectId)).map((row) => [row.definitionId, row]),
   );
   const branches = await readLandingBranches(tx, projectId);
-  // The explicit non-code mark (0535): a marked project reads no landing — no reason, no work held
-  // off LANDED — while `landing` itself stays the fold's own answer.
-  const nonCode = (await tx.project.findFirst({
-    where: { id: projectId, ownerId },
-    select: { nonCode: true },
-  }))?.nonCode ?? false;
+  // A project none of whose tasks delivered a commit reads every criterion LANDED from that fact
+  // alone (§12.15 P-M3).
   const landing = new Map(
     criterionLanding(served, branches).map((row) => [row.definitionId, row.landing]),
   );
-  const jobs = (await tx.projectIntegrationJob.findMany({
+  // Read deferrals before jobs so a finish that queues a job between the reads cannot hide both.
+  const deferredLandings = await tx.$queryRaw<NonNullable<DoneState['deferredLandings']>>(Prisma.sql`
+    SELECT t."id" AS "taskId", t."title" FROM "task" t
+     WHERE t."project_id" = ${projectId}::uuid
+       AND t."owner_id" = ${ownerId}::uuid
+       AND ${Prisma.raw(landingDeferredSql('t'))}
+     ORDER BY t."created_at", t."id"`);
+  const rawJobs = await tx.projectIntegrationJob.findMany({
     where: {
       projectId,
       ownerId,
@@ -172,13 +178,46 @@ export async function readDoneState(
       state: { in: [...IN_FLIGHT_JOB_STATES] },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, kind: true, state: true, taskId: true },
-  })).map((job) => ({
-    integrationJobId: job.id,
-    kind: job.kind,
-    state: job.state,
-    taskId: job.taskId,
-  }));
+    select: { id: true, kind: true, state: true, taskId: true, landingId: true },
+  });
+  const activeCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          projectId,
+          ownerId,
+          state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, landingId: true, state: true, sourceTaskIds: true },
+      })
+    : [];
+  const coveredLandingIds = new Set(
+    rawJobs.map((job) => job.landingId).filter((id): id is string => Boolean(id)),
+  );
+  const jobs = [
+    ...rawJobs.map((job) => ({
+      integrationJobId: job.id,
+      kind: job.kind,
+      state: job.state,
+      taskId: job.taskId,
+    })),
+    ...activeCandidates
+      .filter((candidate) => !coveredLandingIds.has(candidate.landingId))
+      .map((candidate) => ({
+        integrationJobId: candidate.id,
+        kind: 'LAND_CANDIDATE',
+        state: candidate.state,
+        taskId: null,
+      })),
+  ];
+  const inFlightForReasons = [
+    ...rawJobs.map((job) => ({ kind: job.kind, taskId: job.taskId })),
+    ...activeCandidates.map((candidate) => ({
+      kind: 'LAND_CANDIDATE',
+      taskId: null,
+      sourceTaskIds: candidate.sourceTaskIds,
+    })),
+  ];
 
   const criteria = stated.map((criterion): DoneStateCriterion => {
     const definition = served.find((row) => row.id === criterion.definitionId)!;
@@ -193,14 +232,14 @@ export async function readDoneState(
       satisfied: met?.satisfied ?? false,
       heldUpBy: [...heldUpBy].map(([taskId, title]) => ({ taskId, title })),
       landing: landed,
-      reason: landed === 'LANDED' || nonCode
+      reason: landed === 'LANDED'
         ? null
         : criterionLandingReason(
           { landing: landed, servingTasks: definition.servingTasks },
           branches,
-          jobs.map((job) => ({ kind: job.kind, taskId: job.taskId })),
+          inFlightForReasons,
         ) ?? 'NO_RECEIPT',
-      heldOffLanded: landed === 'LANDED' || nonCode
+      heldOffLanded: landed === 'LANDED'
         ? []
         : definition.servingTasks
           .filter((task) => !taskHasNothingToLand(task)
@@ -219,20 +258,20 @@ export async function readDoneState(
   const runs = await tx.session.findMany({
     where: {
       ownerId,
-      status: { in: [RunStatus.PENDING, RunStatus.RUNNING] },
+      ...turnStateFilter(['QUEUED', 'IN_FLIGHT']),
       // "Nothing is still running" counts engine runs; the landing container is the platform's
       // own and is never one (§2.9 LS6).
       sessionKind: 'CONVERSATION',
       task: { projectId },
       ...(askingSessionId ? { id: { not: askingSessionId } } : {}),
     },
-    select: { taskId: true, status: true },
+    select: { taskId: true, ...TURN_STATE_SELECT },
   });
   const running = new Set(
-    runs.filter((run) => run.status === RunStatus.RUNNING).map((run) => run.taskId),
+    runs.filter((run) => turnStateOf(run) === 'IN_FLIGHT').map((run) => run.taskId),
   );
   const queued = new Set(
-    runs.filter((run) => run.status === RunStatus.PENDING).map((run) => run.taskId),
+    runs.filter((run) => turnStateOf(run) === 'QUEUED').map((run) => run.taskId),
   );
   const tasks = rows.map((task): DoneStateTask => ({
     ...task,
@@ -258,9 +297,9 @@ export async function readDoneState(
     tasks,
     ownerItems,
     jobs,
+    ...(deferredLandings.length > 0 ? { deferredLandings } : {}),
     criteriaDigest: standardSetVersion(stated).digest,
-    stateDigest: doneStateDigest(criteria, tasks, jobs, nonCode),
-    nonCode,
+    stateDigest: doneStateDigest(criteria, tasks, jobs, deferredLandings),
   };
 }
 
@@ -275,13 +314,10 @@ export function doneStateDigest(
   criteria: readonly DoneStateCriterion[],
   tasks: readonly DoneStateTask[],
   jobs: DoneState['jobs'],
-  /** Marking or unmarking the project changes what the check finds, so it is a different state.
-   *  Absent from an unmarked project's digest, which therefore reads as it always has. */
-  nonCode = false,
+  deferredLandings: NonNullable<DoneState['deferredLandings']> = [],
 ): string {
   const state = {
     version: 2,
-    ...(nonCode ? { nonCode: true } : {}),
     tasks: tasks
       .filter((task) => task.criterionDefinitionId !== null)
       .map((task) => `${task.id}:${task.status}:${task.criterionDefinitionId ?? ''}:${task.run ?? ''}`)
@@ -291,6 +327,9 @@ export function doneStateDigest(
         + `${criterion.landing}:${criterion.reason ?? ''}`)
       .sort(),
     jobs: jobs.map((job) => `${job.integrationJobId}:${job.state}`).sort(),
+    ...(deferredLandings.length > 0
+      ? { deferredLandings: deferredLandings.map((task) => task.taskId).sort() }
+      : {}),
   };
   return createHash('sha256').update(JSON.stringify(state)).digest('hex');
 }
@@ -331,8 +370,7 @@ const UNLANDED: Record<CriterionLandingReason, (ordinal: number) => [string, str
       + 'land them first.',
   ],
   CODELESS: (n) => [
-    `criterion ${n}'s work was declared codeless or done in another repository, so nothing of it `
-      + 'lands here',
+    `criterion ${n}'s work was done in another repository, so nothing of it lands here`,
     'Name it as a gap: why Orbit cannot prove it, and what you checked instead.',
   ],
 };
@@ -414,10 +452,15 @@ export function doneReadiness(
       'Wait for them to finish — Orbit reads the landing again when they do — then ask again.',
       { jobs: state.jobs });
   }
+  if (state.deferredLandings?.length) {
+    finding('REFUSE', 'DONE_LANDING_DEFERRED',
+      `${count(state.deferredLandings.length, 'landing is', 'landings are')} waiting for work sessions to finish`,
+      'Wait for the work sessions to finish and any resulting landings to settle, then ask again.',
+      { tasks: state.deferredLandings });
+  }
 
   const named = new Set(gaps.map((gap) => gap.criterionKey));
-  // A project marked non-code reads no landing: nothing of it is reported unlanded.
-  for (const criterion of state.nonCode ? [] : state.criteria) {
+  for (const criterion of state.criteria) {
     // An unmet criterion is already a refusal of its own (DONE_CRITERION_UNSATISFIED): reporting it
     // unlanded too would count one thing twice.
     if (criterion.landing === 'LANDED' || !criterion.satisfied) continue;

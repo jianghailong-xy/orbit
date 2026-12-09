@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Session list: keep the task ring when nothing is running</title>
+<!-- The list frames use the shipped stylesheet and the row's own classes; the ring is drawn with the shipped geometry
+     (SessionStateDisplay.tsx CreatedTasksRing: r=5 in a 16 box, 12px, stroke 2.2, -90deg start, 0.9 gap). Only the
+     motion (b-* classes) is new. Open this file in a browser to see the motion live; motion.gif records it. -->
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1880px; padding: 26px 30px 34px; font: 13px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1f2329; }
+  .b-part h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  .b-sub { color: #4a4f57; margin: 0 0 18px; font-size: 13px; line-height: 1.65; max-width: 1800px; }
+  .b-part code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; color: #30343b; }
+  .b-cols { display: flex; gap: 22px; align-items: flex-start; }
+  .b-col { width: 440px; }
+  .b-cap { font-size: 13.5px; font-weight: 650; margin: 0 0 8px; }
+  .b-cap.b-now { color: #b3380a; } .b-cap.b-rec { color: #1a7f37; } .b-cap.b-alt { color: #4a4f57; } .b-cap.b-no { color: #8a8f98; }
+  .b-cap span { font-weight: 400; color: #646a73; margin-left: 6px; font-size: 12.5px; }
+  .b-frame { background: var(--bg-base); border: 1px solid #d5d8dd; border-radius: 10px; padding: 4px 10px 6px; font-family: Inter, "Noto Sans SC", sans-serif; }
+  .b-frame .session-row { cursor: default; }
+  .b-ann { font-size: 12px; color: #4a4f57; margin: 10px 2px 0; line-height: 1.6; }
+  .b-ann b { color: #1f2329; }
+  .b-box { background: #fff; border: 1px solid #d5d8dd; border-radius: 10px; padding: 14px 18px; margin-top: 24px; }
+  .b-box h3 { margin: 0 0 10px; font-size: 14.5px; }
+  .b-strip { display: grid; grid-template-columns: 150px repeat(6, 1fr); gap: 6px 10px; align-items: center; }
+  .b-strip .b-lab { font-size: 12.5px; font-weight: 600; }
+  .b-strip .b-lab span { display: block; font-weight: 400; color: #646a73; font-size: 11.5px; }
+  .b-strip .b-t { font-size: 11px; color: #8a8f98; text-align: center; }
+  .b-cell { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 30px; padding: 22px 0; background: var(--bg-base); border-radius: 8px; }
+  .b-cell .session-created-tasks { transform: scale(3.2); transform-origin: center; }
+  .b-rec-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 5px; background: #dff3e4; color: #1d7a3a; font-size: 12px; font-weight: 600; }
+  table.b-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.b-tab th, table.b-tab td { padding: 7px 10px; border-top: 1px solid #e6e6ea; text-align: left; vertical-align: top; line-height: 1.55; }
+  table.b-tab th { color: #6b6b70; font-weight: 600; font-size: 12px; }
+  .b-num { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%;
+    background: #e8590c; color: #fff; font-size: 10.5px; font-weight: 700; margin-right: 4px; vertical-align: 1px; }
+
+  /* ---- The proposal's motion. One cycle is 2.4 s in every option, the house breathe's period (status-glyph-breathe). ---- */
+  /* A · flow: a light segment travels along the blue (in-flight) arc only, masked to it. Done and failed stay still. */
+  .b-flow { stroke: #fff; stroke-opacity: 0.9; fill: none; stroke-width: 2.2;
+    animation: b-flow 2.4s cubic-bezier(.45,0,.55,1) infinite; }
+  @keyframes b-flow { from { stroke-dashoffset: var(--b-from); } to { stroke-dashoffset: var(--b-to); } }
+  :root[data-theme='dark'] .b-flow { stroke: #0b1530; stroke-opacity: 0.55; }
+  /* B · breathe: the blue arc fades to 42% and back, as a row's terminal glyph breathes for a job in flight. */
+  .b-breathe { animation: b-breathe 2.4s ease-in-out infinite; }
+  @keyframes b-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.42; } }
+  /* C · spin: the whole ring turns, like a spinner. */
+  .b-spin { animation: b-spin 2.4s linear infinite; transform-origin: 50% 50%; }
+  @keyframes b-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .b-flow, .b-breathe, .b-spin { animation: none; } .b-flow { display: none; } }
+  .b-ring-idle .session-created-tasks { color: var(--text-3); }
+  .b-gone { display:inline-block; font-size: 11px; color: #8a8f98; border: 1px dashed #c4c8ce; border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<div class="b-part">
+  <h1>Session list: keep the task ring when nothing is running</h1>
+  <p class="b-sub">
+    Today the ring shows only while a task this session created is <b>running or queued</b> (D4 of <code>session-row-task-progress</code>: "disappears when nothing is in flight").
+    So a session with work still open but nothing moving, like this conversation (<b>1 of 4 done, 3 open, none running</b>), shows nothing, and you cannot tell it from a session that created no tasks.
+    Same rows in every column: <span class="b-num">1</span>this session: 1 done, 3 open, none running · <span class="b-num">2</span>1/2, one running (moves, as now) ·
+    <span class="b-num">3</span>2 done, 1 failed, nothing open · <span class="b-num">4</span>all 4 done · <span class="b-num">5</span>no tasks.
+    Frames use the shipped stylesheet, classes and ring; the dashed boxes mark where a badge is absent.
+  </p>
+  <div class="b-cols" id="cols"></div>
+  <div class="b-box">
+    <h3>Decisions for you</h3>
+    <table class="b-tab">
+      <tr><th style="width:44px">#</th><th style="width:300px">Question</th><th style="width:520px">Options</th><th>Suggestion</th></tr>
+      <tr><td>D1</td><td>When the ring shows</td><td>A while any task is still open (not started, or started and not finished) · B also once all are finished (a green 4/4) · Now: only while running or queued</td>
+        <td><b>A</b><span class="b-rec-tag">suggested</span><br/>The ring then answers "does this session still have work out", which is what row <span class="b-num">1</span> is missing. B keeps a badge on every session that ever filed a task, so the list fills with green rings that ask nothing of you.</td></tr>
+      <tr><td>D2</td><td>The ring's colour when nothing is running or queued</td><td>Grey count, no blue arc · blue as now</td>
+        <td><b>Grey</b><span class="b-rec-tag">suggested</span><br/>Blue keeps meaning "something is happening right now" (and moves); grey says "waiting to be started", so <span class="b-num">1</span> and <span class="b-num">2</span> read differently at a glance. The green and red arcs keep their colours.</td></tr>
+      <tr><td>D3</td><td>Failed tasks with nothing else open (row <span class="b-num">3</span>)</td><td>Ring disappears · ring stays until each failure is handled</td>
+        <td><b>Disappears</b><span class="b-rec-tag">suggested</span><br/>A failure already has its own alert and stays red on the task; a failed task nobody retries would otherwise keep the badge forever. Retrying it reopens it, and the ring comes back.</td></tr>
+      <tr><td>D4</td><td>Native clients</td><td>Web first, iOS/macOS and Android follow</td>
+        <td>Folded into the two ring tasks already recorded for them (not started yet), so they build the final rule once.</td></tr>
+    </table>
+    <div class="b-ann"><b>What it needs</b>: the server already counts done / failed / total per session (<code>readCreatedTaskTallies</code>) but only for sessions with a task in flight; it would also count, for the rows on the page, the sessions with a task still open, with <code>running</code> and <code>queued</code> 0 for those. The same counts go into each row's change token, so a task opening or finishing refreshes its creator's row with nothing running.</div>
+  </div>
+</div>
+<script>
+const R = 5, LEN = 2 * Math.PI * R;
+function ring(p) {
+  let at = 0;
+  const arcs = ['done', 'failed', 'inFlight'].flatMap((part) => {
+    const n = p[part]; if (!n) return [];
+    const len = n / p.total * LEN, drawn = n === p.total ? len : Math.max(len - 0.9, 0.01);
+    const el = `<circle class="session-created-tasks-arc is-${part}" cx="8" cy="8" r="${R}" stroke-dasharray="${drawn} ${LEN}" stroke-dashoffset="${-at}" transform="rotate(-90 8 8)"/>`;
+    at += len; return [el];
+  });
+  return `<svg class="session-created-tasks-ring" width="12" height="12" viewBox="0 0 16 16"><circle class="session-created-tasks-track" cx="8" cy="8" r="${R}"/>${arcs.join('')}</svg>`;
+}
+const badge = (p, idle) => `<span class="${idle ? 'b-ring-idle' : ''}" style="display:inline-flex"><span class="session-row-icon session-created-tasks">${ring(p)}<span class="session-created-tasks-count">${p.done}<span class="session-created-tasks-total">/${p.total}</span></span></span></span>`;
+const gone = '<span class="b-gone">no badge</span>';
+const BUBBLE = '<path d="M2.7 3.7h10.6a.7.7 0 0 1 .7.7v6a.7.7 0 0 1-.7.7H6.7l-3 2.3V11.1h-1a.7.7 0 0 1-.7-.7v-6a.7.7 0 0 1 .7-.7z" />';
+const idle = `<span class="session-state-glyph" style="color:var(--text-3)"><svg class="session-mark-svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${BUBBLE}</svg></span>`;
+const ROWS = [
+  { title: '会话列表任务状态展示设计', time: '5h ago', line: 'Production now runs 9842fcddf7; deploy, host checks and bundle verified…', p: { done: 1, failed: 0, inFlight: 0, total: 4 }, open: true },
+  { title: 'Duplicate notification won’t open', time: '6m ago', line: 'Running npm test -- WorkspaceView', p: { done: 1, failed: 0, inFlight: 1, total: 2 }, live: true },
+  { title: 'Deploy after landing', time: '22m ago', line: 'Waiting for the branch to reach main, then deploy…', p: { done: 2, failed: 1, inFlight: 0, total: 3 } },
+  { title: 'Wiki chat agent-first', time: '40m ago', line: 'All four tasks landed.', p: { done: 4, failed: 0, inFlight: 0, total: 4 } },
+  { title: 'Wiki search ranking', time: '11/27, 18:02', line: 'Ranking now weights title hits 3× over body hits…' },
+];
+const show = {
+  now: (r) => r.live ? badge(r.p, false) : r.p ? gone : '',
+  A: (r) => r.live ? badge(r.p, false) : r.open ? badge(r.p, true) : r.p ? gone : '',
+  B: (r) => r.live ? badge(r.p, false) : r.p ? badge(r.p, true) : '',
+};
+const row = (r, m) => `<div class="session-row"><div class="session-swipe"><span class="session-icon">${idle}</span><div class="session-main"><div class="session-title-row"><div class="session-title">${r.title}</div>${show[m](r)}<span class="session-time">${r.time}</span></div><div class="session-sub"><div class="session-preview${r.live ? ' tone-running' : ''}">${r.line}</div></div></div></div></div>`;
+const COLS = [
+  { m: 'now', cls: 'b-now', cap: 'Now', sub: 'only while running or queued', ann: 'Row <span class="b-num">1</span> looks like <span class="b-num">5</span>: three tasks still open, nothing says so.' },
+  { m: 'A', cls: 'b-rec', cap: 'A · while any task is open', sub: 'suggested', ann: 'Row <span class="b-num">1</span> shows 1/4 in grey: work is out, nothing is moving. Blue and motion still mean running (<span class="b-num">2</span>). Once every task has finished (<span class="b-num">3</span>, <span class="b-num">4</span>) the badge goes.' },
+  { m: 'B', cls: 'b-alt', cap: 'B · always, once a session filed tasks', sub: 'most information', ann: 'Finished batches keep a grey ring (<span class="b-num">3</span> with its red arc, <span class="b-num">4</span> all green) until the session is completed. Every session that ever filed a task carries one.' },
+];
+document.getElementById('cols').innerHTML = COLS.map((c) => `<div class="b-col" style="width:590px"><div class="b-cap ${c.cls}">${c.cap}<span>${c.sub}</span></div><div class="b-frame"><div class="session-section-head">Today</div>${ROWS.map((r) => row(r, c.m)).join('')}</div><div class="b-ann">${c.ann}</div></div>`).join('');
+document.querySelectorAll('.b-col:first-child .session-title').forEach((t, i) => { t.innerHTML = `<span class="b-num">${i + 1}</span>` + t.innerHTML; });
+</script>
+</body>
+</html>

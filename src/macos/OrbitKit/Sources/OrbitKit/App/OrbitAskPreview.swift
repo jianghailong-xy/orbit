@@ -182,13 +182,11 @@ public struct MergeCheckChangePreview: Equatable, Sendable {
     }
     public func commandLine(_ layer: String, after: Bool) -> String {
         if let command = value(layer + "CheckCommand", after: after)?.stringValue { return command }
-        return layer == "landing" ? LandingCheckCopy.inheritedCommand(value("mergeCheckCommand", after: after)?.stringValue)
-            : "no check configured"
+        return "no check configured"
     }
-    public func budgetLine(_ layer: String, after: Bool) -> String {
+    public func budgetLine(_ layer: String, after: Bool) -> String? {
         if let seconds = value(layer + "CheckTimeoutSeconds", after: after)?.intValue { return "\(seconds) seconds" }
-        return layer == "landing" ? LandingCheckCopy.inheritedTimeout(value("mergeCheckTimeoutSeconds", after: after)?.intValue)
-            : "3600 seconds"
+        return nil
     }
 
     /// The header holds one line beside its badge, so the project's name takes the row under it.

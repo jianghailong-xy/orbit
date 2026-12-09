@@ -65,6 +65,7 @@ import {
   wikiPlanJobOfSpace,
   type WikiPlanJobEnd,
 } from './wiki-plan-job';
+import { spaceProjectIds } from './wiki-maintenance';
 import { currentWikiRollout, wikiDisabledError, wikiOnFor } from './wiki-rollout';
 import { WikiRefusalError } from './wiki.service';
 
@@ -933,7 +934,10 @@ function docInputOf(doc: PlanDoc): WikiPlanDocInput {
 type PlanReader = Pick<Prisma.TransactionClient, 'wikiPlan'>;
 
 /** What the gate's references are read through (`resolve`): the Prisma service, or a transaction a writer holds. */
-type ReferenceReader = Pick<Prisma.TransactionClient, 'project' | 'wikiTopic' | '$queryRaw'>;
+type ReferenceReader = Pick<
+  Prisma.TransactionClient,
+  'project' | 'wikiTopic' | 'wikiSpace' | 'wikiSpaceWorkspace' | 'workspace' | 'projectCodebase' | '$queryRaw'
+>;
 
 /**
  * A chat's plan card's change as the card keeps it (contract `agentSurface.chat.draft.plan`, `chat.drafts.kinds.plan`;
@@ -1274,8 +1278,9 @@ export class WikiPlans {
 
   /**
    * Every project and topic the walk collected, looked up at once (contract `plan.gate.references`): a
-   * project by its id, or failing that by its exact title — one project, not two — and a topic by its
-   * slug among the space's. Each session condition's projects become their ids.
+   * project of this space (`spaceProjectIds`, contract `space.binding.projects`) by its id, or failing
+   * that by its exact title — one project, not two — and a topic by its slug among the space's. Each
+   * session condition's projects become their ids.
    */
   private async resolve(walk: Walk, ownerId: string, spaceId: string, plan: PlanContent, db: ReferenceReader = this.prisma): Promise<void> {
     const asId = (value: string): string | null => {
@@ -1287,10 +1292,15 @@ export class WikiPlans {
     };
     const values = [...new Set(walk.projects.map((named) => named.value))];
     const ids = [...new Set(values.map(asId).filter((id): id is string => id !== null))];
-    const projects = values.length === 0
+    const allowedIds = values.length === 0 ? [] : await spaceProjectIds(db, ownerId, spaceId);
+    const projects = values.length === 0 || allowedIds.length === 0
       ? []
       : await db.project.findMany({
-        where: { ownerId, OR: [{ id: { in: ids } }, { title: { in: values } }] },
+        where: {
+          ownerId,
+          id: { in: allowedIds },
+          OR: [{ id: { in: ids } }, { title: { in: values } }],
+        },
         select: { id: true, title: true },
       });
     const byId = new Map(projects.map((project) => [project.id, project.id]));
@@ -1305,7 +1315,7 @@ export class WikiPlans {
       } else if ((byTitle.get(named.value)?.length ?? 0) > 1) {
         walk.fail('references', named.path, `${byTitle.get(named.value)!.length} projects are titled ${quoted(named.value)}: name the one meant by its id`);
       } else {
-        walk.fail('references', named.path, `no project of this account is titled ${quoted(named.value)} or has that id: name one of the account's projects exactly`);
+        walk.fail('references', named.path, `no project of this space is titled ${quoted(named.value)} or has that id: name one of this space's projects exactly`);
       }
     }
     const slugs = [...new Set(walk.topics.map((named) => named.value))];
@@ -1331,6 +1341,59 @@ export class WikiPlans {
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────────────────────────
+
+  /** Replace the plan under the cleanup's space lock. Replacing the confirmed version also fences
+   * document writes prepared before the cleanup. Carry any current draft forward separately. */
+  async cleanIsolationIn(
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    spaceId: string,
+    allowedProjects: ReadonlySet<string>,
+    affectedSections: ReadonlySet<string>,
+    fenceDocuments: boolean,
+  ): Promise<number | null> {
+    const current = await tx.wikiPlan.findMany({
+      where: { ownerId, spaceId, status: { in: ['confirmed', 'draft'] } },
+      orderBy: { version: 'desc' },
+      select: VERSION_SELECT,
+    });
+    const confirmed = current.find((row) => row.status === 'confirmed');
+    const draft = current.find((row) => row.status === 'draft');
+    const affected = (row: VersionRow) =>
+      row.docs.some((doc) => doc.sections.some((section) => affectedSections.has(section.id)));
+    let latest = current[0]?.version ?? null;
+    const replace = async (base: VersionRow): Promise<number> => {
+      const plan = contentOf(base);
+      for (const doc of plan.docs) {
+        for (const section of doc.sections) {
+          const sessions = section.sources.sessions;
+          if (sessions) sessions.projects = sessions.projects.filter((id) => allowedProjects.has(id));
+        }
+      }
+      const target = { min: base.docsMin, max: base.docsMax };
+      const { version } = await this.storeIn(tx, ownerId, spaceId, latest, {
+        origin: 'owner',
+        baseVersion: base.version,
+        proposalId: null,
+        plan,
+        target,
+        gate: report(plan, target, false, notesOf(base.gate)),
+        repoCheck: base.repoCheck as unknown as WikiPlanRepoCheck | null,
+        model: null,
+        authorSessionId: null,
+        authorUserId: ownerId,
+      });
+      latest = version;
+      return version;
+    };
+    let replacement: number | null = null;
+    if (confirmed && (fenceDocuments || affected(confirmed))) {
+      replacement = await replace(confirmed);
+      await this.confirmIn(tx, ownerId, spaceId, replacement);
+    }
+    if (draft && (replacement !== null || affected(draft))) await replace(draft);
+    return replacement;
+  }
 
   /**
    * Store a version under the space row's lock (contract `plan.versions`): it is numbered after every

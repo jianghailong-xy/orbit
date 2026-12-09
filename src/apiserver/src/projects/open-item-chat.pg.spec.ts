@@ -8,11 +8,11 @@ import { HttpException } from '@nestjs/common';
 import {
   Prisma,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import {
@@ -43,7 +43,11 @@ import { CoordinatorWakeService } from './coordinator-wake.service';
 import { CriterionReadyProducer } from './criterion-ready.producer';
 import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
-import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND } from './project-integration-job';
+import {
+  INTEGRATION_JOB_CLAIM,
+  PROMOTION_AUTOMATIC_LAND,
+  settleDeliveredIdentityAfterFinish,
+} from './project-integration-job';
 import { configureProjectIntegration } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectPromotionService } from './project-promotion.service';
@@ -51,6 +55,7 @@ import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import '../test-support/dequeue-under-lease';
+import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 /**
  * "Chat about this" on an exception item, as `GET /projects/:id/open-items` serves it
@@ -296,7 +301,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       title: `coordinator: ${label}`,
       prompt: `coordinator: ${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,
@@ -320,7 +325,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'every exception card has a conversation to take it to',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -359,11 +363,10 @@ async function doneCodeTask(stack: Stack, w: World, label: string): Promise<{ ta
       title,
       prompt: title,
       provider: 'claude',
-      status: RunStatus.RUNNING,
+      turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
       startedAt: new Date(),
-      finishedAt: new Date(Date.now() - 60_000),
       branch: `orbit/${label}-${randomUUID().slice(0, 6)}`,
       isolationStatus: 'worktree',
       baseSha: 'b'.repeat(40),
@@ -405,6 +408,14 @@ async function doneCodeTask(stack: Stack, w: World, label: string): Promise<{ ta
   });
   const task = await db.task.findUniqueOrThrow({ where: { id: declared.id }, select: { status: true } });
   assert.equal(task.status, TaskStatus.DONE, 'the acceptance command agreed');
+  await db.$transaction(async (tx) => {
+    const finished = await tx.session.update({
+      where: { id: sessionId },
+      data: { turnState: null, finishedAt: new Date(Date.now() - 60_000)},
+      select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
+    });
+    await settleDeliveredIdentityAfterFinish(tx, finished);
+  });
   return { taskId: declared.id, sessionId };
 }
 
@@ -441,6 +452,12 @@ function itemsWhere(db: PrismaClient, where: { taskId?: string; promotionId?: st
 async function failedLanding(stack: Stack, w: World, label: string) {
   const task = await doneCodeTask(stack, w, label);
   const landing = await onlyClaim(stack, w, 'LAND_TASK');
+  // Revision 42 (W4): a red landing goes first to its task's own work session while that session could take it. These
+  // cases are about the coordinator's item, so a person ended the work session first and the failure is the
+  // coordinator's from the start (W-T6).
+  await stack.db.session.update({
+    where: { id: task.sessionId }, data: { endReason: 'ended', finishedAt: new Date() },
+  });
   assert.equal((await report(stack, w, landing, RED_LANDING)).accepted, true);
   const [item] = await itemsWhere(stack.db, { taskId: task.taskId });
   assert.ok(item, 'the red landing opened an item');
@@ -475,7 +492,21 @@ async function escalate(stack: Stack, itemId: string): Promise<void> {
     Prisma.sql`UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
                 WHERE "id" = ${itemId}::uuid`,
   );
+  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
+  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+  // (session_turn_state_released_chk), and then held again exactly as it was.
+  const target = await stack.db.projectOpenItem.findUniqueOrThrow({
+    where: { id: itemId }, select: { project: { select: { coordinatorSessionId: true } } },
+  });
+  const coordinator = target.project.coordinatorSessionId!;
+  const held = await stack.db.session.findUniqueOrThrow({
+    where: { id: coordinator }, select: { turnState: true, lastTurnOutcome: true },
+  });
+  await stack.db.session.update({
+    where: { id: coordinator }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+  });
   const swept = await stack.escalation.sweep();
+  await stack.db.session.update({ where: { id: coordinator }, data: { ...held, finishedAt: null } });
   assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
 }
 
@@ -694,7 +725,7 @@ test('refused with its reason where there is no conversation to take the message
       // Ended, and resumable: the platform will not hand it a turn, a person may.
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.SUCCEEDED, finishedAt: new Date() },
+        data: { turnState: null, finishedAt: new Date() },
       });
       await stack.db.runner.update({ where: { id: w.runnerId }, data: { lastHeartbeatAt: new Date() } });
       let read = await rowOf(stack, w, red.itemId);
@@ -731,7 +762,7 @@ test('refused with its reason where there is no conversation to take the message
 
 // ── an escalated item whose coordinator cannot be reached ─────────────────────────────────────
 
-test('escalated, coordinator reaped while its runner is away: the sentence stops offering the coordinator and the row says it cannot be reached; reachable, both are as before',
+test('escalated, coordinator reaped while its runner is away: Ask again can queue even while chat is unavailable',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
@@ -754,25 +785,27 @@ test('escalated, coordinator reaped while its runner is away: the sentence stops
       // FAILED with the cancel it writes beside it — while the runner stayed away.
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.FAILED, cancelRequestedAt: new Date(), finishedAt: new Date(), error: 'runner offline' },
+        data: { turnState: null, cancelRequestedAt: new Date(), finishedAt: new Date(), error: 'runner offline', lastTurnOutcome: 'FAILED' },
       });
       await stack.db.runner.update({
         where: { id: w.runnerId },
         data: { status: RunnerStatus.OFFLINE, lastHeartbeatAt: new Date(Date.now() - 60 * 60_000) },
       });
       read = await rowOf(stack, w, red.itemId);
-      assert.ok(!read.row.actions.includes('ASK_COORDINATOR_AGAIN'), 'no press that asks the coordinator');
+      assert.ok(read.row.actions.includes('ASK_COORDINATOR_AGAIN'), 'the press can queue the item');
       assert.equal(read.row.requiredAction,
-        'This task cannot reach the project branch until its landing check passes — re-run it.');
-      assert.doesNotMatch(read.row.requiredAction ?? '', /coordinator/i);
+        'This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.');
       assert.equal(read.row.chat.refusal, 'COORDINATOR_UNAVAILABLE');
-      assert.equal(read.row.coordinatorUnreachable, true, 'the heading names the unreachable coordinator');
+      assert.equal(read.row.coordinatorUnreachable, false);
+      const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, red.itemId);
+      assert.equal(returned.assignee, 'COORDINATOR');
+      assert.equal(returned.escalateAt, null);
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again is drawn, the chat is live, the heading is the ordinary one, and the press revives the conversation',
+test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again is drawn, the chat is live, the heading is the ordinary one, and the press leaves the item owed until recovery',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
@@ -784,7 +817,7 @@ test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again 
       // beside it, nobody closing the conversation — and then the runner came back.
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.FAILED, cancelRequestedAt: new Date(), finishedAt: new Date(), error: 'runner offline' },
+        data: { turnState: null, cancelRequestedAt: new Date(), finishedAt: new Date(), error: 'runner offline', lastTurnOutcome: 'FAILED' },
       });
       await stack.db.runner.update({
         where: { id: w.runnerId },
@@ -800,14 +833,24 @@ test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again 
       assert.equal(read.row.requiredAction,
         'This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.');
 
-      // The drawn press is not refused: the item is the coordinator's again, and its message
-      // revived the conversation as a message in "Chat about this" would have.
+      // The press hands the item back without changing the failed session.
       const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, red.itemId);
       assert.equal(returned.assignee, 'COORDINATOR');
       const after = await stack.db.projectOpenItem.findUniqueOrThrow({
         where: { id: red.itemId }, select: { assignee: true, state: true, assignedAt: true },
       });
       assert.deepEqual({ assignee: after.assignee, state: after.state }, { assignee: 'COORDINATOR', state: 'OPEN' });
+      assert.equal(returned.escalateAt, null);
+      const session = await stack.db.session.findUniqueOrThrow({
+        where: { id: w.coordinatorSessionId }, select: { ...WORD_SELECT, cancelRequestedAt: true },
+      });
+      assert.equal(wordOf(session), RunStatus.FAILED);
+      assert.ok(session.cancelRequestedAt);
+      await stack.db.session.update({
+        where: { id: w.coordinatorSessionId },
+        data: { turnState: null, cancelRequestedAt: null, finishedAt: null},
+      });
+      await stack.openItems.deliverOwedTo(w.coordinatorSessionId);
       const delivery = await stack.db.projectOpenItemDelivery.findFirst({
         where: { itemId: red.itemId, sessionId: w.coordinatorSessionId, purpose: 'ITEM', returnedAt: null },
         select: { clientTurnId: true, turnId: true },
@@ -817,17 +860,12 @@ test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again 
         where: { id: delivery!.turnId! }, select: { kind: true, content: true },
       });
       assert.equal(turn.kind, 'message');
-      const session = await stack.db.session.findUniqueOrThrow({
-        where: { id: w.coordinatorSessionId }, select: { status: true, cancelRequestedAt: true },
-      });
-      assert.notEqual(session.status, RunStatus.FAILED, 'the press revived the conversation');
-      assert.equal(session.cancelRequestedAt, null);
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('escalated, coordinator that truly cannot receive — runner away, ended with no revival, in Trash, none at all: Ask again is not drawn, the chat is refused, the row says unreachable, and the press is refused',
+test('escalated, coordinator that truly cannot receive — ended with no revival, in Trash, none at all: Ask again is not drawn, the chat is refused, the row says unreachable, and the press is refused',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
@@ -847,20 +885,14 @@ test('escalated, coordinator that truly cannot receive — runner away, ended wi
         const item = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: red.itemId }, select: { assignee: true } });
         assert.equal(item.assignee, 'OWNER', `${label}: nothing moved`);
       };
-      const runnerAway = { status: RunnerStatus.OFFLINE, lastHeartbeatAt: new Date(Date.now() - 60 * 60_000) };
-
-      // Reaped while the runner is away: the run is down, and nothing can reach it until it is back.
-      await stack.db.session.update({
-        where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.FAILED, cancelRequestedAt: new Date(), finishedAt: new Date(), error: 'runner offline' },
+      // Ending refuses Ask again. Chat also has no runner on which to reopen it.
+      await stack.db.runner.update({
+        where: { id: w.runnerId },
+        data: { status: RunnerStatus.OFFLINE, lastHeartbeatAt: new Date(Date.now() - 60 * 60_000) },
       });
-      await stack.db.runner.update({ where: { id: w.runnerId }, data: runnerAway });
-      await expectUnreachable('reaped, runner away', 'COORDINATOR_UNAVAILABLE');
-
-      // Ended and closed, with nothing to revive it on.
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.CANCELLED, endReason: 'COMPLETED', completedAt: new Date(), cancelRequestedAt: null },
+        data: { turnState: null, finishedAt: new Date(), endReason: 'COMPLETED', completedAt: new Date(), cancelRequestedAt: null },
       });
       await expectUnreachable('ended without revival', 'COORDINATOR_UNAVAILABLE');
 

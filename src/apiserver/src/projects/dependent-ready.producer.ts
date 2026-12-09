@@ -14,14 +14,6 @@ import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.servi
 /** The project disappeared between the committed read and the wake's authorization. */
 export const DEPENDENT_READY_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
-/**
- * The project still exists and its automation switch is off at authorization time.
- *
- * Spelled as the sibling producers spell it, because it is the same refusal about the same column:
- * a refusal of automation, not a claim that the committed fact was false.
- */
-export const DEPENDENT_READY_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /** What one dependent's delivery answered, for a caller that has to say what happened. */
 export interface DependentReadyDelivery {
   /** The dependent the fact names — the task that can now be started. */
@@ -80,8 +72,8 @@ export interface DependentReadyDelivery {
  *
  * WHY THE AUTHORIZER IS THIS UNIT'S
  * =================================
- * The fact is derived from the project's rows, so it answers to the project's coordinator switch,
- * composed cheapest refusal first with `convergence.authorizeWake` LAST — that records a judgment,
+ * The fact is derived from the project's rows, so it answers to the project as it is at authorization
+ * (still there), composed cheapest refusal first with `convergence.authorizeWake` LAST — that records a judgment,
  * so no refusal may follow it and leave a record of a wake that never happened.
  */
 @Injectable()
@@ -126,7 +118,9 @@ export class DependentReadyProducer {
   }
 
   /**
-   * Derive, then deliver each fact to its project's standing coordinator conversation.
+   * Derive, then deliver each fact to its project's standing coordinator conversation. A paused
+   * coordinator leaves its wake waiting for `CoordinatorFactQueueService`, which checks readiness
+   * again on recovery without another prerequisite completing or landing.
    *
    * After the commit and never inside it, for the reason every door on the router gives: the
    * facts are derived from the rows that actually committed, and a delivery writes a turn on
@@ -138,7 +132,7 @@ export class DependentReadyProducer {
     const facts = await this.factsFor(taskIds);
     const delivered: DependentReadyDelivery[] = [];
     for (const fact of facts) {
-      const answer = await this.deliveries.queue(fact, this.authorize);
+      const answer = await this.deliveries.queue(fact, this.authorize, { holdWhilePaused: true });
       delivered.push({
         taskId: fact.subjectId,
         outcome: answer.outcome,
@@ -161,12 +155,9 @@ export class DependentReadyProducer {
     // hoisting it would make permission decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: DEPENDENT_READY_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: DEPENDENT_READY_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

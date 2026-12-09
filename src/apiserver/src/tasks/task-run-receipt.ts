@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { ModelRoutingLevel } from './model-routing';
+import type { ModelRoutingLevel, ModelRoutingTrialArm } from './model-routing';
 
 /**
  * The doors a legacy run request can arrive at. One token used at two doors is two requests, so the
@@ -41,14 +41,17 @@ export const taskRunFingerprint = {
  *    Session, so the TARGET has to be recorded: the token derives the key, but not the session it
  *    goes on, and by the time a crashed attempt is taken over that run may have finished with a
  *    second one opened beside it.
- *  - `CREATE` — a fresh Session under the id the request names.
+ *  - `CREATE` — a fresh Session under the id the request names. `releasesLostRunId` names the run it replaces: its
+ *    task's run held for its lost runner, its retry spent (sessions/lost-runner-run.ts), released in the transaction
+ *    that inserts the new Session. Recorded so a takeover releases the run the holder planned against and no other; a
+ *    binary that does not read it inserts beside a run still held, and the claim index refuses that.
  */
 export type TaskRunPlan =
   | { kind: 'ADOPT'; sessionId: string }
   // `narrowerSessionId` is the narrower session whose press this is (sessions/session-reach.ts): the paused
   // run reads what §2.2 of the session contract says of it, in the block delivered after the brief.
   | { kind: 'RESUME'; sessionId: string; turnId: string; narrowerSessionId?: string }
-  | { kind: 'CREATE'; sessionId: string };
+  | { kind: 'CREATE'; sessionId: string; releasesLostRunId?: string };
 
 /**
  * The model-routing decision a fresh run was planned with (docs/model-routing-design.md §7.4) —
@@ -82,6 +85,14 @@ export interface TaskRunRouteV2 {
 export interface TaskRunRoute extends Omit<TaskRunRouteV2, 'provider'> {
   engine: string | null;
   provider: string | null;
+  /** The tier of the pick's own row, which is not `level` when nothing in the asked tier could run: recorded with the
+   *  decision, and what the next run is escalated from (docs/model-routing-design.md §3.3). Null for an untiered
+   *  pick or no tier; absent on a route bound before it was kept. */
+  pickLevel?: ModelRoutingLevel | null;
+  /** How the draw recorded the run and the model tier table row it tried or explored
+   *  (docs/model-tier-adaptive-design.md §6.6, §6.12): absent on a run no draw recorded, and on a route bound before. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
 }
 
 /**
@@ -112,6 +123,10 @@ export interface TaskRunExecuteTarget {
   engine: string | null;
   provider: string | null;
   model: string | null;
+  /** The model a run that names none is created on, because its runner's default has no Auto
+   *  (task-run-auto.ts). Optional: absent or null leaves the runtime default, as a target bound before
+   *  the rule does. Never a pin, so a stale plan is not judged by it (staleCreatePlan). */
+  autoModel?: string | null;
   /** The effort the Session is created with; null names none, leaving the workspace's or account's. */
   effort: string | null;
   /** The routing decision, on a CREATE plan only. */
@@ -153,6 +168,8 @@ export type TaskRunBatchItemPlan = TaskRunPlan & {
   engine: string | null;
   provider: string | null;
   model: string | null;
+  /** As on the single run: the model a run that names none is created on when its default has no Auto. */
+  autoModel?: string | null;
   /** As on the single run: the effort the Session is created with, and the route on a CREATE. */
   effort: string | null;
   route: TaskRunRoute | null;

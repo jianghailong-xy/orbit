@@ -31,12 +31,14 @@ import {
   readWikiRepoSnapshot,
   waitForWikiRepoOp,
   wikiRepoStepsCanRun,
+  WikiRepoFolderMoved,
   WikiRepoOpRefused,
   WikiRepoOpWaitCancelled,
   WikiRepoOpWaitTimedOut,
   type WikiRepoOps,
   type WikiRepoOpWait,
   type WikiRepoOpWake,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -472,8 +474,8 @@ function gitWildcard(path: string): boolean {
  */
 async function snapshotRepo(context: WikiJobContext, deps: WikiDocsBuildJobDeps, wholeFile: boolean): Promise<WikiDocsSnapshotRepo> {
   const { job } = context;
-  const held = await deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } });
-  const settled = await operation(context, deps, 'snapshot', { skipSha: held?.sha ?? null }, 'the snapshot of the default branch');
+  const skipSha = await wikiRepoSnapshotSkipSha(deps.prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+  const settled = await operation(context, deps, 'snapshot', { skipSha }, 'the snapshot of the default branch');
   if (settled.state !== 'succeeded') {
     throw new WikiJobInfraError(`REPO_OP_FAILED: the snapshot of the default branch ${settled.state}: ${settled.error ?? ''}`);
   }
@@ -523,6 +525,10 @@ export async function readFiles(
     } catch (error) {
       // Not asked again and not reworded: the executor hands the job back, nothing counted (design §5.4).
       if (isWikiJobCancellation(error, context.signal)) throw error;
+      if (error instanceof WikiRepoFolderMoved) {
+        // Asking again at this sha answers the same: the job's next attempt starts from a new snapshot (snapshotRepo).
+        throw new WikiJobInfraError(`REPO_OP_FAILED: reading ${what} found the folder changed since its snapshot, so the build starts again at a new one: ${error.message}`);
+      }
       last = (error as Error)?.message ?? String(error);
     }
   }

@@ -31,11 +31,11 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType, RunStatus as SharedRunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import {
@@ -50,6 +50,9 @@ import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE } from './reclaim-stalled-task';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
+import { wordOf } from '../test-support/session-word';
+
+import { assertFailedRunFiled, seedFailedTaskRun } from '../test-support/failed-task-run';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -63,7 +66,7 @@ interface Fixture {
   messageTurnId: string;
 }
 
-function controller(db: PrismaClient): RunnerApiController {
+function controller(db: PrismaClient, tasks?: TasksService): RunnerApiController {
   const queue = { notifySessionQueued: () => undefined } as unknown as QueueService;
   const realtime = {
     publishSessionUpdated: () => undefined,
@@ -84,6 +87,8 @@ function controller(db: PrismaClient): RunnerApiController {
     {} as never,
     { appendFor: async (_tx: unknown, _sessionId: string, content?: string) => content } as never,
     undefined,
+    undefined,
+    tasks,
   );
 }
 
@@ -92,6 +97,10 @@ function tasksService(db: PrismaClient): TasksService {
     db as unknown as PrismaService,
     { create: () => { throw new Error('this fixture never dispatches through TasksService'); } } as never,
     {
+      publishSessionUpdated: () => undefined,
+      publishSessionLifecycleChanged: () => undefined,
+      requestCancel: () => undefined,
+      notifyInbox: () => undefined,
       publishForUser: () => undefined,
       publishTaskChanged: () => undefined,
     } as never,
@@ -161,7 +170,7 @@ async function fixture(
       title: label,
       prompt: label,
       provider: 'claude',
-      status: RunStatus.RUNNING,
+      turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
     },
@@ -344,6 +353,11 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   // the platform's own bookkeeping, on the same write. It is pinned to exactly the one row it
   // should be rather than dropped from the census, so a judgment that wrote a second row here —
   // or anything else about the counter moving — still fails this case.
+  //
+  // The second is `task_acceptance_round` (migration 1672, bef707e934): since 2026-11-26 the first
+  // ACK of a reserved acceptance turn records the round — the turn, its exit code — beside the
+  // comparison, on purpose, so the task detail can list one round per run. It is pinned to exactly
+  // one row for the same reason: a second row, or any other table, still fails this case.
   const census = async (): Promise<Map<string, number>> => {
     const tables = (await sql.query<{ name: string }>(`
       SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -365,8 +379,10 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   // stop seeing a judgment that wrote a SECOND row into it, or into any other table that appeared
   // later, which is the whole failure this case exists to catch.
   const grewTables = grew.map((entry) => entry.split(':')[0]);
-  assert.deepEqual(grewTables, ['project_task_status_count'],
-    'the judgment recorded a row somewhere; the exit code is a comparison input, not data');
+  assert.deepEqual(grewTables, ['project_task_status_count', 'task_acceptance_round'],
+    'the judgment recorded a row somewhere beyond the counter and its one acceptance round');
+  assert.equal((rowsAfter.get('task_acceptance_round') ?? 0) - (rowsBefore.get('task_acceptance_round') ?? 0), 1,
+    'one acceptance round, recorded once, for the one turn that ran the command');
   const counterDelta = (rowsAfter.get('project_task_status_count') ?? 0)
     - (rowsBefore.get('project_task_status_count') ?? 0);
   assert.equal(counterDelta, 1,
@@ -399,6 +415,32 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   await api.turnComplete({ id: f.runnerId }, f.sessionId, request);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
   assert.equal(await db.taskComment.count({ where: { taskId: f.taskId } }), 0);
+});
+
+suite('a matching acceptance exit code files earlier released failed runs', async (t) => {
+  assertCoordinatorPgUrlIsIsolated(URL);
+  const sql = new Client({ connectionString: URL });
+  await sql.connect();
+  const db = prismaClientFor(URL!);
+  t.after(async () => {
+    await db.$disconnect();
+    await sql.end();
+  });
+  await empty(sql);
+
+  const f = await fixture(db, 'file-after-acceptance', { command: 'true', expectedExitCode: 0 }, true);
+  const failed = await seedFailedTaskRun(db, f);
+  const api = controller(db, tasksService(db));
+  await finishMessage(api, f);
+  const acceptance = await dequeueAcceptance(api, f);
+  await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+    turnId: acceptance.turnId,
+    status: SharedRunStatus.SUCCEEDED,
+    subtype: 'shell',
+    shellExitCode: 0,
+  });
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
+  await assertFailedRunFiled(db, failed);
 });
 
 suite('a different exit code derives FAILED, and records nothing either', async (t) => {
@@ -451,7 +493,7 @@ suite('a different exit code derives FAILED, and records nothing either', async 
   // Where the failure IS legible, and the only place either number is written: the run's own
   // error string. That is the "diagnosis moves to the session" the owner accepted.
   const session = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
-  assert.equal(session.status, RunStatus.FAILED);
+  assert.equal(wordOf(session), RunStatus.FAILED);
   assert.equal(session.error, 'acceptance command exited 7; expected 0');
   // And the run's end takes its running work with it, in the write that ends it. The session is
   // not live any more, so it has no live background process — the same rule the tray derives from

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { expiryText, ownerRequestChatContext, resolutionTurnLabel, snoozeChoices, waitingCount } from './ownerRequests';
-import type { SidebarProject } from './projectAttention';
+import { CONDITION_WAITING_KIND } from '@orbit/shared';
+import {
+  expiryText,
+  ownerRequestChatContext,
+  questionsCompleteEnds,
+  resolutionTurnLabel,
+  resolutionTurnRequestId,
+  snoozeChoices,
+  type OwnerRequest,
+} from './ownerRequests';
+import { encodeId } from './idCodec';
 
 const NOW = Date.parse('2026-11-09T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -33,22 +42,20 @@ describe('resolutionTurnLabel', () => {
   });
 });
 
-describe('waitingCount', () => {
-  const asking = (count: number) => ({
-    attention: { ownerItems: [
-      { kind: 'COORDINATOR_QUESTION', count, oldestWaitingSince: '' },
-      { kind: 'ESCALATED', count: 9, oldestWaitingSince: '' },
-    ] },
-  }) as unknown as SidebarProject;
-
-  it('adds both tables, not a project’s other items, and leaves out what is put off', () => {
-    const requests = [{ id: 'a' }, { id: 'b' }];
-    expect(waitingCount(requests, [asking(2)], {}, NOW)).toBe(4);
-    expect(waitingCount(requests, [asking(2)], { a: NOW + HOUR }, NOW)).toBe(3);
+describe('resolutionTurnRequestId', () => {
+  it('names the request the turn tells its session about', () => {
+    expect(resolutionTurnRequestId(turn('DONE'))).toBe('34uabc');
+    expect(resolutionTurnRequestId(turn('WITHDRAWN'))).toBe('34uabc');
   });
 
-  it('counts a reminder that has fallen due', () => {
-    expect(waitingCount([{ id: 'a' }], [], { a: NOW - 1 }, NOW)).toBe(1);
+  it('names it by the public id the web holds, though the server writes its UUID', () => {
+    const uuid = '01a23c05-4fde-748c-b0bd-17daf864eccb';
+    expect(resolutionTurnRequestId(turn('DONE').replace('34uabc', uuid))).toBe(encodeId(uuid));
+  });
+
+  it('names none for what a person typed', () => {
+    expect(resolutionTurnRequestId('Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me')).toBeNull();
+    expect(resolutionTurnRequestId('hello')).toBeNull();
   });
 });
 
@@ -74,5 +81,26 @@ describe('ownerRequestChatContext', () => {
       'The owner pressed Chat about this on your request “Register the package name” (owner request 34uabc). '
         + 'It is still open: not marked done and not declined. Their message:',
     );
+  });
+});
+
+describe('questionsCompleteEnds', () => {
+  const SESSION = '34uOqHiF7f3VmoARfQg6y';
+  const asked = (id: string, over: Partial<OwnerRequest> = {}) => ({
+    id, kind: 'CONFIRM', state: 'PENDING', askedBySessionId: SESSION, expiresAt: null, ...over,
+  }) as OwnerRequest;
+
+  it("counts this session's waiting questions, and only those a Complete ends", () => {
+    const requests = [
+      asked('waiting'),
+      asked('decision', { kind: 'DECISION' }),
+      asked('answered', { state: 'DONE' }),
+      asked('past-deadline', { expiresAt: new Date(NOW - 1).toISOString() }),
+      asked('another-session', { askedBySessionId: '34uOtherSessionAaaaaa' }),
+      asked('schedule-card', { kind: 'SCHEDULE_FAILED' }),
+      asked('condition-card', { kind: CONDITION_WAITING_KIND as OwnerRequest['kind'] }),
+    ];
+    expect(questionsCompleteEnds(requests, SESSION, NOW).map((r) => r.id)).toEqual(['waiting', 'decision']);
+    expect(questionsCompleteEnds([], SESSION, NOW)).toEqual([]);
   });
 });

@@ -227,12 +227,14 @@ const mounted = (): HTMLDivElement => {
 };
 const count = (selector: string): number => mounted().querySelectorAll(selector).length;
 const settlementPreview = () => mounted().querySelector<HTMLButtonElement>('#settlement-preview .review-card-preview');
-const reviewDialog = () => document.querySelector<HTMLElement>('.review-card-dialog[data-open]');
+// The criteria cards review in ReviewCard's dialog; the start card in its own (`StartDialog`): a sheet on a phone.
+const reviewDialog = () => document.querySelector<HTMLElement>(
+  '.review-card-dialog[data-open], .start-card-dialog[data-open], .start-card-sheet[data-open]');
 const reviewForm = () => reviewDialog() ?? mounted().querySelector<HTMLElement>('#settlement-preview');
 
 async function openSettlementReview(): Promise<void> {
-  if (!narrow) {
-    expect(settlementPreview()).toBeNull();
+  if (!narrow && settlementPreview() === null) {
+    // The criteria cards still draw whole on a wide screen; only the start card is a preview there.
     expect(reviewForm()?.querySelector('.settlement-card')).not.toBeNull();
     return;
   }
@@ -324,7 +326,6 @@ beforeEach(() => {
       const settings = {
         line: body.line,
         projectBranchName: `refs/heads/project/${PROJECT_PUBLIC}`,
-        automatic: body.automatic,
         maxConcurrentTasks: body.maxConcurrentTasks,
         mergeCheckCommand: body.mergeCheckCommand,
       };
@@ -357,6 +358,8 @@ beforeEach(() => {
           confirmedAt: '2026-09-11T03:10:40.000Z',
           confirmedById: 'user-1',
           startedWith: null,
+          // What the press changed, kept on the record as the server keeps it (1200).
+          changes: confirmationStanding.changesSinceConfirmed,
         },
         changesSinceConfirmed: { added: [], stricter: [], revised: [], removed: [], unchanged: [1, 2] },
         changesSinceConfirmedAbsentReason: null,
@@ -452,8 +455,13 @@ beforeEach(() => {
     }
     if (path.startsWith('/tasks/page')) return reply({ items: [], nextCursor: null });
     if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
-    if (path === '/providers' || path === '/providers/pools' || path === '/providers/shared-pools' || path === '/session-tags' || path === '/session-folders' || path === '/task-lists' || path === '/runners' || path === '/watches' || path === '/watches?state=ACTIVE' || path === '/watches?state=PAUSED' || path === '/watches?needsAttention=true') return reply([]);
+    if (path === '/auth/capabilities') return reply({ managedRunners: { enabled: false }, documents: { enabled: true } });
+    if (path === '/providers' || path === '/providers/pools' || path === '/providers/shared-pools' || path === '/session-tags' || path === '/session-folders' || path === '/task-lists' || path === '/runners' || path === '/watches' || path === '/watches?state=ACTIVE' || path === '/watches?state=PAUSED' || path === '/watches?needsAttention=true' || path === '/watches?following=true') return reply([]);
+    // The session list's Needs you row reads the terminals asking to be approved: none here.
+    if (path === '/terminals/requests') return reply({ requests: [] });
     if (path.startsWith('/owner-requests')) return reply({ requests: [] });
+    // The managed-runner gate reads what the server offers: none here.
+    if (path === '/auth/capabilities') return reply({ managedRunners: { enabled: false } });
     unstubbed.push(path);
     return reply([]);
   }) as unknown as typeof api);
@@ -556,7 +564,7 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     await mount(`/sessions/${COORDINATOR_PUBLIC}`);
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBeGreaterThan(0);
-      expect(reviewForm()?.querySelector('.settlement-card-heading')?.textContent).toBe(START_PROJECT_TITLE);
+      expect(settlementPreview()?.querySelector('.review-card-title')?.textContent).toBe(START_PROJECT_TITLE);
       expect(count('.review-card[id^="criteria-decision-"]')).toBeGreaterThan(0);
     });
     expect([...new Set(unstubbed)], 'every endpoint the page reads is stubbed').toEqual([]);
@@ -607,7 +615,7 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     await reread(['project', PROJECT_PUBLIC, 'open-items'], () => requested.filter((path) => path.endsWith('/open-items')).length);
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBe(1);
-      expect(reviewForm()?.querySelector('.settlement-card-heading')?.textContent).toBe(START_PROJECT_TITLE);
+      expect(settlementPreview()?.querySelector('.review-card-title')?.textContent).toBe(START_PROJECT_TITLE);
     });
   });
 
@@ -631,7 +639,13 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     });
     await openSettlementReview();
     const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
-    expect(reviewForm()!.querySelectorAll('.settlement-card.start-card')).toHaveLength(1);
+    expect(reviewForm()!.querySelectorAll('.start-card')).toHaveLength(1);
+    // The card is drawn straight on the review surface (`StartDialog`), whose title is its one heading
+    // with Orbit's mark beside it: no frame, no head of the card's own.
+    expect(reviewForm()!.querySelector('.start-review > .start-card')).not.toBeNull();
+    expect(reviewForm()!.querySelectorAll('.approval-card, .settlement-card, .settlement-card-heading')).toHaveLength(0);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .criteria-provenance')?.textContent).toBe('FROM ORBIT');
     // The plan by level, off the dependency graph: A starts with the project, B after it. The graph is
     // the card's own read, answered after the card is drawn: on a wide screen nothing else is waited
     // for first, so the list is waited for here.
@@ -640,6 +654,9 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
         .toEqual(['1Athe sealNow', '2Bthe card']);
     });
     // One setting changed on the card before the press: at most 5 tasks, not the suggested 3.
+    const atMost = (): HTMLButtonElement => [...card().querySelectorAll<HTMLButtonElement>('.start-card-row-button')]
+      .find((row) => row.textContent?.startsWith('At most'))!;
+    await act(async () => atMost().click());
     const count5 = card().querySelector<HTMLInputElement>('.start-card-count input')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -658,7 +675,7 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
       });
       await openSettlementReview();
     }
-    expect(card().querySelector<HTMLInputElement>('.start-card-count input')?.value).toBe('5');
+    expect(atMost().textContent).toContain('At most5 tasks at a time');
     const start = [...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button')]
       .find((button) => labelOf(button) === START_PROJECT_ACTION)!;
     await act(async () => {
@@ -670,22 +687,25 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     expect(starts[0]).toMatchObject({
       criteriaDigest: SEAL,
       line: 'PROJECT_BRANCH',
-      automatic: true,
       maxConcurrentTasks: 5,
       mergeCheckCommand: 'npm test',
       requestId: START_ROW.itemId,
     });
+    // Every project is Automatic: the press says nothing of it.
+    expect(starts[0]).not.toHaveProperty('automatic');
     // The question is answered: the card goes, and the record of the start is drawn in the
-    // conversation — "You started", and what it was started with.
+    // conversation — "You started", and what it was started with (a record that names no
+    // `automatic`, as a server that dropped it writes it).
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBe(0);
       expect(count('.settlement-receipt')).toBe(1);
     });
     const receipt = mounted().querySelector<HTMLElement>('.settlement-receipt')!;
     expect(receipt.querySelector('.settlement-receipt-line')?.textContent)
-      .toBe('You started the project on 2 criteria at seal 4fc57753a6ec');
+      .toBe('You started the project on 2 criteria');
     expect(receipt.querySelector('.settlement-receipt-settings')?.textContent)
-      .toContain('Automatic on');
+      .toContain('project/');
+    expect(receipt.querySelector('.settlement-receipt-settings')?.textContent).not.toContain('Automatic');
     expect(receipt.querySelector('.run-settings-changed')?.textContent).toContain('5 tasks at a time');
   });
 });
@@ -738,7 +758,7 @@ describe('the change card in WorkspaceView', { timeout: 60_000 }, () => {
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBe(0);
       expect(mounted().querySelector('.settlement-receipt .settlement-receipt-line')?.textContent)
-        .toBe('You confirmed 2 criteria at seal 4fc57753a6ec — 1 new');
+        .toBe('You confirmed 2 criteria · 1 new, 1 unchanged');
     });
     // A confirmation that started nothing carries no settings.
     expect(count('.settlement-receipt-settings')).toBe(0);
@@ -887,17 +907,17 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
-    // Exactly two, and it is the second one that hands the reply over.
-    expect(actions().map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+    // Exactly two, and it is the first one that hands the reply over.
+    expect(actions().map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(count('.composer-replyto'), 'the composer was already armed').toBe(0);
     const requestedBefore = requested.length;
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
 
     // replyTo is set: the bar names this plan, and the composer asks for what should change.
@@ -914,12 +934,12 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
     // Handoff keeps the full card and its own way out live beside the composer.
     expect(reviewDialog(), 'the handoff left the review over the composer').toBeNull();
     expect(count('#settlement-preview'), 'the card went away when it handed the reply over').toBe(1);
-    expect(settlementPreview()).toBeNull();
+    expect(settlementPreview(), 'the conversation lost the card’s preview').not.toBeNull();
     await waitForUi(() => {
       expect(document.activeElement).toBe(mounted().querySelector('.composer-box textarea'));
     });
     await openSettlementReview();
-    expect(actions()[0]!.disabled, 'Start the project went dead with the handoff').toBe(false);
+    expect(actions()[1]!.disabled, 'Start the project went dead with the handoff').toBe(false);
     // No text box grew inside the card — the sentence is typed in the one composer at the bottom —
     // and nothing was written anywhere.
     expect(card().querySelectorAll('textarea:not([aria-label="Landing check"])')).toHaveLength(0);
@@ -944,17 +964,17 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
         .toBe(ENTER_HINT);
     });
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
     await waitForUi(() => {
       expect(count('.composer-replyto')).toBe(1);
@@ -986,21 +1006,16 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
 
     expect(reviewDialog()).toBeNull();
     expect(box.value).toBe('');
-    if (narrow) {
-      // The closed narrow review cannot claim an empty composer's Enter.
-      await act(async () => {
-        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      });
-      expect(starts, 'Enter on the empty composer reached a closed review').toEqual([]);
-      expect(sendTurnMock).toHaveBeenCalledTimes(1);
-      await openSettlementReview();
-    } else {
-      expect(settlementPreview()).toBeNull();
-      box.blur();
-    }
+    // The closed review cannot claim an empty composer's Enter, on any width.
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(starts, 'Enter on the empty composer reached a closed review').toEqual([]);
+    expect(sendTurnMock).toHaveBeenCalledTimes(1);
+    await openSettlementReview();
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
-      if (narrow) expect(reviewDialog()!.contains(document.activeElement)).toBe(true);
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
+      expect(reviewDialog()!.contains(document.activeElement)).toBe(true);
     });
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -1014,11 +1029,11 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
 
 /**
  * A focused row in the conversation that answers Enter itself — the failed-tool row's head, drawn
- * `role="button"` — must not also answer the card whose Enter the page is holding. The card here is
- * the start card, whose "Start the project" press holds the bare key on a wide screen. One press
- * doing both would start the project while the reader only meant to open the failure's log.
+ * `role="button"` — must not also start the project. The start card in the conversation is its
+ * preview, which holds no key: only the review it opens does. One press doing both would start the
+ * project while the reader only meant to open the failure's log.
  */
-describe('a focused row that answers Enter itself, while the start card holds the bare key', { timeout: 60_000 }, () => {
+describe('a focused row that answers Enter itself, beside the start card', { timeout: 60_000 }, () => {
   it('expands the row and does not start the project', async () => {
     proposalsHeld = false;
     // The failed tool's row arrives in the loaded window, beside the opening note.
@@ -1033,14 +1048,9 @@ describe('a focused row that answers Enter itself, while the start card holds th
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBe(1);
     });
-    // The card is holding the bare key: its primary press draws the Enter hint.
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
-    const actions = (): HTMLButtonElement[] => [
-      ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
-    ];
-    await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
-    });
+    // The card is its preview in the conversation, and the closed review holds no key.
+    expect(settlementPreview()).not.toBeNull();
+    expect(reviewDialog()).toBeNull();
 
     // The row's head, whose `role` promises Enter and whose own press expands the log.
     const head = mounted().querySelector<HTMLElement>('.chat-error-card .chat-error-card-head');

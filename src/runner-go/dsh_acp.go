@@ -57,6 +57,7 @@ type dshACPClient struct {
 	secrets       []string      // launch credentials, masked out of every diagnostic
 	// permissions answers session/request_permission; without it every request is cancelled.
 	permissions *dshPermissionBridge
+	steer       *dshSteerClient
 }
 
 // permissions may be nil; it is attached before the reader starts, so every approval request
@@ -71,7 +72,8 @@ func startDshACP(ctx context.Context, spec DshLaunchSpec, mapper *dshEventMapper
 	procCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(procCtx, spec.Executable, spec.Args...)
 	configureSessionProcessTree(cmd)
-	cmd.Dir, cmd.Env = spec.Cwd, append([]string{}, spec.Env...)
+	steer := newDshSteerClient(spec.DshHome)
+	cmd.Dir, cmd.Env = spec.Cwd, append(append([]string{}, spec.Env...), steer.envPairs()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -90,15 +92,16 @@ func startDshACP(ctx context.Context, spec DshLaunchSpec, mapper *dshEventMapper
 		cancel()
 		return nil, err
 	}
-	if err := startSessionProcess(cmd); err != nil {
+	if err := startSessionEngine(cmd, spec.orbitSessionID); err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = stderr.Close()
 		cancel()
 		return nil, err
 	}
-	a := &dshACPClient{cmd: cmd, cancel: cancel, stdin: stdin, mapper: mapper, secrets: dshLaunchSecrets(spec.Env),
-		pending: map[string]chan dshRPCReply{}, writes: make(chan dshWrite, 16), done: make(chan struct{})}
+	secrets := append(dshLaunchSecrets(spec.Env), steer.token)
+	a := &dshACPClient{cmd: cmd, cancel: cancel, stdin: stdin, mapper: mapper, secrets: secrets,
+		pending: map[string]chan dshRPCReply{}, writes: make(chan dshWrite, 16), done: make(chan struct{}), steer: steer}
 	if permissions != nil {
 		permissions.reply = a.respondPermission
 		a.permissions = permissions
@@ -284,8 +287,13 @@ func (a *dshACPClient) decodeReply(method string, reply dshRPCReply) (map[string
 }
 
 func (a *dshACPClient) initialize(ctx context.Context) error {
-	result, err := a.call(ctx, "initialize", map[string]interface{}{"protocolVersion": 1,
-		"clientCapabilities": map[string]interface{}{}, "clientInfo": map[string]interface{}{"name": "orbit", "version": version}})
+	result, err := a.call(ctx, "initialize", map[string]interface{}{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]interface{}{
+			"session": map[string]interface{}{"compaction": map[string]interface{}{}},
+		},
+		"clientInfo": map[string]interface{}{"name": "orbit", "version": version},
+	})
 	if err == nil && toInt(result["protocolVersion"]) != 1 {
 		err = fmt.Errorf("dsh negotiated unsupported ACP protocol version")
 	}
@@ -400,6 +408,9 @@ func (a *dshACPClient) dispose() {
 	if a.permissions != nil {
 		a.permissions.wait()
 	}
+	if a.steer != nil {
+		a.steer.cleanup()
+	}
 }
 
 var dshSecretPattern = regexp.MustCompile(`sk-[A-Za-z0-9_-]{8,}`)
@@ -430,7 +441,10 @@ const (
 )
 
 type dshTurnRecord struct {
-	State     string   `json:"state"`
+	State string `json:"state"`
+	// Cut: a prompted turn a runner stop cut once its drain ran out (cutForRunnerStop). Orbit keeps it leased and
+	// hands it back to the next process as the stop's continuation, which is prompted rather than recovered.
+	Cut       bool     `json:"cut,omitempty"`
 	OpenTools []string `json:"openTools,omitempty"`
 	Status    string   `json:"status,omitempty"`
 	Subtype   string   `json:"subtype,omitempty"`
@@ -612,6 +626,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		p.emitFor(turnID, kind, payload)
 	})
 	permissions.workspace = spec.Cwd
+	permissions.uploads = uploadsDir(p.job.SessionID)
 	app, err := startDshACP(p.ctx, *spec, mapper, permissions, p.emit)
 	if err != nil {
 		return fail("failed to start DeepSeek Harness: " + err.Error())
@@ -643,6 +658,11 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	mapper.mu.Lock()
 	mapper.sessionID = sessionID
 	mapper.mu.Unlock()
+	stopCompaction := app.steer.subscribeCompaction(p.ctx, sessionID, mapper.handleCompaction)
+	defer func() {
+		stopCompaction()
+		mapper.compaction.clearIfActive()
+	}()
 	writeSessionMeta(p.scratchDir, p.job, p.execDir)
 	if err := app.configure(initCtx, sessionID, p.job.Agent); err != nil {
 		return fail(err.Error())
@@ -655,6 +675,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	// The generation's inbox poller: what fetches its turns, and the turnIds already taken on, which
 	// a redelivery of one is dropped against for the generation's whole life.
 	poller := newInboxPoller(p.t, p.job.SessionID, p.leaseGeneration)
+	poller.holdTurns(p.waitTurnPermit, p.job, p.completeTurn) // a turn waiting for its permit does not stop the inbox being read
 	defer poller.close()
 	inbox := make(chan *RunInboxResponse, 8)
 	pollErrors := make(chan error, 1)
@@ -685,9 +706,33 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	promptDone := make(chan dshPromptResult, 1)
 	var promptWG sync.WaitGroup
 	defer func() { app.fail(fmt.Errorf("dsh session loop stopped")); promptWG.Wait() }()
+	var stateMu sync.Mutex
 	var activeID string
 	stopped := false // a local stop of the active turn; see dshSettlementOutcome
+	setActive := func(id string, isStopped bool) {
+		stateMu.Lock()
+		activeID = id
+		stopped = isStopped
+		stateMu.Unlock()
+	}
+	setStopped := func(isStopped bool) {
+		stateMu.Lock()
+		stopped = isStopped
+		stateMu.Unlock()
+	}
+	steerer := newDshSteerCoordinator(p.ctx, p.t, p.job, sessionID, app.steer, p.emitFor, p.completeTurn, func() dshSteerState {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return dshSteerState{
+			activeID:        activeID,
+			stopped:         stopped,
+			waitingApproval: permissions.hasPending(),
+		}
+	})
+	defer steerer.close()
 	var queued []*RunInboxResponse
+	// A person's `!` command and its output, fed to their next message as on every other engine.
+	var shellContext []string
 	worktree := func(req *TurnCompleteRequest) {
 		req.IsolationStatus = p.job.IsolationStatus
 		req.ChangedFiles, req.ChangedDiff = liveDiff(p.job.WT)
@@ -700,6 +745,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	// belong to the new owner, which settles it without replaying the prompt.
 	settle := func(done dshPromptResult, report bool) string {
 		permissions.close()
+		steerer.drainAwaits()
 		result, err := dshSettlementOutcome(stopped, done.result, done.err)
 		req, ok := mapper.settle(done.turnID, result, err)
 		if ok && report {
@@ -714,7 +760,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				logln("dsh turn-complete failed:", err)
 			}
 		}
-		activeID, stopped = "", false
+		setActive("", false)
 		p.setTurn("")
 		return req.Status
 	}
@@ -762,13 +808,31 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		if !p.waitTurnPermit(p.ctx) {
 			return false
 		}
-		if rec, ok := ledger.get(resp.TurnID); ok {
+		rec, recorded := ledger.get(resp.TurnID)
+		// Handed back after a runner stop: cut by this binary's stop (Cut), or settled INTERRUPTED by an earlier
+		// binary's, which cancelled the turn at the stop and whose completion never reached Orbit (Orbit would not hand
+		// back a turn it had heard end). Either way Orbit's delivery is its continuation, and it is prompted. Any
+		// other settled turn is reported again as it settled; a prompted one never settled is a crash, not replayed.
+		cut := recorded && ((rec.State == dshTurnPrompted && rec.Cut) || (rec.State == dshTurnSettled && rec.Status == stInterrupted))
+		if recorded && !cut {
 			p.setTurn(resp.TurnID)
 			recoverTurn(resp, rec)
 			p.setTurn("")
 			return true
 		}
-		activeID = resp.TurnID
+		if cut {
+			// A turn a runner stop cut, handed back: Orbit's delivery is the stop's continuation ("interrupted
+			// because its runner restarted / the runner update interrupted this turn; continue"), and dsh's resumed
+			// session holds what the turn did before. Its tools still open never got their result.
+			for _, id := range rec.OpenTools {
+				p.emitFor(resp.TurnID, evToolResult, map[string]interface{}{
+					"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
+					"content":          "dsh stopped before this tool returned a final status; side effects may have occurred",
+					"runtimeSessionId": sessionID, "localTurnId": resp.TurnID,
+				})
+			}
+		}
+		setActive(resp.TurnID, false)
 		p.setTurn(activeID)
 		if err := mapper.begin(activeID); err != nil {
 			p.emit(evError, map[string]interface{}{"message": err.Error()})
@@ -777,7 +841,8 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		// This composition takes text only (no image, audio or embedded-context prompts), so attachments
 		// are saved as files and named in the prompt. Fetched before the turn is recorded: a crash until
 		// then leaves a turn that is safe to run again.
-		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, nil)
+		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, shellContext)
+		shellContext = nil
 		userEvent := map[string]interface{}{"text": resp.Content, "runtimeSessionId": sessionID, "localTurnId": activeID}
 		if len(refs) > 0 {
 			userEvent["attachments"] = refs
@@ -798,6 +863,34 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		}()
 		return true
 	}
+	// cutForRunnerStop ends the active turn's prompt as a runner stop that outlasted its drain does on every engine
+	// (watchShutdownDrain): marked `interrupt {reason: runner_restart}` (or the Update Now's runner_update) and left
+	// unsettled, so Orbit keeps it leased and the next process is handed it back as the stop's continuation. dsh is
+	// cancelled first, so its session keeps the turn as far as it went; its answer is not reported.
+	cutForRunnerStop := func() {
+		turnID := activeID
+		if err := ledger.update(func() {
+			if rec := ledger.Turns[turnID]; rec != nil && rec.State == dshTurnPrompted {
+				rec.Cut = true
+			}
+		}); err != nil {
+			logln("dsh turn ledger:", err)
+		}
+		p.emitFor(turnID, evInterrupt, stopInterruptPayload(p.shutdownCtx))
+		logln("runner stop for", p.job.SessionID+"; cutting the dsh turn in flight, which the next process continues")
+		setStopped(true)
+		permissions.close()
+		cancelCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := app.write(cancelCtx, map[string]interface{}{"jsonrpc": "2.0", "method": "session/cancel",
+			"params": map[string]interface{}{"sessionId": sessionID}})
+		cancel()
+		if err != nil {
+			app.fail(err)
+		}
+		awaitPrompt()
+		setActive("", false)
+		p.setTurn("")
+	}
 	closeSession := func() {
 		permissions.close()
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -807,23 +900,37 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			app.fail(err)
 		}
 	}
-	// runAcceptance runs a task's EXECUTABLE acceptance command on the runner in the session's
-	// worktree, with the same runSynchronousShellTurn every other engine uses, and reports its exit
-	// code and output in the same shape. dsh is idle while it runs and is never told about it.
-	runAcceptance := func(resp *RunInboxResponse) bool {
+	// runShell runs a shell turn on the runner in the session's worktree, with the same
+	// runSynchronousShellTurn every other engine uses, and reports its exit code and output in the
+	// same shape: a task's EXECUTABLE acceptance command, or a person's `!` command. dsh is idle
+	// while it runs and is never told about it.
+	runShell := func(resp *RunInboxResponse) bool {
 		if !p.waitTurnPermit(p.ctx) {
 			return false
 		}
 		p.setTurn(resp.TurnID)
-		req, err := runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp,
-			func(typ string, payload map[string]interface{}) { p.emitFor(resp.TurnID, typ, payload) })
-		if err != nil {
-			req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: err.Error(), Subtype: "shell"}
+		emit := func(typ string, payload map[string]interface{}) { p.emitFor(resp.TurnID, typ, payload) }
+		var req TurnCompleteRequest
+		if command, background := shellTurnBackgroundCommand(resp); background {
+			runShellTurnBackground(p.bg, p.execDir, p.scratchDir, command, resp.TurnID, emit, p.job.Agent.Env)
+			req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell"}
+		} else {
+			var err error
+			req, err = runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp, emit, poller)
+			if err != nil {
+				req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: err.Error(), Subtype: "shell"}
+			}
+			// A person's command and its output are context for their next message; an acceptance
+			// command is the runner's own.
+			if req.ShellOutput != nil && !resp.TaskAcceptance {
+				shellContext = append(shellContext,
+					fmt.Sprintf("<bash-input>%s</bash-input>\n<bash-stdout>%s</bash-stdout>", resp.Content, *req.ShellOutput))
+			}
 		}
 		req.RuntimeSessionID = sessionID
 		req.BranchSha = effectiveBranchSha(p.job.WT)
 		if err := p.completeTurn(req); err != nil {
-			logln("dsh acceptance turn-complete failed:", err)
+			logln("dsh shell turn-complete failed:", err)
 		}
 		p.setTurn("")
 		return true
@@ -833,7 +940,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			next := queued[0]
 			queued = queued[1:]
 			if next.Kind == "shell" {
-				if !runAcceptance(next) {
+				if !runShell(next) {
 					return stCancelled, true, false
 				}
 				continue
@@ -847,16 +954,29 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		case <-p.ctx.Done():
 			permissions.close()
 			if activeID != "" {
-				stopped = true
+				setStopped(true)
 				settle(<-promptDone, true)
 			}
 			return stCancelled, true, false
 		case <-p.shutdownCtx.Done():
-			stopped = activeID != ""
-			closeSession()
+			// The runner stops (SIGTERM, a self-update, the owner's Update Now): as on every engine, the turn in flight
+			// gets the drain (stopDrainBudget) and is reported if it ends within it; otherwise it is cut, left for the
+			// next process to continue (cutForRunnerStop). Nothing new is taken on meanwhile.
+			pollCancel()
 			if activeID != "" {
-				settle(awaitPrompt(), true)
+				select {
+				case done := <-promptDone:
+					settle(done, true)
+				case <-time.After(stopDrainBudget(p.shutdownCtx, shutdownDrainTimeout)):
+					cutForRunnerStop()
+				case <-p.ctx.Done():
+					setStopped(true)
+					permissions.close()
+					settle(<-promptDone, true)
+					return stCancelled, true, false
+				}
 			}
+			closeSession()
 			return stCancelled, true, false
 		case err := <-pollErrors:
 			// Another owner holds the lease: end the process tree first, so nothing more runs on
@@ -864,7 +984,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			permissions.close()
 			app.fail(err)
 			if activeID != "" {
-				stopped = true
+				setStopped(true)
 				settle(<-promptDone, false)
 			}
 			p.onLeaseLost(err)
@@ -893,13 +1013,18 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					queued = append(queued, resp)
 				}
 			case "steer":
-				refuseUnsupportedSteer(resp.TurnID, resp.Content, providerDsh, p.job, p.emitFor, p.completeTurn)
+				steerer.enqueue(resp)
 			case "interrupt":
+				// A Stop that ended a `!` shell command wrote its marker with that turn, and dsh, idle while
+				// the command ran, has nothing to cancel (shell_turn_stop.go).
+				if poller.stoppedShellTurn(resp) && activeID == "" {
+					continue
+				}
 				p.emit(evInterrupt, map[string]interface{}{})
 				if activeID == "" {
 					continue
 				}
-				stopped = true
+				setStopped(true)
 				// Close the approval path first: an Allow decided after this point is never written,
 				// and one already written precedes the cancel on the wire.
 				permissions.close()
@@ -911,7 +1036,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					app.fail(err)
 				}
 			case "end":
-				stopped = activeID != ""
+				setStopped(activeID != "")
 				closeSession()
 				if activeID != "" {
 					settle(awaitPrompt(), true)
@@ -925,7 +1050,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					// Key, endpoint and file policy are fixed in the process environment: end this
 					// process and Prepare again from the latest dispatch. Nothing is replayed.
 					if activeID != "" {
-						stopped = true
+						setStopped(true)
 						permissions.close()
 						app.fail(fmt.Errorf("dsh launch configuration changed"))
 						settle(<-promptDone, true)
@@ -941,7 +1066,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				if err := p.t.diffResult(p.job.SessionID, DiffResultRequest{
 					ChangedFiles: files, ChangedDiff: patches, BaseSha: p.job.WT.baseSha(),
 					WorktreeDirty: worktreeIsDirty(p.job.WT), BranchMerged: branchMergedInto(p.job.WT),
-					BranchSha: effectiveBranchSha(p.job.WT), WorktreeBranch: currentBranch(p.job.WT),
+					BranchSha: effectiveBranchSha(p.job.WT), BranchCommits: branchCommits(p.job.WT), WorktreeBranch: currentBranch(p.job.WT),
 				}); err != nil {
 					logln("diff-result failed for", p.job.SessionID+":", err)
 				}
@@ -949,19 +1074,11 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				if !poller.markInflight(resp.TurnID) {
 					continue
 				}
-				if resp.TaskAcceptance {
-					// The server-generated EXECUTABLE command is the runner's, not the engine's: it
-					// waits behind the messages ahead of it and then runs in the worktree exactly as
-					// every other engine runs it (runAcceptance), never through dsh or its model.
-					queued = append(queued, resp)
-					continue
-				}
-				// A person's `!` shell has no bridge in this composition (P5); the turn still reaches a terminal.
-				if err := p.completeTurn(TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Subtype: subtypeUnknownKind,
-					Result: "DeepSeek Harness sessions do not run shell turns", RuntimeSessionID: sessionID,
-					BranchSha: effectiveBranchSha(p.job.WT)}); err != nil {
-					logln("dsh shell refusal turn-complete failed:", err)
-				}
+				// A shell turn is the runner's, not the engine's: the server-generated EXECUTABLE
+				// acceptance command, or a person's `!` command. It waits behind the turns ahead of
+				// it and then runs in the worktree exactly as every other engine runs it (runShell),
+				// never through dsh or its model.
+				queued = append(queued, resp)
 			default:
 				reportUnknownInboxKind(resp, p.job, p.completeTurn)
 			}

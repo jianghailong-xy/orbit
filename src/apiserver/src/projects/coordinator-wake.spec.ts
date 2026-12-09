@@ -17,6 +17,8 @@ import {
   deliveryVersion,
   dependentReadyFact,
   isSettledTaskStatus,
+  landingWorkReadyFact,
+  landingWorkReadyVersion,
   projectAcceptanceLandedFact,
   projectSettledUnmergedFact,
   projectTasksSettledFact,
@@ -459,7 +461,34 @@ test('a settled project with nothing left over is no fact, and the version moves
   );
 });
 
-// Pointed at the newest migration — 0467 since `TASK_RUN_STOPPED` joined the set. This
+test('LANDING_WORK_READY is null when empty, dedupes by (taskId, sha), and ignores title changes', () => {
+  assert.equal(landingWorkReadyFact(PROJECT, []), null);
+  const work = [{ taskId: TASK, title: 'staged task', sha: sha('a'), targetRef: 'refs/heads/project/demo' }];
+  const fact = landingWorkReadyFact(PROJECT, work)!;
+  assert.equal(fact.event, 'LANDING_WORK_READY');
+  assert.equal(fact.subjectType, 'PROJECT');
+  assert.equal(fact.subjectId, PROJECT);
+  assert.deepEqual((fact.detail as { commits: string[] }).commits, [sha('a')]);
+
+  const retitled = landingWorkReadyFact(PROJECT, [{ ...work[0]!, title: 'renamed staged task' }])!;
+  assert.equal(wakeIdempotencyKey(retitled), wakeIdempotencyKey(fact));
+
+  const moved = landingWorkReadyFact(PROJECT, [{ ...work[0]!, sha: sha('b') }])!;
+  assert.notEqual(wakeIdempotencyKey(moved), wakeIdempotencyKey(fact));
+
+  assert.equal(
+    landingWorkReadyVersion([
+      { taskId: 'b2', title: 'two', sha: sha('a') },
+      { taskId: 'b1', title: 'one', sha: sha('b') },
+    ]),
+    landingWorkReadyVersion([
+      { taskId: 'b1', title: 'one', sha: sha('b') },
+      { taskId: 'b2', title: 'two', sha: sha('a') },
+    ]),
+  );
+});
+
+// Pointed at the newest migration — 2235 since `LANDING_WORK_READY` joined the set. This
 // assertion went red on purpose the moment the constant grew: the CHECK before
 // it did not list the new live event, and a wake the database refuses is a delivery that throws —
 // and it is repointed rather than loosened, because each migration restates the whole list, so the
@@ -468,12 +497,12 @@ test('the events this unit knows about are exactly those the latest migration ac
   const sql = readFileSync(
     path.resolve(
       __dirname,
-      '../../prisma/migrations/0467_task_run_stopped_wake/migration.sql',
+      '../../prisma/migrations/2235_agent_first_landing_phase2/migration.sql',
     ),
     'utf8',
   );
   const check = /"event" IN \(([\s\S]*?)\)\)/.exec(sql);
-  assert.ok(check, 'migration 0467 no longer constrains the event column');
+  assert.ok(check, 'migration 2235 no longer constrains the event column');
   const accepted = [...check[1].matchAll(/'([A-Z_]+)'/g)].map((hit) => hit[1]).sort();
   assert.deepEqual(
     accepted,

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,24 @@ var antigravityGoogleURLRe = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://
 
 // Observed with a deliberately malformed code on official agy 1.2.16, Linux.
 const antigravityGoogleInvalidCodeMarker = `oauth2: "invalid_grant" "Malformed auth code."`
+
+// agy 1.5.23 leaves the code prompt once Google refuses a code, malformed or not: it draws
+// "Got an error: token exchange failed: oauth2: "invalid_grant" …" over "Press any key to go back.", and
+// the link it draws after that key is a new one, which no code from the old link answers (contract
+// §16.13). The attempt is over there; 1.2.16 stayed at the prompt and took another code.
+const (
+	antigravityGoogleRefusedCodeMarker = `oauth2: "invalid_grant"`
+	antigravityGoogleErrorPageMarker   = "Press any key to go back."
+)
+
+// agy's TUI asks the terminal who it is (secondary Device Attributes, CSI > c) before it draws, and
+// on macOS (agy 1.5.16) draws nothing until a terminal answers: no login menu, no link, an agy that
+// waits out the relay's timeout. The relay answers it once, as a VT220-class terminal would
+// (contract §16.12).
+const (
+	antigravityGoogleDA2Query = "\x1b[>c"
+	antigravityGoogleDA2Reply = "\x1b[>0;95;0c"
+)
 
 // A fresh OAuth flow must not reuse the old token. Preserve it privately so a cancelled or failed
 // replacement leaves the previous login intact; commit only after the new token passes /usage. dir is
@@ -68,7 +87,10 @@ type antigravityGoogleLoginOutput struct {
 	url       string
 	submitted bool
 	rejected  bool
+	refused   bool // Google refused the code (antigravityGoogleRefusedCodeMarker)
+	left      bool // agy left the code prompt for its error page (antigravityGoogleErrorPageMarker)
 	ready     bool
+	answered  bool // the terminal identity query (antigravityGoogleDA2Query)
 	actions   []string
 	seen      map[string]bool
 }
@@ -83,9 +105,19 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 		}
 	}
 	o.tail += string(p)
+	if !o.answered && strings.Contains(o.tail, antigravityGoogleDA2Query) {
+		o.answered = true
+		o.actions = append(o.actions, antigravityGoogleDA2Reply)
+	}
 	text := stripANSI(o.tail)
 	if o.protected && strings.Contains(text, "? for shortcuts") {
 		o.ready = true
+	}
+	if o.protected && strings.Contains(text, antigravityGoogleRefusedCodeMarker) {
+		o.refused = true
+	}
+	if o.protected && strings.Contains(text, antigravityGoogleErrorPageMarker) {
+		o.left = true
 	}
 	if o.protected && strings.Contains(text, antigravityGoogleInvalidCodeMarker) {
 		o.rejected = true
@@ -169,6 +201,7 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 		actions := o.actions
 		o.actions = nil
 		rejected, submitted, ready, url := o.rejected, o.submitted, o.ready, o.url
+		refused, left := o.refused, o.left
 		o.rejected = false
 		o.mu.Unlock()
 		for _, keys := range actions {
@@ -181,6 +214,14 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 				o.mu.Unlock()
 				report(*progress)
 			}
+		}
+		if left {
+			message := "Google sign-in did not complete — start it again"
+			if refused {
+				message = "That code wasn't accepted — start the sign-in again."
+			}
+			report(LoginResultRequest{Status: loginFailed, Message: message})
+			return
 		}
 		if rejected {
 			report(LoginResultRequest{Status: loginAwaitingCode, URL: url,
@@ -196,16 +237,18 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 		}
 		if submitted && ready {
 			if stat, err := os.Stat(antigravityTokenFile(run.googleDir)); err == nil && stat.Mode().IsRegular() {
-				ctx, cancel := context.WithTimeout(run.ctx, 10*time.Second)
-				probe := probeAntigravityGoogle(ctx, run.binPath, envWithValue(os.Environ(), antigravityAccountDirVar, run.googleDir))
-				cancel()
-				if probe.auth == authYes && run.ctx.Err() == nil {
+				problem, ok := verifyAntigravityGoogleLogin(run)
+				if ok {
 					run.signedIn = true
 					report(LoginResultRequest{Status: loginDone})
 					return
 				}
 				// A saved token with a failing independent probe is not a completed login.
-				report(LoginResultRequest{Status: loginFailed, Message: "Google sign-in could not be verified by /usage — start it again"})
+				message := "Google sign-in could not be verified by /usage — start it again"
+				if problem != "" {
+					message = "Google sign-in could not be verified — Antigravity answered: " + problem
+				}
+				report(LoginResultRequest{Status: loginFailed, Message: message})
 				return
 			}
 		}
@@ -225,6 +268,47 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 			}
 		case <-run.ctx.Done():
 		case <-tick.C:
+		}
+	}
+}
+
+// How long a fresh sign-in has to pass /usage, and how long one /usage may take. A single short probe
+// made a valid sign-in fail: agy's first start after OAuth, on a busy machine or a slow network, can
+// outlast it, and an unclear answer is not a refusal.
+var (
+	antigravityGoogleVerifyWindow = 60 * time.Second
+	antigravityGoogleProbeTimeout = 30 * time.Second
+)
+
+// verifyAntigravityGoogleLogin asks /usage until it answers signed in, the window closes or the
+// attempt ends. Each answer is logged (never the token) so a failure can be told apart afterwards;
+// problem is agy's last error, for the owner.
+func verifyAntigravityGoogleLogin(run *loginRun) (problem string, ok bool) {
+	deadline := time.Now().Add(antigravityGoogleVerifyWindow)
+	env := envWithValue(os.Environ(), antigravityAccountDirVar, run.googleDir)
+	for try := 1; ; try++ {
+		ctx, cancel := context.WithTimeout(run.ctx, antigravityGoogleProbeTimeout)
+		started := time.Now()
+		probe := probeAntigravityGoogle(ctx, run.binPath, env)
+		cancel()
+		if run.ctx.Err() != nil {
+			return "", false
+		}
+		if probe.auth == authYes {
+			return "", true
+		}
+		if probe.problem != "" {
+			problem = probe.problem
+		}
+		logln("login: Antigravity /usage after sign-in answered " + authWord(probe.auth) + " (try " +
+			strconv.Itoa(try) + ", " + time.Since(started).Round(100*time.Millisecond).String() + "): " + probe.problem)
+		if time.Now().Add(2 * time.Second).After(deadline) {
+			return problem, false
+		}
+		select {
+		case <-run.ctx.Done():
+			return "", false
+		case <-time.After(2 * time.Second):
 		}
 	}
 }

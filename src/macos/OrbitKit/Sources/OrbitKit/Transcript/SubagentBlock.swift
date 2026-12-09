@@ -40,7 +40,8 @@ public struct SubagentBlock: Equatable, Sendable {
     public let outcome: String?
     /// The outcome is the files it changed, drawn in the primary weight.
     public let outcomeIsFiles: Bool
-    /// The run did not finish: the outcome is how it ended, drawn in red.
+    /// The run did not finish (failed or interrupted; a stop is no failure): the outcome is how it
+    /// ended, drawn in red.
     public let outcomeIsFailure: Bool
     /// `41s`, once the run has ended. The run's cost is left out.
     public let numbers: String?
@@ -93,7 +94,8 @@ public struct SubagentBlock: Equatable, Sendable {
                 }
             case "FAILED": outcome = "Failed"; isFailure = true
             case "INTERRUPTED": outcome = "Interrupted"; isFailure = true
-            case "STOPPED": outcome = "Stopped"; isFailure = true
+            // Stopped on purpose: grey, and no failure (board docs/mocks/subagent-card-and-end-line D1).
+            case "STOPPED": outcome = "Stopped"
             default: outcome = firstLine(result)
             }
         }
@@ -240,19 +242,31 @@ public enum SubagentResult {
     }
 }
 
-/// What moves a session's SubAgent runs: each top-level `delegate` call and its result, and the
-/// terminal `background_task` a background run ends with. Empty when the transcript holds no delegate
-/// call, so a session that never delegated reads nothing (web parity: `delegateRunsSignature`).
+/// What moves a session's SubAgent runs in the loaded window: each top-level `delegate` call and
+/// its result, any `<orbit-subagent-finished>` wake turn, and any SubAgent `background_task` row
+/// (matched by call id or `kind == "agent"`, so runs started above the loaded tail window still
+/// trigger a refresh). Empty when the loaded window holds none of those (web parity:
+/// `delegateRunsSignature`).
 public enum SubagentRuns {
     public static func signature(items: [TranscriptItem], background: [BackgroundProc]) -> String {
         var parts: [String] = []
         var calls: Set<String> = []
         for item in items {
-            guard case .toolCall(let card) = item, card.name == SubagentBlock.toolName else { continue }
-            calls.insert(card.id)
-            parts.append("\(card.id):\(card.status.rawValue):\(card.resultSeq.map(String.init) ?? "-")")
+            switch item {
+            case .toolCall(let card) where card.name == SubagentBlock.toolName:
+                calls.insert(card.id)
+                parts.append("\(card.id):\(card.status.rawValue):\(card.resultSeq.map(String.init) ?? "-")")
+            case .user(let bubble):
+                if let wake = SubagentFinishedText.parse(bubble.note) {
+                    for run in wake.runs {
+                        parts.append("wake:\(run.runId):\(run.status)")
+                    }
+                }
+            default:
+                continue
+            }
         }
-        for row in background where calls.contains(row.id) {
+        for row in background where calls.contains(row.id) || row.kind == "agent" {
             parts.append("\(row.id):\(row.status)")
         }
         return parts.joined(separator: ",")
@@ -319,8 +333,6 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     public let capsule: String
     /// The runs, the running ones first, then the rest newest first.
     public let rows: [SubagentRunView]
-    /// How many ended without finishing: the only thing the band's right edge says while nothing runs.
-    public let failed: Int
     /// The models the runs took, most runs first.
     public let models: [ModelCount]
     /// Every place the runs ran, most runs first; the session's own machine is `name: nil`.
@@ -363,7 +375,7 @@ public struct SubagentSessionSummary: Equatable, Sendable {
         return running > 1 ? "\(running) running · \(newest)" : newest
     }
 
-    /// What VoiceOver says for the band: "Agents: 12, 4 machines, Opus 5.5 9 runs, 1 failed".
+    /// What VoiceOver says for the band: "Agents: 12, 4 machines, Opus 5.5 9 runs".
     public var spoken: String {
         var parts = ["Agents: \(band)"]
         if running > 0 {
@@ -373,7 +385,6 @@ public struct SubagentSessionSummary: Equatable, Sendable {
                 if elsewhere { parts.append("\(machines.count) machines") }
                 parts += models.map { "\($0.label) \($0.count == 1 ? "1 run" : "\($0.count) runs")" }
             }
-            if failed > 0 { parts.append("\(failed) failed") }
         }
         return parts.joined(separator: ", ")
     }
@@ -381,6 +392,17 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     /// The model a run took, as its chip names it: the catalogue's label, the id, else its engine's name.
     public static func modelLabel(_ run: SubagentRunView) -> String? {
         nonEmpty(run.modelLabel) ?? nonEmpty(run.model) ?? nonEmpty(run.engine).map(SubagentBlock.shortName)
+    }
+
+    /// The model as the Agents sheet's row names it: the label without a trailing build number
+    /// (`DeepSeek V4.1 Flash 1017` → `DeepSeek V4.1 Flash`). The block in the conversation keeps it.
+    public static func sheetModelLabel(_ run: SubagentRunView) -> String? {
+        guard let label = modelLabel(run) else { return nil }
+        var words = label.split(separator: " ")
+        if words.count > 1, let last = words.last, last.count >= 4, last.allSatisfy(\.isNumber) {
+            words.removeLast()
+        }
+        return words.joined(separator: " ")
     }
 
     /// Whether a run took the session's own model: a shadow row (no engine of its own) runs on the
@@ -427,12 +449,9 @@ public struct SubagentSessionSummary: Equatable, Sendable {
             }
         }
         let own = { (run: SubagentRunView) in ownModel(run, parentEngine: parentEngine, parentModel: parentModel) }
-        let failed = running > 0 ? 0 : rows.filter {
-            SubagentBlock.describe(input: .object([:]), run: $0, status: .ok).outcomeIsFailure
-        }.count
         let current = rows.first(where: \.isRunning)
         return SubagentSessionSummary(
-            count: runs.count, running: running, capsule: "\(runs.count)", rows: rows, failed: failed,
+            count: runs.count, running: running, capsule: "\(runs.count)", rows: rows,
             models: stableByCount(models), machines: stableByCount(machines),
             elsewhere: runs.contains { nonEmpty($0.workspaceName) != nil },
             spread: runs.contains { nonEmpty($0.workspaceName) != nil || !own($0) },

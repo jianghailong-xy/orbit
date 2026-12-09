@@ -16,6 +16,7 @@ import {
   LiveToolOutputsCtx,
   MD,
   type RunEvent,
+  SandboxFixCtx,
   SteerWithdrawCtx,
   type SteerWithdrawHandle,
   Transcript,
@@ -24,9 +25,25 @@ import {
   unreadSteersOf,
 } from './Transcript';
 import { encodeId } from '../lib/idCodec';
+import type { RunnerAgentFix } from '@orbit/shared';
 import { ApiError } from '../api';
 import { readTaskRunConflict } from '../lib/taskRunHandoff';
+import { OrbitLinkCardsCtx, type OrbitLinkCards } from './OrbitLinkCard';
 import { transcriptEventsWithDurableDeliveryReceipts } from '../lib/acceptedUserTurn';
+
+// A static render opens no tip: the app Tooltip also puts what it would say on its child here.
+vi.mock('./ui/Tooltip', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./ui/Tooltip')>();
+  const { cloneElement, createElement } = await import('react');
+  return {
+    ...real,
+    Tooltip: (props: import('./ui/Tooltip').TooltipProps) =>
+      createElement(real.Tooltip, {
+        ...props,
+        children: typeof props.content === 'string' ? cloneElement(props.children, { 'data-tip': props.content } as object) : props.children,
+      }),
+  };
+});
 
 const LIST_UUID = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 const LIST_B62 = encodeId(LIST_UUID);
@@ -233,6 +250,48 @@ describe('transient provider error card', () => {
     expect(html).toContain('sec');
   });
 
+  // Production, 2026-12-04: a runner's proxy cut the upload of an Antigravity turn and the owner got a bare red line.
+  it("turns Antigravity's dropped connection into the retry card, worded as the runner's connection", () => {
+    const DROPPED =
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe';
+    const armed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'studio-mac',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Zip them for me.',
+        }}
+      >
+        <Transcript events={[errorEvent(1, DROPPED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(armed).not.toContain('chat-error');
+    expect(armed).toContain('Connection dropped');
+    expect(armed).toContain('The connection from “studio-mac” to Google broke before the model answered');
+    expect(armed).toContain('nothing ran');
+    expect(armed).toContain('check that machine’s proxy or VPN');
+    expect(armed).toContain('Retrying');
+    expect(armed).toContain('The connection may still drop — this could fail again.');
+    expect(armed).not.toContain('Provider unavailable');
+    expect(armed).not.toContain('could not answer');
+
+    const gaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'studio-mac', retryAt: null, attempts: 3 }}>
+        <Transcript events={[errorEvent(1, DROPPED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(gaveUp).toContain('Auto-retry gave up');
+    expect(gaveUp).toContain('Tried 3 times — the connection to Google still drops. Check “studio-mac”’s network, then retry.');
+
+    // Without a runner name it still reads as a sentence; a Google refusal with a status keeps the plain error line.
+    expect(render(DROPPED)).toContain('The connection from this runner to Google');
+    const refused = render('agent executor error: generating and executing: Error 400, Message: API key not valid.');
+    expect(refused).not.toContain('Connection dropped');
+  });
+
   it('says so once the attempts are spent, rather than showing a dead countdown', () => {
     const html = render(OVERLOADED, { provider: 'claude', retryAt: null, attempts: 3 });
 
@@ -258,6 +317,32 @@ describe('spent quota card', () => {
     expect(html).toContain('chat-quota');
     expect(html).toContain('Usage limit reached');
     expect(html).not.toContain('chat-error');
+  });
+
+  it('renders Antigravity individual quota reached as a quota card and anchors relative re-arm to event timestamp', () => {
+    const msg =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+    const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const htmlActive = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'HPC', onArmAuto: () => {} }}>
+        <Transcript events={[{ seq: 1, type: 'error', ts: tenMinAgo, payload: { message: msg } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(htmlActive).toContain('chat-quota');
+    expect(htmlActive).toContain('Usage limit reached');
+    expect(htmlActive).toContain('The quota for Antigravity CLI on “HPC” is used up.');
+    expect(htmlActive).toContain('Auto-retry when the quota resets');
+    expect(htmlActive).not.toContain('chat-error');
+
+    // Once the anchored reset has passed, the re-arm switch disappears rather than drifting forward.
+    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    const htmlExpired = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'HPC', onArmAuto: () => {} }}>
+        <Transcript events={[{ seq: 1, type: 'error', ts: hourAgo, payload: { message: msg } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(htmlExpired).toContain('Usage limit reached');
+    expect(htmlExpired).not.toContain('Auto-retry when the quota resets');
   });
 
   const render = (text: string) =>
@@ -286,6 +371,46 @@ describe('spent quota card', () => {
     expect(html).toContain('5-hour limit reached');
     expect(html).toContain('The 5-hour quota');
     expect(html).not.toContain('chat-error');
+  });
+
+  // A limit on one model, verbatim from a Claude Code session on 2026-12-04. Matched by no window
+  // marker, it rendered as an ordinary (and translated) reply (docs/mocks/quota-model-limit).
+  const FABLE_LIMIT =
+    "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+    'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+  it('names a model’s own limit, and says the other models still run', () => {
+    const html = render(FABLE_LIMIT);
+
+    expect(html).toContain('chat-quota');
+    expect(html).toContain('Fable limit reached');
+    expect(html).toContain('The Fable quota for claude on “wikova” is used up. Other models still have quota.');
+    expect(html).not.toContain('Auto-retry is off');
+  });
+
+  it('offers the next model and the model menu for a model’s own limit, in place of Retry now', () => {
+    const asked: string[] = [];
+    const html = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'claude',
+          onRetry: () => {},
+          retryText: 'ship it',
+          retryOnModel: (limited) => (asked.push(limited), { label: 'Opus 5.5', run: () => {} }),
+          onOtherModel: () => {},
+          onArmAuto: () => {},
+        }}
+      >
+        <Transcript events={[{ seq: 1, type: 'assistant', payload: { text: FABLE_LIMIT } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+
+    expect(asked).toContain('Fable');
+    expect(html).toContain('Retry on Opus 5.5');
+    expect(html).toContain('Other model…');
+    expect(html).not.toContain('Retry now');
+    expect(html).toContain('Or wait: retry on Fable when it resets');
+    expect(html).toContain('Resets');
   });
 
   it('names the weekly window only when the runtime does', () => {
@@ -482,7 +607,7 @@ describe('message delivery', () => {
     );
 
     expect(html).toContain('Not delivered');
-    expect(html).toContain('claude stdin is closed');
+    // The reason is the row's tooltip (Transcript.tips.test.tsx).
   });
 
   it('says nothing about a message that arrived', () => {
@@ -662,7 +787,7 @@ describe('a message steered into the running turn', () => {
     );
 
     expect(html).toContain('Not delivered');
-    expect(html).toContain('no turn is running');
+    // The reason is the row's tooltip (Transcript.tips.test.tsx).
     expect(html).not.toContain('Sending…');
     expect(html).not.toContain('chat-steer-state');
   });
@@ -1116,7 +1241,8 @@ describe('engine stderr', () => {
 
       expect(html.split('chat-diagnostic"').length - 1).toBe(1);
       expect(html).toContain(`×${times}`);
-      expect(html).toContain('2026-10-28T15:13:06.979719Z');
+      // The folded row's tip keeps the first stamp the engine wrote.
+      expect(html).toMatch(/data-tip="2026-10-28T15:13:06\.979719Z/);
       expect(html).not.toContain('chat-error');
     }
   });
@@ -1332,7 +1458,7 @@ describe('engine stderr', () => {
 
     expect(html).toContain(`>${MISSING_OUTPUT}<`);
     expect(html).toContain('data-level="ERROR"');
-    expect(html).toContain('title="2026-08-12T15:31:40.112363Z ERROR codex_core::util:');
+    // The raw line is the row's tooltip (Transcript.tips.test.tsx).
   });
 
   it('carries a warning at its own level rather than as an error', () => {
@@ -1397,13 +1523,13 @@ describe('engine stderr', () => {
       <Transcript
         events={[
           stderrEvent(1, codexLine('2026-08-12T15:31:40.112363Z', MISSING_OUTPUT)),
-          stderrEvent(2, codexLine('2026-08-12T15:32:38.753979Z', 'Codex could not find bubblewrap on PATH')),
+          stderrEvent(2, codexLine('2026-08-12T15:32:38.753979Z', 'Another failure, seen once')),
         ]}
       />,
     );
 
     expect(html.split('chat-error"').length - 1).toBe(2);
-    expect(html).toContain('bubblewrap');
+    expect(html).toContain('Another failure, seen once');
     expect(html).not.toContain('chat-error-repeat');
   });
 
@@ -1430,6 +1556,114 @@ describe('engine stderr', () => {
 
     expect(html.split('chat-error"').length - 1).toBe(3);
     expect(html).not.toContain('chat-error-repeat');
+  });
+
+  // Codex's sandbox setup asks for the system bubblewrap and falls back to its bundled copy
+  // (docs/mocks/codex-sandbox-fix-with-agent): a degraded sandbox, not a failed turn, with the
+  // agent that installs it under the row.
+  const BUBBLEWRAP =
+    'Codex could not find bubblewrap on PATH. Install bubblewrap with your OS package manager. See the sandbox prerequisites: ' +
+    'https://developers.openai.com/codex/concepts/sandboxing#prerequisites. Codex will use the bundled bubblewrap in the meantime.';
+  const bubblewrapEvent = (seq = 1): RunEvent => ({
+    seq,
+    type: 'system',
+    payload: {
+      stderr: `2026-08-14T14:31:13.780609Z ERROR codex_app_server: ${BUBBLEWRAP}\n`,
+      diagnostic: {
+        component: 'sandbox', phase: 'startup', severity: 'WARN', impact: 'degraded', recoverable: true, code: 'bubblewrap_missing',
+      },
+    },
+  });
+  const readyFix: RunnerAgentFix = {
+    workspaceId: 'w1', workspaceName: 'orbit-develop', engine: 'codex', engineName: 'Codex', blocked: null, fixing: [], handled: [],
+  };
+  const sandbox = (fix: RunnerAgentFix, extra: { start?: () => void; starting?: boolean } = {}) =>
+    renderToStaticMarkup(
+      <SandboxFixCtx.Provider value={{ fix, start: extra.start ?? (() => {}), starting: extra.starting ?? false }}>
+        <Transcript events={[bubblewrapEvent()]} />
+      </SandboxFixCtx.Provider>,
+    );
+
+  it('draws the missing bubblewrap as a warning with the agent that installs it', () => {
+    const html = sandbox(readyFix);
+
+    expect(html).toContain('chat-notice chat-diagnostic');
+    expect(html).toContain('Startup · sandbox · bubblewrap_missing');
+    expect(html).not.toContain('chat-error');
+    expect(html).toContain('Fix with an agent');
+    expect(html).toContain('Starts a session in orbit-develop on this machine, with Codex.');
+  });
+
+  it('recognizes the same warning in an older persisted stderr event', () => {
+    const html = renderToStaticMarkup(
+      <Transcript events={[stderrEvent(1, `2026-08-14T14:31:13.780609Z ERROR codex_app_server: ${BUBBLEWRAP}\n`)]} />,
+    );
+
+    expect(html).toContain('chat-notice chat-diagnostic');
+    expect(html).toContain('Startup · sandbox · bubblewrap_missing');
+    expect(html).not.toContain('chat-error');
+  });
+
+  it('gives the button way to the agent at work, then to the one that finished', () => {
+    const fixing = sandbox({
+      ...readyFix,
+      fixing: [{ kind: 'sandboxMissing', engine: 'codex', sessionId: 's1', workspaceId: 'w1', workspaceName: 'orbit-develop' }],
+    });
+    expect(fixing).toContain('An agent is fixing this in orbit-develop');
+    expect(fixing).toContain('sessions/s1');
+    expect(fixing).not.toContain('Fix with an agent');
+
+    const handled = sandbox({
+      ...readyFix,
+      handled: [{ kind: 'sandboxMissing', engine: 'codex', sessionId: 's2', workspaceId: 'w1', workspaceName: 'orbit-develop', status: 'SUCCEEDED' }],
+    });
+    expect(handled).toContain('Fixed by an agent in orbit-develop');
+    expect(handled).toContain('sessions/s2');
+    expect(handled).not.toContain('Fix with an agent');
+  });
+
+  it('holds the button, and says why, when no agent can start', () => {
+    const html = sandbox({
+      ...readyFix,
+      engine: 'claude',
+      engineName: 'Claude Code',
+      blocked: { code: 'engineSignedOut', message: 'An agent can’t run here: orbit-develop uses Claude Code, which is signed out on this machine.' },
+    });
+
+    expect(html).toContain('disabled');
+    expect(html).toContain('An agent can');
+    expect(html).toContain('signed out on this machine.');
+    expect(html).toContain('Sign in to Claude Code on the machine page to use this.');
+  });
+
+  it('starts the agent on a press', async () => {
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
+    vi.stubGlobal('Element', dom.window.Element);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const root = createRoot(dom.window.document.getElementById('root')!);
+    const start = vi.fn();
+    try {
+      await act(async () => {
+        root.render(
+          <SandboxFixCtx.Provider value={{ fix: readyFix, start, starting: false }}>
+            <Transcript events={[bubblewrapEvent()]} />
+          </SandboxFixCtx.Provider>,
+        );
+      });
+      const button = [...dom.window.document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Fix with an agent'),
+      );
+      expect(button, 'the warning drew no Fix with an agent button').toBeTruthy();
+      await act(async () => button!.click());
+      expect(start).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -1633,6 +1867,53 @@ describe('Orbit write tool cards', () => {
 
     expect(html).toContain('13 independent tasks');
     expect(html).not.toContain('分片 0');
+  });
+
+  // Antigravity streams call_mcp_tool parameters as a display subset where nested objects inside
+  // `tasks` can arrive as null; the transcript must still render instead of crashing the page.
+  it('renders a batch whose task entries arrived as null without crashing', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Transcript
+          events={[
+            toolEvent('mcp__orbit__task_create_batch', {
+              tasks: [null, null, null],
+            }),
+            {
+              seq: 2,
+              type: 'tool_result',
+              payload: {
+                toolUseId: 't1',
+                content: 'Created 3 tasks',
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('Create tasks');
+    expect(html).toContain('>3<');
+    expect(html).not.toContain('tool-batch');
+  });
+
+  it('renders valid task entries when a batch mixes null and task objects', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Transcript
+          events={[
+            toolEvent('mcp__orbit__task_create_batch', {
+              tasks: [null, { title: 'A1: Spike', ref: 'a1' }, { title: 'A2: Spec', ref: 'a2', dependsOnRefs: ['a1'] }],
+            }),
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('Create tasks');
+    expect(html).toContain('a chain of 2');
+    expect(html).toContain('A1: Spike');
+    expect(html).toContain('A2: Spec');
   });
 
   it('names a restructure by its reason rather than its JSON', () => {
@@ -2440,6 +2721,37 @@ describe('tool run folding', () => {
     expect(html.split('class="chat-steps"').length - 1).toBe(2);
   });
 
+  // The call's answer is the child as it was born — untitled and PENDING. Inside a conversation
+  // view the card reads the child as it is now, so a rename and a run show on it.
+  it('draws a spawned child session by its current title and state', () => {
+    const childUuid = '0193f2a1-0000-7000-8000-000000000001';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) =>
+        link.target.kind === 'session' && link.target.id === childUuid
+          ? ({ kind: 'session', id: childUuid, state: 'ok', session: { title: 'Fix login redirect', status: 'RUNNING' } } as any)
+          : undefined,
+      stateWord: (row: any) => (row.status === 'RUNNING' ? 'Running' : String(row.status)),
+    };
+    const created = JSON.stringify({ id: encodeId(childUuid), status: 'PENDING' });
+    const events = callWith('mcp__orbit__session_create', { prompt: 'go' }, created);
+    const doc = new JSDOM(
+      renderToStaticMarkup(
+        <OrbitLinkCardsCtx.Provider value={linkCards}>
+          <Transcript events={events} />
+        </OrbitLinkCardsCtx.Provider>,
+      ),
+    ).window.document;
+    expect(doc.querySelector('.chat-session-card-title')?.textContent).toBe('Fix login redirect');
+    expect(doc.querySelector('.chat-session-card-status')?.textContent).toBe('running');
+
+    // Without a conversation view (the shared page, an export) it stays the call's answer.
+    const bare = new JSDOM(renderToStaticMarkup(<Transcript events={events} />)).window.document;
+    expect(bare.querySelector('.chat-session-card-title')?.textContent).toBe('New session');
+    expect(bare.querySelector('.chat-session-card-status')?.textContent).toBe('pending');
+  });
+
   // A sub-workspace card was kept out only by its children, which arrive after the call — so it
   // spent the start of every run inside the summary and hopped out on the first child event.
   it('keeps a sub-workspace out of the fold before its first child event', () => {
@@ -2532,6 +2844,7 @@ describe('clipped screenshot results', () => {
     const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
     vi.stubGlobal('window', dom.window);
     vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('Element', dom.window.Element);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {

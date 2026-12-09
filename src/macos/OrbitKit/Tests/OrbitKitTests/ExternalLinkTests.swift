@@ -65,7 +65,7 @@ final class ExternalLinkTests: XCTestCase {
     /// away a reference to a task, or a wiki footnote's number.
     func testTheAppsOwnLinksStayLinksWithoutLeaving() throws {
         for text in ["orbit-task:abc", "orbit-session:abc", "orbit-project:abc", "orbit-list:abc", "orbit-wiki:abc",
-                     "orbit-attachment:abc", "orbit-footnote://note?n=1", "orbit-mark://x", "orbit-cursor:start-elsewhere",
+                     "orbit-attachment:abc", "orbit-drive:abc", "orbit-footnote://note?n=1", "orbit-mark://x", "orbit-cursor:start-elsewhere",
                      "orbit-wiki-status://run", "ORBIT-TASK:abc"] {
             let link = try url(text)
             XCTAssertFalse(ExternalLink.mayLeaveTheApp(link), text)
@@ -111,6 +111,18 @@ final class ExternalLinkTests: XCTestCase {
         XCTAssertEqual(sites, ["OrbitLinkCards.swift": 1])
         let cards = try source("src/macos/OrbitApp/Sources/OrbitApp/OrbitLinkCards.swift")
         XCTAssertTrue(cards.contains("ExternalLink.mayLeaveTheApp(url) ? .systemAction : .discarded"))
+    }
+
+    /// A conversation's link on a phone is answered by the transcript's own text view, which hands the system
+    /// whatever the app's link door does not claim first — and the system sends an orbitd.io link to Safari, since
+    /// iOS never gives an app its own universal link back. An `/enroll?code=…` link is no object card
+    /// (`orbitRef`), so the door has to be asked about it by name, or it leaves for the browser's /enroll page.
+    func testTheTranscriptKeepsAnEnrollLinkInTheApp() throws {
+        let text = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(text.contains("if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {"))
+        let cards = try source("src/macos/OrbitApp/Sources/OrbitApp/OrbitLinkCards.swift")
+        XCTAssertTrue(cards.contains("guard let code = enrollLinkCode(in: url) else { return false }"))
+        XCTAssertTrue(cards.contains("if openEnrollLink(url) { return true }"))
     }
 
     func testBothShellsAskAfterTheAppsOwnLinks() throws {

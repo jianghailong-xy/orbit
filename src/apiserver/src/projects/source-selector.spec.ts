@@ -6,6 +6,8 @@ import test from 'node:test';
 import {
   SourceResolutionInput,
   SourceResolutionRefusal,
+  candidateCommitSelector,
+  candidateHoldingRef,
   classifyPinnedRevision,
   forkReason,
   resolveSource,
@@ -362,4 +364,29 @@ test("SR18: the fork's reason names the session, the short commit, and uncommitt
   assert.equal(forkReason('Fix login', SHA('a'), false), 'Forked from session «Fix login» at aaaaaaa');
   assert.equal(forkReason('  ', SHA('b'), true), 'Forked from a session at bbbbbbb (includes uncommitted changes)');
   assert.equal(forkReason(null, SHA('c'), false), 'Forked from a session at ccccccc');
+});
+
+test('Agent-First Landing §10.2: CANDIDATE_COMMIT pins both the holding ref and exact candidateCommitSha', () => {
+  const candidateId = '01950000-0000-7000-8000-0000000000aa';
+  const selector = candidateCommitSelector({
+    codebase: CODEBASE,
+    candidateId,
+    candidateCommitSha: SHA('F'),
+  });
+  assert.deepEqual(selector, {
+    kind: 'CANDIDATE_COMMIT',
+    codebaseId: CODEBASE.id,
+    repoUrl: CODEBASE.canonicalRepoUrl,
+    rootCommitSha: CODEBASE.rootCommitSha,
+    ref: candidateHoldingRef(candidateId),
+    revisionSha: SHA('f'),
+    configRevision: CODEBASE.configRevision,
+    refAuthority: CODEBASE.refAuthority,
+    requiredContains: [],
+  });
+  assert.equal(selector.ref, `refs/heads/orbit/candidate/${candidateId}`);
+  assert.throws(
+    () => candidateCommitSelector({ codebase: CODEBASE, candidateId, candidateCommitSha: 'deadbeef' }),
+    (error: unknown) => error instanceof SourceResolutionRefusal && error.code === 'BASE_SHA_UNAVAILABLE',
+  );
 });

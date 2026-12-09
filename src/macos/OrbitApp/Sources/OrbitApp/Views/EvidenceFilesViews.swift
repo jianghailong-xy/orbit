@@ -6,7 +6,7 @@ import CoreTransferable
 import UniformTypeIdentifiers
 #endif
 
-// What a version of evidence cites, on its card (docs/orbit-files-design.md §2.6): the file area under
+// What a version of evidence cites, on its card (docs/drive-design.md §2.6): the file area under
 // the standard, the Evidence files page it opens, and the viewer a thumbnail opens. Web's
 // `EvidenceFiles.tsx`. Every word and every reading of a row is `EvidenceFiles`, in OrbitKit.
 //
@@ -27,13 +27,13 @@ struct EvidenceFilesTarget: Identifiable {
 }
 
 private struct OpenEvidenceFilesKey: EnvironmentKey {
-    static let defaultValue: (EvidenceFilesTarget) -> Void = { _ in }
+    static let defaultValue = EquatableAction<EvidenceFilesTarget>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
     /// Opens the Evidence files page. Hosted by the console and by the review sheet, the way a receipt's
     /// sheet is: a recycled transcript row cannot dismiss it.
-    var openEvidenceFiles: (EvidenceFilesTarget) -> Void {
+    var openEvidenceFiles: EquatableAction<EvidenceFilesTarget> {
         get { self[OpenEvidenceFilesKey.self] }
         set { self[OpenEvidenceFilesKey.self] = newValue }
     }

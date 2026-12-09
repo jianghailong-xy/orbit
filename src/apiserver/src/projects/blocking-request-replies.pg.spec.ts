@@ -75,11 +75,11 @@ import { HttpException } from '@nestjs/common';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -100,6 +100,7 @@ import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { PushService } from '../push/push.service';
 import { ProjectsService } from './projects.service';
+import { sessionWord } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -219,6 +220,7 @@ test('a decided criteria proposal is answered back to the session that proposed 
   // The production wiring over one client. Only the two notification transports are stand-ins:
   // what this file counts is rows, and a runner being told to look is not one.
   const prisma = db as unknown as PrismaService;
+  const push = new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
   const realtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
   const queue = { notifySessionQueued: () => undefined } as unknown as QueueService;
   const sessions = new SessionsService(prisma, queue, realtime);
@@ -233,8 +235,7 @@ test('a decided criteria proposal is answered back to the session that proposed 
       [ProjectOpenItemService, new ProjectOpenItemService(prisma, sessions)],
       [CoordinatorConvergenceService, new CoordinatorConvergenceService(prisma)],
       [CoordinatorEvidenceQueueService, evidenceQueueOver(prisma, sessions)],
-      // @Optional on ProjectsService (9afb7d156): no push transport here, as in a module without one.
-      [PushService, undefined],
+      [PushService, push],
     ])),
   };
 
@@ -332,7 +333,7 @@ test('a decided criteria proposal is answered back to the session that proposed 
     const f = await fixture(stack, owner, 'ended');
     const held = await proposeAsSession(stack, f);
     await sql.query(
-      `UPDATE "session" SET "status" = 'SUCCEEDED', "completed_at" = now() WHERE "id" = $1::uuid`,
+      `UPDATE "session" SET "turn_state" = NULL, "end_reason" = 'task_done', "finished_at" = COALESCE("finished_at", now()), "completed_at" = now() WHERE "id" = $1::uuid`,
       [f.sessionId],
     );
 
@@ -464,7 +465,7 @@ async function fixture(stack: Stack, owner: Owner, label: string): Promise<Fixtu
       title,
       prompt: title,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
       startedAt: new Date(),
@@ -557,8 +558,7 @@ async function commentsOn({ sql }: Stack, taskId: string): Promise<Array<{ id: s
 }
 
 async function statusOf({ db }: Stack, sessionId: string): Promise<RunStatus> {
-  return (await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { status: true } }))
-    .status;
+  return (await sessionWord(db, sessionId)) as RunStatus;
 }
 
 async function revisionOf({ db }: Stack, definitionId: string): Promise<number> {
@@ -647,6 +647,7 @@ test('the coordinator asks the owner, and the answer reaches the coordinator of 
   });
 
   const prisma = db as unknown as PrismaService;
+  const push = new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
   const realtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
   const queue = { notifySessionQueued: () => undefined } as unknown as QueueService;
   const sessions = new SessionsService(prisma, queue, realtime);
@@ -663,8 +664,7 @@ test('the coordinator asks the owner, and the answer reaches the coordinator of 
       [ProjectOpenItemService, items],
       [CoordinatorConvergenceService, new CoordinatorConvergenceService(prisma)],
       [CoordinatorEvidenceQueueService, evidenceQueueOver(prisma, sessions)],
-      // @Optional on ProjectsService (9afb7d156): no push transport here, as in a module without one.
-      [PushService, undefined],
+      [PushService, push],
     ])),
   };
   const owner = await accountOwner(stack);
@@ -901,7 +901,6 @@ async function asked(stack: Stack, owner: Owner, label: string): Promise<Asked> 
       ownerId: owner.ownerId,
       title: `ask_owner: ${label}`,
       goal: 'a question the platform cannot answer reaches the person who can',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: owner.workspaceId,
       coordinatorSessionId,
     },
@@ -942,7 +941,7 @@ async function coordinatorConversation(
       title,
       prompt: title,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,

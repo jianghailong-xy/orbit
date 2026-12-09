@@ -70,7 +70,7 @@ function row(input: NonNullable<ServerInput['mapping']>): ManagedRunner {
     generation: 0,
     revision: 0,
     clusterKey: 'test-cluster',
-    namespace: 'orbit-managed',
+    namespace: 'orbit-cloud',
     pvcName: `mr-data-${fixture.ids.runner}`,
     pvcUid: null,
     pvUid: null,
@@ -147,7 +147,7 @@ test('the fixture covers every state a client renders, and no operator detail re
 
 test('the switch answers in the fixture are what the capability route says', () => {
   const route = (enabled: boolean) =>
-    new AuthController({} as never, {} as never, { enabled } as never).capabilities();
+    ({ managedRunners: new AuthController({} as never, {} as never, { enabled } as never).capabilities().managedRunners });
   const answers = new Map(fixture.capabilities.map(({ name, body }) => [name, body]));
   assert.deepEqual(answers.get('switched off'), route(false));
   assert.deepEqual(answers.get('switched on'), route(true));

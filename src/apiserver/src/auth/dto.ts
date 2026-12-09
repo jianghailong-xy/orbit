@@ -160,3 +160,41 @@ export class UpdateGoogleSignInDto {
   @IsIn(SIGNUP_POLICIES)
   signupPolicy!: SignupPolicy;
 }
+
+/**
+ * `POST /auth/apple`: what the app got from Apple — the identity token, the raw nonce whose sha256 it
+ * put into the request, the one-time authorization code, and the name Apple gives only at an Apple
+ * ID's first sign-in to the app.
+ */
+export class AppleSignInDto {
+  @IsString()
+  @MaxLength(8192)
+  identityToken!: string;
+
+  @IsString()
+  @MaxLength(256)
+  nonce!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  authorizationCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  name?: string;
+}
+
+/**
+ * `POST /auth/apple/exchange`: the one-time ticket the web callback handed the login page, and the
+ * PKCE verifier only that browser tab holds. Both only have to be strings here: the ticket is spent
+ * by this request whatever the verifier, and a verifier of the wrong shape is refused after that.
+ */
+export class AppleExchangeDto {
+  @IsString()
+  ticket!: string;
+
+  @IsString()
+  codeVerifier!: string;
+}

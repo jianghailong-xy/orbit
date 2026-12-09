@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -200,7 +199,7 @@ func (s *secretStore) writeLedgerLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := chmodPrivate(dir, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(secretLedgerFile{Version: 1, Entries: s.ledger}, "", "  ")
@@ -212,7 +211,7 @@ func (s *secretStore) writeLedgerLocked() error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := fchmodPrivate(tmp, 0o600); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -680,7 +679,7 @@ func (s *secretStore) scanThenOwe(id string, r *integrationOutputRedactor, note 
 		s.scanMu.Lock()
 		err := recordPendingTaint(r)
 		s.scanMu.Unlock()
-		logPendingTaintFailure(err)
+		logPendingTaintFailure(r, err)
 		s.mu.Lock()
 		if s.scanning[id]--; s.scanning[id] <= 0 {
 			delete(s.scanning, id)
@@ -786,15 +785,6 @@ func (s *secretStore) scrubPayload(payload map[string]interface{}) map[string]in
 	}
 	scrubbed, _ := scrubSecretMap(payload, r)
 	return scrubbed
-}
-
-// readerHolds reports whether what r reads holds a value this runner holds.
-func (s *secretStore) readerHolds(r io.Reader) (bool, error) {
-	red := s.scrubber()
-	if red == nil {
-		return false, nil
-	}
-	return readerHoldsSecret(r, red)
 }
 
 // errSecretLeaseRefused is a lease the store will not give, worded for the command that asked.

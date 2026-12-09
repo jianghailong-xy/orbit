@@ -1,0 +1,185 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="board.css"><script src="glyphs.js"></script></head>
+<body>
+
+<!-- ───────────── Board 1: today ───────────── -->
+<section class="board" id="b1">
+  <h1>1 · Today: three ways into one Google stack, shown as two products</h1>
+  <p class="lede">Every path ends in the same place: the Antigravity CLI (agy) calling Google's Gemini API. But the setup is split between the Machines page and the Providers page, uses two names and two logos, and neither page mentions the other.</p>
+
+  <div class="row" style="align-items:center">
+    <div class="col" style="width:440px">
+      <div class="node">
+        <span class="tile antigravity" data-g="antigravity"></span>
+        <div><div class="where">Machines → Antigravity CLI</div><b>Sign in with Google</b>
+          <div class="sub">Personal Google account, on one machine. Shows a terms warning: Google restricts this sign-in through third-party tools.</div></div>
+      </div>
+      <div class="node">
+        <span class="tile antigravity" data-g="antigravity"></span>
+        <div><div class="where">The machine's environment</div><b>GEMINI_API_KEY on the runner</b>
+          <div class="sub">Not set up in Orbit at all. Shows as "env key".</div></div>
+      </div>
+      <div class="node">
+        <span class="tile gemini" data-g="gemini"></span>
+        <div><div class="where">Providers → Google Gemini</div><b>Gemini API key</b>
+          <div class="sub">Stored by Orbit and passed to the session (the screenshot you sent).</div></div>
+      </div>
+    </div>
+    <div class="arrow">⟶</div>
+    <div class="col" style="width:300px">
+      <div class="node engine">
+        <span class="tile antigravity" data-g="antigravity"></span>
+        <div><b>Antigravity CLI (agy)</b><div class="sub">the engine</div></div>
+      </div>
+      <div class="node" style="opacity:.8">
+        <span class="tile" style="background:linear-gradient(135deg,#9aa0a8,#6b7178)">O</span>
+        <div><b>OpenCode</b><div class="sub">Gemini key only</div></div>
+      </div>
+    </div>
+    <div class="arrow">⟶</div>
+    <div class="node api" style="width:330px">
+      <span class="tile gemini" data-g="gemini"></span>
+      <div><b>Gemini API</b><div class="sub">generativelanguage.googleapis.com<br>the same models, same quota family</div></div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:26px">
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Providers gallery, with Google signed in on "workstation"</div>
+      <div class="row" style="gap:14px">
+        <div class="provider-card"><span class="tile anthropic" data-g="anthropic"></span><div><div class="pc-name">Anthropic</div><div class="pc-sub pc-local">Already signed in on workstation</div></div></div>
+        <div class="provider-card" style="outline:2px solid #e5484d; outline-offset:3px"><span class="tile gemini" data-g="gemini"></span><div><div class="pc-name">Google Gemini</div><div class="pc-sub">Antigravity CLI · OpenCode</div></div></div>
+      </div>
+      <div class="note" style="margin-top:16px"><span class="bad">1</span><div>The Anthropic card warns you before you buy a key you don't need. The Gemini card can't, because <span class="mono">ENGINE_PRESET</span> has no Antigravity entry.</div></div>
+    </div>
+    <div class="panel" style="flex:1">
+      <div class="panel-title">New session, choose a provider</div>
+      <div class="row" style="gap:18px; align-items:flex-start">
+        <div class="picker">
+          <div class="pick"><span class="tile sm anthropic" data-g="anthropic"></span>Claude Code<span class="d">Opus 5</span></div>
+          <div class="pick"><span class="tile sm antigravity" data-g="antigravity"></span>Antigravity · Google account<span class="d">Gemini 3.8 Flash</span></div>
+          <div class="pick"><span class="tile sm gemini" data-g="gemini"></span>Gemini<span class="d">Gemini 3.8 Flash</span></div>
+        </div>
+      </div>
+      <div class="note" style="margin-top:16px"><span class="bad">2</span><div>Same models, same Google company, two names and two logos. Claude Code uses Anthropic's logo and Codex uses OpenAI's; Antigravity has a logo of its own.</div></div>
+    </div>
+  </div>
+
+  <div class="callout red" style="margin-top:20px; display:flex; gap:10px"><span class="bad">3</span><div><b>The connection test treats "Google is busy" as a bad key.</b> In your screenshot, the key was most likely accepted. A rejected key returns <span class="mono">400 API_KEY_INVALID</span>. A 503 means the default model (Gemini 3.8 Flash) was overloaded. The page still shows it as a failed connection and only offers "Save anyway" (see board 3).</div></div>
+  <div class="cap">The diagram is drawn by hand. Logos are the real ones from providerGlyphs.ts; card and picker wording is copied from ProviderGallery.tsx and sessionProviderChoices.ts.</div>
+</section>
+
+<!-- ───────────── Board 2: proposal ───────────── -->
+<section class="board" id="b2">
+  <h1>2 · Proposal: one Google card with two ways in</h1>
+  <p class="lede">This copies what Moonshot already does: the Kimi Code plan is a second "Key type" on the Moonshot page, and it points to a sign-in on a machine. Gemini gets the same switch: <b>API key</b> or <b>Google account</b>. Keys and sign-ins stay where they are stored today. The change is that you find them both in one place.</p>
+
+  <div class="row" style="align-items:flex-start">
+    <div class="page">
+      <div style="font-size:13px;color:var(--text-3);margin-bottom:6px">‹ All providers</div>
+      <h2>Connect Google Gemini</h2>
+      <div class="hero"><span class="tile gemini" data-g="gemini"></span><div><div style="font-weight:600;font-size:17px">Google Gemini</div><div style="color:var(--text-3);font-size:14px">Runs on Antigravity CLI · OpenCode</div></div></div>
+
+      <div class="step-title"><span>Use your Google account</span></div>
+      <div class="region">Key type <span class="seg"><span>API key</span><span class="on">Google account</span></span></div>
+      <div class="plan-signin">
+        <b>A Google account signs in on a machine, not with a key.</b> Sign in to the Antigravity CLI on one of your machines, and sessions there use your account's quota.
+        <div style="margin-top:10px">
+          <div class="machine"><span>workstation</span><span class="chip ok">Signed in</span><span style="margin-left:auto;color:var(--text-3);font-size:13px">Gemini 98% left</span></div>
+          <div class="machine"><span>mac-mini</span><span class="chip no">Not signed in</span><a class="lnk" style="margin-left:auto">Sign in with Google</a></div>
+        </div>
+        <div class="warn-terms">⚠ Google's terms restrict personal-account sign-in through third-party tools; your account may be suspended. An API key avoids this.</div>
+      </div>
+      <div class="foot"><span class="msg"></span><span class="btn">Cancel</span><span class="btn">Open Machines</span></div>
+    </div>
+
+    <div class="col" style="flex:1">
+      <div class="panel">
+        <div class="panel-title">Gallery card</div>
+        <div class="provider-card"><span class="tile gemini" data-g="gemini"></span><div><div class="pc-name">Google Gemini</div><div class="pc-sub pc-local">Already signed in on workstation</div></div></div>
+        <div class="note" style="margin-top:12px"><span class="bad good">1</span><div>Same hint as Anthropic, OpenAI and Moonshot. The fix is one line: map <span class="mono">antigravity → gemini</span>.</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">New session, choose a provider</div>
+        <div class="picker" style="width:100%">
+          <div class="pick"><span class="tile sm anthropic" data-g="anthropic"></span>Claude Code<span class="d">Opus 5</span></div>
+          <div class="pick"><span class="tile sm gemini" data-g="gemini"></span>Antigravity · Google account<span class="d">Gemini 3.8 Flash</span></div>
+          <div class="pick"><span class="tile sm gemini" data-g="gemini"></span>Gemini<span class="d">Gemini 3.8 Flash</span></div>
+        </div>
+        <div class="note" style="margin-top:12px"><span class="bad good">2</span><div>One logo for Google. The name still says which engine, and which credential, each row uses.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="decisions">
+    <div class="panel dec"><h3>D1 · Where the Google sign-in shows up</h3>
+      <div class="opt rec">A. A second "Key type" on the Gemini page (above), as for Kimi Code</div>
+      <div class="opt">B. Only a hint on the Gemini card; sign-in stays on Machines</div>
+      <div class="opt">C. Leave it as is</div></div>
+    <div class="panel dec"><h3>D2 · Antigravity's logo</h3>
+      <div class="opt rec">A. Use the Gemini logo, as Claude Code uses Anthropic's</div>
+      <div class="opt">B. Keep its own logo (as Cursor does) and only show the hint</div></div>
+    <div class="panel dec"><h3>D3 · Order of the key types</h3>
+      <div class="opt rec">A. API key first and the default; Google account second, with the terms warning</div>
+      <div class="opt">B. Google account first, since it's free quota</div></div>
+  </div>
+  <div class="cap">The page is drawn by hand with the real class names and tokens from ProviderConnectPage (.provider-region, .provider-plan-signin, Segmented). The machine names and quota are made up.</div>
+</section>
+
+<!-- ───────────── Board 3: probe ───────────── -->
+<section class="board" id="b3">
+  <h1>3 · Connection test: a busy model is not a bad key</h1>
+  <p class="lede">Today, any status that isn't 2xx is shown as a failed connection. The proposal: when Google answers 429 or 5xx, make one follow-up call to <span class="mono">GET /v1beta/models</span>. It spends no tokens and checks only the key. If that works, save the key and say the model was busy.</p>
+
+  <div class="row" style="align-items:flex-start">
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Today</div>
+      <div class="flow">
+        <div class="fstep">POST …/models/gemini-3.8-flash:generateContent · "ping", 1 token</div>
+        <div class="fdown">↓</div>
+        <div class="fstep red">503 "This model is currently experiencing high demand…"</div>
+        <div class="fdown">↓</div>
+        <div class="fstep red">Shown as a failed connection. The key isn't saved. Options: "Save anyway" or try again later.</div>
+      </div>
+    </div>
+    <div class="panel" style="flex:1.3">
+      <div class="panel-title">Proposed</div>
+      <div class="flow">
+        <div class="fstep">POST …:generateContent (unchanged)</div>
+        <div class="fdown">↓</div>
+        <div class="row" style="gap:10px">
+          <div class="fstep green" style="flex:1"><b>2xx</b> → Connected</div>
+          <div class="fstep red" style="flex:1"><b>400 / 401 / 403</b> → Invalid key, not saved (unchanged)</div>
+          <div class="fstep amber" style="flex:1.3"><b>429 / 5xx</b> → GET /v1beta/models</div>
+        </div>
+        <div class="fdown" style="text-align:right;padding-right:120px">↓</div>
+        <div class="row" style="gap:10px">
+          <div class="fstep green" style="flex:1.3"><b>200</b> → <b>Saved</b>, with a note that the model was busy</div>
+          <div class="fstep" style="flex:1">anything else → today's "Save anyway"</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:20px">
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Footer of the connect page: before</div>
+      <div class="foot" style="margin-top:0;border:0;padding-top:0">
+        <span class="msg err">HTTP 503 — This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.</span>
+        <span class="btn">Save anyway</span><span class="btn">Cancel</span><span class="btn primary">Connect</span>
+      </div>
+    </div>
+    <div class="panel" style="flex:1">
+      <div class="panel-title">After: saved, then a toast on the Providers page</div>
+      <div class="callout green">✓ <b>Google Gemini connected.</b> Your key works. Gemini 3.8 Flash is busy right now (HTTP 503), so sessions may need to retry or use another model.</div>
+    </div>
+  </div>
+  <div class="cap">Whether 429 belongs with 5xx is a choice: a 429 from a new key usually means no quota or free-tier limits. If you want, 429 can keep today's "Save anyway" path. The 402 "credits depleted" case is unchanged.</div>
+</section>
+
+<script>
+document.querySelectorAll('[data-g]').forEach(el => {
+  el.innerHTML = '<svg viewBox="0 0 24 24">' + GLYPHS[el.dataset.g] + '</svg>';
+});
+</script>
+</body></html>

@@ -40,7 +40,7 @@ func TestRunnerCacheEnv(t *testing.T) {
 	// TMPDIR nor any other temp area can move it: that is what keeps the caches off tmpfs.
 	t.Run("follows the runner home, never a temp area", func(t *testing.T) {
 		userHome := t.TempDir()
-		t.Setenv("HOME", userHome)
+		setTestUserHome(t, userHome)
 		t.Setenv("ORBIT_HOME", "")
 		t.Setenv("TMPDIR", t.TempDir())
 		if got, want := runnerCacheRoot(), filepath.Join(userHome, ".orbit", "caches"); got != want {

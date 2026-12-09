@@ -56,6 +56,7 @@ class RealtimeStoreTest {
         var heldDetail: CompletableDeferred<Unit>? = null
         fun response(json: String) = ApiResponse(200, json.encodeToByteArray())
         fun row(seq: Long) = """{"seq":$seq,"type":"assistant","payload":{"text":"row $seq"}}"""
+        fun event(seq: Long) = Wire.decode(row(seq).encodeToByteArray(), RunEvent.serializer())
         fun seq(row: String) = Wire.decode(row.encodeToByteArray(), RunEvent.serializer()).seq
         /** The queries of the `after=` page reads in `reads[from until until]`, to compare with [page]. */
         fun pages(from: Int = 0, until: Int = reads.size) =
@@ -167,6 +168,30 @@ class RealtimeStoreTest {
         assertTrue(store.state.value.session!!.snapshot!!.queuedTurns.isEmpty())
         assertTrue(store.state.value.session!!.snapshot!!.background.isEmpty())
         assertEquals("null", store.state.value.session!!.snapshot!!.standing["ownerConfirmation"].toString())
+    }
+
+    /** One AuthSession's reading-access step that never resumes holds up no other AuthSession's store. In the app's Robolectric tests
+     * such a step is a resume the main looper's reset dropped as its test ended: while one lock served the process, every later test's
+     * store waited on it before the open conversation's snapshot, stream and transcript, for the rest of the JVM. */
+    @Test fun aReadingAccessStepThatNeverResumesHoldsUpNoOtherSessionsStore() = runTest {
+        val never = CompletableDeferred<Unit>()
+        val stalled = AuthSession(HttpTransport { ApiResponse(200, "{}".encodeToByteArray()) },
+            MemoryCredentials().apply { value = StoredSession(serverA.value, tokens()) },
+            MemoryInstances().apply { value = serverA.value }, object : SessionDataStore {
+                override suspend fun read(account: AccountKey, kind: DataKind, key: String): ByteArray? { never.await(); return null }
+                override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) = Unit
+                override suspend fun clearAll() = Unit
+            }, "test", dispatcher = StandardTestDispatcher(testScheduler))
+        stalled.restore()
+        val handle = (stalled.state.value as AuthState.SignedIn).handle
+        val step = backgroundScope.launch { ReadingCache(stalled, handle, "s1").permission() }
+        runCurrent()
+        assertTrue(step.isActive)
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        assertNotNull("the open conversation never reached its snapshot", store.state.value.session?.snapshot)
+        assertTrue(rig.reads.any { it.api.path == listOf("sessions", "s1", "approvals") })
+        assertTrue(rig.reads.any { it.api.path.takeLast(2) == listOf("events", "page") })
     }
 
     /** A07-14 (iOS 0588fe262): the snapshot reads the turns in their active view, which lists the head a runner has taken beside the
@@ -499,7 +524,7 @@ class RealtimeStoreTest {
             val rig = Rig(this)
             val (_, store) = rig.start()
             val ended = rig.streams.session()
-            rig.rows = rig.rows + (2L..300L).map { rig.row(it) }
+            rig.rows = rig.rows + (2L..150L).map { rig.row(it) }
             rig.rows.subList(1, 10).forEach { ended.emit(it) }
             runCurrent()
             assertEquals(10, store.state.value.session!!.transcript.maxSeq)
@@ -509,71 +534,90 @@ class RealtimeStoreTest {
             runCurrent(); advanceTimeBy(1_001); runCurrent()
             val stream = rig.streams.session()
             assertNotSame(ended, stream)
-            assertEquals(listOf(rig.page(1), rig.page(201)), rig.pages(start, stream.readsBefore))
-            assertEquals("300", stream.request.api.query.toMap()["sinceSeq"])
-            assertEquals((1L..300L).toList(), store.state.value.session!!.transcript.events.map { it.seq })
+            assertEquals(listOf(rig.page(1)), rig.pages(start, stream.readsBefore))
+            assertEquals("150", stream.request.api.query.toMap()["sinceSeq"])
+            assertEquals((1L..150L).toList(), store.state.value.session!!.transcript.events.map { it.seq })
             store.close(); runCurrent()
         }
     }
 
-    /** Five 200-event pages are the server's own SSE_GAP_CAP. A restored gap of exactly that many closes in place
-     * before the stream connects; one event more is not paged further but re-seeded from the tail, as the server's
-     * resync would have ordered. */
-    @Test fun aRestoredGapPastFivePagesReseedsFromTheTail() = runTest {
-        for (gap in listOf(1_000L, 1_001L)) {
-            val rig = Rig(this)
-            val (_, store) = rig.start()
-            advanceTimeBy(101); runCurrent()
-            store.close(); runCurrent()
-            rig.rows = rig.rows + (2L..gap + 1).map { rig.row(it) }
-            val auth = rig.client()
-            auth.restore()
-            val restored = RealtimeStore(auth, backgroundScope)
-            val start = rig.reads.size
-            val connects = rig.streams.all.size
-            restored.setNetwork(true); restored.setForeground(true); runCurrent()
-            val catchUp = listOf(1L, 201L, 401L, 601L, 801L).map { rig.page(it) }
-            if (gap == 1_000L) {
-                val stream = rig.streams.session()
-                assertEquals(catchUp, rig.pages(start, stream.readsBefore))
-                assertEquals("1001", stream.request.api.query.toMap()["sinceSeq"])
-                assertEquals((1L..1_001L).toList(), restored.state.value.session!!.transcript.events.map { it.seq })
-            } else {
-                assertEquals(catchUp, rig.pages(start))
-                assertTrue("no session stream before the re-seed", rig.streams.all.drop(connects).none { it.request.api.path.size > 1 })
-                assertTrue(restored.state.value.session!!.transcript.events.isEmpty())
-                advanceTimeBy(1_001); runCurrent()
-                val stream = rig.streams.session()
-                assertEquals(catchUp, rig.pages(start, stream.readsBefore))
-                assertTrue(rig.reads.subList(start, stream.readsBefore).any { it.api.query.toMap()["tail"] == "200" })
-                assertEquals("1002", stream.request.api.query.toMap()["sinceSeq"])
-                assertEquals((803L..1_002L).toList(), restored.state.value.session!!.transcript.events.map { it.seq })
+    /** Restores a saved transcript of event 1, then adds rows up to [last] on the server; returns the restored store. */
+    private suspend fun TestScope.reopen(rig: Rig, last: Long): RealtimeStore {
+        rig.rows = rig.rows + (2L..last).map { rig.row(it) }
+        val auth = rig.client()
+        auth.restore()
+        return RealtimeStore(auth, backgroundScope)
+    }
+
+    /** Every distinct set of events the window held while [block] ran, in order: what a reader's list would have drawn. */
+    private fun TestScope.drawn(store: RealtimeStore, into: MutableList<List<Long>>) {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.state.collect { s ->
+                val seqs = s.session?.transcript?.events?.map { it.seq } ?: return@collect
+                if (seqs.isNotEmpty() && into.lastOrNull() != seqs) into += seqs
             }
-            restored.close(); runCurrent()
         }
     }
 
-    /** A catch-up page that fails is not retried before the stream: the stream attempt right after it is the retry,
-     * from the frontier the earlier pages advanced. onOpen reads one seam page and does not follow its cursor; the
-     * replay carries the rest. */
-    @Test fun aFailedCatchUpPageLeavesTheRetryToTheStreamFromTheAdvancedFrontier() = runTest {
+    /** A gap that fits one page is read with one page request and lands in one publish before the stream opens. */
+    @Test fun aReopenWhoseGapFitsOnePageIsCaughtUpWithOnePageAndOnePublish() = runTest {
         val rig = Rig(this)
         val (_, store) = rig.start()
         advanceTimeBy(101); runCurrent()
         store.close(); runCurrent()
-        rig.rows = rig.rows + (2L..600L).map { rig.row(it) }
-        rig.pageFailures[201] = 503
-        val auth = rig.client()
-        auth.restore()
-        val restored = RealtimeStore(auth, backgroundScope)
+        val restored = reopen(rig, 150)
+        val start = rig.reads.size
+        val seen = mutableListOf<List<Long>>()
+        drawn(restored, seen)
+        restored.setNetwork(true); restored.setForeground(true); runCurrent()
+        val stream = rig.streams.session()
+        assertEquals(listOf(rig.page(1)), rig.pages(start, stream.readsBefore))
+        assertEquals("150", stream.request.api.query.toMap()["sinceSeq"])
+        assertEquals(listOf(listOf(1L), (1L..150L).toList()), seen)
+        assertEquals((1L..150L).toList(), restored.state.value.session!!.transcript.events.map { it.seq })
+    }
+
+    /** A gap wider than one page is not paged through: one tail request re-seeds the window at once, with no empty window
+     * between and no backoff, so a following reader's window ends at the latest event after one change of content. */
+    @Test fun aReopenWhoseGapIsWiderThanOnePageReseedsFromTheTailAtOnce() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        advanceTimeBy(101); runCurrent()
+        store.close(); runCurrent()
+        val restored = reopen(rig, 1_001)
+        val start = rig.reads.size
+        val seen = mutableListOf<List<Long>>()
+        drawn(restored, seen)
+        restored.setNetwork(true); restored.setForeground(true); runCurrent()
+        val stream = rig.streams.session()
+        assertEquals(listOf(rig.page(1)), rig.pages(start, stream.readsBefore))
+        assertEquals(1, rig.reads.subList(start, stream.readsBefore).count { it.api.query.toMap()["tail"] == "200" })
+        assertEquals("1001", stream.request.api.query.toMap()["sinceSeq"])
+        assertEquals(listOf(listOf(1L), (802L..1_001L).toList()), seen)
+        val transcript = restored.state.value.session!!.transcript
+        // The reader's window, following, goes straight to the latest event; in history it keeps what it had.
+        val window = ReadingWindow().seed(EventPage(listOf(rig.event(1)), false))
+        assertEquals(1_001L, window.live(transcript, true).events.last().seq)
+        assertEquals(listOf(1L), window.live(transcript, false).events.map { it.seq })
+    }
+
+    /** A catch-up read that fails is not retried before the stream: the stream attempt right after it is the retry,
+     * from the current frontier. onOpen reads one seam page and does not follow its cursor; the replay carries the rest. */
+    @Test fun aFailedCatchUpReadLeavesTheRetryToTheStreamFromTheCurrentFrontier() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        advanceTimeBy(101); runCurrent()
+        store.close(); runCurrent()
+        rig.pageFailures[1] = 503
+        val restored = reopen(rig, 600)
         val start = rig.reads.size
         restored.setNetwork(true); restored.setForeground(true); runCurrent()
         val stream = rig.streams.session()
-        assertEquals(listOf(rig.page(1), rig.page(201)), rig.pages(start, stream.readsBefore))
-        assertEquals("201", stream.request.api.query.toMap()["sinceSeq"])
-        assertEquals(listOf(rig.page(201)), rig.pages(stream.readsBefore))
+        assertEquals(listOf(rig.page(1)), rig.pages(start, stream.readsBefore))
+        assertEquals("1", stream.request.api.query.toMap()["sinceSeq"])
+        assertEquals(listOf(rig.page(1)), rig.pages(stream.readsBefore))
         assertEquals(ConnectionState.CONNECTED, restored.state.value.session!!.connection)
-        assertEquals(401, restored.state.value.session!!.transcript.resumeSeq)
+        assertEquals(201, restored.state.value.session!!.transcript.resumeSeq)
     }
 
     @Test fun resyncDropsWindowAndSeedsTailBeforeUsingNewCursor() = runTest {
@@ -836,6 +880,25 @@ class RealtimeStoreTest {
             advanceTimeBy(WINDOW_MS); runCurrent()
             advanceTimeBy(5_000); runCurrent()
             assertEquals(type, 1, rig.snapshots(before))
+        }
+    }
+
+    /** The runner's word on the mode the engine runs in — the Agent Tools report Claude Code's init frame rides in, a correction the
+     * runner made — moved the detail's actual mode: the conversation's snapshot is read again then, not a minute later. Any other
+     * engine notice reads nothing. */
+    @Test fun aReportOfTheModeRunningReadsTheSnapshotAgain() = runTest {
+        val rig = Rig(this)
+        rig.start()
+        val start = rig.reads.size
+        rig.streams.session().emit("""{"seq":2,"type":"system","payload":{"subtype":"resumed"}}""")
+        runCurrent(); advanceTimeBy(5_000); runCurrent()
+        assertEquals("a notice that says nothing of the mode", 0, rig.snapshots(start))
+        for ((seq, payload) in listOf(3 to """{"subtype":"permission_mode_corrected","mode":"auto"}""",
+                4 to """{"subtype":"agent_tools","agentTools":{"engine":"claude","permissionMode":"default"}}""")) {
+            val before = rig.reads.size
+            rig.streams.session().emit("""{"seq":$seq,"type":"system","payload":$payload}""")
+            runCurrent(); advanceTimeBy(5_000); runCurrent()
+            assertEquals(payload, 1, rig.snapshots(before))
         }
     }
 
@@ -1170,5 +1233,134 @@ class RealtimeStoreTest {
             auth.writeData(handle, DataKind.CACHE, "realtime-v1", bad.encodeToByteArray())
             assertEquals(RealtimeCache(), RealtimeCache.read(auth, handle))
         }
+    }
+
+    /** A background snapshot refresh behind a send or a live event keeps `session.fresh` true while connected, as the directory does
+     * for account events — never flashing "Saved messages · Reconnecting…" or "Reconnect to send" on every turn. */
+    @Test fun aSessionRefreshOrAccountEventKeepsFreshWhileConnected() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        val beforeReads = store.state.value.session!!.snapshotReads
+        val held = CompletableDeferred<Unit>()
+        rig.heldDetail = held
+        store.refreshSession(); runCurrent()
+        assertTrue("refreshing while connected keeps session fresh", store.state.value.session!!.fresh)
+        rig.event("session.updated", sessionId = "s1")
+        advanceTimeBy(WINDOW_MS); runCurrent()
+        assertTrue("account event while connected keeps session fresh", store.state.value.session!!.fresh)
+        rig.heldDetail = null
+        held.complete(Unit); runCurrent()
+        assertTrue(store.state.value.session!!.fresh)
+        assertTrue(store.state.value.session!!.snapshotReads > beforeReads)
+    }
+
+    /** Seeding a freshly created session's detail supplies its snapshot immediately on `selectSession` in `CONNECTING` state so the
+     * session page renders its model/engine right away and never treats its first load as disconnected. */
+    @Test fun seedCreatedSessionProvidesDetailImmediatelyOnSelect() = runTest {
+        val rig = Rig(this)
+        val (auth, store) = rig.start()
+        val handle = (auth.state.value as AuthState.SignedIn).handle
+        val held = CompletableDeferred<Unit>()
+        rig.heldDetail = held
+        val detail = Wire.decode("""{"id":"s2","status":"PENDING","provider":"claude","model":"claude-opus-5-5"}""".encodeToByteArray(),
+            kotlinx.serialization.json.JsonObject.serializer())
+        store.seedCreatedSession(handle, "s2", detail)
+        store.selectSession("s2"); runCurrent()
+        val opening = store.state.value.session!!
+        assertEquals("s2", opening.id)
+        assertTrue("connecting or connected, never stopped/backoff", opening.connection in setOf(ConnectionState.CONNECTING, ConnectionState.CONNECTED))
+        assertEquals("claude-opus-5-5", opening.snapshot?.detail?.text("model"))
+        assertEquals(0L, opening.snapshotReads)
+        assertFalse(opening.fresh)
+        rig.heldDetail = null
+        held.complete(Unit); runCurrent()
+        val settled = store.state.value.session!!
+        assertTrue(settled.fresh)
+        assertTrue(settled.snapshotReads >= 1L)
+    }
+
+    /** iOS `OpenListFreshness` in `RealtimeStore`: a quick launch shows nothing; a slow foreground read steps Updating -> Connecting
+     * -> Offline; a failure switches to Offline at once; retryOpenList shows Updating immediately and holds it for the minimum. */
+    @Test fun openListFreshnessFollowsForegroundRoundsAndRetry() = runTest {
+        val rig = Rig(this)
+        rig.credentials.value = StoredSession(serverA.value, tokens())
+        rig.instances.value = serverA.value
+        val auth = rig.client()
+        auth.restore()
+        val store = RealtimeStore(auth, backgroundScope, clock = { testScheduler.currentTime })
+        store.setNetwork(true, "wifi")
+        store.setForeground(true)
+        runCurrent()
+        // Quick launch read (< 0.4 s) never shows the line.
+        assertNull(store.state.value.openListStatus)
+
+        // Mid-session refreshDirectory does not start a freshness round.
+        val midHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = midHeld
+        store.refreshDirectory(); runCurrent()
+        advanceTimeBy(5_000); runCurrent()
+        assertNull(store.state.value.openListStatus)
+        rig.heldDirectory = null
+        midHeld.complete(Unit); runCurrent()
+
+        // Returning from background starts a round: silent < 400ms, Updating at 400ms, Connecting at 4s, Offline at 15s.
+        store.setForeground(false); runCurrent()
+        val fgHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = fgHeld
+        store.setForeground(true); runCurrent()
+        advanceTimeBy(399); runCurrent()
+        assertNull(store.state.value.openListStatus)
+        advanceTimeBy(1); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(3_600); runCurrent()
+        assertEquals(OpenListFreshness.Status.CONNECTING, store.state.value.openListStatus)
+        advanceTimeBy(11_000); runCurrent()
+        assertEquals(OpenListFreshness.Status.OFFLINE, store.state.value.openListStatus)
+        rig.heldDirectory = null
+        fgHeld.complete(Unit); runCurrent()
+        assertNull(store.state.value.openListStatus)
+
+        // A failed foreground read switches to Offline immediately; retryOpenList switches to Updating at once and holds >= 600ms.
+        store.setForeground(false); runCurrent()
+        rig.directoryError = 500
+        store.setForeground(true); runCurrent()
+        assertEquals(OpenListFreshness.Status.OFFLINE, store.state.value.openListStatus)
+        rig.directoryError = null
+        val retryHeld = CompletableDeferred<Unit>()
+        rig.heldDirectory = retryHeld
+        store.retryOpenList(); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(100); runCurrent()
+        rig.heldDirectory = null
+        retryHeld.complete(Unit); runCurrent()
+        assertEquals("stays up for its 0.6 s minimum", OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(499); runCurrent()
+        assertEquals(OpenListFreshness.Status.UPDATING, store.state.value.openListStatus)
+        advanceTimeBy(1); runCurrent()
+        assertNull(store.state.value.openListStatus)
+    }
+
+    /** A session previously seeded while empty (resumeSeq == 0) seeds from the tail on reopen instead of issuing after=0 catch-up. */
+    @Test fun emptySeededSessionReseedsFromTailOnReopen() = runTest {
+        val rig = Rig(this)
+        rig.rows = emptyList()
+        val (_, store) = rig.start()
+        assertTrue(store.state.value.session!!.transcript.seeded)
+        assertEquals(0L, store.state.value.session!!.transcript.resumeSeq)
+        advanceTimeBy(101); runCurrent()
+        store.close(); runCurrent()
+
+        rig.rows = (1L..300L).map { rig.row(it) }
+        val auth = rig.client()
+        auth.restore()
+        val reopened = RealtimeStore(auth, backgroundScope)
+        val start = rig.reads.size
+        reopened.setNetwork(true); reopened.setForeground(true); runCurrent()
+        val stream = rig.streams.session()
+        assertTrue("no after=0 catch-up before tail seed: ${rig.pages(start, stream.readsBefore)}", rig.pages(start, stream.readsBefore).isEmpty())
+        assertEquals(1, rig.reads.subList(start, stream.readsBefore).count { it.api.query.toMap()["tail"] == "200" })
+        assertEquals(101L, reopened.state.value.session!!.transcript.events.first().seq)
+        assertEquals(300L, reopened.state.value.session!!.transcript.events.last().seq)
+        reopened.close(); runCurrent()
     }
 }

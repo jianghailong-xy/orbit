@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>Antigravity 断网 → 自动重试</title>
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; }
+  .b-part { font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; padding: 28px 36px 32px; background: #eef0f3; width: 1328px; }
+  .b-part h1 { font-size: 26px; margin: 0 0 6px; }
+  .b-part h2 { font-size: 20px; margin: 0 0 12px; }
+  .b-sub { color: #5b6270; margin: 0 0 18px; }
+  .b-card { background: #fff; border: 1px solid #d5d8de; border-radius: 12px; padding: 18px 22px; }
+  .b-tl { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .b-tl td, .b-tl th { border-bottom: 1px solid #eceef2; padding: 7px 10px; text-align: left; vertical-align: top; }
+  .b-tl th { color: #5b6270; font-weight: 600; }
+  .b-tl code, .b-part code { font: 12.5px/1.5 "JetBrains Mono", monospace; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+  .b-hot { color: #c0392b; font-weight: 600; }
+  .b-row { display: flex; gap: 22px; align-items: flex-start; }
+  .b-fig { margin: 0; flex: 1; }
+  .b-fig img { width: 100%; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; display: block; }
+  .b-fig figcaption { font-weight: 600; margin-bottom: 8px; }
+  .b-fig .b-note { font-weight: 400; color: #5b6270; font-size: 13.5px; margin-top: 8px; }
+  .b-num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: #2563eb; color: #fff; font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .b-num.red { background: #c0392b; }
+  .b-ab { display: flex; gap: 22px; }
+  .b-ab > div { flex: 1; }
+  .b-rec { display: inline-block; background: #e8f0fe; color: #1d4ed8; border-radius: 6px; padding: 1px 8px; font-size: 13px; font-weight: 600; margin-left: 6px; }
+  .b-part ol, .b-part ul { margin: 6px 0 0; padding-left: 22px; }
+  .b-part li { margin: 4px 0; }
+  .b-muted { color: #5b6270; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Antigravity 请求半路断网：把它当成"会自己好的失败"，自动重试</h1>
+  <p class="b-sub">起因：生产上一个 Antigravity 会话（12-04），用户让它打包成 zip，等了 7 分半只得到一行红字，没有 zip，也没人告诉他该怎么办。</p>
+  <div class="b-card">
+    <table class="b-tl">
+      <tr><th style="width:110px">时间 (UTC)</th><th>run_event</th><th>说明</th></tr>
+      <tr><td>02:01:01</td><td>assistant → <code>error</code> "Antigravity reported an error"</td><td>上一轮答完 12 个课件的总结后 agy 报了个空错误，进程退出。此时上下文 <b>386,822 tokens</b>，含几十张审查缩略图。</td></tr>
+      <tr><td>02:32:54</td><td><code>user</code>（让它把课件打包成 zip 发过来）</td><td></td></tr>
+      <tr><td>02:33:59</td><td><code>system init</code></td><td>新起一个 agy 进程续接会话 → 要把 ~387k tokens + 图片整包重新发给 Google。</td></tr>
+      <tr><td>02:34 – 02:40</td><td class="b-muted">（6 分钟什么都没有）</td><td>请求一直在上传。Runner 走本机代理（<code>198.18.x.x</code> = Clash/Surge fake-IP）。</td></tr>
+      <tr><td>02:40:25</td><td><code>error</code> <span class="b-hot">… request failed: Post "https://daily-cloudcode-pa.googleapis.com/…": write tcp …: write: broken pipe</span></td><td>连接在上传中被掐断。<code>turn_end.contextTokens = 0</code>：模型一次都没回答，<b>一个工具都没跑，zip 根本没做</b>。</td></tr>
+    </table>
+    <p style="margin:14px 0 0">Orbit 已经有一张现成的「Provider unavailable · Retrying in 30 sec」卡片：服务器按 30 秒 / 2 分 / 5 分自动重发最多 3 次。它只认识 Claude 的 <code>API Error: 5xx…</code>、Codex 的 <code>Selected model is at capacity</code> 等字样，<b>不认识 agy 的 <code>agent executor error: generating and executing: request failed:</code></b>，所以这次只落成一行红字，会话停在 FAILED。</p>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>① 今天 vs ② 建议（方案 A：只让 agy 的断网文字进"可重试"名单，界面零改动）</h2>
+  <p class="b-sub">三张都是真实 web 构建截图（同一份 fixture，只差 <code>src/shared/src/events.ts</code> 多一行前缀，见 capture/prototype-a.patch）。示例对话是编的，错误原文是生产上那一条。</p>
+  <div class="b-row">
+    <figure class="b-fig"><figcaption><span class="b-num red">1</span>今天：一行红字</figcaption>
+      <img src="shots/1-today.png">
+      <div class="b-note">会话 FAILED。用户只能看懂"出错了"，不知道是网络、不知道什么都没做、不知道重发就行。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">2</span>A：同一个错误 → 现成的自动重试卡</figcaption>
+      <img src="shots/2-a-armed.png">
+      <div class="b-note">30 秒后服务器自动重发"Zip them for me…"，可以关掉页面；开关能关掉自动重试；"Retry now anyway"立即重发。错误原文保留在灰框里。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">3</span>A：3 次都失败 → 交还给用户</figcaption>
+      <img src="shots/3-a-gaveup.png">
+      <div class="b-note">30 s → 2 min → 5 min 后仍断，卡片变琥珀色"Auto-retry gave up · Retry now"。这是现有行为，没新增任何外观。</div></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>待定 · 要你拍板：卡片怎么说这件事</h2>
+  <div class="b-ab">
+    <div class="b-card">
+      <h2 style="font-size:17px">方案 A：沿用现有文案<span class="b-rec">推荐先做</span></h2>
+      <p>标题 "Provider unavailable"，正文 "The Antigravity CLI API could not answer — nothing about your message caused it."（见上面 ②③）。</p>
+      <ul>
+        <li>改动最小：四处名单各加一行（web/服务器共用的 shared、macOS/iOS、Android、runner 的分类表）。</li>
+        <li>缺点：说的是"API 答不上来"，其实是<b>这台机器到 Google 的网断了</b>；gave-up 时也不会提示去查代理。</li>
+      </ul>
+    </div>
+    <div class="b-card">
+      <h2 style="font-size:17px">方案 B：断网专用文案</h2>
+      <p>标题 "Connection dropped"，正文点名 runner，说清"什么都没跑"，并给出可做的事（查代理/VPN）。</p>
+      <ul>
+        <li>多一个分支：web + iOS/macOS + Android 三端各加一段文案和测试。</li>
+        <li>"Retry now anyway" 旁那句 "The API may still be failing" 也要跟着改，截图里还没改。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="b-row" style="margin-top:18px">
+    <figure class="b-fig"><figcaption><span class="b-num">4</span>B：重试中</figcaption><img src="shots/4-b-armed.png"></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">5</span>B：3 次都失败</figcaption><img src="shots/4-b-gaveup.png"></figure>
+    <div class="b-fig b-card" style="align-self:stretch">
+      <b>B 的两句话（英文是要上线的原文）</b>
+      <p style="margin:10px 0 0">重试中：<br><code style="white-space:normal">The connection from “studio-mac” to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.</code></p>
+      <p style="margin:10px 0 0">放弃：<br><code style="white-space:normal">Tried 3 times — the connection to Google still drops. Check “studio-mac”’s network, then retry.</code></p>
+      <p class="b-muted" style="margin:10px 0 0">原型 diff：capture/prototype-b.patch（12 行，只动 Transcript.tsx 的 AutoRetryCard）。</p>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>落地（按代价排）</h2>
+  <div class="b-card">
+    <ol>
+      <li><b>A 的识别（必做）</b>：<code>RETRYABLE_ENGINE_ERROR_PREFIXES</code> 加 <code>agent executor error: generating and executing: request failed: </code>（shared，web 和服务器的自动重试共用）；同一行加进 <code>macos/OrbitKit/…/EngineErrors.swift</code>、<code>android/…/EngineErrors.kt</code>（两端各有一份名单和对齐测试）。Google 自己拒绝的请求带状态码（<code>Error 429, Message: …</code>），不走这个前缀，不会被误重试。</li>
+      <li><b>runner 分类</b>：<code>antigravityFailureRules</code> 加同一前缀 → <code>TRANSPORT</code>（和 Claude 的 ECONNRESET 同一类）。这样账号健康不会把一次断网记到 Google 账号头上。</li>
+      <li><b>B 的文案（可选）</b>：三端 AutoRetryCard 各加一个"断网"分支 + 测试。</li>
+    </ol>
+    <p style="margin:14px 0 6px"><b>这次不做，但要你知道</b></p>
+    <ul class="b-muted">
+      <li>重试解决不了"请求太大"：这个会话每次重发都是 ~387k tokens + 图片，走同一个代理仍可能断。如果 3 次都断，最有效的还是换个新会话只说要什么。是否要在上下文很大时提示"开个新会话"，可以另议。</li>
+      <li>02:01 那次空的 "Antigravity reported an error" 没有任何可分类的文字，这次也认不出来。</li>
+      <li>摘要（Recap）"…all 12 decks pass. Zi…" 是从失败那一轮的对话写出来的，读起来像 zip 已经做了；摘要怎么写失败的轮次是另一个问题。</li>
+    </ul>
+  </div>
+</section>
+
+</body>
+</html>

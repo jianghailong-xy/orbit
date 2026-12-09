@@ -14,8 +14,9 @@ class UpdateCatalogTest {
         apkSize = 1234, sha256 = "AB".repeat(32), certSha256 = signer.chunked(2).joinToString(":") { it.uppercase() },
     )
 
-    private fun release(m: UpdateManifest, tag: String = "v${m.versionName}", draft: Boolean = false) = GitHubRelease(tag, draft,
-        listOf(GitHubAsset(m.apkName, m.apkUrl, m.apkSize), GitHubAsset("android-update.json", "https://github.com/o/r/m.json", 300)))
+    private fun release(m: UpdateManifest, tag: String = "v${m.versionName}", draft: Boolean = false, prerelease: Boolean = '-' in tag) =
+        GitHubRelease(tag, draft, prerelease,
+            listOf(GitHubAsset(m.apkName, m.apkUrl, m.apkSize), GitHubAsset("android-update.json", "https://github.com/o/r/m.json", 300)))
 
     @Test fun acceptsOnlyAStrictlyNewerReleaseOfThisPackageAndSigner() {
         val m = manifest()
@@ -41,27 +42,31 @@ class UpdateCatalogTest {
         val android = release(manifest())
         val releases = listOf(
             // A v* release the Android jobs did not publish to (macOS-only, as every release before them).
-            GitHubRelease("v1.4.0", false, listOf(GitHubAsset("Orbit-v1.4.0-arm64.dmg", "https://x/o.dmg", 1))),
+            GitHubRelease("v1.4.0", false, false, listOf(GitHubAsset("Orbit-v1.4.0-arm64.dmg", "https://x/o.dmg", 1))),
             android.copy(tag = "v0.3.0", draft = true),
             // The retired android-v* scheme is no source of updates, manifest or not.
             android.copy(tag = "android-v0.3.0"),
-            GitHubRelease("v0.2.5", false, listOf(GitHubAsset("orbit-android-0.2.5.apk", "https://x/orbit.apk", 1))),
+            GitHubRelease("v0.2.5", false, false, listOf(GitHubAsset("orbit-android-0.2.5.apk", "https://x/orbit.apk", 1))),
             android,
         )
         assertEquals(listOf("v0.2.0"), UpdateCatalog.candidates(releases).map { it.first.tag })
         assertEquals(UpdateCatalog.CANDIDATE_LIMIT, UpdateCatalog.candidates(List(20) { android }).size)
     }
 
-    @Test fun aPreReleaseFromTheListApiIsACandidate() {
-        // GitHub's list shape, trimmed: every v* release so far is a pre-release, and fields the app ignores abound.
+    @Test fun aPreReleaseFromTheListApiIsACandidateOnlyWhenBetaIsEnabled() {
+        // GitHub's list shape, trimmed: pre-releases require includeBeta = true; drafts never count.
         val list = """[{"tag_name":"v0.1.2-beta.196","draft":false,"prerelease":true,"immutable":false,"assets":[
             {"name":"Orbit-v0.1.2-beta.196-arm64.dmg","browser_download_url":"https://x/o.dmg","size":15379638,"digest":"sha256:00"},
             {"name":"android-update.json","browser_download_url":"https://x/m.json","size":900,"state":"uploaded"}]},
             {"tag_name":"v0.1.2-beta.195","draft":true,"prerelease":true,"assets":[
-            {"name":"android-update.json","browser_download_url":"https://x/d.json","size":900}]}]"""
+            {"name":"android-update.json","browser_download_url":"https://x/d.json","size":900}]},
+            {"tag_name":"v0.1.2","draft":false,"prerelease":false,"assets":[
+            {"name":"android-update.json","browser_download_url":"https://x/s.json","size":900}]}]"""
         val releases = UpdateCatalog.json.decodeFromString<List<GitHubRelease>>(list)
-        assertEquals(listOf("v0.1.2-beta.196" to "https://x/m.json"),
-            UpdateCatalog.candidates(releases).map { (release, asset) -> release.tag to asset.url })
+        assertEquals(listOf("v0.1.2" to "https://x/s.json"),
+            UpdateCatalog.candidates(releases, includeBeta = false).map { (release, asset) -> release.tag to asset.url })
+        assertEquals(listOf("v0.1.2-beta.196" to "https://x/m.json", "v0.1.2" to "https://x/s.json"),
+            UpdateCatalog.candidates(releases, includeBeta = true).map { (release, asset) -> release.tag to asset.url })
     }
 
     @Test fun rateLimitsFollowGitHubHeaders() {

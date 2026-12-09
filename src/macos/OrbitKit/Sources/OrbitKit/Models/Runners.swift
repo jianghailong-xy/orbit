@@ -139,11 +139,12 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     /// Cursor CLI's ACP catalogue (`cursor/list_available_models`, docs/cursor-runtime-contract.md §10):
     /// Auto is `default`, and each other model carries its effort as `reasoningLevels`.
     public let cursor: [RunnerModelInfo]?
+    public let grok: [RunnerModelInfo]?
 
     public init(claude: [RunnerModelInfo]? = nil, codex: [RunnerModelInfo]? = nil,
                 kimi: [RunnerModelInfo]? = nil, opencode: [RunnerModelInfo]? = nil,
                 antigravity: [RunnerModelInfo]? = nil, dsh: [RunnerModelInfo]? = nil,
-                cursor: [RunnerModelInfo]? = nil) {
+                cursor: [RunnerModelInfo]? = nil, grok: [RunnerModelInfo]? = nil) {
         self.claude = claude
         self.codex = codex
         self.kimi = kimi
@@ -151,6 +152,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         self.antigravity = antigravity
         self.dsh = dsh
         self.cursor = cursor
+        self.grok = grok
     }
 
     public func models(for provider: String) -> [ModelOption]? {
@@ -162,6 +164,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh":      rows = dsh
         case "cursor":   rows = cursor
+        case "grok":     rows = grok
         default:         rows = claude
         }
         guard let rows, !rows.isEmpty else { return nil }
@@ -171,7 +174,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     public func contextWindow(for id: String) -> Int? {
         // A list rather than one `(rows ?? []) + …` chain: at five runtimes that expression is past
         // what the Swift type-checker resolves in reasonable time, and it fails the build outright.
-        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor]
+        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor, grok]
         let all = runtimes.flatMap { $0 ?? [] }
         return all.first { $0.value == id }?.contextWindow
     }
@@ -188,6 +191,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh": rows = dsh
         case "cursor": rows = cursor
+        case "grok": rows = grok
         default: rows = claude
         }
         if let row = rows?.first(where: { $0.value == model }) { return row }
@@ -259,7 +263,13 @@ public struct RotateTokenResponse: Codable, Equatable, Sendable {
 public enum AntigravityGoogleLogin: String, Codable, Equatable, Sendable {
     case available
     case needsUpdate = "needs_update"
-    case unsupportedPlatform = "unsupported_platform"
+
+    /// Anything but `available` is a runner an update fixes. That takes in the `unsupported_platform` a
+    /// server from before the Windows sign-in still answers for a Windows runner, and any answer a later
+    /// server adds: neither may fail the decode of the whole runner row.
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .needsUpdate
+    }
 }
 
 /// Server-resolved Antigravity support, CLI readiness, and credential availability.
@@ -359,11 +369,14 @@ public struct RunnerRemovedDefault: Codable, Equatable, Sendable {
     public let name: String?
     /// As on its account (`RunnerEngineAccount.fingerprintPrefix`). Absent where the runner read none.
     public let fingerprintPrefix: String?
+    /// Whether its login is still on the machine. `no`: the line is left out; absent (an older apiserver): shown.
+    public let auth: String?
 
-    public init(home: String, name: String? = nil, fingerprintPrefix: String? = nil) {
+    public init(home: String, name: String? = nil, fingerprintPrefix: String? = nil, auth: String? = nil) {
         self.home = home
         self.name = name
         self.fingerprintPrefix = fingerprintPrefix
+        self.auth = auth
     }
 }
 
@@ -419,11 +432,17 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
     /// Kimi only: the site this account's login is on, `mainland-cn` (kimi.com) or `global` (kimi.ai)
     /// — each account's own (`KimiSite.site(of:)`). Absent before its first sign-in.
     public let kimiRegion: String?
+    /// Claude Code only: this added slot holds the account a Set as default moved out of ~/.claude.
+    /// Unless the owner renamed it, it has no `name` and is called by `email`, else "Former default".
+    public let formerDefault: Bool?
+    /// With `formerDefault`: the account's email as Claude reported it at the swap.
+    public let email: String?
 
     public init(id: String, name: String? = nil, auth: String? = nil,
                 home: String? = nil, codexHome: String? = nil,
                 fingerprintPrefix: String? = nil, pausedUntil: String? = nil,
-                loginExpiresAt: String? = nil, kimiRegion: String? = nil, activeSessions: Int? = nil) {
+                loginExpiresAt: String? = nil, kimiRegion: String? = nil, activeSessions: Int? = nil,
+                formerDefault: Bool? = nil, email: String? = nil) {
         self.id = id
         self.name = name
         self.auth = auth
@@ -434,6 +453,8 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
         self.loginExpiresAt = loginExpiresAt
         self.kimiRegion = kimiRegion
         self.activeSessions = activeSessions
+        self.formerDefault = formerDefault
+        self.email = email
     }
 }
 
@@ -576,6 +597,69 @@ public struct RunnerSelfUpdatePostponeResponse: Codable, Equatable, Sendable {
 /// the check was asked for (shared `ClaudeRegionCheckRequest`); the runner checks once per value.
 public struct ClaudeRegionCheckRequest: Codable, Equatable, Sendable {
     public let requestedAt: String?
+}
+
+/// A Claude process on either folder of a Set as default that is not an Orbit session (a terminal
+/// `claude`) — shared `ClaudeAccountSwapForeignProcess`.
+public struct ClaudeAccountSwapForeignProcess: Codable, Equatable, Sendable {
+    public let pid: Int
+    public let command: String
+
+    public init(pid: Int, command: String) {
+        self.pid = pid
+        self.command = command
+    }
+}
+
+/// Browser-facing view of a runner's Set as default relay for Claude Code (shared
+/// `RunnerClaudeAccountSwapState`): which added account is becoming the Default, and where that stands.
+public struct RunnerClaudeAccountSwapState: Codable, Equatable, Sendable {
+    /// The added account being made the Default, or null when nothing was asked.
+    public let account: String?
+    public let status: String?
+    /// The reason it failed; null otherwise.
+    public let message: String?
+    /// With `pending`: the sessions with a turn in progress the swap waits on. Empty otherwise, and from
+    /// an older server; one entry this build can't read is dropped rather than failing the runner.
+    public let waitingOn: [RunnerAccountRemoveSession]
+    /// With `pending`: Claude processes on either folder that are not Orbit sessions. Empty otherwise.
+    public let foreignProcesses: [ClaudeAccountSwapForeignProcess]
+
+    public init(account: String?, status: String?, message: String?,
+                waitingOn: [RunnerAccountRemoveSession] = [],
+                foreignProcesses: [ClaudeAccountSwapForeignProcess] = []) {
+        self.account = account
+        self.status = status
+        self.message = message
+        self.waitingOn = waitingOn
+        self.foreignProcesses = foreignProcesses
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case account, status, message, waitingOn, foreignProcesses
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        account = try c.decodeIfPresent(String.self, forKey: .account)
+        status = try c.decodeIfPresent(String.self, forKey: .status)
+        message = try c.decodeIfPresent(String.self, forKey: .message)
+        waitingOn = ((try? c.decodeIfPresent([LossyDecodable<RunnerAccountRemoveSession>].self,
+                                             forKey: .waitingOn)) ?? [])
+            .compactMap(\.value)
+        foreignProcesses = ((try? c.decodeIfPresent([LossyDecodable<ClaudeAccountSwapForeignProcess>].self,
+                                                    forKey: .foreignProcesses)) ?? [])
+            .compactMap(\.value)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(account, forKey: .account)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encode(waitingOn, forKey: .waitingOn)
+        try c.encode(foreignProcesses, forKey: .foreignProcesses)
+    }
 }
 
 /// Browser-facing account-removal relay. Raw engine/status strings preserve forward compatibility.
@@ -1154,15 +1238,15 @@ public struct PlanUsageRow: Equatable, Sendable, Identifiable {
     /// Replaces the percent text when set (Cursor included usage as "$12.34 left").
     public var headline: String? = nil
     public var id: String { key }
-    /// Antigravity reports remaining quota; other providers report consumed quota.
+    /// The share consumed — or, for a row that counts what is left (Cursor's included allowance), that.
     public var percent: Int {
         min(100, max(0, Int((remaining ? 100 - window.utilization : window.utilization).rounded())))
     }
     /// At or past 90% used, judged on the reading rather than its rounding: 89.6 shows as 90% and
     /// is not near the limit (web's `PlanUsageDisplayRow.nearLimit`).
     public var nearLimit: Bool { window.utilization >= 90 }
-    /// Nothing left of the window. Its bar is drawn full and red whichever way the row counts: an
-    /// Antigravity bucket at 0% remaining would otherwise be an empty track that reads as no data.
+    /// Nothing left of the window. Its bar is drawn full and red whichever way the row counts: a row
+    /// at 0% remaining would otherwise be an empty track that reads as no data.
     public var spent: Bool { window.utilization >= 100 }
 }
 
@@ -1173,6 +1257,58 @@ public struct PlanUsageRow: Equatable, Sendable, Identifiable {
 public enum PlanUsageSheetLayout {
     public static func rowsHeight(_ rows: [PlanUsageRow]) -> Int {
         rows.reduce(0) { $0 + 66 + ($1.groupLabel == nil ? 0 : 21) }
+    }
+}
+
+/// One grouped block of rows for the usage sheet (Option B, board docs/mocks/android-usage-sheet):
+/// Antigravity buckets (`gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, or model-specific
+/// buckets like `gemini-argon-wtu-weekly`) are grouped by model family so the window period is not
+/// repeated on two lines; other engines start a new group wherever a row carries a `groupLabel`
+/// (such as a secondary Codex rate-limit bucket). Matches Android's `usageDisplayGroups`.
+public struct PlanUsageDisplayGroup: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let header: String?
+    public let rows: [PlanUsageRow]
+
+    public static func group(_ rows: [PlanUsageRow], provider: String?) -> [PlanUsageDisplayGroup] {
+        guard !rows.isEmpty else { return [] }
+        if provider == "antigravity" {
+            var order: [String] = []
+            var byFamily: [String: [PlanUsageRow]] = [:]
+            for row in rows {
+                let lowered = row.key.lowercased()
+                let family: String
+                if lowered.hasSuffix("-weekly") {
+                    family = String(lowered.dropLast("-weekly".count))
+                } else if lowered.hasSuffix("-5h") {
+                    family = String(lowered.dropLast("-5h".count))
+                } else {
+                    family = lowered
+                }
+                if byFamily[family] == nil { order.append(family) }
+                byFamily[family, default: []].append(row)
+            }
+            return order.map { family in
+                let header: String
+                switch family {
+                case "gemini": header = "Gemini"
+                case "3p": header = "Third-party (3P)"
+                default: header = family
+                }
+                return PlanUsageDisplayGroup(id: family, header: header, rows: byFamily[family] ?? [])
+            }
+        }
+        var groups: [(header: String?, rows: [PlanUsageRow])] = []
+        for row in rows {
+            if row.groupLabel != nil || groups.isEmpty {
+                groups.append((row.groupLabel, [row]))
+            } else {
+                groups[groups.count - 1].rows.append(row)
+            }
+        }
+        return groups.enumerated().map { index, group in
+            PlanUsageDisplayGroup(id: "\(index)-\(group.header ?? "default")", header: group.header, rows: group.rows)
+        }
     }
 }
 
@@ -1222,7 +1358,7 @@ public extension PlanUsageSnapshot {
                 let label = bucket.window == "weekly" ? "Weekly" : bucket.window == "5h" ? "5-hour" : bucket.window
                 return PlanUsageRow(key: bucket.id, label: label, groupLabel: bucket.id,
                                     window: PlanUsageWindow(utilization: (1 - bucket.remainingFraction) * 100,
-                                                            resetsAt: bucket.resetTime), remaining: true)
+                                                            resetsAt: bucket.resetTime))
             }
         }
         let codex = provider == "codex" || primary != nil || secondary != nil || rateLimits?.isEmpty == false
@@ -1305,9 +1441,7 @@ public extension PlanUsageSnapshot {
 /// When a window resets, or nil when it names no time this can read.
 private func planUsageResetDate(_ window: PlanUsageWindow) -> Date? {
     guard let at = window.resetsAt else { return nil }
-    let withFraction = ISO8601DateFormatter()
-    withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return withFraction.date(from: at) ?? ISO8601DateFormatter().date(from: at)
+    return RelativeTime.parse(at)
 }
 
 public extension PlanUsage {

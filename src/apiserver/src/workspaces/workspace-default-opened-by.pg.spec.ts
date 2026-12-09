@@ -185,7 +185,7 @@ test('only a conversation a person opened moves the workspace default, its model
 
   await t.test('a project coordinator', async () => {
     const projectId = randomUUID();
-    await prisma.project.create({ data: { id: projectId, ownerId, title: 'the coordinated project', coordinatorEnabled: true } });
+    await prisma.project.create({ data: { id: projectId, ownerId, title: 'the coordinated project' } });
     const made = await projects.coordinator(ownerId, projectId, workspaceId);
     assert.equal(made.created, true);
     await orbitDoor(made.sessionId, 'coordinator', 'COORDINATOR');
@@ -194,7 +194,7 @@ test('only a conversation a person opened moves the workspace default, its model
   await t.test('a coordinator judgment', async () => {
     const projectId = randomUUID();
     await prisma.project.create({
-      data: { id: projectId, ownerId, title: 'the judged project', coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId },
+      data: { id: projectId, ownerId, title: 'the judged project', coordinatorWorkspaceId: workspaceId },
     });
     const ready = await task('Judge whether it can start', { projectId });
     const judgments = new CoordinatorJudgmentService(db, new CoordinatorWakeService(db), sessions);
@@ -232,7 +232,7 @@ test('only a conversation a person opened moves the workspace default, its model
     const direct = new FeishuDirectService(db, silent() as never, outbound as never, sessions, silent() as never);
     const messageId = `om_${randomBytes(8).toString('hex')}`;
     await direct.handleMessage(
-      { ownerId, appId: feishuApp.appId, platform: feishuApp.platform, appSecretEnc: encryptSecret(feishuApp.appSecret), ownerOpenId: ALICE, defaultWorkspaceId: workspaceId },
+      { ownerId, appId: feishuApp.appId, platform: feishuApp.platform, appSecretEnc: encryptSecret(feishuApp.appSecret), ownerOpenId: ALICE, defaultWorkspaceId: workspaceId, showOrbit: true },
       { userId: ownerId, credential: { kind: 'FEISHU', appId: feishuApp.appId, openId: ALICE, messageId } },
       `ev_${randomUUID()}`,
       { event: { message: { message_id: messageId, chat_id: `oc_${randomBytes(6).toString('hex')}`, message_type: 'text', content: JSON.stringify({ text: 'run the checks' }) } } },

@@ -203,6 +203,25 @@ final class TranslationTests: XCTestCase {
         // A long line wraps every 60 characters; blank lines do not count; an unclosed fence stays.
         XCTAssertEqual(BilingualEnglish.lineCount(String(repeating: "a", count: 121) + "\n\n\nb"), 4)
         XCTAssertEqual(BilingualEnglish.prose("a\n```\nb"), "a\n```\nb")
+        // Images are drawn once above and dropped from the English prose, keeping inline code intact.
+        let withImages = [
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "  ![ios-chinese-light.png](orbit-attachment:aaa)",
+            "  ![ios-chinese-dark.png](orbit-attachment:bbb)",
+            "",
+            "- ![only-image.png](orbit-attachment:ccc)",
+            "- Light mode: ![inline.png](orbit-attachment:ddd)",
+            "",
+            "Use `![alt](url)` for pictures.",
+        ].joined(separator: "\n")
+        XCTAssertEqual(BilingualEnglish.prose(withImages), [
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "",
+            "- Light mode:",
+            "",
+            "Use `![alt](url)` for pictures.",
+        ].joined(separator: "\n"))
+        XCTAssertEqual(BilingualEnglish.prose("![only.png](orbit-attachment:aaa)"), "")
     }
 
     // MARK: - The languages and the composer tag
@@ -414,6 +433,48 @@ final class TranslationTests: XCTestCase {
                         .action("Send as written", .sendAsWritten)])
         XCTAssertEqual(SessionTranslation.userFoot(TurnTranslation(state: .sentAsWritten, from: .zhHans, original: "x"), flipped: false), [])
         XCTAssertEqual(SessionTranslation.userFoot(nil, flipped: false), [])
+    }
+
+    /// A failed held message's line also offers Cancel, but never on the session's opening prompt
+    /// (the server refuses to withdraw it), without a turn id, or while still translating.
+    func testCancelIsOfferedOnAFailedMessageAndNotOnTheOpening() {
+        let failed = TurnTranslation(state: .failed, from: .zhHans, original: "x")
+        XCTAssertEqual(SessionTranslation.userFoot(failed, flipped: false, cancellable: true).last,
+                       .action("Cancel", .cancelTurn))
+        XCTAssertFalse(SessionTranslation.userFoot(failed, flipped: false).contains(.action("Cancel", .cancelTurn)))
+        let translating = TurnTranslation(state: .translating, from: .zhHans, original: "x")
+        XCTAssertEqual(SessionTranslation.userFoot(translating, flipped: false, cancellable: true),
+                       [.chip("Translating…")])
+
+        func bubble(_ translation: TurnTranslation, turnId: String? = "t1") -> UserBubble {
+            var b = UserBubble(id: "b", text: "x", turnId: turnId, pending: true, queued: true)
+            b.translation = translation
+            return b
+        }
+        XCTAssertTrue(SessionTranslation.offersCancel(bubble(failed)))
+        XCTAssertFalse(SessionTranslation.offersCancel(bubble(failed, turnId: nil)))
+        XCTAssertFalse(SessionTranslation.offersCancel(bubble(translating)))
+        var opening = bubble(failed)
+        opening.opening = true
+        XCTAssertFalse(SessionTranslation.offersCancel(opening))
+    }
+
+    /// A held opening is listed as queued, and keeps its `opening` mark there.
+    func testAQueuedOpeningKeepsItsMarkSoItOffersNoCancel() throws {
+        let rows = try JSONDecoder().decode([QueuedTurnInfo].self, from: Data("""
+        [{"turnId":"t1","kind":"message","placement":"queued","content":"x","opening":true,
+          "translation":{"state":"FAILED","from":"zh-Hans","original":"x"}},
+         {"turnId":"t2","kind":"message","placement":"queued","content":"y",
+          "translation":{"state":"FAILED","from":"zh-Hans","original":"y"}}]
+        """.utf8))
+        var reducer = TranscriptReducer()
+        // First seen in a listing, then reconciled in place by the next one.
+        for _ in 0..<2 {
+            reducer.reconcileQueuedTurns(rows, knownBefore: [])
+            XCTAssertEqual(reducer.state.queued.map(SessionTranslation.offersCancel), [false, true])
+        }
+        reducer.removeWithdrawnSteer(turnId: "t2")
+        XCTAssertEqual(reducer.state.queued.map(\.turnId), ["t1"])
     }
 
     func testTheReplyFoot() {

@@ -23,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import io.orbitd.android.cards.SettingChangedLine
+import io.orbitd.android.cards.settingRow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +76,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** A refresh must establish authority before another write. Late reads cannot undo invalidation. */
 internal class PersonalRecord(private val fetch: suspend () -> JsonElement) {
@@ -158,7 +161,7 @@ internal fun PersonalChoice(label: String, current: String, options: List<Pair<S
         OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
             Text("$label: ${options.firstOrNull { it.first == current }?.second ?: current}")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        OrbitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (value, title) -> DropdownMenuItem(text = { Text(title) }, onClick = {
                 expanded = false; onSelect(value)
             }, enabled = enabled) }
@@ -310,7 +313,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_camera), null, Modifier.padding(7.dp))
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Photo library") }, onClick = {
                     menu = false; library.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 })
@@ -396,13 +399,16 @@ fun NotificationsPreferences(api: ManagementApi, revision: Long) {
         ).forEach { (key, title, hint) ->
             // Absent means on: only the switch that moved is written. The row is the switch, read once by TalkBack.
             val on = (preferences?.get(key) as? JsonPrimitive)?.booleanOrNull != false
-            Row(Modifier.fillMaxWidth().toggleable(value = on, enabled = record.ready, role = Role.Switch) { checked ->
+            Row(Modifier.fillMaxWidth().settingRow(key).toggleable(value = on, enabled = record.ready, role = Role.Switch) { checked ->
                 scope.launch { record.mutate { api.patch("users/me/preferences", buildJsonObject { put(key, checked) }) } }
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, Modifier.weight(1f))
                 Switch(checked = on, onCheckedChange = null, enabled = record.ready)
             }
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingChangedLine(key, record.value as? JsonObject) { k, v ->
+                scope.launch { record.mutate { api.patch("users/me/preferences", buildJsonObject { put(k, v) }) } }
+            }
         }
         Text("Always sent", style = MaterialTheme.typography.titleMedium)
         listOf("Tool approvals", "Projects waiting on you", "Engine sign-outs", "Watch matches").forEach { kind ->

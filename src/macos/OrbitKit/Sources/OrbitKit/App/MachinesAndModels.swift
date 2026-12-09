@@ -18,6 +18,8 @@ public enum MachinesAndModels {
     /// card of their own, with no heading.
     public static let needsYou = "Needs you"
     public static let machines = "Machines"
+    /// The last row of Settings' Machines group on a phone: the Add Runner sheet.
+    public static let addMachine = "Add a machine"
     public static let machinesDetail = "Subscriptions signed in here are spent only by sessions on that machine."
     public static let details = "Details"
     public static let manage = "Manage"
@@ -201,6 +203,28 @@ public enum MachinesAndModels {
         return parts.joined(separator: " · ")
     }
 
+    /// A machine's line while something on it needs a person (docs/mocks/machines-list-quiet-attention, A):
+    /// the slots as `machineLine` gives them, then the first thing in place of the engines' summary — the
+    /// row colours only those words — and "+1" for the rest. No third line. Nil when the list shows nothing
+    /// for it: no item, or the machine is offline (`RunnerAttention.listAttentionLine`'s rule).
+    public struct AttentionLine: Equatable, Sendable {
+        /// "0 / 12 running · ", or empty for a machine with no slots to show.
+        public let lead: String
+        /// "Claude signed out".
+        public let attention: String
+        /// "+1", or nil with one item.
+        public let more: String?
+    }
+
+    public static func attentionLine(_ runner: Runner, items: [RunnerAttentionItem]) -> AttentionLine? {
+        guard RunnerAttention.listAttentionLine(items) != nil, let first = items.first else { return nil }
+        var lead = ""
+        if runner.online == true, let max = runner.maxConcurrent, max > 0 {
+            lead = running(active: runner.activeSessions ?? 0, max: max) + " · "
+        }
+        return AttentionLine(lead: lead, attention: first.short, more: items.count > 1 ? "+\(items.count - 1)" : nil)
+    }
+
     /// A machine's engines in a few words (web's folded card, `summaryOf`): an install or update under way
     /// or failed, the engines not keeping current while it is online, else how many of the engines the page
     /// lists are signed in.
@@ -217,6 +241,7 @@ public enum MachinesAndModels {
             ($0 != .antigravity || runner.antigravity?.googleLogin == .available)
                 && ($0 != .cursor || (RunnerPageFormat.showsCursor(runner)
                                       && cursor != .updateRunner && cursor != .unsupportedPlatform))
+                && ($0 != .grok || reported.contains(where: { $0.engine == "grok" }))
         }
         let shown = reported.filter { health in engines.contains { $0.rawValue == health.engine } }
         let nowMs = RunnerPageFormat.nowMs(now)

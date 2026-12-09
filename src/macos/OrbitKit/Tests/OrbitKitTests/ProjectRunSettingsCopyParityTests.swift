@@ -83,13 +83,16 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         // The request's row, rendered whole and held to the browser's own function part by part.
         let suggestion = ProjectStartSettings(line: .projectBranch, automatic: true, maxConcurrentTasks: 23)
         XCTAssertEqual(StartProject.requestSummary(suggestion),
-                       "The coordinator asked · a project branch · Automatic on · at most 23 at a time")
+                       "The coordinator asked · a project branch · at most 23 at a time")
         XCTAssertEqual(StartProject.requestSummary(ProjectStartSettings(line: .main, automatic: false,
                                                                         maxConcurrentTasks: 1)),
-                       "The coordinator asked · directly into main · Automatic off · at most 1 at a time")
-        for part in ["START_ROW_ASKED,", "runLineInSentence(settings.line, main),",
+                       "The coordinator asked · directly into main · at most 1 at a time")
+        // A request that names no line names none: the start card's one sentence, which the browser declares as START_NO_LINE.
+        XCTAssertEqual(StartProject.requestSummary(ProjectStartSettings(line: nil, automatic: true, maxConcurrentTasks: 23)),
+                       "The coordinator asked · Lands on the project’s branch when a task commits · at most 23 at a time")
+        assertDeclares(web, "START_NO_LINE", StartProject.landsWhenCommits)
+        for part in ["START_ROW_ASKED,", "settings.line ? runLineInSentence(settings.line, main) : START_NO_LINE,",
                      "main: string = mainBranchName(settings.upstreamRef),",
-                     "`${RUN_AUTOMATIC} ${settings.automatic ? 'on' : 'off'}`,",
                      "`at most ${settings.maxConcurrentTasks} at a time`,", "].join(' · ');"] {
             assertSays(web, part, in: Self.words)
         }
@@ -132,7 +135,7 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         let card = try flat(Self.card)
         for rule in ["const line = view.line ?? (graph && planHasDependencies(graph) ? 'PROJECT_BRANCH' : 'MAIN');",
                      "...(view.line === 'PROJECT_BRANCH' && view.ref ? { projectBranchName: `refs/heads/${view.ref}` } : {}),",
-                     "automatic: true,", "maxConcurrentTasks: project.maxConcurrentTasks ?? 1,",
+                     "maxConcurrentTasks: project.maxConcurrentTasks ?? 1,",
                      "mergeCheckCommand: view.mergeCheckCommand ?? null,",
                      "return graph.marks.some((mark) => mark.kind === 'RUN')",
                      "|| graph.edges.some((edge) => live.has(edge.sourceMarkId) && live.has(edge.targetMarkId));",
@@ -142,10 +145,19 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
                      "facts={startProjectFacts(document, false)}"] {
             assertSays(card, rule, in: Self.card)
         }
-        assertSays(card, "{startHowItRunsNote(asked, asked && request.settings.automatic === false)}",
-                   in: Self.card)
+        assertSays(card, "{startHowItRunsNote(asked)}", in: Self.card)
         assertSays(card, "{asked && request.why ? (", in: Self.card)
-        assertSays(card, "{onChatAbout ? (", in: Self.card)
+        // Chat is drawn only where the card was handed somewhere to send it: the whole gated button,
+        // and no second one outside that gate.
+        assertSays(card, """
+                   {onChatAbout ? (
+                               <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
+                                 {OWNER_SEND_BACK_ACTION}
+                               </CardActionButton>
+                             ) : null}
+                   """, in: Self.card)
+        XCTAssertEqual(card.components(separatedBy: "{OWNER_SEND_BACK_ACTION}").count - 1, 1,
+                       "\(Self.card) draws Chat somewhere besides the button gated on onChatAbout")
     }
 
     // MARK: How it runs
@@ -154,8 +166,6 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         let web = try flat(Self.words)
         assertDeclares(web, "START_HOW_IT_RUNS", StartProject.howItRuns)
         assertDeclares(web, "RUN_APPLIES_FROM_NEXT_TASK", RunSettings.appliesFromNextTask)
-        assertDeclares(web, "RUN_ESCALATE_AFTER", RunSettings.escalateAfter)
-        assertDeclares(web, "RUN_ESCALATE_HINT", RunSettings.escalateHint)
         assertDeclares(web, "RUN_SAVE", RunSettings.save)
         assertDeclares(web, "RUN_NOT_SAVED", RunSettings.notSaved)
         assertDeclares(web, "RUN_PAUSE", RunSettings.pause)
@@ -204,35 +214,21 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         XCTAssertEqual(RunSettings.pauseFootnote(pausedAt: nil, now: now), RunSettings.pauseHint)
     }
 
-    /// The escalation window's points and the words for one nobody offered.
-    func testTheEscalationChoicesAreTheWebsOwn() throws {
-        let block = try flat(Self.block)
-        for choice in RunSettings.escalationChoices {
-            assertSays(block, "{ seconds: \(choice.seconds), label: '\(choice.label)' },", in: Self.block)
-        }
-        let points = try NSRegularExpression(pattern: "\\{ seconds: \\d+, label: '")
-        let offered = points.numberOfMatches(in: block, range: NSRange(block.startIndex..., in: block))
-        XCTAssertEqual(offered, RunSettings.escalationChoices.count,
-                       "the browser offers a point this client does not, or the other way round")
-        assertSays(block, "return `${hours} hour${hours === 1 ? '' : 's'}`;", in: Self.block)
-        assertSays(block, "return `${minutes} minute${minutes === 1 ? '' : 's'}`;", in: Self.block)
-        XCTAssertEqual(RunSettings.escalationLabel(3 * 3600), "3 hours")
-        XCTAssertEqual(RunSettings.escalationLabel(3600), "1 hour")
-        XCTAssertEqual(RunSettings.escalationLabel(300), "5 minutes")
-        XCTAssertEqual(RunSettings.escalationOptions(current: 7200), RunSettings.escalationChoices)
-        XCTAssertEqual(RunSettings.escalationOptions(current: 300).last,
-                       RunSettings.EscalationChoice(seconds: 300, label: "5 minutes"),
-                       "a window nobody offered is shown as itself, not snapped to a point")
-    }
-
-    /// The block's rows, in the browser's order — the native block reads them in the same order
-    /// (`ProjectsWiringTests`).
+    /// The block's rows, in the browser's order — Agent-First LANDING replaces dead v1 Merge check
+    /// and Escalate after controls.
     func testTheWebBlockOrdersItsRowsTheWayTheNativeBlockDoes() throws {
         let block = try flat(Self.block)
-        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_AUTOMATIC}</div>", "{RUN_AT_MOST}</div>",
-                     "{RUN_MERGE_CHECK}</div>", "{RUN_ESCALATE_AFTER}</div>", "{paused ? RUN_RESUME : RUN_PAUSE}"]
+        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_COORDINATOR}</div>", "{RUN_AT_MOST}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.SECTION}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.TARGET}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS}</div>",
+                     "{paused ? RUN_RESUME : RUN_PAUSE}"]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the web block lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted())
+        for pruned in ["RUN_ESCALATE_AFTER", "RUN_MERGE_CHECK", "ProjectChangesRow", "LANDING_MODE_COPY"] {
+            XCTAssertFalse(block.contains(pruned), "\(Self.block) must not render dead v1 control \(pruned)")
+        }
     }
 }

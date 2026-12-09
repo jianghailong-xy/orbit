@@ -1,10 +1,13 @@
-import { useState, type JSX, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
+  EyeOutlined,
+  PaperClipOutlined,
   QuestionCircleFilled,
   RightOutlined,
+  UpOutlined,
   RollbackOutlined,
 } from '@ant-design/icons';
 import Markdown from './Markdown';
@@ -18,10 +21,13 @@ import type {
 import { CardActionButton, CardActions } from './CardAction';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { ReviewCard } from './ReviewCard';
+import { AttachmentFile } from './Transcript';
 import { Alert } from './ui/Alert';
+import { Image } from './ui/Image';
 import { Textarea } from './ui/Textarea';
 import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
+import { AttachmentResolverContext } from '../lib/attachmentResolver';
 import { answerRefusedUntranslated } from '../lib/translation';
 import { decisionReceiptAnchor, type ReceiptPlacement } from '../lib/decisionReceipt';
 import { rehypeCodeWords } from '../lib/codeWords';
@@ -30,6 +36,7 @@ import { markdownToPlainText } from '../lib/markdownText';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { ago } from '../lib/watches';
 import { streamPoll } from '../lib/listBudget';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
  * The question a project's coordinator put to the account owner, as a card (mock 5,
@@ -151,6 +158,183 @@ function answerOpenItem(
 }
 
 /**
+ * A picture the coordinator put in the question: `![alt](orbit-attachment:<id>)`, the same Markdown
+ * a reply embeds one with (`file_upload` answers an `orbit-attachment:` link for exactly this).
+ */
+const ATTACHMENT_IMAGE = /!\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+
+export interface QuestionImage {
+  id: string;
+  alt: string;
+}
+
+/**
+ * The question's words, and the pictures it carries.
+ *
+ * The pictures are read from the question the coordinator ASKED (`asked`), not from the text the
+ * card shows: a translation may render `![Option A](orbit-attachment:…)` as `Option A:
+ * orbit-attachment:…` — which is exactly what an owner cannot act on. An attachment id is the same
+ * in every language, so the picture is drawn wherever the words came from. When the shown text
+ * still carries one of those ids (the translation flattened the Markdown), it is taken out of the
+ * prose: the picture now stands where it was, and the id says nothing to the person deciding.
+ */
+export function questionAttachments(asked: string, shown: string = asked): {
+  text: string;
+  images: QuestionImage[];
+} {
+  const images: QuestionImage[] = [];
+  for (const match of asked.matchAll(ATTACHMENT_IMAGE)) {
+    images.push({ id: match[2]!, alt: match[1]!.trim() });
+  }
+  const drawn = new Set(images.map((image) => image.id));
+  const text = shown
+    .replace(ATTACHMENT_IMAGE, '')
+    .replace(/orbit-attachment:([0-9a-zA-Z-]+)/g, (match, id: string) => (drawn.has(id) ? '' : match))
+    // A list item the picture was the whole of keeps its marker pointing at nothing.
+    .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]*$/gm, '')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { text, images };
+}
+
+/** A file the question links: `[name](orbit-attachment:<id> "title")`. */
+const ATTACHMENT_LINK = /\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g;
+/** An id written as bare prose — not a link's target, not inside code. */
+const BARE_ATTACHMENT = /(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)/g;
+const ATTACHED_FILE = 'Attached file';
+
+/**
+ * The files a question links rather than draws (a report, a log), each as a link the card draws as
+ * the transcript's file chip. A coordinator often writes the id bare, and a translation may flatten
+ * `[the report](orbit-attachment:…)` into prose; either way an id is nothing a person can open. The
+ * file's name is read from the question as asked, as the pictures are.
+ */
+export function linkQuestionFiles(asked: string, shown: string = asked): string {
+  const names = new Map<string, string>();
+  for (const match of asked.matchAll(ATTACHMENT_LINK)) {
+    const name = (match[3] ?? match[4] ?? match[1] ?? '').trim();
+    if (name && !names.has(match[2]!)) names.set(match[2]!, name);
+  }
+  return shown.replace(BARE_ATTACHMENT, (_match, lead: string, id: string) => {
+    const name = (names.get(id) ?? ATTACHED_FILE).replace(/[[\]\\]/g, '\\$&');
+    return `${lead}[${name}](orbit-attachment:${id})`;
+  });
+}
+
+/**
+ * The folded card's one line of the question (ReviewCard's `summary`): plain text, so no chip can
+ * stand there — but a raw id must not either. Each attachment link, written or made by
+ * `linkQuestionFiles`, reads as the name the chip would carry: its title, else its text, else
+ * "Attached file".
+ */
+export function questionFilesLead(asked: string, shown: string = asked): string {
+  return linkQuestionFiles(asked, shown).replace(
+    ATTACHMENT_LINK,
+    (_match, text: string, _id: string, double?: string, single?: string) =>
+      (double ?? single ?? '').trim() || text.replace(/\\([[\]\\])/g, '$1'),
+  );
+}
+
+/** Lets an attachment link through to `QuestionLink`; every other URL goes the usual way. */
+function questionUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  return trimmed.startsWith('orbit-attachment:') ? trimmed : referenceUrlTransform(url);
+}
+
+function plainText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  return '';
+}
+
+/** A link in a question: an attached file as its download chip, anything else as a reference. */
+function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element {
+  const href = typeof props.href === 'string' ? props.href.trim() : '';
+  if (href.startsWith('orbit-attachment:')) {
+    const id = href.slice('orbit-attachment:'.length);
+    const name = (typeof props.title === 'string' && props.title.trim()) || plainText(props.children).trim();
+    return <AttachmentFile id={id} name={name || ATTACHED_FILE} />;
+  }
+  return <ReferenceLink {...props} />;
+}
+
+/** One picture, fetched by its attachment id; the tile opens the viewer on tap. */
+function QuestionImageTile({ id, alt }: { id: string; alt: string }): JSX.Element {
+  const resolve = useContext(AttachmentResolverContext);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let made: string | null = null;
+    resolve(id)
+      .then((resolved) => {
+        if (active) {
+          made = resolved;
+          setUrl(resolved);
+        } else {
+          URL.revokeObjectURL(resolved);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, resolve]);
+  // The bytes are gone or unreadable; the chip is what the card can still say about them.
+  if (failed) {
+    return (
+      <Tooltip content={id} delay={TEXT_TOOLTIP_DELAY_MS} mono>
+        <span className="md-image-unavailable">
+          <PaperClipOutlined />
+          <code>{alt || 'Image'}</code>
+        </span>
+      </Tooltip>
+    );
+  }
+  if (!url) return <span className="md-image md-image-loading" />;
+  return (
+    <Image
+      className="md-image"
+      src={url}
+      alt={alt || 'Image'}
+      cover={
+        <span className="chat-image-mask">
+          <EyeOutlined /> Preview
+        </span>
+      }
+    />
+  );
+}
+
+/**
+ * The pictures a question carries: one drawn full width, two or more as tiles abreast, each opening
+ * the viewer. Kept under the words rather than in line with them — a question often IS the choice
+ * between these, and the options and Send answer have to stay one look away.
+ */
+function QuestionImages({ images }: { images: QuestionImage[] }): JSX.Element | null {
+  if (images.length === 0) return null;
+  return (
+    <>
+      <p className="coordinator-question-images-caption">
+        {images.length === 1
+          ? '1 image · tap to open it full size'
+          : `${images.length} images · tap any to open it full size`}
+      </p>
+      <div className={`coordinator-question-images${images.length === 1 ? ' is-single' : ''}`}>
+        {images.map((image, index) => (
+          <QuestionImageTile key={`${image.id}-${index}`} id={image.id} alt={image.alt} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+
+/**
  * What the owner settled on: one of the coordinator's options by index, the Other row this card
  * adds — where the words in the box are the answer rather than a note — or, on a question that
  * recommended none of its options, nothing at all.
@@ -250,6 +434,12 @@ export function CoordinatorQuestionCard({
     );
   }
 
+  // The pictures are drawn from the question as asked, so a translation that flattened the
+  // Markdown cannot take them away; the words are the ones the card shows.
+  const { text: questionText, images: questionImages } = questionAttachments(
+    (original ?? question).question,
+    question.question,
+  );
   const free = question.options.length === 0;
   const trimmed = text.trim();
   const chosenOption = optionIndex(chosen);
@@ -267,15 +457,17 @@ export function CoordinatorQuestionCard({
   };
 
   return (
-    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={question.question}
+    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionFilesLead((original ?? question).question, questionText)}
       meta={`${question.options.length} options · asked ${ago(row.waitingSince, now)}`}
       id={`question-${row.itemId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card coordinator-question">
       <div className="approval-head coordinator-question-head">
         <span className="coordinator-question-heading">{COORDINATOR_QUESTION_HEADING}</span>
-        <span className="criteria-provenance prov-brand" title={FROM_COORDINATOR_TITLE}>
-          {FROM_COORDINATOR}
-        </span>
+        <Tooltip content={FROM_COORDINATOR_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance prov-brand">
+            {FROM_COORDINATOR}
+          </span>
+        </Tooltip>
       </div>
       <div className="approval-body is-questions coordinator-question-body">
         {/* The question as the coordinator wrote it — the same Markdown the approval cards render
@@ -284,12 +476,13 @@ export function CoordinatorQuestionCard({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={questionUrlTransform}
+            components={{ a: QuestionLink }}
           >
-            {question.question}
+            {linkQuestionFiles((original ?? question).question, questionText)}
           </Markdown>
         </div>
+        <QuestionImages images={questionImages} />
         <QuestionOptions
           name={`question-${row.itemId}`}
           options={question.options}
@@ -401,6 +594,8 @@ export const YOU_WITHDREW = 'You withdrew it';
 export const YOUR_NOTE = 'Your note';
 /** The card's last row. */
 export const VIEW_DETAILS = 'View details';
+/** The expanded card's last row, folding it back (board card-ui-polish ③). */
+export const HIDE_DETAILS = 'Hide details';
 
 const withdrawn = (record: ProjectClosedQuestion): boolean => record.resolution === 'WITHDRAWN';
 
@@ -593,57 +788,63 @@ export function AnsweredQuestionCard({
   const said = isWithdrawn ? null : wordsOf(record);
   const { question } = record;
   const choseOther = option === null && said !== null && question.options.length > 0;
+  // Opened in place, not in a sheet (board card-ui-polish ③): the record stays in the conversation
+  // it belongs to, and the reader keeps reading around it.
   return (
-    <ReviewCard
-      title={heading}
-      summary={lead}
-      id={`question-record-${record.itemId}`}
-      open={open}
-      onOpenChange={setOpen}
-      preview={{
-        className: `answered-question-card${isWithdrawn ? ' is-withdrawn' : ''}${handover?.queued ? ' is-queued' : ''}`,
-        content: (
-          <>
-            <span className="answered-question-head">
-              <span className="answered-question-icon" aria-hidden="true"><QuestionCircleFilled /></span>
-              <span className="answered-question-heading">{heading}</span>
-              <span className="answered-question-time">{decisionReceiptTime(record.resolvedAt, now)}</span>
-            </span>
-            <span className="answered-question-lead">{lead}</span>
-            {lines.answer ? (
-              <span className="answered-question-answer">
-                <span className="answered-question-tick" aria-hidden="true"><CheckCircleFilled /></span>
-                <span>{lines.answer}</span>
-              </span>
-            ) : null}
-            {lines.note ? <span className="answered-question-note">{lines.note}</span> : null}
-            {lines.waiting ? (
-              <span className="answered-question-waiting">
-                <ClockCircleOutlined aria-hidden="true" /> {lines.waiting}
-              </span>
-            ) : null}
-            {handover?.queued ? (
-              <span className="answered-question-waiting">
-                <ClockCircleOutlined aria-hidden="true" /> {QUEUED_FOR_COORDINATOR}
-              </span>
-            ) : null}
-            {handover?.notice ? <span className="answered-question-waiting">{handover.notice}</span> : null}
-            {lines.withdrew ? <span className="answered-question-withdrew">{lines.withdrew}</span> : null}
-            {lines.reason ? <span className="answered-question-reason">{lines.reason}</span> : null}
-            <span className="answered-question-open">
-              {VIEW_DETAILS}
-              <RightOutlined aria-hidden="true" />
-            </span>
-          </>
-        ),
-      }}
-    >
-      <div className="approval-card coordinator-question answered-question" data-question-record={record.itemId}>
+    <div className={`review-card answered-question-inline${open ? ' is-open' : ''}`} id={`question-record-${record.itemId}`}>
+      <button
+        type="button"
+        className={`review-card-preview answered-question-card${isWithdrawn ? ' is-withdrawn' : ''}${handover?.queued ? ' is-queued' : ''}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="answered-question-head">
+          <span className="answered-question-icon" aria-hidden="true"><QuestionCircleFilled /></span>
+          <span className="answered-question-heading">{heading}</span>
+          <span className="answered-question-time">{decisionReceiptTime(record.resolvedAt, now)}</span>
+        </span>
+        <span className="answered-question-lead">{lead}</span>
+        {lines.answer ? (
+          <span className="answered-question-answer">
+            <span className="answered-question-tick" aria-hidden="true"><CheckCircleFilled /></span>
+            <span>{lines.answer}</span>
+          </span>
+        ) : null}
+        {lines.note ? <span className="answered-question-note">{lines.note}</span> : null}
+        {lines.waiting ? (
+          <span className="answered-question-waiting">
+            <ClockCircleOutlined aria-hidden="true" /> {lines.waiting}
+          </span>
+        ) : null}
+        {handover?.queued ? (
+          <span className="answered-question-waiting">
+            <ClockCircleOutlined aria-hidden="true" /> {QUEUED_FOR_COORDINATOR}
+          </span>
+        ) : null}
+        {handover?.notice ? <span className="answered-question-waiting">{handover.notice}</span> : null}
+        {lines.withdrew ? <span className="answered-question-withdrew">{lines.withdrew}</span> : null}
+        {lines.reason ? <span className="answered-question-reason">{lines.reason}</span> : null}
+        {open ? null : (
+          <span className="answered-question-open">
+            {VIEW_DETAILS}
+            <RightOutlined aria-hidden="true" />
+          </span>
+        )}
+      </button>
+      {/* Mounted while folded, as the sheet kept it: what a test or the page reads off the record does
+          not depend on whether it is open. */}
+      <div
+        className="approval-card coordinator-question answered-question"
+        data-question-record={record.itemId}
+        hidden={!open}
+      >
         <div className="approval-body is-questions coordinator-question-body">
           <div className="answered-question-provenance">
-            <span className="criteria-provenance prov-brand" title={FROM_COORDINATOR_TITLE}>
-              {FROM_COORDINATOR}
-            </span>
+            <Tooltip content={FROM_COORDINATOR_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="criteria-provenance prov-brand">
+                {FROM_COORDINATOR}
+              </span>
+            </Tooltip>
             <span className="answered-question-asked">{`asked ${decisionReceiptTime(record.askedAt, now)}`}</span>
           </div>
           {/* The question as it was asked, in the Markdown the open card renders it in. */}
@@ -651,10 +852,10 @@ export function AnsweredQuestionCard({
             <Markdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeCodeWords]}
-              urlTransform={referenceUrlTransform}
-              components={{ a: ReferenceLink }}
+              urlTransform={questionUrlTransform}
+              components={{ a: QuestionLink }}
             >
-              {question.question}
+              {linkQuestionFiles(question.question)}
             </Markdown>
           </div>
           {question.options.map((offered, index) => (
@@ -691,7 +892,11 @@ export function AnsweredQuestionCard({
             </span>
           ) : null}
         </div>
+        <button type="button" className="answered-question-hide" aria-expanded onClick={() => setOpen(false)}>
+          {HIDE_DETAILS}
+          <UpOutlined aria-hidden="true" />
+        </button>
       </div>
-    </ReviewCard>
+    </div>
   );
 }

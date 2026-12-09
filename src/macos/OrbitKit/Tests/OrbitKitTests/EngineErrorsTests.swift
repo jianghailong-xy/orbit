@@ -35,12 +35,27 @@ final class EngineErrorsTests: XCTestCase {
         let blocked = "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare"
         let reset = "Failed to authenticate. API Error: 403 ECONNRESET: The socket connection was closed unexpectedly. "
             + "For more information, pass `verbose: true` in the second argument to fetch()"
+        // DashScope's gateway timing out on its upstream, under a 406 that is not about the request.
+        let timedOut = "API Error: 406 Post \"https://dashscope-intl.aliyuncs.com/apps/anthropic/v1/messages\": read tcp "
+            + "[fdbd:dc53:2a:630::37]:38248->[64:ff9b::2fec:75bf]:443: read: connection timed out"
+        XCTAssertTrue(EngineErrors.isConnectionFailureText(timedOut))
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(timedOut))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("API Error: 406 Not Acceptable"))
         for text in [blocked, reset] {
             XCTAssertTrue(EngineErrors.isConnectionFailureText(text))
             XCTAssertTrue(EngineErrors.isRetryableApiErrorText(text))
             XCTAssertFalse(EngineAuth.isAuthErrorText(text))
         }
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("Failed to authenticate. API Error: 403 Request not allowed"))
+        // Antigravity losing the connection to Google before the model answered is retried; Google's own
+        // refusal, which carries a status, is not.
+        let dropped = "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(dropped))
+        XCTAssertTrue(EngineErrors.isDroppedConnectionErrorText("  " + dropped))
+        XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.droppedConnectionErrorPrefix))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"" + dropped + "\"."))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(nil))
         XCTAssertFalse(EngineErrors.isConnectionFailureText("API Error: 403 Attention Required!"),
                        "every marker of a group has to appear")
         // Anchored like the other classifications: a reply that merely quotes one is an ordinary
@@ -124,8 +139,14 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertTrue(EngineErrors.isUsageLimitErrorText("You've hit your weekly limit · resets 1pm (UTC)"))
         XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
             "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage"))
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
+            "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."))
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
+            "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"))
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
             "I checked the logs and the run failed because the account had hit your usage limit yesterday."))
+        XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
+            "The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /// Three spaced attempts, then the session goes back to the user rather than spending more of

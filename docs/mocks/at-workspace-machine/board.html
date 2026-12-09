@@ -1,0 +1,234 @@
+<!doctype html>
+<!-- Design board (2026-12-01): @ also names a workspace or a machine. Owner's choices before drawing:
+     the agent receives a facts block (like a session), and one @ menu holds three groups.
+     Drawn from the shipped tokens in src/web/src/index.css. Sample names; render with /mnt/tmp/abm/render.mjs. -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Orbit · @ 工作区与机器</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  body { margin: 0; background: #e9ebef; }
+  .board { width: 1480px; padding: 36px 40px 44px; background: #e9ebef; font: 14px/1.6 Inter, "Noto Sans SC", sans-serif; color: var(--text-1); }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lede { margin: 0 0 24px; font-size: 13px; color: var(--text-2); }
+  .card { background: #fff; border-radius: 14px; padding: 22px 26px 24px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .card + .card { margin-top: 22px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 5px; background: #eef0f3; color: var(--text-2); font-size: 12px; font-weight: 600; margin-right: 8px; }
+  .tag.rec { background: #e8f7ee; color: #16833a; }
+  .h { display: flex; align-items: center; margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 30px; align-items: start; }
+  .stage { position: relative; height: 560px; background: var(--bg-subtle); border-radius: 10px; box-shadow: 0 0 0 1px rgba(15,23,42,.08); }
+  .stage.short { height: 470px; }
+  .comp { position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 10px 14px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-raised); font-size: 15px; }
+  .comp .caret { display: inline-block; width: 1.5px; height: 17px; background: var(--text-1); vertical-align: -3px; margin-left: 1px; }
+  .comp-foot { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--text-3); }
+  .send { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+  .menu { position: absolute; left: 24px; bottom: 104px; width: 520px; padding: 6px; border-radius: 12px; background: var(--bg-raised);
+          border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(15,23,42,.12), 0 1px 3px rgba(15,23,42,.08); }
+  .mh { display: flex; justify-content: space-between; padding: 6px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+  .mh .q { font-weight: 400; }
+  .mg { padding: 8px 12px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+  .mg + .row { margin-top: 0; }
+  .sep { height: 1px; background: var(--border-subtle); margin: 4px 8px; }
+  .row { display: grid; grid-template-columns: 14px minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 6px 12px; border-radius: 8px; }
+  .row.on { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+  .row .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t mark { background: none; color: var(--brand); font-weight: 600; }
+  .row .s { font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .w { text-align: right; font-size: 12.5px; color: var(--text-3); line-height: 1.5; }
+  .row .w b { display: block; font-weight: 600; }
+  .run { color: var(--brand); } .bad { color: var(--error); } .ok { color: #16833a; } .wait { color: var(--warning); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); opacity: .55; justify-self: center; }
+  .dot.run { background: var(--brand); opacity: 1; }
+  .ic { width: 14px; height: 14px; color: var(--text-3); }
+  .ic.ok { color: #16833a; } .ic.bad { color: var(--error-solid); }
+  .mf { display: flex; gap: 14px; padding: 8px 12px 4px; border-top: 1px solid var(--border-subtle); margin-top: 4px; font-size: 12px; color: var(--text-3); }
+  .mf kbd { font: 11px Inter, sans-serif; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }
+  .mf .r { margin-left: auto; }
+  .chip { display: inline; padding: 1px 6px; border-radius: 6px; white-space: nowrap; color: var(--brand);
+          background: color-mix(in srgb, var(--brand) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent); }
+  .notes { margin: 14px 0 0; padding: 12px 16px; list-style: none; background: #f5f6f8; border-radius: 8px; font-size: 13px; line-height: 1.8; color: #3f4652; }
+  .notes li { display: flex; gap: 8px; } .notes li + li { margin-top: 6px; }
+  .notes b { color: var(--text-1); }
+  .n { flex: none; width: 20px; height: 20px; margin-top: 3px; border-radius: 50%; background: #16833a; color: #fff; font: 700 12px/20px Inter; text-align: center; }
+  .n.o { background: var(--warning-solid); }
+  .mk { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #16833a; color: #fff; font: 700 12px/20px Inter; text-align: center; box-shadow: 0 0 0 2px #fff; z-index: 3; }
+  .mk.o { background: var(--warning-solid); }
+  .bub { position: absolute; right: 18px; top: 18px; max-width: 78%; padding: 9px 13px; border-radius: 14px; background: var(--brand-tint); font-size: 14px; }
+  .meta { position: absolute; right: 22px; top: 96px; font-size: 12px; color: var(--text-3); }
+  pre.blk { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--bg-sunken); border: 1px solid var(--border-subtle);
+            font: 12px/1.7 "JetBrains Mono", monospace; color: var(--text-2); white-space: pre; overflow: hidden; }
+  pre.blk + pre.blk { margin-top: 12px; }
+  pre.blk .k { color: var(--text-3); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: top; }
+  th { font-size: 12px; color: var(--text-3); font-weight: 600; }
+  td code, li code { font: 12px "JetBrains Mono", monospace; background: #f0f2f5; padding: 0 4px; border-radius: 4px; }
+  .ask { padding: 14px 18px; border-radius: 8px; background: #fff8e6; border: 1px solid #f5d79e; font-size: 13px; line-height: 1.85; color: #5c4210; }
+  .ask + .ask { margin-top: 12px; }
+  .ask b { color: #3d2b08; } .ask .rec { color: #16833a; font-weight: 700; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="ws" viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="mc" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 14h6M8 11v3" stroke="currentColor" stroke-width="1.4"/></symbol>
+</svg>
+<div class="board">
+  <h1>@ 也能点名工作区和机器</h1>
+  <p class="lede">你已定：① agent 收到一段事实（和会话一样，服务端发送时展开）；② 一个 @ 菜单，分三组。下面是样子、agent 收到什么、规则和要改的文件。名字是示例；说明写中文，界面文案是英文。</p>
+
+  <!-- ── 1. the menu ─────────────────────────────────────────────── -->
+  <div class="card">
+    <div class="h"><span class="tag">菜单</span>你截图里的那一刻：输入 <code>@orbit-ws01</code></div>
+    <div class="cols">
+      <div>
+        <div class="h"><span class="tag">现在</span>只搜会话，工作区本身选不到</div>
+        <div class="stage">
+          <div class="menu">
+            <div class="mh"><span>Sessions</span><span class="q">matching “orbit-ws01”</span></div>
+            <div class="row on"><span class="dot run"></span><span><div class="t">AI First 接入设计讨论</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="row"><span class="dot run"></span><span><div class="t">单用户网盘容量限制咨询</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="row"><span class="dot"></span><span><div class="t">Remove the tool_call table</div><div class="s">orbit-ws01</div></span><span class="w">now</span></div>
+            <div class="row"><span class="dot"></span><span><div class="t">Gemini 用量方向相反</div><div class="s">orbit-ws01</div></span><span class="w">1m</span></div>
+            <div class="row"><span class="dot run"></span><span><div class="t">Agent 申请云端 Docker 容器方案</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="mf"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> insert</span><span><kbd>esc</kbd> close</span><span class="r">Paste a session link to reference it</span></div>
+          </div>
+          <div class="comp">@orbit-ws01<span class="caret"></span><div class="comp-foot"><span>＋ &nbsp; Auto</span><span class="send">↑</span></div></div>
+          <span class="mk o" style="left:22px;top:176px">1</span>
+        </div>
+        <ul class="notes"><li><span class="n o">1</span><span>打出工作区名，菜单只列它里面的会话（按 sub 行匹配上的）。<b>想说的是「这个工作区」本身，却只能挑一个会话</b>，或者 Esc 掉当普通文字发出去，agent 收到的只是一串名字。</span></li></ul>
+      </div>
+      <div>
+        <div class="h"><span class="tag rec">建议</span>同一个菜单，名字对上的工作区、机器排在会话前面</div>
+        <div class="stage">
+          <div class="menu">
+            <div class="mh"><span>Matching “orbit-ws01”</span><span class="q"></span></div>
+            <div class="mg">Workspaces</div>
+            <div class="row on"><svg class="ic ok"><use href="#ws"/></svg><span><div class="t"><mark>orbit-ws01</mark></div><div class="s">on hpc · /root/orbit</div></span><span class="w"><b class="run">4 running</b>now</span></div>
+            <div class="mg">Machines</div>
+            <div class="row"><svg class="ic ok"><use href="#mc"/></svg><span><div class="t">hpc</div><div class="s">Runs orbit-ws01 and 5 more · Linux</div></span><span class="w"><b class="ok">Online</b>5 of 8 slots</span></div>
+            <div class="mg">Sessions</div>
+            <div class="row"><span class="dot run"></span><span><div class="t">AI First 接入设计讨论</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="row"><span class="dot run"></span><span><div class="t">单用户网盘容量限制咨询</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="row"><span class="dot"></span><span><div class="t">Remove the tool_call table</div><div class="s">orbit-ws01</div></span><span class="w">now</span></div>
+            <div class="mf"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> insert</span><span><kbd>esc</kbd> close</span><span class="r">Paste a session link to reference it</span></div>
+          </div>
+          <div class="comp">@orbit-ws01<span class="caret"></span><div class="comp-foot"><span>＋ &nbsp; Auto</span><span class="send">↑</span></div></div>
+          <span class="mk" style="left:14px;top:74px">1</span>
+          <span class="mk" style="left:14px;top:160px">2</span>
+          <span class="mk" style="left:14px;top:226px">3</span>
+          <span class="mk" style="left:536px;top:96px">4</span>
+        </div>
+        <ul class="notes">
+          <li><span class="n">1</span><span><b>三组，固定顺序：Workspaces → Machines → Sessions</b>，空的组不画。工作区、机器各最多 3 行（你只有十来个，名字一对上就是你要的），会话剩下的位置，总数仍是 8 行。上下键跨组连续走。</span></li>
+          <li><span class="n">2</span><span><b>标记用图标区分种类</b>：工作区是文件夹，机器是显示器，颜色表示在线（绿）/ 离线（红）；会话仍是圆点，项目仍是方块。第二行说它在哪：工作区写「on 机器 · 目录」，机器写「Runs 哪些工作区 · 系统」。</span></li>
+          <li><span class="n">3</span><span><b>按名字搜，不加前缀</b>。工作区、机器的列表本来就在客户端缓存里（侧栏在用），前端直接过滤，不发新请求；会话照旧走 <code>/sessions/search</code>。</span></li>
+          <li><span class="n">4</span><span>右侧：工作区写正在跑几个（没有就只写时间）；机器写 <b class="ok">Online</b> 和槽位占用，离线写 <b class="bad">Offline</b> 和最后心跳时间。</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 2. blank @, offline, sent ───────────────────────────────── -->
+  <div class="card">
+    <div class="h"><span class="tag">细节</span>空的 @、离线机器、发出去之后</div>
+    <div class="cols" style="grid-template-columns: 1fr 1fr 1fr; gap: 22px">
+      <div>
+        <div class="h" style="font-size:14px"><span class="tag rec">建议</span>空的 @：不变，只列最近会话</div>
+        <div class="stage short">
+          <div class="menu" style="width:410px;left:14px">
+            <div class="mh"><span>Recent sessions</span></div>
+            <div class="row on"><span class="dot run"></span><span><div class="t">AI First 接入设计讨论</div><div class="s">orbit-ws01</div></span><span class="w"><b class="run">Running</b>now</span></div>
+            <div class="row"><span class="dot"></span><span><div class="t">Deploy main to staging</div><div class="s">orbit-prod</div></span><span class="w">12m</span></div>
+            <div class="row"><span class="dot"></span><span><div class="t">优化 Task 卡片渲染效果</div><div class="s">orbit-ws01</div></span><span class="w">3h</span></div>
+            <div class="mf"><span><kbd>↵</kbd> insert</span><span class="r">Type a workspace or machine name too</span></div>
+          </div>
+          <div class="comp">@<span class="caret"></span><div class="comp-foot"><span>＋ &nbsp; Auto</span><span class="send">↑</span></div></div>
+        </div>
+        <ul class="notes"><li><span class="n">5</span><span>工作区、机器只在<b>打了字</b>之后出现：空 @ 时最常点名的仍是会话。底部提示换成「Type a workspace or machine name too」，让人知道能这样用。</span></li></ul>
+      </div>
+      <div>
+        <div class="h" style="font-size:14px"><span class="tag rec">建议</span>输入 <code>@mac</code>：离线也能选</div>
+        <div class="stage short">
+          <div class="menu" style="width:410px;left:14px">
+            <div class="mh"><span>Matching “mac”</span></div>
+            <div class="mg">Workspaces</div>
+            <div class="row on"><svg class="ic bad"><use href="#ws"/></svg><span><div class="t">orbit-<mark>mac</mark>os</div><div class="s">on mac-mini (offline) · ~/orbit</div></span><span class="w">Yesterday</span></div>
+            <div class="mg">Machines</div>
+            <div class="row"><svg class="ic bad"><use href="#mc"/></svg><span><div class="t"><mark>mac</mark>-mini</div><div class="s">Runs orbit-macos · macOS</div></span><span class="w"><b class="bad">Offline</b>2h</span></div>
+            <div class="mf"><span><kbd>↵</kbd> insert</span><span class="r">Paste a session link to reference it</span></div>
+          </div>
+          <div class="comp">为什么 @mac<span class="caret"></span><div class="comp-foot"><span>＋ &nbsp; Auto</span><span class="send">↑</span></div></div>
+        </div>
+        <ul class="notes"><li><span class="n">6</span><span>离线的照样列出、照样能选——「这台机器为什么掉线」正是常见问法。机器离线时，它上面的工作区图标也是红的，第二行写明「(offline)」。组顺序仍固定：Workspaces → Machines → Sessions。</span></li></ul>
+      </div>
+      <div>
+        <div class="h" style="font-size:14px"><span class="tag rec">建议</span>插入成 chip，发出去和会话一样</div>
+        <div class="stage short">
+          <div class="bub">看下 <span class="chip">@orbit-ws01</span> 为什么在 <span class="chip">@hpc</span> 上排队不跑</div>
+          <div class="meta">⊕ Orbit attached: 1 workspace, 1 machine</div>
+          <div class="comp" style="color:var(--text-3)">Message…<div class="comp-foot"><span>＋ &nbsp; Auto</span><span class="send">↑</span></div></div>
+        </div>
+        <ul class="notes"><li><span class="n">7</span><span>框里存 <code>@orbit-ws01</code> + 它的 id；发出时变成 <code>[@orbit-ws01](orbit-workspace:&lt;id&gt;)</code>、<code>[@hpc](orbit-machine:&lt;id&gt;)</code>。气泡里画成 chip，底下一行灰字 <i>Orbit attached</i>，和会话、项目同一套。</span></li></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 3. what the agent receives ─────────────────────────────── -->
+  <div class="card">
+    <div class="h"><span class="tag rec">建议</span>agent 收到什么（投递时现查，和 &lt;referenced-session&gt; 同格式）</div>
+    <div class="cols">
+      <div>
+<pre class="blk"><span class="k">&lt;referenced-workspace id="2Nui3Ffg7CwRJnojIaW4oX"&gt;</span>
+  Name        orbit-ws01
+  Machine     hpc · online (this runner)
+  Directory   /root/orbit · git · worktrees on · 112 GB free
+  Defaults    Claude Opus 5.5 · effort high
+  Sessions    4 running, 1 waiting on you, 2 queued for a slot
+  Latest      "AI First 接入设计讨论" (id 35A…) running, now
+  Limits      3 concurrent tasks · subagents on (8)
+  Read more   agent_list for its settings; session_list for its sessions.
+<span class="k">&lt;/referenced-workspace&gt;</span></pre>
+        <ul class="notes"><li><span class="n">8</span><span>回答「这个工作区现在怎么样、在哪台机器、为什么不跑」：机器和是否在线、目录状态、默认模型、正在跑/排队/等你的会话数、最近一个会话、并发上限。<b>不放</b>环境变量、系统提示词、账号——这些是配置细节，且可能含密钥。</span></li></ul>
+      </div>
+      <div>
+<pre class="blk"><span class="k">&lt;referenced-machine id="34yq7…"&gt;</span>
+  Name        hpc (hostname hpc-01) · Linux x64
+  State       online · last heartbeat 12s ago · runner 0.1.261 (latest)
+  Slots       5 of 8 busy (burst 10) · 2 sessions waiting for a slot
+  Workspaces  6: orbit-ws01, orbit-ws04, orbit-data, orbit-prod, …
+  Engines     Claude 2.4.1, Codex 0.98 · 3 Claude accounts, 1 paused
+  Disk        min free 10 GB · repos root /root/repos
+  Read more   runner_list for its full state; agent_list for its workspaces.
+<span class="k">&lt;/referenced-machine&gt;</span></pre>
+        <ul class="notes"><li><span class="n">9</span><span>回答「这台机器能不能干活」：在线、心跳、版本是否落后、槽位占用和排队、上面的工作区、引擎和账号是否被暂停。<b>离线时</b> State 写「offline since …」，Slots 那行省掉。</span></li></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 4. rules, files, decisions ─────────────────────────────── -->
+  <div class="card">
+    <div class="cols">
+      <div>
+        <div class="h"><span class="tag">实现</span>要改的地方（分三步，每步可单独上线）</div>
+        <table>
+          <tr><th>步</th><th>做什么</th><th>文件</th></tr>
+          <tr><td>1 服务端</td><td>新增两种引用 <code>workspace</code>、<code>machine</code>：识别 <code>orbit-workspace:</code> / <code>orbit-machine:</code>，只解析发送者自己的；生成上面两段事实，计入每条消息 8 个的上限；link-previews 返回名字和在线状态</td><td><code>apiserver/src/tasks/reference-expansion.ts</code>、link-previews、<code>shared</code> 的 LINK_PREVIEW_KINDS、spec</td></tr>
+          <tr><td>2 Web</td><td>@ 菜单分组、图标、过滤缓存里的工作区/机器；chip 和气泡渲染两种新 kind；空 @ 提示文案</td><td><code>WorkspaceView.tsx</code>、<code>ComposerRefMenu.tsx</code>、<code>composerRefs.ts</code>、<code>orbitLink.ts</code>、<code>index.css</code>、测试</td></tr>
+          <tr><td>3 iOS / Android</td><td>先只做<b>气泡里的 chip</b>（不认识的 kind 现在会显示成原始链接）；它们的 @ 菜单另开任务跟上</td><td>OrbitKit 链接解析、Android 链接解析</td></tr>
+        </table>
+        <ul class="notes" style="margin-top:12px"><li><span class="n">✓</span><span>验收：输入 <code>@orbit-ws01</code> 第一行是工作区；选中发出后 agent 的第一轮不调 <code>agent_list</code>/<code>runner_list</code> 就能答出机器和在线状态；别人的工作区 id 当普通文字；离线机器的事实块正确。</span></li></ul>
+      </div>
+      <div>
+        <div class="h"><span class="tag" style="background:#fff3d6;color:#8a5a00">待你定</span>三个小决定（绿色是建议）</div>
+        <div class="ask"><b>A. 链接里的名字</b>：<span class="rec">建议 <code>orbit-workspace:</code> / <code>orbit-machine:</code></span>，和界面上的词一致。另一选择：沿用 MCP 工具的 <code>orbit-agent:</code> / <code>orbit-runner:</code>，agent 读起来和工具名对得上，但人看到的词不一样。</div>
+        <div class="ask"><b>B. 空的 @ 要不要也列「这个会话所在的工作区和机器」</b>：<span class="rec">建议不列</span>（图 5），空 @ 保持最近会话。另一选择：在最近会话上方加一组，各一行。</div>
+        <div class="ask"><b>C. iOS / Android 这次做到哪</b>：<span class="rec">建议只做气泡里的 chip</span>（第 3 步），菜单另开任务。另一选择：三端菜单一起做，周期长一倍左右。</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

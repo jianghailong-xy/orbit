@@ -103,19 +103,11 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             ("runLineMainHint", RunSettings.lineMainHint(main)),
             ("automaticHintProjectBranch", RunSettings.automaticHint(.projectBranch, main: main)),
             ("automaticHintMain", RunSettings.automaticHint(.main, main: main)),
-            ("runMergeCheckHint", RunSettings.mergeCheckHint(main)),
-            ("runNoMergeCheckWarning", RunSettings.noMergeCheckWarning(main)),
             ("runAutomaticSays, on, checked",
-             RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: true, main: main)),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: main)),
             ("runAutomaticSays, on, unchecked",
-             RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false, main: main)),
-            ("runAutomaticSays, on, directly", RunSettings.automaticSays(automatic: true, line: .main,
-                                                                          hasMergeCheck: true, main: main)),
-            ("runAutomaticSays, off", RunSettings.automaticSays(automatic: false, line: .projectBranch,
-                                                                 hasMergeCheck: true, main: main)),
-            ("runAutomaticSays, off, directly", RunSettings.automaticSays(automatic: false, line: .main,
-                                                                          hasMergeCheck: false, main: main)),
-            ("startMergingInto", StartProject.mergingInto(main)),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false, main: main)),
+            ("runAutomaticSays, on, directly", RunSettings.automaticSays(line: .main, hasMergeCheck: true, main: main)),
             ("startEachMergeInto", StartProject.eachMergeInto(main)),
             ("runLineInSentence", RunSettings.lineInSentence(.main, main: main)),
             ("runPauseHint", RunSettings.pauseHint(main)),
@@ -140,9 +132,14 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             assertSays(web, part, in: Self.words)
         }
         let card = try flat(Self.card)
-        // Offered only where the read says the project has a repository …
-        assertSays(card, "upstream: standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,",
-                   in: Self.card)
+        // Offered for Agent-First landingPolicy requests (Target / `Lands into`), or for legacy
+        // requests where the request names a line and the read says the project has a repository
+        // (a legacy request with no line has no main branch row, P-M2) …
+        assertSays(card, """
+            upstream: lp
+                  ? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)
+                  : (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),
+            """, in: Self.card)
         // … sent as a full ref whenever the card offered one …
         assertSays(card, "...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),", in: Self.card)
         // … and the owner's own Start… keeps the branch the project stands on.
@@ -153,7 +150,7 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         assertSays(card, "{draft.upstream !== null ? (", in: Self.card)
         assertSays(card, "{lastMainBranch && draft.upstream === lastMainBranch.branch ? (", in: Self.card)
         assertSays(card, "{runLastChoiceFor(lastMainBranch.repository)}", in: Self.card)
-        let order = ["<span>{RUN_TASKS_LAND_ON}</span>", "<span>{RUN_MAIN_BRANCH}</span>", "<span>{RUN_MERGE_CHECK}</span>"]
+        let order = ["<span>{RUN_TASKS_LAND_ON}</span>", "<span>{RUN_MAIN_BRANCH}</span>"]
         let at = order.map { card.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web card lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted(), "Main branch sits under Tasks land on")
@@ -202,8 +199,8 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             "\(RunSettings.mainBranchHint) \(RunSettings.mainBranchRemembers("Qzrepo"))")
         assertSays(block, "{view.locked && repository === null ? (", in: Self.block)
         assertSays(block, "{repository !== null && draft.upstream !== null ? (", in: Self.block)
-        // Under Tasks land on, over Automatic.
-        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_MAIN_BRANCH}</div>", "{RUN_AUTOMATIC}</div>"]
+        // Under Tasks land on, over Coordinator.
+        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_MAIN_BRANCH}</div>", "{RUN_COORDINATOR}</div>"]
         let at = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web block lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted())
@@ -212,7 +209,5 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         assertSays(block, "runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH)", in: Self.block)
         assertSays(block, "{runLineMain(main)}", in: Self.block)
         assertSays(block, "{runLineMainHint(main)}", in: Self.block)
-        assertSays(block, "{runMergeCheckHint(main)}", in: Self.block)
-        assertSays(block, "{runNoMergeCheckWarning(main)}", in: Self.block)
     }
 }

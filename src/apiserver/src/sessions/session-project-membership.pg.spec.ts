@@ -6,6 +6,7 @@ import { type INestApplication, Module } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { type PrismaClient, Prisma, ProjectStatus } from '@prisma/client';
+import { isReleasedStatus } from '../common/session-release';
 import { ControlEventType, type SessionProjectMembership, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 import { filter, firstValueFrom, timeout } from 'rxjs';
@@ -23,6 +24,8 @@ import { MergeReceiptService } from './merge-receipt.service';
 import { sessionInProjectSql, sessionProjectMembershipSql } from './session-project-membership';
 import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
+import type { SessionFixture } from '../test-support/session-word';
+import { turnStateOfWord } from './session-turn-state';
 
 /**
  * The membership contract in docs/session-list-projects-design.md §2/§3.1/§3.2, against the migrated
@@ -144,11 +147,15 @@ async function world(label: string): Promise<World> {
   return { h, ownerId, bearer, project };
 }
 
-async function session(w: World, fields: Partial<Prisma.SessionUncheckedCreateInput> = {}): Promise<string> {
+async function session(w: World, fields: SessionFixture = {}): Promise<string> {
+  const { status: fixtureStatus = 'AWAITING_INPUT', ...fieldsFacts } = fields;
   const row = await w.h.db.session.create({
     data: {
       ownerId: w.ownerId, creatorId: w.ownerId, title: 'membership session', prompt: 'p',
-      status: 'AWAITING_INPUT', dispatchOrigin: 'USER', ...fields,
+      turnState: turnStateOfWord(fixtureStatus), dispatchOrigin: 'USER', ...fieldsFacts,
+      ...(isReleasedStatus(fixtureStatus) ? {
+        finishedAt: fields.finishedAt ?? new Date(),
+      } : {}),
     },
   });
   return row.id;
@@ -342,15 +349,15 @@ for (const role of DIRECT_ROLES) {
 }
 
 for (const rootRole of DIRECT_ROLES) {
-  test(`CHILD inherits its ${rootRole} root's project across all three readers`, { skip }, async () => {
+  test(`a session spawned under a ${rootRole} root does not inherit its project on any reader`, { skip }, async () => {
     const w = await world(`child-${rootRole}`);
     const rootId = await directSession(w, rootRole);
     await w.h.db.session.update({ where: { id: rootId }, data: { rootSessionId: rootId } });
     await assertEverywhere(w, rootId, rootRole);
     const id = await session(w, { rootSessionId: rootId, parentSessionId: rootId, spawnDepth: 1 });
-    await assertEverywhere(w, id, 'CHILD');
+    await assertEverywhere(w, id, null);
     const grandchild = await session(w, { rootSessionId: rootId, parentSessionId: id, spawnDepth: 2 });
-    await assertEverywhere(w, grandchild, 'CHILD');
+    await assertEverywhere(w, grandchild, null);
   });
 }
 
@@ -532,7 +539,7 @@ test('a LANDING member is in no workspace tally', { skip }, async () => {
   // in an ordinary session is its row, and LS6 says a landing is in no workspace tally at all.
   await w.h.db.session.update({
     where: { id: sessionId },
-    data: { workspaceId: workspace.id, engineTurnActive: true, status: 'AWAITING_INPUT' },
+    data: { workspaceId: workspace.id, engineTurnActive: true, turnState: null },
   });
   const counts = await w.h.sessions.workspaceSessionCounts(w.ownerId);
   const row = counts.find((entry) => entry.workspaceId === workspace.id);
@@ -542,6 +549,27 @@ test('a LANDING member is in no workspace tally', { skip }, async () => {
   const withConversation = await w.h.sessions.workspaceSessionCounts(w.ownerId);
   const counted = withConversation.find((entry) => entry.workspaceId === workspace.id);
   assert.equal(counted?.running, 1, `the ordinary session was not counted: ${JSON.stringify(counted)}`);
+});
+
+test('a failed project member counts in its workspace tally only where the list shows it as a row', { skip }, async () => {
+  const w = await world('failed-member-counts');
+  const here = await w.h.db.workspace.create({ data: { ownerId: w.ownerId, name: 'failed member workspace' } });
+  const elsewhere = await w.h.db.workspace.create({ data: { ownerId: w.ownerId, name: 'coordinator elsewhere' } });
+  const failed = { workspaceId: here.id, status: 'FAILED' as const, lastTurnOutcome: 'FAILED', retryAt: null };
+  const needsYou = async () =>
+    (await w.h.sessions.workspaceSessionCounts(w.ownerId)).find((entry) => entry.workspaceId === here.id)?.needsYou ?? 0;
+  // A failed task run, its project's coordinator in the same workspace: folded into the project's row,
+  // which a failure does not light, so it is no Needs you row and the tally leaves it out.
+  const coordinator = await session(w, { workspaceId: here.id });
+  await w.h.db.project.update({ where: { id: w.project.id }, data: { coordinatorSessionId: coordinator } });
+  await session(w, { ...failed, taskId: await task(w) });
+  assert.equal(await needsYou(), 0, 'a failed member folded into its project row was counted');
+  // The same member with its coordinator in another workspace is a row of its own here, and counts.
+  await w.h.db.session.update({ where: { id: coordinator }, data: { workspaceId: elsewhere.id } });
+  assert.equal(await needsYou(), 1, 'a failed member listed as its own row was not counted');
+  // And a failed session in no project counts beside it, as it always did.
+  await session(w, failed);
+  assert.equal(await needsYou(), 2);
 });
 
 for (const lowerRole of ['TASK', 'CONTEXT', 'JUDGMENT'] as const) {
@@ -576,14 +604,14 @@ for (const ownRole of DIRECT_ROLES) {
 }
 
 for (const link of ['taskId', 'contextTaskId'] as const) {
-  test(`${link} without a project falls through to CHILD, then JUDGMENT`, { skip }, async () => {
+  test(`${link} without a project stays null even under a project root, and falls through to JUDGMENT`, { skip }, async () => {
     const w = await world(`projectless-${link}`);
     const rootId = await directSession(w, 'COORDINATOR');
     const projectlessTaskId = await task(w, null);
     const id = await session(w, {
       [link]: projectlessTaskId, rootSessionId: rootId, parentSessionId: rootId, spawnDepth: 1,
     });
-    await assertEverywhere(w, id, 'CHILD');
+    await assertEverywhere(w, id, null);
     const other = await w.h.db.project.create({ data: { ownerId: w.ownerId, title: 'judgment project' } });
     const judgmentWorld = { ...w, project: other };
     await wake(judgmentWorld, id);
@@ -630,10 +658,11 @@ test('projectId lists every membership role across workspaces with the ordinary 
       workspaceId: second.id, lastTurnAt: new Date(`2026-01-0${index + 2}`),
     }));
   }
-  memberIds.push(await session(w, {
+  // A session spawned from the coordinator without its own project link is not a member of the project.
+  await session(w, {
     workspaceId: second.id, rootSessionId: coordinator, parentSessionId: coordinator,
     spawnDepth: 1, lastTurnAt: new Date('2026-01-05'),
-  }));
+  });
   await session(w, { workspaceId: second.id, pinnedAt: new Date(), lastTurnAt: new Date() });
   const other = await w.h.db.project.create({ data: { ownerId: w.ownerId, title: 'other project' } });
   await directSession({ ...w, project: other }, 'TASK', {
@@ -761,7 +790,7 @@ async function assertNoProjectRows(w: World, projectId: string): Promise<void> {
 
 const under = (root: string) => ({ rootSessionId: root, parentSessionId: root, spawnDepth: 1 });
 
-test('projectId keeps every role and inheriting child, and leaves out sessions directly in another project even under its roots', { skip }, async () => {
+test('projectId keeps every direct role, and leaves out spawned children and sessions directly in another project', { skip }, async () => {
   const w = await world('filter-precedence');
   const y = await w.h.db.project.create({ data: { ownerId: w.ownerId, title: 'filter-precedence other project' } });
   const inY = { ...w, project: y };
@@ -776,16 +805,16 @@ test('projectId keeps every role and inheriting child, and leaves out sessions d
   const contextMember = await directSession(w, 'CONTEXT');
   await wake(inY, contextMember);
   const judgment = await directSession(w, 'JUDGMENT');
-  // CHILD of each kind of root, a grandchild, one whose project-less task falls through to its
-  // root, and children that have left Open.
-  const children: string[] = [];
-  for (const root of [coordinator, taskMember, contextMember, judgment]) children.push(await session(w, under(root)));
-  children.push(await session(w, { rootSessionId: coordinator, parentSessionId: children[0], spawnDepth: 2 }));
-  children.push(await session(w, { taskId: await task(w, null), ...under(coordinator) }));
-  const completedChild = await session(w, { ...under(coordinator), completedAt: new Date() });
-  const deletedChild = await session(w, { ...under(coordinator), deletedAt: new Date() });
+  // Sessions spawned under each kind of root, a grandchild, one with a project-less task, and
+  // spawned sessions that have left Open: none of them inherit X.
+  const firstChild = await session(w, under(coordinator));
+  for (const root of [taskMember, contextMember, judgment]) await session(w, under(root));
+  await session(w, { rootSessionId: coordinator, parentSessionId: firstChild, spawnDepth: 2 });
+  await session(w, { taskId: await task(w, null), ...under(coordinator) });
+  await session(w, { ...under(coordinator), completedAt: new Date() });
+  await session(w, { ...under(coordinator), deletedAt: new Date() });
 
-  // Y's members, every one also a candidate of X: under X's roots, or holding an open X wake.
+  // Y's members, including ones spawned under X's roots or holding an open X wake.
   const yMembers = [
     await directSession(inY, 'COORDINATOR', under(coordinator)),
     await directSession(inY, 'TASK', under(coordinator)),
@@ -797,8 +826,8 @@ test('projectId keeps every role and inheriting child, and leaves out sessions d
     await wake(w, id);
     yMembers.push(id);
   }
-  // Inherits Y from a root that itself sits under X's coordinator.
-  yMembers.push(await session(w, under(yMembers[1])));
+  // Spawned under a Y member: does not inherit Y either.
+  await session(w, under(yMembers[1]));
 
   // Linked to X, but nobody's member: a delivered wake, and a root of nothing pointing at itself.
   const delivered = await session(w);
@@ -819,9 +848,9 @@ test('projectId keeps every role and inheriting child, and leaves out sessions d
   const strangerCoordinator = await directSession(stranger, 'COORDINATOR');
 
   await assertProjectFilter(w, w.project.id, {
-    open: [coordinator, taskMember, contextMember, judgment, ...children, xLanding.sessionId],
-    completed: [completedChild],
-    deleted: [deletedChild],
+    open: [coordinator, taskMember, contextMember, judgment, xLanding.sessionId],
+    completed: [],
+    deleted: [],
     landing: { open: [xLanding.sessionId], completed: [] },
   });
   await assertProjectFilter(w, y.id, {
@@ -958,10 +987,7 @@ test('on random membership graphs projectId matches the old comparison and a ref
     const direct = (id: string): string | null =>
       coordinatorOf.get(id) ?? landingOf.get(id) ?? taskProjectOf.get(id)
       ?? contextProjectOf.get(id) ?? judgmentOf.get(id) ?? null;
-    const memberOf = (id: string): string | null => {
-      const root = rootOf.get(id);
-      return direct(id) ?? (root !== undefined && root !== id ? direct(root) : null);
-    };
+    const memberOf = (id: string): string | null => direct(id);
     for (const id of ids) {
       const own = direct(id);
       const links = [
@@ -969,14 +995,16 @@ test('on random membership graphs projectId matches the old comparison and a ref
         contextProjectOf.get(id), judgmentOf.get(id),
       ];
       if (new Set(links.filter(Boolean)).size > 1) tally('own links name two projects');
+      const root = rootOf.get(id);
       if (own === null) {
-        tally(memberOf(id) === null ? 'no project' : 'CHILD');
+        tally(root !== undefined && root !== id && direct(root) !== null
+          ? 'spawned under a project root'
+          : 'no project');
         continue;
       }
       tally(coordinatorOf.has(id) ? 'COORDINATOR'
         : landingOf.has(id) ? 'LANDING'
           : taskProjectOf.get(id) ? 'TASK' : contextProjectOf.get(id) ? 'CONTEXT' : 'JUDGMENT');
-      const root = rootOf.get(id);
       if (root !== undefined && root !== id && direct(root) !== null && direct(root) !== own) {
         tally('own project differs from the root\'s');
       }
@@ -995,7 +1023,7 @@ test('on random membership graphs projectId matches the old comparison and a ref
     await assertNoProjectRows(stranger, pick(projects).id);
   }
   for (const key of [
-    'COORDINATOR', 'LANDING', 'TASK', 'CONTEXT', 'JUDGMENT', 'CHILD', 'no project',
+    'COORDINATOR', 'LANDING', 'TASK', 'CONTEXT', 'JUDGMENT', 'spawned under a project root', 'no project',
     'own links name two projects', 'own project differs from the root\'s',
   ]) {
     assert.ok((seen.get(key) ?? 0) > 0, `the random graphs never produced: ${key} (${JSON.stringify([...seen])})`);

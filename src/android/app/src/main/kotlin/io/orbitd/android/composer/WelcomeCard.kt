@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
+import io.orbitd.android.management.AgentSetupPromptBox
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.copyText
@@ -103,11 +104,49 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
     var refusal by mutableStateOf<String?>(null)
         private set
 
+    /** The build the last Update Now finished on, shown as the Updated card for a day; an Update Now the server took and the runner has not finished. */
+    var updated by mutableStateOf<ManagedUpdated?>(null)
+        private set
+    var pending by mutableStateOf<ManagedPendingUpdate?>(null)
+        private set
+
     suspend fun read() {
         val status = runCatching { ManagedRunner.status(api.get("managed-runner")) }.getOrNull()
-        shown = ManagedRunner.display(status)?.let { ManagedRunner.Shown(status!!, it) }
+        adopt(status)
         loaded = true
         if (status != null) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
+    }
+
+    private fun adopt(status: ManagedRunner.Status?) {
+        val finished = ManagedRunnerUpdateLogic.observe(shown?.status, status, updated, pending, System.currentTimeMillis())
+        if (finished != null && finished != updated) pending = null
+        updated = finished
+        ManagedRunnerRunningBuild.build = status?.update?.running
+        shown = ManagedRunner.display(status)?.let { ManagedRunner.Shown(status!!, it) }
+    }
+
+    /** What pressing Update Now… came to: taken (the card turns to Restarting), busy (confirm, then [updateNow] with interrupt), or refused. */
+    sealed interface UpdateResult {
+        data object Started : UpdateResult
+        data class Busy(val busy: ManagedBusy) : UpdateResult
+        data class Failed(val why: String) : UpdateResult
+    }
+
+    /** The owner's Update Now. Without [interruptTurns] a busy runner answers [UpdateResult.Busy] with what it would stop. */
+    suspend fun updateNow(interruptTurns: Boolean, turns: Int, to: ManagedBuild): UpdateResult {
+        if (busy) return UpdateResult.Failed(ManagedRunnerCopy.NOW_FAILED)
+        busy = true
+        try {
+            val answer = api.post(ManagedRunnerUpdateLogic.POST_PATH, buildJsonObject { put("interruptTurns", interruptTurns) })
+            pending = ManagedPendingUpdate(System.currentTimeMillis(), turns, to)
+            adopt(ManagedRunner.status(answer))
+            return UpdateResult.Started
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (e: Exception) {
+            ManagedRunnerUpdateLogic.busy(e)?.let { return UpdateResult.Busy(it) }
+            read()
+            return UpdateResult.Failed((e as? ApiError)?.messages?.joinToString("; ")?.takeIf { it.isNotBlank() } ?: ManagedRunnerCopy.NOW_FAILED)
+        } finally { busy = false }
     }
 
     suspend fun retry() = act("Couldn't retry the managed runner") { status ->
@@ -123,7 +162,7 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         busy = true; refusal = null
         try {
             val status = ManagedRunner.status(call(current))
-            shown = ManagedRunner.display(status)?.let { ManagedRunner.Shown(status!!, it) }
+            adopt(status)
             if (status != null) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
         } catch (cancel: CancellationException) { throw cancel }
         catch (e: Exception) {
@@ -152,7 +191,7 @@ internal fun rememberManagedRunner(api: ManagementApi, ask: Boolean): ManagedRun
 internal fun FollowManagedRunner(reader: ManagedRunnerReader, follow: Boolean) {
     LaunchedEffect(reader, follow) {
         while (follow) {
-            delay(1_000L * if (reader.shown?.display?.moving == true) ManagedRunner.POLL_MOVING_SECONDS else ManagedRunner.POLL_SETTLED_SECONDS)
+            delay(1_000L * if (reader.shown?.display?.moving == true || reader.shown?.status?.update?.phase == "updating") ManagedRunner.POLL_MOVING_SECONDS else ManagedRunner.POLL_SETTLED_SECONDS)
             reader.read()
         }
     }
@@ -204,8 +243,8 @@ internal fun WelcomeHead(name: String?) {
 private fun StepTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun StepHelp(text: String) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StepHelp(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 
 /** A step that opens later: its one quiet line. */
 @Composable
@@ -285,7 +324,8 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
     val context = LocalContext.current
     var platform by rememberSaveable { mutableStateOf("macOS") }
     var copied by remember { mutableStateOf(false) }
-    val command = RunnerPage.installCommand(platform, RunnerPage.origin(api.handle.account.server))
+    val origin = RunnerPage.origin(api.handle.account.server)
+    val command = RunnerPage.installCommand(platform, origin)
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     // No push says a runner came online, so the list is read until one does.
     LaunchedEffect(api) {
@@ -301,12 +341,16 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
         SetupStepRow(number = 1, done = false) {
             StepTitle(WelcomeCopy.WELCOME_COMPUTER)
             StepHelp(WelcomeCopy.WELCOME_COMPUTER_OWN)
+            // The agent already on that computer does the setup (docs/mocks/add-runner-with-agent, welcome-card): copy, or share it there.
+            AgentSetupPromptBox(origin, Modifier.padding(top = 8.dp))
+            StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
                     SegmentedButton(selected = platform == choice, onClick = { platform = choice },
                         shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                 }
             }
+            if (platform == "Windows") StepHelp(RunnerCopy.WINDOWS_NOTE, Modifier.padding(top = 8.dp))
             Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
@@ -317,6 +361,8 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
             }
             Text(WelcomeCopy.WELCOME_WAITING_CONNECT, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            // The Add Runner sheet has the code entry for a machine with no browser, and the way to tell what went wrong.
+            LinkText(WelcomeCopy.WELCOME_NO_BROWSER, onTrouble)
             LinkText(WelcomeCopy.WELCOME_HAVING_TROUBLE, onTrouble)
         }
         HorizontalDivider()

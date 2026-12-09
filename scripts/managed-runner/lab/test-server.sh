@@ -6,7 +6,7 @@
 # http://10.0.2.2:LAB_TEST_FAKE_MODEL_PORT). Everything runs outside the Orbit runner's cgroup with a
 # memory cap, and keeps its data, secrets and logs in LAB_DIR/test-server. It never talks to a
 # production server.
-# Usage: test-server.sh start [--managed|--managed-false|--managed-false-no-profile] [--browser]|stop|status|secrets
+# Usage: test-server.sh start [--managed|--managed-false|--managed-false-no-profile] [--browser] [--sandbox]|stop|status|secrets
 #   start   needs a built apiserver in this checkout (scripts/worktree-overlay.sh, then
 #           npm run build -w @orbit/shared && npm run build -w @orbit/apiserver)
 #   --managed   turn managed runners on (ORBIT_MANAGED_RUNNERS_ENABLED=true) with the manager
@@ -19,6 +19,8 @@
 #   --browser   with --managed, also the managed runner browser switch on
 #           (ORBIT_MANAGED_RUNNER_BROWSER_ENABLED=true, docs/runner-browser-design.md §2); without it the
 #           variable is absent, as in a default deployment. Like --managed, stop first to change it.
+#   --sandbox   with --managed, also the sandbox switch on (ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true,
+#           docs/sandbox-design.md §3); the profile needs its `sandbox` section. Stop first to change it.
 #   secrets only creates the secrets and the lab CA (for an image that has to trust it)
 # LAB_TEST_SERVER_DIR keeps a task's database, secrets and logs apart (default LAB_DIR/test-server).
 set -euo pipefail
@@ -28,6 +30,7 @@ REPO=$(cd "$LAB_SCRIPTS/../../.." && pwd)
 S=${LAB_TEST_SERVER_DIR:-$LAB_DIR/test-server}
 MANAGED=0
 BROWSER=0
+SANDBOX=0
 PG=orbit-mr-lab-pg
 API=orbit-mr-lab-api
 TLS=orbit-mr-lab-tls
@@ -62,6 +65,9 @@ EOF
   fi
   if [ "$BROWSER" = 1 ]; then
     printf 'ORBIT_MANAGED_RUNNER_BROWSER_ENABLED=true\n' >> "$S/secrets/api.env"
+  fi
+  if [ "$SANDBOX" = 1 ]; then
+    printf 'ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true\n' >> "$S/secrets/api.env"
   fi
   # A lab-only CA and a server certificate for the address the Pods use (and loopback).
   if [ ! -s "$S/tls/server.pem" ]; then
@@ -159,11 +165,13 @@ case "${1:-}" in
       "") ;;
       *) die "usage: test-server.sh start [--managed|--managed-false|--managed-false-no-profile] [--browser]" ;;
     esac
-    case "${3:-}" in
-      --browser) [ "$MANAGED" = 1 ] || die "--browser needs --managed"; BROWSER=1 ;;
-      "") ;;
-      *) die "usage: test-server.sh start [--managed|--managed-false|--managed-false-no-profile] [--browser]" ;;
-    esac
+    for flag in "${@:3}"; do
+      case "$flag" in
+        --browser) [ "$MANAGED" = 1 ] || die "--browser needs --managed"; BROWSER=1 ;;
+        --sandbox) [ "$MANAGED" = 1 ] || die "--sandbox needs --managed"; SANDBOX=1 ;;
+        *) die "usage: test-server.sh start [--managed|--managed-false|--managed-false-no-profile] [--browser] [--sandbox]" ;;
+      esac
+    done
     start ;;
   stop) stop ;;
   status) status ;;

@@ -16,8 +16,10 @@
  * real CLIs, is §6.2's and §12's in the design.
  *
  * Claude Code is the exception for CHECK_ONLY: its level resolves to Default, not Plan, since its headless Plan never
- * permission-checks Bash (`touch` and `date > file` ran there, measured on 2.1.325). Every run on Claude Code, whatever
- * its level, is then claimed in Auto (`scheduleRunPermissionMode`, owner 2026-11-18). What a check may not do is
+ * permission-checks Bash (`touch` and `date > file` ran there, measured on 2.1.325). A run on Claude Code, whatever
+ * its level, is then claimed in Auto (`scheduleRunPermissionMode`, owner 2026-11-18), unless its schedule's condition
+ * started it: that run is claimed in Default, so that a command reaches the approval door (owner 2026-12-03,
+ * `conditionRunApproval`). What a check may not do is
  * denied rather than asked: the file tools and the Orbit CLI outright, every Orbit tool outside a short allow list
  * (`bg_run` would start a shell outside Claude's check), and any tool but a shell command that still asks is answered
  * DENY by the server before it becomes a card (`checkOnlyRefusesApproval`). Of the workspace's "Always allow" rules only
@@ -29,6 +31,7 @@
 import {
   AgentProvider,
   bashCommandRules,
+  bashPrefix,
   bashSegments,
   CURSOR_PERMISSION_MODES,
   DSH_PERMISSION_MODES,
@@ -36,7 +39,9 @@ import {
   derivePermissionSemantics,
 } from '@orbit/shared';
 
+import { ALWAYS_ALLOWED_TOOLS } from '../common/permission-mode';
 import type { AccessLevel } from './schedule-envelope';
+import { parseRule, ruleDiagnosticCommands } from './schedule-time';
 
 export const SCHEDULE_ACCESS_NOT_ENFORCEABLE = 'SCHEDULE_ACCESS_NOT_ENFORCEABLE';
 
@@ -83,11 +88,15 @@ function claudeCheckOnly(level: AccessLevel | null | undefined, provider: string
  *     schedule the run serves and to its envelope (§8.3), and read the condition a WHEN rule's run was started by
  *     (`condition_get`, docs/condition-triggers-design.md §8);
  *   * `notify`, a line in front of the owner;
- *   * reads: tasks, sessions, projects, the wiki and Orbit Files;
+ *   * `model_tier_add`, the one write that is not the run's own: the daily new-model check edits no code, and what it
+ *     finds is a row (docs/model-tier-table-design.md §7.1). The server refuses it for an owner who is not an admin;
+ *   * reads: tasks, sessions (their turns included), projects, the wiki, Documents and the model tier table
+ *     (`model_tier_list`, admin owners only);
  *   * the guide, which reads the operation catalogue and asks the server nothing.
  *
  * Absent on purpose: `bg_run` (a shell outside Claude's check), `session_merge`, `task_start`, `task_update`,
- * `session_send`, the create doors and every other Orbit write; `file_upload`, since a report carries links, not files.
+ * `session_send`, the create doors and every other Orbit write; `file_upload`, since a report carries links, not files;
+ * and the Files drive's tools, which a check has no use for.
  */
 export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__schedule_run_report',
@@ -97,15 +106,20 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__schedule_update',
   'mcp__orbit__schedule_end',
   'mcp__orbit__notify',
+  'mcp__orbit__model_tier_list',
+  'mcp__orbit__model_tier_add',
   'mcp__orbit__task_get',
   'mcp__orbit__task_list',
   'mcp__orbit__session_get',
   'mcp__orbit__session_search',
+  'mcp__orbit__session_turns',
   'mcp__orbit__project_get',
   'mcp__orbit__wiki_search',
   'mcp__orbit__wiki_get',
+  'mcp__orbit__wiki_read',
   'mcp__orbit__file_fetch',
   'mcp__orbit__file_list',
+  'mcp__orbit__browser_status',
   'mcp__orbit__guide',
   'WebFetch',
   'WebSearch',
@@ -119,16 +133,22 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
  */
 export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__agent_create', 'mcp__orbit__agent_delete', 'mcp__orbit__agent_list', 'mcp__orbit__agent_update',
+  'mcp__orbit__browser_clear_logins',
   'mcp__orbit__ask_owner', 'mcp__orbit__bg_kill', 'mcp__orbit__bg_list', 'mcp__orbit__bg_output',
-  'mcp__orbit__bg_run', 'mcp__orbit__criterion_check_report', 'mcp__orbit__criterion_check_start',
+  'mcp__orbit__drive_delete', 'mcp__orbit__drive_get', 'mcp__orbit__drive_list', 'mcp__orbit__drive_move',
+  'mcp__orbit__drive_put', 'mcp__orbit__drive_sync',
+  'mcp__orbit__bg_run', 'mcp__orbit__browser_open', 'mcp__orbit__criterion_check_report', 'mcp__orbit__criterion_check_start',
   'mcp__orbit__criterion_confirm', 'mcp__orbit__criterion_confirmation_withdraw', 'mcp__orbit__file_pin',
   'mcp__orbit__file_upload', 'mcp__orbit__integration_abandon', 'mcp__orbit__integration_observe',
   'mcp__orbit__integration_request_promotion', 'mcp__orbit__integration_retry',
-  'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
-  'mcp__orbit__open_item_hand_over', 'mcp__orbit__open_item_resolve', 'mcp__orbit__project_blocker_resolve',
+  'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__landing_policy_propose_change',
+  'mcp__orbit__landing_submit_candidate', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
+  'mcp__orbit__open_item_hand_over', 'mcp__orbit__open_item_resolve', 'mcp__orbit__policy_gate_record_verdict',
+  'mcp__orbit__policy_gate_submit_plan', 'mcp__orbit__project_blocker_resolve',
   'mcp__orbit__project_create', 'mcp__orbit__project_crossings', 'mcp__orbit__project_delete',
-  'mcp__orbit__project_ensure_coordinator', 'mcp__orbit__project_integration_get',
-  'mcp__orbit__project_merge_evidence', 'mcp__orbit__project_request_done', 'mcp__orbit__project_request_start',
+  'mcp__orbit__project_ensure_coordinator', 'mcp__orbit__project_integration_get', 'mcp__orbit__project_landing_get',
+  'mcp__orbit__project_merge_evidence', 'mcp__orbit__project_request_done', 'mcp__orbit__project_request_reopen',
+  'mcp__orbit__project_request_start',
   'mcp__orbit__project_ruling_record',
   'mcp__orbit__project_send', 'mcp__orbit__project_update', 'mcp__orbit__provider_create',
   'mcp__orbit__provider_delete', 'mcp__orbit__provider_list', 'mcp__orbit__provider_update',
@@ -139,7 +159,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__session_await', 'mcp__orbit__session_complete', 'mcp__orbit__session_create',
   'mcp__orbit__session_delete', 'mcp__orbit__session_end', 'mcp__orbit__session_interrupt',
   'mcp__orbit__session_list', 'mcp__orbit__session_merge', 'mcp__orbit__session_move', 'mcp__orbit__session_reply',
-  'mcp__orbit__session_send',
+  'mcp__orbit__session_send', 'mcp__orbit__settings_get', 'mcp__orbit__settings_propose', 'mcp__orbit__subagent_rate',
   'mcp__orbit__task_attribution', 'mcp__orbit__task_await', 'mcp__orbit__task_batch_pin', 'mcp__orbit__task_comment',
   'mcp__orbit__task_confirmation_return', 'mcp__orbit__task_confirmation_review', 'mcp__orbit__task_create',
   'mcp__orbit__task_create_batch', 'mcp__orbit__task_delete', 'mcp__orbit__task_dependency_add',
@@ -148,11 +168,21 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__task_progress_report', 'mcp__orbit__task_reopen', 'mcp__orbit__task_request_confirmation',
   'mcp__orbit__task_start', 'mcp__orbit__task_update', 'mcp__orbit__tasklist_create', 'mcp__orbit__tasklist_delete',
   'mcp__orbit__tasklist_get', 'mcp__orbit__tasklist_list', 'mcp__orbit__tasklist_propose_dag',
-  'mcp__orbit__tasklist_update', 'mcp__orbit__watch_cancel', 'mcp__orbit__watch_create', 'mcp__orbit__watch_get',
+  'mcp__orbit__tasklist_update', 'mcp__orbit__verifier_report_step_result', 'mcp__orbit__watch_cancel', 'mcp__orbit__watch_create', 'mcp__orbit__watch_get',
   'mcp__orbit__watch_list', 'mcp__orbit__watch_update', 'mcp__orbit__wiki_draft', 'mcp__orbit__wiki_note',
   'mcp__orbit__wiki_propose', 'mcp__orbit__withdraw_owner_request',
   // Served by `orbit mcp` beside the catalogue (runner-go subagent.go): it starts a SubAgent, work outside this check.
   'mcp__orbit__delegate',
+  // Served beside it (runner-go subagent_workflow.go): it starts SubAgents from a script, work outside this check.
+  'mcp__orbit__workflow',
+  // Served beside it (runner-go subagent_send.go): it steers a running SubAgent, which a check starts none of.
+  'mcp__orbit__subagent_send',
+  // Puts a sign-in card in front of the owner and waits for it (runner-go browser_tools.go): not a check's to ask.
+  'mcp__orbit__browser_request_sign_in',
+  // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
+  'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
+  'mcp__orbit__sandbox_mount', 'mcp__orbit__sandbox_unmount',
+  'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
 ];
 
 /**
@@ -188,21 +218,105 @@ export const CHECK_ONLY_CLAUDE_DISALLOWED_TOOLS: readonly string[] = [
   ...CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS,
 ];
 
+/** The trigger of the run a session serves; null for a session that serves none. */
+export function runTrigger(run: { trigger?: string | null } | null | undefined): string | null {
+  return run?.trigger ?? null;
+}
+
 /**
- * The permission mode the claim hands the runner, and a scheduled run's SubAgents get: Auto for every run on Claude
+ * The engines a run its schedule's condition started is held to its diagnostic commands on, by being claimed in Default
+ * with none of the workspace's Always-allow rules (docs/condition-triggers-design.md §7): on each of them every command
+ * the engine does not run by itself asks, and the approval door answers it. Claude Code since G4; Codex, Antigravity and
+ * DeepSeek Harness since G6, where Codex and DeepSeek Harness also need a runner that closes what only it can
+ * (CONDITION_RUN_HELD_CAPABILITY). Kimi, OpenCode and Cursor CLI keep the mode their level gives (owner, 2026-12-03 and
+ * 2026-12-04).
+ */
+export const CONDITION_RUN_HELD_ENGINES: readonly string[] = [
+  AgentProvider.CLAUDE,
+  AgentProvider.CODEX,
+  AgentProvider.ANTIGRAVITY,
+  AgentProvider.DSH,
+];
+
+/**
+ * What a runner advertises when it closes, for a condition run, what only it can: on DeepSeek Harness Orbit's tool
+ * gate asks before every shell command, and on Codex the run does not start while an exec-policy rules file Codex would
+ * apply itself is present (runner-go condition_run.go). A condition run on Codex or DeepSeek Harness whose workspace's
+ * runner does not advertise it is held, ACCESS_NOT_ENFORCEABLE (scheduleStartCheck): an older runner leaves a command
+ * running there without the approval door being asked.
+ */
+export const CONDITION_RUN_HELD_CAPABILITY = 'condition-run-held/v1';
+
+/** The engines on which only a runner that advertises CONDITION_RUN_HELD_CAPABILITY holds a condition run. */
+export const CONDITION_RUN_RUNNER_HELD_ENGINES: readonly string[] = [AgentProvider.CODEX, AgentProvider.DSH];
+
+/**
+ * Why a SubAgent of a condition run may not run on `provider` on a runner that advertises `capabilities`, or null: on
+ * Codex and DeepSeek Harness only a runner that advertises CONDITION_RUN_HELD_CAPABILITY holds it to the run's
+ * diagnostic commands. The run itself is held at its start instead (scheduleStartCheck).
+ */
+export function conditionRunRunnerRefusal(
+  trigger: string | null | undefined,
+  provider: string,
+  capabilities: readonly string[] | null | undefined,
+): string | null {
+  if (trigger !== 'CONDITION' || !CONDITION_RUN_RUNNER_HELD_ENGINES.includes(provider)) return null;
+  if (capabilities?.includes(CONDITION_RUN_HELD_CAPABILITY)) return null;
+  return `This runner cannot hold a run started by its schedule's condition to its diagnostic commands on ${provider}: `
+    + 'update the runner, or run the SubAgent on another engine.';
+}
+
+/**
+ * Whether a run its schedule's condition started cannot be held at `level` on `engine`, so that it is held at its start
+ * instead (ACCESS_NOT_ENFORCEABLE, scheduleStartCheck): DeepSeek Harness at OPEN_PR and LAND. Those levels' runs carry
+ * a deny list (OPEN_PR_DISALLOWED_TOOLS), which DeepSeek Harness cannot enforce and its runner refuses at session start
+ * (runner-go dshToolPolicyError), so such a run would only fail there, each time the condition fires. Timed, catch-up
+ * and run-now runs are left as they were.
+ */
+export function conditionRunUnenforceable(level: AccessLevel | null | undefined, engine: string | null | undefined): boolean {
+  return engine === AgentProvider.DSH && (level === 'OPEN_PR' || level === 'LAND');
+}
+
+/**
+ * Whether this is a run its schedule's condition started, on an engine it is held to its diagnostic commands on
+ * (CONDITION_RUN_HELD_ENGINES; an engine nobody named is Claude Code).
+ */
+export function conditionRunHeld(trigger: string | null | undefined, provider: string | null | undefined): boolean {
+  return trigger === 'CONDITION' && CONDITION_RUN_HELD_ENGINES.includes(provider ?? AgentProvider.CLAUDE);
+}
+
+/**
+ * The permission mode the claim hands the runner, and a scheduled run's SubAgents get: Auto for a run on Claude
  * Code, whatever its level (owner 2026-11-18: "scheduled runs use Auto", all schedules), so that no command an
  * unattended run needs waits on a card nobody is there to answer. Measured 2026-11-17, a LAND run waited 278 minutes
  * on them and timed out; on 2026-11-18 an OPEN_PR run's SubAgent, which then took the session's stored mode, waited
  * 2 hours on one. The level's denials still hold: Claude's --disallowedTools (scheduleRunDisallowedTools) and the
  * server doors (scheduleRunDeniesApproval, checkOnlyRefusesApproval) refuse them in every mode. Claude only: no other
- * engine's Auto has a classifier (permissionSemantics.ts), so every other engine keeps the session's mode. A model
- * with no Auto runs as Default (normalizeBuiltinPermissionMode).
+ * engine's Auto has a classifier (permissionSemantics.ts), so every other engine keeps the session's mode. On a model
+ * with no Auto the run's engine starts in Default and says so (the claim, a config change and a SubAgent's spawn hand
+ * it Auto all the same, queue/claim-permission-mode.ts).
+ *
+ * The exception is a run its schedule's condition started (trigger CONDITION; owner 2026-12-03, "Guard runs ask
+ * again"): Default on Claude Code, at every level and whatever mode was asked for. In Auto the runner's hook answers
+ * "allow" for a shell command and Claude Code's classifier approves most of the rest, so nothing reached the approval
+ * door and the schedule's diagnostic commands restricted nothing (production proof 2026-12-03: `ceph health detail`
+ * ran unlisted). In Default a command Claude Code does not judge read-only asks, and the door answers it at once
+ * (conditionRunApproval): no card, so nothing waits on a person either. Not Plan or Accept Edits: Claude Code's
+ * headless Plan never permission-checks a shell command, and Accept Edits writes files unasked.
+ *
+ * The same on Codex, Antigravity and DeepSeek Harness (G6, CONDITION_RUN_HELD_ENGINES), whose level modes let a
+ * command run without the door: Codex's CHECK_ONLY runs every command unasked in its read-only sandbox and its Accept
+ * Edits takes file changes unasked; Antigravity's Plan is agy's own, with no Orbit hook; DeepSeek Harness's Don't Ask
+ * refuses without asking, a listed command too. In Default each asks about every command (Codex 0.173 about `ls` too),
+ * and every edit.
  */
 export function scheduleRunPermissionMode(
   mode: PermissionMode,
   accessLevel: AccessLevel | null | undefined,
   provider: string | null | undefined,
+  trigger?: string | null,
 ): PermissionMode {
+  if (conditionRunHeld(trigger, provider)) return PermissionMode.DEFAULT;
   if (accessLevel && (provider ?? AgentProvider.CLAUDE) === AgentProvider.CLAUDE) return PermissionMode.AUTO;
   return mode;
 }
@@ -232,11 +346,27 @@ export function scheduleRunAllowedTools(
   provider: string | null | undefined,
   rules: readonly CarriedRule[] = [],
   runnerCapabilities: readonly string[] | null | undefined = [],
+  trigger?: string | null,
 ): string[] {
-  if (!claudeCheckOnly(accessLevel, provider)) return base;
+  if (!claudeCheckOnly(accessLevel, provider)) return conditionRunAllowedTools(base, trigger, provider);
   // Commands are matched literally by the approval door, never parsed as Claude permission patterns.
   // This also stops old prefix grants from earlier scheduled cards reaching the engine.
   return [...CHECK_ONLY_CLAUDE_ALLOWED_TOOLS];
+}
+
+/**
+ * The allow list of a run its schedule's condition started, and of its SubAgents, on an engine it is held on
+ * (conditionRunHeld): Orbit's own tools and none of the workspace's Always-allow rules (docs/condition-triggers-design.md
+ * §7). Claude Code applies an allow rule itself, and Antigravity's approval hook does (runner-go
+ * decideAntigravityToolCall), before anybody is asked, so a rule exported to them would run a command the schedule does
+ * not list without the approval door ever hearing of it. Every other session keeps `base`.
+ */
+export function conditionRunAllowedTools(
+  base: string[],
+  trigger: string | null | undefined,
+  provider: string | null | undefined,
+): string[] {
+  return conditionRunHeld(trigger, provider) ? [...ALWAYS_ALLOWED_TOOLS] : base;
 }
 
 /** Refused when a client asks to remember anything other than the card's command. */
@@ -250,13 +380,22 @@ export function checkOnlyCommandRules(card: { toolName: string; input: unknown }
     : [];
 }
 
-/** Older clients send prefixes; accept those only as a request to remember this card's exact command. */
+/**
+ * Older clients send prefixes; accept those only as a request to remember this card's exact command. That
+ * includes the plain per-segment prefixes clients derived before they stopped remembering interpreters and
+ * file-changing programs (`python3:*`): only the exact command is ever written.
+ */
 export function checkOnlyRuleRefusal(
   card: { toolName: string; input: unknown },
   rules: readonly { toolName: string; ruleContent?: string }[],
 ): string | null {
   const exact = checkOnlyCommandRules(card);
-  const given = [...exact, ...bashCommandRules(exact[0]?.ruleContent ?? '')];
+  const command = exact[0]?.ruleContent ?? '';
+  const legacy = bashSegments(command).flatMap((segment) => {
+    const prefix = bashPrefix(segment);
+    return prefix ? [{ toolName: 'Bash', ruleContent: `${prefix}:*` }] : [];
+  });
+  const given = [...exact, ...bashCommandRules(command), ...legacy];
   for (const rule of rules) {
     if (exact.length && rule.toolName === 'Bash' && given.some((g) => g.ruleContent === rule.ruleContent)) continue;
     return `Always allow on a scheduled check's card covers only this exact command (${exact[0]?.ruleContent ?? 'nothing'}). Nothing was written.`;
@@ -367,7 +506,94 @@ export function scheduleRunDisallowedTools(
  * runner that this Plan session is a CHECK_ONLY run, which on Codex then runs in Codex's own read-only sandbox with
  * no approvals, so it can read the checkout (design §6.2; record §8). Absent on every other session, and an older
  * runner ignores it: both keep Codex's ordinary Plan, which declines every command.
+ *
+ * `conditionRun` tells the runner that the session, or the SubAgent, serves a run its schedule's condition started
+ * (docs/condition-triggers-design.md §7): Claude Code is then started with none of its own settings files, whose
+ * permissions.allow rules and hooks would run a command without the approval door hearing of it (runner-go
+ * condition_run.go). A CHECK_ONLY run loads none already; this is what closes them at OPEN_PR and LAND. Absent on
+ * every other session.
  */
-export function scheduleRunAgentFields(accessLevel: AccessLevel | null | undefined): { scheduledCheckOnly?: true } {
-  return accessLevel === 'CHECK_ONLY' ? { scheduledCheckOnly: true } : {};
+export function scheduleRunAgentFields(
+  accessLevel: AccessLevel | null | undefined,
+  trigger?: string | null,
+): { scheduledCheckOnly?: true; conditionRun?: true } {
+  return {
+    ...(accessLevel === 'CHECK_ONLY' ? { scheduledCheckOnly: true as const } : {}),
+    ...(trigger === 'CONDITION' ? { conditionRun: true as const } : {}),
+  };
+}
+
+/**
+ * How the approval door answers a run a WHEN schedule's condition started (trigger CONDITION;
+ * docs/condition-triggers-design.md §7). Such a run is unattended by design, so no request of it ever becomes a card:
+ *
+ *   * a shell command its engine asks about that is, whole and exactly, one of the schedule's diagnostic commands the
+ *     owner approved on the create card is ALLOWED;
+ *   * anything else, a command not in the list (the probe command among them: it was approved as the probe, never as
+ *     a diagnostic command), a command with its own environment, one a runner-hosted job asks about, or any other
+ *     tool, is DENIED at once, and the run goes on and says in its report what it could not check.
+ *
+ * Called only after the level's own denials (scheduleRunDeniesApproval, checkOnlyRefusesApproval) have passed the
+ * request, so the list can never name a denied command back in; and instead of the workspace's Always-allow rules,
+ * which never widen what a condition run may do. `refused` is what the run record keeps: the command, or the tool's
+ * name when it was no shell command.
+ */
+export function conditionRunApproval(
+  diagnosticCommands: readonly string[],
+  toolName: string,
+  input: unknown,
+  backgroundJobId: string | null | undefined,
+): { status: 'ALLOWED'; message: string } | { status: 'DENIED'; message: string; refused: string } {
+  const card = input as { command?: unknown; env?: unknown } | null;
+  const command = conditionRunShellCommand(toolName, input);
+  const env = card?.env;
+  const plain = env == null || (typeof env === 'object' && Object.keys(env as object).length === 0);
+  if (command && plain && !backgroundJobId?.trim() && diagnosticCommands.includes(command)) {
+    return { status: 'ALLOWED', message: CONDITION_RUN_ALLOWED_MESSAGE };
+  }
+  return { status: 'DENIED', message: conditionRunRefusedMessage(diagnosticCommands), refused: command || toolName };
+}
+
+/**
+ * The tool names a shell command reaches the door under: Claude Code's, Codex's and Antigravity's `Bash`, and DeepSeek
+ * Harness's `bash`. A Codex command arrives as the command its shell wrapper runs: a runner that holds a condition run
+ * (CONDITION_RUN_HELD_CAPABILITY) sends it so (runner-go codexConditionRunCommand).
+ */
+const CONDITION_RUN_SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'bash']);
+
+/** The command line, trimmed, a condition run's request asks to run, or null when the request is no shell command. */
+export function conditionRunShellCommand(toolName: string, input: unknown): string | null {
+  const command = (input as { command?: unknown } | null)?.command;
+  return CONDITION_RUN_SHELL_TOOLS.has(toolName) && typeof command === 'string' ? command.trim() : null;
+}
+
+/** What an approval a condition run's diagnostic command was answered with records. */
+export const CONDITION_RUN_ALLOWED_MESSAGE =
+  'Allowed: one of the diagnostic commands the owner approved for this schedule\'s condition runs.';
+
+/** What the engine reads when the door refuses a condition run's request (conditionRunApproval). */
+export function conditionRunRefusedMessage(diagnosticCommands: readonly string[]): string {
+  const list = diagnosticCommands.length > 0
+    ? `the diagnostic commands its owner approved, exactly as written: ${diagnosticCommands.map((c) => JSON.stringify(c)).join(', ')}`
+    : 'no commands that need approval: its owner approved no diagnostic commands';
+  return `Not run, and nobody was asked: a run started by its schedule's condition may run ${list}. `
+    + 'Go on with what you can read, and say in your report what you could not check and why.';
+}
+
+/**
+ * The diagnostic commands a condition run may run with no card: those of its schedule's rule that the owner approved
+ * (the envelope's list), so a rule that somehow names a command no press approved grants nothing. [] when the rule is
+ * no WHEN rule or cannot be read.
+ */
+export function conditionRunDiagnosticCommands(
+  schedule: { rule: unknown; envelopeDiagnosticCommands: readonly string[] } | null | undefined,
+): string[] {
+  if (!schedule) return [];
+  let listed: string[];
+  try {
+    listed = ruleDiagnosticCommands(parseRule(schedule.rule));
+  } catch {
+    return [];
+  }
+  return listed.filter((c) => schedule.envelopeDiagnosticCommands.includes(c));
 }

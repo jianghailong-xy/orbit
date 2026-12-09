@@ -7,7 +7,9 @@ import {
   SessionRunState,
 } from '@orbit/shared';
 import { IsBoolean, IsISO8601, IsNumber, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { isReleased, releaseWasFailure, sessionHasEnded } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
+import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { RETRY_CLAIM_WINDOW_MS } from '../sessions/session-request';
 import { stripNul } from './strip-nul';
 
@@ -37,9 +39,10 @@ import { stripNul } from './strip-nul';
  * replace each other. A stop ends both.
  */
 
-/** ScheduleWakeup's own bounds, so the door it is routed to answers the same request the same way. */
+/** One wakeup's delay is clamped to [60, 86400] seconds. ScheduleWakeup stops at an hour because its timer
+ *  lives in the engine process; this one is a row the server holds, so it may wait as long as a loop's tick. */
 export const SCHEDULED_WAKEUP_MIN_DELAY_SECONDS = 60;
-export const SCHEDULED_WAKEUP_MAX_DELAY_SECONDS = 3_600;
+export const SCHEDULED_WAKEUP_MAX_DELAY_SECONDS = 86_400;
 /** A loop's interval, and its first tick's delay, are clamped to [60, 86400] seconds. */
 export const WAKEUP_LOOP_MIN_EVERY_SECONDS = 60;
 export const WAKEUP_LOOP_MAX_EVERY_SECONDS = 86_400;
@@ -65,7 +68,7 @@ export class ScheduledWakeupDto {
   @IsBoolean()
   recurring?: boolean;
 
-  /** One wakeup: seconds from now, clamped to [60, 3600]. A loop: when its first tick is due, clamped to
+  /** One wakeup: seconds from now, clamped to [60, 86400]. A loop: when its first tick is due, clamped to
    *  [60, 86400]; one interval when omitted. */
   @ValidateIf((dto: ScheduledWakeupDto) => dto.stop !== true && (dto.recurring !== true || dto.delaySeconds !== undefined))
   @IsNumber({ allowNaN: false, allowInfinity: false })
@@ -296,9 +299,11 @@ export async function markScheduledWakeupDelivered(
 
 /** What a session a wakeup came due on reads as, for deciding what the wakeup does. */
 export const TICK_SESSION = {
+  // The turn state's columns, which sessionHasEnded reads (sessions/session-turn-state.ts), the release column among them.
+  ...TURN_STATE_SELECT,
   ownerId: true,
-  status: true,
   endReason: true,
+  lastTurnOutcome: true,
   completedAt: true,
   archivedAt: true,
   deletedAt: true,
@@ -317,12 +322,14 @@ export type TickSession = Prisma.SessionGetPayload<{ select: typeof TICK_SESSION
  */
 export function tickStanding(session: TickSession, now: Date): 'ENDED' | 'FAILED_RECOVERING' | 'FAILED' | 'LIVE' {
   if (deriveSessionLifecycleState(session) !== SessionLifecycleState.OPEN) return 'ENDED';
-  const run = deriveSessionRunState(session);
-  if (run === SessionRunState.SUCCEEDED || run === SessionRunState.ENDED) return 'ENDED';
-  if (run === SessionRunState.FAILED) {
+  // Released: by a failure (common/session-release.ts) is the one release a scheduled wake-up revives; every other
+  // release ended it, an end that was asked for and not honoured among them (design §12.3).
+  if (isReleased(session)) {
+    if (!releaseWasFailure(session)) return 'ENDED';
     const claimed = session.retryClaimedAt != null && now.getTime() - session.retryClaimedAt.getTime() < RETRY_CLAIM_WINDOW_MS;
     return session.retryAt != null || claimed ? 'FAILED_RECOVERING' : 'FAILED';
   }
+  if (sessionHasEnded(session)) return 'ENDED';
   return session.cancelRequestedAt != null ? 'ENDED' : 'LIVE';
 }
 

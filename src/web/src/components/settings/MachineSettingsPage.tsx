@@ -1,4 +1,5 @@
 import { AgentFixButton, AgentFixLine } from '../AgentFix';
+import { MachineTerminalsSection, TerminalRequestsSection } from '../TerminalRequests';
 import { HelpLearnMore } from '../help/HelpLearnMore';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { ENGINE_UPDATE_FIX_TARGET, agentFixView, attentionFixTarget } from '../../lib/agentFix';
@@ -22,14 +23,17 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { engineUpdateFailedLines, engineUpdateLineFailed, type LoginEngine } from '@orbit/shared';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, cleanUpWorkspaceRepo } from '../../api';
 import { encodeId, routeId } from '../../lib/idCodec';
 import { machineDraftPath, machineName } from '../../lib/machineSetup';
+import { formatResetTime } from '../../lib/providerPools';
 import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
+import { ManagedUpdateCard } from '../ManagedUpdateCard';
+import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
 import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
 import { AbandonedCheckouts } from '../AbandonedCheckouts';
@@ -41,6 +45,7 @@ import {
   useDismissEngineUpdateWarning,
   useOpenAccounts,
 } from '../RunnerEngines';
+import { EngineKeysFooter } from '../EngineKeysFooter';
 import { useRunnerTokenRotation } from '../RunnerTokenRotation';
 import type { Runner } from '../TasksSidePanel';
 import { Badge } from '../ui/Badge';
@@ -63,6 +68,7 @@ import {
   runnerAttention,
   runnerCanUpdateNow,
   runnerDisk,
+  runnerLocationLine,
   runnerVersionLine,
   type AttentionItem,
   type AttentionKind,
@@ -82,7 +88,6 @@ import {
   RUNNER_COPY_COMMAND,
   RUNNER_ENGINES,
   RUNNER_RESOURCES,
-  MANAGED_RUNNER_KEPT_UP_TO_DATE,
   MANAGED_RUNNER_NOT_REPORTED,
   MANAGED_RUNNER_UPDATED_BY_ORBIT,
   RUNNER_ENGINES_FOOTER,
@@ -131,11 +136,13 @@ import { RunnerUpdateLaterMenu } from '../RunnerUpdateLater';
 import { RunnerUpdateNowButton } from '../RunnerUpdateNow';
 import { runnerTakesUpdateNow } from '../../lib/runnerUpdateNow';
 import { useClaudeRegionCheckAgain } from '../../lib/claudeRegion';
-import { CLAUDE_REGION_CHECK_AGAIN } from '../../lib/claudeRegionCopy';
+import { CLAUDE_REGION_CHECK_AGAIN, claudeRegionChecked } from '../../lib/claudeRegionCopy';
 import { ago, ENGINE_CLI_NAME } from '../../lib/runnerEngines';
 import { useToast } from '../../lib/toast';
 import { MachineResources } from './MachineResources';
+import { MachineSecrets } from './MachineSecrets';
 import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 import './Settings.css';
 
 /** What this page reads of a workspace: its row, and what Needs Attention and the disk bar read. */
@@ -150,7 +157,7 @@ interface MachineWorkspace {
 }
 
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
-const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
 const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
@@ -179,16 +186,6 @@ const fmtDate = (d?: string | null): string => {
   });
 };
 
-/** When a quota window resets, in the reader's own zone — the item carries it raw for this. */
-const fmtReset = (iso: string): string =>
-  new Date(iso).toLocaleString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
 /** Each Needs Attention card's mark, by what it is about. */
 const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
   offline: <DisconnectOutlined />,
@@ -206,7 +203,7 @@ const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
  * /settings/machines/:id — one machine, in Settings' single column (docs/mocks/settings-redesign,
  * board-3), most-handled first: its name with a status pill and a ⋯ holding the machine's actions, what
  * needs a person, then Engines, Capacity, the workspaces on it (listed and linked only: a workspace's
- * settings have one home, its own page), abandoned checkouts when there are any, About, and Delete.
+ * settings have one home, its own page), abandoned checkouts when there are any, its approved terminals when it has any, About, and Delete.
  *
  * What was RunnerDetailPage's machine half; the rules and copy are runnerAttention's and runnerCopy's.
  */
@@ -248,6 +245,9 @@ const MANAGED_PILL = { ready: 'online', progress: 'offline', idle: 'offline', at
 
 export function MachineSettingsPage() {
   const runnerId = routeId(useParams().id);
+  // The Updated card's record is kept on this browser; the card says when it changes, so About's line follows.
+  const [, setOutcomeRead] = useState(0);
+  const refreshOutcome = useCallback(() => setOutcomeRead((n) => n + 1), []);
   const navigate = useNavigate();
   const [confirm, confirmation] = useConfirm();
   const message = useToast();
@@ -298,11 +298,15 @@ export function MachineSettingsPage() {
   const [maxDraft, setMaxDraft] = useState<number | null>(null);
   const maxTyped = useRef<number | null>(null);
   const maxButton = useRef<HTMLButtonElement>(null);
-  // Capacity saves as it changes — Max Concurrent on its dialog's Save, Keep Free on pick. The value goes
+  // Capacity saves as it changes — Max Concurrent on its dialog's Save, dropdowns on pick. The value goes
   // into the runner list at once, so a control doesn't snap back to the old number while the save lands.
   const capacityMut = useMutation({
     mutationFn: (patch: { maxConcurrent?: number; minFreeDiskMb?: number | null }) =>
-      api(`/runners/${runnerId}`, { method: 'PATCH', body: patch }),
+      api<{ notice?: string }>(`/runners/${runnerId}`, { method: 'PATCH', body: patch }),
+    // A managed runner's Max Concurrent is at most what its memory allows: the server says when it lowered the value.
+    onSuccess: (saved) => {
+      if (saved?.notice) message.info('Max Concurrent lowered', saved.notice);
+    },
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: ['runners'] });
       const previous = qc.getQueryData<Runner[]>(['runners']);
@@ -469,10 +473,13 @@ export function MachineSettingsPage() {
   const version = runner.version?.trim() || null;
   // The account's managed runner before it first reports (preparing, waiting for capacity, failed to
   // start): no version, no readings, no engines. Once it reports, the page is the ordinary one.
+  const managedOutcome = managed && runnerId ? readUpdateOutcome(runnerId) : null;
   const managedWaiting = !!managedRow && managedRow.kind !== 'available' && !version;
+  // Orbit Cloud's version line: the build it runs (`Build 95884b1 · Nov 16`), never "Kept up to date by Orbit".
+  const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome) : null;
   const versionNote = (() => {
-    // Orbit rolls the managed runner's image: nothing here is for its owner to do.
-    if (isManaged) return isReleaseVersion(version) ? { text: MANAGED_RUNNER_UPDATED_BY_ORBIT, warn: false } : null;
+    // Orbit rolls the managed runner's image; its Update card (managed.status.update) says when one waits.
+    if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: MANAGED_RUNNER_UPDATED_BY_ORBIT, warn: false } : null;
     if (!version || !latestVersion) return null;
     const stuck = attention.find((item) => item.kind === 'cannotSelfUpdate');
     if (stuck) return { text: stuck.short, warn: true };
@@ -651,7 +658,7 @@ export function MachineSettingsPage() {
   // A quota card says when the window resets first, in the reader's own time zone.
   const attentionDetail = (item: AttentionItem): string => {
     const resetsAt = item.params.resetsAt;
-    return typeof resetsAt === 'string' ? `${attentionQuotaResets(fmtReset(resetsAt))} ${item.detail}` : item.detail;
+    return typeof resetsAt === 'string' ? `${attentionQuotaResets(formatResetTime(resetsAt))} ${item.detail}` : item.detail;
   };
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
@@ -730,9 +737,11 @@ export function MachineSettingsPage() {
       : RUNNER_OFFLINE;
   const metaline = [
     runner.hostname || null,
-    runnerVersionLine(version, isManaged),
+    managedBuild ?? runnerVersionLine(version, isManaged),
     runner.online && runner.lastHeartbeatAt ? `${RUNNER_ABOUT_LAST_CHECK_IN} ${ago(runner.lastHeartbeatAt, nowMs)}` : null,
   ].filter(Boolean) as string[];
+  // The country its IP is in, ahead of the rest; hovering it says when it was checked.
+  const location = runnerLocationLine(runner.region);
 
   const runsAs =
     runner.runsAsRoot === true ? RUNNER_RUNS_AS_ROOT : runner.runsAsRoot === false ? RUNNER_RUNS_AS_REGULAR_USER : '—';
@@ -757,17 +766,39 @@ export function MachineSettingsPage() {
           <Menu
             align="end"
             items={kebab}
+            tooltip="Actions"
             trigger={
-              <Button ref={actionsButton} className="machine-more" icon={<MoreOutlined />} title="Actions" aria-label="Actions" />
+              <Button ref={actionsButton} className="machine-more" icon={<MoreOutlined />} aria-label="Actions" />
             }
           />
         </div>
-        {metaline.length > 0 && <div className="machine-metaline">{metaline.join(RUNNER_LINE_SEPARATOR)}</div>}
+        {(location || metaline.length > 0) && (
+          <div className="machine-metaline">
+            {location && runner.region && (
+              <Tooltip content={claudeRegionChecked(ago(runner.region.checkedAt, nowMs), runner.region.name, runner.region.viaProxy)} side="bottom" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                <span
+                  data-testid="machine-location"
+                >
+                  {location}
+                </span>
+              </Tooltip>
+            )}
+            {location && metaline.length > 0 && RUNNER_LINE_SEPARATOR}
+            {metaline.join(RUNNER_LINE_SEPARATOR)}
+          </div>
+        )}
       </header>
 
+      {/* Terminals on this machine asking to be approved, under the title (docs/mocks/waiting-on-you-removal/02 ①). */}
+      <TerminalRequestsSection runnerId={runner.id} />
       {/* The managed runner's own state, Retry and the way to a model included; none while it is ready. */}
       {managed && managed.display.kind !== 'available' && (
         <ManagedRunnerNotice managed={managed} className="machine-managed-notice" />
+      )}
+
+      {/* Orbit Cloud's own Update card (docs/managed-runner-update-now-design.md): its image is behind. */}
+      {managed && (
+        <ManagedUpdateCard managed={managed} machine={shownName} runnerId={runnerId ?? ""} idle={(runner.activeSessions ?? 0) === 0} onChange={refreshOutcome} />
       )}
 
       {/* The Update card (board 4): a release this runner is behind, in the phase it reports. */}
@@ -952,6 +983,7 @@ export function MachineSettingsPage() {
             machinePage
             fleet={runners.data}
           />
+          {runner.engines && <EngineKeysFooter runner={runner} />}
         </div>
         {runner.engines && (
           <div className="rd-hint">{!runner.online ? RUNNER_ENGINES_OFFLINE_FOOTER : managed ? RUNNER_ENGINES_MANAGED_FOOTER : RUNNER_ENGINES_FOOTER}</div>
@@ -1044,6 +1076,7 @@ export function MachineSettingsPage() {
                   key={workspace.id}
                   to={`/settings/workspaces/${workspace.id}`}
                   className="machine-workspace-row"
+                  data-row-focus=""
                   data-workspace-id={workspace.id}
                 >
                   <SettingsRow
@@ -1070,9 +1103,16 @@ export function MachineSettingsPage() {
         )}
       </SettingsSection>
 
+      {/* Copies of the owner's secrets on this machine (Settings → Secrets, filtered). Renders nothing while there are none. */}
+      <MachineSecrets runnerId={runner.id} />
+
       {/* What worktree GC may never remove: finished sessions' checkouts that still hold uncommitted
           work. Renders nothing while there are none. */}
       <AbandonedCheckouts runnerId={runner.id} canDiscard={runner.capabilities?.includes('abandoned-checkout-v1') === true} />
+
+      {/* The terminals approved on this machine, with Revoke (docs/mocks/terminals-on-machine-page). Renders nothing
+          while there are none. */}
+      <MachineTerminalsSection runnerId={runner.id} />
 
       <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
         <SettingsCard>
@@ -1093,7 +1133,7 @@ export function MachineSettingsPage() {
             title={RUNNER_ABOUT_VERSION}
             control={
               <span className="machine-about-value">
-                {isManaged && !isReleaseVersion(version) ? MANAGED_RUNNER_KEPT_UP_TO_DATE : (version ?? '—')}
+                {managedBuild ?? (isManaged && !isReleaseVersion(version) ? '—' : (version ?? '—'))}
                 {versionNote && <small className={versionNote.warn ? 'warn' : undefined}>{versionNote.text}</small>}
               </span>
             }

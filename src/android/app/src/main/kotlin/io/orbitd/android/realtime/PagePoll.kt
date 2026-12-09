@@ -40,6 +40,9 @@ internal object PagePolls {
     /** What moves a project: its own events, and its tasks', which move its lanes and its progress. */
     val PROJECT_EVENTS = setOf("project.changed", "project.criteria_decisions.changed", "task.changed", "task.list.changed")
 
+    /** What can move a row into, out of, or within Completed / Trash (iOS `AppModel.lifecycleHints`). */
+    val SESSION_LIFECYCLE_EVENTS = setOf("session.created", "session.updated", "session.ended", "session.deleted", "sessions.list_changed")
+
     /** R2: 4, 8, 16, then every 30 s; jitter takes up to a fifth off each. */
     fun backoffMs(attempt: Int, jitter: Double): Long {
         val base = minOf(30_000L, 4_000L shl minOf(attempt, 3))
@@ -51,13 +54,13 @@ internal object PagePolls {
         else PageSignal(state.controlConnection == ConnectionState.CONNECTED,
             state.controlConnects + events.sumOf { state.accountEvents[it] ?: 0L })
 
-    /** Reads at once, then again as [PagePolls] says, until cancelled. [inFlightMs], asked after each read, is the bounded cadence of a
-     * state no event announces while it is in flight, or null when nothing is. */
+    /** Reads at once (unless [initialRead] is false), then again as [PagePolls] says, until cancelled. [inFlightMs], asked after each read,
+     * is the bounded cadence of a state no event announces while it is in flight, or null when nothing is. */
     suspend fun follow(signal: StateFlow<PageSignal>, inFlightMs: () -> Long? = { null }, jitter: () -> Double = Math::random,
-        read: suspend () -> Unit) {
+        initialRead: Boolean = true, read: suspend () -> Unit) {
         var attempt = 0
         var seen = signal.value.nudges
-        read()
+        if (initialRead) read()
         while (true) {
             val bounded = inFlightMs()
             when {
@@ -84,14 +87,14 @@ internal object PagePolls {
  * reads at once. [keys] start it afresh; [events] are the account event types that can move what [read] reads. */
 @Composable
 internal fun PagePoll(app: OrbitApplication, handle: SessionHandle, events: Set<String>, vararg keys: Any?,
-    inFlightMs: () -> Long? = { null }, read: suspend () -> Unit) {
+    inFlightMs: () -> Long? = { null }, initialRead: Boolean = true, read: suspend () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val reads by rememberUpdatedState(read)
     val bounded by rememberUpdatedState(inFlightMs)
     LaunchedEffect(lifecycle, app, handle, events, *keys) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val signal = app.realtime.state.map { PagePolls.signal(it, handle, events) }.distinctUntilChanged().stateIn(this)
-            PagePolls.follow(signal, { bounded() }) { reads() }
+            PagePolls.follow(signal, { bounded() }, initialRead = initialRead) { reads() }
         }
     }
 }

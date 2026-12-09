@@ -35,6 +35,12 @@ class EngineErrorsTest {
         val blocked = "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare"
         val reset = "Failed to authenticate. API Error: 403 ECONNRESET: The socket connection was closed unexpectedly. " +
             "For more information, pass `verbose: true` in the second argument to fetch()"
+        // DashScope's gateway timing out on its upstream, under a 406 that is not about the request.
+        val timedOut = "API Error: 406 Post \"https://dashscope-intl.aliyuncs.com/apps/anthropic/v1/messages\": read tcp " +
+            "[fdbd:dc53:2a:630::37]:38248->[64:ff9b::2fec:75bf]:443: read: connection timed out"
+        assertTrue(EngineErrors.isConnectionFailureText(timedOut))
+        assertTrue(EngineErrors.isRetryableApiErrorText(timedOut))
+        assertFalse(EngineErrors.isRetryableApiErrorText("API Error: 406 Not Acceptable"))
         for (text in listOf(blocked, reset)) {
             assertTrue(EngineErrors.isConnectionFailureText(text))
             assertTrue(EngineErrors.isRetryableApiErrorText(text))
@@ -87,11 +93,26 @@ class EngineErrorsTest {
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)"))
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your weekly limit · resets 1pm (UTC)"))
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage"))
+        assertTrue(EngineErrors.isUsageLimitErrorText("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."))
+        assertTrue(EngineErrors.isUsageLimitErrorText("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"))
         assertFalse(EngineErrors.isUsageLimitErrorText("I checked the logs and the run failed because the account had hit your usage limit yesterday."))
+        assertFalse(EngineErrors.isUsageLimitErrorText("The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
+    }
+
+    /** Antigravity losing the connection to Google before the model answered is retried; Google's own refusal, with a status, is not. */
+    @Test fun aDroppedAntigravityConnectionIsRetried() {
+        val dropped = "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"
+        assertTrue(EngineErrors.isRetryableApiErrorText(dropped))
+        assertTrue(EngineErrors.isDroppedConnectionErrorText("  $dropped"))
+        assertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.droppedConnectionErrorPrefix))
+        assertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
+        assertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"$dropped\"."))
+        assertFalse(EngineErrors.isDroppedConnectionErrorText(null))
     }
 
     @Test fun autoRetryRowsAreTitledAsTheCardIs() {
         assertEquals("Provider unavailable", EngineErrors.autoRetryTitle(false, "API Error: 529"))
+        assertEquals("Connection dropped", EngineErrors.autoRetryTitle(false, "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"))
         assertEquals("5-hour limit reached", EngineErrors.autoRetryTitle(true, "You've hit your session limit · resets 6:20pm (Europe/Berlin)"))
         assertEquals("5-hour limit reached", EngineErrors.autoRetryTitle(true, "You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)"))
         assertEquals("Weekly limit reached", EngineErrors.autoRetryTitle(true, "You've hit your weekly limit · resets 1pm (UTC)"))

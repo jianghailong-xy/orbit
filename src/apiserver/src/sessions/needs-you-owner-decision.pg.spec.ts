@@ -43,9 +43,9 @@
  *       CONFIRM puts it back. Each write also asks for the coordinator's row to be re-drawn,
  *       because `task.changed` refreshes no session row.
  *
- *       In a project whose coordinator switch is OFF, which is where every revision is the owner's
- *       card at once. In an Automatic one a revision handed to its coordinator is not counted until
- *       the project's `exceptionEscalationSeconds` have passed — the same reads, witnessed by
+ *       In a project whose coordinator's spend fuse has tripped, which is where every revision is the
+ *       owner's card at once. Otherwise a revision handed to its coordinator is not counted while
+ *       that coordinator holds it, with no deadline — the same reads, witnessed by
  *       `projects/automatic-evidence-to-coordinator.pg.spec.ts`.
  *
  *       That re-draw is the one signal the evidence service addresses to a session, and its census
@@ -71,6 +71,12 @@
  *       run out, and goes dark again by itself the moment new work is filed. The delivery itself,
  *       over the real producer, is `projects/project-looks-finished.pg.spec.ts`.
  *
+ *   Each card that lights a row here also pushes the owner, once, opening the row it lights
+ *   (`PushService.notifyDecisionCards`, task 354adqnR5U6CZFIfyR5df): the held proposal (1), the evidence
+ *   of a project whose coordinator's fuse has tripped (6b) — and not while a paused coordinator keeps
+ *   it, until the fuse trips (6f) — the moved standard set (7c) and Record as done… (8b). A start request
+ *   (7a) lights its row and pushes nothing, as it lights no tally.
+ *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/needs-you-owner-decision.pg.spec.ts
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to this owner.
@@ -82,11 +88,11 @@ import { test } from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -105,6 +111,8 @@ import { ProjectAcceptanceService } from '../projects/project-acceptance.service
 import { ProjectsService } from '../projects/projects.service';
 import { readPendingEvidenceJudgments } from '../tasks/pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
+import { recordedPush } from '../push/test-support/recorded-push';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -199,7 +207,7 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       title: `协调：${label}`,
       prompt: `协调：${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       startedAt: new Date(),
@@ -221,13 +229,23 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} 的尺子`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
   return { ownerId, workspaceId, projectId, coordinatorSessionId };
+}
+
+/** The owner's one iPhone, and a PushService over this database whose deliveries are recorded. */
+async function pushesTo(db: PrismaClient, f: Fixture) {
+  await db.deviceToken.create({
+    data: { userId: f.ownerId, token: `apns-${randomUUID()}`, platform: 'ios', bundleId: 'io.orbitd.app', environment: 'sandbox' },
+  });
+  const recorded = recordedPush(db);
+  /** One sweep's pushes to this owner, as `[cardKind, sessionID]`. */
+  return async (readAt?: Date) => (await recorded.sweep(f.ownerId, readAt))
+    .map((one) => [one.payload.cardKind, one.payload.sessionID]);
 }
 
 /** The owner's confirmation door, over the production wiring. */
@@ -288,6 +306,7 @@ test('the badge counts an owner decision, points at it, and hands out no key', {
   });
   const db = stack.db;
   const f = await fixture(db, 'badge');
+  const sweep = await pushesTo(db, f);
 
   /** State the whole collection through the owner's path — the only writer of a definition. */
   async function state(items: Array<{ id?: string; text: string }>): Promise<Held | null> {
@@ -364,6 +383,10 @@ test('the badge counts an owner decision, points at it, and hands out no key', {
     assert.deepEqual(signals,
       [{ sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'PROJECT_DECISION' }],
       'a count, an address and its kind, and nothing else in the row');
+
+    // And the owner is pushed about it, once, opening the conversation the card is drawn in.
+    assert.deepEqual(await sweep(), [['CRITERIA_DECISION', f.coordinatorSessionId]]);
+    assert.deepEqual(await sweep(), [], 'a second sweep pushes nothing');
   });
 
   await t.test('(2) deciding it puts both counts back, and only the decision changed', async () => {
@@ -480,6 +503,7 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
   });
   const db = stack.db;
   const f = await fixture(db, 'evidence');
+  const sweep = await pushesTo(db, f);
 
   // Which session rows the evidence door asked clients to re-draw. Everything else here reads the
   // counts directly, so without this a count that is right but never pushed would pass.
@@ -505,10 +529,19 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
   // Confirmed before any of the work below is filed: this fixture is about the evidence question,
   // and a plan nobody has confirmed would be counted here as a question of its own (last case).
   assert.equal((await confirmStandardSet(f, stack)).state, 'CONFIRMED');
-  // And switched off, where the fixture — like the confirmation — leaves it on: in an Automatic
-  // project an answerable revision is handed to the coordinator and held off this count for a while
-  // (the header), and what is counted here is the owner's card as it is drawn at once.
-  await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+  // And with the coordinator's spend fuse tripped: otherwise an answerable revision is handed to the
+  // coordinator and held off this count while it holds it (the header), and what is counted here is
+  // the owner's card as it is drawn at once.
+  const tripFuse = (generation: number) => db.projectFuseEpisode.create({
+    data: {
+      projectId: f.projectId, ownerId: f.ownerId, generation, dimension: 'SELF_STARTED_TURNS',
+      observed: 31, limitValue: 30, windowStart: new Date(Date.now() - 3_600_000),
+      spend: { selfStartedTurns: 31, sessionsOpened: 0, successorRetries: 0 },
+      crossingFact: { kind: 'SELF_STARTED_TURN' },
+    },
+    select: { id: true },
+  });
+  const fuse = await tripFuse(1);
   const { runnerId } = await db.workspace.findUniqueOrThrow({
     where: { id: f.workspaceId },
     select: { runnerId: true },
@@ -550,20 +583,18 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
         title: `${label} 执行会话`,
         prompt: `${label} 执行会话`,
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
       },
     });
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: sourceSessionId,
         name: 'Bash',
         toolUseId: cited,
         input: { command: 'npm test', description: 'the command this evidence is about' },
         isError: false,
-      },
-    });
+      });
     return { taskId, sourceSessionId, cited };
   }
 
@@ -630,6 +661,7 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
     assert.equal(await countOn(f.coordinatorSessionId), 0,
       'and the badge agrees with the card: a lit row that opens onto nothing is worse than a dark one');
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), []);
+    assert.deepEqual(await sweep(), [], 'and nothing pushes the owner about a card nobody can answer');
     assert.deepEqual(nudged, [f.coordinatorSessionId],
       'the row is still re-drawn: whether it lights is the count’s call, not the nudge’s');
   });
@@ -648,6 +680,9 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
         [{ sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'PROJECT_DECISION' }]);
       assert.deepEqual(nudged, [f.coordinatorSessionId],
         'and the submission asked for that row to be re-drawn, so it lights without a reload');
+      // The coordinator's fuse has tripped, so the card is the owner's at once: one push, in its conversation.
+      assert.deepEqual(await sweep(), [['EVIDENCE', f.coordinatorSessionId]]);
+      assert.deepEqual(await sweep(), [], 'once');
     });
 
   await t.test('(6c) confirming it puts the count back, and re-draws the row again', async () => {
@@ -769,6 +804,29 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
       sendThrows = false;
     }
   });
+
+  await t.test('(6f) a paused coordinator keeps the revision and nobody is pushed; once the fuse trips, the owner is', async () => {
+    // The owner resumed the fuse, with the conversation parked on a retry it armed (a usage limit):
+    // PAUSED (`conversationIsPaused`). The revision waits for it rather than becoming the owner's card.
+    await db.projectFuseEpisode.update({
+      where: { id: fuse.id }, data: { resumedAt: new Date(), resumedByUserId: f.ownerId },
+    });
+    await db.session.update({
+      where: { id: f.coordinatorSessionId }, data: { retryAt: new Date(Date.now() + 3_600_000) },
+    });
+    const waiting = await judgedTask('paused');
+    await submit(waiting);
+    assert.deepEqual(await cardRows(), [], 'it waits for the coordinator: no owner card');
+    assert.deepEqual(await sweep(new Date(Date.now() + 86_400_000)), [],
+      'and no push, however long the pause lasts: the coordinator decides it once it is back');
+
+    // The fuse trips again: the revision is the owner's now, and one push says so.
+    await tripFuse(2);
+    assert.deepEqual(await cardRows(), [waiting.taskId]);
+    assert.deepEqual(await sweep(), [['EVIDENCE', f.coordinatorSessionId]]);
+    assert.deepEqual(await sweep(), [], 'once');
+    await db.session.update({ where: { id: f.coordinatorSessionId }, data: { retryAt: null } });
+  });
 });
 
 /**
@@ -794,6 +852,7 @@ test('the badge counts the standard set waiting to be confirmed, and falls when 
   const db = stack.db;
   const f = await fixture(db, 'confirmation');
   const acceptance = acceptanceOf(stack);
+  const sweep = await pushesTo(db, f);
 
   /** State the whole collection through the owner's path — the only writer of a definition. */
   async function state(items: Array<{ id?: string; text: string }>): Promise<Held | null> {
@@ -910,6 +969,7 @@ test('the badge counts the standard set waiting to be confirmed, and falls when 
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), [{
       sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'START_REQUEST',
     }], 'and it lands on the conversation the card is drawn in, as a start');
+    assert.deepEqual(await sweep(), [], 'a start is the owner’s to make when they choose: nothing pushes');
   });
 
   await t.test('(7b) starting the project puts the count back', async () => {
@@ -935,6 +995,8 @@ test('the badge counts the standard set waiting to be confirmed, and falls when 
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), [{
       sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'PROJECT_DECISION',
     }]);
+    assert.deepEqual(await sweep(), [['STANDARD_SET', f.coordinatorSessionId]], 'one push, for the set that moved');
+    assert.deepEqual(await sweep(), [], 'once');
   });
 
   await t.test('(7d) the count is not the door: a refused press leaves it standing', async () => {
@@ -975,9 +1037,12 @@ test('the badge says Record as done… once a finished-looking project has waite
   });
   const db = stack.db;
   const f = await fixture(db, 'looks-finished');
+  const sweep = await pushesTo(db, f);
 
   // One criterion, confirmed, and the one task serving it DONE through the DONE fence — with no
-  // receipt anywhere, so the projection withholds DONE while every criterion is met.
+  // receipt anywhere, so the projection withholds DONE while every criterion is met. Its work ran
+  // a worktree branch and reported files: since revision 42 (§12.15 P-M3) landing follows the
+  // delivered commit, and work that ran no branch and reported nothing has nothing to land.
   await stack.projects.update(f.ownerId, f.projectId, {
     acceptanceCriteriaItems: [{ text: RULER, verificationMethod: METHOD }],
   } as never);
@@ -1000,14 +1065,62 @@ test('the badge says Record as done… once a finished-looking project has waite
       acceptanceExpectedExitCode: 0,
     },
   });
+  await db.session.create({
+    data: {
+      ownerId: f.ownerId,
+      creatorId: f.ownerId,
+      workspaceId: f.workspaceId,
+      taskId: served.id,
+      title: 'The work the ruler asks for',
+      prompt: 'Do the work',
+      turnState: null,
+      startsTaskWork: true,
+      finishedAt: new Date(),
+      changedFiles: ['work.md'],
+    },
+  });
   const settled = await sql.query(
     `UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid AND "status" = 'OPEN'`, [served.id],
   );
   assert.equal(settled.rowCount, 1, 'the task reached DONE through the DONE fence');
+  // The session the task's work ran in: on its own branch, with a commit reported, and finished, so
+  // the criterion has a landing nobody recorded rather than nothing to land (§12.15 P-M3).
+  const { runnerId } = await db.workspace.findUniqueOrThrow({
+    where: { id: f.workspaceId }, select: { runnerId: true },
+  });
+  await db.session.create({
+    data: {
+      id: randomUUID(),
+      ownerId: f.ownerId,
+      creatorId: f.ownerId,
+      taskId: served.id,
+      workspaceId: f.workspaceId,
+      assignedRunnerId: runnerId,
+      title: 'the work the ruler asks for',
+      prompt: 'the work the ruler asks for',
+      provider: 'claude',
+      turnState: null,
+      dispatchOrigin: SessionDispatchOrigin.USER,
+      startsTaskWork: true,
+      isolationStatus: 'worktree',
+      branch: `orbit/${served.id.slice(0, 8)}`,
+      changedFiles: ['src/work.ts'],
+      startedAt: new Date(),
+      // Released, so with its cause beside finished_at (session_release_fact_chk, 1401/1402).
+      finishedAt: new Date(),
+    },
+  });
 
   // The settled fact, as the producer leaves it when it hands a finished-looking project to the
   // conversation coordinating it: DELIVERED there, instead of a judgment.
   const wakeId = randomUUID();
+  const clientTurnId = randomUUID();
+  await db.conversationTurn.create({
+    data: {
+      sessionId: f.coordinatorSessionId, clientTurnId, seq: 2,
+      kind: 'message', content: 'The project looks finished.', status: 'ANSWERED', deliveredAt: new Date(),
+    },
+  });
   await db.projectCoordinatorWake.create({
     data: {
       id: wakeId,
@@ -1019,7 +1132,7 @@ test('the badge says Record as done… once a finished-looking project has waite
       idempotencyKey: `cw:v1:PROJECT_TASKS_SETTLED:PROJECT:${f.projectId}:settled`,
       status: 'DELIVERED',
       sessionId: f.coordinatorSessionId,
-      delivery: { clientTurnId: randomUUID() },
+      delivery: { clientTurnId },
     },
   });
 
@@ -1040,13 +1153,14 @@ test('the badge says Record as done… once a finished-looking project has waite
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), []);
     assert.equal((await rowOf()).pendingApprovals, 0);
     assert.equal(await needsYou(), 0);
+    assert.deepEqual(await sweep(), [], 'and the owner is not pushed while the coordinator has it');
   });
 
   await t.test('(8b) once the window has run out with no request, the row lights as Record as done…', async () => {
     await sql.query(
-      `UPDATE "project_coordinator_wake" SET "updated_at" = "updated_at" - interval '7201 seconds'
-        WHERE "id" = $1::uuid`,
-      [wakeId],
+      `UPDATE "conversation_turn" SET "delivered_at" = "delivered_at" - interval '7201 seconds'
+        WHERE "session_id" = $1::uuid AND "client_turn_id" = $2`,
+      [f.coordinatorSessionId, clientTurnId],
     );
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), [{
       sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'RECORD_AS_DONE',
@@ -1055,6 +1169,9 @@ test('the badge says Record as done… once a finished-looking project has waite
     assert.equal(row.pendingApprovals, 1);
     assert.equal(row.waitingKind, 'RECORD_AS_DONE', 'and the row names it in words of its own');
     assert.equal(await needsYou(), 1);
+    // The window ran out with no write at all: the sweep is the only thing that can say so.
+    assert.deepEqual(await sweep(), [['RECORD_AS_DONE', f.coordinatorSessionId]]);
+    assert.deepEqual(await sweep(), [], 'once');
   });
 
   await t.test('(8c) new work takes it back off the owner by itself', async () => {

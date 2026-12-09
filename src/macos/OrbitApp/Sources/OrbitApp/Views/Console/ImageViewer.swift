@@ -1,35 +1,45 @@
 import SwiftUI
 import OrbitKit
-#if os(iOS)
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
 import Photos
 #endif
 
-// The full-screen image viewer any console thumbnail opens, the presentation helper that hosts it,
-// and the menu a long press on its image opens. iOS-only behind `#if os(iOS)` — on macOS thumbnails
-// aren't tappable, so both helpers are no-ops there. Split out of ConsoleView.swift.
+// The full-screen image viewer (iOS) / dark preview sheet (macOS) any thumbnail opens, the
+// presentation helper that hosts it, and the menu a long press on its image opens. Split out of
+// ConsoleView.swift.
 
-/// One page of the full-screen viewer. An attachment resolves through the shared
-/// `AttachmentImageStore` — the pager may open on a page whose bytes the bounded cache evicted, and
-/// only the store can fetch them back. A tool-result image and a staged composer draft already hold
-/// their decoded bytes, so they carry them directly.
+/// One page of the image viewer. An attachment resolves through the shared `AttachmentImageStore` —
+/// the pager may open on a page whose bytes the bounded cache evicted, and only the store can fetch
+/// them back. A tool-result image and a staged composer draft already hold their decoded bytes, so
+/// they carry them directly.
 enum PreviewImage: Identifiable {
     /// `id` names the page (spelled as `SessionPreviewImages` spells it); `attachmentID` is the store's.
-    case attachment(id: String, attachmentID: String)
-    case inline(id: String, image: PlatformImage)
+    case attachment(id: String, attachmentID: String, title: String? = nil)
+    case inline(id: String, image: PlatformImage, title: String? = nil)
 
     /// Doubles as the iOS-18 zoom-transition source id, so it has to match the `imageTap` of the
     /// thumbnail this page belongs to.
     var id: String {
         switch self {
-        case .attachment(let id, _): return id
-        case .inline(let id, _): return id
+        case .attachment(let id, _, _): return id
+        case .inline(let id, _, _): return id
+        }
+    }
+
+    /// Optional filename or caption shown in the macOS preview sheet's header.
+    var title: String? {
+        switch self {
+        case .attachment(_, _, let title): return title
+        case .inline(_, _, let title): return title
         }
     }
 
     /// The decoded bytes, for a page that already carries them. Nil for a store-backed attachment,
     /// whose image is whatever the store currently holds.
     var inlineImage: PlatformImage? {
-        if case .inline(_, let image) = self { return image }
+        if case .inline(_, let image, _) = self { return image }
         return nil
     }
 
@@ -108,13 +118,13 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// iOS: present the full-screen image pager for `target`, zooming out of the tapped thumbnail on
-    /// iOS 18+. Every tappable image in the console is presented through here, so the transition is
-    /// the same wherever you tap; what differs is only how far you can swipe — the console's viewer
-    /// spans the whole session (`SessionImagePreview`), a pager elsewhere the images of the one surface
-    /// you tapped into (the staged drafts, a task's Markdown). `store` is needed only for
-    /// `.attachment` pages; a list of already-decoded images passes nil. macOS: no-op (thumbnails
-    /// aren't tappable there, so `target` never becomes non-nil).
+    /// Present the image viewer for `target`: on iOS the full-screen `ImagePagerView` zooming out of
+    /// the tapped thumbnail on iOS 18+; on macOS `MacImagePreviewSheet`. Every clickable image is
+    /// presented through here, so the viewer is the same wherever you click; what differs is only how
+    /// far you can page — the console's viewer spans the whole session (`SessionImagePreview`), a
+    /// pager elsewhere the images of the one surface you clicked into (the staged drafts, a task's
+    /// Markdown). `store` is needed only for `.attachment` pages; a list of already-decoded images
+    /// passes nil.
     @ViewBuilder
     func imagePreview(_ target: Binding<ImagePreviewTarget?>, images: [PreviewImage],
                       ns: Namespace.ID, store: AttachmentImageStore? = nil) -> some View {
@@ -137,13 +147,16 @@ extension View {
             if now != nil { FullScreenCoverHold.shared.begin() }
         }
         #else
-        self
+        self.sheet(item: target) { t in
+            MacImagePreviewSheet(images: images, startIndex: t.index)
+                .environment(store)
+        }
         #endif
     }
 
-    /// iOS: make an image thumbnail tappable to open the full-screen pager, and (iOS 18+) mark it as
+    /// Make an image thumbnail clickable/tappable to open the image viewer, and (iOS 18+) mark it as
     /// the zoom-transition source so the preview grows out of / shrinks back into this thumbnail —
-    /// the WeChat-style expand animation. macOS: no-op — the thumbnail stays a static image.
+    /// the WeChat-style expand animation.
     @ViewBuilder
     func imageTap(_ onTap: @escaping () -> Void, sourceID: String, ns: Namespace.ID) -> some View {
         #if os(iOS)
@@ -154,7 +167,7 @@ extension View {
             tappable
         }
         #else
-        self
+        self.contentShape(Rectangle()).onTapGesture(perform: onTap)
         #endif
     }
 }
@@ -218,8 +231,8 @@ struct ImagePagerView: View {
     /// The current page's image, once its bytes have landed.
     private var currentImage: PlatformImage? {
         switch images[index] {
-        case .attachment(_, let attachmentID): return store?.image(for: attachmentID)
-        case .inline(_, let image): return image
+        case .attachment(_, let attachmentID, _): return store?.image(for: attachmentID)
+        case .inline(_, let image, _): return image
         }
     }
 
@@ -351,6 +364,9 @@ struct ImagePagerView: View {
         .overlay(alignment: .top) { noticeCard }
         .statusBarHidden(inset == nil)
         .presentationBackground(.clear)
+        // The zoom transition closes on a pinch in, and it takes that pinch before ours does: a zoomed
+        // image could only be shrunk by closing the viewer. While zoomed, the pinch is ours to zoom out.
+        .interactiveDismissDisabled(zoomed)
         .onChange(of: notice) { _, new in
             if let new { AccessibilityNotification.Announcement(new.message).post() }
         }
@@ -378,8 +394,8 @@ struct ImagePagerView: View {
     private func page(_ item: PreviewImage, isCurrent: Bool, size: CGSize) -> some View {
         Group {
             switch item {
-            case .attachment(_, let attachmentID): attachmentPage(attachmentID, isCurrent: isCurrent, size: size)
-            case .inline(_, let img): pageBody(img, isCurrent: isCurrent, size: size)
+            case .attachment(_, let attachmentID, _): attachmentPage(attachmentID, isCurrent: isCurrent, size: size)
+            case .inline(_, let img, _): pageBody(img, isCurrent: isCurrent, size: size)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -639,6 +655,257 @@ func anchorAtBottom(_ popover: UIPopoverPresentationController?, of view: UIView
     popover.sourceView = view
     popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 1, width: 1, height: 1)
     popover.permittedArrowDirections = []
+}
+#endif
+
+#if os(macOS)
+/// Dark in-app preview sheet for images on macOS (mirroring `ImagePagerView` on iOS and
+/// `TaskInputImageSheet` / `EvidenceFileViewer` on macOS): click-to-preview with arrow-key paging,
+/// zoom (double-click, pinch, or ⌘+/⌘-/⌘0), drag-to-pan while zoomed, context-menu Copy, and Esc
+/// to dismiss.
+struct MacImagePreviewSheet: View {
+    let images: [PreviewImage]
+    @Environment(AttachmentImageStore.self) private var store: AttachmentImageStore?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var index: Int
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var panLive: CGSize = .zero
+
+    private static let maxScale: CGFloat = 6
+
+    init(images: [PreviewImage], startIndex: Int) {
+        self.images = images
+        let clamped = images.isEmpty ? 0 : min(max(0, startIndex), images.count - 1)
+        _index = State(initialValue: clamped)
+    }
+
+    private var current: PreviewImage? {
+        images.indices.contains(index) ? images[index] : nil
+    }
+
+    private var liveScale: CGFloat {
+        min(max(1, scale * pinch), Self.maxScale)
+    }
+
+    private var zoomed: Bool {
+        liveScale > 1.01
+    }
+
+    private var currentImage: PlatformImage? {
+        guard let current else { return nil }
+        switch current {
+        case .inline(_, let image, _): return image
+        case .attachment(_, let attachmentID, _): return store?.image(for: attachmentID)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+
+            ZStack {
+                if let current {
+                    pageContent(current)
+                }
+
+                if images.count > 1 {
+                    HStack {
+                        arrow("chevron.left", key: .leftArrow, to: index - 1)
+                        Spacer(minLength: 0)
+                        arrow("chevron.right", key: .rightArrow, to: index + 1)
+                    }
+                    .padding(.horizontal, 12)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .frame(minWidth: 720, minHeight: 560)
+        .onChange(of: index) { _, _ in resetZoom() }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Button("Done") { dismiss() }
+                .buttonStyle(.plain)
+                .font(.orbitProse)
+                .foregroundStyle(Color.accentColor)
+                .keyboardShortcut(.cancelAction)
+
+            Spacer(minLength: 0)
+
+            if let title = current?.title, !title.isEmpty {
+                Text(title)
+                    .font(.orbitProse.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                if currentImage != nil {
+                    zoomButton("minus.magnifyingglass", label: "Zoom out", key: "-", disabled: !zoomed) {
+                        stepZoom(by: 1 / 1.5)
+                    }
+                    if zoomed {
+                        Button("\(Int(round(liveScale * 100)))%") {
+                            withAnimation(.easeOut(duration: 0.2)) { resetZoom() }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.orbitLabel).monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.85))
+                        .keyboardShortcut("0", modifiers: .command)
+                        .help("Reset zoom")
+                    }
+                    zoomButton("plus.magnifyingglass", label: "Zoom in", key: "=", disabled: scale >= Self.maxScale) {
+                        stepZoom(by: 1.5)
+                    }
+                }
+                if images.count > 1 {
+                    Text("\(index + 1) / \(images.count)")
+                        .font(.orbitLabel).monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.leading, 4)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func pageContent(_ item: PreviewImage) -> some View {
+        switch item {
+        case .inline(_, let image, _):
+            imageStage(image)
+        case .attachment(_, let attachmentID, _):
+            Group {
+                if let store {
+                    Group {
+                        if let image = store.image(for: attachmentID) {
+                            imageStage(image)
+                        } else if let expired = store.expiry(attachmentID) {
+                            Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                                .font(.orbitProse).foregroundStyle(.white.opacity(0.6))
+                        } else if store.isNotImage(attachmentID) {
+                            Image(systemName: "photo")
+                                .font(.orbitHeroGlyph).foregroundStyle(.white.opacity(0.4))
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .loadsAttachmentImage(attachmentID, from: store)
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func imageStage(_ image: PlatformImage) -> some View {
+        let magnify = MagnificationGesture()
+            .updating($pinch) { value, state, _ in state = value }
+            .onEnded { value in
+                let next = min(max(1, scale * value), Self.maxScale)
+                scale = next < 1.01 ? 1 : next
+                if scale <= 1.01 { pan = .zero }
+            }
+
+        let drag = DragGesture()
+            .onChanged { value in
+                guard zoomed else { return }
+                panLive = value.translation
+            }
+            .onEnded { value in
+                guard zoomed else {
+                    panLive = .zero
+                    return
+                }
+                pan.width += value.translation.width
+                pan.height += value.translation.height
+                panLive = .zero
+            }
+
+        return Image(platformImage: image)
+            .resizable()
+            .scaledToFit()
+            .padding(12)
+            .scaleEffect(liveScale)
+            .offset(x: pan.width + panLive.width, y: pan.height + panLive.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(drag)
+            .simultaneousGesture(magnify)
+            .onTapGesture(count: 2) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if zoomed {
+                        resetZoom()
+                    } else {
+                        scale = 2
+                    }
+                }
+            }
+            .contextMenu {
+                Button("Copy Image") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.writeObjects([image])
+                }
+            }
+    }
+
+    private func arrow(_ symbol: String, key: KeyEquivalent, to page: Int) -> some View {
+        Button { index = page } label: {
+            Image(systemName: symbol)
+                .font(.orbitHeading(2)).foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.16), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: [])
+        .disabled(!images.indices.contains(page))
+        .opacity(images.indices.contains(page) ? 1 : 0.3)
+    }
+
+    private func zoomButton(_ symbol: String, label: String, key: KeyEquivalent,
+                            disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.orbitProse)
+                .foregroundStyle(.white.opacity(disabled ? 0.3 : 0.85))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: .command)
+        .disabled(disabled)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func stepZoom(by factor: CGFloat) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            let next = min(max(1, scale * factor), Self.maxScale)
+            if next < 1.01 {
+                resetZoom()
+            } else {
+                scale = next
+            }
+        }
+    }
+
+    private func resetZoom() {
+        scale = 1
+        pan = .zero
+        panLive = .zero
+    }
 }
 #endif
 

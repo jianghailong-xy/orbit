@@ -53,9 +53,15 @@ type subagentRig struct {
 // anything but a child engine to the fake.
 func installSubagentChild(t *testing.T, s *supervisedSession) *subagentRig {
 	t.Helper()
+	return installSubagentChildScript(t, s, subagentChildScript)
+}
+
+// installSubagentChildScript is installSubagentChild with another child engine.
+func installSubagentChildScript(t *testing.T, s *supervisedSession, script string) *subagentRig {
+	t.Helper()
 	bin, marks := t.TempDir(), t.TempDir()
 	child := filepath.Join(bin, "subagent-child.sh")
-	if err := os.WriteFile(child, []byte(subagentChildScript), 0o755); err != nil {
+	if err := os.WriteFile(child, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	wrapper := "#!/bin/sh\nif [ -n \"$" + envSubagentRunID + "\" ]; then exec /bin/sh " + child + " \"$@\"; fi\nexec " +
@@ -317,7 +323,8 @@ func TestSubagentStoppedBeforeFinalizeAndItsFileNotCommitted(t *testing.T) {
 // subagentOpenCodeChildScript is an OpenCode child (`opencode run`): it writes the first half of half.txt, says
 // so, and waits for $SUBAGENT_MARKS/finish. It notes the stop's SIGINT and goes on, so only the kill after the grace
 // ends it.
-const subagentOpenCodeChildScript = `trap 'touch "$SUBAGENT_MARKS/sigint"' INT
+const subagentOpenCodeChildScript = `case "$1" in --version) echo "1.19.6"; exit 0 ;; esac
+trap 'touch "$SUBAGENT_MARKS/sigint"' INT
 cat > /dev/null
 echo "$$" > "$SUBAGENT_MARKS/pid"
 printf '%s\n' '{"type":"step_start","sessionID":"ses_child","part":{"type":"step-start"}}'
@@ -345,7 +352,12 @@ func TestSubagentNonClaudeChildStoppedBeforeFinalize(t *testing.T) {
 	s.subagentProvider = providerOpenCode
 	s.mu.Unlock()
 	r.delegate(true)
-
+	// The child must be at its run before the session ends: a stop that arrives first is the kill
+	// without the SIGINT, and this case is about the SIGINT the OpenCode child gets.
+	waitUntil(t, func() bool {
+		_, err := os.Stat(filepath.Join(r.marks, "started"))
+		return err == nil
+	}, "the OpenCode child never started")
 	s.live.cancel() // the session ends
 	stopped := r.awaitReport(subagentStatusStopped)
 	if _, err := os.Stat(filepath.Join(r.marks, "sigint")); err != nil {
@@ -428,7 +440,8 @@ func TestSubagentBashWriteHeldParentEditCommitted(t *testing.T) {
 	subagentStopGrace = 300 * time.Millisecond
 	t.Cleanup(func() { subagentStopGrace = grace })
 
-	pool := newSessionPoolWithClock(1, newFakePoolClock())
+	// Two slots: this test runs a parent turn concurrently with its background SubAgent.
+	pool := newSessionPoolWithClock(2, newFakePoolClock())
 	s := superviseClaudeSessionInWorktree(t, pool, append(oneTurn(),
 		// A second turn in which the parent's own Write tool writes parent-edit.txt while the SubAgent runs.
 		fakeStep{Await: "user"},
@@ -483,7 +496,8 @@ func TestSubagentBashWriteHeldParentEditCommitted(t *testing.T) {
 // announces each SubAgent still running again, after the handshake, so the session goes on reading as working;
 // and a foreground call that was the replaced engine's is gone, so the run's end is now owed as a wake.
 func TestSubagentReannouncedAfterTheParentEngineResumes(t *testing.T) {
-	pool := newSessionPoolWithClock(1, newFakePoolClock())
+	// Two slots: this test reloads and runs a parent turn while a SubAgent is still running.
+	pool := newSessionPoolWithClock(2, newFakePoolClock())
 	s := superviseClaudeSession(t, pool, oneTurn()...)
 	s.awaitParked("turn-1")
 	r := installSubagentChild(t, s)
@@ -548,4 +562,44 @@ func TestSubagentStoppedByAHandoffOwesTheWake(t *testing.T) {
 		t.Fatalf("the handoff's stop was reported as %v, want STOPPED with the reason and the wake owed", stopped)
 	}
 	waitUntil(t, func() bool { return !childAlive(t, r.marks) }, "the SubAgent's child engine outlived the handoff")
+}
+
+// A resume on this machine names the run it continues, so the server opens it where it ran; and a control plane that
+// routes it onto another engine anyway is refused, not handed the conversation's engine with another's model and key.
+func TestSubagentResumeKeepsItsEngine(t *testing.T) {
+	pool := newSessionPoolWithClock(1, newFakePoolClock())
+	s := superviseClaudeSession(t, pool, oneTurn()...)
+	s.awaitParked("turn-1")
+	r := installSubagentChild(t, s)
+	first := r.delegate(true)
+	r.finishChild()
+	r.awaitReport(subagentStatusDone)
+
+	// The server now answers with Codex: what routing a resume afresh would do.
+	s.mu.Lock()
+	s.subagentExec = map[string]interface{}{"provider": providerCodex, "model": "gpt-5.1-codex", "permissionMode": "auto"}
+	s.mu.Unlock()
+	token, err := os.ReadFile(bgTokenPath(r.job.SessionID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = bgSocketCall(bgSocketPath(r.job.SessionID), string(token), "subagent_start", map[string]interface{}{
+		"toolUseId": "toolu_delegate_2", "description": "continue", "prompt": "carry on", "resume": first.RunID,
+	})
+	if err == nil || !strings.Contains(err.Error(), "its conversation is claude's") {
+		t.Fatalf("the resume onto another engine answered %v, want a refusal naming the conversation's engine", err)
+	}
+	s.mu.Lock()
+	opened := s.subagentOpenBodies[len(s.subagentOpenBodies)-1]
+	s.mu.Unlock()
+	if opened["resumeOf"] != first.RunID || opened["prompt"] != nil {
+		t.Fatalf("the resume was opened with %v, want resumeOf %s and no prompt", opened, first.RunID)
+	}
+	failed := r.awaitReport(subagentStatusFailed)
+	if !strings.Contains(asString(failed["resultSummary"]), "Start a new SubAgent with the full brief instead") {
+		t.Fatalf("the refused resume was reported as %v", failed)
+	}
+	if _, err := os.Stat(filepath.Join(r.marks, "started-2")); err == nil {
+		t.Fatal("a child engine started for the refused resume")
+	}
 }

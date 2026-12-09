@@ -10,11 +10,11 @@ import {
   CreatorType,
   Prisma,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import type { IntegrationCheckResult } from '@orbit/shared';
@@ -211,7 +211,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       title: `coordinator: ${label}`,
       prompt: `coordinator: ${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,
@@ -235,7 +235,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'only what somebody still owes is in front of anybody',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -315,7 +314,7 @@ async function workSession(stack: Stack, w: World, taskId: string, branch: strin
       title: `ran ${branch}`,
       prompt: 'do the work',
       provider: 'claude',
-      status: RunStatus.SUCCEEDED,
+      turnState: null, finishedAt: new Date(), 
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
       startedAt: new Date(),
@@ -644,6 +643,13 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
       const done = await task(stack, w, TaskStatus.DONE, 'done');
       const failureZombie = await openItem(stack, w, { kind: 'TASK_FAILED', taskId: done, ...due });
 
+      // The owed control must be eligible for the clock despite having taken its ITEM: a live
+      // coordinator keeps what it took (§4.6), so its conversation is down for this sweep, released
+      // by a failed turn and holding no turn (session_turn_state_released_chk).
+      await stack.db.session.update({
+        where: { id: w.coordinatorSessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+      });
       const clock = new ProjectOpenItemEscalationService(stack.prisma);
       const escalated = (await clock.sweep()).filter((row) => row.projectId === w.projectId);
       assert.deepEqual(escalated.map((row) => row.itemId), [owed],
@@ -969,7 +975,7 @@ test('(6) the backstop writes the ending the task’s own edge would have writte
           title: 'attempting it again',
           prompt: 'do the work',
           provider: 'claude',
-          status: RunStatus.RUNNING,
+          turnState: 'IN_FLIGHT',
           dispatchOrigin: SessionDispatchOrigin.USER,
           startsTaskWork: true,
           startedAt: new Date(),
@@ -990,7 +996,7 @@ test('(6) the backstop writes the ending the task’s own edge would have writte
           title: 'the attempt that failed',
           prompt: 'do the work',
           provider: 'claude',
-          status: RunStatus.FAILED,
+          turnState: null, 
           dispatchOrigin: SessionDispatchOrigin.USER,
           startsTaskWork: true,
           startedAt: new Date(Date.now() - 180_000),
@@ -1006,7 +1012,7 @@ test('(6) the backstop writes the ending the task’s own edge would have writte
       });
       await stack.db.session.update({
         where: { id: resumedFailure.id },
-        data: { status: RunStatus.PENDING, finishedAt: null },
+        data: { turnState: 'QUEUED', finishedAt: null},
       });
       await stack.db.conversationTurn.create({
         data: {
@@ -1033,7 +1039,7 @@ test('(6) the backstop writes the ending the task’s own edge would have writte
           title: 'the attempt that is still running',
           prompt: 'do the work',
           provider: 'claude',
-          status: RunStatus.RUNNING,
+          turnState: 'IN_FLIGHT',
           dispatchOrigin: SessionDispatchOrigin.USER,
           startsTaskWork: true,
           startedAt: new Date(Date.now() - 180_000),

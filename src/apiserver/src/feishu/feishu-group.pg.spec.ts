@@ -69,8 +69,8 @@ const ACCOUNT_MODE = 'plan';
 const ROUTE_MODE = 'acceptEdits';
 
 /** The sentences the bot answers with, spelled out here so the spec pins the words themselves. */
-const NOT_ALLOWED = "This group's Orbit connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you in Orbit.";
-const NOT_LINKED = `This topic isn't linked to an Orbit session. To start one, send "@${X.botName} <request>" in the group, not in a topic.`;
+const NOT_ALLOWED = "This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.";
+const NOT_LINKED = `This topic isn't linked to a session. To start one, send "@${X.botName} <request>" in the group, not in a topic.`;
 
 async function until<T>(what: string, probe: () => Promise<T> | T, ms = 30_000): Promise<NonNullable<T>> {
   const deadline = Date.now() + ms;
@@ -231,7 +231,7 @@ test('Feishu: a connected group sends work, one topic per request', {
     try {
       await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
       await sql.query(
-        `UPDATE "session" SET "status" = 'RUNNING', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+        `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
                 "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now())
           WHERE "id" = $1::uuid`,
         [sessionId, runnerId, lease.owner, lease.generation]);
@@ -255,7 +255,7 @@ test('Feishu: a connected group sends work, one topic per request', {
     });
     assert.equal(done.status, 200, done.text);
     // Parked again, as a session whose turn ended is.
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1::uuid`, [sessionId]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [sessionId]);
   }
   const sentOutbox = (turnId: string) => until(`the reply of turn ${turnId} sent`, async () => {
     const row = await db.feishuOutbox.findUnique({ where: { turnId } });
@@ -428,7 +428,7 @@ test('Feishu: a connected group sends work, one topic per request', {
     await sql.query('BEGIN');
     await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
     await sql.query(
-      `UPDATE "session" SET "status" = 'RUNNING', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+      `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
               "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now()), "runtime_session_id" = coalesce("runtime_session_id", 'runtime')
         WHERE "id" = $1::uuid`, [sessionId, runnerId, lease.owner, lease.generation]);
     await sql.query('COMMIT');

@@ -1,11 +1,18 @@
 package io.orbitd.android.core.guests
 
+import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.directory.SessionDisplayState
+import io.orbitd.android.directory.SessionMark
 import java.time.Duration
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 // The guest view's and Shared with me's words and states, OrbitKit's GuestSession.swift and the web's
 // (src/web/src/components/SharedWithMe.tsx, src/web/src/pages/GuestSessionPage.tsx), in the web's words.
@@ -16,6 +23,8 @@ object GuestCopy {
     const val SHARED_WITH_ME = "Shared with me"
     /** The badge beside the status in the guest view's head. */
     const val GUEST_BADGE = "Guest"
+    /** Where a filed session is filed, said after its state and marks (web `sessionLifecycleLabel`). */
+    const val COMPLETED = "Completed"
     /** What the guest door answers for every session the caller cannot reply in: removed, left, Trash or deleted. */
     const val NOT_SHARED = "This conversation is no longer shared with you."
     const val NOT_SHARED_DETAIL = "Ask the person who shared it if you need it again."
@@ -23,6 +32,11 @@ object GuestCopy {
     const val WAITS_ITS_TURN = "Your message waits its turn"
     const val LOAD_EARLIER = "Load earlier messages"
     const val COULD_NOT_LOAD = "Couldn't load this conversation"
+    /** The queue's line under a message the guest sent behind the running turn, and its way back (web `QueuedTurnMeta`). */
+    const val QUEUED_FOR_NEXT_TURN = "Queued for next turn"
+    const val CANCEL_QUEUED = "Cancel"
+    /** The same line for a message on its way into the running turn, which cannot be taken back (web `steerDeliveryState`). */
+    const val SENDING_INTO_TURN = "Sending…"
 
     fun sharedBy(owner: String) = "Shared by $owner"
     fun placeholder(owner: String) = "Message $owner’s agent…"
@@ -37,8 +51,9 @@ enum class GuestRunState { QUEUED, RUNNING, AWAITING_INPUT, INTERRUPTED, SUCCEED
     val isLive get() = this == QUEUED || this == RUNNING || this == AWAITING_INPUT || this == INTERRUPTED
 }
 
-/** The tone of the status pill, as the public page colours it (web `RUN_TONE`, plus `done` for a session filed Completed). */
-enum class GuestTone { QUEUED, RUNNING, AWAITING, DONE, FAILED, CANCELLED }
+/** The tone of the status pill, as the public page colours it (web `sharedStateTone`): from the facts, the state alone (QUEUED,
+ * RUNNING or IDLE); from an older server, `RUN_TONE`, plus `done` for a session filed Completed. */
+enum class GuestTone { QUEUED, RUNNING, IDLE, AWAITING, DONE, FAILED, CANCELLED }
 
 /** The run state, resolved the way every other surface resolves it: the new field first, then the raw run status, then the legacy
  * mixed state (`SessionRunState.resolveOptional`). Nothing at all reads as Ended. */
@@ -69,26 +84,58 @@ val GuestState.resolvedRunState: GuestRunState get() {
 val GuestState.completed: Boolean get() = lifecycleState?.uppercase().let { it == "COMPLETED" || it == "ARCHIVED" }
 
 /** The agent is still in a run — and the conversation is not filed away — so a message joins it rather than restarting it. */
-val GuestState.live: Boolean get() = resolvedRunState.isLive && !completed
+val GuestState.live: Boolean get() = (released?.not() ?: resolvedRunState.isLive) && !completed
 
 /** Waiting on its owner — a permission card or a question pending — which only the owner answers. */
 val GuestState.waiting: Boolean get() = live && waitingOnOwner
 
 /** Queued or running: the conversation is moving now. */
+/** What the release establishes, once the payload carries enough to say: a guest head historically omitted the end reason, so until
+ * it carries `workFinished` or one, the terminal wording stays on the old path (OrbitKit `GuestSessionState.releasedRunState`). */
+private val GuestState.releasedRunState: GuestRunState? get() {
+    if (released != true || (workFinished == null && endReason == null)) return null
+    return when (SessionFacts.afterRelease(endReason, lastTurnOutcome, workFinished)) {
+        "FINISHED" -> GuestRunState.SUCCEEDED
+        "FAILED" -> GuestRunState.FAILED
+        else -> GuestRunState.ENDED
+    }
+}
+
+private val GuestState.displayRunState: GuestRunState get() {
+    releasedRunState?.let { return it }
+    if (SessionFacts.endingAfterInterrupt(released, endReason, lastTurnOutcome)) return GuestRunState.INTERRUPTED
+    return resolvedRunState
+}
+
 val GuestState.busy: Boolean get() = resolvedRunState.let { it == GuestRunState.QUEUED || it == GuestRunState.RUNNING }
 
-/** The status word (web `sessionStateWord`): `Completed` once filed, else the run's own word. */
-val GuestState.word: String get() = if (completed) "Completed" else when (resolvedRunState) {
-    GuestRunState.QUEUED -> "Queued"
+/** What [SessionDisplay]'s two functions read of a guest head or Shared with me row. */
+val GuestState.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn, endReason,
+    workFinished, activity, pendingApprovals, runningBgCount)
+
+/** The marks drawn after the state word ([SessionDisplay.marks]); null from an older server. */
+val GuestState.marks: List<SessionMark>? get() = SessionDisplay.marks(displayFacts)
+
+/** The status word (web `sessionStateWord`). With the facts it is the state ([SessionDisplay.state]) alone, and a filed session says
+ * Completed after it and its marks. From an older server: `Completed` once filed, else the run's own word. */
+val GuestState.word: String get() = SessionDisplay.state(displayFacts)?.word ?: if (completed) GuestCopy.COMPLETED else when (displayRunState) {
+    GuestRunState.QUEUED -> if (waitingOn == "HOLD") "On hold" else "Queued"
     GuestRunState.RUNNING -> "Running"
     GuestRunState.AWAITING_INPUT -> "Awaiting reply"
-    GuestRunState.SUCCEEDED -> "Succeeded"
+    GuestRunState.SUCCEEDED -> if (releasedRunState == GuestRunState.SUCCEEDED) "Finished" else "Succeeded"
     GuestRunState.FAILED -> "Failed"
     GuestRunState.INTERRUPTED -> "Interrupted"
     GuestRunState.ENDED -> "Ended"
 }
 
-val GuestState.tone: GuestTone get() = if (completed) GuestTone.DONE else when (resolvedRunState) {
+val GuestState.tone: GuestTone get() = when (SessionDisplay.state(displayFacts)) {
+    SessionDisplayState.QUEUED -> GuestTone.QUEUED
+    SessionDisplayState.RUNNING -> GuestTone.RUNNING
+    SessionDisplayState.IDLE -> GuestTone.IDLE
+    null -> legacyTone
+}
+
+private val GuestState.legacyTone: GuestTone get() = if (completed) GuestTone.DONE else when (displayRunState) {
     GuestRunState.QUEUED -> GuestTone.QUEUED
     GuestRunState.RUNNING -> GuestTone.RUNNING
     GuestRunState.AWAITING_INPUT -> GuestTone.AWAITING
@@ -135,8 +182,10 @@ object GuestFollow {
     /** The wait before the next read, after an answer that did ([moved]) or did not bring anything new; null once the conversation
      * has stopped and gone quiet. [expecting]: a message was just sent and the run it starts has not been seen yet. */
     fun delay(state: GuestState, moved: Boolean, expecting: Boolean = false): Long? = when {
-        moved || state.busy -> WORKING_MS
-        state.resolvedRunState.isLive && !state.completed -> WAITING_MS
+        // PENDING on a wake is an armed retry, which can be hours out on a spent quota: it waits, as an idle one does.
+        moved || (state.released != true
+            && (state.phase?.let { it == "RUNNING" || (it == "PENDING" && state.waitingOn != "WAKE") } ?: state.busy)) -> WORKING_MS
+        state.live -> WAITING_MS
         expecting -> WORKING_MS
         else -> null
     }
@@ -169,8 +218,16 @@ object SharedWithMe {
     /** No group while there is none. */
     fun showsGroup(sessions: List<GuestSessionSummary>) = sessions.isNotEmpty()
 
-    /** The row's second line: who shared it and how it stands, `Ana · Running`. */
-    fun subtitle(session: GuestSessionSummary) = "${session.ownerName} · ${session.state.word}"
+    /** Who shared it and how it stands, `Ana · Idle`: the session's own state and marks (web `sharedWithMeStateText`), never its
+     * owner's filing — Completed is the owner's state, not the guest's (board docs/mocks/share-links/15-shared-with-me-tidy). The
+     * row is one line, so this is the head of its long-press menu and part of its accessible name. */
+    fun about(session: GuestSessionSummary): String {
+        val state = session.state.copy(lifecycleState = null)
+        return "${session.ownerName} · ${SessionDisplay.text(state.displayFacts) ?: state.word}"
+    }
+
+    /** The row's link for Copy link: the same `/sessions/<id>` its owner opens, which draws the guest view for a guest. */
+    fun link(server: String, publicId: String) = "${server.trimEnd('/')}/sessions/$publicId"
 
     /** The row's title: the first non-blank line of the session's title (web `titleFirstLine`). */
     fun title(session: GuestSessionSummary) = firstLine(session.title)
@@ -189,4 +246,23 @@ object SharedWithMe {
             else -> "${minutes / (24 * 60)}d"
         }
     }
+}
+
+/** The guest's own held messages as the guest view draws them (board docs/mocks/guest-held-message, frames 5–6; OrbitKit
+ * `GuestHeldTurns`): a message held for its translation (TRANSLATING / FAILED) stays in the conversation under the words the guest
+ * wrote, wearing the owner's own chip or failure line with Retry, Send as written and Cancel. A queued-to-run one is left to the
+ * send's own drawing, which shows it with its queue line. */
+object GuestHeldTurns {
+    /** The held ones, oldest first as the door lists them. */
+    fun held(turns: List<GuestOwnTurn>): List<GuestOwnTurn> = turns.filter { it.held }
+
+    /** A held turn as the `user` event its bubble is drawn from: the guest's own words, headed as the reader's, at [seq]. */
+    fun event(turn: GuestOwnTurn, seq: Long) = RunEvent(type = "user", seq = seq, turnId = turn.turnId, ts = turn.createdAt.ifEmpty { null },
+        payload = buildJsonObject {
+            put("text", turn.content)
+            putJsonObject("externalSender") { put("source", GuestTranscript.READER_SOURCE) }
+        })
+
+    /** The words Cancel takes back into the composer: what the guest wrote, never a translation. */
+    fun cancelWords(turn: GuestOwnTurn): String = turn.translation?.original?.takeIf { it.isNotEmpty() } ?: turn.content
 }

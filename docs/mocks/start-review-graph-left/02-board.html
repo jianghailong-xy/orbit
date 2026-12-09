@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Design mock, revision 2 of 01-board.html (the owner, 2026-11-30: "put the button on the right, and make the image a
+     bit bigger"). Same real components and data as board 01; A2 injects only CSS on top of 559153b2c9 (and moves the
+     name and the asked line into a row across the top). Zoom read off React Flow's viewport transform in Chromium. -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Web · Start 审阅弹窗（第 2 版）：按钮靠右，图放大</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+  .m-sheet { width: 1840px; }
+  .m-sub { line-height: 1.75; max-width: 1640px; }
+  .m-sub code, .m-cap code, .rules code { font-size: 11.5px; }
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+  .shot { display: block; width: 100%; border-radius: 10px; box-shadow: 0 0 0 1px rgba(15, 23, 42, .08), 0 1px 3px rgba(15, 23, 42, .06); }
+  .m-cap { font-size: 12.5px; line-height: 1.75; color: var(--text-2); margin: 10px 2px 0; }
+  .m-cap b { color: var(--text-1); }
+  .fl { font-size: 12.5px; font-weight: 700; color: var(--text-1); margin: 0 0 8px 2px; display: flex; gap: 8px; align-items: center; }
+  .m-k.rec { background: #e8f7ee; color: #16833a; }
+  .rules { border-collapse: collapse; font-size: 12.5px; line-height: 1.65; width: 100%; }
+  .rules th, .rules td { border: 1px solid #dde0e6; padding: 8px 11px; text-align: left; vertical-align: top; }
+  .rules th { background: #f5f6f8; font-weight: 600; }
+  .ask { margin-top: 18px; padding: 14px 18px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3dca4; font-size: 13px; line-height: 1.8; }
+</style>
+</head>
+<body class="m">
+<section class="m-sheet">
+  <h1 class="m-h1 zh">Web · Start 审阅弹窗（第 2 版）：按钮靠右，图放大</h1>
+  <p class="m-sub zh">按你对 <code>01-board</code> 的意见改 A：① Start / Chat about this 挪到底栏右边，主按钮在最右（Chat about this 在它左边），下面一行说明也靠右；② 图的那一栏从 600 px 加宽到 680 px，弹窗跟着从最宽 1240 加到 1320 px，右栏文字宽度基本不变。图的缩放从 0.74 倍到 0.85 倍（大约 15%）。截图仍是真实组件，数据同 01。</p>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">桌面 Web</span>1440 × 900 窗口</div>
+    <div class="row2">
+      <div>
+        <div class="fl zh"><span class="m-k">第 1 版</span>A：图栏 600 px，按钮在左</div>
+        <img class="shot" src="01b-graph-left.png" alt="">
+        <p class="m-cap zh">图 0.74 倍；Start 在左下角，和图同一边。</p>
+      </div>
+      <div>
+        <div class="fl zh"><span class="m-k new">第 2 版</span>A2：图栏 680 px，按钮在右 <span class="m-k rec">推荐</span></div>
+        <img class="shot" src="02a-graph-left-wider.png" alt="">
+        <p class="m-cap zh">图 0.85 倍，任务名更好认；Start the project 在右下角、标准的下方：读完右边的标准，按钮就在手边。左边看图，右边读、右边按。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k new">A2</span>1280 × 800 窗口（笔记本）</div>
+    <div class="row2">
+      <div>
+        <img class="shot" src="02b-graph-left-wider-1280.png" alt="">
+      </div>
+      <div>
+        <p class="m-cap zh" style="margin-top:0">弹窗 1232 px（窗口减 48），图栏仍 680 px、0.85 倍；右栏约 550 px，标准每条照样最多两行，7 条和 Read all 都在第一屏。协调者原话在这个宽度下截到 3 行，出 More。</p>
+        <p class="m-cap zh">窄于 1200 px 不变：720 px 单栏，按钮也照旧在左（和其他审阅卡一致），见 <code>01-board</code> 的 01e。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">规则</span>按 A2 做时（只列和第 1 版不同的）</div>
+    <table class="rules zh">
+      <tr><th style="width:220px">情况</th><th>怎么画</th></tr>
+      <tr><td>弹窗宽度</td><td>窗口 ≥ 1200 px：最宽 1320 px，且离窗口两边各至少 24 px。</td></tr>
+      <tr><td>图栏</td><td>680 px。图的放大有上限 1 倍（不会比项目页更大）；还是按 0.7 倍以上才画图，画不下就是分层清单 + Task graph ⤢。</td></tr>
+      <tr><td>底栏</td><td>按钮靠右：[Chat about this] [Start the project Enter]，主按钮最右；说明行靠右对齐。只在两栏时这样，单栏不变。</td></tr>
+      <tr><td>键盘</td><td>Enter 仍是 Start。做的时候两栏下按钮在 DOM 里也排成 Chat about this 在前、Start 在后，Tab 从左到右，和眼睛看到的一致（这张图只用 CSS 把两个按钮反着排来出图）。</td></tr>
+    </table>
+    <div class="ask zh"><b>还要你定的（同 01）：</b>① 就按 A2 做？② Tab 是否仍「先文字后图」；③ 右侧面板的「Review and start」弹窗要不要一起改。</div>
+  </div>
+</section>
+</body>
+</html>

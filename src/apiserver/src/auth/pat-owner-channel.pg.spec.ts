@@ -48,6 +48,7 @@ import { OWNER_INTERACTIVE_ROUTES } from './pat-owner-channel-routes';
 import { PAT_FORBIDDEN_REASONS, type PatForbiddenReason } from './pat-scope.decorator';
 import { PAT_SCOPES, PatService } from './pat.service';
 import { call, startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
+import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -141,9 +142,12 @@ test('the owner channel refuses a personal access token door by door and field b
   const startBody = async (projectId: string) => ({
     criteriaDigest: await digestOf(projectId),
     line: 'MAIN',
-    automatic: false,
     maxConcurrentTasks: 2,
     mergeCheckCommand: null,
+  });
+  // Every project is Automatic, and a start opens its coordinator: these have somewhere to open one.
+  await db.project.updateMany({
+    where: { id: { in: [toStart, toPause, toFinish] } }, data: { coordinatorWorkspaceId: workspaceId },
   });
   for (const started of [toPause, toFinish]) {
     ok(await api('POST', `/projects/${started}/start`, login, await startBody(started)), 'starting a project');
@@ -164,10 +168,13 @@ test('the owner channel refuses a personal access token door by door and field b
   const secretToSubmit = await secretRequest();
   const secretToCancel = await secretRequest();
   const secretToRevoke = await secretRequest();
-  for (const requestId of [secretToCancel, secretToRevoke]) {
+  const secretToRevokeByGrant = await secretRequest();
+  for (const requestId of [secretToCancel, secretToRevoke, secretToRevokeByGrant]) {
     ok(await api('POST', `/owner-requests/${requestId}/secret`, login, { value: 'fixture-key' }), 'preparing a secret grant');
   }
   await db.ownerRequestSecret.update({ where: { requestId: secretToRevoke }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  await db.ownerRequestSecret.update({ where: { requestId: secretToRevokeByGrant }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  const grantToRevoke = (await db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId: secretToRevokeByGrant } })).id;
   const grantRow = (requestId: string) => db.ownerRequestSecret.findUnique({ where: { requestId } });
   const savedSecret = await db.accountSecret.create({ data: { ownerId: userId, label: 'door fixture', valueEnc: 'to be replaced' } });
   const savedRow = () => db.accountSecret.findUnique({ where: { id: savedSecret.id } });
@@ -190,6 +197,19 @@ test('the owner channel refuses a personal access token door by door and field b
   const wikiCreated = async () => ({
     state: (await db.ownerRequest.findUniqueOrThrow({ where: { id: wikiToCreate } })).state,
     spaces: await db.wikiSpace.count({ where: { ownerId: userId, repoUrlNorm: wikiRepoUrlNorm, deletedAt: null } }),
+  });
+
+  // A real SETTINGS_CHANGE card (docs/settings-from-conversation-design.md §5.2): Save changes writes the account's theme
+  // and settles the card.
+  const settingsToApply = (await db.ownerRequest.create({
+    data: {
+      ownerId: userId, askedBySessionId: sessionId, kind: 'SETTINGS_CHANGE', title: 'Change 1 setting?',
+      why: 'the person asked for a dark theme', payload: { changes: [{ key: 'theme', from: 'system', to: 'dark', tier: 1 }] },
+    },
+  })).id;
+  const settingsApplied = async () => ({
+    state: (await db.ownerRequest.findUniqueOrThrow({ where: { id: settingsToApply } })).state,
+    preferences: (await db.user.findUniqueOrThrow({ where: { id: userId } })).preferences,
   });
 
   // A Feishu app of the account's (switched off, so nothing connects it) with a group waiting on a live ticket, and two
@@ -238,10 +258,10 @@ test('the owner channel refuses a personal access token door by door and field b
       ownerId: userId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: sessionId,
       proposed: {
         workspaceId, intent: 'check it daily', title: 'Owner channel check', prompt: 'check it', readBack: null,
-        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY', runLimitMinutes: 30,
+        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
         startAt: null, endAt: null, baseline: null,
       },
-      envelopeAsked: { workspaceId, accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 },
+      envelopeAsked: { workspaceId, accessLevel: 'CHECK_ONLY', runsPerWeek: 7 },
     },
   })).id;
   const cardToAllow = await scheduleCard();
@@ -267,7 +287,25 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /owner-requests/:id/create-wiki', path: `/owner-requests/${wikiToCreate}/create-wiki`,
       login: 200, observe: wikiCreated,
     },
+    {
+      route: 'POST /owner-requests/:id/apply-settings', path: `/owner-requests/${settingsToApply}/apply-settings`,
+      login: 200, observe: settingsApplied,
+    },
+    // The owner's Reopen on a PROJECT_REOPEN card; project-reopen-request.pg.spec.ts (5) presses it for real.
+    { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
+    // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
+    { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
+    { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
+    {
+      route: 'POST /account-secrets/grants/:id/revoke', path: `/account-secrets/grants/${grantToRevoke}/revoke`,
+      login: 204, observe: () => grantRow(secretToRevokeByGrant),
+    },
+    {
+      route: 'POST /account-secrets', path: '/account-secrets',
+      body: { label: 'added key', value: 'added-key-value' }, login: 201,
+      observe: () => db.accountSecret.findUnique({ where: { ownerId_label: { ownerId: userId, label: 'added key' } } }),
+    },
     {
       route: 'PUT /account-secrets/:id', path: `/account-secrets/${savedSecret.id}`,
       body: { value: 'replacement-key' }, login: 204, observe: savedRow,
@@ -291,6 +329,11 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     // Session guests (docs/session-guests-design.md §3): the People list, inviting by email, removing.
+    // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
+    // would not start it); queued-run-now.pg.spec.ts presses it for real.
+    { route: 'POST /sessions/:id/run-now', path: `/sessions/${sessionId}/run-now`, login: 409 },
+    // Start anyway: no runner is below its Keep Free floor here, so the door itself refuses the login, 409 START_ANYWAY_REFUSED.
+    { route: 'POST /sessions/:id/start-anyway', path: `/sessions/${sessionId}/start-anyway`, login: 409 },
     { route: 'GET /sessions/:id/guests', path: `/sessions/${sessionId}/guests`, login: 200 },
     { route: 'GET /sessions/:id/guests/suggestions', path: `/sessions/${sessionId}/guests/suggestions`, login: 200 },
     {
@@ -326,6 +369,12 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /projects/:id/handoffs/:handoffId/decision',
       path: `/projects/${anyProject}/handoffs/${nobody()}/decision`,
       body: { decision: 'APPROVE' },
+      login: 404,
+    },
+    {
+      route: 'POST /sessions/:id/task-moves/decision',
+      path: `/sessions/${nobody()}/task-moves/decision`,
+      body: { decision: 'APPROVE', moves: [{ handoffId: nobody(), crossingKey: 'a'.repeat(64) }] },
       login: 404,
     },
     {
@@ -410,6 +459,30 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => (await projectRow(anyProject)).exceptionEscalationSeconds,
     },
+    {
+      route: 'PATCH /projects/:id/landing-policy',
+      path: `/projects/${anyProject}/landing-policy`,
+      body: { authority: 'ASK_OWNER', policyText: 'Run targeted unit tests before landing.' },
+      login: 200,
+      observe: async () => db.projectLandingPolicy.findUnique({ where: { projectId: anyProject } }),
+    },
+    // Agent-First Landing §7.1, §9.3: owner-interactive landing candidate approve/decline/cancel doors.
+    {
+      route: 'POST /projects/:id/landings/:candidateId/approve',
+      path: `/projects/${anyProject}/landings/${nobody()}/approve`,
+      body: { candidateTreeSha: 'a'.repeat(40), policyRevision: 1 },
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/decline',
+      path: `/projects/${anyProject}/landings/${nobody()}/decline`,
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/cancel',
+      path: `/projects/${anyProject}/landings/${nobody()}/cancel`,
+      login: 404,
+    },
     // The two doors that take work off the line without retrying it (§2.2 J-T8, J-T10). The ids
     // name nothing, so a login is answered not-found — the point held here is that the token is
     // refused before either door is reached.
@@ -478,6 +551,21 @@ test('the owner channel refuses a personal access token door by door and field b
     { route: 'POST /wiki/doc-versions/:id/restore', path: `/wiki/doc-versions/${nobody()}/restore`, login: 404 },
     // A chat that says nothing is not made: the door answers a login 400, content is the owner's first message.
     { route: 'POST /wiki/spaces/:id/chats', path: `/wiki/spaces/${spaceId}/chats`, body: {}, login: 400 },
+    // A Drive chat that says nothing is not made: the door answers a login 400, text is the owner's first message.
+    { route: 'POST /drive/chats', path: '/drive/chats', body: {}, login: 400 },
+    { route: 'POST /documents/chats', path: '/documents/chats', body: {}, login: 400 },
+    // A sync that names nothing: the login is answered the door's 404.
+    { route: 'POST /drive/syncs/:id/fix', path: `/drive/syncs/${nobody()}/fix`, body: {}, login: 404 },
+    { route: 'POST /documents/syncs/:id/fix', path: `/documents/syncs/${nobody()}/fix`, body: {}, login: 404 },
+    // A Drive chat's presses on a chat that is none: the login is answered the door's 404.
+    ...['drive', 'documents'].flatMap((prefix) => [
+      { route: `POST /${prefix}/chats/:sessionId/groups/:groupId/undo`, path: `/${prefix}/chats/${nobody()}/groups/${nobody()}/undo`, login: 404 },
+      { route: `POST /${prefix}/chats/:sessionId/groups/:groupId/apply`, path: `/${prefix}/chats/${nobody()}/groups/${nobody()}/apply`, login: 404 },
+      {
+        route: `POST /${prefix}/chats/:sessionId/questions/:questionId`, path: `/${prefix}/chats/${nobody()}/questions/${nobody()}`,
+        body: { choice: 'KEEP_BOTH' }, login: 404,
+      },
+    ]),
     // A card that names nothing: the login is answered the door's 404 for another owner's card, or none — an Edit with no
     // ops is refused for its shape first, before any card is read.
     { route: 'POST /wiki/chat-drafts/:id/apply', path: `/wiki/chat-drafts/${nobody()}/apply`, login: 404 },
@@ -507,6 +595,28 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => (await chatRow(chatToRemove)) !== null,
     },
+    // Opening the Feishu bot to everyone the app is available to (§14.1): the token writes no column of the app.
+    {
+      route: 'PUT /integrations/feishu/access',
+      path: '/integrations/feishu/access',
+      body: { mode: 'AVAILABILITY_SCOPE', workspaceId, permissionMode: 'acceptEdits', maxRunningPerPerson: 2, sessionsPerDayTotal: 40 },
+      login: 200,
+      observe: async () => {
+        const app = await db.feishuApp.findUniqueOrThrow({ where: { appId: feishuAppId } });
+        return [app.accessMode, app.openWorkspaceId, app.openPermissionMode, app.openMaxRunningPerPerson, app.openSessionsPerDayPerPerson,
+          app.openMaxRunningTotal, app.openSessionsPerDayTotal, app.updatedAt.toISOString()];
+      },
+    },
+    // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1).
+    { route: 'POST /integrations/feishu/agent-setup', path: '/integrations/feishu/agent-setup', login: 409 },
+    { route: 'GET /integrations/feishu/setup-sessions/:userCode', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
+    {
+      route: 'POST /integrations/feishu/setup-sessions/:userCode/approve',
+      path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { appSecret: 'not-used' },
+      login: 404,
+    },
+    { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A terminal asking to be approved (docs/terminal-session-design.md): two real requests on the account's runner.
     { route: 'GET /terminals/requests', path: '/terminals/requests', login: 200 },
     {
@@ -709,7 +819,6 @@ test('the owner channel refuses a personal access token door by door and field b
     const row = await projectRow(projectId);
     const coordinators = await db.projectMember.findMany({ where: { projectId, role: 'COORDINATOR' }, select: { agentId: true } });
     return {
-      coordinatorEnabled: row.coordinatorEnabled,
       maxConcurrentTasks: row.maxConcurrentTasks,
       sessionBudgetPerDay: row.sessionBudgetPerDay,
       configRevision: row.configRevision,
@@ -728,6 +837,7 @@ test('the owner channel refuses a personal access token door by door and field b
       [{ automatic: true }, ['automatic']],
       [{ automatic: false }, ['automatic']],
       [{ coordinatorEnabled: true }, ['coordinatorEnabled']],
+      [{ coordinatorEnabled: false }, ['coordinatorEnabled']],
       [{ maxConcurrentTasks: 7 }, ['maxConcurrentTasks']],
       [{ sessionBudgetPerDay: 5 }, ['sessionBudgetPerDay']],
       [{ sessionBudgetPerDay: null }, ['sessionBudgetPerDay']],
@@ -751,16 +861,24 @@ test('the owner channel refuses a personal access token door by door and field b
       await api('PATCH', `/projects/${id}`, login, { automatic: true, maxConcurrentTasks: 7, sessionBudgetPerDay: 5, coordinatorAgentId: workspaceId }),
       'a login writing the authorization set and the coordinator',
     );
-    assert.deepEqual(await authorizationOf(id), {
-      coordinatorEnabled: true,
+    // The retired Automatic switch is not one of them any more: a login's on is accepted and writes
+    // nothing, so the one bump is the limits'.
+    const written = {
       maxConcurrentTasks: 7,
       sessionBudgetPerDay: 5,
       configRevision: original.configRevision + 1n,
       coordinators: [workspaceId],
-    });
-    ok(await api('PATCH', `/projects/${id}`, login, { coordinatorEnabled: false, sessionBudgetPerDay: null }), 'a login turning Automatic off and clearing the budget');
-    const after = await authorizationOf(id);
-    assert.deepEqual([after.coordinatorEnabled, after.sessionBudgetPerDay], [false, null]);
+    };
+    assert.deepEqual(await authorizationOf(id), written);
+    // And a login's off is refused whole: every project is Automatic.
+    for (const off of [{ coordinatorEnabled: false }, { automatic: false }]) {
+      const refused = await api('PATCH', `/projects/${id}`, login, { ...off, sessionBudgetPerDay: null });
+      assert.equal(refused.status, 409, refused.text);
+      assert.equal(refused.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+      assert.deepEqual(await authorizationOf(id), written, `${JSON.stringify(off)}: nothing the request carried was written`);
+    }
+    ok(await api('PATCH', `/projects/${id}`, login, { sessionBudgetPerDay: null }), 'a login clearing the budget');
+    assert.equal((await authorizationOf(id)).sessionBudgetPerDay, null);
   });
 
   await t.test("POST /projects: a token's authorization set and coordinator are refused whole and make no project; without them its project takes the defaults; a login sets them", async () => {
@@ -768,6 +886,7 @@ test('the owner channel refuses a personal access token door by door and field b
     const owners: Array<[Record<string, unknown>, string[]]> = [
       [{ coordinatorEnabled: true }, ['coordinatorEnabled']],
       [{ automatic: true }, ['automatic']],
+      [{ automatic: false }, ['automatic']],
       [{ maxConcurrentTasks: 7 }, ['maxConcurrentTasks']],
       [{ sessionBudgetPerDay: 5 }, ['sessionBudgetPerDay']],
       [{ coordinatorAgentId: workspaceId }, ['coordinatorAgentId']],
@@ -787,8 +906,17 @@ test('the owner channel refuses a personal access token door by door and field b
       await api('POST', '/projects', login, { title: `governed by a login ${RUN}`, coordinatorEnabled: true, maxConcurrentTasks: 7, sessionBudgetPerDay: 5 }),
       'a login setting them',
     );
+    // The limits are written; the retired Automatic switch's on is accepted and writes nothing.
     const set = await authorizationOf(toUuid(governed.json.id));
-    assert.deepEqual([set.coordinatorEnabled, set.maxConcurrentTasks, set.sessionBudgetPerDay], [true, 7, 5]);
+    assert.deepEqual([set.maxConcurrentTasks, set.sessionBudgetPerDay], [7, 5]);
+    assert.equal(governed.json.coordinatorEnabled, true, 'and the project reads Automatic');
+    for (const off of [{ coordinatorEnabled: false }, { automatic: false }]) {
+      const title = `off by a login ${Object.keys(off)[0]} ${RUN}`;
+      const refused = await api('POST', '/projects', login, { title, ...off });
+      assert.equal(refused.status, 409, refused.text);
+      assert.equal(refused.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+      assert.equal(await titled(title), 0, `${JSON.stringify(off)}: no project was made`);
+    }
   });
 
   /** A space's settings, as the owner reads them. */
@@ -832,7 +960,7 @@ test('the owner channel refuses a personal access token door by door and field b
     );
   });
 
-  const sessionRow = () => db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { permissionMode: true, effort: true, status: true } });
+  const sessionRow = () => db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { permissionMode: true, effort: true, ...WORD_SELECT } });
 
   await t.test("PATCH /sessions/:id/config: a token's permission mode is refused whole, to any value; its other settings are written; a login changes the mode", async () => {
     const original = await sessionRow();
@@ -849,7 +977,7 @@ test('the owner channel refuses a personal access token door by door and field b
   await t.test("POST /sessions/:id/resume: a token's permission mode is refused whole and no turn is written; without it the token's message is taken; a login revives with a new mode", async () => {
     const turns = (clientTurnId: string) => db.conversationTurn.count({ where: { sessionId, clientTurnId } });
     // A session that has run and waits for its next message, as a runner leaves one.
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1`, [sessionId]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1`, [sessionId]);
     const before = await sessionRow();
     const refusedTurn = randomUUID();
     refusedFields(
@@ -865,15 +993,18 @@ test('the owner channel refuses a personal access token door by door and field b
 
     // Ended after having run, so a resume revives it — the door where a mode is re-applied.
     await sql.query(
-      `UPDATE "session" SET "status" = 'SUCCEEDED', "started_at" = now(), "runtime_session_id" = $2 WHERE "id" = $1`,
+      `UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()), "started_at" = now(), "runtime_session_id" = $2 WHERE "id" = $1`,
       [sessionId, `runtime-${RUN}`],
     );
     await db.runner.update({ where: { id: runnerId }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
+    // The word of a released run with no end asked (CANCELLED, plan §3.1 P5): what a refused resume leaves.
+    const ended = wordOf(await sessionRow());
+    assert.equal(ended, 'CANCELLED');
     refusedFields(
       await api('POST', `/sessions/${sessionId}/resume`, token, { clientTurnId: randomUUID(), content: 'from a token', permissionMode: 'bypassPermissions' }),
       ['permissionMode'],
     );
-    assert.deepEqual((await sessionRow()).status, 'SUCCEEDED', 'the token revived nothing');
+    assert.deepEqual(wordOf((await sessionRow())), ended, 'the token revived nothing');
     ok(await api('POST', `/sessions/${sessionId}/resume`, login, { clientTurnId: randomUUID(), content: 'from a login', permissionMode: 'acceptEdits' }), 'a login reviving it');
     assert.equal((await sessionRow()).permissionMode, 'acceptEdits');
   });

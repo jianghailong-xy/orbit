@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -10,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The reply an agent sends when it drew something: prose, then a markdown image naming the file it
@@ -201,8 +201,8 @@ func TestAttachLocalReplyFilesLeavesUnreachablePaths(t *testing.T) {
 		t.Fatalf("present file = %q", got)
 	}
 
-	// A server that refuses the upload, and a budget already spent (the flush bounds this call —
-	// see replyAttachmentBudget): same answer either way, the path stays.
+	// A server that refuses the upload (answered, so not tried again), and a flush already cancelled:
+	// same answer either way, the path stays.
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
@@ -224,6 +224,61 @@ func TestAttachLocalReplyFilesLeavesUnreachablePaths(t *testing.T) {
 	defer mu.Unlock()
 	if requests != 2 {
 		t.Fatalf("requests = %d, want 2 (the missing file is never asked for)", requests)
+	}
+}
+
+// What a reply on 2026-11-28 lost: a 700 KB mock whose upload hit its window, after which the next
+// file in the reply had no time left at all. Each file gets its own window and one more try, so a
+// timed-out picture still arrives, and the file after it is uploaded too.
+func TestAttachLocalReplyFilesRetriesATimedOutUpload(t *testing.T) {
+	was := replyAttachmentUploadTimeout
+	replyAttachmentUploadTimeout = 200 * time.Millisecond
+	defer func() { replyAttachmentUploadTimeout = was }()
+
+	dir := t.TempDir()
+	png := filepath.Join(dir, "board.png")
+	html := filepath.Join(dir, "board.html")
+	if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\nbytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(html, []byte("<!doctype html><p>board</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, header, err := r.FormFile("file")
+		if err != nil {
+			t.Errorf("form file: %v", err)
+			return
+		}
+		f, _ := header.Open()
+		data, _ := io.ReadAll(f)
+		mu.Lock()
+		bodies = append(bodies, header.Filename+"="+string(data))
+		first := len(bodies) == 1
+		mu.Unlock()
+		if first {
+			time.Sleep(time.Second) // past the window: the first try of board.png times out
+		}
+		fmt.Fprintf(w, `{"id":"att-%s"}`, header.Filename)
+	}))
+	defer srv.Close()
+
+	events := []RunEvent{{Seq: 1, Type: evAssistant, Payload: map[string]interface{}{
+		"text": "![Board](" + png + ")\n\nThe source is [board.html](" + html + ").",
+	}}}
+	attachLocalReplyFiles(context.Background(), NewTransport(srv.URL, "token"), "s1",
+		events, []string{dir}, newReplyAttachmentIDs())
+	want := "![Board](orbit-attachment:att-board.png)\n\nThe source is [board.html](orbit-attachment:att-board.html \"board.html\")."
+	if got := events[0].Payload["text"]; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// The retry sends the whole file again, not what was left after the first try read it.
+	if len(bodies) != 3 || bodies[1] != bodies[0] || !strings.HasPrefix(bodies[2], "board.html=") {
+		t.Fatalf("uploads = %q", bodies)
 	}
 }
 
@@ -278,7 +333,11 @@ func TestAttachLocalReplyFilesNotesFilesOutsideTheSession(t *testing.T) {
 	uploadsDir := t.TempDir()
 	inCheckout := filepath.Join(workDir, "docs", "mocks", "a.png")
 	inUploads := filepath.Join(uploadsDir, "b.png")
-	outsideDir, err := os.MkdirTemp("/tmp", "reply-outside-")
+	outsideBase := "/tmp"
+	if runtime.GOOS == "windows" {
+		outsideBase = os.TempDir()
+	}
+	outsideDir, err := os.MkdirTemp(outsideBase, "reply-outside-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,5 +486,64 @@ func TestAttachLocalReplyFilesFindsRelativeLinksInUploads(t *testing.T) {
 	defer mu.Unlock()
 	if len(bodies) != 3 || !strings.HasSuffix(bodies[2], "workdir") {
 		t.Fatalf("uploads = %q, want 3 with both.png from the working directory", bodies)
+	}
+}
+
+func TestAttachLocalReplyFilesRewritesDrivePaths(t *testing.T) {
+	fakeDriveMount(t, true)
+	var stats int
+	srv := newDriveTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/runner/drive/stat" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		stats++
+		switch p := r.URL.Query().Get("path"); p {
+		case "/Proj/r.md":
+			fmt.Fprint(w, `{"id":"e1","kind":"FILE","path":"/Proj/r.md"}`)
+		case "/absent":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"code":"DRIVE_ENTRY_NOT_FOUND","message":"No such entry."}`)
+		default:
+			t.Errorf("unexpected drive path %q", p)
+			http.NotFound(w, r)
+		}
+	})
+	text := "[home](" + driveHomePath + "/Proj/r.md) [tilde](~/Drive/Proj/r.md) " +
+		"[resolved](" + driveMountPath + "/Proj/r.md) [missing](~/Drive/absent)"
+	want := "[home](orbit-drive:e1) [tilde](orbit-drive:e1) [resolved](orbit-drive:e1) [missing](~/Drive/absent)"
+	out := []RunEvent{{Type: evAssistant, Payload: map[string]interface{}{"text": text}}}
+	transport := newCallerTransport(srv.URL, "runner-secret", runnerCallerMCP)
+	attachLocalReplyFiles(context.Background(), transport, fileTestSession, out, []string{t.TempDir()}, newReplyAttachmentIDs())
+	if got := out[0].Payload["text"]; got != want || stats != 2 {
+		t.Fatalf("rewrote to %q with %d lookups; want %q with 2 lookups", got, stats, want)
+	}
+}
+
+// A SubAgent's text reaches the parent's stream under the parent's turn. A link in it that cannot be attached still
+// gets its line, but the parent is neither woken nor told at its next turn to fix a reply it did not write.
+func TestASubagentsUnattachableLinkDoesNotWakeTheParent(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "gone.png")
+	events := []RunEvent{{Seq: 1, Type: evAssistant, TurnID: "turn-1",
+		Payload: map[string]interface{}{"text": "![gone](" + missing + ")", "subagentRunId": "run-1"}}}
+	memo := newReplyAttachmentIDs()
+	attachLocalReplyFiles(context.Background(), NewTransport("http://127.0.0.1:1", "token"), "s1", events, []string{dir}, memo)
+	if got, _ := events[0].Payload["text"].(string); !strings.Contains(got, "_Not attached: `"+missing+"`") {
+		t.Fatalf("the SubAgent's line lost its note: %q", got)
+	}
+	if note := memo.selfFix("turn-1"); note != "" {
+		t.Fatalf("the parent was asked to fix a SubAgent's link: %s", note)
+	}
+	if note := memo.takeCorrection(); note != "" {
+		t.Fatalf("the parent's next turn was told of a SubAgent's link: %s", note)
+	}
+
+	// The parent's own reply in the same turn still is.
+	events = []RunEvent{{Seq: 2, Type: evAssistant, TurnID: "turn-1", Payload: map[string]interface{}{"text": "![gone](" + missing + ")"}}}
+	attachLocalReplyFiles(context.Background(), NewTransport("http://127.0.0.1:1", "token"), "s1", events, []string{dir}, memo)
+	if note := memo.selfFix("turn-1"); !strings.Contains(note, missing) {
+		t.Fatalf("the parent's own link asks for no fix: %q", note)
 	}
 }

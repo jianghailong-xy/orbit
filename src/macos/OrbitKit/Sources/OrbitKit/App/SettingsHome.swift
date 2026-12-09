@@ -4,23 +4,26 @@ import CoreGraphics   // CGSize/CGRect's Swift members on Apple platforms; Found
 #endif
 
 /// A page Settings opens from its list, each one a frame of Settings' own stack
-/// (`NavNode.settingsPage`). Change password is the one opened from a page rather than the list: Profile's.
+/// (`NavNode.settingsPage`). Change password and Model routing are the ones opened from a page rather than the list:
+/// Profile's, and Providers' (Machines & models' on a Mac and an iPad), as the web has Model routing under Providers.
 public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
-    case general, notifications, profile, sharedLinks, accessTokens, terminals, github, machines, providers, changePassword
+    case general, notifications, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
+    case modelRouting
 
     /// The page's navigation title — the same words as the row that opens it.
     public var title: String {
         switch self {
         case .general:        return SettingsHome.title(.general)
         case .notifications:  return SettingsHome.title(.notifications)
+        case .storage:        return SettingsHome.title(.storage)
+        case .sandboxes:      return SettingsHome.title(.sandboxes)
         case .profile:        return SettingsHome.title(.profile)
         case .sharedLinks:    return SettingsHome.title(.sharedLinks)
         case .accessTokens:   return SettingsHome.title(.accessTokens)
-        case .terminals:      return SettingsHome.title(.terminals)
         case .github:         return SettingsHome.title(.github)
-        case .machines:       return SettingsHome.title(.machines)
         case .providers:      return SettingsHome.title(.providers)
         case .changePassword: return SettingsCopy.changePassword
+        case .modelRouting:   return ModelRouting.title
         }
     }
 }
@@ -30,41 +33,45 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// value, and the explanation behind it lives on the page it opens — so the view draws exactly this
 /// and nothing of its own.
 ///
-/// The groups and rows are the web Settings nav's (`SettingsLayout.tsx`, `settingsIndex.ts`), in its
-/// order: Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens,
-/// Terminals — then Integrations' GitHub (docs/github-workspace-design.md §8), then Machines, then
-/// Providers. The web's pages the app has no page for yet (Storage, Feishu, Workspaces) are left out; a phone shows each of Machines and Providers as one row
-/// opening its page, where the web lists their items in the nav itself.
+/// The groups and rows are the web Settings nav's (`SettingsLayout.tsx`, `settingsIndex.ts`):
+/// Personal — General, Notifications, Appearance, Storage, Profile, Shared links, Access tokens — then
+/// Machines, then Integrations' GitHub (docs/github-workspace-design.md §8), then Providers.
+/// Machines comes up to second (owner, 2026-11-25): a machine is what a person opens Settings for
+/// most, so the group lists the machines themselves, each opening its own page, and ends in Add
+/// machine — as the web nav lists them; it holds no fixed rows, and the view draws it from the
+/// machines. Providers stays one row opening its page. Terminals has no row: an approved terminal
+/// lives on its machine's page (docs/mocks/terminals-on-machine-page). The web's pages the app has
+/// no page for yet (Feishu, Workspaces) are left out. Storage is listed only while the server has Drive on, as on the
+/// web; it is Drive's Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {
     public enum Group: String, CaseIterable, Sendable {
-        case personal, integrations, machines, providers
+        case personal, machines, integrations, providers
     }
 
     public enum Row: String, CaseIterable, Sendable {
-        case general, notifications, appearance, profile, sharedLinks, accessTokens, terminals
+        case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens
         /// Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations group's GitHub page.
         case github
-        case machines
         case providers
     }
 
-    /// A group's header. Machines and Providers have none: each holds the one row that says that name,
-    /// and a header over it would say it twice.
+    /// A group's header. Providers has none: it holds the one row that says that name, and a header over
+    /// it would say it twice.
     public static func header(_ group: Group) -> String? {
         switch group {
         case .personal:  return "Personal"
         case .integrations: return GithubCopy.INTEGRATIONS
-        case .machines:  return nil
+        case .machines:  return MachinesAndModels.machines
         case .providers: return nil
         }
     }
 
-    /// The rows a group shows, in order.
+    /// The rows a group shows, in order. Machines has none of its own: its rows are the machines.
     public static func rows(_ group: Group) -> [Row] {
         switch group {
-        case .personal:  return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens, .terminals]
+        case .personal:  return [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens]
         case .integrations: return [.github]
-        case .machines:  return [.machines]
+        case .machines:  return []
         case .providers: return [.providers]
         }
     }
@@ -75,12 +82,12 @@ public enum SettingsHome {
         case .general:       return "General"
         case .notifications: return "Notifications"
         case .appearance:    return "Appearance"
+        case .storage:       return "Storage"
+        case .sandboxes:     return "Sandboxes"
         case .profile:       return "Profile"
         case .sharedLinks:   return "Shared links"
         case .accessTokens:  return AccessTokensList.title
-        case .terminals:     return Terminals.title
         case .github:        return GithubCopy.TITLE
-        case .machines:      return MachinesAndModels.machines
         case .providers:     return "Providers"
         }
     }
@@ -91,12 +98,12 @@ public enum SettingsHome {
         case .general:       return "gearshape"
         case .notifications: return "bell"
         case .appearance:    return "sun.max"
+        case .storage:       return "chart.pie"
+        case .sandboxes:     return "server.rack"
         case .profile:       return "person"
         case .sharedLinks:   return "link"
         case .accessTokens:  return "key.horizontal"
-        case .terminals:     return "terminal"
         case .github:        return "chevron.left.forwardslash.chevron.right"
-        case .machines:      return AppSection.runners.systemImage
         case .providers:     return "cloud"
         }
     }
@@ -107,12 +114,12 @@ public enum SettingsHome {
         case .general:       return .general
         case .notifications: return .notifications
         case .appearance:    return nil
+        case .storage:       return .storage
+        case .sandboxes:     return .sandboxes
         case .profile:       return .profile
         case .sharedLinks:   return .sharedLinks
         case .accessTokens:  return .accessTokens
-        case .terminals:     return .terminals
         case .github:        return .github
-        case .machines:      return .machines
         case .providers:     return .providers
         }
     }
@@ -120,7 +127,7 @@ public enum SettingsHome {
     // MARK: - What a row says
 
     /// "1 needs you" — how many lines the Machines & models page's Needs you holds; with none, how many of
-    /// the account's machines can take work right now. Settings' Machines row says it of the machines'
+    /// the account's machines can take work right now. Settings' Machines header says it of the machines'
     /// lines alone, the Mac's Machines & models row of them all.
     public static func machinesAndModelsValue(needsYou: Int, runners: [Runner]) -> String {
         needsYouValue(needsYou) ?? runnersValue(runners)
@@ -161,14 +168,14 @@ public enum SettingsHome {
     }
 }
 
-/// The page Settings' General row opens on iOS, top to bottom: the account's five session settings —
+/// The page Settings' General row opens on iOS, top to bottom: the account's session settings —
 /// the web's Session defaults card and its Session orchestration card — each in a section of its own
 /// with the web's hint as its footer, as the Notifications page's switches have theirs
 /// (docs/mocks/ios-settings-order, 2A). Every one is the whole account's, so it is answered on its
-/// row and opens nothing.
+/// row and opens nothing. Route by tier and Optimize For are not here: they are Model routing's, as on the web.
 public enum SessionSettings {
     public enum Row: String, CaseIterable, Sendable {
-        case defaultPermission, orchestration, modelRouting, promptSuggestions, recaps
+        case defaultPermission, orchestration, promptSuggestions, recaps
     }
 
     /// One group on the page: a row's section, Settings › Translation's, or the Prompt optimizer's.
@@ -191,7 +198,6 @@ public enum SessionSettings {
         switch row {
         case .defaultPermission: return "Default permission"
         case .orchestration:     return "Session orchestration"
-        case .modelRouting:      return SettingsCopy.smartModelSelection
         case .promptSuggestions: return SettingsCopy.suggestedReplies
         case .recaps:            return SettingsCopy.sessionRecaps
         }
@@ -202,7 +208,6 @@ public enum SessionSettings {
         switch row {
         case .defaultPermission: return SettingsCopy.defaultPermissionHint
         case .orchestration:     return SettingsCopy.letSessionsOrchestrateHint
-        case .modelRouting:      return SettingsCopy.smartModelSelectionHint
         case .promptSuggestions: return SettingsCopy.suggestedRepliesHint
         case .recaps:            return SettingsCopy.sessionRecapsHint
         }
@@ -333,12 +338,19 @@ public enum SettingsCopy {
     public static let letSessionsOrchestrate = "Let sessions orchestrate"
     public static let letSessionsOrchestrateHint = "Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused."
 
-    // MARK: Smart model selection (the web page's Session defaults card)
+    // MARK: Route by tier (the web's Model routing page)
 
-    /// The account's master switch for smart model selection, off unless turned on. On iOS' Sessions
+    /// The account's master switch for routing by tier, on unless turned off. On the Model routing
     /// page the row is the switch and the hint its footer.
-    public static let smartModelSelection = "Smart model selection"
-    public static let smartModelSelectionHint = "Coordinators suggest a tier for each task, and Agents you turn this on for run their tasks on that tier's model and effort. Off: tasks run exactly as before."
+    public static let smartModelSelection = "Route by tier"
+    public static let smartModelSelectionHint = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
+
+    // MARK: Optimize For (board docs/mocks/routing-mode-account, approved 2026-11-19)
+
+    /// The account's one routing pick, directly under Route by tier (Smart model selection until 2026-11-22), and
+    /// drawn only while that is on, the one thing that reads it (owner, 2026-11-20); its saved value is kept meanwhile.
+    public static let optimizeFor = "Optimize For"
+    public static let optimizeForHint = "What to favour when a model is picked at a tier."
 
     // MARK: Suggested replies (the web page's Session defaults card)
 
@@ -396,4 +408,16 @@ public enum SettingsCopy {
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
     public static let signOutTitle = "Sign out?"
+
+    // MARK: Delete account (App Store Review Guideline 5.1.1(v))
+
+    public static let deleteAccount = "Delete Account"
+    public static let deleteAccountTitle = "Delete your account?"
+    /// What deleting does, said before it is done: at once, everywhere, and for good.
+    public static let deleteAccountMessage =
+        "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. "
+        + "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
+    public static let deleteAccountConfirm = "Delete Account"
+    public static let deletingAccount = "Deleting account…"
+    public static let deleteAccountFailed = "Couldn't delete your account"
 }

@@ -1,11 +1,10 @@
-//go:build linux || darwin
-
 package main
 
 import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -88,7 +87,7 @@ func wakeAcrossRunnerStop(t *testing.T, id string, stop func(sup *runnerStopSupe
 	sup := superviseUntilRunnerStopOn(t, job, false, api, rec.handler(api))
 
 	trigger := t.TempDir() + "/exit"
-	bg := runWakeOnExit(t, sup, "while [ ! -e "+trigger+" ]; do sleep 0.01; done; exit 1")
+	bg := runWakeOnExit(t, sup, "while [ ! -e "+shellQuote(filepath.ToSlash(trigger))+" ]; do sleep 0.01; done; exit 1")
 	awaitCondition(t, 15*time.Second, "the job's launch was never delivered", func() bool {
 		return api.delivered(isJobLaunch(bg.JobID))
 	})

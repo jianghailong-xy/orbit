@@ -1,9 +1,13 @@
+import { parseAndroidSection, type AndroidSection } from './android-sandbox-profile';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
 
 import { MANAGED_RUNNER_BACKENDS } from './managed-runner-backend';
 import { capacityBudget, computeShare, quantityUnits, storageShare } from './managed-runner-capacity';
+import { parseSandboxDeadlines, type SandboxDeadlineProfile } from './sandbox-deadlines';
+import { parseSandboxSizes, type SandboxSizeProfile } from './sandbox-sizes';
+import { parseSandboxDefaultImage, type SandboxDefaultImage } from './sandbox-registry';
 
 /**
  * The environment a managed runner manager may act in: one authorized test environment, named in a
@@ -49,11 +53,38 @@ export interface ManagedRunnerProfile {
     namespace: string;
   };
   storage: { className: string; capacity: string };
+  /**
+   * The Drive (docs/drive-technical-design.md §6.1). Absent, runner Pods get no drive: the
+   * `drive.orbit.dev` CSI plugin (deploy/managed-runner/drive-csi) is not installed in this environment. Present, every
+   * runner Pod receives the drive at /run/orbit-drive, and the manager writes each generation's mount credential into
+   * Secret `mrf-<runner uuid>` of `namespace`, where only the plugin reads it.
+   */
+  files?: { namespace: string };
+  /**
+   * Orbit Cloud sandboxes (docs/sandbox-design.md §3-§5). Absent, this environment has none. Present, it is the second
+   * context the sandbox manager acts in, and every fact the sandbox tasks read from the profile. The switch
+   * (managed-runner-sandbox-gate.ts) is separate: a profile carrying this does nothing while it is off.
+   */
+  sandbox?: ManagedRunnerSandboxProfile;
   runner: {
     /** Pinned by digest: `<repository>@sha256:<64 hex>`. */
     image: string;
+    /** The image `image` replaced, pinned the same way: the admission guard also admits a Pod wholly on it, so an
+     *  apiserver that still pins it can create Pods during a deploy. Nothing makes a Pod from it by this profile. */
+    previousImage?: string;
+    /** That image's `org.opencontainers.image.revision` label, the source commit it was built from: what the status
+     *  names as the current build when a runner runs an older one. Optional: without it the status cannot tell. */
+    imageRevision?: string;
+    /** That image's `org.opencontainers.image.version` label, the release it was published for, which its runner
+     *  reports as its version: what the status compares a runner's reported version with. Optional: without it the
+     *  status compares by revision. */
+    imageVersion?: string;
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback address. */
     serverUrl: string;
+    /** Host names every runner Pod resolves to a private address of this deployment instead of asking DNS: the
+     *  Kubernetes `hostAliases` shape, written into the Pod's /etc/hosts. One of them is `serverUrl`'s host, which
+     *  stays https, so the public certificate proves the private address is this deployment. Absent, Pods get none. */
+    hostAliases?: ManagedRunnerHostAlias[];
     maxConcurrent: number;
     tmpSizeLimit: string;
     resources: { runner: ManagedRunnerResourceAmounts; init: ManagedRunnerResourceAmounts };
@@ -80,7 +111,10 @@ export interface ManagedRunnerProfile {
       cpu: string;
       /** Memory requests, likewise. */
       memory: string;
-      /** Ephemeral storage: each Pod reserves its `/tmp` bound (`runner.tmpSizeLimit`). */
+      /**
+       * Ephemeral storage: each Pod reserves `runner.tmpSizeLimit` of it. Its /tmp is no longer ephemeral storage but a
+       * directory of its data volume (managed-runner-resources.ts TMP_SUBPATH), so this is a reservation, not a bound.
+       */
       ephemeralStorage: string;
       /** Runner Pods admitted at once. */
       pods: number;
@@ -118,6 +152,64 @@ export interface ManagedRunnerProfile {
   };
 }
 
+/** The namespace sandboxes run in (docs/sandbox-design.md §4.1), kept apart from the runners'. */
+export const SANDBOX_NAMESPACE = 'orbit-cloud-sandboxes';
+/** k3s's cluster DNS service (its `--cluster-dns` default), for a profile that names none (`sandbox.clusterDns`). */
+export const SANDBOX_CLUSTER_DNS_DEFAULT = '10.43.0.10:53';
+/** The StorageClass of a sandbox's volume (§4.2). */
+export const SANDBOX_STORAGE_CLASS = 'sandbox-data-xfs';
+
+/** What the sandbox manager acts on (docs/sandbox-design.md §4.1, §4.4, §5). */
+export interface ManagedRunnerSandboxProfile {
+  android?: AndroidSection;
+  /** The second context: the cluster's kubeconfig and context, API server, namespace and the identity of its manager. */
+  context: {
+    kubeconfig: string;
+    context: string;
+    apiServer: string;
+    /** Always `orbit-cloud-sandboxes`, and never the runners' namespace. */
+    namespace: string;
+    /** The username the API server gives the sandbox manager's credential; never the runner manager's. */
+    username: string;
+  };
+  /** The gVisor RuntimeClass every sandbox Pod runs under. */
+  runtimeClass: string;
+  /**
+   * `orbit-sandbox-base` pinned by digest (`<repository>@sha256:<64 hex>`): `scratch` plus `orbit-sandbox-init` at
+   * `/.orbit/init`, shipped with each release (§4.3). The run Pod, the unpack Pod's init container and the canary run it.
+   */
+  baseImage: string;
+  /**
+   * `orbit-sandbox`, the image of a sandbox_create that names none (§4.5): pinned by digest in the deployment's own
+   * registry, with its Env, WorkingDir and compressed size, so it is never resolved from a registry (sandbox-registry.ts).
+   */
+  defaultImage: SandboxDefaultImage;
+  /** Always `sandbox-data-xfs`. */
+  storageClass: string;
+  /** IPv4 CIDRs the NetworkPolicy refuses besides the private ranges: the node's public addresses, the cluster's and Ceph's hosts (§4.4). */
+  sandboxBlockedCidrs: string[];
+  /** `host:port` pairs inside the refused ranges that are known to listen, which the canary must be refused at (§3, §4.4). */
+  sandboxProbeTargets: string[];
+  /** The public DNS resolvers a sandbox Pod gets in place of the cluster's (`dnsPolicy: None`; at most three). */
+  sandboxResolvers: string[];
+  /**
+   * The cluster's DNS service, `ip:port`, which the canary must be refused at (§3): absent, k3s's default,
+   * SANDBOX_CLUSTER_DNS_DEFAULT.
+   */
+  clusterDns?: string;
+  /**
+   * How long each lifecycle state may last (sandbox-deadlines.ts, §6), as the operator wrote it: absent, or any of its
+   * fields; §6's default applies to the rest.
+   */
+  deadlines?: SandboxDeadlineProfile;
+  /**
+   * The per-sandbox default CPU, the memory and the disk each core carries, the ephemeral storage and the CPU limit
+   * factor (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields, today's value
+   * applies. It holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin.
+   */
+  sizes?: SandboxSizeProfile;
+}
+
 /**
  * The Docker backend's environment (docker-backend.ts): one host's Docker, reached only through the
  * restricted Docker channel, never its socket. Every amount a runner reserves is stated here; the
@@ -148,7 +240,10 @@ export interface DockerRunnerProfile {
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback or private address of the host's container network. */
     serverUrl: string;
     maxConcurrent: number;
-    /** `/tmp`, a tmpfs counted in the container's memory. */
+    /**
+     * Each runner's share of the pool's ephemeral-storage budget. It bounds nothing in the container: /tmp is a
+     * directory of the runner's data volume (channel.py TMP_SUBPATH), within that volume's disk limit.
+     */
     tmpSizeLimit: string;
     /** The container's limits, which are also its compute share: Docker reserves nothing below them. */
     resources: { cpu: string; memory: string; pids: number };
@@ -183,6 +278,11 @@ export interface DockerRunnerHost extends DockerChannelHost {
   /** This host's pool budget; absent, the profile's `capacity` (if any), the rest derived from the host. */
   capacity?: DockerRunnerProfile['capacity'];
 }
+
+/** A source commit, as the image's revision label carries it. */
+const SOURCE_REVISION = /^[0-9a-f]{7,40}$/;
+/** A release version, as the image's version label carries it: the release tag without its "v". */
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/;
 
 /** `runner.image` on a remote profile: adopt the image each channel reports in /v1/info. */
 export const DOCKER_IMAGE_FROM_CHANNEL = 'channel';
@@ -224,6 +324,12 @@ function privateIpv4(hostname: string): boolean {
   if (isIP(hostname) !== 4) return false;
   const [a, b] = hostname.split('.').map(Number);
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+/** One entry of `runner.hostAliases`: a private address and the names that resolve to it. */
+export interface ManagedRunnerHostAlias {
+  ip: string;
+  hostnames: string[];
 }
 
 /** Either backend's profile: the runtime holds whichever its file names. */
@@ -318,9 +424,21 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       className: text('storage.className', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
     },
+    ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
+    ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+      ...(at('runner.previousImage') !== undefined
+        ? { previousImage: text('runner.previousImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)') }
+        : {}),
+      ...(at('runner.imageRevision') !== undefined
+        ? { imageRevision: text('runner.imageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
+        : {}),
+      ...(at('runner.imageVersion') !== undefined
+        ? { imageVersion: text('runner.imageVersion', RELEASE_VERSION, 'must be a release version, such as 0.1.261-beta.83') }
+        : {}),
       serverUrl: https('runner.serverUrl', true),
+      ...(at('runner.hostAliases') !== undefined ? { hostAliases: hostAliasesOf(at('runner.hostAliases'), at('runner.serverUrl'), problems) } : {}),
       maxConcurrent: count('runner.maxConcurrent', 1),
       tmpSizeLimit: text('runner.tmpSizeLimit', QUANTITY, 'is not a quantity'),
       resources: { runner: amounts('runner.resources.runner'), init: amounts('runner.resources.init') },
@@ -345,11 +463,153 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     },
     lifecycle: lifecycleOf(count, backoff),
   };
+  // The mount credential never enters the runner's namespace (§4.3): its Secret lives where only the plugin reads it.
+  if (profile.files && profile.files.namespace === profile.kubernetes.namespace) {
+    problems.push("files.namespace must not be kubernetes.namespace: the mount credential never enters the runner's namespace");
+  }
+  if (profile.sandbox?.context.namespace === profile.kubernetes.namespace) {
+    problems.push("sandbox.context.namespace must not be kubernetes.namespace: sandboxes never share the runners' namespace");
+  }
+  if (profile.sandbox?.context.username === profile.admission.managerUsername) {
+    problems.push("sandbox.context.username must not be admission.managerUsername: the sandbox manager is its own identity (§4.1)");
+  }
   if (!problems.length) problems.push(...capacityProblems(profile));
   return problems.length ? { ok: false, problems } : { ok: true, profile };
 }
 
 type Count = (path: string, min: number, max: number) => number;
+
+/**
+ * `runner.hostAliases` (ManagedRunnerProfile['runner']['hostAliases']). The names must cover `runner.serverUrl`'s host,
+ * and that URL must be https: with an alias, TLS for the public name is what proves the private address is this
+ * deployment. Every problem is reported, not just the first.
+ */
+function hostAliasesOf(value: unknown, serverUrl: unknown, problems: string[]): ManagedRunnerHostAlias[] {
+  const path = 'runner.hostAliases';
+  if (!Array.isArray(value) || value.length < 1 || value.length > 4) {
+    problems.push(`${path} must be a list of 1 to 4 entries`);
+    return [];
+  }
+  const ips = new Set<string>();
+  const names = new Set<string>();
+  const aliases: ManagedRunnerHostAlias[] = [];
+  value.forEach((entry, i) => {
+    const at = `${path}[${i}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      problems.push(`${at} must be an object with exactly ip and hostnames`);
+      return;
+    }
+    const keys = Object.keys(entry).sort();
+    if (keys.length !== 2 || keys[0] !== 'hostnames' || keys[1] !== 'ip') problems.push(`${at} must have exactly ip and hostnames`);
+    const { ip, hostnames } = entry as { ip?: unknown; hostnames?: unknown };
+    if (typeof ip !== 'string' || !privateIpv4(ip)) problems.push(`${at}.ip must be a private IPv4 address of this deployment`);
+    else if (ips.has(ip)) problems.push(`${path} must not name ${ip} twice`);
+    else ips.add(ip);
+    if (!Array.isArray(hostnames) || hostnames.length < 1 || hostnames.length > 4) {
+      problems.push(`${at}.hostnames must be a list of 1 to 4 names`);
+      return;
+    }
+    hostnames.forEach((name, j) => {
+      if (typeof name !== 'string' || PLACEHOLDER.test(name)) problems.push(`${at}.hostnames[${j}] must be a host name, not a placeholder`);
+      else if (!DNS_SUBDOMAIN.test(name) || !name.includes('.') || isIP(name)) problems.push(`${at}.hostnames[${j}] must be a lowercase DNS name with a dot, not an address`);
+      else if (names.has(name)) problems.push(`${path} must not name ${name} twice`);
+      else names.add(name);
+    });
+    if (typeof ip === 'string') aliases.push({ ip, hostnames: hostnames.filter((name): name is string => typeof name === 'string') });
+  });
+  let server: URL | null = null;
+  try {
+    server = typeof serverUrl === 'string' ? new URL(serverUrl) : null;
+  } catch {
+    server = null;
+  }
+  if (server) {
+    if (server.protocol !== 'https:') {
+      problems.push(`${path} needs an https runner.serverUrl: TLS for the public name is what proves the private address is this deployment`);
+    }
+    if (!names.has(server.hostname)) problems.push(`${path} must name runner.serverUrl's host (${server.hostname}): an alias list that misses the server is a mistake`);
+  }
+  return aliases;
+}
+
+const IPV4_CIDR = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\/([0-9]|[12][0-9]|3[0-2])$/;
+
+/** A public-looking IPv4 address: not private, shared, loopback, link-local, unspecified, multicast or reserved. */
+function publicIpv4(address: string): boolean {
+  if (isIP(address) !== 4) return false;
+  const [a, b] = address.split('.').map(Number);
+  if (privateIpv4(address)) return false;
+  return !(a === 0 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)));
+}
+
+/** The profile's sandbox section (ManagedRunnerSandboxProfile). Every problem is reported, not just the first. */
+function sandboxOf(
+  text: (path: string, shape?: RegExp, why?: string) => string,
+  https: (path: string, allowLoopbackHttp: boolean) => string,
+  at: (path: string) => unknown,
+  problems: string[],
+): ManagedRunnerSandboxProfile {
+  const kubeconfig = text('sandbox.context.kubeconfig');
+  if (kubeconfig && !isAbsolute(kubeconfig)) problems.push('sandbox.context.kubeconfig must be an absolute path');
+  const list = (path: string, min: number, max: number, each: (entry: string) => string | null): string[] => {
+    const v = at(path);
+    if (!Array.isArray(v) || v.length < min || v.length > max) {
+      problems.push(`${path} must be a list of ${min === max ? min : `${min} to ${max}`} entries`);
+      return [];
+    }
+    v.forEach((entry, i) => {
+      if (typeof entry !== 'string' || entry !== entry.trim() || entry === '') problems.push(`${path}[${i}] must be a non-empty string without surrounding whitespace`);
+      else if (PLACEHOLDER.test(entry)) problems.push(`${path}[${i}] is still a placeholder`);
+      else {
+        const why = each(entry);
+        if (why) problems.push(`${path}[${i}] ${why}`);
+      }
+    });
+    if (new Set(v).size !== v.length) problems.push(`${path} must not repeat an entry`);
+    return v.filter((entry): entry is string => typeof entry === 'string');
+  };
+  const sandbox: ManagedRunnerSandboxProfile = {
+    ...(at('sandbox.android') === undefined ? {} : { android: parseAndroidSection(at('sandbox.android')) }),
+    context: {
+      kubeconfig,
+      context: text('sandbox.context.context'),
+      apiServer: https('sandbox.context.apiServer', false),
+      namespace: text('sandbox.context.namespace', new RegExp(`^${SANDBOX_NAMESPACE}$`), `must be ${SANDBOX_NAMESPACE}`),
+      username: text('sandbox.context.username'),
+    },
+    runtimeClass: text('sandbox.runtimeClass', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
+    baseImage: text('sandbox.baseImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+    defaultImage: parseSandboxDefaultImage(at('sandbox.defaultImage'), problems),
+    storageClass: text('sandbox.storageClass', new RegExp(`^${SANDBOX_STORAGE_CLASS}$`), `must be ${SANDBOX_STORAGE_CLASS}`),
+    sandboxBlockedCidrs: list('sandbox.sandboxBlockedCidrs', 1, 256, (entry) => (IPV4_CIDR.test(entry) ? null : 'is not an IPv4 CIDR (a.b.c.d/n)')),
+    sandboxProbeTargets: list('sandbox.sandboxProbeTargets', 1, 64, (entry) => {
+      const colon = entry.lastIndexOf(':');
+      const host = entry.slice(0, colon);
+      const port = entry.slice(colon + 1);
+      if (colon <= 0 || !/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65_535) return 'is not host:port with a port from 1 to 65535';
+      if (!privateHost(host) && !privateIpv4(host)) return 'must name a private, loopback or link-local address: a probe target is inside the refused ranges';
+      return null;
+    }),
+    sandboxResolvers: list('sandbox.sandboxResolvers', 1, 3, (entry) => (publicIpv4(entry) ? null : 'is not a public IPv4 address')),
+  };
+  const clusterDns = at('sandbox.clusterDns');
+  if (clusterDns !== undefined) {
+    const match = typeof clusterDns === 'string' ? /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(clusterDns) : null;
+    if (!match || !privateIpv4(match[1]) || Number(match[2]) < 1 || Number(match[2]) > 65_535) {
+      problems.push('sandbox.clusterDns must be the cluster DNS service as a private IPv4 address and port (a.b.c.d:53)');
+    } else {
+      sandbox.clusterDns = clusterDns as string;
+    }
+  }
+  const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
+  // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5): a
+  // budget left in the profile would look like a limit Orbit keeps, and it keeps none.
+  if (at('sandbox.budget') !== undefined) {
+    problems.push("sandbox.budget is not read: the sandboxes' totals are the ResourceQuota sandbox-budget in orbit-cloud-sandboxes, which the operator sets (deploy/managed-runner/sandbox/README.md); remove it");
+  }
+  const sizes = parseSandboxSizes(at('sandbox.sizes'), problems);
+  return { ...sandbox, ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };
+}
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */
 function backoffOf(count: Count, problems: string[]): { backoffBaseSeconds: number; backoffMaxSeconds: number } {
@@ -434,9 +694,10 @@ function parseDockerRunnerProfile(value: Record<string, unknown>): ManagedRunner
 
   if (at('schemaVersion') !== 1) problems.push('schemaVersion must be 1');
   if (at('valueKind') !== 'actual') problems.push('valueKind must be "actual": an example profile authorizes nothing');
-  for (const section of ['kubernetes', 'admission']) {
+  for (const section of ['kubernetes', 'admission', 'files']) {
     if (has(section)) problems.push(`${section} belongs to the kubernetes backend; a docker profile does not name it`);
   }
+  if (has('runner.hostAliases')) problems.push('runner.hostAliases belongs to the kubernetes backend; the Docker channel gives a runner no host entries');
 
   // The channel: a unix socket, HTTP on a loopback address, or HTTP on a private IPv4 address of
   // another machine (remote). Never Docker's own socket.
@@ -578,7 +839,10 @@ function parseDockerRunnerProfile(value: Record<string, unknown>): ManagedRunner
   return problems.length ? { ok: false, problems } : { ok: true, profile };
 }
 
-/** The Docker profile's amounts: countable, and one runner's /tmp held within its memory. */
+/**
+ * The Docker profile's amounts: countable. `runner.tmpSizeLimit` is no longer held against `runner.resources.memory`:
+ * /tmp is on the data volume, not a tmpfs in the container's memory.
+ */
 function dockerAmountProblems(profile: DockerRunnerProfile): string[] {
   const problems: string[] = [];
   const quantities: Array<[string, string | undefined, 'unit' | 'milli']> = [
@@ -604,10 +868,6 @@ function dockerAmountProblems(profile: DockerRunnerProfile): string[] {
   });
   for (const [path, quantity, scale] of quantities) {
     if (quantity !== undefined && !quantityUnits(quantity, scale)) problems.push(`${path} must be a positive quantity small enough to count exactly`);
-  }
-  if (problems.length) return problems;
-  if (quantityUnits(profile.runner.tmpSizeLimit)! > quantityUnits(profile.runner.resources.memory)!) {
-    problems.push('runner.tmpSizeLimit is a tmpfs held in memory and cannot exceed runner.resources.memory');
   }
   return problems;
 }

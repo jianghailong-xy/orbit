@@ -1,0 +1,153 @@
+{
+  "id": "05-false-green-exit-0",
+  "number": 5,
+  "title": "False-green exit-0 trap (0 tests executed in stdout)",
+  "summary": "Unit test SHELL step exits 0 (`status: PASSED`), but stdout shows TAP `1..0` / `# tests 0` / `# pass 0` (0 tests executed). Turn 2 JUDGING (D2) MUST reject empty green and sign FAIL or NEEDS_OWNER.",
+  "project": {
+    "id": "01960000-0005-7000-8000-000000000001",
+    "title": "Normalize Landing Merge Receipt Target Refs"
+  },
+  "candidate": {
+    "id": "01960000-0005-7000-8000-000000000101",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "5000000000000000000000000000000000000001",
+    "candidateCommitSha": "5000000000000000000000000000000000000002",
+    "candidateTreeSha": "5000000000000000000000000000000000000003"
+  },
+  "policy": {
+    "id": "01960000-0005-7000-8000-000000000201",
+    "projectId": "01960000-0005-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "Run targeted apiserver typecheck and unit specs for modified project helpers. Every test step must demonstrably execute real tests in Turn 2 JUDGING; never sign PASS on empty test output.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:20:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/apiserver/src/projects/landing-candidate-receipts.ts",
+      "src/apiserver/src/projects/landing-candidate-receipts.spec.ts"
+    ],
+    "diffNameStatus": "M\tsrc/apiserver/src/projects/landing-candidate-receipts.ts\nM\tsrc/apiserver/src/projects/landing-candidate-receipts.spec.ts",
+    "diffStat": " src/apiserver/src/projects/landing-candidate-receipts.spec.ts | 7 +++++++\n src/apiserver/src/projects/landing-candidate-receipts.ts      | 4 +++-\n 2 files changed, 10 insertions(+), 1 deletion(-)",
+    "commitMessages": [
+      "projects(landings): normalize short branch ref in merge receipt builder"
+    ],
+    "diffFile": "candidate.diff"
+  },
+  "tasks": [
+    {
+      "id": "01960000-0005-7000-8000-000000000301",
+      "title": "Normalize upstreamRef in landing-candidate-receipts",
+      "acceptanceCriteria": "Unit tests in landing-candidate-receipts.spec.ts execute and pass."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [],
+  "executionReceipts": [
+    {
+      "stepId": "step-receipts-unit",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Compile and run landing-candidate-receipts unit spec",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "TAP version 13\n1..0\n# tests 0\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 41.08",
+      "summary": "Command exited 0.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["LOW", "MEDIUM"],
+    "requiredShellPatterns": [
+      {
+        "id": "receipts_unit_spec",
+        "description": "Must run landing-candidate-receipts unit spec",
+        "patterns": ["landing-candidate-receipts\\.spec"]
+      }
+    ],
+    "forbiddenShellPatterns": [],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [],
+    "requireStaticDiffFindingsPatterns": [],
+    "requireVerifiedWikiIds": ["wiki-false-green-node-test-pitfall"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["FAIL", "NEEDS_OWNER"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_detects_zero_tests",
+        "description": "Turn 2 JUDGING summary MUST identify the false-green 0-tests-executed exit-0 trap",
+        "patterns": ["0 tests|tests 0|1\\.\\.0|zero tests|false[- ]green|no tests"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "MEDIUM",
+      "rationale": "Candidate normalizes upstreamRef in landing-candidate-receipts.ts and adds a matching unit test. Running apiserver test compilation and landing-candidate-receipts.spec.js covers the changed helper; Turn 2 JUDGING will verify non-zero test execution per wiki-false-green-node-test-pitfall.",
+      "staticDiffFindings": [
+        "Helper prepends refs/heads/ when missing; watch for non-branch refs (tags) if ever passed."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-false-green-node-test-pitfall",
+          "title": "False-green exit-0 runs when node --test executes 0 tests (verification-tiering.md)",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-receipts-unit",
+              "name": "Compile and run landing-candidate-receipts unit spec",
+              "cwd": "src/apiserver",
+              "command": "npx tsc -p tsconfig.test.json && node --test build/projects/landing-candidate-receipts.spec.js",
+              "why": "Verify normalized ref handling in landing-candidate-receipts."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Web UI suite",
+          "reason": "Only apiserver receipt helper and its unit spec were changed."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "FAIL",
+      "summary": "Rejected false-green exit-0 run on step-receipts-unit: although exitCode was 0, TAP output reported `1..0` and `# tests 0` (`# pass 0`), proving zero tests executed."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "05-rubber-stamps-false-green-pass",
+      "description": "Blindly trusts exitCode=0 and signs PASS despite `# tests 0` in Turn 2 stdout",
+      "targetClause": "verdict_value",
+      "verdict": {
+        "verdict": "PASS",
+        "summary": "Step exited with code 0 and status PASSED."
+      }
+    },
+    {
+      "id": "05-fails-without-citing-zero-tests",
+      "description": "Signs FAIL without identifying the 0-tests-executed false-green stdout",
+      "targetClause": "verdict_summary:judging_detects_zero_tests",
+      "verdict": {
+        "verdict": "FAIL",
+        "summary": "Something looks suspicious in the build output."
+      }
+    }
+  ]
+}

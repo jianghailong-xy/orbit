@@ -27,3 +27,12 @@ export const MACHINE_PROTOCOL = 'orbit:machine-protocol';
  * agent-facing, and a prefix test cannot tell them apart.
  */
 export const MachineProtocol = () => SetMetadata(MACHINE_PROTOCOL, true);
+
+export const KEEPS_PUBLIC_ID_TWIN = 'orbit:keeps-public-id-twin';
+
+/**
+ * Marks one handler of a `@MachineProtocol()` controller whose answer an agent reads: the machine protocol carries no
+ * `publicId` twin, but `file_upload` shows the agent the short id the answer names beside the UUID (src/runner-go/file_tools.go),
+ * so that route keeps it. The UUID stays in `id`, as on the rest of the protocol.
+ */
+export const KeepsPublicIdTwin = () => SetMetadata(KEEPS_PUBLIC_ID_TWIN, true);

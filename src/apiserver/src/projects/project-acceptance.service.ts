@@ -11,6 +11,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PushService } from '../push/push.service';
 import { Prisma, ProjectStatus } from '@prisma/client';
 import {
+  type CriteriaChangesSinceConfirmed,
   type DoneRequest,
   type ProjectDoneCheck,
   type ProjectDoneBy,
@@ -32,8 +33,11 @@ import {
   StandardSetConfirmationView,
   StandardSetVersion,
   StatedAcceptanceCriterion,
+  type ConfirmedCriterionWording,
+  confirmedCriteriaReadings,
   criteriaChangesSinceConfirmed,
   criteriaFromDefinitions,
+  criteriaWordingOf,
   standardSetConfirmationStanding,
   standardSetVersion,
 } from './project-acceptance';
@@ -43,9 +47,18 @@ import {
 } from './coordinator-authority';
 import { VERIFICATION_METHOD_RUNGS } from './criteria-edit-classification';
 import { NO_REOPEN_RECORD } from './project-done-derived';
-import { defaultStartLine, startProjectLine, type StartLineSettings } from './project-integration-line';
+import {
+  sealProjectLandingPolicyOnStart,
+  validateLandingPolicyInput,
+} from './project-landing-policy';
+import {
+  defaultStartLine,
+  startProjectLine,
+  type StartLineSettings,
+} from './project-integration-line';
 import { tellCoordinatorProjectStarted } from './project-started';
 import { START_REQUEST_KIND, answerStartRequests } from './project-start-request';
+import { ALWAYS_AUTOMATIC_SETTING, refuseAutomaticOff } from './project-always-automatic';
 import {
   DONE_REQUEST_KIND,
   refreshProjectDone,
@@ -287,8 +300,8 @@ export class ProjectAcceptanceService {
    * taking no project lock: an edit landing between the comparison and the INSERT can only make the
    * row it writes non-current, which the read already reports honestly — the row says which version
    * was confirmed, and it is the read, never the write, that decides whether that version is the one
-   * standing. It no longer turns Automatic on: that is a setting of how the project runs, and
-   * re-confirming criteria after an edit is not a decision about it.
+   * standing. It no longer turns Automatic on: every project is Automatic, and re-confirming
+   * criteria after an edit is not a decision about how it runs.
    */
   async confirmStandardSet(
     ownerId: string,
@@ -316,7 +329,6 @@ export class ProjectAcceptanceService {
         input.criteriaDigest,
         async (tx, project) => ({
           ...(await defaultStartLine(tx, ownerId, projectId)),
-          automatic: true,
           maxConcurrentTasks: project.maxConcurrentTasks,
         }),
       ).catch((error: unknown) => {
@@ -334,8 +346,14 @@ export class ProjectAcceptanceService {
       }
     }
 
+    const words = await ProjectAcceptanceService.confirmationWords(
+      this.prisma as unknown as Prisma.TransactionClient,
+      projectId,
+      stated,
+    );
     await this.prisma.projectStandardSetConfirmation.create({
       data: {
+        ...words,
         projectId,
         // The credentialed actor. On the owner door this is the same row as `ownerId` — the
         // controller passes the authenticated user as both — and it is stored separately because
@@ -424,9 +442,9 @@ export class ProjectAcceptanceService {
     }
     const requestId = input.requestId ?? null;
     return withTransactionRetry(this.prisma, async (tx) => {
-      const [project] = await tx.$queryRaw<Array<{ status: ProjectStatus; non_code: boolean }>>(
+      const [project] = await tx.$queryRaw<Array<{ status: ProjectStatus }>>(
         Prisma.sql`
-        SELECT "status", "non_code"
+        SELECT "status"
           FROM "project"
          WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
            FOR NO KEY UPDATE`);
@@ -476,12 +494,9 @@ export class ProjectAcceptanceService {
       const findings = requestId === null
         ? doneReadiness(await readDoneState(tx, ownerId, projectId, null), [])
         : [];
-      // A project marked non-code reads no landing (0535), so it stores no landing gap either: the
-      // check above finds none, and one a card read before the mark was set is not kept.
-      const given = project.non_code
-        ? input.acceptedGaps.filter((gap) => gap.finding?.code !== 'DONE_CRITERION_UNLANDED')
-        : input.acceptedGaps;
-      const acceptedGaps = [...given, ...findings.map((finding) => ({
+      // The non-code mark (0535) is not read (§12.15 P-M3): the gaps the owner accepted are kept as
+      // given, and a project whose work delivered no commit has no landing gap to accept.
+      const acceptedGaps = [...input.acceptedGaps, ...findings.map((finding) => ({
         criterionKey: finding.criterion?.key ?? `project:${projectId}`,
         scope: finding.criterion ? 'CRITERION' as const : 'PROJECT' as const,
         title: finding.message,
@@ -536,10 +551,12 @@ export class ProjectAcceptanceService {
    *
    * The same authority as `confirmStandardSet`, because a start IS a confirmation — of the criteria
    * the card showed, named by their seal — and of how the project is to run besides: its integration
-   * line and main branch, Automatic, its concurrency limit and its merge check. Refused whole for a
-   * request carrying an acting session, before anything is read; a seal that is not the current one
-   * is a 409 and nothing is written; so is a project that has been started already, which is what
-   * makes a second press, or a re-sent request, a refusal instead of a second start.
+   * line and main branch, its concurrency limit and its merge check. Refused whole for a request
+   * carrying an acting session, before anything is read; a seal that is not the current one is a 409
+   * and nothing is written; so is a project that has been started already, which is what makes a
+   * second press, or a re-sent request, a refusal instead of a second start. An Automatic off, from
+   * a client that still has the switch, is a 409 `PROJECT_ALWAYS_AUTOMATIC` before anything is read;
+   * on, or the field left out, starts the project (`project-always-automatic.ts`).
    *
    * `requestId` names the coordinator's start request the card was drawn from, when there was one
    * (`project-start-request.ts`): the settings it suggested are then what the start records as asked
@@ -555,6 +572,7 @@ export class ProjectAcceptanceService {
   ): Promise<Omit<StartProjectResponse, 'coordinator'>> {
     const refusal = refuseSessionAuthoredConfirmation(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    refuseAutomaticOff(input);
     if (input.line === 'MAIN' && input.projectBranchName !== undefined) {
       throw new BadRequestException(
         'a project that lands directly into main has no project branch to name',
@@ -562,11 +580,13 @@ export class ProjectAcceptanceService {
     }
     await this.assertProject(ownerId, projectId);
 
+    const askedLandingPolicy = input.landingPolicy !== undefined
+      ? validateLandingPolicyInput(input.landingPolicy)
+      : undefined;
     const asked: ProjectStartSettings & Pick<StartLineSettings, 'deliveryMode'> = {
-      line: input.line,
+      ...(input.line !== undefined ? { line: input.line } : {}),
       ...(input.projectBranchName !== undefined ? { projectBranchName: input.projectBranchName } : {}),
       ...(input.upstreamRef !== undefined ? { upstreamRef: input.upstreamRef } : {}),
-      automatic: input.automatic,
       maxConcurrentTasks: input.maxConcurrentTasks,
       ...(input.landingCheckCommand !== undefined ? { landingCheckCommand: input.landingCheckCommand } : {}),
       ...(input.landingCheckTimeoutSeconds !== undefined
@@ -580,6 +600,7 @@ export class ProjectAcceptanceService {
       // Written by `startProjectLine` beside the line (§10.5 O-L1); not one of the settings a
       // start records, so the receipt and `differsFromRequest` are as they were.
       ...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
+      ...(askedLandingPolicy !== undefined ? { landingPolicy: askedLandingPolicy } : {}),
     };
     const started = await this.start(
       ownerId,
@@ -612,10 +633,9 @@ export class ProjectAcceptanceService {
    *      chosen (L6), unless the line has started integrating — then it is left where it is, and
    *      the answer says so (`startProjectLine`). A delivery mode the start names is written and
    *      recorded as chosen either way (O-L1).
-   *   3. Automatic and the concurrency limit — `coordinator_enabled` and `max_concurrent_tasks`,
-   *      written only where they change, with the one `configRevision` bump every write of
-   *      `ProjectsService.AUTHORIZATION_FIELDS` owes — and `started_at`, in the same statement, as a
-   *      compare-and-set on its still being null.
+   *   3. The concurrency limit — `max_concurrent_tasks`, written only where it changes, with the
+   *      one `configRevision` bump every write of `ProjectsService.AUTHORIZATION_FIELDS` owes — and
+   *      `started_at`, in the same statement, as a compare-and-set on its still being null.
    *   4. The confirmation (rank 60), naming the version confirmed and carrying what the start left
    *      the project with and which of that is not what it was asked for (`started_with`), at the
    *      same instant as `started_at`. What it was asked for is the coordinator's request when the
@@ -639,19 +659,16 @@ export class ProjectAcceptanceService {
     return withTransactionRetry(this.prisma, async (tx) => {
       const [project] = await tx.$queryRaw<Array<{
         startedAt: Date | null;
-        coordinatorEnabled: boolean;
         maxConcurrentTasks: number;
       }>>(Prisma.sql`
-        SELECT "started_at" AS "startedAt", "coordinator_enabled" AS "coordinatorEnabled",
-               "max_concurrent_tasks" AS "maxConcurrentTasks"
+        SELECT "started_at" AS "startedAt", "max_concurrent_tasks" AS "maxConcurrentTasks"
           FROM "project"
          WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
            FOR NO KEY UPDATE`);
       if (!project) throw new NotFoundException('project not found');
       if (project.startedAt) throw projectAlreadyStarted(project.startedAt);
-      const version = standardSetVersion(
-        await ProjectAcceptanceService.statedCriteria(tx, projectId),
-      );
+      const stated = await ProjectAcceptanceService.statedCriteria(tx, projectId);
+      const version = standardSetVersion(stated);
       if (criteriaDigest !== version.digest) throw criteriaVersionMoved(version.digest);
       // The request the card was drawn from, whatever has become of it since: its settings are
       // what the card showed as suggested, which is what the owner's changes are measured against.
@@ -663,17 +680,23 @@ export class ProjectAcceptanceService {
 
       const suggested = (request?.payload as unknown as ProjectStartRequest | undefined)?.settings;
       const asked = await settingsFor(tx, project);
-      const line = await startProjectLine(tx, { ownerId, projectId, settings: asked });
+      // The landing check the owner started with as the coordinator proposed it stays the
+      // coordinator's to change; one the owner wrote on the card, or with no request, is theirs.
+      const line = await startProjectLine(tx, {
+        ownerId,
+        projectId,
+        settings: asked,
+      });
       // The main branch is recorded when the start or the request it answers named one — the
       // branch the project stands on now, so a choice a locked line kept out reads as a difference.
       const upstreamNamed = asked.upstreamRef !== undefined || suggested?.upstreamRef !== undefined;
       const settings: ProjectStartSettings = {
-        line: line.line,
+        ...(line.line !== undefined ? { line: line.line } : {}),
         ...(line.projectBranchName !== undefined ? { projectBranchName: line.projectBranchName } : {}),
         ...(upstreamNamed && line.upstreamRef !== undefined
           ? { upstreamRef: line.upstreamRef }
           : {}),
-        automatic: asked.automatic,
+        ...ALWAYS_AUTOMATIC_SETTING,
         maxConcurrentTasks: asked.maxConcurrentTasks,
         ...(asked.landingCheckCommand !== undefined || line.landingCheckCommand != null
           ? { landingCheckCommand: line.landingCheckCommand ?? null } : {}),
@@ -683,13 +706,13 @@ export class ProjectAcceptanceService {
         // As the check stands once the start is done: the budget the start named, the one the
         // binding already had when it named none, or null for a check that runs on its default.
         mergeCheckTimeoutSeconds: line.mergeCheckTimeoutSeconds ?? null,
+        ...((asked.landingPolicy ?? suggested?.landingPolicy) !== undefined
+          ? { landingPolicy: asked.landingPolicy ?? suggested?.landingPolicy }
+          : {}),
       };
 
       const at = new Date();
       const authorization = {
-        ...(asked.automatic !== project.coordinatorEnabled
-          ? { coordinatorEnabled: asked.automatic }
-          : {}),
         ...(asked.maxConcurrentTasks !== project.maxConcurrentTasks
           ? { maxConcurrentTasks: asked.maxConcurrentTasks }
           : {}),
@@ -708,8 +731,10 @@ export class ProjectAcceptanceService {
         settings,
         differsFromRequest: differingStartSettings(suggested ?? asked, settings),
       };
+      const words = await ProjectAcceptanceService.confirmationWords(tx, projectId, stated);
       const confirmation = await tx.projectStandardSetConfirmation.create({
         data: {
+          ...words,
           projectId,
           ownerId,
           confirmedById: ownerId,
@@ -721,6 +746,14 @@ export class ProjectAcceptanceService {
         select: { id: true },
       });
       await answerStartRequests(tx, { ownerId, projectId, at });
+      await sealProjectLandingPolicyOnStart(tx, {
+        ownerId,
+        projectId,
+        at,
+        asked: asked.landingPolicy,
+        suggested: suggested?.landingPolicy,
+        hasCodebase: line.upstreamRef !== undefined,
+      });
       return { confirmationId: confirmation.id, at, version, record, lineLocked: line.locked };
     }, loggedRetry(this.logger, 'projectAcceptance.start'));
   }
@@ -791,6 +824,8 @@ export class ProjectAcceptanceService {
         confirmedAt: true,
         confirmedById: true,
         startedWith: true,
+        criteriaWording: true,
+        criteriaChanges: true,
       },
     });
     return row === null ? null : {
@@ -801,6 +836,38 @@ export class ProjectAcceptanceService {
       // What a start left the project with, for the receipt of it; null on a confirmation that
       // started nothing, which is how a receipt tells the two apart.
       startedWith: (row.startedWith as unknown as ProjectStartRecord | null) ?? null,
+      criteriaWording: (row.criteriaWording as unknown as ConfirmedCriterionWording[] | null) ?? null,
+      changes: (row.criteriaChanges as unknown as CriteriaChangesSinceConfirmed | null) ?? null,
+    };
+  }
+
+  /**
+   * What a confirmation of `stated` stores beside its seal (1200): the words, and what they changed
+   * since the confirmation before — the same comparison the "Confirm the new criteria?" card showed,
+   * made against the same row, so the receipt says what the card said. Read in the writer's
+   * transaction, before its INSERT, so "the confirmation before" is never the row being written.
+   * Every writer of `project_standard_set_confirmation` calls this.
+   */
+  static async confirmationWords(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    stated: StatedAcceptanceCriterion[],
+  ): Promise<{ criteriaWording: Prisma.InputJsonValue; criteriaChanges: Prisma.InputJsonValue | typeof Prisma.DbNull }> {
+    const before = await tx.projectStandardSetConfirmation.findFirst({
+      where: { projectId },
+      orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }],
+      select: { criteriaMaterial: true },
+    });
+    const confirmed = (before?.criteriaMaterial ?? null) as unknown as ConfirmedCriterionVersion[] | null;
+    return {
+      criteriaWording: criteriaWordingOf(stated) as unknown as Prisma.InputJsonValue,
+      criteriaChanges: confirmed === null
+        ? Prisma.DbNull
+        : criteriaChangesSinceConfirmed(
+          stated,
+          confirmed,
+          await ProjectAcceptanceService.confirmedVerificationMethods(tx, stated, confirmed),
+        ) as unknown as Prisma.InputJsonValue,
     };
   }
 
@@ -818,12 +885,25 @@ export class ProjectAcceptanceService {
       };
     }
     const confirmed = standing.confirmation.criteriaMaterial;
+    // The receipt's half: what the confirmation on record said, resolved here so every client
+    // draws the same list. The stored words themselves are not published a second time.
+    const { criteriaWording, ...confirmation } = standing.confirmation;
     return {
       ...standing,
+      confirmation: {
+        ...confirmation,
+        changes: confirmation.changes ?? null,
+        criteria: confirmedCriteriaReadings(confirmed, criteriaWording ?? null, stated),
+        wordingRecorded: criteriaWording != null,
+      },
       changesSinceConfirmed: criteriaChangesSinceConfirmed(
         stated,
         confirmed,
-        await this.confirmedVerificationMethods(stated, confirmed),
+        await ProjectAcceptanceService.confirmedVerificationMethods(
+          this.prisma as unknown as Prisma.TransactionClient,
+          stated,
+          confirmed,
+        ),
       ),
       changesSinceConfirmedAbsentReason: null,
     };
@@ -840,7 +920,8 @@ export class ProjectAcceptanceService {
    * other way round — which rung, beside the words stored on the row, hashes to what was confirmed
    * — and a criterion whose words moved, or whose confirmed method was prose, gets no answer.
    */
-  private async confirmedVerificationMethods(
+  static async confirmedVerificationMethods(
+    tx: Prisma.TransactionClient,
     stated: StatedAcceptanceCriterion[],
     confirmed: ConfirmedCriterionVersion[],
   ): Promise<Map<string, string>> {
@@ -848,7 +929,7 @@ export class ProjectAcceptanceService {
     const moved = confirmed.filter((item) =>
       current.has(item.definitionId) && current.get(item.definitionId) !== item.contentHash);
     if (moved.length === 0) return new Map();
-    const rows = await this.prisma.$queryRaw<Array<{
+    const rows = await tx.$queryRaw<Array<{
       definitionId: string;
       verificationMethod: string;
     }>>(Prisma.sql`

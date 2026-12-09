@@ -25,8 +25,8 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// Whether an agent may push a line of its own (the `notify` tool / `orbit notify`) to this
     /// account's devices. Absent means on; only opting out is ever written.
     public let notifyAgentMessage: Bool?
-    /// The account's master switch for smart model selection (docs/model-routing-design.md). Off
-    /// unless it is exactly `true`: absent, or anything but a boolean, decodes nil and reads as off
+    /// The account's master switch for smart model selection (docs/model-routing-design.md). On
+    /// unless it is exactly `false`: absent, or anything but a boolean, decodes nil and reads as on
     /// (`smartModelSelection`), so a stray value never fails the whole `me` payload.
     public let modelRouting: Bool?
     /// Whether this account's Claude sessions offer the next message it would probably type once a
@@ -55,18 +55,27 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// ✦ Optimize. Absent means on; only an explicit `false` turns it off (owner's decision of
     /// 2026-11-16) — read it through `PromptOptimizer.switchedOn`. Tolerant like the switches above.
     public let promptOptimizer: Bool?
+    /// Settings › Optimize For (board docs/mocks/routing-mode-account, approved 2026-11-19): the one
+    /// account-wide pick SubAgents and smart-selected tasks rank providers by — "cost", "balance" or
+    /// "intelligence". Absent means Balance; kept as a String so an unknown future value decodes.
+    public let optimizeFor: String?
+    /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
+    /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
+    public let sandboxesEnabled: Bool?
 
-    /// Whether smart model selection is on for this account — only an explicit `true` turns it on.
-    public var smartModelSelection: Bool { modelRouting == true }
+    /// Whether smart model selection is on for this account — on unless explicitly turned off.
+    public var smartModelSelection: Bool { modelRouting != false }
     /// Whether suggested replies are on for this account — on unless explicitly turned off.
     public var suggestedReplies: Bool { promptSuggestions != false }
     /// Whether session recaps are on for this account — on unless explicitly turned off.
     public var showRecaps: Bool { recaps != false }
+    /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
+    public var sandboxesOn: Bool { sandboxesEnabled != false }
 
     private enum CodingKeys: String, CodingKey {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
-        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer
+        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,7 +96,25 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         translationBilingual = (try? c.decodeIfPresent(Bool.self, forKey: .translationBilingual)) ?? nil
         subagentBlockedProviders = (try? c.decodeIfPresent([String].self, forKey: .subagentBlockedProviders)) ?? nil
         promptOptimizer = (try? c.decodeIfPresent(Bool.self, forKey: .promptOptimizer)) ?? nil
+        optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
+        sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
     }
+}
+
+/// The account-wide "Optimize For" pick (`UserPreferences.optimizeFor`): what SubAgents and
+/// smart-selected tasks rank providers by, in the segmented control's order.
+public enum OptimizeFor: String, CaseIterable, Identifiable, Sendable {
+    case cost, balance, intelligence
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .cost: return "Cost"
+        case .balance: return "Balance"
+        case .intelligence: return "Intelligence"
+        }
+    }
+    /// An absent or unknown value reads as Balance, the server's default.
+    public init(stored: String?) { self = OptimizeFor(rawValue: stored ?? "") ?? .balance }
 }
 
 /// PATCH /users/me/preferences — only the present keys are merged; nil omits (synthesized
@@ -111,6 +138,10 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var subagentBlockedProviders: [String]?
     /// Settings › Prompt optimizer's switch.
     public var promptOptimizer: Bool?
+    /// Settings › Optimize For: an `OptimizeFor` raw value.
+    public var optimizeFor: String?
+    /// Settings › Sandboxes' switch.
+    public var sandboxesEnabled: Bool?
     public init(theme: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
@@ -119,8 +150,11 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationEnabled: Bool? = nil, translationLanguage: String? = nil,
                 translationAgentLanguage: String? = nil,
                 translationBilingual: Bool? = nil,
-                subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil) {
+                subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
+                optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil) {
         self.promptOptimizer = promptOptimizer
+        self.optimizeFor = optimizeFor
+        self.sandboxesEnabled = sandboxesEnabled
         self.theme = theme
         self.defaultModel = defaultModel
         self.defaultPermissionMode = defaultPermissionMode

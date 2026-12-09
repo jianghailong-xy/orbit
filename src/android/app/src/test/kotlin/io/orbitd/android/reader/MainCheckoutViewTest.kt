@@ -140,6 +140,61 @@ class MainCheckoutViewTest {
         compose.onNodeWithText("Review").assertDoesNotExist()
     }
 
+    private fun cleanAhead(ahead: Int) = JsonObject(fixture["heartbeatRepo"]!!.jsonObject.toMutableMap().apply {
+        put("fileCount", JsonPrimitive(0)); put("ahead", JsonPrimitive(ahead)); put("state", JsonPrimitive("clean"))
+    })
+
+    @Test fun withCommitsAheadTheWholeRowOpensTheReviewAndPushKeepsItsOwnTap() {
+        val (model, fake) = model(actions = true, repoHealth = cleanAhead(4))
+        show(model) { MainCheckoutBar(model, "ws-1", isolated = true) }
+        compose.onNodeWithText("4 not pushed").assertExists()
+        compose.onNodeWithText("›").assertExists()
+        compose.onNodeWithTag("main-checkout-bar").performClick()
+        assertEquals(MainCheckoutState.Sheet.REVIEW, model.state.value.sheet)
+        model.open(null)
+        compose.onNodeWithText("Push to origin/main").performClick()
+        assertNull("Push does not open the sheet", model.state.value.sheet)
+    }
+
+    @Test fun withNothingAheadTheRowHasNoCaretAndNoTap() {
+        val (model, _) = model(actions = true, repoHealth = JsonObject(cleanAhead(0).toMutableMap().apply { put("fileCount", JsonPrimitive(2)) }))
+        show(model) { MainCheckoutBar(model, "ws-1", isolated = true) }
+        compose.onNodeWithText("›").assertDoesNotExist()
+        compose.onNodeWithTag("main-checkout-bar").performClick()
+        assertNull(model.state.value.sheet)
+    }
+
+    private fun review(commits: Int, files: Int) {
+        val snap = MainCheckout.snapshot(buildJsonObject {
+            put("root", "/r"); put("branch", "develop"); put("head", "0f2a60f1"); put("upstream", "origin/develop"); put("ahead", commits)
+            put("fileCount", files); put("fingerprint", "mc1:a:b")
+            putJsonArray("files") { repeat(files) { add(buildJsonObject { put("path", "f$it.ts"); put("status", "M") }) } }
+            putJsonArray("commits") { repeat(commits) { n -> add(buildJsonObject {
+                put("sha", "%040d".format(n + 1)); put("subject", "commit ${n + 1}"); put("committedAt", "2026-11-26T10:00:00Z")
+                putJsonArray("files") {}; put("filesTruncated", false) }) } }
+        })!!
+        val (model, _) = model(actions = true)
+        val state = MainCheckoutState(view = MainCheckout.View(snap, emptyList(), true, null, null))
+        show(model) { MainCheckoutReview(model, state, true, "orbit/x", "Title") {} }
+    }
+
+    @Test fun aCleanReviewIsTheNotPushedGroupAloneWithoutTheFileChooser() {
+        review(commits = 4, files = 0)
+        compose.onNodeWithText("Not pushed · 4").assertExists()
+        compose.onAllNodesWithTag("main-checkout-commit").assertCountEquals(4)
+        compose.onNodeWithText("On develop, not on origin/develop.").assertExists()
+        compose.onNodeWithText(MainCheckout.COPY_NOT_SHOWN).assertDoesNotExist()
+        compose.onNodeWithText("Choose files", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aDirtyReviewFoldsTheGroupToOneRowAndNMore() {
+        review(commits = 4, files = 3)
+        compose.onNodeWithText("Choose files to commit · 3 of 3").assertExists()
+        compose.onAllNodesWithTag("main-checkout-commit").assertCountEquals(1)
+        compose.onNodeWithText("3 more").performClick()
+        compose.onAllNodesWithTag("main-checkout-commit").assertCountEquals(4)
+    }
+
     @Test fun aRefusalLineSaysItsSentenceWithItsLink() {
         val (model, _) = model(actions = true)
         val case = fixture["results"]!!.jsonArray.map { it.jsonObject }.first { it["name"]!!.jsonPrimitive.content == "PUSH_REJECTED" }
@@ -147,5 +202,36 @@ class MainCheckoutViewTest {
         compose.onNodeWithTag("main-checkout-result").assertExists()
         // The sentence, then its link, as one text.
         compose.onNodeWithText(case["text"]!!.jsonPrimitive.content + "  Ask the agent to rebase and push").assertExists()
+    }
+
+    private fun identityRetry() = MainCheckout.Retry("move", "/root/orbit", "mc1:abc:def", listOf("src/a.ts"), targetSessionId = "sess-1")
+
+    @Test fun aMissingIdentityLineAsksForNameAndEmailAndSubmitsThenRetries() {
+        val (model, fake) = model(actions = true)
+        val refusal = fixtureResult("GIT_IDENTITY_MISSING commit")
+        show(model) { MainCheckoutResultRow(refusal, identityRetry(), 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertExists()
+        // git already had a name: only that is prefilled.
+        compose.onNodeWithTag("main-checkout-identity-name").assertTextContains("Ada Lovelace")
+        compose.onNodeWithText("Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.").assertExists()
+        // An empty email is refused in the form, and nothing is sent.
+        compose.onNodeWithTag("main-checkout-identity-submit").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Enter an email.").assertExists()
+        assertTrue(fake.sent.isEmpty())
+        compose.onNodeWithTag("main-checkout-identity-email").performTextInput("ada@example.com")
+        compose.onNodeWithTag("main-checkout-identity-submit").performClick()
+        compose.waitForIdle()
+        assertTrue(fake.sent.isNotEmpty())
+        assertEquals("set_identity", fake.sent.first().second!!["kind"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aSavedIdentityOrAnOlderServerAsksNothing() {
+        val (model, _) = model(actions = true)
+        val refusal = fixtureResult("GIT_IDENTITY_MISSING move")
+        show(model, listOf(9L to fixtureResult("set_identity done"))) { MainCheckoutResultRow(refusal, identityRetry(), 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertDoesNotExist()
+        show(model) { MainCheckoutResultRow(refusal, null, 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertDoesNotExist()
     }
 }

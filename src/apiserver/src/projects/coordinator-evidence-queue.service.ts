@@ -1,19 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { RunStatus, TaskStatus } from '@prisma/client';
+import { TaskStatus } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { readEvidenceWaitingForCoordinator } from '../tasks/pending-evidence-judgments';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
 import { completionEvidenceRevisedFact } from './completion-input';
 import {
   COORDINATOR_PAUSE_SELECT,
+  DELIVERY_COORDINATOR_ENDED,
   DELIVERY_COORDINATOR_PAUSED,
   conversationIsPaused,
 } from './coordinator-evidence-queue';
 import { conversationIsOver } from './project-open-item';
 
 /**
- * Hands an Automatic project's coordinator the evidence revisions that WAITED for it
+ * Hands a project's coordinator the evidence revisions that WAITED for it
  * (`coordinator-evidence-queue.ts`), oldest submission first, once it can read them.
  *
  * A revision is delivered when it is submitted and when a confirmed move hands it to a project; a
@@ -34,8 +36,17 @@ import { conversationIsOver } from './project-open-item';
  *
  * Nothing is attempted for a conversation that cannot take it now: a paused one would only refuse,
  * and every refusal is a wake row. A delivery refused as paused part-way through stops the rest,
- * which wait for the next time. Nothing here throws at its caller — each is called after somebody
+ * which wait for the next time. The same holds for a conversation that is over, which a started
+ * project's revisions wait for too (`coordinator-evidence-queue.ts`, WHEN THE COORDINATOR HAS ENDED):
+ * they are handed over here once it has been revived or replaced, at the same three moments. The
+ * project's own pause over it does not hold a delivery — that pause holds what starts and what merges,
+ * and the orphan sweep lifts it on its next pass. Nothing here throws at its caller — each is called after somebody
  * else's write has committed — and what is not delivered is still waiting on the next read.
+ *
+ * A revision that was only recorded, and told to nobody, is delivered here for the first time: every
+ * revision of a project while it was Manual, once the project's coordinator conversation can take it
+ * (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED). Its fact is keyed apart from the row
+ * that recorded it (`completionEvidenceRevisedFact`'s `recordedOnly`).
  */
 @Injectable()
 export class CoordinatorEvidenceQueueService {
@@ -63,7 +74,7 @@ export class CoordinatorEvidenceQueueService {
   }
 
   /**
-   * The tick's half: every Automatic project whose coordinator conversation is live and idle — between
+   * The tick's half: every project whose coordinator conversation is live and idle — between
    * turns, not parked on a retry, not ended — and that has evidence nobody has settled. A project with
    * nothing waiting reads its queue and writes nothing.
    */
@@ -71,9 +82,9 @@ export class CoordinatorEvidenceQueueService {
     await this.guarded('deliverToIdleCoordinators', async () => {
       const idle = await this.prisma.project.findMany({
         where: {
-          coordinatorEnabled: true,
           coordinatorSession: {
-            status: { in: [RunStatus.AWAITING_INPUT, RunStatus.INTERRUPTED] },
+            // Held and idle: parked, or its turn abandoned (plan §2.1: AI).
+            ...turnStateFilter([null, 'ABANDONED']),
             endReason: null,
             retryAt: null,
             cancelRequestedAt: null,
@@ -101,12 +112,11 @@ export class CoordinatorEvidenceQueueService {
       where: { id: projectId },
       select: {
         ownerId: true,
-        coordinatorEnabled: true,
         coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
       },
     });
     const coordinator = project?.coordinatorSession;
-    if (!project?.coordinatorEnabled || !coordinator) return;
+    if (!project || !coordinator) return;
     if (conversationIsOver(coordinator) || conversationIsPaused(coordinator)) return;
     for (const waiting of await readEvidenceWaitingForCoordinator(this.prisma, project.ownerId, projectId)) {
       const fact = completionEvidenceRevisedFact({
@@ -116,13 +126,16 @@ export class CoordinatorEvidenceQueueService {
         criterionRevision: waiting.criterionRevision,
         evidenceDigest: waiting.evidenceDigest,
         ...(waiting.place.movedFromProjectId ? { movedFromProjectId: waiting.place.movedFromProjectId } : {}),
+        ...(waiting.place.recordedOnly ? { recordedOnly: true } : {}),
       });
       const outcome = await this.producer.deliverWaiting(fact, {
         submittedAt: waiting.submittedAt,
         resend: waiting.place.resend,
       });
-      // Paused again part-way: the rest wait for the next time it is back.
-      if (outcome?.outcome === 'REFUSED' && outcome.refusalCode === DELIVERY_COORDINATOR_PAUSED) return;
+      // Paused again, or ended, part-way: the rest wait for the next time it is back.
+      if (outcome?.outcome === 'REFUSED' && (
+        outcome.refusalCode === DELIVERY_COORDINATOR_PAUSED || outcome.refusalCode === DELIVERY_COORDINATOR_ENDED
+      )) return;
     }
   }
 

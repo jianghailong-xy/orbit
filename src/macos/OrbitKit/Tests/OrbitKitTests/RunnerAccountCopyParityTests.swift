@@ -82,6 +82,19 @@ final class RunnerAccountCopyParityTests: XCTestCase {
         ("RUNNER_ACCOUNT_IN_USE_WAITING", RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_WAITING),
         ("RUNNER_ACCOUNT_IN_USE_UNTITLED", RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_UNTITLED),
         ("RUNNER_ACCOUNT_REMOVE_DETAIL", RunnerAccountCopy.RUNNER_ACCOUNT_REMOVE_DETAIL),
+        ("RUNNER_ACCOUNT_SET_DEFAULT", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_HINT", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_HINT),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_UPDATE", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UPDATE),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_BUSY", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_BUSY),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM),
+        ("RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL", RunnerAccountCopy.RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL),
+        ("RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED", RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED),
+        ("RUNNER_ACCOUNT_FORMER_DEFAULT", RunnerAccountCopy.RUNNER_ACCOUNT_FORMER_DEFAULT),
+        ("RUNNER_DEFAULT_SIGN_OUT", RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT),
+        ("RUNNER_DEFAULT_SIGN_OUT_CONFIRM", RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_CONFIRM),
+        ("RUNNER_DEFAULT_SIGNING_OUT", RunnerAccountCopy.RUNNER_DEFAULT_SIGNING_OUT),
+        ("RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL", RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL),
     ]
 
     /// This end's templates, each handed the web's own interpolations as its values.
@@ -100,6 +113,26 @@ final class RunnerAccountCopyParityTests: XCTestCase {
         ("runnerAccountMovingOne", RunnerAccountCopy.runnerAccountMovingOne(engine: "${engine}")),
         ("runnerAccountMovingMany", RunnerAccountCopy.runnerAccountMovingMany(engine: "${engine}", count: 90_001)
             .replacingOccurrences(of: "90001", with: "${count}")),
+        ("runnerAccountSetDefaultTitle", RunnerAccountCopy.runnerAccountSetDefaultTitle(name: "${name}")),
+        ("runnerAccountSetDefaultDetail",
+         RunnerAccountCopy.runnerAccountSetDefaultDetail(name: "${name}", defaultDir: "${defaultDir}",
+                                                        defaultName: "${defaultName}", dir: "${dir}",
+                                                        runner: "${runner}")),
+        ("runnerAccountSettingDefault", RunnerAccountCopy.runnerAccountSettingDefault(name: "${name}")),
+        ("runnerAccountSettingDefaultOne", RunnerAccountCopy.runnerAccountSettingDefaultOne(name: "${name}")),
+        ("runnerAccountSettingDefaultMany",
+         RunnerAccountCopy.runnerAccountSettingDefaultMany(name: "${name}", count: 90_001)
+             .replacingOccurrences(of: "90001", with: "${count}")),
+        ("runnerAccountSetDefaultFailed", RunnerAccountCopy.runnerAccountSetDefaultFailed(name: "${name}")),
+        ("runnerDefaultSignOutTitle", RunnerAccountCopy.runnerDefaultSignOutTitle(name: "${name}")),
+        ("runnerDefaultSignOutDetail", RunnerAccountCopy.runnerDefaultSignOutDetail(runner: "${runner}")),
+        ("runnerDefaultSignOutTerminal",
+         RunnerAccountCopy.runnerDefaultSignOutTerminal(runner: "${runner}", command: "${command}")),
+        ("runnerDefaultSignOutRunningOne", RunnerAccountCopy.runnerDefaultSignOutRunningOne(name: "${name}")),
+        ("runnerDefaultSignOutRunningMany",
+         RunnerAccountCopy.runnerDefaultSignOutRunningMany(count: 90_001, name: "${name}")
+             .replacingOccurrences(of: "90001", with: "${count}")),
+        ("runnerDefaultSignOutFailed", RunnerAccountCopy.runnerDefaultSignOutFailed(name: "${name}")),
     ]
 
     /// The web's declarations this end has nowhere to say, and why.

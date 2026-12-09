@@ -5,11 +5,11 @@ import { test } from 'node:test';
 
 import {
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { RunEventType, RunStatus as SharedRunStatus } from '@orbit/shared';
@@ -38,7 +38,6 @@ import {
 import { CoordinatorWakeService } from '../projects/coordinator-wake.service';
 import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import {
-  CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
   CriterionUnlandedProducer,
 } from '../projects/criterion-unlanded.producer';
 import { criteriaFromDefinitions } from '../projects/project-acceptance';
@@ -53,6 +52,9 @@ import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { sessionWord } from '../test-support/session-word';
+import { SessionEndReason } from '@orbit/shared';
 
 /**
  * `DELIVERED`: the wake that reached the coordinator conversation this project already had.
@@ -221,7 +223,6 @@ async function fixture(
   stack: Stack,
   label: string,
   options: {
-    coordinatorEnabled?: boolean;
     coordinator?: 'PARKED' | 'ENDED' | 'NONE';
   } = {},
 ): Promise<Fixture> {
@@ -267,7 +268,8 @@ async function fixture(
         title: `协调：${label}`,
         prompt: `协调：${label}`,
         provider: 'claude',
-        status: wanted === 'PARKED' ? RunStatus.AWAITING_INPUT : RunStatus.SUCCEEDED,
+        turnState: turnStateOfWord(wanted === 'PARKED' ? RunStatus.AWAITING_INPUT : RunStatus.SUCCEEDED),
+        ...(wanted === 'PARKED' ? {} : { startedAt: new Date(), finishedAt: new Date(), endReason: SessionEndReason.TASK_DONE }),
         dispatchOrigin: SessionDispatchOrigin.USER,
         titleManagedByProject: true,
         ...(wanted === 'ENDED' ? { completedAt: new Date() } : {}),
@@ -294,7 +296,6 @@ async function fixture(
       ownerId,
       title: `${label} 常驻投递项目`,
       goal: '干完但没落 main 的成果，交给已经在协调的那条会话',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       ...(coordinatorSessionId ? { coordinatorSessionId } : {}),
     },
@@ -358,9 +359,14 @@ async function settleByAcceptance(stack: Stack, f: Fixture, taskId: string, labe
       title: label,
       prompt: label,
       provider: 'claude',
-      status: RunStatus.RUNNING,
+      turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
+      // The attempt commits on a worktree branch of its own, past the commit it forked from: work with
+      // something to land. A run that never made a branch delivered nothing to land (§12.15 P-M3).
+      isolationStatus: 'worktree', branch: `orbit/${label}-${sessionId.slice(0, 8)}`,
+      worktreeBranch: `orbit/${label}-${sessionId.slice(0, 8)}`, baseSha: 'a'.repeat(40), branchSha: 'b'.repeat(40),
+      worktreeDirty: false, changedFiles: ['src/work.ts'],
     },
   });
   await stack.db.conversationTurn.create({
@@ -417,6 +423,10 @@ async function settleByAcceptance(stack: Stack, f: Fixture, taskId: string, labe
     subtype: 'shell',
     shellExitCode: shell.status!,
     shellOutput: `${shell.stdout}${shell.stderr}`,
+  });
+  await stack.db.session.update({
+    where: { id: sessionId },
+    data: { turnState: null, finishedAt: new Date()},
   });
 
   assert.equal(
@@ -484,7 +494,7 @@ async function coordinatorReadsIt(db: PrismaClient, f: Fixture) {
   });
   await db.session.update({
     where: { id: f.coordinatorSessionId! },
-    data: { status: RunStatus.AWAITING_INPUT },
+    data: { turnState: null, finishedAt: null},
   });
 }
 
@@ -737,9 +747,7 @@ test('a coordinator conversation that is not there, or is over, is a readable en
       // And it was not resurrected either: the conversation is exactly as the person left it.
       assert.deepEqual(await coordinatorMessages(stack.db, over), []);
       assert.equal(
-        (await stack.db.session.findUniqueOrThrow({
-          where: { id: over.coordinatorSessionId! }, select: { status: true },
-        })).status,
+        await sessionWord(stack.db, over.coordinatorSessionId!),
         RunStatus.SUCCEEDED,
         'a notification revived the conversation its owner had ended',
       );
@@ -767,73 +775,6 @@ test('a coordinator conversation that is not there, or is over, is a readable en
       // The two ends are DIFFERENT, so a reader can tell "nobody has opened one" from "the one
       // there is has ended" without opening the session table.
       assert.notEqual(unheard[0]!.refusalCode, unread[0]!.refusalCode);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a switched-off coordinator is refused once, told nothing, and opened nothing',
-  { skip, timeout: 300_000 }, async () => {
-    const stack = await connect();
-    try {
-      // ── the control, and it is what makes the negative mean anything ──────────────────────────
-      // "Nothing was delivered" is equally true of a switched-off project, of a delivery point that
-      // was never wired, and of a producer nobody calls. So the same shape runs first with the
-      // switch ON, in the same case, over the same code.
-      const on = await fixture(stack, 'switch-on-delivery');
-      const [live] = await state(stack, on, ['开关开着，活干完了但还在分支上']);
-      const liveWork = await serve(stack, on, live!.key, '开关开着时干完的那件活');
-      await settleByAcceptance(stack, on, liveWork, 'switched-on');
-
-      const control = await unlandedWakes(stack.db, on.projectId);
-      assert.equal(control.length, 1, 'the control never reached the wake ledger');
-      assert.equal(control[0]!.status, 'DELIVERED');
-      assert.equal(control[0]!.sessionId, on.coordinatorSessionId);
-      assert.equal(
-        (await coordinatorMessages(stack.db, on)).length, 1,
-        'the control told the standing coordinator nothing, so the negative proves nothing',
-      );
-
-      // ── the same shape with the switch off ────────────────────────────────────────────────────
-      const off = await fixture(stack, 'switch-off-delivery', { coordinatorEnabled: false });
-      const [dark] = await state(stack, off, ['开关关着，活干完了但还在分支上']);
-      const darkWork = await serve(stack, off, dark!.key, '开关关着时干完的那件活');
-      const darkBefore = await allSessions(stack.db, off.ownerId);
-      await settleByAcceptance(stack, off, darkWork, 'switched-off');
-
-      // Not "zero rows": the ledger claims before it authorizes, so a fact that travelled the whole
-      // way and was refused leaves EXACTLY ONE row saying so. Asserting an empty table here would
-      // be green over a delivery point nobody wired, which is precisely what this case is for.
-      const refused = await unlandedWakes(stack.db, off.projectId);
-      assert.equal(refused.length, 1, 'the unlanded criterion never reached the wake ledger');
-      assert.equal(refused[0]!.status, 'REFUSED');
-      assert.equal(refused[0]!.refusalCode, CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(refused[0]!.sessionId, null);
-      assert.equal(refused[0]!.consumerType, null);
-      assert.equal(refused[0]!.delivery, null);
-      assert.notEqual(refused[0]!.status, 'DELIVERED');
-
-      // 0 messages, and 0 sessions: the switch stops the delivery before the conversation is
-      // written to, and nothing was opened in its place either.
-      assert.deepEqual(
-        await coordinatorMessages(stack.db, off), [],
-        'a switched-off project\'s standing conversation was written to anyway',
-      );
-      assert.deepEqual(
-        await judgmentSessions(stack.db, off.ownerId), [],
-        'a switched-off coordinator was woken about a merge',
-      );
-      assert.equal(
-        await allSessions(stack.db, off.ownerId), darkBefore + 1,
-        'a switched-off project gained a session it did not have',
-      );
-
-      // The switch is not read by the door that delivers: the work settled exactly as it would
-      // have with the switch on, and only the wake was refused.
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: darkWork } })).status,
-        TaskStatus.DONE,
-      );
     } finally {
       await stack.db.$disconnect();
     }

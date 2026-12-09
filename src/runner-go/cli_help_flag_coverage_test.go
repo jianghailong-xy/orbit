@@ -26,14 +26,18 @@ func TestPerActionHelpDocumentsEveryAdvertisedFlag(t *testing.T) {
 		"watch":     watchActionHelp,
 		"wiki":      wikiActionHelp,
 		"file":      fileActionHelp,
+		"drive":     driveActionHelp,
+		"browser":   browserActionHelp,
+		"sandbox":   sandboxActionHelp,
+		"subagent":  subagentActionHelp,
 	}
 	flagRe := regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 
 	for _, list := range [][]cliCapabilitySpec{
 		baseCLICapabilities, providerCLICapabilities, projectCLICapabilities,
-		notifyCLICapabilities, sessionCLICapabilities, agentCLICapabilities,
+		notifyCLICapabilities, ownerRequestCLICapabilities, sessionCLICapabilities, agentCLICapabilities,
 		runnerCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities,
-		fileCLICapabilities, userCLICapabilities, guideCLICapabilities,
+		fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, userCLICapabilities, guideCLICapabilities,
 	} {
 		for _, spec := range list {
 			help, ok := "", false

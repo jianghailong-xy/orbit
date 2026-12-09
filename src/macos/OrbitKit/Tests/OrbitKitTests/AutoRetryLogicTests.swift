@@ -85,6 +85,26 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertEqual(s.retryNowTitle, "Retry now")
     }
 
+    /// Antigravity's dropped connection (production, 2026-12-04): the card names the runner and its
+    /// network, says nothing ran, and words the press-anyway note as the connection (web parity).
+    func testDroppedConnectionNamesTheRunnerAndItsNetwork() {
+        let dropped = AutoRetryNotice(
+            id: "i2",
+            message: "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe",
+            variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        let armed = state(dropped, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(armed.title, "Connection dropped")
+        XCTAssertEqual(armed.body, "The connection from “wikova” to Google broke before the model answered — "
+            + "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.")
+        XCTAssertTrue(armed.showsMessage)
+        XCTAssertEqual(armed.retryNowNote, "The connection may still drop — this could fail again.")
+        let gaveUp = state(dropped, retryAt: nil, attempts: 3)
+        XCTAssertEqual(gaveUp.title, "Auto-retry gave up")
+        XCTAssertEqual(gaveUp.body, "Tried 3 times — the connection to Google still drops. Check “wikova”’s network, then retry.")
+        // Any other provider error keeps the provider's wording.
+        XCTAssertEqual(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).title, "Provider unavailable")
+    }
+
     /// Switched off by the user: still open, still theirs to move, but flippable — and the re-armed
     /// instant is re-derived from the same reply the server read it off.
     func testSwitchedOffCanBePutBack() {
@@ -229,6 +249,17 @@ final class AutoRetryLogicTests: XCTestCase {
                        "Usage limit reached")
     }
 
+    /// A limit on one model, verbatim from a Claude Code session on 2026-12-04 (web `quotaLimitModel`).
+    func testAModelsOwnLimitIsNamedByTheModel() {
+        let fable = "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, "
+            + "or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(fable))
+        XCTAssertEqual(EngineErrors.quotaLimitModel(fable), "Fable")
+        XCTAssertNil(EngineErrors.quotaLimitModel("You've hit your weekly limit · resets 1pm (UTC)"))
+        XCTAssertEqual(AutoRetryLogic.quotaWindow(fable).title, "Fable limit reached")
+        XCTAssertEqual(AutoRetryLogic.quotaWindow(fable).what, "The Fable quota")
+    }
+
     /// The card stops offering a re-send once somebody else is already doing the work.
     ///
     /// This is why the refusal belongs to the CARD and not to a status line that flashes past:
@@ -271,5 +302,27 @@ final class AutoRetryLogicTests: XCTestCase {
     func testAStaleCardIsHistoryRatherThanTakenOver() {
         XCTAssertNil(state(notice(.apiError, stale: true), live: false,
                            takenOver: handedOver).takenOver)
+    }
+
+    /// Antigravity's relative "Resets in 40m27s." anchors to the error event's timestamp so toggling
+    /// auto-retry back on later does not drift the reset forward, and hides the switch once past it.
+    func testAntigravityRelativeQuotaResetAnchorsToEventTimestamp() {
+        let msg = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+        let emittedAt = now.addingTimeInterval(-10 * 60)
+        let active = AutoRetryLogic.state(
+            notice: AutoRetryNotice(id: "n", message: msg, variant: .quota, seq: 1, ts: emittedAt),
+            live: true, retryAt: nil, attempts: 0, provider: "Antigravity CLI",
+            runnerName: "HPC", hasRetryText: true, now: now,
+        )
+        XCTAssertTrue(active.canArm)
+        XCTAssertEqual(active.rearmAt, emittedAt.addingTimeInterval(40 * 60 + 27))
+
+        let expired = AutoRetryLogic.state(
+            notice: AutoRetryNotice(id: "n", message: msg, variant: .quota, seq: 1, ts: now.addingTimeInterval(-60 * 60)),
+            live: true, retryAt: nil, attempts: 0, provider: "Antigravity CLI",
+            runnerName: "HPC", hasRetryText: true, now: now,
+        )
+        XCTAssertFalse(expired.canArm)
+        XCTAssertNil(expired.rearmAt)
     }
 }

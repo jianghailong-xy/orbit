@@ -52,7 +52,9 @@ class CardReviewCloseTest : ComposerShellTest() {
         ComposerShell.answers[answerDoor] = { ok(delivered) }
     }
     private val delivered = """{"itemId":"q1","delivery":{"sessionId":"${ComposerShell.SESSION}","turnId":"t1"}}"""
-    private fun fresh() = app().realtime.state.value.session?.fresh == true
+    /** How many snapshot reads have landed, and how many reads of the project's open items have gone out. */
+    private fun reads() = app().realtime.state.value.session?.snapshotReads ?: 0L
+    private fun openItemsAsked() = ComposerShell.calls.count { it == "GET projects/$project/open-items" }
 
     private fun up() = has(hasTestTag("card-review"))
     /** The rule's clock moves on, and what it let run lands. */
@@ -130,8 +132,9 @@ class CardReviewCloseTest : ComposerShellTest() {
         assertFalse("and then it leaves, with nobody closing it", up())
     }
 
-    /** Every re-read takes `fresh` away while it is out, and a coordinator's conversation is re-read as the answer reaches it. By then
-     * the record is the read's, so the review goes on drawing it and the seconds run on: a busy conversation cannot hold it up. */
+    /** A coordinator's conversation is re-read as the answer reaches it, and the read lands inside the two seconds. A re-read on a
+     * live connection keeps `fresh` (RealtimeStore.invalidate, since 325c7673d9), and the record is the read's by then, so the review
+     * goes on drawing it and the seconds run on: a busy conversation cannot hold it up. */
     @Test fun aReadInsideTheTwoSecondsDoesNotStartThemAgain() {
         coordinatorAsks()
         ComposerShell.answers[answerDoor] = { readsAnswered = true; ok(delivered) }
@@ -141,12 +144,14 @@ class CardReviewCloseTest : ComposerShellTest() {
         advance(1_000)
         val read = CompletableDeferred<Unit>()
         ComposerShell.gates["GET projects/$project/open-items"] = read
+        val asked = openItemsAsked()
+        val landed = reads()
         app().realtime.refreshSession()
-        await { !fresh() }
+        await { openItemsAsked() > asked }
         advance(600)
         assertTrue("the record is still what it draws", has(hasTestTag("item:q1:footer-line")))
         read.complete(Unit)
-        await { fresh() }
+        await { reads() > landed }
         advance(600)
         assertFalse(up())
     }
@@ -174,18 +179,21 @@ class CardReviewCloseTest : ComposerShellTest() {
         assertTrue(up())
     }
 
+    /** A record tapped in the conversation unfolds in place (board card-ui-polish ③) — no review opens — and stays unfolded to be read. */
     @Test fun aRecordOpenedFromTheConversationStaysToBeRead() {
         readsAnswered = true
         coordinatorAsks()
         signIn(); openSession()
         await { has(hasTestTag("item:q1")) }
         openFromConversation("item:q1")
-        await { has(hasTestTag("item:q1:footer-line")) }
+        await { has(hasTestTag("item:q1:unfolded"), unmerged = true) && has(hasTestTag("item:q1:footer-line")) }
         advance(5_000)
-        assertTrue(up())
+        assertTrue(has(hasTestTag("item:q1:unfolded"), unmerged = true))
+        assertFalse(up())
     }
 
-    /** Answered here and closed by hand, it is a record like any other: the press belonged to the review that made it. */
+    /** Answered here and closed by hand, it is a record like any other: the press belonged to the review that made it, and tapping the
+     * record again unfolds it where it is. */
     @Test fun aRecordOfAnAnswerGivenHereOpenedAgainStaysToBeRead() {
         coordinatorAsks()
         signIn(); openSession()
@@ -193,8 +201,9 @@ class CardReviewCloseTest : ComposerShellTest() {
         await { has(hasTestTag("item:q1:footer-line")) }
         closeByHand()
         openFromConversation("item:q1")
-        await { has(hasTestTag("item:q1:footer-line")) }
+        await { has(hasTestTag("item:q1:unfolded"), unmerged = true) && has(hasTestTag("item:q1:footer-line")) }
         advance(5_000)
-        assertTrue(up())
+        assertTrue(has(hasTestTag("item:q1:unfolded"), unmerged = true))
+        assertFalse(up())
     }
 }

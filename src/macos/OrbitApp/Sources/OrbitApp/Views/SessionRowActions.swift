@@ -23,37 +23,82 @@ import OrbitKit
 // safe. The Trash tab's Delete is instead a permanent purge — irreversible, so it's gated behind a
 // confirmation and offers no Undo.
 
-private struct SessionRowActions: ViewModifier {
+/// The Pin and Move a session row and a project's row both draw: a project row's subject is its
+/// coordinator, so the one implementation acts on whatever session the row is backed by.
+@MainActor
+enum SessionRowAction {
+    static func pin(_ session: Session, in model: AppModel) -> RowSwipeAction {
+        let pinned = session.pinnedAt != nil
+        return RowSwipeAction(title: pinned ? "Unpin" : "Pin",
+                              systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
+            model.setPinned(session, pinned: !pinned)
+        }
+    }
+
+    static func move(_ perform: @escaping () -> Void) -> RowSwipeAction {
+        RowSwipeAction(title: "Move", systemImage: "folder", tint: .indigo, perform: perform)
+    }
+}
+
+/// What can be done to the rows picked with Shift/⌘-click on the Mac's list, all at once.
+enum SessionPickAction { case complete, trash, restore, purge }
+
+/// The rows picked on the Mac's list (more than one) and what acts on them: a picked row's menu offers
+/// the bulk actions in place of its own (docs/mocks/session-multi-select-trash).
+struct SessionPick: Equatable {
+    let ids: [String]
+    let act: (SessionPickAction) -> Void
+
+    static func == (lhs: SessionPick, rhs: SessionPick) -> Bool {
+        lhs.ids == rhs.ids
+    }
+}
+
+private struct SessionPickKey: EnvironmentKey {
+    static let defaultValue: SessionPick? = nil
+}
+
+extension EnvironmentValues {
+    var sessionPick: SessionPick? {
+        get { self[SessionPickKey.self] }
+        set { self[SessionPickKey.self] = newValue }
+    }
+}
+
+/// A plain session's row: `AgentSessionRow` through the shared shell (`SessionListRow`), with this
+/// session's actions. The rename editor and the purge confirmation live here, at the row's level.
+struct SessionRow: View {
     @Environment(AppModel.self) private var model
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
     let session: Session
+    /// How this row's container navigates (see `SessionRowNavigation`).
+    var navigation: SessionRowNavigation = .selection
     /// The tab this row is shown under; `nil` means an Open-list surface.
     /// `.completed` and `.trash` swap the positive action from Complete to Move to Open; `.trash` also
     /// swaps the destructive action from a soft-delete to an irreversible purge (behind a
     /// confirmation) and drops Pin — a trashed session isn't orderable.
-    let scope: SessionView?
+    var scope: SessionView? = nil
+    /// The project this row belongs to where the list has no row for that project (owner 2026-11-07,
+    /// option A): its progress leads the second line, as it leads a project row's.
+    var projectMark: SessionProjectMark? = nil
     /// Opens the tag picker for this row (set by the list, which owns the sheet). `nil` on surfaces
     /// without a tag library on hand, where the "Tags…" item is hidden.
-    let onTag: (() -> Void)?
+    var onTag: (() -> Void)? = nil
     /// Hands this row to the list, which owns the share panel's sheet. Read on iOS only — see
     /// `shareAction`.
-    let onShare: (() -> Void)?
+    var onShare: (() -> Void)? = nil
     /// Hands this row to the list, which owns the Move panel's sheet — see `moveAction`.
-    let onMove: (() -> Void)?
+    var onMove: (() -> Void)? = nil
     /// Opens the sessions page of the project this row belongs to, where the list has no row for that
     /// project: a member in a workspace its coordinator does not run in (owner 2026-11-07,
     /// docs/mocks/project-rows-by-workspace, option A). The long press's Sessions, since the progress
     /// mark that says so is too small to press on a phone. Such a member is a row of its own, so it also
     /// moves on its own. `nil` everywhere else.
-    let onSessions: (() -> Void)?
-    /// Gates the irreversible "Delete Permanently" behind a confirmation (Trash only), mirroring
-    /// web's modal. Per-row state: only the row whose button was tapped presents the dialog.
-    @State private var confirmPurge = false
-    /// The rename alert and its draft, seeded from the row's current title when the menu item fires.
-    @State private var renaming = false
-    @State private var renameDraft = ""
+    var onSessions: (() -> Void)? = nil
+    /// What a tap opens; nil opens this session itself.
+    var onOpen: (() -> Void)? = nil
+    /// Whether the row may be dragged onto a folder (the Mac only).
+    var draggable = false
+    var drag: SessionDragState? = nil
     private var isCompleted: Bool { scope == .completed }
     private var isTrash: Bool { scope == .trash }
     private var canComplete: Bool { session.capabilities?.canComplete ?? true }
@@ -63,45 +108,27 @@ private struct SessionRowActions: ViewModifier {
     }
     private var isPinned: Bool { session.pinnedAt != nil }
 
-    func body(content: Content) -> some View {
-        swipeable(content)
-            .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: session.id)
-            .orbitConfirmation("Delete permanently?", isPresented: $confirmPurge) {
-                Button("Delete Permanently", role: .destructive) { model.purgeSession(session.id) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This session and its full transcript will be permanently deleted. This can't be undone.")
-            }
-    }
-
-    /// The compact list's rows draw their own circles on iOS 26. The regular-width list keeps the
-    /// system's buttons: its rows are selected in place, and the circles draw the row's separators
-    /// themselves, which a selected row's would need to follow.
-    @ViewBuilder private func swipeable(_ content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *),
-           SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact {
-            content
-                .contextMenu { menu }
-                .circleSwipeActions(id: session.id, leading: leadingActions, trailing: trailingActions,
-                                    leadingFullSwipe: canPerformPositiveAction)
-        } else {
-            systemSwipeActions(content)
-        }
-        #else
-        systemSwipeActions(content)
-        #endif
-    }
-
-    private func systemSwipeActions(_ content: Content) -> some View {
-        content
-            .swipeActions(edge: .leading, allowsFullSwipe: canPerformPositiveAction) {
-                ForEach(leadingActions) { button($0) }
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                ForEach(trailingActions) { button($0) }
-            }
-            .contextMenu { menu }
+    var body: some View {
+        SessionListRow(
+            subject: session, navigation: navigation, onOpen: onOpen,
+            leading: leadingActions, trailing: trailingActions,
+            leadingFullSwipe: canPerformPositiveAction,
+            draggable: draggable, drag: drag,
+            dragTitle: session.title ?? "Untitled session",
+            hoverMenuItems: { pick in
+                #if os(macOS)
+                SessionRowContextMenu.menuNodes(
+                    session: session, model: model, pick: pick, scope: scope,
+                    onTag: onTag, onMove: onMove, onSessions: onSessions
+                )
+                #else
+                []
+                #endif
+            },
+            content: { AgentSessionRow(session: session, deleted: isTrash, projectMark: projectMark).equatable() },
+            menu: {
+                SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) { menu }
+            })
     }
 
     @ViewBuilder private var menu: some View {
@@ -115,11 +142,11 @@ private struct SessionRowActions: ViewModifier {
         // the action, which is not what a swipe promises. Trash matches web, where the
         // header title isn't editable for a trashed session.
         if !isTrash { renameButton }
-        if !isTrash { button(pinAction) }
+        if !isTrash { pinAction.menuItem }
         if !isTrash, let onTag {
             Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
         }
-        button(positiveAction)
+        positiveAction.menuItem
         // Share…, as the task and project menus spell the item that opens this same panel.
         if let shareAction {
             Button(action: shareAction.perform) {
@@ -133,7 +160,7 @@ private struct SessionRowActions: ViewModifier {
             }
         }
         Divider()
-        button(deleteAction)
+        deleteAction.menuItem
     }
 
     /// Each side's swipe actions from the screen edge inward; the first leading one is what a full
@@ -164,7 +191,7 @@ private struct SessionRowActions: ViewModifier {
         guard !isTrash, let onMove else { return nil }
         // A member moves with its project's row, unless the list has no row for that project here.
         if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }
-        return RowSwipeAction(title: "Move", systemImage: "folder", tint: .indigo, perform: onMove)
+        return SessionRowAction.move(onMove)
     }
 
     private var positiveAction: RowSwipeAction {
@@ -174,54 +201,227 @@ private struct SessionRowActions: ViewModifier {
         }
         return RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
                               systemImage: "checkmark.circle", tint: .green,
-                              isEnabled: canComplete) { model.completeSession(session.id) }
+                              isEnabled: canComplete) {
+            model.sessionCompletionConfirmation = model.completeSession(session.id)
+        }
     }
 
     private var renameButton: some View {
         Button {
-            renameDraft = session.title ?? ""
-            renaming = true
+            model.requestRenameSession(session)
         } label: {
             Label("Rename…", systemImage: "pencil")
         }
     }
 
     private var pinAction: RowSwipeAction {
-        RowSwipeAction(title: isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin",
-                       tint: .indigo) { model.setPinned(session, pinned: !isPinned) }
+        SessionRowAction.pin(session, in: model)
     }
 
     private var deleteAction: RowSwipeAction {
         if isTrash {
             return RowSwipeAction(title: "Delete Permanently", systemImage: "trash.slash", tint: .red,
-                                  role: .destructive) { confirmPurge = true }
+                                  role: .destructive) { model.requestPurgeSession(session.id) }
         }
         return RowSwipeAction(title: "Delete", systemImage: "trash", tint: .red,
                               role: .destructive) { model.deleteSession(session.id) }
     }
+}
 
-    /// An action as a system button: a swipe button (a destructive one is the system's red) or a
-    /// context-menu item.
-    private func button(_ action: RowSwipeAction) -> some View {
-        Button(role: action.role, action: action.perform) {
-            Label(action.title, systemImage: action.systemImage)
-        }
-        .tint(action.role == .destructive ? nil : action.tint)
-        .disabled(!action.isEnabled)
+extension SessionRow: Equatable {
+    static func == (lhs: SessionRow, rhs: SessionRow) -> Bool {
+        lhs.session == rhs.session
+            && lhs.navigation == rhs.navigation
+            && lhs.scope == rhs.scope
+            && lhs.projectMark == rhs.projectMark
+            && lhs.draggable == rhs.draggable
+            && lhs.drag === rhs.drag
+            && (lhs.onTag != nil) == (rhs.onTag != nil)
+            && (lhs.onShare != nil) == (rhs.onShare != nil)
+            && (lhs.onMove != nil) == (rhs.onMove != nil)
+            && (lhs.onSessions != nil) == (rhs.onSessions != nil)
+            && (lhs.onOpen != nil) == (rhs.onOpen != nil)
     }
 }
 
-extension View {
-    /// Attach the pin / complete-or-move-to-open / delete actions to a session row.
-    /// `onTag`, when provided, adds a "Tags…" context-menu item that opens the list-owned tag picker.
-    /// `onShare`, when provided, adds Share to the swipe and the menu on iOS, outside Trash; it hands
-    /// the row to the list that presents the share panel. `onMove` does the same for Move and the
-    /// Move panel. `onSessions`, for a member whose project has no row in the list, adds Sessions to
-    /// the menu and lets the member move on its own.
-    func sessionRowActions(_ session: Session, scope: SessionView? = nil,
-                           onTag: (() -> Void)? = nil, onShare: (() -> Void)? = nil,
-                           onMove: (() -> Void)? = nil, onSessions: (() -> Void)? = nil) -> some View {
-        modifier(SessionRowActions(session: session, scope: scope, onTag: onTag, onShare: onShare,
-                                   onMove: onMove, onSessions: onSessions))
+/// Lazily evaluated context menu for a plain session row, installed as a child `View` inside
+/// `LazyContextMenu` so macOS's unary `SessionListEntryRow` keeps `SessionRow.body` branch-free.
+#if os(macOS)
+struct SessionRowContextMenu: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    var scope: SessionView? = nil
+    var onTag: (() -> Void)? = nil
+    var onMove: (() -> Void)? = nil
+    var onSessions: (() -> Void)? = nil
+    private var isCompleted: Bool { scope == .completed }
+    private var isTrash: Bool { scope == .trash }
+    private var canComplete: Bool { session.capabilities?.canComplete ?? true }
+    private var canRestore: Bool { session.capabilities?.canRestore ?? true }
+
+    var body: some View {
+        SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) {
+            if let onSessions {
+                Section {
+                    Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+                }
+            }
+            if !isTrash {
+                Button { model.requestRenameSession(session) } label: { Label("Rename…", systemImage: "pencil") }
+                SessionRowAction.pin(session, in: model).menuItem
+                if let onTag {
+                    Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
+                }
+            }
+            if isCompleted || isTrash {
+                RowSwipeAction(title: "Move to Open", systemImage: "tray.and.arrow.up", tint: .blue,
+                               isEnabled: canRestore) { model.moveSessionToOpen(session.id) }.menuItem
+            } else {
+                RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
+                               systemImage: "checkmark.circle", tint: .green,
+                               isEnabled: canComplete) {
+                    model.sessionCompletionConfirmation = model.completeSession(session.id)
+                }.menuItem
+            }
+            if !isTrash, let onMove,
+               !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
+                Button(action: onMove) { Label("Move…", systemImage: "folder") }
+            }
+            Divider()
+            if isTrash {
+                RowSwipeAction(title: "Delete Permanently", systemImage: "trash.slash", tint: .red,
+                               role: .destructive) { model.requestPurgeSession(session.id) }.menuItem
+            } else {
+                RowSwipeAction(title: "Delete", systemImage: "trash", tint: .red,
+                               role: .destructive) { model.deleteSession(session.id) }.menuItem
+            }
+        }
+    }
+
+    @MainActor
+    static func menuNodes(
+        session: Session,
+        model: AppModel,
+        pick: SessionPick?,
+        scope: SessionView? = nil,
+        onTag: (() -> Void)? = nil,
+        onMove: (() -> Void)? = nil,
+        onSessions: (() -> Void)? = nil
+    ) -> [OrbitMenuNode] {
+        let isCompleted = scope == .completed
+        let isTrash = scope == .trash
+        if let pick, pick.ids.contains(session.id) {
+            return pickedNodes(pick, isCompleted: isCompleted, isTrash: isTrash)
+        }
+        let canComplete = session.capabilities?.canComplete ?? true
+        let canRestore = session.capabilities?.canRestore ?? true
+        let tagCount = session.tags?.count ?? 0
+        var nodes: [OrbitMenuNode] = []
+        if let onSessions {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet", action: onSessions))
+            ]))
+        }
+        var main: [OrbitMenuNode] = []
+        if !isTrash {
+            main.append(.action(OrbitMenuAction("Rename…", systemImage: "pencil") {
+                model.requestRenameSession(session)
+            }))
+            let pin = SessionRowAction.pin(session, in: model)
+            main.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
+            if let onTag {
+                main.append(.action(OrbitMenuAction("Tags…", systemImage: "tag",
+                                                    trailing: tagCount > 0 ? .text("\(tagCount)") : nil,
+                                                    action: onTag)))
+            }
+        }
+        if isCompleted || isTrash {
+            main.append(.action(OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up", disabled: !canRestore) {
+                model.moveSessionToOpen(session.id)
+            }))
+        } else {
+            main.append(.action(OrbitMenuAction(SessionCompletionPresentation.actionTitle,
+                                                systemImage: "checkmark.circle", disabled: !canComplete) {
+                model.sessionCompletionConfirmation = model.completeSession(session.id)
+            }))
+        }
+        if !isTrash, let onMove,
+           !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
+            main.append(.action(OrbitMenuAction("Move…", systemImage: "folder", action: onMove)))
+        }
+        nodes.append(.section(header: nil, items: main))
+        if isTrash {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                    model.requestPurgeSession(session.id)
+                })
+            ]))
+        } else {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction("Delete", systemImage: "trash", role: .destructive) {
+                    model.deleteSession(session.id)
+                })
+            ]))
+        }
+        return nodes
+    }
+
+    @MainActor
+    private static func pickedNodes(_ pick: SessionPick, isCompleted: Bool, isTrash: Bool) -> [OrbitMenuNode] {
+        let n = pick.ids.count
+        if isTrash {
+            return [
+                .action(OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }),
+                .divider,
+                .action(OrbitMenuAction("Delete \(n) Permanently…", systemImage: "trash.slash", role: .destructive) { pick.act(.purge) }),
+            ]
+        }
+        let primary = isCompleted
+            ? OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }
+            : OrbitMenuAction("Complete \(n)", systemImage: "checkmark.circle") { pick.act(.complete) }
+        return [
+            .action(primary),
+            .divider,
+            .action(OrbitMenuAction("Move \(n) to Trash", systemImage: "trash", role: .destructive) { pick.act(.trash) }),
+        ]
+    }
+}
+#endif
+
+/// Evaluates `SessionPick` lazily inside the context menu so Shift/⌘-clicking rows does not
+/// invalidate every `SessionRow` in the list.
+private struct SessionRowMenu<RowMenu: View>: View {
+    @Environment(\.sessionPick) private var pick
+    let sessionID: String
+    let isCompleted: Bool
+    let isTrash: Bool
+    @ViewBuilder let rowMenu: () -> RowMenu
+
+    var body: some View {
+        // A picked row's menu acts on every picked row (`pickedMenu`); any other row's is its own.
+        if let pick, pick.ids.contains(sessionID) {
+            pickedMenu(pick)
+        } else {
+            rowMenu()
+        }
+    }
+
+    @ViewBuilder private func pickedMenu(_ pick: SessionPick) -> some View {
+        let n = pick.ids.count
+        if isTrash {
+            Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+            Divider()
+            Button(role: .destructive) { pick.act(.purge) } label: {
+                Label("Delete \(n) Permanently…", systemImage: "trash.slash")
+            }
+        } else {
+            if isCompleted {
+                Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+            } else {
+                Button { pick.act(.complete) } label: { Label("Complete \(n)", systemImage: "checkmark.circle") }
+            }
+            Divider()
+            Button(role: .destructive) { pick.act(.trash) } label: { Label("Move \(n) to Trash", systemImage: "trash") }
+        }
     }
 }

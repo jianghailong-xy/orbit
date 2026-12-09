@@ -49,6 +49,10 @@ func bodyName(f *linkpb.Frame) string {
 		return "turn_prefix_request"
 	case *linkpb.Frame_TurnPrefixResponse:
 		return "turn_prefix_response"
+	case *linkpb.Frame_BackgroundJobTailRequest:
+		return "background_job_tail_request"
+	case *linkpb.Frame_BackgroundJobTailResponse:
+		return "background_job_tail_response"
 	case *linkpb.Frame_Chunk:
 		return "chunk"
 	case *linkpb.Frame_StreamOpen:
@@ -61,6 +65,10 @@ func bodyName(f *linkpb.Frame) string {
 		return "stream_credit"
 	case *linkpb.Frame_StreamClose:
 		return "stream_close"
+	case *linkpb.Frame_StreamPaste:
+		return "stream_paste"
+	case *linkpb.Frame_StreamPasted:
+		return "stream_pasted"
 	default:
 		return "unknown"
 	}
@@ -175,6 +183,16 @@ func summarize(f *linkpb.Frame) string {
 		kv("turn", r.GetTurnId())
 		kv("text", len(r.GetText()))
 		kv("through_live_seq", r.GetThroughLiveSeq())
+	case *linkpb.Frame_BackgroundJobTailRequest:
+		kv("request", body.BackgroundJobTailRequest.GetRequestId())
+		kv("session", body.BackgroundJobTailRequest.GetSessionId())
+		kv("job", body.BackgroundJobTailRequest.GetJobId())
+	case *linkpb.Frame_BackgroundJobTailResponse:
+		r := body.BackgroundJobTailResponse
+		kv("request", r.GetRequestId())
+		kv("job", r.GetJobId())
+		kv("outcome", r.GetOutcome())
+		kv("text", len(r.GetText()))
 	case *linkpb.Frame_Chunk:
 		c := body.Chunk
 		kv("frame", c.GetFrameId())
@@ -196,6 +214,15 @@ func summarize(f *linkpb.Frame) string {
 		kv("stream", body.StreamClose.GetStreamId())
 		kv("code", body.StreamClose.GetCode())
 		kv("message", fmt.Sprintf("%q", body.StreamClose.GetMessage()))
+	case *linkpb.Frame_StreamPaste:
+		// The text's length only: a paste is often a password.
+		kv("stream", body.StreamPaste.GetStreamId())
+		kv("paste", body.StreamPaste.GetPasteId())
+		kv("text", len(body.StreamPaste.GetText()))
+	case *linkpb.Frame_StreamPasted:
+		kv("stream", body.StreamPasted.GetStreamId())
+		kv("paste", body.StreamPasted.GetPasteId())
+		kv("error", fmt.Sprintf("%q", body.StreamPasted.GetError()))
 	}
 	return b.String()
 }

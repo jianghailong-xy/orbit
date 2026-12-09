@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pinnedToTail, type TailScrollSample } from './tailPinning';
 
-// The same nine cases OrbitKit's TailPinningTests carries, in the same order: a ~700px viewport
+// The same twelve cases OrbitKit's TailPinningTests carries, in the same order: a ~700px viewport
 // over 4000px of transcript, with the reader at the very end.
 const atTail: TailScrollSample = { offset: 3300, contentHeight: 4000, bottomGap: 0 };
 
@@ -68,9 +68,30 @@ describe('what the rule has to keep doing', () => {
     ).toBe(true);
   });
 
-  it('treats the end itself as pinned even while the reader drags upward inside the slack', () => {
+  it('un-pins when the reader scrolls up inside the slack', () => {
+    // A trackpad's first events of a scroll up all land within NEAR_BOTTOM. Read as pinned, each
+    // was undone by the next streamed update's follow, so the reader could never leave the tail.
     expect(
       pinned({ offset: 3240, contentHeight: 4000, bottomGap: 60 }, { readerDriven: true }),
+    ).toBe(false);
+  });
+
+  it('un-pins on a trackpad step while the reply streams', () => {
+    expect(
+      pinned({ offset: 3294, contentHeight: 4030, bottomGap: 36 }, { readerDriven: true }),
+    ).toBe(false);
+  });
+
+  it('stays let go while the reader pauses inside the slack', () => {
+    // The re-read a streamed update makes before it follows: no new movement since they let go.
+    const paused = { offset: 3294, contentHeight: 4030, bottomGap: 36 };
+    expect(pinned(paused, { previous: paused, readerDriven: true, wasPinned: false })).toBe(false);
+  });
+
+  it('stays pinned when a row the reader folded clamps them to the end', () => {
+    // A click on a fold is reader input too, but the clamp leaves them at the very end.
+    expect(
+      pinned({ offset: 3100, contentHeight: 3800, bottomGap: 0 }, { readerDriven: true }),
     ).toBe(true);
   });
 });

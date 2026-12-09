@@ -109,8 +109,11 @@ if [[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
   old_density="$("$adb" -s "$serial" shell wm density | sed -n 's/Override density: //p' | tr -d '\r')"
   old_font="$("$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')"
   old_night="$("$adb" -s "$serial" shell cmd uimode night | awk '{print $NF}' | tr -d '\r')"
-  "$adb" -s "$serial" shell wm size 720x1280
-  "$adb" -s "$serial" shell wm density 320
+  # A07_DISPLAY=WIDTHxHEIGHT@DPI picks another phone's display, e.g. 1280x2856@480 (Pixel 10 Pro) for screenshots.
+  display="${A07_DISPLAY:-720x1280@320}"
+  [[ "$display" =~ ^[0-9]+x[0-9]+@[0-9]+$ ]] || { echo "A07_DISPLAY must be WIDTHxHEIGHT@DPI, not $display" >&2; exit 2; }
+  "$adb" -s "$serial" shell wm size "${display%@*}"
+  "$adb" -s "$serial" shell wm density "${display#*@}"
   "$adb" -s "$serial" shell settings put system font_scale "${A07_FONT_SCALE:-1.0}"
   "$adb" -s "$serial" shell cmd uimode night "${A07_NIGHT:-no}"
   if (( api >= 34 )); then
@@ -170,7 +173,7 @@ if [[ "${A07_COLD_PROCESS:-0}" == 1 ]]; then
   "$adb" -s "$serial" logcat -d -v threadtime --pid="$after_pid" -T "$start" >> "$output/logcat.txt"
 fi
 "$adb" -s "$serial" logcat -d -v threadtime -T "$start" AndroidRuntime:E '*:S' > "$output/process-crashes.txt"
-"$adb" -s "$serial" logcat -d -v threadtime -T "$start" MediaProvider:W DocumentsUI:W DatabaseUtils:E SQLiteLog:E '*:S' > "$output/media-provider.txt"
+"$adb" -s "$serial" logcat -d -v threadtime -T "$start" MediaProvider:W DriveUI:W DatabaseUtils:E SQLiteLog:E '*:S' > "$output/media-provider.txt"
 "$adb" -s "$serial" exec-out run-as io.orbitd.android.debug.test cat files/a07-received.txt > "$output/recipient.txt" 2>/dev/null || true
 curl --fail --silent http://127.0.0.1:18767/__stats > "$output/server-stats.json"
 "$adb" -s "$serial" shell run-as "$package" tar -cf files/a07-captures.tar -C files a07-composer > "$output/capture-create.txt" 2>&1

@@ -75,6 +75,8 @@ class ManagementDeviceTest {
     @Volatile private var fleet: List<String>? = null
     /** The remote reports Antigravity's Google accounts and more accounts of Claude Code (A13c). */
     @Volatile private var accountsPass = false
+    /** GET account-health lists a refused Claude Code Default on the remote and a refused OpenAI key until Check again clears it. */
+    @Volatile private var accountHealthPass = false
     /** Default's Claude login lapses in two days until it is signed in again, then in a month. */
     @Volatile private var claudeRenewed = false
     /** The remote reports Kimi Code's accounts: Default alone on kimi.ai, or with Work on kimi.com ([kimiTwo]); [kimiOld] is a
@@ -93,9 +95,13 @@ class ManagementDeviceTest {
     @Volatile private var modelRouting: Boolean? = null
     @Volatile private var revoked = emptySet<String>()
     @Volatile private var deepSeekLow = false
+    /** Providers → Model routing's pass: the tier list and a month of SubAgent runs, the same data the iOS probe's stub serves. */
+    @Volatile private var routingFixture = false
     /** A13g: the Machines & models pass — Codex signed out on the remote and OpenCode missing there, a second machine offline, a pool no
-     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine. */
+     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine.
+     * [slotsFull] takes every slot, for the list row's blue-when-full bar (machines-list-quiet-attention). */
     @Volatile private var infraPass = false
+    @Volatile private var slotsFull = false
     @Volatile private var installRelay = "null"
     private val installs = CopyOnWriteArrayList<String>()
     /** When each GET /api/runners came, by the device's clock, and each directory snapshot (the shell's own read of the runners,
@@ -294,6 +300,37 @@ class ManagementDeviceTest {
         }
     }
 
+    /** A blocked account's line and Check again on a machine's engine page and on a key's row, full screen, then cleared (contract §2, §4). */
+    @Test fun aBlockedAccountShowsItsLineAndCheckAgainOnTheRunnerPageAndOnAKey() {
+        start()
+        MockWebServer().use { server ->
+            server.dispatcher = dispatcher()
+            try {
+                role = "ADMIN"; runnerOnline = true; accountsPass = true; accountHealthPass = true
+                signIn(server); settings()
+                // The key row, under its engines, on Providers.
+                click(hasText("Providers") and hasClickAction())
+                await("OpenAI (work)")
+                compose.onAllNodesWithText("Incorrect API key provided", substring = true).onFirst().performScrollTo()
+                await("Incorrect API key provided")
+                capture("blocked-key-row")
+                back()
+                click(hasText("Machines") and hasClickAction()); await("Controlled remote")
+                click(hasText("Controlled remote") and hasClickAction()); await("Max Concurrent")
+                click(hasText("Claude Code") and hasClickAction())
+                await("Needs action · Claude Code said \"Your credit balance is too low\"")
+                capture("blocked-runner-page")
+                click(hasText("Check again") and hasClickAction())
+                compose.waitUntil(10_000) { calls.contains("POST /api/account-health/h-claude/check") }
+                compose.waitUntil(20_000) { compose.onAllNodesWithText("Needs action ·", substring = true).fetchSemanticsNodes().isEmpty() }
+                capture("blocked-runner-page-cleared")
+            } finally {
+                accountsPass = false; accountHealthPass = false
+                runBlocking { app.session.logout() }
+            }
+        }
+    }
+
     /**
      * A13c: Antigravity's Google sign-in and accounts, one quota window per Engines row, an account's row and menu, and the
      * sign-in card (A13-3/4/5/9), through the real shell over controlled HTTP. The card's Paste reads the clipboard, which
@@ -309,10 +346,10 @@ class ManagementDeviceTest {
                 click(hasText("Machines & models") and hasClickAction()); await("Controlled remote")
                 click(hasText("Controlled remote") and hasClickAction()); await("Max Concurrent")
                 // One window per Engines row; Antigravity's names the account a new session starts on above its own.
-                await("Next: Default"); await("2 accounts signed in"); await("98% remaining")
-                compose.onAllNodesWithText("98% remaining", substring = true).onFirst().performScrollTo()
+                await("Next: Default"); await("2 accounts signed in"); await("2%")
+                compose.onAllNodesWithText("2%").onFirst().performScrollTo()
                 capture("agy-runner-engines")
-                click(hasText("Antigravity CLI") and hasClickAction()); await("Accounts"); await("4% remaining")
+                click(hasText("Antigravity CLI") and hasClickAction()); await("Accounts"); await("96%")
                 capture("agy-engine")
                 compose.onAllNodesWithText("Google terms", substring = true).onLast().performScrollTo()
                 compose.onNode(hasText("Add Account") and hasClickAction()).assertExists()
@@ -473,7 +510,7 @@ class ManagementDeviceTest {
     }
 
     /**
-     * A13d's pages (A01b A13-7/13/14/16): Settings' Smart model selection switch — written alone — and Access tokens row; the
+     * A13d's pages (A01b A13-7/13/14/16): Model routing's Route by tier switch — written alone — and Settings' Access tokens row; the
      * tokens page's two tabs and a revoke asked first; Providers' new footers and a DeepSeek key's balance at the end of its row,
      * its page — Refresh reading it again, too low this time — and a key DeepSeek refused.
      */
@@ -482,17 +519,18 @@ class ManagementDeviceTest {
         MockWebServer().use { server ->
             server.dispatcher = dispatcher()
             try {
-                role = "ADMIN"; modelRouting = null; revoked = emptySet(); deepSeekLow = false
+                // Turned off on the server, so the switch has something to turn on.
+                role = "ADMIN"; modelRouting = false; revoked = emptySet(); deepSeekLow = false
                 signIn(server); settings()
                 await("2 active")
-                // Smart model selection is on Sessions' page (docs/mocks/ios-settings-order).
-                click(hasText("Sessions") and hasClickAction()); await("Smart model selection")
-                capture("a13d-settings-sessions")
-                click(hasText("Smart model selection") and isToggleable())
+                // Route by tier is on Providers → Model routing, as the web has it.
+                click(hasText("Providers") and hasClickAction()); click(hasTestTag("model-routing")); await("Route by tier")
+                capture("a13d-settings-model-routing")
+                click(hasText("Route by tier") and isToggleable())
                 compose.waitUntil(10_000) { modelRouting == true }
-                compose.waitUntil(10_000) { runCatching { compose.onNode(hasText("Smart model selection") and isToggleable()).assertIsOn() }.isSuccess }
+                compose.waitUntil(10_000) { runCatching { compose.onNode(hasText("Route by tier") and isToggleable()).assertIsOn() }.isSuccess }
                 capture("a13d-smart-selection-on")
-                back(); await("Appearance")
+                back(); back(); await("Appearance")
                 compose.onAllNodesWithText("Access tokens").onFirst().performScrollTo()
                 capture("a13d-settings-account")
                 click(hasText("Access tokens") and hasClickAction())
@@ -550,6 +588,47 @@ class ManagementDeviceTest {
             } finally {
                 theme = "system"
                 runBlocking { app.session.logout() }
+            }
+        }
+    }
+
+    /**
+     * Providers → Model routing in the light and the dark appearance: Route by tier with Optimize For under it, then one row per model
+     * with its tier and its runs summed over its accounts — routed by tier (two of them outside their tiers), called by name, not routed,
+     * and one folded away — and Claude Sonnet 5.5, on three accounts, closed and then opened to each account's own tier and runs.
+     */
+    @Test fun modelRoutingPageInLightAndDark() {
+        start()
+        MockWebServer().use { server ->
+            server.dispatcher = dispatcher()
+            try {
+                role = "ADMIN"; runnerOnline = true; routingFixture = true
+                for (mode in listOf("light", "dark")) {
+                    theme = mode
+                    signIn(server); settings()
+                    click(hasText("Providers") and hasClickAction()); click(hasTestTag("model-routing"))
+                    await("Route by tier"); await("Routed by tier")
+                    capture("model-routing-top-$mode")
+                    val sonnet = hasTestTag("model:claude:claude-sonnet-5-5")
+                    compose.onAllNodes(sonnet, useUnmergedTree = true).onFirst().performScrollTo()
+                    capture("model-routing-models-$mode")
+                    compose.onAllNodes(sonnet, useUnmergedTree = true).onFirst().performClick()
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodes(hasTestTag("account:anthropic:claude-sonnet-5-5"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onAllNodes(hasTestTag("routing-account-figures:anthropic:claude-sonnet-5-5"), useUnmergedTree = true).onFirst()
+                        .performScrollTo()
+                    capture("model-routing-models-open-$mode")
+                    click(hasTestTag("model-routing-idle"))
+                    await("Qwen3.7 Max")
+                    compose.onNode(hasText("Qwen3.7 Max")).performScrollTo()
+                    capture("model-routing-idle-$mode")
+                    runBlocking { app.session.logout() }
+                    compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedOut }
+                }
+            } finally {
+                routingFixture = false; theme = "system"
+                if (app.session.state.value !is AuthState.SignedOut) runBlocking { app.session.logout() }
             }
         }
     }
@@ -623,7 +702,7 @@ class ManagementDeviceTest {
                 click(hasText("Machines & models") and hasClickAction()); await("Charlie box")
                 compose.onAllNodes(hasText("Edit") and hasClickAction()).assertCountEquals(0)
                 // The machines sit under what needs you and what each engine runs on: bring them on screen.
-                compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+                compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
                 capture("runners-handles")
                 click(hasContentDescription("More for Alpha box"), scroll = false)
                 capture("runners-row-menu")
@@ -637,7 +716,7 @@ class ManagementDeviceTest {
                     compose.onAllNodesWithText("Alpha box", substring = true).fetchSemanticsNodes().none { it.positionInRoot.x >= 0f } }
                 compose.waitForIdle()
                 capture("runners-removed")
-                compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+                compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
                 compose.onNodeWithTag("runner-handle:$bravo").performTouchInput {
                     down(center)
                     repeat(30) { moveBy(androidx.compose.ui.geometry.Offset(0f, height / 10f)) }
@@ -679,12 +758,14 @@ class ManagementDeviceTest {
                 await("ThinkPad is offline"); await("Old keys is unavailable")
                 compose.onAllNodesWithText("is signed out on", substring = true).assertCountEquals(0)
                 capture("machines-and-models-needs-you")
-                val sections = listOf("Needs you", "Machines", "Add Runner", "Account pools", "API keys")
+                val sections = listOf("Needs you", "Machines", RunnerCopy.ADD, "Account pools", "API keys")
                 // Down the page, on screen or scrolled out of it (boundsInRoot clips to what is on screen).
                 val tops = sections.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
                 assertEquals("top to bottom: $sections", tops.sorted(), tops)
                 compose.onNodeWithText("2 machines · 1 / 4 slots busy").performScrollTo()
-                await("1 / 4 running · 1 of 3 signed in"); capture("machines-and-models-machines")
+                // What needs a person takes the engines' summary's place on the row's second line (machines-list-quiet-attention, A):
+                // the stuck checkout first, "+1" for the disk — no ⚠, no third line.
+                await("1 / 4 running · Fixture workspace checkout stuck in a rebase +1"); capture("machines-and-models-machines")
                 compose.onNodeWithText("API keys").performScrollTo(); await("No keys yet"); capture("machines-and-models-pools-keys")
                 // Every line's way out stays in the app: the machine's record, the pool's page.
                 click(hasText("Details") and hasClickAction() and hasAnyAncestor(hasTestTag("needs-you:offline:$thinkPadId")))
@@ -722,6 +803,29 @@ class ManagementDeviceTest {
                 assertEquals("no reads while the app is in the background", 0, inBackground)
             } finally {
                 infraPass = false
+                runBlocking { app.session.logout() }
+            }
+        }
+    }
+
+    /** machines-list-quiet-attention, A (iOS 0dcc890868): a machine that needs a person says so on its row's second line — the slots,
+     * then the first item in its tone, "+1" for the rest — with no ⚠ and no third line, and its bar stays blue with every slot taken;
+     * the Settings Machines group is that list. */
+    @Test fun machinesListShowsWhatNeedsAPersonOnTheSecondLine() {
+        start()
+        MockWebServer().use { server ->
+            server.dispatcher = dispatcher()
+            try {
+                role = "ADMIN"; runnerOnline = true; infraPass = true; slotsFull = true; installRelay = "null"
+                signIn(server); settings()
+                val row = "4 / 4 running · Fixture workspace checkout stuck in a rebase +1"
+                compose.onNodeWithText(row).performScrollTo()
+                compose.waitForIdle()
+                compose.onAllNodesWithText("4 / 4 running · 1 of 3 signed in").assertCountEquals(0)
+                compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+                capture("machines-list-quiet-attention")
+            } finally {
+                infraPass = false; slotsFull = false
                 runBlocking { app.session.logout() }
             }
         }
@@ -783,11 +887,11 @@ class ManagementDeviceTest {
                 await("Share…")
                 capture("talkback-session-list-row-menu")
                 report.appendLine("its long click -> its menu opened")
-                compose.onNode(hasText("Close") and hasClickAction() and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+                back()
                 compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
                 // Between pages: semantics actions and the back key. On each page: TalkBack's gestures only.
                 compose.onAllNodesWithContentDescription("Open navigation").onFirst().performSemanticsAction(SemanticsActions.OnClick)
-                compose.onNode(hasText("Settings") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+                compose.onNodeWithTag("drawer:settings").performSemanticsAction(SemanticsActions.OnClick)
                 await("Appearance")
                 page("settings-home", report, problems)
                 activate("Machines & models", "talkback-settings-machines-and-models", report, problems); await("Controlled remote")
@@ -1139,7 +1243,7 @@ class ManagementDeviceTest {
     }
     private fun settings() {
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
-        click(hasText("Settings") and hasClickAction())
+        click(hasTestTag("drawer:settings"))
         await("Appearance")
     }
     private fun await(text: String) {
@@ -1260,7 +1364,7 @@ class ManagementDeviceTest {
     }
     /** The remote in the Machines & models pass: Claude Code signed in, Codex signed out, Kimi Code and OpenCode not installed. */
     private fun infraRunner() = """{"id":"$runnerId","name":"controlled-remote","displayName":"Controlled remote","hostname":"ci-runner-01","version":"0.1.200",
-        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":1,"runsAsRoot":false,"selfUpdate":null,
+        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":${if (slotsFull) 4 else 1},"runsAsRoot":false,"selfUpdate":null,
         "minFreeDiskMb":null,"reposRoot":"/home/ci/orbit-repos","enrolledAt":"2026-09-01T10:00:00Z","capabilities":["claude-account-remove/v1","os:linux"],
         "engines":[{"engine":"claude","installed":true,"version":"2.1.284 (Claude Code)","auth":"yes"},
           {"engine":"codex","installed":true,"version":"codex-cli 0.158.0","auth":"no"},{"engine":"kimi","installed":false},
@@ -1278,7 +1382,7 @@ class ManagementDeviceTest {
           {"engine":"codex","installed":true,"version":"codex-cli 0.158.0","auth":"yes"},{"engine":"kimi","installed":false}],
         "planUsage":{"claude":{"fiveHour":{"utilization":42,"resetsAt":"${now.plusSeconds(7200)}"},"sevenDay":{"utilization":91,"resetsAt":"${now.plusSeconds(3 * 86400)}"}}},"install":null}"""
     private fun workspace() = """{"id":"$workspaceId","name":"$workspaceName","runnerId":"$runnerId","enabled":true,"workDir":"/home/ci/fixture","lastProvider":"claude",
-        "effort":"","modelRouting":false,"env":{"NODE_ENV":"test"},"workDirFreeBytes":"5368709120","workDirTotalBytes":"107374182400",
+        "effort":"","env":{"NODE_ENV":"test"},"workDirFreeBytes":"5368709120","workDirTotalBytes":"107374182400",
         "repoHealth":{"root":"/home/ci/fixture","state":"rebase","branch":"feature/x"},"position":0,"createdAt":"2026-09-01T10:00:00Z"}"""
     private fun session() = """{"id":"$sessionId","title":"Fixture session","status":"SUCCEEDED","lifecycleState":"OPEN","workspaceId":"$workspaceId","agentId":"$workspaceId",
         "createdAt":"${now.minusSeconds(600)}","lastTurnAt":"${now.minusSeconds(300)}","pendingApprovals":0}"""
@@ -1391,7 +1495,17 @@ class ManagementDeviceTest {
                 "/api/sessions/counts" -> """[{"workspaceId":"$workspaceId","active":1,"running":1,"jobs":0,"needsYou":0}]"""
                 "/api/providers" -> """[{"slug":"deepseek","label":"DeepSeek","runtime":"claude","defaultModel":"deepseek-chat"},{"slug":"dsh","label":"DeepSeek Harness","runtime":"dsh"},
                     {"slug":"openai-work","label":"OpenAI (work)","defaultModel":"gpt-5"}]"""
+                "/api/account-health" -> if (accountHealthPass) """{"blocks":[
+                    {"id":"h-claude","runnerId":"$runnerId","engine":"claude","account":"default","providerId":null,"poolId":null,"scopeModel":"",
+                     "kind":"ACCOUNT_ACTION_REQUIRED","said":"Your credit balance is too low","trips":1,"since":"${now.minusSeconds(3 * 3600)}","nextTrialAt":"${now.plusSeconds(3600)}",
+                     "trialRunning":false,"line":""},
+                    {"id":"h-key","runnerId":null,"engine":null,"account":null,"providerId":"K3","poolId":null,"scopeModel":"",
+                     "kind":"CREDENTIAL_REFUSED","said":"Incorrect API key provided","trips":1,"since":"${now.minusSeconds(2 * 3600)}","nextTrialAt":"${now.plusSeconds(7200)}",
+                     "trialRunning":false,"line":"Needs action · OpenAI said \"Incorrect API key provided\""}]}""" else """{"blocks":[]}"""
+                "/api/account-health/h-claude/check", "/api/account-health/h-key/check" -> { accountHealthPass = false; """{"cleared":1}""" }
                 "/api/providers/mine" -> mine()
+                "/api/providers/subagent-tiers" -> if (routingFixture) ROUTING_TIERS else "[]"
+                "/api/tasks/model-routing/report/subagents" -> if (routingFixture) ROUTING_REPORT else "[]"
                 "/api/access-tokens" -> tokens()
                 "/api/providers/pools" -> pools()
                 "/api/providers/shared-pools" -> "[]"
@@ -1416,5 +1530,34 @@ class ManagementDeviceTest {
             }
             return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
         }
+    }
+
+    private companion object {
+        // The same payloads as the unit tests' SubagentFixtures.ROUTING and ROUTING_REPORT: GET providers/subagent-tiers as production
+        // answers it (identities, Quality, models on several accounts), and the report over it.
+        val ROUTING_TIERS = """{"providers":[
+            {"slug":"claude","label":"Claude Code","kind":"builtin","providerId":null,"billing":"subscription","models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":16,"raters":[]},"tasks":{"firstPassRate":0.75,"firstPassTaskCount":1320,"completedTaskCount":1760}},"identity":{"key":"claude-opus-5-5","name":"Claude Opus 5.5"}},{"model":"claude-sonnet-5-5","levels":["S","M"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":37,"raters":[]},"tasks":{"firstPassRate":0.48,"firstPassTaskCount":45,"completedTaskCount":93}},"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
+            {"slug":"antigravity","label":"Antigravity CLI","kind":"builtin","providerId":null,"billing":"subscription","models":[{"model":"claude-sonnet-5-5","levels":["S","M"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":37,"raters":[]},"tasks":{"firstPassRate":0.48,"firstPassTaskCount":45,"completedTaskCount":93}},"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
+            {"slug":"codex","label":"Codex","kind":"builtin","providerId":null,"billing":"subscription","models":[{"model":"gpt-6.2-sol","levels":["S","M","L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":56,"raters":[]},"tasks":{"firstPassRate":0.69,"firstPassTaskCount":11,"completedTaskCount":16}},"identity":{"key":"gpt-6-2-sol","name":"GPT-6.2 Sol"}},{"model":"gpt-6.1-sol","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":27,"raters":[]},"tasks":{"firstPassRate":0.62,"firstPassTaskCount":95,"completedTaskCount":154}},"identity":{"key":"gpt-6-1-sol","name":"GPT-6.1 Sol"}}]},
+            {"slug":"codex-pool","label":"Codex Pool","kind":"pool","providerId":null,"billing":"subscription","models":[{"model":"gpt-6.2-sol","levels":["S","M","L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":56,"raters":[]},"tasks":{"firstPassRate":0.69,"firstPassTaskCount":11,"completedTaskCount":16}},"identity":{"key":"gpt-6-2-sol","name":"GPT-6.2 Sol"}}]},
+            {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription","models":[{"model":"kimi-code/k3","levels":["S","M"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":123,"raters":[]},"tasks":{"firstPassRate":null,"firstPassTaskCount":0,"completedTaskCount":4}},"identity":{"key":"k3","name":"Kimi K3"}}]},
+            {"slug":"deepseek","label":"DeepSeek","kind":"key","providerId":"p-ds","billing":"key","models":[{"model":"deepseek-flash","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":0.6,"quality":{"subagent":{"averageRating":4.7,"ratedCount":8,"runCount":20,"raters":[]},"tasks":{"firstPassRate":0.81,"firstPassTaskCount":673,"completedTaskCount":831}},"identity":{"key":"deepseek-v41-flash-1017","name":"DeepSeek V4.1 Flash"}}]},
+            {"slug":"youdao","label":"Youdao LLM Gateway","kind":"key","providerId":"p-yd","billing":"key","models":[{"model":"deepseek-flash","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":4.7,"ratedCount":8,"runCount":20,"raters":[]},"tasks":{"firstPassRate":0.81,"firstPassTaskCount":673,"completedTaskCount":831}},"identity":{"key":"deepseek-v41-flash-1017","name":"DeepSeek V4.1 Flash"}},{"model":"kimi-k3","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":123,"raters":[]},"tasks":{"firstPassRate":null,"firstPassTaskCount":0,"completedTaskCount":4}},"identity":{"key":"k3","name":"Kimi K3"}},{"model":"qwen3.7-max","levels":[],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":0,"raters":[]},"tasks":{"firstPassRate":null,"firstPassTaskCount":0,"completedTaskCount":0}},"identity":{"key":"qwen3-7-max","name":"Qwen3.7 Max"}}]},
+            {"slug":"anthropic","label":"Personal@Claude","kind":"key","providerId":"p-a1","billing":"key","models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":16,"raters":[]},"tasks":{"firstPassRate":0.75,"firstPassTaskCount":1320,"completedTaskCount":1760}},"identity":{"key":"claude-opus-5-5","name":"Claude Opus 5.5"}},{"model":"claude-sonnet-5-5","levels":["S","M"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":37,"raters":[]},"tasks":{"firstPassRate":0.48,"firstPassTaskCount":45,"completedTaskCount":93}},"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
+            {"slug":"anthropic-2","label":"Team@Claude","kind":"key","providerId":"p-a2","billing":"key","models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":16,"raters":[]},"tasks":{"firstPassRate":0.75,"firstPassTaskCount":1320,"completedTaskCount":1760}},"identity":{"key":"claude-opus-5-5","name":"Claude Opus 5.5"}}]}]}"""
+        val ROUTING_REPORT = """{"subagents":[
+            {"tier":"L","provider":"claude","providerLabel":"Claude Code","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":12,"workflowCalls":2,"ended":11,"done":10,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"XL","provider":"claude","providerLabel":"Claude Code","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":3,"workflowCalls":0,"ended":3,"done":3,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"L","provider":"anthropic","providerLabel":"Personal@Claude","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":4,"workflowCalls":0,"ended":4,"done":3,"costUsd":2.4,"movedOn":1,"noSize":0},
+            {"tier":"S","provider":"anthropic-2","providerLabel":"Team@Claude","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":2,"workflowCalls":0,"ended":2,"done":1,"costUsd":0.35,"movedOn":0,"noSize":0},
+            {"tier":"M","provider":"claude","providerLabel":"Claude Code","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":9,"workflowCalls":0,"ended":9,"done":8,"costUsd":0,"movedOn":0,"noSize":2},
+            {"tier":"S","provider":"antigravity","providerLabel":"Antigravity CLI","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":5,"workflowCalls":0,"ended":5,"done":4,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"L","provider":"anthropic","providerLabel":"Personal@Claude","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":1,"workflowCalls":0,"ended":1,"done":1,"costUsd":0.2,"movedOn":0,"noSize":0},
+            {"tier":"S","provider":"deepseek","providerLabel":"DeepSeek","model":"deepseek-flash","modelLabel":"DeepSeek V4.1 Flash","runs":14,"workflowCalls":0,"ended":13,"done":12,"costUsd":0.61,"movedOn":0,"noSize":0},
+            {"tier":"S","provider":"youdao","providerLabel":"Youdao LLM Gateway","model":"deepseek-flash","modelLabel":"DeepSeek V4.1 Flash","runs":6,"workflowCalls":0,"ended":6,"done":5,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"M","provider":"codex","providerLabel":"Codex","model":"gpt-6.2-sol","modelLabel":"GPT-6.2 Sol","runs":7,"workflowCalls":0,"ended":7,"done":6,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"named","provider":"kimi","providerLabel":"Kimi Code","model":"kimi-code/k3","modelLabel":"Kimi K3","runs":3,"workflowCalls":0,"ended":3,"done":3,"costUsd":0,"movedOn":0,"noSize":0},
+            {"tier":"not-routed","provider":"codex","providerLabel":"Codex","model":"gpt-6.1-sol","modelLabel":"GPT-6.1 Sol","runs":2,"workflowCalls":0,"ended":2,"done":1,"costUsd":0,"movedOn":0,"noSize":0}],
+          "workflows":[]}"""
     }
 }

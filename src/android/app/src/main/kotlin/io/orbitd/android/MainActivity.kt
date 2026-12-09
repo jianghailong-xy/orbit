@@ -11,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -19,7 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -42,7 +45,10 @@ import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.reader.LastPageMarks
 import io.orbitd.android.reader.ProjectLandingsWindow
+import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
+import io.orbitd.android.reader.SessionFloatingHeaderBar
+import io.orbitd.android.reader.SessionHeaderCircleButton
 import io.orbitd.android.reader.GuestSessionPage
 import io.orbitd.android.reader.WorktreeModel
 import io.orbitd.android.toast.OrbitToasts
@@ -58,23 +64,31 @@ import io.orbitd.android.tasks.TasksScreen
 import io.orbitd.android.projects.ProjectAttention
 import io.orbitd.android.projects.ProjectsScreen
 import io.orbitd.android.wiki.PageBar
+import io.orbitd.android.drive.DRIVE_SECTION
+import io.orbitd.android.drive.DriveDestination
+import io.orbitd.android.drive.driveShown
+import io.orbitd.android.drive.driveStorageValue
+import io.orbitd.android.drive.isDrive
 import io.orbitd.android.wiki.WikiDrawerCount
 import io.orbitd.android.wiki.WikiDrawerRow
 import io.orbitd.android.wiki.WikiDestination
 import io.orbitd.android.wiki.wikiEntered
 import io.orbitd.android.watch.WatchDestination
+import io.orbitd.android.cards.OwnerRequestLinks
 import io.orbitd.android.cards.OwnerRequestStore
-import io.orbitd.android.cards.WaitingOnYouDestination
+import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.schedule.ScheduledDrawerCount
+import io.orbitd.android.schedule.ScheduleChangePage
+import io.orbitd.android.schedule.ScheduledChatHost
 import io.orbitd.android.schedule.ScheduledPage
 import io.orbitd.android.schedule.ScheduledStore
-import io.orbitd.android.cards.WaitingOnYouDrawerCount
-import io.orbitd.android.cards.rememberTerminalsChanged
 import io.orbitd.android.watch.WatchStore
 import io.orbitd.android.composer.MachineSetup
 import io.orbitd.android.composer.MachineSetupCopy
 import io.orbitd.android.composer.NewSessionComposer
+import io.orbitd.android.composer.NewWorkspaceButton
+import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.NoMachineWelcomeCard
 import io.orbitd.android.composer.rememberAccountName
 import io.orbitd.android.composer.rememberManagedOffered
@@ -85,12 +99,17 @@ import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
 import io.orbitd.android.text.LocalReaderResources
+import io.orbitd.android.reader.LandingPullRequestEnv
+import io.orbitd.android.reader.LocalLandingPullRequest
 import io.orbitd.android.text.ReaderResources
+import io.orbitd.android.text.openInBrowser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.*
+import io.orbitd.android.core.guests.SharedWithMe
+import io.orbitd.android.core.guests.leaveGuestSession
 import io.orbitd.android.navigation.*
 import io.orbitd.android.management.*
 import io.orbitd.android.ui.LocalOrbitColors
@@ -158,7 +177,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
     val saver = remember { Saver<OrbitNavigation, String>(save = { Wire.json.encodeToString(it) }, restore = { Wire.json.decodeFromString<OrbitNavigation>(it) }) }
     var navigation by rememberSaveable(stateSaver = saver) { mutableStateOf(OrbitNavigation()) }
     var showBuild by rememberSaveable { mutableStateOf(false) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawer = rememberOrbitDrawerState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -168,13 +187,49 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             if (signedIn == null) drawer.close()
         }
     }
+    // An owner request's link (its push's action) names the request only: it waits here, through a sign-in, for the read that says
+    // which conversation asked, and that conversation opens on its card (iOS 0efaa61e4).
+    var ownerRequestLink by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    // A page link of the site (an App Link, AndroidManifest.xml) is read against the server signed in to, so one that arrives
+    // signed out waits for the sign-in.
+    var webLink by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(incoming) {
         incoming?.second?.let { raw ->
+            if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = incoming; return@LaunchedEffect }
+            if (OrbitLinks.isWebLink(raw)) { webLink = raw; return@LaunchedEffect }
             OrbitLinks.parse(raw, signedIn?.handle?.account?.server, Origin.EXTERNAL)?.let { route ->
                 if (navigation.current != route) LastPageMarks.arrived(route, raw)
-                navigation = navigation.receive(route)
+                // The upload notification's Show lands on Drive, its uploads sheet open, whatever was showing.
+                navigation = if (route.isDrive && navigation.account != null) navigation.land(DRIVE_SECTION, route) else navigation.receive(route)
             }
         }
+    }
+    val context = LocalContext.current
+    LaunchedEffect(webLink, signedIn?.handle) {
+        val raw = webLink ?: return@LaunchedEffect
+        val handle = signedIn?.handle ?: return@LaunchedEffect
+        webLink = null
+        val server = handle.account.server
+        val route = OrbitLinks.parse(raw, server, Origin.EXTERNAL) ?: OrbitLinks.page(raw, server, Origin.EXTERNAL)
+        if (route == null) {
+            // Another server's page, or one this app has no page for.
+            runCatching { openInBrowser(context, raw) }
+        } else {
+            if (navigation.current != route) LastPageMarks.arrived(route, raw)
+            navigation = navigation.receive(route)
+        }
+    }
+    LaunchedEffect(ownerRequestLink, signedIn?.handle) {
+        val link = ownerRequestLink ?: return@LaunchedEffect
+        val handle = signedIn?.handle ?: return@LaunchedEffect
+        val id = OrbitLinks.ownerRequest(link.second) ?: return@LaunchedEffect
+        val route = OwnerRequestLinks.open(id) { OwnerRequestsApi(app.session, handle).get(it) }
+        if (route == null) OrbitToasts.show(OwnerRequestLinks.unreadable, tone = ToastTone.ERROR)
+        else {
+            if (navigation.current != route) LastPageMarks.arrived(route, link.second)
+            navigation = navigation.receive(route)
+        }
+        ownerRequestLink = null
     }
     // Android dispatches IME Back before this callback. Animated IME visibility can lag
     // its actual dismissal; gating the route callback on it can finish the Activity.
@@ -201,19 +256,17 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
     key(accountKey) {
         val api = remember(signedIn.handle) { DirectoryApi(app.session, signedIn.handle) }
         val management = remember(signedIn.handle) { ManagementApi(app.session, signedIn.handle, app.processScope) }
-        // Admin is a drawer row for an admin, as iOS's is, since Settings' list took the web nav's groups and lost its row.
-        var admin by remember(signedIn.handle) { mutableStateOf(false) }
-        LaunchedEffect(management) {
-            admin = try { (management.get("users/me") as? kotlinx.serialization.json.JsonObject)?.text("role") == "ADMIN" }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-        }
         val scopeList = remember(api) { SessionScopeList(api) }
         val data by rememberDirectoryData(app, signedIn.handle)
         val live by remember(app) { app.realtime.state.map { it.handle to it.invalidationRevision }.distinctUntilChanged() }
             .collectAsState(null to 0L)
         val revision = if (live.first === signedIn.handle) live.second else 0L
-        // `terminals.changed`: the approve cards' requests and Settings → Terminals are read again, and nothing else (iOS `AppModel`).
+        // `terminals.changed`: the approve cards' requests are read again, and nothing else (iOS `AppModel`). A machine page's Terminals
+        // reads its own list when those requests change, and every 15 s.
         val terminalsChanged = rememberTerminalsChanged(app, signedIn.handle)
+        LaunchedEffect(terminalsChanged) {
+            if (terminalsChanged > 0) TerminalRequestStore.of(app.session, signedIn.handle, app.processScope).load()
+        }
         // The sessions parked on a watch that will resume them, as Following last read them: a project row's line says so (A05-6).
         val watches by remember(signedIn.handle) { WatchStore.of(app.session, signedIn.handle, app.processScope).state }.collectAsState()
         val holder = rememberSaveableStateHolder()
@@ -240,34 +293,56 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun open(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             if (navigation.current != next) LastPageMarks.opened(next)
-            navigation = navigation.push(next)
+            // A link to the app itself (`https://<server>/`) goes home: there is no page of its own to push.
+            navigation = if (next.destination == Destination.WORKSPACES) navigation.receive(next) else navigation.push(next)
         }
-        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, folderId = ScheduledRunsFolder.ID))
-        if (route.destination == Destination.SESSION && route.folderId == ScheduledRunsFolder.ID &&
-            navigation.frames.getOrNull(navigation.frames.lastIndex - 1)?.let {
-                it.destination == Destination.FOLDER && it.id == ScheduledRunsFolder.ID
-            } != true) {
-            // Use the session's own workspace and lifecycle when its normal reader gets the detail.
-            // A schedule may have moved since this run, and an unavailable session can still go Back to its source.
-            val target by remember(app, signedIn.handle, route.id) {
+        fun replaceTop(next: OrbitRoute) {
+            keyboard?.hide(); focus.clearFocus()
+            if (navigation.current != next) LastPageMarks.opened(next)
+            navigation = navigation.replaceTop(next)
+        }
+        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, origin = Origin.LIST))
+        // A filed session opened from outside the app (a link, a push, a share) lands with its folder's page under it, so Back
+        // reaches its row: the workspace's list hides a filed session behind its folder. A link inside the app opens over the page
+        // it was on, which Back returns to. Its folder is the directory row's, else the detail's once read. Once per open, and
+        // only while the session is still on top: a page opened over it, or Back, ends the open, and a return to it is no new one
+        // (iOS `nav.path == openingPath`).
+        var filedOpening by remember(signedIn.handle) { mutableStateOf<OrbitRoute?>(null) }
+        var shownTop by remember(signedIn.handle) { mutableStateOf<Pair<String, List<OrbitRoute>>?>(null) }
+        LaunchedEffect(navigation.section, navigation.frames) {
+            val before = shownTop
+            shownTop = navigation.section to navigation.frames
+            if (before?.second?.lastOrNull() == route) return@LaunchedEffect
+            val returned = before != null && before.first == navigation.section && before.second.size > navigation.frames.size &&
+                before.second.take(navigation.frames.size) == navigation.frames
+            filedOpening = route.takeIf {
+                !returned && it.destination == Destination.SESSION && it.id != null && it.folderId == null &&
+                    it.origin == Origin.EXTERNAL
+            }
+        }
+        filedOpening?.let { opening ->
+            val read by remember(app, signedIn.handle, opening.id) {
                 app.realtime.state.map { state ->
-                    state.session?.takeIf { state.handle === signedIn.handle && ObjectId.same(it.id, route.id) }
+                    state.session?.takeIf { state.handle === signedIn.handle && ObjectId.same(it.id, opening.id) }
                         ?.snapshot?.detail?.let { detail ->
                             val workspace = sequenceOf(detail.text("workspaceId"), detail.obj("workspace")?.text("id"),
                                 detail.text("agentId"), detail.obj("agent")?.text("id")).firstOrNull { !it.isNullOrEmpty() }
-                            workspace?.let { it to detail.text("lifecycleState").lowercase() }
+                            Triple(workspace, detail.text("folderId"), detail.text("lifecycleState"))
                         }
                 }.distinctUntilChanged()
             }.collectAsState(null)
-            LaunchedEffect(route, target, data.workspaces) {
-                val (workspace, lifecycle) = target ?: return@LaunchedEffect
+            LaunchedEffect(opening, read, data.sessions, data.folders, data.workspaces) {
+                if (navigation.current != opening) return@LaunchedEffect
+                val row = data.sessions.values.firstNotNullOfOrNull { rows -> rows.firstOrNull { ObjectId.same(it.id, opening.id) } }
+                val (workspace, folderId, lifecycle) = row?.let { Triple(it.workspace, it.folderId, it.lifecycleState) } ?: read ?: return@LaunchedEffect
+                val view = SessionView.entries.firstOrNull { it.query == lifecycle.orEmpty().lowercase() } ?: SessionView.OPEN
+                if (folderId.isNullOrEmpty() || !listShowsFolders(false, view, null, Grouping.RECENCY)) { filedOpening = null; return@LaunchedEffect }
+                val folder = data.folders.firstOrNull { ObjectId.same(it.id, folderId) && ObjectId.same(it.workspaceId, workspace) } ?: return@LaunchedEffect
                 val id = data.workspaces.firstOrNull { ObjectId.same(it.id, workspace) }?.id ?: return@LaunchedEffect
-                val view = SessionView.entries.firstOrNull { it.query == lifecycle } ?: SessionView.OPEN
-                if (navigation.current == route) {
-                    navigation = navigation.land(id, OrbitRoute(Destination.WORKSPACE, id, id))
-                        .push(OrbitRoute(Destination.FOLDER, ScheduledRunsFolder.ID, id, sessionView = view.query))
-                        .push(route)
-                }
+                filedOpening = null
+                val beneath = navigation.frames.getOrNull(navigation.frames.lastIndex - 1)
+                if (beneath?.destination != Destination.FOLDER || !ObjectId.same(beneath.id, folder.id))
+                    navigation = navigation.underFolder(id, folder.id, view.query)
             }
         }
         // A drawer row: the destination already showing only closes the drawer, any other opens at its root (A05-8) — a
@@ -275,7 +350,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun select(key: String, root: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             navigation = navigation.select(key, root) { id ->
-                id == ScheduledRunsFolder.ID || data.folders.any { ObjectId.same(it.id, id) }
+                data.folders.any { ObjectId.same(it.id, id) }
             }
             scope.launch { drawer.close() }
         }
@@ -289,6 +364,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         val managedLandingReady = managedOfferedForLanding == false || managedForLanding.loaded
         val machinesToSetUp = MachineSetup.machinesToSetUp(data.effectiveRunnerRows, data.effectiveWorkspaceRows, managedStatus = managedStatus)
         val firstOnline = MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = managedStatus)
+        // The drawer's Workspaces + (docs/mocks/new-workspace-form/02-apple-entry, owner A): every machine, with what it holds. None until
+        // the workspace list has answered, when every machine would read as bare.
+        val newWorkspaceMachines = if (data.ready) MachineSetup.newWorkspaceMachines(data.effectiveRunnerRows, data.effectiveWorkspaceRows,
+            managedStatus = managedStatus) else emptyList()
         fun openNewSession(origin: Origin = Origin.LIST) {
             val workspace = route.workspaceId ?: workspaces.firstOrNull()?.id
             when {
@@ -361,21 +440,22 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             if (live.first === signedIn.handle && route.destination != Destination.SESSION) app.realtime.selectSession(null)
         }
         // iOS `NavigationDrawer(live: progress > 0)`: the drawer's animated marks move only while any of it is on screen. The closed
-        // drawer stays composed, one sheet's width off screen (Material's closed anchor), where a spinner would redraw every frame.
-        var sheetWidth by remember { mutableIntStateOf(0) }
-        val drawerLive by remember { derivedStateOf { sheetWidth > 0 && drawer.currentOffset > -sheetWidth } }
-        ModalNavigationDrawer(drawerState = drawer,
-            drawerContent = {
-                ModalDrawerSheet(modifier = Modifier.onSizeChanged { sheetWidth = it.width }, drawerContainerColor = LocalOrbitColors.current.drawer,
-                    drawerContentColor = MaterialTheme.colorScheme.onSurface) {
-                    Column(Modifier.fillMaxHeight().widthIn(max = 360.dp).verticalScroll(rememberScrollState()).imePadding().padding(12.dp)) {
-                        val projects = rememberDrawerProjects(app, signedIn.handle, api)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Orbit", style = MaterialTheme.typography.headlineMedium)
-                            IconButton(onClick = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) }) {
-                                Icon(painterResource(R.drawable.ic_search), "Search sessions")
-                            }
-                        }
+        // drawer stays composed behind the page, where a spinner would redraw every frame.
+        val drawerLive by remember { derivedStateOf { drawer.progress > 0f } }
+        val fullscreen = PageBar.fullscreen(route)
+        // Like iOS `CompactShell` (`atDestinationRoot`), the drawer gesture belongs only to a destination's root so pushed pages
+        // (such as Session details) keep the full left edge for system Back and horizontal drags for their own content.
+        val drawerGestures = !fullscreen && !navigation.canGoBack
+        LaunchedEffect(drawerGestures) { if (!drawerGestures && (drawer.isOpen || drawer.offset > 0f)) drawer.close() }
+        OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
+            drawer = {
+                val projects = rememberDrawerProjects(app, signedIn.handle, api)
+                DrawerPanel(
+                    header = { DrawerHeader { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
+                    actions = {
+                        DrawerActionBar(onNewSession = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) },
+                            onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) })
+                    }) {
                         // Scheduled (board 01 ①): account-wide, right under Tasks and nowhere in a workspace's list; away while the
                         // server predates scheduled tasks.
                         val scheduled = remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }
@@ -385,61 +465,61 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             Triple(ScheduleCopy.Nav.scheduled, Destination.SCHEDULED, R.drawable.ic_calendar).takeUnless { scheduledState.unsupported },
                             Triple("Wiki", Destination.WIKI, R.drawable.ic_wiki)).forEach { (name, dest, icon) ->
                             val row = @Composable {
-                                NavigationDrawerItem(label = { Text(name) }, selected = navigation.section == name,
-                                    icon = { Icon(painterResource(icon), null) }, onClick = {
+                                DrawerRow(selected = navigation.section == name, icon = icon, onClick = {
                                         // Coming into the Wiki from another section, it opens the space bound to where the reader was.
                                         if (dest == Destination.WIKI && navigation.section != name) wikiEntered(app, signedIn.handle, navigation)
                                         select(name, OrbitRoute(dest, origin = Origin.DRAWER))
                                     },
-                                    badge = when (dest) {
+                                    trailing = when (dest) {
                                         Destination.WIKI -> ({ WikiDrawerCount(app, signedIn.handle) })
                                         Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
                                         Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
-                                    }, modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier)
+                                    }, modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier) { DrawerLabel(name) }
                             }
                             if (dest == Destination.WIKI) WikiDrawerRow(app, signedIn.handle, drawer.isOpen, row) else row()
                         }
-                        // What sessions asked the owner to do (web `WaitingOnYouPage`), with how many are waiting.
-                        NavigationDrawerItem(label = { Text(WAITING_ON_YOU) }, selected = navigation.section == WAITING_ON_YOU,
-                            icon = { Icon(painterResource(R.drawable.ic_bell), null) },
-                            onClick = { select(WAITING_ON_YOU, OrbitRoute(Destination.WAITING_ON_YOU, origin = Origin.DRAWER)) },
-                            badge = { WaitingOnYouDrawerCount(remember(signedIn.handle) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope) }, projects.projects, revision, terminalsChanged) },
-                            modifier = Modifier.testTag("drawer:waiting-on-you"))
-                        if (admin) NavigationDrawerItem(label = { Text("Admin") }, selected = route.destination == Destination.SETTINGS && route.id == "admin",
-                            icon = { Icon(painterResource(R.drawable.ic_admin), null) }, modifier = Modifier.testTag("drawer:admin"),
-                            onClick = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, "admin", origin = Origin.DRAWER)) })
-                        SectionHeading("Workspaces")
+                        // Documents (board 04-android ①): right after Wiki, no count; away while the server says documents.enabled: false.
+                        if (driveShown(app, signedIn.handle)) DrawerRow(selected = navigation.section == DRIVE_SECTION, icon = R.drawable.ic_folder,
+                            onClick = { select(DRIVE_SECTION, OrbitRoute(Destination.DRIVE, origin = Origin.DRAWER)) },
+                            modifier = Modifier.testTag("drawer:drive")) { DrawerLabel(DRIVE_SECTION) }
+                        DrawerWorkspacesHeading("Workspaces") {
+                            NewWorkspaceButton(newWorkspaceMachines) { machine ->
+                                select(machineDraftDestination(machine.id), newWorkspaceRoute(machine.id, machine.workspaces > 0, Origin.DRAWER))
+                            }
+                        }
                         DrawerUnreachableRow(data) { app.realtime.refreshDirectory() }
                         if (data.ready && data.workspaces.isEmpty() && machinesToSetUp.isEmpty()) Text(MachineSetupCopy.NO_WORKSPACES_YET, Modifier.padding(16.dp))
                         workspaces.forEach { workspace ->
                             val runner = data.runners.firstOrNull { ObjectId.same(it.id, workspace.runnerId) }
                             val sessions = data.sessions["open"].orEmpty().filter { ObjectId.same(it.workspace, workspace.id) }
-                            NavigationDrawerItem(selected = navigation.section == workspace.id,
-                                label = { Column { Text(workspace.name); Text(listOfNotNull(runner?.let { if (RunnerPage.isManaged(it.id, managed = it.managed)) RunnerCopy.MANAGED_RUNNER_LABEL else it.name },
-                                    if (!workspace.enabled) "Disabled" else if (runner?.online == false)
-                                        ManagedRunner.row(runner.id, managedForLanding.shown?.status)?.label ?: "Offline" else null,
-                                    sessions.sumOf { it.pendingApprovals }.takeIf { it > 0 }?.let { "$it need you" },
-                                    sessions.count { it.runState == "RUNNING" || it.status == "RUNNING" }.takeIf { it > 0 }?.let { "$it running" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall) } },
-                                icon = { Icon(painterResource(R.drawable.ic_workspace), null) },
+                            val onCloud = runner != null && RunnerPage.isManaged(runner.id, managed = runner.managed)
+                            DrawerWorkspaceRow(name = workspace.name,
+                                runner = runner?.let { if (onCloud) RunnerCopy.MANAGED_RUNNER_LABEL else it.name },
+                                cloud = onCloud,
+                                disabled = !workspace.enabled,
+                                stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status)?.label ?: "Offline" else null,
+                                waiting = sessions.needsYouCount(),
+                                running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
+                                diskHeld = sessions.any(QueuedDiskLow::holds),
+                                selected = navigation.section == workspace.id,
                                 onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) })
                         }
                         machinesToSetUp.forEachIndexed { index, machine ->
                             val dest = machineDraftDestination(machine.id)
                             val selected = navigation.section == dest ||
                                 (route.destination == Destination.DRAFT && route.workspaceId == null && ObjectId.same(route.id, machine.id))
-                            NavigationDrawerItem(selected = selected,
-                                label = { Text(MachineSetupCopy.setupTitle(machine.name), color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold.takeIf { machine.managed }) },
-                                icon = {
-                                    if (machine.managed) Icon(painterResource(R.drawable.ic_cloud), null,
-                                        Modifier.testTag("setup-managed-runner-icon"), tint = MaterialTheme.colorScheme.primary)
-                                    else Icon(painterResource(R.drawable.ic_folder_plus), null, tint = MaterialTheme.colorScheme.primary)
-                                },
+                            DrawerRow(selected = selected,
+                                icon = if (machine.managed) R.drawable.ic_cloud else R.drawable.ic_folder_plus,
+                                iconTint = MaterialTheme.colorScheme.primary,
                                 onClick = { select(dest, OrbitRoute(Destination.DRAFT, id = machine.id, origin = Origin.DRAWER)) },
-                                modifier = Modifier.testTag("setup-machine:${machine.id}"))
+                                modifier = Modifier.testTag("setup-machine:${machine.id}")) {
+                                Text(MachineSetupCopy.setupTitle(machine.name), color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                                    fontWeight = FontWeight.SemiBold.takeIf { machine.managed })
+                            }
                             if (machine.managed && index < machinesToSetUp.lastIndex) {
-                                HorizontalDivider(Modifier.testTag("setup-managed-runner-divider"), thickness = with(LocalDensity.current) { 1f.toDp() })
+                                HorizontalDivider(Modifier.padding(horizontal = DrawerMetrics.textLeading).testTag("setup-managed-runner-divider"),
+                                    thickness = with(LocalDensity.current) { 1f.toDp() })
                             }
                         }
                         // A drawer project row: the project's sessions page as its root, over its coordinator's workspace — or the one
@@ -448,31 +528,39 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             navigation.section, root = { id -> projectRoot(id, data, route.workspaceId, Origin.DRAWER) }) { key, root -> select(key, root) }
                         // Shared with me, the drawer's last group (web `SharedWithMeGroup`): the open row is the guest view showing, by a
                         // row of its own or by a session link the owner's read answered 404 for.
-                        val sharedWithMe by rememberSharedWithMe(app.session, signedIn.handle)
-                        DrawerSharedWithMe(sharedWithMe, route.id?.takeIf {
+                        val sharedRows = rememberSharedWithMe(app.session, signedIn.handle)
+                        val sharedWithMe by sharedRows
+                        val sharedOpenId = route.id?.takeIf {
                             (route.destination == Destination.GUEST_SESSION || route.destination == Destination.SESSION) && sharedWithMeContains(sharedWithMe, it)
-                        }) { key, root -> select(key, root) }
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) }) { Text("New session") }
-                        TextButton(onClick = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) }) {
-                            Icon(painterResource(R.drawable.ic_settings), null); Spacer(Modifier.width(8.dp)); Text("Settings")
                         }
-                    }
+                        DrawerSharedWithMe(sharedWithMe, sharedOpenId,
+                            link = { id -> SharedWithMe.link(signedIn.handle.account.server, ObjectId.toPublic(id)) },
+                            leave = { row ->
+                                app.session.leaveGuestSession(signedIn.handle, row.id)
+                                sharedRows.value = sharedRows.value.filterNot { ObjectId.same(it.id, row.id) }
+                                // Leaving the one open now: its guest door answers 404 from here on, so go home.
+                                if (ObjectId.same(sharedOpenId, row.id)) land("workspaces", OrbitRoute(Destination.WORKSPACES))
+                            }) { key, root -> select(key, root) }
                 }
             }) {
-            Scaffold(topBar = {
+            Scaffold(
+                containerColor = if (fullscreen) Color.Black else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                topBar = {
                 // iOS `ConsoleView.foldsChrome`: a phone's page folds the bar away while its own composer holds the
                 // keyboard — back, title and the page's buttons come back when the keyboard goes.
                 val machineName = if (route.destination == Destination.DRAFT && route.workspaceId == null && route.id != null) {
                     data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), route.id) }?.let(RunnerPage::displayName)
                         ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
                 } else null
-                if (!PageBar.folds(route)) TopAppBar(modifier = Modifier.testTag("app-bar"),
+                val floatingBar = PageBar.floats(route)
+                if (!PageBar.folds(route) && !floatingBar && !fullscreen) TopAppBar(modifier = Modifier.testTag("app-bar"),
                     title = {
                         PageBar.Title(route) {
                             if (machineName != null) {
                                 Column {
-                                    Text(MachineSetupCopy.SETUP_PAGE_TITLE, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                                    Text(if (route.addsWorkspace) NewWorkspaceCopy.NEW_WORKSPACE else MachineSetupCopy.SETUP_PAGE_TITLE, maxLines = 1,
+                                        style = MaterialTheme.typography.titleMedium)
                                     Text(machineName, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
@@ -487,21 +575,32 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }, actions = {
                         PageBar.Actions(route, this)
-                        if (navigation.canGoBack) IconButton(onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) { NeedsYouMenuIcon(app, "Open navigation") }
-                        // iOS: a session list is refreshed by pulling it.
-                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER)
+                        // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
+                        // pushed pages keep Back and their own bar actions without a trailing drawer button.
+                        val noRefresh = route.destination == Destination.WORKSPACES || route.destination == Destination.WORKSPACE ||
+                            route.destination == Destination.FOLDER ||
+                            (route.destination == Destination.DRAFT && route.workspaceId != null) ||
+                            route.destination == Destination.SESSION || route.isDrive ||
+                            (route.destination == Destination.SETTINGS && route.id == "about") ||
+                            route.destination == Destination.BUILD
+                        // iOS: a session list is refreshed by pulling it. Draft, session, Drive and local info pages (About, Build) carry no refresh.
+                        if (!noRefresh)
                             IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
                     })
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
-                        CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) { ReaderResources(app.session, signedIn.handle) },
-                            LocalManagedRunnerStatus provides managedForLanding.shown?.status) {
+                    Box(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
+                        CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) {
+                            ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
+                        },
+                            LocalManagedRunnerStatus provides managedForLanding.shown?.status,
+                            LocalLandingPullRequest provides LandingPullRequestEnv(
+                                { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.landingMode }, ::open)) {
                         holder.SaveableStateProvider(Wire.json.encodeToString(route)) {
                             when (route.destination) {
                                 Destination.WORKSPACES -> WorkspaceHome(data, management, startSession = { openNewSession() }) { app.realtime.refreshDirectory() }
                                 Destination.WORKSPACE, Destination.FOLDER -> DirectoryScreen(route, data, api, signedIn.handle, ::open, { app.realtime.refreshDirectory() },
-                                    watches.summaries, scopeList)
+                                    watches.summaries, scopeList) { navigation = navigation.back() }
                                 Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, route, data, api, ::open)
                                 Destination.LANDINGS -> route.id?.let { project ->
                                     ProjectLandingsWindow(app, signedIn.handle, route, api, project, route.recordId, ::open)
@@ -513,8 +612,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     swap = { next -> keyboard?.hide(); focus.clearFocus(); navigation = navigation.back().push(next) }) {
                                     navigation = navigation.dropSession(route.id!!)
                                 }
-                                Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, route, data, ::open) { key, root -> land(key, root) }
-                                Destination.TASKS, Destination.TASK, Destination.LIST -> TasksScreen(app, signedIn.handle, route, revision, ::open) { navigation = navigation.back() }
+                                Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, route, data, ::open, ::land, ::replaceTop)
+                                // A task opened over one of its own runs is that run's task card: the frame under it says which conversation.
+                                Destination.TASKS, Destination.TASK, Destination.LIST -> TasksScreen(app, signedIn.handle, route, revision, ::open,
+                                    from = navigation.frames.getOrNull(navigation.frames.lastIndexOf(route) - 1)
+                                        ?.takeIf { it.destination == Destination.SESSION }?.id) { navigation = navigation.back() }
                                 Destination.PROJECTS, Destination.PROJECT -> ProjectsScreen(app, signedIn.handle, route, ::open) { navigation = navigation.back() }
                                 Destination.WIKI, Destination.WIKI_ENTRY, Destination.WIKI_BROWSE, Destination.WIKI_INDEX,
                                 Destination.WIKI_ARTICLE, Destination.WIKI_DOC, Destination.WIKI_REVIEW, Destination.WIKI_SETTINGS,
@@ -527,24 +629,64 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     changed = { app.realtime.refreshDirectory() },
                                     workspaceDeleted = { deletedWorkspace = route.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
                                     deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
-                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) }, terminalsChanged = terminalsChanged)
+                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                    driveStorage = driveStorageValue(app, signedIn.handle))
                                 Destination.RUNNER -> RunnerScreen(management, route.id, route.recordId, revision, ::open, { navigation = navigation.back() }) {
                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                 }
-                                Destination.BUILD -> BuildInformation { navigation = navigation.back() }
+                                Destination.BUILD -> BuildInformation(standalone = false) { navigation = navigation.back() }
                                 Destination.GUEST_SESSION -> route.id?.let { GuestSessionPage(app, signedIn.handle, route, it) }
-                                Destination.WAITING_ON_YOU -> WaitingOnYouDestination(app, signedIn.handle, route, data, revision, ::open, ::openScheduledRun)
-                                // The timeline (board 01 ②) has its own bottom sheet. Change… starts a conversation in the schedule's workspace.
-                                Destination.SCHEDULED -> ScheduledPage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) },
-                                    workspaces.map { it.id to it.name }, lastWorkspace.id, route.id,
-                                    openSession = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
-                                    openRun = ::openScheduledRun,
-                                    change = { open(OrbitRoute(Destination.DRAFT, workspaceId = it.workspaceId, origin = Origin.LIST)) },
-                                    openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) })
+                                Destination.DRIVE, Destination.DRIVE_FILE, Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE ->
+                                    DriveDestination(app, signedIn.handle, route, api, data, ::open) { navigation = navigation.back() }
+                                // The timeline (board 01 ②) has its own bottom sheet. Change… opens the schedule's draft
+                                // change conversation (§8.2), no longer a blank new session.
+                                // A scheduled task's and a condition's pending items head the page (no Waiting on you page): the account's
+                                // open owner requests.
+                                Destination.SCHEDULED -> {
+                                    val requests = remember(signedIn.handle) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope) }
+                                    val requestState by requests.state.collectAsState()
+                                    LaunchedEffect(requests, revision) { requests.load(OwnerRequestStore.OPEN) }
+                                    ScheduledPage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) },
+                                        workspaces.map { it.id to it.name }, lastWorkspace.id, route.id,
+                                        openSession = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
+                                        openRun = ::openScheduledRun,
+                                        change = { open(OrbitRoute(Destination.SCHEDULE_CHANGE, ObjectId.canonical(it.id) ?: it.id, origin = Origin.LIST)) },
+                                        openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) },
+                                        waiting = requestState.scheduleItems, conditionWaiting = requestState.conditionItems,
+                                        answered = { requests.load(OwnerRequestStore.OPEN) },
+                                        chat = ScheduledChatHost(api, data, ::open))
+                                }
+                                // A schedule's Change… (§8.2, board 03-change ③): the draft change conversation. The
+                                // conversation it opens — or the one already open — takes the page's place.
+                                Destination.SCHEDULE_CHANGE -> route.id?.let { scheduleId ->
+                                    ScheduleChangePage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }, scheduleId,
+                                        openSession = { keyboard?.hide(); focus.clearFocus(); navigation = navigation.back().push(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
+                                        openSchedule = { open(OrbitRoute(Destination.SCHEDULED, ObjectId.canonical(it) ?: it, origin = Origin.LIST)) })
+                                }
                                 else -> ObjectDestination(route, api, data, revision, ::open) { app.realtime.refreshDirectory() }
                             }
                         }
                         }
+                    }
+                    // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
+                    if (PageBar.floats(route) && !PageBar.folds(route) && !fullscreen) {
+                        SessionFloatingHeaderBar(
+                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
+                            leading = {
+                                if (navigation.canGoBack) {
+                                    SessionHeaderCircleButton(contentDescription = "Back", onClick = { navigation = navigation.back() }) {
+                                        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(20.dp))
+                                    }
+                                } else {
+                                    SessionHeaderCircleButton(contentDescription = "Open navigation",
+                                        onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) {
+                                        NeedsYouMenuIcon(app, null)
+                                    }
+                                }
+                            },
+                            center = { PageBar.Title(route) {} },
+                            trailing = { PageBar.Actions(route, this) },
+                        )
                     }
                     // A05-4: the app's one toast surface, under the bar and over every page, so an outcome outlives the
                     // page that asked for it. A toast that names a session opens it — unless it is the page showing —
@@ -552,6 +694,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     fun openSession(id: String) {
                         if (route.destination != Destination.SESSION || !ObjectId.same(route.id, id)) open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK))
                     }
+                    io.orbitd.android.directory.CompleteAskDialog()
+                    // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
+                    LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
+                    val toastTopPad = if (PageBar.floats(route) && !PageBar.folds(route)) SESSION_HEADER_BAR_HEIGHT else 0.dp
                     ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
                         undo = { toast ->
                             OrbitToasts.dismiss(toast.id)
@@ -564,7 +710,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 openSession(session)
                                 WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
                             }
-                        }, modifier = Modifier.widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        }, modifier = Modifier.padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
                 }
             }
         }
@@ -574,10 +720,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
 private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (route.destination) {
     Destination.WORKSPACES -> ""
     Destination.WORKSPACE -> data.workspaces.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Workspace"
-    Destination.FOLDER -> if (route.id == ScheduledRunsFolder.ID) ScheduledRunsFolderCopy.TITLE
-        else data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
+    Destination.FOLDER -> data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
     Destination.SEARCH -> "Search sessions"
-    Destination.DRAFT -> "New session"
+    // The workspace the draft will run in names the page, as iOS's bar does (`WorkspaceTitle`); a machine's setup card has none yet.
+    Destination.DRAFT -> route.workspaceId?.let { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.name } ?: "New session"
     Destination.PROJECT_SESSIONS -> "Project"
     Destination.LANDINGS -> SessionLandingsCopy.title
     Destination.WIKI, Destination.WIKI_ENTRY -> "Wiki"
@@ -593,13 +739,19 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     Destination.WIKI_JOB -> "Run"
     Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION -> "Wiki plan"
     Destination.WATCH -> if (route.id == null) "Following" else "Watch"
-    Destination.WAITING_ON_YOU -> WAITING_ON_YOU
     // The page draws its own large "Scheduled" (board 01 ②).
     Destination.SCHEDULED -> ""
+    // The page draws its own "Change {title}" once the opening has been read (board 03-change ③).
+    Destination.SCHEDULE_CHANGE -> ""
     Destination.GUEST_SESSION -> io.orbitd.android.core.guests.GuestCopy.SHARED_WITH_ME
+    Destination.DRIVE -> route.id?.let { route.recordId } ?: "Drive"
+    Destination.DRIVE_FILE -> route.recordId ?: "Drive"
+    Destination.DRIVE_TRASH -> "Trash"
+    Destination.DRIVE_STORAGE -> "Storage"
     Destination.SETTINGS -> if (route.id == "workspace") data.workspaces.firstOrNull { ObjectId.same(it.id, route.workspaceId) }?.name
         ?.let { "$it settings" } ?: settingsTitle(route.id) else settingsTitle(route.id, route.recordId)
     Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) })
+    Destination.BUILD -> "Build information"
     else -> route.destination.name.lowercase().replaceFirstChar(Char::uppercase)
 }
 
@@ -648,7 +800,7 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
 }
 
 @Composable
-internal fun BuildInformation(onBack: () -> Unit) {
+internal fun BuildInformation(standalone: Boolean = true, onBack: () -> Unit) {
     val identity = BuildIdentity(
         versionName = BuildConfig.VERSION_NAME,
         sourceRevision = BuildConfig.SOURCE_SHA,
@@ -656,33 +808,61 @@ internal fun BuildInformation(onBack: () -> Unit) {
         isSourceDirty = BuildConfig.SOURCE_DIRTY,
     )
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(stringResource(R.string.build_information), style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = onBack) { Text(stringResource(R.string.back)) }
-        IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID)
-        IdentityField(stringResource(R.string.build_label), identity.displayId)
-        IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision)
-        IdentityField(
-            stringResource(R.string.source_tree_label),
-            stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
-        )
-        IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
-        IdentityField(
-            stringResource(R.string.android_label),
-            stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
-        )
-        IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY)
+        if (standalone) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.build_information),
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+            }
+        }
+        SettingsGroup(stringResource(R.string.build_app_section)) {
+            IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.build_label), identity.displayId, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision, monospace = true)
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.source_tree_label),
+                stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
+            )
+        }
+        SettingsGroup(stringResource(R.string.build_device_section)) {
+            IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.android_label),
+                stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+            )
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY, monospace = true)
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun IdentityField(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+private fun IdentityField(label: String, value: String, monospace: Boolean = false) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SelectionContainer {
+            Text(
+                value,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                else MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
-
-private const val WAITING_ON_YOU = io.orbitd.android.core.cards.OwnerRequests.waitingOnYou

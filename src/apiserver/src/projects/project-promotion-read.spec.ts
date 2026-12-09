@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PrismaService } from '../prisma/prisma.service';
+import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { ProjectPromotionService } from './project-promotion.service';
 import type { ProjectPromotionView } from './project-promotion';
 
@@ -87,10 +88,9 @@ function prismaStub(
     runs?: number[];
     execution?: { state: string; phase: string | null; startedAt: Date | null; createdAt: Date } | null;
     /** What a candidate being checked reads its `onPass` from: the project, its binding, and how many
-     *  exceptions are open on its merge into main. Defaults: Automatic on, not paused, its own branch,
+     *  exceptions are open on its merge into main. Defaults: not paused, its own branch,
      *  nothing open. */
     facts?: {
-      coordinatorEnabled?: boolean;
       pausedAt?: Date | null;
       integrationRef?: string;
       openOnMain?: number;
@@ -199,7 +199,6 @@ function prismaStub(
     project: {
       findFirst: async () => ({ ownerId: 'owner-1' }),
       findUnique: async () => ({
-        coordinatorEnabled: over.facts?.coordinatorEnabled ?? true,
         pausedAt: over.facts?.pausedAt ?? null,
       }),
     },
@@ -375,7 +374,8 @@ test('a confirmed merge reads its own landing job and reports queued independent
   assert.deepEqual(view?.execution, { state: 'QUEUED', phase: null, startedAt: createdAt });
   assert.deepEqual(reads.execution?.where, {
     id: 'land-this-candidate', projectId: 'project-1', promotionId: '3fFMHLbE7JTsr3vHFOzIDM',
-    kind: 'LAND_PROMOTION', state: { in: ['QUEUED', 'RUNNING'] },
+    // In flight, a promotion waiting on its pull request included (docs/design/protected-branch-landing.md §4.2).
+    kind: 'LAND_PROMOTION', state: { in: [...IN_FLIGHT_JOB_STATES] },
   });
 });
 
@@ -533,7 +533,6 @@ test('a candidate being checked says what a pass leads to, read off the project 
   assert.match(reads.openOnMain?.sql ?? '', /"promotion_id" IS NOT NULL/);
 
   const asking: Array<[string, NonNullable<Parameters<typeof prismaStub>[0]>['facts']]> = [
-    ['Automatic off', { coordinatorEnabled: false }],
     ['the project paused', { pausedAt: new Date('2026-10-15T08:00:00.000Z') }],
     ['an exception open on the merge into main', { openOnMain: 1 }],
     ['the project integrating on main itself', { integrationRef: 'refs/heads/main' }],

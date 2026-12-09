@@ -1,0 +1,74 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<link rel="stylesheet" href="kit.css">
+<script src="kit.js"></script>
+<style>
+  .lede, .foot { max-width: 1880px; }
+  .row4 { display: flex; gap: 32px; align-items: flex-start; }
+  .row4 .col { width: 440px; }
+  .ntitle { position: absolute; left: 80px; top: 62px; height: 44px; display: flex; align-items: center; font: 600 20px "Inter", "Noto Sans SC"; z-index: 12; color: var(--l1); }
+  .srow .s .or { color: var(--or); }
+  .prog { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(120,120,128,.24); font: 600 13px "Inter"; color: var(--l2); flex: none; }
+  .prog i { width: 36px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #34C759 0 12%, #0A84FF 12% 25%, rgba(235,235,245,.25) 25%); }
+  .toast { position: absolute; left: 16px; right: 16px; z-index: 16; border-radius: 22px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;
+           background: #242426; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 24px rgba(0,0,0,.5); color: #fff; }
+  .toast .ico { width: 38px; height: 38px; border-radius: 50%; background: rgba(255,159,10,.18); flex: none; display: flex; align-items: center; justify-content: center; }
+  .toast .w { flex: 1; min-width: 0; }
+  .toast .h { font: 600 16px/21px "Inter", "Noto Sans SC"; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast p { margin: 1px 0 0; font: 15px/20px "Inter", "Noto Sans SC"; color: var(--l2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast .ring { position: absolute; inset: 0; border-radius: 22px; box-shadow: inset 0 0 0 1.5px rgba(255,159,10,.75); }
+  .bdg { position: absolute; left: 50px; top: 56px; z-index: 14; min-width: 20px; height: 20px; border-radius: 10px; background: #FF3B30; color: #fff; font: 700 12px/20px "Inter"; text-align: center; padding: 0 5px; }
+  .note { position: absolute; z-index: 22; font: 600 12.5px/1.35 "Inter", "Noto Sans SC"; color: #0A60D0; background: rgba(214,228,255,.95); padding: 4px 8px; border-radius: 8px; max-width: 330px; }
+  .hl { position: absolute; left: 10px; right: 10px; border-radius: 12px; z-index: 2; background: rgba(255,159,10,.10); }
+  .when { font: 600 13px "Inter", "Noto Sans SC"; color: #4f4f58; margin: 0 0 8px; }
+</style>
+<body>
+<h1>needs-you · 每个会话只在第一次等你时弹一次</h1>
+<p class="lede">owner 12-03（附「MacOS三門原生等效 · Needs your reply」那张截图）：<b>这个提示现在太强了，应该只在第一次弹。</b>原因：审批的「一次等待」是按会话的 <code>lastTurnAt</code> 认的，而服务器每次状态变化都会改它——一个会话一个审批接一个审批地要，就一次接一次地弹。owner 选了「<b>每个会话一次</b>」：某个会话第一次开始等你时弹一条；之后它再等（下一个审批、问题……）都不弹，由列表那一行和 ☰ 上的数说。这台设备记住已经弹过的会话（最近 500 个），重开 App 也不再弹。iOS 和 Android 一样。</p>
+
+<h2>同一个会话的一天</h2>
+<div class="row4" id="r1"></div>
+<h2>规格</h2>
+<table class="tok" id="spec"></table>
+<p class="foot" id="foot"></p>
+<script>
+const M = 'MacOS三門原生等效';
+const rowsData = (mac, cdd) => [
+  { t: M, s: `<span class="prog"><i></i>4/16</span>${mac ? '<span class="or">Waiting for approval</span>' : 'Running · Bash'}`, tm: mac ? '<span style="color:var(--or)">●</span> now' : 'now' },
+  { head: 'Today' },
+  { t: 'CDD14 繞路問題定位與修復 S2', s: cdd ? '<span class="dt"></span><span class="or">Waiting for approval</span>' : '「T10 邊吸附起步後停止再續行」(#2889) 確實已併入 main…', tm: cdd ? 'now' : '10h' },
+  { head: 'Yesterday' },
+  { t: 'Chenshuo-Review-Session', s: '你說得對。0.1～0.5 m 時應該先提示確認 1 米淨空，不是…', tm: '14h' },
+  { t: '起步吸附：節點與直線邊在捕獲域內加路…', s: 'E2 甲 has passed acceptance: the start-reliability coordi…', tm: '14h' },
+];
+const rows = (top, mac, cdd) => {
+  let y = top; let out = '';
+  for (const r of rowsData(mac, cdd)) {
+    if (r.head) { y += 14; out += `<div style="position:absolute;left:20px;top:${y}px;font:600 20px Inter;color:var(--l2);z-index:3">${r.head}</div>`; y += 46; continue; }
+    out += `<div class="srow sep" style="top:${y}px"><div class="a"><b>${r.t}</b><span class="tm">${r.tm}</span></div><div class="s">${r.s}</div></div>`;
+    y += 76;
+  }
+  return out;
+};
+const nav = (badge) => `<div class="nav"><div class="gc l">${ic('ham', 21, 'var(--l1)', 2)}</div>
+<div class="gc" style="right:20px;width:92px;border-radius:22px;justify-content:space-around;padding:0 10px">${ic('filter', 21, 'var(--l1)', 2)}${ic('pen', 20, 'var(--l1)', 2)}</div></div><div class="ntitle">Claude-Vivien</div>${badge ? `<div class="bdg">${badge}</div>` : ''}`;
+const toast = (top, title, sub) => `<div class="toast" style="top:${top}px"><span class="ico">${ic('hand', 21, '#FF9F0A', 2.1)}</span><div class="w"><div class="h">${title}</div><p>${sub}</p></div><div class="ring"></div></div>`;
+const shell = (time, body, badge) => phone('dark', `${statusBar(time)}${nav(badge)}${body}${edge('dark', 70, 112)}<div class="home"></div>`, { h: 600, cls: 'crop' });
+const note = (txt, x, y) => `<div class="note" style="left:${x}px;top:${y}px">${txt}</div>`;
+const hl = (top) => `<div class="hl" style="top:${top}px;height:68px"></div>`;
+
+document.getElementById('r1').innerHTML = `
+<div class="col"><p class="when">10:40</p><span class="tag rec">① 第一次等你 → 弹</span>${shell('10:40', `${rows(126, true, false)}${toast(114, M, 'Needs your reply · Claude-Vivien')}`, 1)}<div class="cap"><h3>和今天一样</h3>这个会话第一次停下来要审批：弹一条，样子、6 秒自己走、上滑关、点它进那张卡都不变。这台设备记下「这个会话已经说过了」。</div></div>
+<div class="col"><p class="when">10:43 · 批了一个，它又要下一个</p><span class="tag rec">② 同一会话再等 → 不弹</span>${shell('10:43', `${hl(120)}${rows(126, true, false)}${note('不弹。这一行的「Waiting for approval」和 ☰ 上的 1 还在说', 120, 214)}`, 1)}<div class="cap"><h3>今天这里会再弹一次</h3>以前：下一个审批 = 新的一次等待 = 又一条 toast（截图里那条就是这么来的）。现在：这个会话已经说过一次，只靠常驻信号——列表行的橙点和「Waiting for approval」、☰ 上的数。</div></div>
+<div class="col"><p class="when">10:50</p><span class="tag rec">③ 别的会话第一次 → 弹</span>${shell('10:50', `${rows(126, true, true)}${toast(114, 'CDD14 繞路問題定位與修復 S2', 'Needs your reply · Claude-Vivien')}`, 2)}<div class="cap"><h3>每个会话各自一次</h3>CDD14 之前没弹过，所以它第一次等你时照样弹。MacOS 那个还在等，也不跟着再弹。</div></div>
+<div class="col"><p class="when">第二天 · 重开 App 后</p><span class="tag rec">④ 重开也记得 → 不弹</span>${shell('09:12', `${hl(120)}${rows(126, true, false)}${note('MacOS 那个又停下来要审批：已经弹过，不弹', 120, 214)}`, 1)}<div class="cap"><h3>记在这台设备上</h3>弹过的会话 id 存在本机（iOS UserDefaults / Android SharedPreferences，最近 500 个），重开 App、切回前台都不会再为它弹。换一台设备会各自弹一次。</div></div>`;
+
+document.getElementById('spec').innerHTML = `
+<tr><td>何时弹</td><td>App 在前台，某个会话<b>第一次</b>从「不等你」变成「等你」。之后这个会话无论再等多少次都不弹。打开 App 时已经在等的不弹；正在看的会话不弹（和今天一样）。</td></tr>
+<tr><td>说什么 / 多久 / 样子</td><td>不变：会话名；「等什么 · 工作区」；6 秒；琥珀描边玻璃卡；最多同时 3 条。</td></tr>
+<tr><td>常驻信号</td><td>不变：列表行的橙点 + 「Waiting for approval」，☰ 上的数（现在一共几件等你）。</td></tr>
+<tr><td>记在哪</td><td>本机：iOS <code>orbit.needsYouAnnounced</code>，Android <code>orbit.needsYou / announced</code>；只留最近 500 个会话。</td></tr>
+<tr><td>终端登录审批</td><td>不变：本来就按请求只弹一次。</td></tr>
+<tr><td>上线后第一次</td><td>本机的记录从空开始，所以升级后每个会话还会各弹最多一次。</td></tr>`;
+document.getElementById('foot').innerHTML = `<b>待你定</b>：第一次弹的那条要不要也减弱？<b>A（推荐，已实现）</b>样子不变，只把次数降到每个会话一次；B 再去掉琥珀描边和触感，和「Committed」那种普通 toast 一样轻。`;
+</script>
+</body></html>

@@ -38,7 +38,8 @@ final class LaunchSnapshotTests: XCTestCase {
         """#)
         let agents = [
             decode(Agent.self, #"""
-            {"id":"a1","name":"orbit","lastProvider":"codex","model":"gpt","effort":"high",
+            {"id":"a1","name":"orbit","position":0,"createdAt":"2026-06-01T00:00:00Z",
+             "lastProvider":"codex","model":"gpt","effort":"high",
              "workDir":"/srv/orbit","runnerId":"r2","enabled":true,"env":{"K":"V"},
              "allowedTools":["Bash"],"maxTurns":40,"maxBudgetUsd":2.5,
              "workDirFreeBytes":"123456789012",
@@ -132,15 +133,10 @@ final class LaunchSnapshotTests: XCTestCase {
     }
 
     func testOtherwiseLandsOnTheFirstWorkspaceInSidebarOrder() {
-        #if os(macOS)
-        // Runners r1, r2, then host-level: a2 (on r1) leads, though a1 is listed first.
-        XCTAssertEqual(snapshot().landingAgentID(lastAgentID: "gone"), "a2")
-        XCTAssertEqual(snapshot().landingAgentID(lastAgentID: nil), "a2")
-        #else
-        // iOS keeps the saved workspace order, independent of the runner directory's order.
+        // Every platform keeps the saved global workspace order, independent of the runner
+        // directory's order: a1 leads even though r1 precedes r2 in runnerOrder.
         XCTAssertEqual(snapshot().landingAgentID(lastAgentID: "gone"), "a1")
         XCTAssertEqual(snapshot().landingAgentID(lastAgentID: nil), "a1")
-        #endif
     }
 
     func testRememberedWorkspaceMatchesAcrossIdSpellings() {

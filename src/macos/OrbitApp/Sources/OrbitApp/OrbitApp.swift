@@ -11,6 +11,13 @@ struct OrbitApp: App {
     @StateObject private var updater = UpdaterModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Disable legacy CoreGraphics LCD stem-thickening (AppleFontSmoothing) on this app's domain
+        // so Retina PingFang SC / SF Pro strokes match Web's lighter grayscale antialiasing instead
+        // of inflating dense CJK glyphs toward Medium weight.
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -24,7 +31,7 @@ struct OrbitApp: App {
                 .onOpenURL { url in
                     // `orbit-session://<id>?share=<entry>`: the Share extension's Add (share-to-orbit §3.3).
                     if let entryID = ShareHandoffLink.entryID(in: url) { model.requestShareClaim(entryID: entryID); return }
-                    // `orbit://owner-request/<id>`: the inbox, with that request's card open on its input.
+                    // `orbit://owner-request/<id>`: the conversation that asked, on that request's card.
                     if let request = OwnerRequestLink.parse(url) { model.openOwnerRequest(request); return }
                     if let route = DeepLink.parse(url) { model.route(to: route) }
                     // `orbit://session/<id>?at=<record>`: the session, at that record.
@@ -69,6 +76,14 @@ struct OrbitApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
+            }
+            // ⌥⌘S → toggle the flat Mac sidebar (replaces NavigationSplitView's built-in sidebar menu item).
+            CommandGroup(replacing: .sidebar) {
+                Button("Toggle Sidebar") {
+                    NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(!model.signedIn)
             }
             // ⌘⇧F → toggle the main window in/out of full screen. macOS's built-in "Enter Full
             // Screen" lives in the View menu under ⌃⌘F; this adds the ⌘⇧F combo as well and keeps
@@ -120,28 +135,41 @@ struct OrbitApp: App {
         }
 
         // Always-present menu-bar item: glanceable summary + quick jump into "needs you".
+        // Isolate the label view so `OrbitApp.body` does not track `menuSummary` or `menuBarBadge`,
+        // avoiding full root-scene invalidations and NSStatusItem replicant updates when menu items change.
         MenuBarExtra {
             MenuBarContent().environment(model)
         } label: {
-            if let badge = model.menuSummary.badge {
-                Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
-            } else {
-                Image(nsImage: MenuBarIcon.image)
-            }
+            MenuBarBadgeLabel(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarBadgeLabel: View {
+    let model: AppModel
+
+    var body: some View {
+        if let badge = model.menuBarBadge {
+            Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
+        } else {
+            Image(nsImage: MenuBarIcon.image)
+        }
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
+        @Bindable var model = model
         Group {
             if model.signedIn {
                 MainView()
                     .sessionSearchSheet(model)
-                    .ownerRequestInboxSheet(model)
                     .wikiCreateHost(model)
+                    .enrollSheet(model)
+                    .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+                    .sessionRowModals(model)
             } else {
                 LoginView()
             }

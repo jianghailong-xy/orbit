@@ -61,4 +61,29 @@ class ReadingWindowTest {
         assertSame(window.events, next.events)
         assertEquals(ReadingWindow.LIMIT.toLong(), next.newerAfter)
     }
+    @Test fun emptyOlderPageStopsPagingEvenIfServerClaimsHasMore() {
+        val window = ReadingWindow().seed(EventPage(rows(201, 400), true))
+        val after = window.older(EventPage(emptyList(), hasMore = true))
+        assertFalse(after.hasOlder)
+        assertEquals(201L, after.events.first().seq)
+    }
+    @Test fun emptySeededWindowAdoptingTailPreservesHasOlder() {
+        val emptySeeded = ReadingWindow().seed(EventPage(emptyList(), hasMore = false))
+        val tail = Transcript().tail(EventPage(rows(201, 400), hasMore = true))
+        val next = emptySeeded.live(tail, following = true)
+        assertEquals(201L, next.events.first().seq)
+        assertEquals(400L, next.events.last().seq)
+        assertTrue("adopting a partial tail into an empty seeded window must keep hasOlder", next.hasOlder)
+    }
+    @Test fun overlappingTailExtendsHasOlderOnlyWhenTailReachesOlderThanWindow() {
+        val tail = Transcript().tail(EventPage(rows(201, 400), hasMore = true))
+        val newerOnly = ReadingWindow(events = rows(301, 400), hasOlder = false, seeded = true)
+        assertTrue("tail extending older than window must carry hasMore", newerOnly.live(tail, following = true).hasOlder)
+
+        val settledAtSameEdge = ReadingWindow(events = rows(201, 400), hasOlder = false, seeded = true)
+        assertFalse("settled older edge at same seq must not be reopened by stale tail", settledAtSameEdge.live(tail, following = true).hasOlder)
+
+        val complete = ReadingWindow(events = rows(1, 400), hasOlder = false, seeded = true)
+        assertFalse("window already reaching seq 1 must keep hasOlder=false", complete.live(tail, following = true).hasOlder)
+    }
 }

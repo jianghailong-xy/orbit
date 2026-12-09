@@ -1,4 +1,5 @@
-import { ACTIVE_TURN_STATUSES, OPEN_SESSION_STATUSES } from '../common/session-scheduling';
+import { heldFilter } from '../common/session-release';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import type { PrismaService } from '../prisma/prisma.service';
 import { runnerIsOnline, type RunnerBeats } from './runner-presence';
 
@@ -46,18 +47,28 @@ export async function ownBackgroundJobSessionIds(
   return rows.map((r) => r.id);
 }
 
+/** The subagent slot count as stored: a whole non-negative integer capped at BACKGROUND_JOB_SESSIONS_MAX; 0 otherwise. */
+export function sanitizeSubagentSlots(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return 0;
+  return Math.min(value, BACKGROUND_JOB_SESSIONS_MAX);
+}
+
 /** A runner as runningSessionCounts reads it: its liveness, and the presence row's holders. */
 export interface RunnerWithHolders {
   id: string;
   status: string;
-  presence?: (NonNullable<RunnerBeats['presence']> & { backgroundJobSessionIds?: string[] | null }) | null;
+  presence?: (NonNullable<RunnerBeats['presence']> & {
+    backgroundJobSessionIds?: string[] | null;
+    subagentSlots?: number | null;
+  }) | null;
 }
 
 /**
- * How many sessions each runner is running, as its "N of M running" shows it: the distinct sessions that are either
- * assigned to it in a turn (ACTIVE_TURN_STATUSES), or named by its last beat as held by a background job and still open
- * and assigned to it. A session both ways counts once. Only a runner online by its presence row's own beat has its
- * holders counted: a stale report, or none (an older runner, a row a crash emptied), counts turns alone, as before.
+ * How many slots each runner is running, as its "N of M running" shows it: the distinct sessions that are either
+ * assigned to it in a turn (the turn state IN_FLIGHT, the slot fact), or named by its last beat as held by a background job and still open
+ * and assigned to it, plus the extra slots executing SubAgents occupy on it (`presence.subagentSlots`). A session both ways counts once.
+ * Only a runner online by its presence row's own beat has its holders and SubAgent slots counted: a stale report, or none (an older runner,
+ * a row a crash emptied), counts turns alone, as before.
  */
 export async function runningSessionCounts(
   prisma: Pick<PrismaService, 'session'>,
@@ -75,11 +86,18 @@ export async function runningSessionCounts(
     where: {
       assignedRunnerId: { in: runners.map((r) => r.id) },
       OR: [
-        { status: { in: ACTIVE_TURN_STATUSES } },
-        ...(held.length > 0 ? [{ status: { in: OPEN_SESSION_STATUSES }, OR: held }] : []),
+        turnStateFilter(['IN_FLIGHT']),
+        ...(held.length > 0 ? [{ ...heldFilter(), OR: held }] : []),
       ],
     },
     _count: { _all: true },
   });
-  return new Map(counts.map((c) => [c.assignedRunnerId as string, c._count._all]));
+  const totals = new Map(counts.map((c) => [c.assignedRunnerId as string, c._count._all]));
+  for (const runner of runners) {
+    const slots = sanitizeSubagentSlots(runner.presence?.subagentSlots);
+    if (slots > 0 && runnerIsOnline({ status: runner.status, presence: runner.presence }, now)) {
+      totals.set(runner.id, (totals.get(runner.id) ?? 0) + slots);
+    }
+  }
+  return totals;
 }

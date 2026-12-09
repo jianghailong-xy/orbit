@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
+import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from '../managed-runners/managed-runner-profile';
 
 /** The Kubernetes identity the fake cluster gives the manager's client, and the profile admits. */
-export const TEST_MANAGER_USERNAME = 'system:serviceaccount:orbit-managed-test:orbit-runner-manager';
+export const TEST_MANAGER_USERNAME = 'system:serviceaccount:orbit-cloud-test:orbit-runner-manager';
 /** The bearer token a test plays the API server with when it calls the admission webhook. */
 export const TEST_ADMISSION_WEBHOOK_TOKEN = 'test-admission-webhook-token';
 
@@ -17,6 +17,10 @@ export function testManagedRunnerProfile(overrides: {
   capacity?: Partial<ManagedRunnerProfile['capacity']>;
   /** Another cluster key is another capacity pool: a test with a budget of its own names one. */
   clusterKey?: string;
+  /** The Drive: runner Pods receive it, and the manager writes mount Secrets in `orbit-drive-test`. */
+  files?: boolean;
+  /** Orbit Cloud sandboxes (docs/sandbox-design.md): the profile carries the sandbox section. */
+  sandbox?: boolean;
 } = {}): ManagedRunnerProfile {
   return {
     schemaVersion: 1,
@@ -25,14 +29,16 @@ export function testManagedRunnerProfile(overrides: {
     clusterKey: overrides.clusterKey ?? 'fake-cluster',
     resourceProfileId: 'invited-test-v1',
     kubernetes: {
-      kubeconfig: '/nonexistent/orbit-managed-runner-test/kubeconfig.json',
+      kubeconfig: '/nonexistent/orbit-cloud-runner-test/kubeconfig.json',
       context: 'orbit-fake',
       apiServer: 'https://kube.invalid:6443',
-      namespace: 'orbit-managed-test',
+      namespace: 'orbit-cloud-test',
     },
     storage: { className: 'runner-data', capacity: '20Gi' },
+    ...(overrides.files ? { files: { namespace: 'orbit-drive-test' } } : {}),
+    ...(overrides.sandbox ? { sandbox: testSandboxProfile() } : {}),
     runner: {
-      image: `registry.invalid/orbit-managed-runner@sha256:${'a'.repeat(64)}`,
+      image: `registry.invalid/orbit-cloud-runner@sha256:${'a'.repeat(64)}`,
       serverUrl: 'https://orbit.invalid',
       maxConcurrent: 2,
       tmpSizeLimit: '2Gi',
@@ -67,6 +73,50 @@ export function testManagedRunnerProfile(overrides: {
       capacityRetrySeconds: 60,
       drainSeconds: 600,
       ...overrides.lifecycle,
+    },
+  };
+}
+
+/** The sandbox section of a complete test profile: another namespace and identity than the runners', public resolvers. */
+export function testSandboxProfile(): ManagedRunnerSandboxProfile {
+  return {
+    context: {
+      kubeconfig: '/nonexistent/orbit-cloud-sandbox-test/kubeconfig.json',
+      context: 'orbit-fake',
+      apiServer: 'https://kube.invalid:6443',
+      namespace: 'orbit-cloud-sandboxes',
+      username: 'system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager',
+    },
+    runtimeClass: 'gvisor',
+    baseImage: `registry.invalid/orbit-sandbox-base@sha256:${'b'.repeat(64)}`,
+    defaultImage: {
+      image: `registry.invalid/orbit-sandbox@sha256:${'e'.repeat(64)}`,
+      env: ['PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG=C.UTF-8'],
+      workingDir: '/work',
+      sizeBytes: 1_100_000_000,
+    },
+    storageClass: 'sandbox-data-xfs',
+    sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],
+    sandboxProbeTargets: ['10.0.0.1:6443', '192.168.1.5:22', '169.254.169.254:80'],
+    sandboxResolvers: ['1.1.1.1', '8.8.8.8'],
+    // §6's defaults, written out as an operator would (sandbox-deadlines.ts).
+    deadlines: {
+      resolvingSeconds: 60,
+      provisioningSeconds: 300,
+      unpacking: { pullSeconds: 300, megabytesPerSecond: 10 },
+      startingSeconds: 300,
+      seeding: { stallSeconds: 120, capSeconds: 3600 },
+      wakingSeconds: 600,
+      stoppingSeconds: 300,
+    },
+    // Today's per-sandbox sizes, written out as an operator would (sandbox-sizes.ts).
+    sizes: {
+      cpuMillis: { default: 1000 },
+      memoryGiBPerCore: 4,
+      diskGiBPerCore: 10,
+      ephemeralMiB: 1024,
+      cpuRequestFactor: 0.75,
+      cpuLimitFactor: 2,
     },
   };
 }

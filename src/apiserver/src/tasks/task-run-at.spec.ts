@@ -200,13 +200,19 @@ test('a prerequisite finishing does not start a task scheduled for later', async
   // its loop (the sweep's own two aggregate statements, so that this edge refuses in the world the
   // sweep refuses in) — a fixed cost of the pass rather than a per-candidate one, which is what the
   // total pins: a budget read inside the loop would be N statements for N released dependents, and
-  // this fixture releases two.
+  // this fixture releases two. Before the pass, the completion edge files the finished task's
+  // released failed runs (`reclaimFailedTaskSessions`, one statement): a fixed cost too.
   const chainReads = raw.statements.filter((s) => /WITH RECURSIVE chain AS \(/.test(s.text));
   assert.equal(chainReads.length, 1, 'one chain read finds every released dependent');
   assert.equal(
+    raw.statements.filter((s) => /^\s*WITH handled AS \(/.test(s.text)).length,
+    1,
+    'the finished task\'s released failed runs are filed once',
+  );
+  assert.equal(
     raw.statements.length,
-    3,
-    'the pass reads the budget once (two statements) and walks the dependency chain once',
+    4,
+    'the edge files the failed runs once, reads the budget once (two statements) and walks the dependency chain once',
   );
   const chain = chainReads[0];
   // The relation is resolved the other way round now — which names resolve to this completion,
@@ -340,11 +346,11 @@ test('the scan asks only for tasks that are due AND actually runnable', async ()
   assert.match(sql, /epoch_check\."verdict_revision" > 0/);
   assert.match(
     sql,
-    /NOT EXISTS \(\s*SELECT 1 FROM "session" passed_live[\s\S]*passed_live\."status"::text IN \('PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED'\)/,
+    /NOT EXISTS \(\s*SELECT 1 FROM "session" passed_live[\s\S]*passed_live\."finished_at" IS NULL/,
   );
   assert.match(
     sql,
-    /AND EXISTS \(\s*SELECT 1 FROM "session" passed_run[\s\S]*passed_run\."status"::text = 'SUCCEEDED'[\s\S]*passed_run\."end_reason" = 'task_done'/,
+    /AND EXISTS \(\s*SELECT 1 FROM "session" passed_run[\s\S]*passed_run\."finished_at" IS NOT NULL[\s\S]*passed_run\."end_reason" = 'task_done'/,
   );
   assert.match(sql, /FROM session s/, 'nothing already occupying the task');
   // Deterministic and bounded: longest-overdue first, ties broken by id, capped per pass.

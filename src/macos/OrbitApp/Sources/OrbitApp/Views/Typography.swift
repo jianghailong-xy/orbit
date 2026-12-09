@@ -13,25 +13,36 @@ import SwiftUI
 //
 // Token            role                                              iOS (semantic → pt)   macOS
 // orbitProse       transcript prose: assistant/user/approval text    .body        17       14
-// orbitProseAside  secondary long-form: thinking, tool-card md       .callout     16       12
-// orbitHeading(n)  markdown heading ramp h1–h4                       22/20/17/17           20/17/15/14
+// orbitProseAside  secondary long-form: thinking, tool-card md       .callout     16       13
+// orbitHeading(n)  markdown heading ramp h1–h4                       22/20/17/17           18/16.5/15/14
 // orbitTableCell   markdown table cells                              .subheadline 15       13
 // orbitControl     text inputs: composer field, approval free-text   .body        17       14
 // orbitSubtext     one-line content previews (sticky question)       .subheadline 15       13
-// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       10 (.caption)
+// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       13
+// orbitListTitle   list row titles (macOS only)                      —                     14
+// orbitPageTitle   a page's header title (macOS only)                —                     20 semi
+// orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitComposer    the composer's field (macOS only)                 —                     15
+// orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
+// orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
+// orbitStepLive*   in-flight step head under StepsRowView (macOS)    —                     13.5 / 13.5 mono
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
-// orbitMono        code blocks, tool output, commands, paths, branch .footnote    13 mono  11.5 mono
-// orbitDiffLine    diff body lines                                   .caption     12 mono  11 mono
-// orbitMonoFine    diff gutters/gaps, tiny mono badges               .caption2    11 mono  10 mono
+// orbitMono        tool names, code, output, commands, paths, branch .footnote    13 mono  12.5 mono
+// orbitMonoCompact live step command, mono tool summary (macOS only) —                     12 mono
+// orbitDiffLine    diff body lines                                   .caption     12 mono  12.5 mono
+// orbitMonoFine    diff gutters/gaps, tool meta & live mono          .caption2    11 mono  11 mono
 // orbitCode        a one-time code to type elsewhere (device sign-in) .title2      22 mono  20 mono
-// orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       9
-// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       10 (.caption2)
+// orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       10.5
+// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       12
+// orbitTag(size)   a tag a step under orbitMeta (over limit)         scaled 10             9
 // orbitGlyph       row-scale icons: status glyphs, + button, avatar  .subheadline 15       15
 // orbitHeroGlyph   decorative hero/brand glyphs (login logo)         44 (static)           44
 // orbitGraphTitle  a task-graph mark's title (fixed-size box)        12 semi (static)      12 semi
 // orbitGraphMeta   a task-graph mark's status line, fold legend      10.5 (static)         10.5
 // orbitFigure      a machine page Resources tile's reading (`38`)    .title semi  28       28 semi
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
+// orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
+// orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
 // larger; monospaced content → the mono family; only true glance-metadata may use orbitMeta.
@@ -52,6 +63,8 @@ extension Font {
     static let orbitCode: Font = .system(.title2, design: .monospaced).weight(.semibold)
     static let orbitSectionLabel: Font = .caption2
     static let orbitMeta: Font = .caption2
+    /// A row's one quiet line under its title (a held task's): 11pt.
+    static let orbitRowNote: Font = .caption2
     static let orbitGlyph: Font = .subheadline
     // Deliberately Dynamic-Type-static: a brand mark, not text (its container doesn't scale).
     static let orbitHeroGlyph: Font = .system(size: 44)
@@ -73,39 +86,158 @@ extension Font {
     }
     #else
     static let orbitProse: Font = .system(size: 14)
-    static let orbitProseAside: Font = .system(size: 12)
+    /// Softened `**bold**` inside transcript prose (600 semibold instead of heavy 700 bold, matching web's calmer weight).
+    static let orbitProseStrong: Font = .system(size: 14, weight: .semibold)
+    /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
+    static let orbitBilingualStrong: Font = .system(size: 12.5, weight: .medium)
+    /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
+    static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
-    static let orbitListSubtitle: Font = .caption
+    // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
+    // OrbitTokens.TypeSize's, read from index.css.
+    static let orbitListSubtitle: Font = .system(size: OrbitTokens.TypeSize.listSubtitle)
+    /// A list row's title (session, task, project and watch rows): 14.
+    static let orbitListTitle: Font = .system(size: OrbitTokens.TypeSize.listTitle)
+    /// A page's title in its header ("All tasks", "Projects"): 20 semibold.
+    static let orbitPageTitle: Font = .system(size: OrbitTokens.TypeSize.pageTitle, weight: .semibold)
+    /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
+    static let orbitHeader: Font = .system(size: OrbitTokens.TypeSize.header, weight: .semibold)
+    /// The composer's field: 15 (`.composer-input`).
+    static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
+    /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
+    static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+    /// Inline `code` inside `**bold**` prose: medium mono rather than heavy SF Mono Bold.
+    static let orbitInlineCodeMedium: Font = .system(size: OrbitTokens.TypeSize.inlineCode, weight: .medium, design: .monospaced)
+    /// Inline `code` inside a bilingual original (`.chat-bilingual-original .md code`): 0.88em of 12.5.
+    static let orbitBilingualInlineCode: Font = .system(size: 11, design: .monospaced)
+    /// Inline file reference chip in prose (`.chat-file`): 12 regular.
+    static let orbitFileChip: Font = .system(size: 12)
+    /// Inline file reference chip inside a bilingual original: 11.5 regular.
+    static let orbitBilingualFileChip: Font = .system(size: 11.5)
+    /// Fenced code block body (`.md pre code`): 12.5 mono.
+    static let orbitCodeBlock: Font = .system(size: 12.5, design: .monospaced)
+    /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
+    static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
+    static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
+    static let orbitBrandName: Font = .system(size: OrbitTokens.TypeSize.brandName, weight: .semibold)
+    static let orbitBrandLogo: Font = .system(size: OrbitTokens.TypeSize.brandLogo)
+    static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
+    static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
+    /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
+    static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    /// A Settings page's title (General, Profile): 22 semibold.
+    static let orbitSettingsTitle: Font = .system(size: 22, weight: .semibold)
+    /// A machine's name on its page: 24 semibold.
+    static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
+    /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
+    static let orbitCaps: Font = .system(size: 11, weight: .semibold)
+    /// A watch card's target kind tag: 10 medium.
+    static let orbitTargetKind: Font = .system(size: 10, weight: .medium)
     static let orbitLabel: Font = .system(size: 12)
-    static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
-    static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
-    static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
+    /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
+    /// trailing chevron.
+    static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
+    static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
+    static let orbitChevron: Font = .system(size: 11, weight: .medium)
+    /// In-flight step head under `StepsRowView` (`.chat-steps-live`): 13.5 regular / 13.5 mono.
+    static let orbitStepLive: Font = .system(size: 13.5)
+    static let orbitStepLiveMono: Font = .system(size: 13.5, design: .monospaced)
+    /// Tool names, commands, output, paths (`.chat-tool-row`, `.chat-pre`): 12.5 mono.
+    static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    /// Live step command and mono tool summary (`.chat-steps-live-cmd`, `.chat-tool-summary.mono`): 12 mono.
+    static let orbitMonoCompact: Font = .system(size: 12, design: .monospaced)
+    /// Diff body lines (`.chat-diff`): 12.5 mono.
+    static let orbitDiffLine: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    /// Diff line numbers, tool meta pills, subagent live activity (`.diff-ln`, `.chat-tool-meta`, `.chat-tool-live`): 11 mono.
+    static let orbitMonoFine: Font = .system(size: 11, design: .monospaced)
     static let orbitCode: Font = .system(size: 20, weight: .semibold, design: .monospaced)
-    static let orbitSectionLabel: Font = .system(size: 9)
-    static let orbitMeta: Font = .caption2
+    /// Tracked-out micro headers like `OUTPUT` / `ERROR` (`.chat-result-label`): 10.5.
+    static let orbitSectionLabel: Font = .system(size: 10.5)
+    static let orbitMeta: Font = .system(size: OrbitTokens.TypeSize.meta)
+    /// A row's one quiet line under its title (a held task's): 11pt.
+    static let orbitRowNote: Font = .system(size: 11)
     static let orbitGlyph: Font = .system(size: 15)
     static let orbitHeroGlyph: Font = .system(size: 44)
     static let orbitGraphTitle: Font = .system(size: 12, weight: .semibold)
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    // The web's Projects, project and Tasks pages (index.css sizes).
+    /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
+    static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
+    /// A card's own title (Work overview, Coordinator, Open items): 16 semibold.
+    static let orbitProjectCardTitle: Font = .system(size: 16, weight: .semibold)
+    /// A row's goal, a scope note, a group head: 12.5.
+    static let orbitNote: Font = .system(size: 12.5)
+    /// A group's note, a meter's figures: 11.5.
+    static let orbitFine: Font = .system(size: 11.5)
+    /// A row's badge and its task count: 11.
+    static let orbitBadge: Font = .system(size: 11)
+    // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.
+    static let orbitMenuItem: Font = .system(size: 15)
+    static let orbitMenuIcon: Font = .system(size: 16, weight: .regular)
+    static let orbitMenuTrailing: Font = .system(size: 13)
+    static let orbitMenuChevron: Font = .system(size: 12, weight: .medium)
+    static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
+    static let orbitMenuGroupLabel: Font = .system(size: 12.5)
+    static let orbitMenuSubtitle: Font = .system(size: 12)
+    // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
+    /// Directory column row label (`.wk-toc-item`): 13.5.
+    static let orbitWikiTocLabel: Font = .system(size: 13.5)
+    /// Directory column icon (`.wk-toc-item .tp-ico`): 15.
+    static let orbitWikiTocIcon: Font = .system(size: 15)
+    /// Directory column section/subtopic row (`.wk-toc-item.sec`, `.wk-toc-item.sub`): 12.5.
+    static let orbitWikiTocSub: Font = .system(size: 12.5)
+    /// Directory column document/category number (`.wk-toc-item .no`): 12 mono.
+    static let orbitWikiTocNum: Font = .system(size: 12, design: .monospaced)
+    /// Document & plan row number (`.wk-pl-doc > .no`, `.wk-pl-cat-h .no`): 12.5 semibold mono.
+    static let orbitWikiRowNum: Font = .system(size: 12.5, weight: .semibold, design: .monospaced)
+    /// Category header number on Home (`.wk-home .wk-pl-cat-h .no`): 13 semibold mono.
+    static let orbitWikiCatNum: Font = .system(size: 13, weight: .semibold, design: .monospaced)
+    /// Reading page large title (`.wk-art-page .t-title`, `.wk-pl-titlerow .t-title`): 30 semibold.
+    static let orbitWikiDocTitle: Font = .system(size: 30, weight: .semibold)
+    /// Reading page section heading (`.wk-art h2`): 20 semibold.
+    static let orbitWikiSectionHeading: Font = .system(size: 20, weight: .semibold)
+    /// Reading page browse/index group heading (`.wk-browse-cat > h2`, `.wk-az-g > h2`): 18 semibold.
+    static let orbitWikiGroupHeading: Font = .system(size: 18, weight: .semibold)
+    /// Reading page subheading (`.wk-dc-body h3`): 16 semibold.
+    static let orbitWikiSubHeading: Font = .system(size: 16, weight: .semibold)
+    /// Reading page body prose (`.wk-art`): 15.5.
+    static let orbitWikiProse: Font = .system(size: 15.5)
+    /// Reading page inline code block (`.wk-dc-code`): 13 mono.
+    static let orbitWikiCode: Font = .system(size: 13, design: .monospaced)
+    /// Entry/Run drawer title (`.wk-drawer .tdp-title`): 18 semibold.
+    static let orbitWikiDrawerTitle: Font = .system(size: 18, weight: .semibold)
 
     static func orbitHeading(_ level: Int) -> Font {
-        // The pre-token fixed ramp, kept verbatim: a notch above the 14pt macOS prose so an h4
-        // never renders smaller than the paragraphs it heads.
+        // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
         switch level {
-        case 1:  return .system(size: 20)
-        case 2:  return .system(size: 17)
+        case 1:  return .system(size: 18)
+        case 2:  return .system(size: 16.5)
         case 3:  return .system(size: 15)
         default: return .system(size: 14)
+        }
+    }
+
+    /// Inline `code` inside a Markdown heading: 0.88em of `orbitHeading(level)`, matching web `.md code`.
+    static func orbitHeadingInlineCode(_ level: Int) -> Font {
+        switch level {
+        case 1:  return .system(size: 16, design: .monospaced)
+        case 2:  return .system(size: 14.5, design: .monospaced)
+        case 3:  return .system(size: 13, design: .monospaced)
+        default: return .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
         }
     }
     #endif
 }
 
 extension Font {
+    /// A tag a step smaller than the `orbitMeta` line it sits on (a turn's "N over limit"). The view
+    /// scales `size` with Dynamic Type itself (`@ScaledMetric`), so the fixed size has to live here.
+    static func orbitTag(_ size: CGFloat) -> Font { .system(size: size) }
+
     /// The Orbit `>_` mark inside an agent avatar — monospaced, scaled to the avatar diameter. A
     /// brand glyph (not text), so it stays Dynamic-Type-static like `orbitHeroGlyph`. Identical on
     /// both platforms (the avatar owns the size), so it lives outside the forked table above.
@@ -123,6 +255,14 @@ extension Font {
     /// The floating disc's jump arrow scaled to a smaller disc (the wiki chat's), a fixed-container
     /// glyph like it.
     static let orbitBarGlyph: Font = .system(size: 13, weight: .semibold)
+
+    /// The machine glyph in a register link's 60pt tile (`AddRunnerSheet`; web `.enroll-mark`), a
+    /// fixed-container glyph like the jump disc's.
+    static let orbitTileGlyph: Font = .system(size: 26)
+
+    /// The arrow in the composer's 32pt send disc (macOS; web `.composer-send`), a fixed-container glyph like the
+    /// jump disc's.
+    static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
 
     /// The glyph inside the compact drawer's 44pt circular buttons (search, Settings). Same
     /// fixed-container rationale as `orbitControlGlyph`, but tuned to that larger disc: at 15pt
@@ -152,7 +292,13 @@ extension Font {
 enum ProseLayout {
     #if os(iOS)
     static let lineSpacing: CGFloat = 7
+    static let bilingualLineSpacing: CGFloat = 5
+    static let recapLineSpacing: CGFloat = 5
     #else
-    static let lineSpacing: CGFloat = 5
+    static let lineSpacing: CGFloat = 6
+    /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.
+    static let bilingualLineSpacing: CGFloat = 5
+    /// Additive leading for 13pt recap lines toward web's `line-height: 1.55`.
+    static let recapLineSpacing: CGFloat = 4
     #endif
 }

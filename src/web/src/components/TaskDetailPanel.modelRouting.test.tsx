@@ -360,14 +360,15 @@ describe('the Suggested tier in Details', { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(patches()).toEqual([expect.objectContaining({ model: 'claude-sonnet-5-5' })]));
   });
 
-  it('reads ✦ Smart selection in an unpinned Model while the assignee has it on, and Provider default otherwise', async () => {
-    await mount(detail(), { modelRouting: true });
+  it('reads ✦ Smart selection in an unpinned Model while the account has it on, whatever the assignee\'s old flag says', async () => {
+    // The Agent has no switch of its own any more (owner, 2026-11-20): an old `modelRouting: false` on it changes nothing.
+    await mount(detail(), { modelRouting: false });
     expect(placeholderOf('Model')).toBe('✦ Smart selection');
     await act(async () => root!.unmount());
     root = null;
     container!.remove();
 
-    await mount(detail(), { modelRouting: false });
+    await mount(detail(), {}, {}, [], { modelRouting: false });
     expect(placeholderOf('Model')).toBe('Provider default');
   });
 });
@@ -411,6 +412,7 @@ describe('the task pin: an engine, then a credential it runs (board 6)', { timeo
       'Antigravity CLI',
       'OpenCode',
       'DeepSeek Harness',
+      'Grok Build',
     ]);
   });
 
@@ -521,6 +523,7 @@ describe('what each run was routed to, and why', { timeout: 60_000 }, () => {
       '[default] Tier M: Balance minimum for a task without a suggestion',
       '[coordinator] Tier M: suggested by the coordinator',
       '[escalate] Tier L: one above run 1 (M) after acceptance failure',
+      '[explore] Own-tier exploration: Gemini 4 Neon, a tier L model with 7 of the 20 first runs it needs at tier L, takes this task (1 eligible task in 5). If it fails, the task is raised a tier, as after any failed run.',
       '[not-routed] Model pinned on the task',
       'Engine claude: this agent\'s own engine',
     ];
@@ -528,7 +531,7 @@ describe('what each run was routed to, and why', { timeout: 60_000 }, () => {
     await click(row(RUN_1).querySelector(applied ? '.tdp-route-tag' : '.tdp-route-would'), 'run Why');
     const explanation = why(RUN_1)!;
     expect([...explanation.querySelectorAll('.tdp-route-source')].map((el) => el.textContent)).toEqual([
-      '[rule]', '[default]', '[coordinator]', '[escalate]', '[not-routed]',
+      '[rule]', '[default]', '[coordinator]', '[escalate]', '[explore]', '[not-routed]',
     ]);
     expect(whyText(explanation).reasons).toEqual(reasons);
   });
@@ -662,8 +665,7 @@ describe('what each run was routed to, and why', { timeout: 60_000 }, () => {
 
 describe('with the account switch off', { timeout: 60_000 }, () => {
   const cases: Array<[string, UserPreferences]> = [
-    ['preferences without modelRouting', {}],
-    ['modelRouting: false', { modelRouting: false }],
+    ['preferences with modelRouting explicitly off', { modelRouting: false }],
   ];
   for (const [what, preferences] of cases) {
     it(`(${what}) nothing of smart selection shows`, async () => {

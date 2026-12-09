@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -85,6 +86,12 @@ type dshPermissionBridge struct {
 	emit    emitTurnFn
 	// workspace is the session's canonical cwd, the root a routine escalation must stay in.
 	workspace string
+	// uploads is the session's uploads directory, outside the checkout: Claude Code and Codex take it as a
+	// working directory of their own (--add-dir), so Auto writes there without a card here too.
+	uploads string
+	// subagent is a SubAgent's child claim; nil for a session. A read-only one's escalations are answered by its
+	// parent's mode (readonlySubagentAnswer).
+	subagent *ClaimedSession
 }
 
 func newDshPermissionBridge(policy func() dshPermissionPolicy, lookup func(string) (dshPermissionAsk, bool),
@@ -112,6 +119,16 @@ func (b *dshPermissionBridge) close() {
 
 func (b *dshPermissionBridge) wait() { b.wg.Wait() }
 
+// hasPending reports whether at least one permission request is currently waiting for a decision.
+func (b *dshPermissionBridge) hasPending() bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pending) > 0
+}
+
 func dshPermissionOutcome(optionID string) map[string]interface{} {
 	if optionID == "" {
 		return map[string]interface{}{"outcome": "cancelled"}
@@ -137,6 +154,7 @@ func (b *dshPermissionBridge) request(id interface{}, params map[string]interfac
 	b.mu.Lock()
 	open := b.open
 	b.mu.Unlock()
+	parentAllows, parentDecided := readonlySubagentAnswer(b.subagent, ask.Name)
 	switch {
 	case !open:
 		b.answer(id, "")
@@ -150,11 +168,45 @@ func (b *dshPermissionBridge) request(id interface{}, params map[string]interfac
 		note("permission_denied", "approval requested for a tool call Orbit has not received")
 		b.answer(id, dshRejectOnce)
 		return
+	case readonlySubagentRefusesEdit(b.subagent, ask.Name):
+		note("permission_denied", "a read-only SubAgent does not edit files")
+		b.answer(id, dshRejectOnce)
+		return
 	case !b.policy().Ask:
 		note("permission_denied", "Don't Ask refuses without asking")
 		b.answer(id, dshRejectOnce)
 		return
-	case b.policy().RoutineEscalations && dshAutoRoutineEscalation(ask, b.workspace):
+	case parentDecided && !parentAllows:
+		note("permission_denied", "the parent session's mode refuses without asking")
+		b.answer(id, dshRejectOnce)
+		return
+	case parentDecided:
+		b.mu.Lock()
+		allowed := b.open
+		if allowed {
+			b.answer(id, dshAllowOnce)
+		} else {
+			b.answer(id, "")
+		}
+		b.mu.Unlock()
+		if allowed {
+			note("permission_auto_allowed", "the parent session's mode allows it")
+		}
+		return
+	case b.policy().RoutineEscalations && dshAutoUploadsEdit(ask, b.workspace, b.uploads):
+		b.mu.Lock()
+		allowed := b.open
+		if allowed {
+			b.answer(id, dshAllowOnce)
+		} else {
+			b.answer(id, "")
+		}
+		b.mu.Unlock()
+		if allowed {
+			note("permission_auto_allowed", "Auto allows an edit in the session's uploads directory")
+		}
+		return
+	case b.policy().RoutineEscalations && dshAutoRoutineEscalation(ask, b.workspace, b.uploads):
 		// Allowed here, without a card, under the same lock as any other allow.
 		b.mu.Lock()
 		allowed := b.open
@@ -238,8 +290,8 @@ func bridgeDshPermission(ctx context.Context, t *Transport, sessionID string, as
 // temporary directory, and it is none of the high-impact commands Codex's Auto also leaves to a
 // person (codexAutoApproval: pushes, fetches, installs, remote shells, inline interpreters, secret
 // files, recursive deletes). Any other tool, or a command this cannot read, still asks.
-func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string) bool {
-	if ask.Name != "bash" || !filepath.IsAbs(workspace) {
+func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string, extraRoots ...string) bool {
+	if !dshShellTool(ask.Name) || !filepath.IsAbs(workspace) {
 		return false
 	}
 	input := mapValue(ask.Input)
@@ -255,9 +307,37 @@ func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string) bool {
 		cwd = filepath.Clean(dir)
 	}
 	allowed, decided := codexAutoApproval(codexApprovalRequest{}, map[string]interface{}{"command": command, "cwd": cwd},
-		codexAutoApprovalContext{workspaceRoots: []string{workspace}})
+		codexAutoApprovalContext{workspaceRoots: append([]string{workspace}, nonEmptyStrings(extraRoots...)...)})
 	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
-		dshCommandStaysInWorkspace(command, cwd, workspace)
+		dshCommandStaysInWorkspace(command, cwd, workspace, extraRoots...)
+}
+
+// dshShellTool reports dsh's shell tool by the name its calls carry: bash, and on a Windows runner pwsh, which
+// dsh 0.2.0-rc.2 gives a session there in its place (@deepseek-ai/dsh-tool-pwsh, the same arguments). A pwsh
+// command is PowerShell, which only a Windows runner's guard reads (codexCommandInPowerShellHere).
+func dshShellTool(name string) bool {
+	return name == "bash" || name == "pwsh" && runtime.GOOS == "windows"
+}
+
+// dshAutoUploadsEdit reports whether one escalated write or edit by dsh's own file tools targets a file in the
+// session's uploads directory, once links are resolved. dsh's file sandbox grants only the workspace and the temp
+// areas, with no setting for another root; approving the escalation widens that one file operation, nothing else.
+func dshAutoUploadsEdit(ask dshPermissionAsk, workspace, uploads string) bool {
+	if ask.Name != "write" && ask.Name != "edit" {
+		return false
+	}
+	input := mapValue(ask.Input)
+	path := firstString(input, "file_path")
+	if path == "" || firstString(input, "sandbox_permissions") == "" {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		if !filepath.IsAbs(workspace) {
+			return false
+		}
+		path = filepath.Join(workspace, path)
+	}
+	return pathWithin(path, uploads) || pathWithinAny(path, driveGrantRoots())
 }
 
 // A container command is never a routine escalation: a test stack's docker runs unasked inside the
@@ -374,6 +454,10 @@ var (
 // whose dsh process still runs under the grants of an older launch reaches its cache (the owner's
 // sign-off on that boundary).
 func dshWritableRoots(workspace string) []string {
+	if runtime.GOOS == "windows" {
+		// No /tmp there: "/tmp" would name \tmp on the current drive, a directory nobody gave the session.
+		return []string{workspace, os.TempDir(), runnerCacheRoot()}
+	}
 	return []string{workspace, "/tmp", os.TempDir(), runnerCacheRoot()}
 }
 
@@ -382,7 +466,7 @@ func dshWritableRoots(workspace string) []string {
 // — and requires each to be in dshWritableRoots. It is not a shell parser: a word it cannot place
 // (a HOME path, an unknown variable, a .. that leaves) fails the command, so a misreading can only
 // ever lead to a card.
-func dshCommandStaysInWorkspace(command, cwd, workspace string) bool {
+func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...string) bool {
 	text, ok := dshWithoutHeredocBodies(command)
 	if !ok {
 		return false
@@ -394,13 +478,20 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string) bool {
 		return false
 	}
 	text = strings.NewReplacer("${PWD}", cwd, "$PWD", cwd).Replace(text)
-	roots := dshWritableRoots(workspace)
+	roots := append(dshWritableRoots(workspace), nonEmptyStrings(extraRoots...)...)
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n;|&<>()'\"`=", r) }) {
 		switch {
 		case strings.Contains(word, "://"):
 			continue // a URL, not a path
-		case strings.HasPrefix(word, "~"), strings.HasPrefix(word, "$") && strings.Contains(word, "/"):
+		case strings.HasPrefix(word, "~"), strings.HasPrefix(word, "$") && strings.ContainsAny(word, `/\`),
+			runtime.GOOS == "windows" && strings.Count(word, "%") >= 2: // %USERPROFILE%\x
 			return false
+		case dshWindowsPathWord(word):
+			// C:\x, C:/x, \\server\share: a Windows path, which only a Windows runner can place, and only a whole
+			// one (C:x and \x name a directory that depends on the drive's own current one).
+			if runtime.GOOS != "windows" || !filepath.IsAbs(word) || !codexPathWithinRoots(word, roots) {
+				return false
+			}
 		case strings.HasPrefix(word, "/"):
 			path := filepath.Clean(word)
 			if path == "/dev/null" || path == "/dev/stdout" || path == "/dev/stderr" || path == "/dev/stdin" ||
@@ -408,13 +499,23 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string) bool {
 				continue
 			}
 			return false
-		case word == ".." || strings.HasPrefix(word, "../") || strings.Contains(word, "/../") || strings.HasSuffix(word, "/.."):
+		case word == ".." || strings.HasPrefix(word, "../") || strings.Contains(word, "/../") || strings.HasSuffix(word, "/..") ||
+			strings.HasPrefix(word, `..\`) || strings.Contains(word, `\..\`) || strings.HasSuffix(word, `\..`):
 			if !codexPathWithinRoots(filepath.Join(cwd, word), roots) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// dshWindowsPathWord reports a word that names a path the Windows way from outside the working directory: a drive
+// (C:\x, C:/x, C:x), a share (\\server\x) or the current drive's root (\x).
+func dshWindowsPathWord(word string) bool {
+	if len(word) >= 2 && word[1] == ':' && (word[0] >= 'A' && word[0] <= 'Z' || word[0] >= 'a' && word[0] <= 'z') {
+		return true
+	}
+	return strings.HasPrefix(word, `\`)
 }
 
 // dshWithoutHeredocBodies drops each here-document's body, so a commit message that mentions a

@@ -5,11 +5,11 @@ import { test } from 'node:test';
 
 import {
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import {
@@ -45,6 +45,7 @@ import {
   enqueueForDoneTask,
   integrationDedupeKey,
   integrationItemTitle,
+  settleDeliveredIdentityAfterFinish,
 } from './project-integration-job';
 import { configureProjectIntegration } from './project-integration-line';
 import { recordIntegrationFailure, recordPromotionApproval } from './project-open-item';
@@ -66,8 +67,8 @@ import '../test-support/dequeue-under-lease';
  * (`promotion_id`) and no task. Until this rule the only item a candidate closed on its way out was
  * the owner's approval card (`project_promotion.open_item_id`): superseded, declined, cancelled or
  * merged, its failures stayed OPEN — escalated to the owner about a candidate that no longer
- * existed, and counted by M-T11 against every later candidate of the project, so a project with
- * Automatic on merged nothing by itself again. And a result that came back for a candidate that had
+ * existed, and counted by M-T11 against every later candidate of the project, so the project
+ * merged nothing by itself again. And a result that came back for a candidate that had
  * already ended was dropped by the promotion and still opened its failure.
  *
  * Seen on 2026-10-02 in 「项目收尾重做」: a CHECK_PROMOTION that timed out opened an
@@ -84,7 +85,7 @@ import '../test-support/dequeue-under-lease';
  *  (3) the owner declining a BLOCKED candidate: its failure is RESOLVED / PROMOTION_MOVED_ON /
  *      PLATFORM, and its approval card still says the owner declined it;
  *  (4) a merge the owner called back: the CHECK_FAILED its landing reports afterwards opens nothing;
- *  (5) BLOCKED → fixed → superseded → MERGED with Automatic on: the candidate that replaced the
+ *  (5) BLOCKED → fixed → superseded → MERGED: the candidate that replaced the
  *      blocked one is merged by itself — M-T11 no longer counts the old failure — and the project
  *      ends with no open item about any of its candidates.
  *
@@ -119,6 +120,8 @@ function verifyDisposableDatabase(): Promise<void> {
 /** What a runner of this build says about itself: it claims integration jobs, and it hands a moved
  *  main back instead of re-checking it on an automatic landing. */
 const CAPABLE = [INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND];
+/** A runner from before promotion-automatic-land/v1: a clean check it ran opens the owner's card. */
+const OLDER = [INTEGRATION_JOB_CLAIM];
 
 // The commits the simulated runner reports. Distinct, so an assertion that picked up the wrong one
 // fails on the value instead of passing on a coincidence.
@@ -227,12 +230,13 @@ interface World {
 
 /**
  * One project in a repository, integrating on the line named, with a coordinator conversation
- * between turns and the owner's Automatic setting as given.
+ * between turns, and a runner whose row declares `capabilities` (CAPABLE unless given): that row is
+ * what the promotion decision reads.
  */
 async function world(
   stack: Stack,
   label: string,
-  options: { line: 'PROJECT_BRANCH' | 'MAIN'; automatic: boolean },
+  options: { line: 'PROJECT_BRANCH' | 'MAIN'; capabilities?: string[] },
 ): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -250,7 +254,7 @@ async function world(
       name: `${label}-runner`,
       tokenHash: `hash-${runnerId}`,
       status: RunnerStatus.ONLINE,
-      capabilities: CAPABLE,
+      capabilities: options.capabilities ?? CAPABLE,
       capabilitiesReportedAt: new Date(),
       lastHeartbeatAt: new Date(),
     },
@@ -276,7 +280,7 @@ async function world(
       title: `coordinator: ${label}`,
       prompt: `coordinator: ${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,
@@ -300,7 +304,6 @@ async function world(
       ownerId,
       title: `${label} project`,
       goal: 'a todo in front of anybody is about something that is still in the way',
-      coordinatorEnabled: options.automatic,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -331,6 +334,7 @@ async function doneCodeTask(stack: Stack, w: World, label: string): Promise<stri
   });
   const sessionId = randomUUID();
   const turnId = randomUUID();
+  const finishedAt = new Date(Date.now() - 60_000);
   await db.session.create({
     data: {
       id: sessionId,
@@ -342,13 +346,10 @@ async function doneCodeTask(stack: Stack, w: World, label: string): Promise<stri
       title,
       prompt: title,
       provider: 'claude',
-      status: RunStatus.RUNNING,
+      turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
       startedAt: new Date(),
-      // The task's work has stopped moving (§2.6 J-T1a): a minute ago, so every claim that follows
-      // is unambiguously later than it.
-      finishedAt: new Date(Date.now() - 60_000),
       branch: `orbit/${label}`,
       isolationStatus: 'worktree',
       baseSha: 'b'.repeat(40),
@@ -390,6 +391,15 @@ async function doneCodeTask(stack: Stack, w: World, label: string): Promise<stri
   });
   const task = await db.task.findUniqueOrThrow({ where: { id: declared.id }, select: { status: true } });
   assert.equal(task.status, TaskStatus.DONE, 'the acceptance command agreed');
+  // The task's work stopped a minute ago (§2.6 J-T1a), before any integration claim.
+  await db.$transaction(async (tx) => {
+    const finished = await tx.session.update({
+      where: { id: sessionId },
+      data: { turnState: null, finishedAt},
+      select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
+    });
+    await settleDeliveredIdentityAfterFinish(tx, finished);
+  });
   return declared.id;
 }
 
@@ -571,7 +581,7 @@ test('(1) a BLOCKED candidate superseded by a new landing takes its failure with
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'superseded', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'superseded', { line: 'PROJECT_BRANCH' });
       const blocked = await blockedCandidate(stack, w);
 
       // Two more tasks finish: the fix, which lands, and one whose own landing conflicts — an item
@@ -622,7 +632,7 @@ test('(2) the refile path: a candidate retired because its check looked at a bra
       // A MAIN line, so a DONE offers the task branch itself (M-F2) — promotion-candidate-freeze's
       // case (2): the work started on one branch and ended on another, and the DONE froze the retry
       // created beside it, which carries nothing.
-      const w = await world(stack, 'refiled', { line: 'MAIN', automatic: false });
+      const w = await world(stack, 'refiled', { line: 'MAIN' });
       const taskId = randomUUID();
       await stack.db.task.create({
         data: {
@@ -653,7 +663,7 @@ test('(2) the refile path: a candidate retired because its check looked at a bra
             branch,
             isolationStatus: 'worktree',
             createdAt,
-            status: RunStatus.SUCCEEDED,
+            turnState: null, 
             finishedAt,
             worktreeBranch: branch,
             worktreeDirty: false,
@@ -723,7 +733,7 @@ test('(3) the owner declining a BLOCKED candidate closes its failure, and its ca
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'declined', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'declined', { line: 'PROJECT_BRANCH' });
       const blocked = await blockedCandidate(stack, w);
 
       // The one row no door writes today: an approval card still open beside a BLOCKED candidate's
@@ -770,7 +780,8 @@ test('(4) a cancel asked of a landing that is still reporting is settled by its 
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'cancelled', { line: 'PROJECT_BRANCH', automatic: false });
+      // An older runner checks the candidate, so its clean check opens the owner's card to confirm.
+      const w = await world(stack, 'cancelled', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       await landOnLine(stack, w, `${w.label}-first`, LINE_BEFORE, LINE_FIRST, LINE_FIRST_TREE);
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
       await report(stack, w, check, cleanCheck(LINE_FIRST));
@@ -813,13 +824,13 @@ test('(4) a cancel asked of a landing that is still reporting is settled by its 
     }
   });
 
-// ── (5) BLOCKED → fixed → superseded → MERGED, with Automatic on ───────────────────────────────
+// ── (5) BLOCKED → fixed → superseded → MERGED ───────────────────────────────────────────────────
 
-test('(5) BLOCKED → fixed → superseded → MERGED with Automatic on: merged by itself, and nothing about a candidate is left open',
+test('(5) BLOCKED → fixed → superseded → MERGED: merged by itself, and nothing about a candidate is left open',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'fixed', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'fixed', { line: 'PROJECT_BRANCH' });
       const blocked = await blockedCandidate(stack, w);
       assert.equal(await openIntegrationItems(stack.db, w.projectId), 1,
         'while it stands, the failure is one M-T11 counts against every merge of this project');

@@ -18,22 +18,27 @@ const account = () => ({ id: USER_ID, email: 'owner@example.test', preferences, 
 /** `GET /users/me`, as every client reads the preferences back. */
 const me = () => fetch(`${baseUrl}/users/me`, { headers: { authorization: 'Bearer signed-in' } });
 
+const prisma = {
+  user: {
+    findUnique: async () => account(),
+    update: async (args: { where: unknown; data: { preferences: Record<string, unknown> } }) => {
+      writes.push({ where: args.where, data: args.data });
+      preferences = args.data.preferences;
+      return account();
+    },
+  },
+  // The PATCH reads the row it updates under a lock, inside one transaction (users.controller.ts).
+  $queryRaw: async () => [{ preferences }],
+  $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(prisma),
+};
+
 @Module({
   controllers: [UsersController],
   providers: [
     JwtAuthGuard,
     Reflector,
     { provide: JwtService, useValue: { verifyAsync: async () => ({ sub: USER_ID }) } },
-    { provide: PrismaService, useValue: {
-      user: {
-        findUnique: async () => account(),
-        update: async (args: { where: unknown; data: { preferences: Record<string, unknown> } }) => {
-          writes.push({ where: args.where, data: args.data });
-          preferences = args.data.preferences;
-          return account();
-        },
-      },
-    } },
+    { provide: PrismaService, useValue: prisma },
   ],
 })
 class PreferencesModule {}
@@ -96,6 +101,55 @@ test('the session-recap switch writes only when sent, and absent stays absent', 
   assert.equal(malformed.status, 400, await malformed.text());
   // The rejected write changed nothing: the account is still opted out.
   assert.equal(preferences.recaps, false);
+});
+
+test('cardFreeTaskCreates: a whole number from 0 to 50 persists, absent stays absent, null resets, anything else is refused', async (t) => {
+  const patch = await boot(t);
+  const unrelated = await patch({ recaps: true });
+  assert.equal(unrelated.status, 200, await unrelated.text());
+  assert.equal('cardFreeTaskCreates' in preferences, false);
+
+  for (const value of [0, 12, 50]) {
+    const ok = await patch({ cardFreeTaskCreates: value });
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.equal(((await ok.json()) as { preferences: Record<string, unknown> }).preferences.cardFreeTaskCreates, value);
+  }
+  for (const value of [-1, 51, 2.5, '8']) {
+    const refused = await patch({ cardFreeTaskCreates: value });
+    assert.equal(refused.status, 400, `${JSON.stringify(value)}: ${await refused.text()}`);
+  }
+  // The refused writes changed nothing.
+  assert.equal(preferences.cardFreeTaskCreates, 50);
+
+  // null is back to the default: the key goes.
+  const reset = await patch({ cardFreeTaskCreates: null });
+  assert.equal(reset.status, 200, await reset.text());
+  assert.equal('cardFreeTaskCreates' in preferences, false);
+});
+
+test('coordinatorLivenessWindowSeconds: account-level Dead-Man’s Switch window persists (300..604800), null resets, invalid refused', async (t) => {
+  const patch = await boot(t);
+  const unrelated = await patch({ recaps: true });
+  assert.equal(unrelated.status, 200, await unrelated.text());
+  assert.equal('coordinatorLivenessWindowSeconds' in preferences, false);
+
+  for (const value of [300, 1800, 604_800]) {
+    const ok = await patch({ coordinatorLivenessWindowSeconds: value });
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.equal(
+      ((await ok.json()) as { preferences: Record<string, unknown> }).preferences.coordinatorLivenessWindowSeconds,
+      value,
+    );
+  }
+  for (const value of [0, 299, 604_801, 600.5, '7200']) {
+    const refused = await patch({ coordinatorLivenessWindowSeconds: value });
+    assert.equal(refused.status, 400, `${JSON.stringify(value)}: ${await refused.text()}`);
+  }
+  assert.equal(preferences.coordinatorLivenessWindowSeconds, 604_800);
+
+  const reset = await patch({ coordinatorLivenessWindowSeconds: null });
+  assert.equal(reset.status, 200, await reset.text());
+  assert.equal('coordinatorLivenessWindowSeconds' in preferences, false);
 });
 
 test('model preferences reject malformed maps and unauthenticated writes', async (t) => {

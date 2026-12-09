@@ -21,6 +21,7 @@ import {
   type OpenItemFacts,
   type OpenItemHandling,
   type OpenItemOutcome,
+  type OpenItemWorkSession,
   type ProjectDoneNotReadyBody,
   type ProjectClosedQuestion,
   type ProjectDoneRequestDeclineBody,
@@ -35,12 +36,14 @@ import {
   type ProjectRulingView,
   type RequestProjectDoneBody,
   type OwnerCardTranslation,
+  type ProjectAccountWait,
   type ProjectSignInWait,
   type TaskSignInHold,
   RunEventType,
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { validateLandingPolicyInput } from './project-landing-policy';
 import { recordProjectRuling, writeAutoRuling } from './project-ruling';
 import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
@@ -75,7 +78,6 @@ import {
   QuestionNotAskable,
   SESSION_ENDING_SELECT,
   TASK_FAILURE_CHAIN_LIMIT,
-  conversationIsDown,
   conversationIsOver,
   coordinatorQuestion,
   deliveryReviewDetailLine,
@@ -94,6 +96,12 @@ import {
   landingLineOf,
   openItemMessage,
   openItemOwed,
+  inWorkSessionHands,
+  readOpenItemWorkSessions,
+  handBackLandingFix,
+  type LandingFixReturnReason,
+  OPEN_ITEM_WITH_WORK_SESSION,
+  OPEN_ITEM_WITH_WORK_SESSION_MESSAGE,
   openItemVisible,
   openItemTurnId,
   openItemsNoLongerOwed,
@@ -103,9 +111,23 @@ import {
   sessionHasEnded,
 } from './project-open-item';
 import { escalatesAt } from './open-item-escalation.service';
+import {
+  coordinatorLivenessWindowSecondsOf,
+  deadMansSwitchOf,
+  type CoordinatorHealthReason,
+  type DeadMansSwitchEscalation,
+} from './coordinator-health';
+import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { canonicalJson } from './canonical-json';
 import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
+import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
 import {
+  candidateFailurePayloadOf,
+  candidateLandingFixMessage,
+} from './landing-fix-handoff';
+import { platformTurnRevives } from '../sessions/platform-turn-revival';
+import {
+  DELIVERED_IDENTITY_CLEARED,
   LandingRetryFailureClass,
   SkippedMergeCheckRecord,
   endTimedOutLanding,
@@ -117,6 +139,7 @@ import {
 } from './project-integration-job';
 import {
   ProjectIntegrationView,
+  defaultProjectBranchOf,
   projectIntegrationView,
   readInFlightJobs,
   readProjectCodebase,
@@ -167,7 +190,14 @@ import {
   startRequestDetailLine,
   supersedeStaleStartRequest,
 } from './project-start-request';
+import {
+  ALWAYS_AUTOMATIC_SETTING,
+  PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE,
+  refuseAutomaticOff,
+} from './project-always-automatic';
 import { doorsForOpenItem, openItemDoorMessageNames, sourceJobForOpenItem } from './open-item-doors';
+import { lineSyncDedupeKey } from './line-sync-hold';
+import { uuidToBase62 } from '@orbit/shared';
 import {
   DONE_REQUEST_COORDINATOR_ONLY,
   DONE_REQUEST_DECLINE_NOTE_REQUIRED,
@@ -186,16 +216,8 @@ import {
   readDoneState,
   supersedeStaleDoneRequest,
 } from './project-done-request';
-
-/**
- * Who is asking for an item to be put in front of the project's coordinator conversation.
- *
- * `AUTOMATIC` is the platform: an item the coordinator owes, a drain finding one owed, an item
- * opened for a conversation. `OWNER` is the account owner's own press — `returnToCoordinator`, the
- * card's "Ask the coordinator again". The two differ in exactly one place and for one reason, the
- * coordinator switch; `deliver` is where that is spelled out.
- */
-export type DeliverAskedBy = 'AUTOMATIC' | 'OWNER';
+import { sessionHeldSql } from '../common/session-release';
+import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL, isInFlightJobState } from './in-flight-job-states';
 
 /** Only the project's coordinator conversation may put a question to the owner (§5.2 R8). */
 export const ASK_OWNER_COORDINATOR_ONLY = 'ASK_OWNER_COORDINATOR_ONLY';
@@ -285,6 +307,11 @@ const HAND_CLOSABLE_RESOLUTIONS: Readonly<Record<string, 'HANDLED' | 'WITHDRAWN'
  * takes it, so the set drains itself; the next binding, or the next turn end, picks up the rest.
  */
 const ANSWERS_RECONSIDERED_PER_BINDING = 50;
+
+/** Revision 42 (§12.7): the row is in its task's own work session's hands — offered and not handed back. */
+function heldBySession(row: Pick<OpenItemRow, 'workSession'>): boolean {
+  return row.workSession != null && row.workSession.returnedAt === undefined;
+}
 
 /** One exception item, as a reader of the project sees it (§4.8). */
 export interface OpenItemRow {
@@ -395,6 +422,15 @@ export interface OpenItemRow {
    *  of "no one acted on this". False on a settled row: nothing is asked of one. Optional for
    *  rolling-version readers, which read its absence as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (§8.2, R6), when escalated by coordinator health. */
+  deadMansSwitch?: DeadMansSwitchEscalation<string> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
+  /** The task's own work session the failure went to first (revision 42, §12.7), whether it still holds it or
+   *  handed it back; null for an item never offered to one. */
+  workSession: OpenItemWorkSession<Date> | null;
 }
 
 /** A question filed, as `ask_owner` answers its caller (§5.2 R7). */
@@ -418,7 +454,7 @@ export interface OpenItemReturned {
   assignee: 'COORDINATOR';
   /** The wait starts over, which is the whole of what "ask again" gives the coordinator. */
   waitingSince: Date;
-  escalateAt: Date;
+  escalateAt: Date | null;
 }
 
 /** The durable result of a coordinator deliberately handing an open item to the owner. */
@@ -557,6 +593,9 @@ export interface TaskIntegrationStop {
 export interface ProjectOpenItems {
   needsYou: OpenItemRow[];
   withCoordinator: OpenItemRow[];
+  /** "Being fixed by its session" (revision 42, §12.7): the landing failures in their task's own work session's
+   *  hands — nobody's Needs you, and not the coordinator's yet. */
+  withWorkSession: OpenItemRow[];
   startRequest: OpenItemRow | null;
   doneRequest: OpenItemRow | null;
   latestDoneRequestDecline: { note: string; declinedAt: Date } | null;
@@ -567,6 +606,37 @@ export interface ProjectOpenItems {
   mainBranch: string | null;
   /** The sign-ins the project's held tasks wait for, one per runner and engine (`projectSignInWaits`). */
   signIns: ProjectSignInWait[];
+  /** The tasks held because no account can run them, as one row (`projectAccountWait`). */
+  accountWait: ProjectAccountWait<Date> | null;
+}
+
+/** The hold of one task, as the project row needs it (TasksService.accountHolds). */
+import type { ModelRoutingHold } from '../tasks/model-routing';
+export interface AccountHoldRead {
+  kind: ModelRoutingHold['kind'];
+  reason: string;
+  /** Null: a hold with no end known (a tier hold, model-routing.ts tierHold). */
+  until: string | null;
+}
+
+/**
+ * The project's holds as its one Needs you row, over the sentence of the hold that lifts first: "N tasks wait for an
+ * account", "N tasks wait for a model tier" when every one is a tier wait, or both named. Null when no task is held.
+ */
+export function projectAccountWait(holds: ReadonlyMap<string, AccountHoldRead>): ProjectAccountWait<Date> | null {
+  if (holds.size === 0) return null;
+  // A hold with no end known sorts last: the row quotes the one that lifts first.
+  const first = [...holds.values()].sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9'))[0];
+  const n = holds.size;
+  const tiers = [...holds.values()].filter((hold) => hold.kind === 'MODEL_TIER_UNAVAILABLE').length;
+  const what = tiers === n ? 'a model tier' : tiers === 0 ? 'an account' : 'an account or a model tier';
+  return {
+    kind: tiers === n ? 'MODEL_TIER_UNAVAILABLE' : 'ACCOUNT_NEEDS_ACTION',
+    taskIds: [...holds.keys()],
+    title: n === 1 ? `1 task waits for ${what}` : `${n} tasks wait for ${what}`,
+    detailLine: first.reason,
+    until: first.until ? new Date(first.until) : null,
+  };
 }
 
 /** The one read of TasksService this service makes: the sweep's signed-out holds (TasksService.signInHolds). */
@@ -616,6 +686,42 @@ const CLOSED_QUESTIONS_SHOWN = 50;
 /** The item stopped being owed to the coordinator while its turn was being written. */
 class OpenItemNoLongerOwed extends Error {}
 
+/** The item left the work session's hands, or its task left DONE, while the landing-fix turn was being
+ *  written: nothing is delivered, and whatever moved it decides what happens next. */
+class LandingFixNoLongerOwed extends Error {}
+
+/** The work session ended some other way than with its task's DONE (§12.5 W6, R3): it is not revived. */
+class LandingFixSessionEnded extends Error {}
+
+export type { LandingFixReturnReason } from './project-open-item';
+
+/**
+ * The resume refusals (`session-recovery.ts`) that say the session cannot get its runner, or cannot be run again at all
+ * (R3: the same runner or none): the round fails, TURN_FAILED. Trash and an end in progress are a person's, SESSION_ENDED.
+ */
+const RESUME_REFUSED_TURN_FAILED: ReadonlySet<string> = new Set([
+  'NO_RUNNER', 'RUNNER_OFFLINE', 'NOT_STARTED', 'MISSING_CONTEXT', 'NOT_TERMINAL',
+]);
+
+/** How many times `offerLandingFix` offers a turn refused with a 409 that is no answer about the session (a row
+ *  being written a moment), and how long it waits before the next, times the attempt, before handing it back. */
+const LANDING_FIX_DELIVERY_ATTEMPTS = 3;
+const LANDING_FIX_RETRY_MS = 200;
+
+/** Which hand-back a refused landing-fix delivery is (W7, R3), or null for a refusal that is no answer about the
+ *  session — a lock held a moment, a key with other words — which `offerLandingFix` retries, then hands back. */
+function landingFixRefusalReturn(error: unknown): LandingFixReturnReason | null {
+  if (error instanceof LandingFixSessionEnded || error instanceof SessionNotSendable || error instanceof NotFoundException) {
+    return 'SESSION_ENDED';
+  }
+  if (!(error instanceof HttpException)) return null;
+  const body = error.getResponse() as { code?: unknown; resumeBlockedReason?: unknown } | string;
+  if (typeof body !== 'object' || body === null) return null;
+  if (body.code === 'MANAGED_RUNNER_FAILED') return 'TURN_FAILED';
+  if (typeof body.resumeBlockedReason !== 'string') return null;
+  return RESUME_REFUSED_TURN_FAILED.has(body.resumeBlockedReason) ? 'TURN_FAILED' : 'SESSION_ENDED';
+}
+
 /** The open-item kinds whose card is translated for the owner (Settings › Translation), and which of the payload's
  *  fields are the agent's words (sessions/card-translation.ts). */
 const TRANSLATED_ITEM_FIELDS: Readonly<Partial<Record<string, CardFields>>> = {
@@ -631,6 +737,17 @@ function itemTranslatedFields(kind: string, handoverNote: string | null | undefi
   if (!handoverNote?.trim()) return fields;
   return { ...fields, handoverNote: true };
 }
+
+/** W9 (revision 42, §12.5): the coordinator's and owner's resolve and retry doors refuse an item in its
+ *  task's own work session's hands. */
+function withWorkSession(): ConflictException {
+  return new ConflictException({ code: OPEN_ITEM_WITH_WORK_SESSION, message: OPEN_ITEM_WITH_WORK_SESSION_MESSAGE });
+}
+
+/** The rows a hand-close may write: not offered to a work session, or handed back from it (W9). */
+const NOT_WITH_WORK_SESSION = {
+  OR: [{ workSessionOfferedAt: null }, { workSessionReturnedAt: { not: null } }],
+} satisfies Prisma.ProjectOpenItemWhereInput;
 
 /**
  * Exception items after the fact that opened them has committed: delivering them to the project's
@@ -689,6 +806,28 @@ export class ProjectOpenItemService {
     return reader ? reader.signInHolds(ownerId, scope) : new Map();
   }
 
+  /** `accountHold` of each of these tasks (TasksService.accountHoldsFor), for a project's task rows; none without a reader. */
+  async accountHoldsFor(ownerId: string, taskIds: readonly string[]): Promise<Map<string, ModelRoutingHold>> {
+    try {
+      const { TasksService } = await import('../tasks/tasks.service.js');
+      const tasks = this.moduleRef?.get(TasksService, { strict: false });
+      return tasks ? await tasks.accountHoldsFor(ownerId, taskIds) : new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** The project's tasks held for an account (TasksService.accountHolds), one row; none when no reader is reachable. */
+  private async accountWait(ownerId: string, projectId: string): Promise<ProjectAccountWait<Date> | null> {
+    try {
+      const { TasksService } = await import('../tasks/tasks.service.js');
+      const tasks = this.moduleRef?.get(TasksService, { strict: false });
+      return tasks ? projectAccountWait(await tasks.accountHolds(ownerId, projectId)) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The project's sign-in waits, one per runner and engine. */
   private async signInWaits(ownerId: string, projectId: string): Promise<ProjectSignInWait[]> {
     return projectSignInWaits(await this.signInHolds(ownerId, Prisma.sql`t.project_id = ${projectId}::uuid`));
@@ -721,6 +860,8 @@ export class ProjectOpenItemService {
       const mine = await this.prisma.projectOpenItem.findMany({
         where: {
           taskId: { in: ids }, state: 'OPEN', assignee: 'OWNER', kind: { not: LANDED_WITHOUT_CONFIRMATION_KIND },
+          // W5: an item in the task's own work session's hands asks nothing of the owner yet.
+          OR: [{ workSessionOfferedAt: null }, { workSessionReturnedAt: { not: null } }],
         },
         select: { id: true },
         orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
@@ -742,7 +883,12 @@ export class ProjectOpenItemService {
     if (ids.length === 0) return;
     await this.guarded('deliverForItems', async () => {
       const owed = await this.prisma.projectOpenItem.findMany({
-        where: { id: { in: ids }, state: 'OPEN', assignee: 'COORDINATOR' },
+        where: {
+          id: { in: ids },
+          state: 'OPEN',
+          // W5: an item handed to its task's own work session goes to that session (`deliver`'s seam).
+          OR: [{ assignee: 'COORDINATOR' }, { workSessionOfferedAt: { not: null }, workSessionReturnedAt: null }],
+        },
         select: { id: true },
         orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
       });
@@ -787,9 +933,9 @@ export class ProjectOpenItemService {
       await this.resolveByFact(owed.map((item) => item.taskId));
       const project = await this.prisma.project.findUnique({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
-      const sessionId = project?.coordinatorEnabled ? project.coordinatorSessionId : null;
+      const sessionId = project?.coordinatorSessionId ?? null;
       const sent = sessionId
         ? await this.prisma.projectOpenItemDelivery.findMany({
             where: {
@@ -810,6 +956,252 @@ export class ProjectOpenItemService {
   }
 
   /**
+   * W6 (§12.5, revision 42, ruling R3): deliver the `landing-fix:v1:<jobId>` turn to the work session an
+   * item was handed to. Reached after the hand-off's J-T7 transaction has committed, through every
+   * delivery entry point (`deliverForItems` from the result route, `deliverOwed` as the backstop, and the
+   * session's own finish, `offerLandingFixesTo`), in place of the coordinator's delivery.
+   *
+   * The turn is the carrier G6 names: `createTurn` with NEXT_TURN for a session that is still open, and
+   * for one that ended because its task was done, the resume path `session_send`'s `resumeIfEnded` takes
+   * (`SessionsService.resume`), which revives it first — `createTurn` refuses an ended session before its
+   * hook runs. That is G6's one exception (`platformTurnRevives`): a session that ended any other way is
+   * not revived, and the item is handed back with SESSION_ENDED (W7, `returnLandingFix`).
+   *
+   * In the transaction that writes the turn (`acceptLandingFix`), R2: the task's delivered identity is
+   * cleared the way `task_reopen` clears it, so the finish of this session freezes it again from the work
+   * as it then stands (§10.5 O-L4 3). The task stays DONE: no epoch, no attempt generation, no evidence,
+   * no acceptance. The turn runs outside the project's task budget, which counts only tasks that are not
+   * DONE; and it is the work session's, so none of the coordinator's spend (§6.1) moves for it.
+   *
+   * Once: the turn row under its key is the receipt, so a delivery that finds it writes nothing — a
+   * session the turn revived, that ended again when its turn did, is not revived a second time.
+   */
+  async offerLandingFix(itemId: string, attempt = 1): Promise<void> {
+    const item = await this.prisma.projectOpenItem.findUnique({
+      where: { id: itemId },
+      select: {
+        id: true, state: true, ownerId: true, projectId: true, taskId: true, title: true, payload: true,
+        integrationJobId: true, workSessionId: true, workSessionOfferedAt: true, workSessionReturnedAt: true,
+      },
+    });
+    if (!item || item.state !== 'OPEN' || !inWorkSessionHands(item)) return;
+    const candidatePayload = item.integrationJobId ? null : candidateFailurePayloadOf(item.payload);
+    if (!item.workSessionId || (!item.integrationJobId && !candidatePayload)) return;
+    const sessionId = item.workSessionId;
+    // W7: a task reopened, cancelled, replaced or moved to another project since is TASK_MOVED_ON, whichever door
+    // moved it — the task-update transaction hands back what it sees, and this read is the backstop for the rest.
+    if (await this.taskMovedOn(item.projectId, sessionId)) {
+      await this.returnLandingFix(item.id, 'TASK_MOVED_ON');
+      return;
+    }
+    const resolveJobTurnId = () => {
+      if (!item.integrationJobId) return null;
+      const clientTurnId = landingFixTurnId(item.integrationJobId);
+      return clientTurnId;
+    };
+    const clientTurnId = resolveJobTurnId() ?? landingFixTurnId(candidatePayload!.candidateId);
+    const delivered = await this.prisma.conversationTurn.findUnique({
+      where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
+      select: { id: true },
+    });
+    if (delivered) return;
+    let content: string;
+    let attachmentIds: string[] = [];
+    if (item.integrationJobId) {
+      const facts = await readLandingFixFacts(this.prisma, {
+        integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
+      });
+      if (!facts) return;
+      content = landingFixMessage(facts);
+    } else {
+      content = candidateLandingFixMessage({
+        payload: candidatePayload!,
+        authorSessionId: sessionId,
+        clientTurnId,
+      });
+      // Frozen verifier evidence attachment IDs: SessionsService.assertLinkableAttachments copies each
+      // owner-scoped LANDING_VERIFIER attachment into `sessionId` under deterministic copy UUIDs
+      // (`resentAttachmentId`), keeping the verifier's original receipts immutable for G6 replay.
+      attachmentIds = candidatePayload!.evidenceFiles.map((file) => file.sourceId);
+    }
+
+    // The task is the work session's (W4 held it to the job's), which a MAIN line's candidate item names
+    // only through its candidate.
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { taskId: true, finishedAt: true, endReason: true, deletedAt: true, cancelRequestedAt: true },
+    });
+    if (!session) {
+      await this.returnLandingFix(item.id, 'SESSION_ENDED');
+      return;
+    }
+    if (!session.taskId || (item.taskId !== null && item.taskId !== session.taskId)) return;
+    const taskId = session.taskId;
+    // Ending because its task is done (parked-session-end.ts): its finish is a moment away, and the
+    // finish delivers this (`offerLandingFixesTo`), reviving it then.
+    if (this.endingForItsDone(session)) return;
+    const ended = session.finishedAt !== null || session.cancelRequestedAt !== null || session.deletedAt !== null;
+    if (ended && !platformTurnRevives(clientTurnId, session)) {
+      await this.returnLandingFix(item.id, 'SESSION_ENDED');
+      return;
+    }
+    const turn = {
+      clientTurnId,
+      content,
+      intent: 'NEXT_TURN' as const,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+    };
+    const participateSendTransaction = (tx: Prisma.TransactionClient) =>
+      this.acceptLandingFix(tx, { itemId: item.id, sessionId, taskId, clientTurnId });
+    try {
+      if (session.finishedAt !== null) {
+        await this.sessions.resume(item.ownerId, sessionId, turn, { participateSendTransaction });
+      } else {
+        await this.sessions.createTurn(item.ownerId, sessionId, turn, { participateSendTransaction });
+      }
+    } catch (error) {
+      if (error instanceof LandingFixNoLongerOwed) {
+        // Its task left DONE while the turn was being written, or the item left the session's hands.
+        if (await this.taskMovedOn(item.projectId, sessionId)) await this.returnLandingFix(item.id, 'TASK_MOVED_ON');
+        return;
+      }
+      // R3: a session ended some other way, or in Trash, is SESSION_ENDED; one whose runner it cannot get, or that
+      // cannot be run again, is TURN_FAILED. The identity was not cleared (the hook's write rolled back with the turn).
+      const reason = landingFixRefusalReturn(error);
+      if (reason) {
+        // Read again: a session caught on its way to its DONE's end is revived at its finish instead.
+        const now = await this.prisma.session.findUnique({
+          where: { id: sessionId },
+          select: { finishedAt: true, endReason: true, deletedAt: true, cancelRequestedAt: true },
+        });
+        if (now && this.endingForItsDone(now)) return;
+        await this.returnLandingFix(item.id, now ? reason : 'SESSION_ENDED');
+        return;
+      }
+      // A row being written right now (409): offered again from the top, a moment later.
+      if (error instanceof ConflictException && attempt < LANDING_FIX_DELIVERY_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, LANDING_FIX_RETRY_MS * attempt));
+        return this.offerLandingFix(itemId, attempt + 1);
+      }
+      // Anything else — a conflict that outlasted its retries, a turn the session door refuses outright (a message over
+      // its size limit), an error — is not delivered, and nothing would offer it again: the session has finished, and
+      // the coordinator's turn ends never reach an item in the session's hands. So it is handed back now (TURN_FAILED),
+      // with its escalation time, rather than held with no turn and every door refusing OPEN_ITEM_WITH_WORK_SESSION.
+      this.logger.warn(`landing fix ${clientTurnId} was not delivered to ${sessionId}, handed back: `
+        + `${error instanceof Error ? error.message : String(error)}`);
+      await this.returnLandingFix(item.id, 'TURN_FAILED');
+    }
+  }
+
+  /**
+   * After a work session's finish has committed: every item in its hands, offered again — its finish is where an end in
+   * progress is over — and every item the finish handed back from it (W7), delivered to the coordinator at once. A MAIN
+   * line's item names no task, so `deliverForTasks` would not find it. TASK_MOVED_ON is delivered to nobody.
+   */
+  async offerLandingFixesTo(sessionId: string): Promise<void> {
+    await this.guarded('offerLandingFixesTo', async () => {
+      const items = await this.prisma.projectOpenItem.findMany({
+        where: {
+          state: 'OPEN', workSessionId: sessionId, workSessionOfferedAt: { not: null },
+          OR: [
+            { workSessionReturnedAt: null },
+            { assignee: 'COORDINATOR', workSessionReturnReason: { not: 'TASK_MOVED_ON' } },
+          ],
+        },
+        select: { id: true, assignedAt: true, workSessionReturnedAt: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const item of items) {
+        if (item.workSessionReturnedAt === null) {
+          await this.offerLandingFix(item.id);
+          continue;
+        }
+        const sent = await this.prisma.projectOpenItemDelivery.findFirst({
+          where: { itemId: item.id, purpose: 'ITEM', clientTurnId: openItemTurnId(item.id, item.assignedAt) },
+          select: { itemId: true },
+        });
+        if (!sent) await this.deliver(item.id);
+      }
+    });
+  }
+
+  /**
+   * Whether the task this work session ran has moved on from the failed landing it holds (W7, TASK_MOVED_ON): no longer
+   * DONE (reopened, cancelled, failed), replaced by a successor, or no longer in the item's project.
+   */
+  private async taskMovedOn(projectId: string, sessionId: string): Promise<boolean> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { task: { select: { status: true, supersededByTaskId: true, projectId: true } } },
+    });
+    const task = session?.task;
+    if (!task) return false;
+    return task.status !== 'DONE' || task.supersededByTaskId !== null || task.projectId !== projectId;
+  }
+
+  private endingForItsDone(session: { finishedAt: Date | null; endReason: string | null; cancelRequestedAt: Date | null; deletedAt: Date | null }): boolean {
+    return session.finishedAt === null && session.cancelRequestedAt !== null && session.deletedAt === null
+      && session.endReason === 'task_done';
+  }
+
+  /**
+   * The landing-fix turn's own write, inside `createTurn`'s (or `resume`'s) transaction, under the session
+   * lock it holds and before the turn row: the item still in this session's hands and its task still DONE,
+   * the session not ended some other way (R3: `resume` would revive those too), and R2 — the task's
+   * delivered identity cleared, as `task_reopen` clears it, in the transaction the turn is written in. A
+   * refusal rolls the revive and the turn back with it.
+   */
+  private async acceptLandingFix(
+    tx: Prisma.TransactionClient,
+    input: { itemId: string; sessionId: string; taskId: string; clientTurnId: string },
+  ): Promise<void> {
+    const session = await tx.session.findUniqueOrThrow({
+      where: { id: input.sessionId },
+      select: { finishedAt: true, endReason: true, deletedAt: true, cancelRequestedAt: true },
+    });
+    if (session.deletedAt !== null) throw new LandingFixSessionEnded();
+    if (session.finishedAt !== null && !platformTurnRevives(input.clientTurnId, session)) {
+      throw new LandingFixSessionEnded();
+    }
+    // The task row (rank 50) before the item (rank 60), after the session this transaction holds (rank 30).
+    const cleared = await tx.task.updateMany({
+      where: { id: input.taskId, status: 'DONE' },
+      data: DELIVERED_IDENTITY_CLEARED,
+    });
+    if (cleared.count === 0) throw new LandingFixNoLongerOwed();
+    const [held] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "project_open_item"
+       WHERE "id" = ${input.itemId}::uuid
+         AND "state" = 'OPEN'
+         AND "work_session_id" = ${input.sessionId}::uuid
+         AND "work_session_offered_at" IS NOT NULL
+         AND "work_session_returned_at" IS NULL
+       FOR NO KEY UPDATE`);
+    if (!held) throw new LandingFixNoLongerOwed();
+  }
+
+  /**
+   * W7's hand-back (§12.5, W-T5) for the facts that are no session's finish: W6's delivery refused — SESSION_ENDED for
+   * a session gone, in Trash or ended some other way than with its task's DONE; TURN_FAILED for one whose runner it
+   * cannot get (R3) — and a task that moved on, TASK_MOVED_ON. The item leaves the work session's hands
+   * (`handBackLandingFix`: `work_session_returned_at`, the reason, `workSession` on the payload, `waiting_since` and
+   * `escalate_at` from now) and is delivered to the coordinator by X-D4 at once — except TASK_MOVED_ON, which §4.2's
+   * facts answer and nobody is told about.
+   *
+   * No identity to freeze again here: W6 clears it only in the transaction that writes the turn, so a refused delivery
+   * never cleared it, and a session that got the turn hands back at its finish, whose settlement freezes it first
+   * (`landAgainAfterLandingFix`).
+   */
+  async returnLandingFix(itemId: string, reason: LandingFixReturnReason): Promise<void> {
+    const written = await withTransactionRetry(
+      this.prisma,
+      (tx) => handBackLandingFix(tx, { itemId, reason }),
+      loggedRetry(this.logger, 'projectOpenItem.returnLandingFix'),
+    );
+    if (written && reason !== 'TASK_MOVED_ON') await this.deliver(itemId);
+  }
+
+  /**
    * Queue one item on the conversation that coordinates its project (§4.4 X-D1, X-D2).
    *
    * The conversation is read at THIS moment rather than when the item was opened: a project that
@@ -818,7 +1210,7 @@ export class ProjectOpenItemService {
    * gives when the item is opened, reached later. One that is only down (`conversationIsDown`)
    * keeps it, undelivered, until a turn of its own ends.
    */
-  async deliver(itemId: string, askedBy: DeliverAskedBy = 'AUTOMATIC'): Promise<void> {
+  async deliver(itemId: string): Promise<void> {
     const item = await this.prisma.projectOpenItem.findUnique({
       where: { id: itemId },
       select: {
@@ -835,10 +1227,24 @@ export class ProjectOpenItemService {
         ownerId: true,
         handlingJobId: true,
         integrationJobId: true,
-        project: { select: { coordinatorEnabled: true, coordinatorSessionId: true } },
+        workSessionOfferedAt: true,
+        workSessionReturnedAt: true,
+        workSessionReturnReason: true,
+        project: { select: { coordinatorSessionId: true } },
       },
     });
-    if (!item || item.state !== 'OPEN' || item.assignee !== 'COORDINATOR') return;
+    if (!item || item.state !== 'OPEN') return;
+    // W7: handed back because its task moved on — reopened, cancelled or replaced. §4.2's facts answer it, and nobody
+    // is told about it in the meantime.
+    if (item.workSessionReturnReason === 'TASK_MOVED_ON') return;
+    // Revision 42 (§12.5 W5, X-D4): an item in its task's own work session's hands is that session's,
+    // not the coordinator's, until it is handed back (W7) — whoever asks, and whichever assignee the
+    // item will have once it is handed back (W10).
+    if (inWorkSessionHands(item)) {
+      await this.offerLandingFix(item.id);
+      return;
+    }
+    if (item.assignee !== 'COORDINATOR') return;
     // H1 is a live hand-off, not a second delivery. A terminal handling job deliberately falls
     // through (the item may need a fresh decision), but QUEUED/RUNNING rows stay out of every
     // coordinator delivery entry point, including an owner's explicit "ask again" press.
@@ -847,45 +1253,25 @@ export class ProjectOpenItemService {
         where: { id: item.handlingJobId },
         select: { state: true },
       });
-      if (handling && (handling.state === 'QUEUED' || handling.state === 'RUNNING')) return;
+      if (handling && isInFlightJobState(handling.state)) return;
     }
-    // THE SWITCH DECIDES AUTOMATIC HAND-OVERS, AND ONLY THOSE. `coordinatorEnabled` is the owner
-    // saying the coordinator may not act on its own, and an item handed over by the platform is
-    // exactly that. The owner's own press is not: it is that same person saying "put this one in
-    // front of it", about one item, now — the authority is already theirs, and the switch stays
-    // theirs to use. So the press needs the conversation to exist and nothing else, which is what
-    // makes `ASK_COORDINATOR_AGAIN` a button rather than a treadmill: gated on the switch too, the
-    // press would land back on the owner on the next line (`handToOwner`, below) and the item would
-    // be exactly where it started — the clock the door's own comment used to refuse over.
-    const sessionId = askedBy === 'OWNER' || item.project.coordinatorEnabled
-      ? item.project.coordinatorSessionId
-      : null;
+    // Every project is Automatic (owner, 2026-12-04): the platform's hand-over and the owner's own
+    // "Ask the coordinator again" both put the item in front of the project's conversation, and a
+    // project with none hands it to the owner.
+    const sessionId = item.project.coordinatorSessionId;
     if (!sessionId) {
-      // A TURN THAT IS ALREADY WRITTEN IS NOT THE PLATFORM REACHING FOR A COORDINATOR. The switch
-      // decides THIS delivery; an item whose assignment has already been put in front of the
-      // project's conversation is not one of those — its turn exists (queued, or read and answered),
-      // and the consent that paid for it was spent when that turn was written: by the owner's own
-      // press, or by an automatic hand-over made while the switch was on. Handing it back here is a
-      // reader re-deciding an assignment nobody asked it to re-decide, and it is what made the press
-      // a treadmill with a longer stride than the one `returnToCoordinator` closed: press → the
-      // coordinator reads it → the next drain takes it back → press again (the account owner's
-      // report, 2026-09-22: the exemption held in the press's own call and nowhere else).
-      if (await this.carried(item.id, item.assignedAt, item.project.coordinatorSessionId)) return;
       await this.handToOwner(item.id, item.assignedAt, 'NO_COORDINATOR');
       return;
     }
+    // A platform delivery must not disarm an existing retry or revive a failed run.
+    const coordinator = await this.prisma.session.findUnique({
+      where: { id: sessionId }, select: COORDINATOR_PAUSE_SELECT,
+    });
+    if (coordinator && conversationIsPaused(coordinator)) return;
     const clientTurnId = openItemTurnId(item.id, item.assignedAt);
     const fixed = await this.landedFixesOf(item.id, item.integrationJobId);
-    // The owner's press onto a conversation that is only down (`conversationIsDown`) revives it, as
-    // a message in "Chat about this" would: the press was drawn because a message can reach it
-    // (`readCoordinatorReach`), and the owner is not the platform G6 keeps from reviving one. Every
-    // other delivery writes a turn on a live conversation and nothing else.
-    const revives = askedBy === 'OWNER' && await this.isDown(sessionId);
     try {
-      const send = revives
-        ? this.sessions.resume.bind(this.sessions)
-        : this.sessions.createTurn.bind(this.sessions);
-      const turn = await send(item.ownerId, sessionId, {
+      const turn = await this.sessions.createTurn(item.ownerId, sessionId, {
         clientTurnId,
         content: openItemMessage({
           id: item.id,
@@ -897,6 +1283,7 @@ export class ProjectOpenItemService {
           payload: item.payload,
           landedFixes: fixed.landedFixes,
           failedSourceSha: fixed.failedSourceSha,
+          workSessionReturnReason: item.workSessionReturnReason,
         }),
         intent: 'NEXT_TURN',
       }, {
@@ -906,7 +1293,7 @@ export class ProjectOpenItemService {
           assignedAt: item.assignedAt,
           sessionId,
           clientTurnId,
-        }, revives),
+        }),
       });
       // The turn the delivery row names. Written after the commit because the row is written inside
       // it, before the turn exists; a process that dies here leaves a delivery whose turn is found
@@ -941,12 +1328,6 @@ export class ProjectOpenItemService {
       }
       throw error;
     }
-  }
-
-  /** Whether this conversation is only down (`conversationIsDown`): FAILED, and nobody closed it. */
-  private async isDown(sessionId: string): Promise<boolean> {
-    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: SESSION_ENDING_SELECT });
-    return session != null && conversationIsDown(session);
   }
 
   /**
@@ -1003,10 +1384,8 @@ export class ProjectOpenItemService {
    * own run, a coordinator of some other project — is refused rather than filed under a project it
    * does not speak for.
    *
-   * The conversation, not the Automatic switch: a question is the coordinator asking the owner, not
-   * acting for them, and the switch says how far the coordinator may act on its own. Before a
-   * project starts is when a coordinator has the most to ask, and it asked nothing while this
-   * required the switch — which a project that has not started need not have on.
+   * The conversation and nothing else: a question is the coordinator asking the owner, not acting
+   * for them. Before a project starts is when a coordinator has the most to ask.
    */
   async askOwner(
     ownerId: string,
@@ -1018,7 +1397,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        exceptionEscalationSeconds: true,
+        owner: { select: { preferences: true } },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1074,9 +1453,9 @@ export class ProjectOpenItemService {
           payload: question as unknown as Prisma.InputJsonValue,
           waitingSince: now,
           assignedAt: now,
-          // Nowhere to escalate to — it is already the owner's. The window becomes their one reminder.
+          // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },
@@ -1157,8 +1536,7 @@ export class ProjectOpenItemService {
    *
    * Filed and returned at once, like a question: the owner answers on the "Start this project?"
    * card, and the coordinator is told when the project starts (`project-started.ts`). Only the
-   * conversation the project is coordinated from may ask — the conversation, not the Automatic
-   * switch, which is one of the settings being asked for — and only before the project has started.
+   * conversation the project is coordinated from may ask, and only before the project has started.
    *
    * One transaction under the project row (FOR NO KEY UPDATE, the lock the start door takes first):
    * a request and a start of the same project are ordered, so no request is filed about a project
@@ -1173,8 +1551,9 @@ export class ProjectOpenItemService {
    * warnings the owner could do nothing about was the experience being removed. So the stored
    * payload carries none, which is also what the two clients draw from.
    *
-   * Automatic left out is on: the owner's card opens with it on whatever is sent, and a coordinator
-   * that would keep it off says so in `why`. A main branch (`upstreamRef`) is kept as suggested, and
+   * Every project is Automatic: `automatic` left out or on files the request, and an off — from a
+   * runner that still has the argument — is a 409 `PROJECT_ALWAYS_AUTOMATIC` before anything is read
+   * (`project-always-automatic.ts`). A main branch (`upstreamRef`) is kept as suggested, and
    * left out suggests none: the card then opens on this project's own choice, or this account's last
    * for the repository, or main (L6).
    */
@@ -1184,6 +1563,7 @@ export class ProjectOpenItemService {
     actingSessionId: string | undefined,
     body: ProjectStartRequestBody,
   ): Promise<ProjectStartRequestFiled> {
+    refuseAutomaticOff(body, PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE);
     if (body.line === 'MAIN' && body.projectBranchName != null) {
       throw new BadRequestException(
         'a project that lands directly into main has no project branch to name',
@@ -1198,11 +1578,14 @@ export class ProjectOpenItemService {
         'why is required: the sentence the owner reads on the card about why the plan is ready',
       );
     }
+    const landingPolicy = body.landingPolicy !== undefined
+      ? validateLandingPolicyInput(body.landingPolicy)
+      : undefined;
     const settings: ProjectStartSettings = {
-      line: body.line,
+      ...(body.line !== undefined ? { line: body.line } : {}),
       ...(body.projectBranchName != null ? { projectBranchName: body.projectBranchName } : {}),
       ...(body.upstreamRef != null ? { upstreamRef: body.upstreamRef } : {}),
-      automatic: body.automatic ?? true,
+      ...ALWAYS_AUTOMATIC_SETTING,
       maxConcurrentTasks: body.maxConcurrentTasks,
       ...(body.landingCheckCommand !== undefined ? { landingCheckCommand: body.landingCheckCommand } : {}),
       ...(body.landingCheckTimeoutSeconds !== undefined
@@ -1214,6 +1597,7 @@ export class ProjectOpenItemService {
       ...(body.mergeCheckTimeoutSeconds !== undefined
         ? { mergeCheckTimeoutSeconds: body.mergeCheckTimeoutSeconds }
         : {}),
+      ...(landingPolicy !== undefined ? { landingPolicy } : {}),
     };
     const asking = actingSessionId?.trim();
     const filed = await withTransactionRetry(this.prisma, async (tx): Promise<ProjectStartRequestFiled> => {
@@ -1703,14 +2087,9 @@ export class ProjectOpenItemService {
    * has nobody to put the item in front of, so the delivery would hand it straight back and the
    * press would be a circle.
    *
-   * WHAT IT NO LONGER REFUSES, AND WHY. It used to refuse when `coordinatorEnabled` was off, on the
-   * same argument. That argument is about AUTOMATIC hand-overs (`deliver` spells it out): an item
-   * nobody pressed for belongs to the owner when the coordinator may not act. This press is not
-   * that — it is the owner, who owns the switch, putting one item in front of their own
-   * conversation — so the door asks for a conversation and the delivery carries the authority. The
-   * alternative was a card whose press is refused, or a card that hides the press and leaves the
-   * owner with nothing to do about an item that is theirs precisely because nobody else will take
-   * it (the account owner's report, 2026-09-22).
+   * WHAT IT NO LONGER REFUSES. It used to refuse when the project's Automatic switch was off (until
+   * the account owner's report of 2026-09-22); every project is Automatic now (2026-12-04), so the
+   * door asks for a conversation and nothing else.
    */
   async returnToCoordinator(
     ownerId: string,
@@ -1727,8 +2106,7 @@ export class ProjectOpenItemService {
         project: {
           select: {
             coordinatorSessionId: true,
-            coordinatorSession: { select: SESSION_ENDING_SELECT },
-            exceptionEscalationSeconds: true,
+            coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
           },
         },
       },
@@ -1787,15 +2165,9 @@ export class ProjectOpenItemService {
           + 'owner because nobody acted on it.',
       });
     }
-    // The conversation, not the switch: this press is the owner's own authority, so a project whose
-    // coordinator is switched off still has somewhere to put the item — what it needs is somebody to
-    // put it in front of (`deliver`, which this ends by calling with `OWNER`). What the switch does
-    // keep is every automatic hand-over: an item opened for a switched-off coordinator is the
-    // owner's from the start, and this refusal is what it was always about — a project with NO
-    // conversation at all, one that is over, or one no message can reach — the reading the card drew
-    // the press from (`readCoordinatorReach`), so a drawn press is never refused here and a hidden
-    // one would never have worked. A run that FAILED while its runner was away is only down: once
-    // the runner is back the delivery below revives it, as a message in "Chat about this" would.
+    // What the press needs is somebody to put the item in front of (`deliver`, which this ends by
+    // calling): this refusal is about a project with NO conversation at all, one that is over, or one
+    // that is permanently unreachable.
     const reach = await readCoordinatorReach(this.sessions, ownerId, item.project);
     if (!reach.askable) {
       throw new ConflictException({
@@ -1806,20 +2178,22 @@ export class ProjectOpenItemService {
       });
     }
     const now = new Date();
-    const escalateAt = new Date(now.getTime() + item.project.exceptionEscalationSeconds * 1_000);
-    const returned = await this.prisma.projectOpenItem.updateMany({
-      where: { id: itemId, state: 'OPEN', assignee: 'OWNER' },
-      data: {
-        assignee: 'COORDINATOR',
-        // Back where it started: nothing about it is anybody's exception now.
-        assigneeReason: 'DEFAULT',
-        assignedAt: now,
-        waitingSince: now,
-        escalateAt,
-        escalatedAt: null,
-      },
-    });
-    if (returned.count === 0) {
+    // The new assignment waits under the G3 Platform Dead-Man's Switch without a legacy frozen deadline.
+    const escalateAt = null;
+    const returned = await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "project_open_item"
+         SET "assignee" = 'COORDINATOR',
+             "assignee_reason" = 'DEFAULT',
+             "assigned_at" = ${now},
+             "waiting_since" = ${now},
+             "escalate_at" = NULL,
+             "escalated_at" = NULL,
+             "payload" = COALESCE("payload", '{}'::jsonb) - 'deadMansSwitch',
+             "updated_at" = now()
+       WHERE "id" = ${itemId}::uuid
+         AND "state" = 'OPEN'
+         AND "assignee" = 'OWNER'`);
+    if (returned === 0) {
       // The same item somebody else moved between the read and the write — the press answered a
       // state that had already changed, so it is told to read again rather than reporting a
       // hand-back it did not make.
@@ -1831,7 +2205,7 @@ export class ProjectOpenItemService {
     // §4.4 X-D4 (1), after the commit, and guarded: the item is the coordinator's from here whether
     // or not this process manages to tell it, and a delivery that fails is re-derived from the
     // committed row at the next drain point rather than costing the owner a 500.
-    await this.guarded('returnToCoordinator', () => this.deliver(itemId, 'OWNER'));
+    await this.guarded('returnToCoordinator', () => this.deliver(itemId));
     return { itemId, assignee: 'COORDINATOR', waitingSince: now, escalateAt };
   }
 
@@ -2006,6 +2380,8 @@ export class ProjectOpenItemService {
         // The cell the refusals below name the doors of, and what O-X1 asks about.
         promotionId: true,
         payload: true,
+        workSessionOfferedAt: true,
+        workSessionReturnedAt: true,
         project: { select: { coordinatorSessionId: true } },
       },
     });
@@ -2017,6 +2393,8 @@ export class ProjectOpenItemService {
         + 'answered by a fact or by somebody else, and a second press would write over that.',
     });
     if (item.state !== 'OPEN') throw notOpen();
+    // W9 (revision 42): while the task's own work session is fixing it, nobody closes it by hand.
+    if (inWorkSessionHands(item)) throw withWorkSession();
     const resolution = HAND_CLOSABLE_RESOLUTIONS[item.kind];
     if (!resolution) {
       throw new ConflictException({ code: OPEN_ITEM_HAS_ITS_OWN_DOOR, message: ownDoorRefusal(item) });
@@ -2059,12 +2437,10 @@ export class ProjectOpenItemService {
               + 'nobody acted and it escalated to them. Closing it is their press.',
           });
         }
-        // The conversation, not the switch — the reading `returnToCoordinator` and `deliver` spell
-        // out (§4.7). An item arrives on a coordinator either by an automatic hand-over the switch
-        // authorized or by the owner's own press, and once it is its assignee's, its assignee ends
-        // it: an assignment that cannot be closed is an item with no ending but its clock. Gated on
-        // the switch, an item handed to a switched-off coordinator could only be ended by the owner
-        // — the dead end the press was made exempt from the switch to avoid.
+        // The conversation the project is coordinated from (§4.7). An item arrives on a coordinator
+        // either by the platform's hand-over or by the owner's own press, and once it is its
+        // assignee's, its assignee ends it: an assignment that cannot be closed is an item with no
+        // ending but its clock.
         if (!sessionId || sessionId !== item.project.coordinatorSessionId) {
           throw new ForbiddenException({
             code: OPEN_ITEM_COORDINATOR_ONLY,
@@ -2090,7 +2466,7 @@ export class ProjectOpenItemService {
     }
 
     const settled = await this.prisma.projectOpenItem.updateMany({
-      where: { id: itemId, state: 'OPEN' },
+      where: { id: itemId, state: 'OPEN', ...NOT_WITH_WORK_SESSION },
       data: {
         state: 'RESOLVED',
         resolution,
@@ -2334,11 +2710,10 @@ export class ProjectOpenItemService {
            AND "project_id" = ${projectId}::uuid
          FOR NO KEY UPDATE`);
       if (!locked) throw new NotFoundException('task not found in this project');
-      // Read again under the lock: the pointer can rotate, and the switch can move, while the call
-      // was on its way here.
+      // Read again under the lock: the pointer can rotate while the call was on its way here.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestLanding = await tx.projectIntegrationJob.findFirst({
@@ -2346,8 +2721,17 @@ export class ProjectOpenItemService {
         orderBy: [{ generation: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, generation: true, state: true, checks: true, baselineRed: true, phase: true, sourceSha: true,
+          serialKey: true,
         },
       });
+      // docs/design/project-line-upstream-sync.md §4.2: a queued landing held behind the line-sync item goes ahead by
+      // itself once the sync lands, and the refusal names that item.
+      const lineSyncHold = newestLanding?.state === 'QUEUED'
+        ? await tx.projectOpenItem.findFirst({
+          where: { projectId, dedupeKey: lineSyncDedupeKey(newestLanding.serialKey), state: 'OPEN' },
+          select: { id: true },
+        })
+        : null;
       if (expectJobId && newestLanding?.id !== expectJobId) {
         throw new ConflictException({
           code: INTEGRATION_RETRY_NOT_APPLICABLE,
@@ -2361,9 +2745,15 @@ export class ProjectOpenItemService {
         : [];
       const openItems = await tx.projectOpenItem.findMany({
         where: { projectId, taskId, kind: { in: [...INTEGRATION_ITEM_KINDS] }, state: 'OPEN' },
-        select: { id: true, kind: true, assignee: true, assigneeReason: true, integrationJobId: true, payload: true },
+        select: {
+          id: true, kind: true, assignee: true, assigneeReason: true, integrationJobId: true, payload: true,
+          workSessionOfferedAt: true, workSessionReturnedAt: true,
+        },
         orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
       });
+      // W9 (revision 42): the task's own work session is fixing this landing; a rerun beside it would
+      // be a second fixer of the same failure.
+      if (openItems.some(inWorkSessionHands)) throw withWorkSession();
       const ownerBlockers = await tx.projectBlocker.findMany({
         where: { projectId, subjectType: 'TASK', subjectId: taskId, owner: 'USER', resolvedAt: null },
         select: { id: true, kind: true },
@@ -2374,11 +2764,11 @@ export class ProjectOpenItemService {
         : null;
       const decision = decideIntegrationRetry({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         taskStatus: locked.status,
         newestLanding: baselineFailure ?? (newestLanding && { ...newestLanding, timedOut: silent?.timedOut === true }),
         openItems,
         ownerBlockers,
+        heldByLineSync: lineSyncHold ? { itemId: uuidToBase62(lineSyncHold.id) } : null,
         // §3.1 M3: only a MAIN_SYNC conflict reads the branch tips, and only facts already on record.
         ...(newestLanding?.state === 'CONFLICT' && newestLanding.phase === 'MAIN_SYNC'
           ? {
@@ -2399,13 +2789,40 @@ export class ProjectOpenItemService {
       }
 
       if (baselineItem && baselineFailure) {
-        const queued = await tx.projectIntegrationJob.findFirstOrThrow({
+        // K5: the baseline result queued the next generation behind the hold, and this retry releases it. A task
+        // filed to fix the OPEN baseline item gets none — it is exempt from the hold — so when its own landing came
+        // back baseline-red under a new (U, T0), the retry queues that generation itself, as J-T1b reruns any other
+        // failure (2026-11-26: findFirstOrThrow here answered the coordinator 500 / P2025).
+        const held = await tx.projectIntegrationJob.findFirst({
           where: { taskId, kind: 'LAND_TASK', state: 'QUEUED' },
           orderBy: [{ generation: 'desc' }],
         });
-        const landing = queued.landingId
-          ? await tx.projectLanding.findUnique({ where: { id: queued.landingId }, select: { sessionId: true } })
+        const landing = held?.landingId
+          ? await tx.projectLanding.findUnique({ where: { id: held.landingId }, select: { sessionId: true } })
           : null;
+        const queued = held
+          ? { jobId: held.id, generation: held.generation, sourceRef: held.sourceRef,
+            landingSessionId: landing?.sessionId ?? null }
+          : await queueLandingRetry(tx, {
+            ownerId,
+            projectId,
+            taskId,
+            retry: {
+              ofJobId: baselineFailure.id,
+              failureClass: decision.failureClass,
+              reason,
+              requestedBySessionId: ownerRequester ? undefined : asking!,
+              requestedByUserId: ownerRequester ?? undefined,
+            },
+          });
+        if (!queued) {
+          throw new ConflictException({
+            code: INTEGRATION_RETRY_NOT_APPLICABLE,
+            message:
+              'the landing could not be queued: the task has no work branch to hand the line, or the '
+              + 'project no longer integrates on a branch of its own.',
+          });
+        }
         const closed = await tx.projectOpenItem.updateMany({
           where: { id: baselineItem.id, state: 'OPEN' },
           data: { state: 'RESOLVED', resolution: 'RETRIED', resolvedAt: new Date(),
@@ -2414,8 +2831,7 @@ export class ProjectOpenItemService {
             resolutionNote: reason },
         });
         if (closed.count === 0) throw new ConflictException('the baseline item is no longer open');
-        return { taskId, jobId: queued.id, generation: queued.generation, sourceRef: queued.sourceRef,
-          landingSessionId: landing?.sessionId ?? null, retryOfJobId: baselineFailure.id,
+        return { taskId, ...queued, retryOfJobId: baselineFailure.id,
           failureClass: decision.failureClass, reason, handlingItemIds: [] };
       }
       const queued = await queueLandingRetry(tx, {
@@ -2491,7 +2907,7 @@ export class ProjectOpenItemService {
   ): Promise<IntegrationRetriedView> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
-      select: { exceptionEscalationSeconds: true },
+      select: { exceptionEscalationSeconds: true, title: true },
     });
     if (!project) throw new NotFoundException('project not found');
     const [job] = await readInFlightJobs(this.prisma, projectId, jobId);
@@ -2522,6 +2938,7 @@ export class ProjectOpenItemService {
       ...(await readProjectIntegrationView(this.prisma, projectId, projectIntegrationView(
         await readProjectCodebase(this.prisma, projectId),
         project.exceptionEscalationSeconds,
+        { id: projectId, title: project.title },
       ))),
       landingSessionId: retried.landingSessionId,
     };
@@ -2581,7 +2998,7 @@ export class ProjectOpenItemService {
       // J3 allows at most one in-flight LAND_TASK per task; the newest is the one that would be
       // stopped, and a task with none has nothing for this door.
       const landing = await tx.projectIntegrationJob.findFirst({
-        where: { projectId, taskId, kind: 'LAND_TASK', state: { in: ['QUEUED', 'RUNNING'] } },
+        where: { projectId, taskId, kind: 'LAND_TASK', state: { in: [...IN_FLIGHT_JOB_STATES] } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, state: true, phase: true, progressProtocol: true,
@@ -2753,7 +3170,7 @@ export class ProjectOpenItemService {
       // on its way here, and a card answered for one coordinator is not another's to spend.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestLanding = await tx.projectIntegrationJob.findFirst({
@@ -2762,7 +3179,7 @@ export class ProjectOpenItemService {
         select: { id: true, generation: true, state: true, checks: true, phase: true },
       });
       if (ownerRequester && newestLanding
-        && (newestLanding.state === 'QUEUED' || newestLanding.state === 'RUNNING')) {
+        && isInFlightJobState(newestLanding.state)) {
         return this.skipInFlightLandingCheck(tx, {
           ownerId, projectId, taskId, taskStatus: locked.status, jobId: newestLanding.id, reason,
         });
@@ -2799,7 +3216,6 @@ export class ProjectOpenItemService {
       });
       const decision = decideIntegrationSkipCheck({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         taskStatus: locked.status,
         newestLanding,
         openItems,
@@ -2921,11 +3337,8 @@ export class ProjectOpenItemService {
     }
     // Rank 55 before the job row's rank-60 write, as the stop door takes it: this orders the stop
     // against a result or a DONE that would queue the next generation.
-    const [codebase] = await tx.$queryRaw<Array<{
-      landingCheckCommand: string | null; mergeCheckCommand: string | null;
-    }>>(Prisma.sql`
-      SELECT "landing_check_command" AS "landingCheckCommand",
-             "merge_check_command" AS "mergeCheckCommand"
+    await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
         FROM "project_codebase"
        WHERE "project_id" = ${projectId}::uuid AND "slot" = 'primary'
          FOR UPDATE`);
@@ -2937,11 +3350,7 @@ export class ProjectOpenItemService {
       },
     });
     if (!job) throw new NotFoundException('landing not found');
-    const refusal = inFlightSkipRefusal({
-      ...job,
-      landingCheckCommand: codebase?.landingCheckCommand ?? null,
-      mergeCheckCommand: codebase?.mergeCheckCommand ?? null,
-    });
+    const refusal = inFlightSkipRefusal(job);
     if (refusal) throw new ConflictException(refusal);
 
     const skippedCheck = { reason, approvedByUserId: ownerId, approvalId: null };
@@ -2997,10 +3406,10 @@ export class ProjectOpenItemService {
    * The same door as a task's landing, held to the same rules: a reason, the conversation the project
    * is coordinated from, refused while anything about the candidate is in flight, refused for a
    * conflict, and refused when an item about it is the account owner's — escalated, or theirs from
-   * birth in a project that is not Automatic (`decidePromotionRetry`). What it may rerun is the
-   * candidate's CHECK and nothing past it: a check that passes puts the candidate back in front of
-   * whoever confirms its merge — the owner's card, or the Automatic setting's own rule over a clean
-   * result (M-T11) — and this door is neither.
+   * birth in a project with no coordinator conversation (`decidePromotionRetry`). What it may rerun is
+   * the candidate's CHECK and nothing past it: a check that passes puts the candidate back in front of
+   * whoever confirms its merge — the owner's card, or the platform's own rule over a clean result
+   * (M-T11) — and this door is neither.
    *
    * WHAT IT WRITES. One transaction under the candidate row (FOR NO KEY UPDATE, the lock every other
    * writer of a candidate takes by updating it): the decision over the facts read under it, then the
@@ -3043,11 +3452,10 @@ export class ProjectOpenItemService {
            AND "owner_id" = ${ownerId}::uuid
          FOR NO KEY UPDATE`);
       if (!locked) throw new NotFoundException('promotion not found in this project');
-      // Read again under the lock: the pointer can rotate, and the switch can move, while the call
-      // was on its way here.
+      // Read again under the lock: the pointer can rotate while the call was on its way here.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestJob = await tx.projectIntegrationJob.findFirst({
@@ -3061,12 +3469,16 @@ export class ProjectOpenItemService {
         : [];
       const openItems = await tx.projectOpenItem.findMany({
         where: { projectId, promotionId, kind: { in: [...INTEGRATION_ITEM_KINDS] }, state: 'OPEN' },
-        select: { id: true, kind: true, assignee: true, assigneeReason: true },
+        select: {
+          id: true, kind: true, assignee: true, assigneeReason: true,
+          workSessionOfferedAt: true, workSessionReturnedAt: true,
+        },
         orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
       });
+      // W9 (revision 42): a MAIN line's task-branch candidate whose failure its task's session is fixing.
+      if (openItems.some(inWorkSessionHands)) throw withWorkSession();
       const decision = decidePromotionRetry({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         promotionState: locked.state,
         newestJob: newestJob && { ...newestJob, timedOut: silent?.timedOut === true },
         openItems,
@@ -3134,9 +3546,8 @@ export class ProjectOpenItemService {
    * generation is told once, a replay of the same generation's key returns the turn already written,
    * and a project with nobody coordinating it is told nothing until it has somebody.
    *
-   * Told whether or not the project's Automatic switch is on, for the reason `askOwner` asks either
-   * way: the answer is the owner's reply to a question the coordinator put, not a hand-over the
-   * switch has to authorize.
+   * The answer is the owner's reply to a question the coordinator put, so it goes to the conversation
+   * the project is coordinated from, as `askOwner` asks from it.
    */
   private async deliverAnswer(itemId: string): Promise<{ sessionId: string; turnId: string } | null> {
     const item = await this.prisma.projectOpenItem.findUnique({
@@ -3438,7 +3849,7 @@ export class ProjectOpenItemService {
                   SELECT 1 FROM "session" s
                    WHERE s."task_id" = t."id"
                      AND s."starts_task_work"
-                     AND s."status" IN ('PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED')
+                     AND ${sessionHeldSql('s')}
                      AND (s."id" IS DISTINCT FROM i."session_id"
                           -- The failing attempt itself is not "in flight" merely because the turn
                           -- that wrote FAILED is still running; a message written to it afterwards
@@ -3541,8 +3952,9 @@ export class ProjectOpenItemService {
       // BACK to decides one press on every item it owns, and it is one project either way.
       select: {
         id: true,
+        title: true,
         coordinatorSessionId: true,
-        coordinatorSession: { select: SESSION_ENDING_SELECT },
+        coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -3556,17 +3968,8 @@ export class ProjectOpenItemService {
     await this.guarded('supersedeStaleDoneRequest', async () => {
       await supersedeStaleDoneRequest(this.prisma, ownerId, projectId, this.sessions);
     });
-    // Where "Chat about this" goes for every row (`openItemChat`) and whether it can be handed a
-    // message now (`receiveBlockedReasonFor`, asked once for the whole list), and whether there is a
-    // conversation to ask again — that same reading, of a conversation that is not over, which is
-    // exactly what `returnToCoordinator` refuses on. Minus the switch, which is not part of it: the
-    // press is the owner's own, so a switched-off coordinator still has somewhere to put the item
-    // (`deliver`). Drawn the other way round, the card would hide a press that works, which is the
-    // same failure as drawing one that cannot (§4.7). A pointer to a row that is not there any more
-    // is no conversation at all. Both in `readCoordinatorReach`, which the owner's push reads too.
     const reach = await readCoordinatorReach(this.sessions, ownerId, project);
     const { askable, coordinator } = reach;
-    // What an escalated item's heading says about its coordinator (`coordinatorUnreachable`).
     const unreachable = coordinatorUnreachable(reach);
     const open = await this.prisma.projectOpenItem.findMany({
       where: { projectId, state: 'OPEN' },
@@ -3589,6 +3992,10 @@ export class ProjectOpenItemService {
         fuseEpisodeId: true,
         assignedAt: true,
         translation: true,
+        workSessionId: true,
+        workSessionOfferedAt: true,
+        workSessionReturnedAt: true,
+        workSessionReturnReason: true,
         ...HANDLING_SELECT,
         deliveries: {
           where: { purpose: 'ITEM' },
@@ -3603,7 +4010,10 @@ export class ProjectOpenItemService {
       ? new Set((await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
           SELECT item."id" FROM "project_open_item" item
            WHERE item."project_id" = ${projectId}::uuid AND item."state" = 'OPEN'
-             AND NOT ${openItemVisible('item')}`)).map((row) => row.id))
+             AND NOT ${openItemVisible('item')}
+             -- W9 (revision 42): an item in its task's own work session's hands is never delivered to
+             -- the coordinator, and the coordinator and the owner still see it here, with Chat about this.
+             AND NOT (item."work_session_offered_at" IS NOT NULL AND item."work_session_returned_at" IS NULL)`)).map((row) => row.id))
       : new Set<string>();
     const rows = open.filter((row) => !settled.has(row.id) && !hidden.has(row.id));
     const keys = rows.flatMap((row) => row.deliveries);
@@ -3650,15 +4060,22 @@ export class ProjectOpenItemService {
         resolvedByJobId: true,
         resolutionNote: true,
         supersededByItemId: true,
+        integrationJobId: true,
+        workSessionId: true,
+        workSessionOfferedAt: true,
+        workSessionReturnedAt: true,
+        workSessionReturnReason: true,
       },
     });
+    // Revision 42 (§12.7): the task's own work session each offered item went to, and the rounds it asked for.
+    const workSessions = await readOpenItemWorkSessions(this.prisma, [...rows, ...closed]);
     // Which reruns are still in flight: an item is being handled only while the job its coordinator
     // queued is QUEUED or RUNNING (§4.7 H1). A job that ended without a verdict on it — cancelled with
     // its candidate, or answered "nothing to land" — leaves the item open and no longer handled.
     const handlingJobIds = unique(rows.map((row) => row.handlingJobId));
     const inFlight = new Map((handlingJobIds.length > 0
       ? await this.prisma.projectIntegrationJob.findMany({
-          where: { id: { in: handlingJobIds }, state: { in: ['QUEUED', 'RUNNING'] } },
+          where: { id: { in: handlingJobIds }, state: { in: [...IN_FLIGHT_JOB_STATES] } },
           select: { id: true, kind: true, generation: true, state: true },
         })
       : []).map((job) => [job.id, job]));
@@ -3711,7 +4128,11 @@ export class ProjectOpenItemService {
     const deliveredAt = new Map(
       turns.map((turn) => [`${turn.sessionId}:${turn.clientTurnId}`, turn.deliveredAt]),
     );
-    const mainBranch = mainBranchOf(await readProjectCodebase(this.prisma, projectId));
+    const codebase = await readProjectCodebase(this.prisma, projectId);
+    const mainBranch = mainBranchOf(codebase);
+    // Read now rather than filed with the request: the binding's own branch, once it has one, or the
+    // name the project's title gives it today — what a start with no branch named would choose.
+    const defaultProjectBranchName = defaultProjectBranchOf(codebase, project);
     // The owner's language, read only when a question's card is translated: its detail line is served
     // translated too, in that language alone.
     const langs = rows.some((row) => row.kind === 'COORDINATOR_QUESTION' && row.translation)
@@ -3724,13 +4145,14 @@ export class ProjectOpenItemService {
       const question = row.kind === 'COORDINATOR_QUESTION'
         ? (row.payload as unknown as CoordinatorQuestion)
         : null;
-      const startRequest = row.kind === START_REQUEST_KIND
-        ? (row.payload as unknown as ProjectStartRequest)
+      const startRequest: ProjectStartRequest | null = row.kind === START_REQUEST_KIND
+        ? { ...(row.payload as unknown as ProjectStartRequest), defaultProjectBranchName }
         : null;
       const doneRequest = row.kind === DONE_REQUEST_KIND
         ? (row.payload as unknown as DoneRequest)
         : null;
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -3738,7 +4160,7 @@ export class ProjectOpenItemService {
         detailLine: question
           ? questionDetailLine(question)
           : startRequest
-            ? startRequestDetailLine(projectId, startRequest)
+            ? startRequestDetailLine(startRequest, defaultProjectBranchName)
             : doneRequest
               ? doneRequestDetailLine(doneRequest)
               : detailLine(row.kind, row.payload),
@@ -3797,6 +4219,8 @@ export class ProjectOpenItemService {
           fuseEpisodeId: row.fuseEpisodeId,
           askable,
           payload: row.payload,
+          // W9: an item its task's own session holds offers no press here (`OPEN_ITEM_WORK_SESSION_DOOR_TABLE`).
+          workSession: inWorkSessionHands(row),
         }),
         requiredAction: openItemRequiredAction({
           kind: row.kind,
@@ -3822,6 +4246,7 @@ export class ProjectOpenItemService {
           state: 'OPEN',
           handledBy: handledBy.get(row.id) ?? [],
           handoverNote: row.handoverNote,
+          workSession: inWorkSessionHands(row),
         }),
         handling,
         outcome: null,
@@ -3832,10 +4257,17 @@ export class ProjectOpenItemService {
           coordinator,
         }),
         coordinatorUnreachable: unreachable,
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
+        workSession: workSessions.get(row.id) ?? null,
       };
     });
     const settledView = closed.map((row): OpenItemRow => {
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -3899,6 +4331,12 @@ export class ProjectOpenItemService {
           resolution: row.resolution as OpenItemOutcome['resolution'],
           coordinator,
         }),
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
+        workSession: workSessions.get(row.id) ?? null,
       };
     });
     const latestRequest = await this.prisma.projectOpenItem.findFirst({
@@ -3916,15 +4354,19 @@ export class ProjectOpenItemService {
         && latestRequest.resolution === 'DECLINED' && latestRequest.resolvedAt
         ? { note: latestRequest.resolutionNote!, declinedAt: latestRequest.resolvedAt }
         : null,
-      needsYou: view.filter((row) => row.assignee === 'OWNER'
+      // Revision 42 (§12.7): an item in its task's own work session's hands is nobody's to act on yet — not the
+      // owner's Needs you, and not among what the coordinator is handling — and is listed apart.
+      needsYou: view.filter((row) => row.assignee === 'OWNER' && !heldBySession(row)
         && row.kind !== START_REQUEST_KIND && row.kind !== DONE_REQUEST_KIND),
-      withCoordinator: view.filter((row) => row.assignee === 'COORDINATOR'),
+      withCoordinator: view.filter((row) => row.assignee === 'COORDINATOR' && !heldBySession(row)),
+      withWorkSession: view.filter(heldBySession),
       startRequest: view.find((row) => row.kind === START_REQUEST_KIND) ?? null,
       doneRequest: view.find((row) => row.kind === DONE_REQUEST_KIND) ?? null,
       settled: settledView,
       closedQuestions: await this.closedQuestions(projectId),
       mainBranch,
       signIns: await this.signInWaits(ownerId, projectId),
+      accountWait: await this.accountWait(ownerId, projectId),
     };
   }
 
@@ -4024,15 +4466,12 @@ export class ProjectOpenItemService {
       sessionId: string;
       clientTurnId: string;
     },
-    revives = false,
   ): Promise<void> {
     const session = await tx.session.findUniqueOrThrow({
       where: { id: delivery.sessionId },
-      select: SESSION_ENDING_SELECT,
+      select: COORDINATOR_PAUSE_SELECT,
     });
-    // Read before the revive writes the row, so a conversation the owner's press revives is still
-    // FAILED here; what it may not be is over.
-    if (revives ? conversationIsOver(session) : sessionHasEnded(session)) {
+    if (sessionHasEnded(session) || conversationIsPaused(session)) {
       throw new SessionNotSendable('the coordinator conversation has ended');
     }
     const [owed] = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
@@ -4046,7 +4485,7 @@ export class ProjectOpenItemService {
            SELECT 1
              FROM "project_integration_job" handling
             WHERE handling."id" = item."handling_job_id"
-              AND handling."state" IN ('QUEUED', 'RUNNING')
+              AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
          )`);
     if ((owed?.count ?? 0) === 0) throw new OpenItemNoLongerOwed();
     // One row per item per conversation. A row that was taken back unrun is re-armed rather than
@@ -4074,34 +4513,6 @@ export class ProjectOpenItemService {
         createdAt: new Date(),
       },
     });
-  }
-
-  /**
-   * Whether this assignment has already been put in front of that conversation (§4.4 X-D2).
-   *
-   * The ledger's own answer to "has anybody been told", and the one `deliver` asks before it decides
-   * that an item the platform may not hand over belongs to the owner. The row is not a hope: it is
-   * written inside `createTurn`'s transaction, so a live one under this item, this conversation and
-   * this assignment is the turn itself — already queued or already read. `returnedAt: null` is the
-   * other half of it: a delivery that was taken back is a delivery that was not made, and the item
-   * goes wherever the switch says it goes.
-   */
-  private async carried(
-    itemId: string,
-    assignedAt: Date,
-    sessionId: string | null,
-  ): Promise<boolean> {
-    if (!sessionId) return false;
-    const carried = await this.prisma.projectOpenItemDelivery.count({
-      where: {
-        itemId,
-        sessionId,
-        purpose: 'ITEM',
-        returnedAt: null,
-        clientTurnId: openItemTurnId(itemId, assignedAt),
-      },
-    });
-    return carried > 0;
   }
 
   /**

@@ -25,9 +25,9 @@ class EngineFirstShellTest : ComposerShellTest() {
         ComposerShell.providers = deepseek
         signIn(); openSession(); openModelMenu()
         assertFalse(has(note))
+        openProviderSubmenu()
         compose.onNode(hasTestTag("composer-provider:deepseek") and hasClickAction()).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
         await { has(note) }
         compose.onNode(note).assertTextEquals("The turn in flight finishes on Claude Code. Your next one uses DeepSeek.")
         assertFalse("the note says what the saved line did", shows("Selection saved."))
@@ -40,7 +40,7 @@ class EngineFirstShellTest : ComposerShellTest() {
     /** A model picked applies to its session only: the account-wide model memory is retired, so nothing PATCHes the preferences. */
     @Test fun aModelPickedSendsNoPreferencesPatch() {
         signIn(); openSession(); openModelMenu()
-        compose.onNode(hasText("Opus 5.5", substring = true) and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        compose.onNode(hasText("Opus 5.5", substring = true) and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), ComposerShell.calls.filter { it.startsWith("PATCH users/me") })
@@ -119,10 +119,20 @@ class EngineFirstShellTest : ComposerShellTest() {
         engineList()
         assertEquals(emptyList<String>(), names.mapNotNull { (engine, name) -> misfit(engine, name) })
         compose.onNodeWithTag("engine:dsh").performClick()
-        await { has(hasText("DeepSeek Harness ⌄")) }
+        await { has((hasTestTag("new-session-engine") and hasText("DeepSeek Harness"))) }
         engineList()
         assertTrue(has(hasTestTag("engine:dsh") and hasText("✓")))
         assertEquals(emptyList<String>(), names.mapNotNull { (engine, name) -> misfit(engine, name) })
+    }
+
+    /** The new session page as iOS's draft opens: back alone in the bar (no drawer, no refresh) and the box focused for typing. */
+    @Test fun theNewSessionPageOpensFocusedWithBackAloneInTheBar() {
+        signIn(); openDraft()
+        await { has(hasTestTag("new-session-engine") and isEnabled()) }
+        await { has(hasTestTag("composer-input") and isFocused()) }
+        compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Refresh directory").assertCountEquals(0)
     }
 
     /** An engine picked lands on the workspace's lastModel only where it is the workspace's lastEngine and lastProvider: Codex on
@@ -136,12 +146,12 @@ class EngineFirstShellTest : ComposerShellTest() {
         compose.onNodeWithTag("new-session-engine").performClick()
         await { has(hasTestTag("engine:codex") and hasClickAction()) }
         compose.onNodeWithTag("engine:codex").performClick()
-        await { has(hasText("Codex ⌄")) }
+        await { has((hasTestTag("new-session-engine") and hasText("Codex"))) }
         await { has(hasContentDescription("Model GPT-6, effort Default")) }
         compose.onNodeWithTag("new-session-engine").performClick()
         await { has(hasTestTag("engine:claude") and hasClickAction()) }
         compose.onNodeWithTag("engine:claude").performClick()
-        await { has(hasText("Claude Code ⌄")) }
+        await { has((hasTestTag("new-session-engine") and hasText("Claude Code"))) }
         await { has(hasContentDescription("Model Sonnet 5.5, effort Default")) }
     }
 }

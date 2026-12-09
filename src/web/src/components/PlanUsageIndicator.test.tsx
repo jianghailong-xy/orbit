@@ -21,12 +21,15 @@ import {
   RESET_FINGERPRINT,
   RESET_REQUEST_ID,
   RESET_RUNNER_ID,
+  SIDE_SLOT,
+  WORK_SLOT,
+  resetAccountsRunner,
   resetBlock,
   resetCredit,
   resetOperation,
   resetRunner,
 } from '../lib/codexResetCredit.fixtures';
-import { PlanUsageIndicator, type PlanUsageAccount } from './PlanUsageIndicator';
+import { PlanUsageIndicator, type PlanUsageAccount, type PlanUsageOtherAccounts } from './PlanUsageIndicator';
 import { ToastViewport } from './ToastViewport';
 import { clearToasts } from '../lib/toastStore';
 
@@ -45,6 +48,8 @@ vi.mock('../api', async (importOriginal) => ({
 const apiMock = vi.mocked(api);
 
 const BASE = `/runners/${RESET_RUNNER_ID}/codex-rate-limit-reset`;
+/** The operations read, which names the one account it is about. */
+const LIST = `${BASE}?accountFingerprint=`;
 const ACTIVE = new Set<CodexRateLimitResetOperationStatus>(['PENDING', 'CONSUMING', 'REFRESHING']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OTHER_REQUEST_ID = '11111111-1111-4111-8111-111111111111';
@@ -78,6 +83,11 @@ class FakeResetApi {
     return this.calls.filter((call) => call.method === 'POST');
   }
 
+  /** The accounts the operations read has been asked about. */
+  listed(): Set<string> {
+    return new Set(this.calls.filter((call) => call.path.startsWith(LIST)).map((call) => call.path.slice(LIST.length)));
+  }
+
   reads(id: string): Call[] {
     return this.calls.filter((call) => call.method === 'GET' && call.path === `${BASE}/${id}`);
   }
@@ -101,8 +111,8 @@ class FakeResetApi {
     if (method === 'POST' && path === BASE) {
       return this.create(options.body as { clientRequestId: string; accountFingerprint: string });
     }
-    if (method === 'GET' && path === BASE) {
-      const rows = [...this.ops.values()];
+    if (method === 'GET' && path.startsWith(LIST)) {
+      const rows = [...this.ops.values()].filter((op) => op.accountFingerprint === path.slice(LIST.length));
       const active =
         this.listedActive !== undefined ? this.listedActive : (rows.find((op) => ACTIVE.has(op.status)) ?? null);
       return { active: withTwins(active), latest: withTwins(rows.at(-1) ?? null) };
@@ -178,6 +188,8 @@ async function mount(
   reset = true,
   account?: PlanUsageAccount,
   model?: string,
+  accountSlot?: string,
+  others?: PlanUsageOtherAccounts,
 ): Promise<void> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
@@ -189,10 +201,11 @@ async function mount(
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <PlanUsageIndicator
-            usage={runner.planUsage!.codex!}
+            usage={accountSlot ? runner.planUsage!.codex!.accounts![accountSlot]! : runner.planUsage!.codex!}
             model={model}
-            reset={reset ? { runner, workspaceId: 'Workspace1' } : undefined}
+            reset={reset ? { runner, workspaceId: 'Workspace1', accountSlot } : undefined}
             account={account}
+            others={others}
           />
           <ToastViewport />
         </MemoryRouter>
@@ -242,9 +255,11 @@ const dialogNamed = (name: string) =>
 /** The popover's body, where a press puts focus: inside the dialog its "Plan usage" title names. */
 const usagePanel = () => dialogNamed('Plan usage')?.querySelector<HTMLElement>('.cu-pop') ?? null;
 const panelText = () => usagePanel()?.textContent ?? '';
+/** A button by its accessible name: its aria-label where it has one ("Use reset credit" on the row's Use), else its words. */
 const button = (name: string) =>
-  Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((each) => each.textContent?.trim() === name) ??
-  null;
+  Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+    (each) => (each.getAttribute('aria-label') ?? each.textContent?.trim()) === name,
+  ) ?? null;
 const toastText = () =>
   Array.from(document.querySelectorAll('.toast-viewport'))
     .map((each) => each.textContent)
@@ -286,7 +301,7 @@ async function confirmReset(): Promise<void> {
 }
 
 function stored(): Record<string, unknown> | null {
-  const raw = localStorage.getItem(`orbit.codexReset:${RESET_RUNNER_ID}`);
+  const raw = localStorage.getItem(`orbit.codexReset:${RESET_RUNNER_ID}:${RESET_FINGERPRINT}`);
   return raw === null ? null : (JSON.parse(raw) as Record<string, unknown>);
 }
 
@@ -299,7 +314,7 @@ function remembered(overrides: Partial<CodexResetIntent>): void {
     clientRequestId: RESET_REQUEST_ID,
     ...overrides,
   };
-  localStorage.setItem(`orbit.codexReset:${RESET_RUNNER_ID}`, JSON.stringify(intent));
+  localStorage.setItem(`orbit.codexReset:${RESET_RUNNER_ID}:${intent.accountFingerprint}`, JSON.stringify(intent));
 }
 
 describe('the Plan usage pill', () => {
@@ -338,13 +353,15 @@ describe('the Plan usage pill', () => {
     const text = panelText();
     expect(text).toContain('5h limit92%');
     expect(text).toContain('Weekly limit68%');
-    expect(text).toContain('Reset credit4 available');
-    expect(text).not.toContain('1 available');
+    expect(text).toContain('4 reset credits');
+    expect(text).not.toContain('1 reset credit');
     expect(text).toContain('Earliest listed expires');
     expect(text).toContain('partial list');
     expect(text).toContain('Updated 2 min ago');
     const section = usagePanel()!.querySelector('section.cu-rc')!;
-    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('Reset credit');
+    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('4 reset credits');
+    // One row: Use beside the count, not a full-width button under a card.
+    expect(section.querySelector('.cu-rc-card button')?.textContent).toBe('Use');
   });
 
   it('names the account the windows belong to above them, and how a new session came to it', async () => {
@@ -400,7 +417,7 @@ describe("the pill's one number", () => {
     expect(pill().classList.contains('spent')).toBe(true);
   });
 
-  it("draws a spent Antigravity bucket's bar full and red, not as an empty track", async () => {
+  it("draws a spent Antigravity bucket's bar full and red, in the share used like every other window", async () => {
     // agy 1.4.12 on 2026-11-01: four buckets with all left, and Gemini 4 Argon's own weekly one spent.
     const later = new Date(Date.now() + 6 * 24 * 3600_000).toISOString();
     const bucket = (id: string, remainingFraction: number) => ({
@@ -428,24 +445,24 @@ describe("the pill's one number", () => {
       } as CodexResetRunner,
       false,
     );
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100%');
     expect(pill().classList.contains('spent')).toBe(true);
     expect(pill().querySelector<HTMLElement>('.composer-usage-fill')!.style.width).toBe('100%');
     await openUsage();
     const bars = [...usagePanel()!.querySelectorAll<HTMLElement>('.runner-util')];
     expect(bars.map((bar) => bar.classList.contains('spent'))).toEqual([false, false, false, false, true]);
     expect(bars.map((bar) => bar.querySelector<HTMLElement>('.runner-util-fill')!.style.width)).toEqual([
-      '100%',
-      '100%',
-      '100%',
-      '100%',
+      '0%',
+      '0%',
+      '0%',
+      '0%',
       '100%',
     ]);
-    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly0% remaining/);
+    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly100%/);
   });
 
   it("is the Antigravity bucket the session's model spends, while the popover keeps every bucket", async () => {
-    // The owner's composer on 2026-11-01: Gemini 3.8 Flash read "0% left" off Gemini 4 Argon's spent week.
+    // The owner's composer on 2026-11-01: Gemini 3.8 Flash read Gemini 4 Argon's spent week.
     const later = new Date(Date.now() + 6 * 24 * 3600_000).toISOString();
     const bucket = (id: string, remainingFraction: number) => ({
       id,
@@ -469,17 +486,17 @@ describe("the pill's one number", () => {
       },
     } as CodexResetRunner;
     await mount(runner, false, undefined, 'gemini-3.8-flash');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 93% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 7%');
     expect(pill().classList.contains('spent')).toBe(false);
     await openUsage();
     expect(usagePanel()!.querySelectorAll('.cu-row')).toHaveLength(5);
-    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly0% remaining/);
+    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly100%/);
     await unmount();
     await mount(runner, false, undefined, 'claude-opus-5-5');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0%');
     await unmount();
     await mount(runner, false, undefined, 'gemini-4-argon');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100%');
     expect(pill().classList.contains('spent')).toBe(true);
   });
 
@@ -571,9 +588,15 @@ describe('confirming a reset', () => {
     expect(server.posts()).toHaveLength(1);
     const body = server.posts()[0].body!;
     // The browser sends its own request id and the fingerprint it confirmed against — never a provider key.
-    expect(Object.keys(body).sort()).toEqual(['accountFingerprint', 'clientRequestId', 'workspaceId']);
+    expect(Object.keys(body).sort()).toEqual(['accountFingerprint', 'accountSlot', 'clientRequestId', 'workspaceId']);
     expect(body.clientRequestId).toMatch(UUID);
-    expect(body).toMatchObject({ accountFingerprint: RESET_FINGERPRINT, workspaceId: 'Workspace1' });
+    expect(body).toMatchObject({
+      accountFingerprint: RESET_FINGERPRINT,
+      accountSlot: 'default',
+      workspaceId: 'Workspace1',
+    });
+    // One account on the runner: the confirmation needs no line naming it.
+    expect(dialog.textContent).not.toContain('Account');
     expect(server.inserted).toBe(1);
     expect(stored()).toMatchObject({ clientRequestId: body.clientRequestId, operationId: 'Op1' });
     await until('focus on the status line', () => document.activeElement?.getAttribute('role') === 'status');
@@ -721,7 +744,7 @@ describe('confirming a reset', () => {
     await confirmReset();
     await until('the override', () => panelText().includes("This workspace doesn't run on the runner's own Codex sign-in"));
     await click(button('Dismiss')!);
-    await until('the section to go', () => !panelText().includes('Reset credit'));
+    await until('the section to go', () => usagePanel()!.querySelector('.cu-rc') === null);
     expect(button('Use reset credit')).toBeNull();
     // Nothing is left to focus in the section, so focus stays in the popover rather than the page.
     await until('focus back on the popover', () => document.activeElement === usagePanel());
@@ -838,7 +861,7 @@ describe('the reset entry', () => {
         return resetRunner(now, {}, resetBlock(now, { support: 'CREDITS_UNAVAILABLE', rateLimitResetCredits: null }));
       },
       reason: "Codex isn't reporting reset credits right now.",
-      also: 'Count unavailable',
+      also: 'Reset credits · count unavailable',
     },
   ];
   for (const rule of rules) {
@@ -881,7 +904,7 @@ describe('the reset entry', () => {
       await mount(runner, reset);
       await openUsage();
       expect(panelText()).toContain('5h limit');
-      expect(panelText()).not.toContain('Reset credit');
+      expect(usagePanel()!.querySelector('.cu-rc')).toBeNull();
       expect(server.calls).toHaveLength(0);
       await unmount();
     }
@@ -918,5 +941,106 @@ describe('the reset entry', () => {
     await click(use);
     expect(confirmation()).toBeNull();
     expect(server.posts()).toHaveLength(0);
+  });
+});
+
+describe('the other accounts', () => {
+  /** The rows under the windows, each as it reads. */
+  const rows = () =>
+    Array.from(usagePanel()!.querySelectorAll<HTMLElement>('.cu-acct')).map((row) => row.textContent);
+  const accountsOf = (runner: ReturnType<typeof resetAccountsRunner>) => [
+    { id: WORK_SLOT, label: 'work@example.com', usage: runner.planUsage!.codex!.accounts![WORK_SLOT]! },
+    { id: SIDE_SLOT, label: 'side@example.com', usage: runner.planUsage!.codex!.accounts![SIDE_SLOT]! },
+  ];
+
+  it("draws a line each and only the session account's reset, asking about no other account's credits", async () => {
+    const server = new FakeResetApi();
+    const runner = resetAccountsRunner(new Date());
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, { accounts: accountsOf(runner), onSwitch: () => {} });
+    await openUsage();
+    expect(usagePanel()!.querySelectorAll('section.cu-rc')).toHaveLength(1);
+    expect(usagePanel()!.querySelector('.cu-rc-count')?.textContent).toBe('1 reset credit');
+    expect(usagePanel()!.querySelector('.cu-accts > .cu-label')?.textContent).toBe('Other accounts');
+    // The window that stops each: Work's spent week, Side's week over its 5h.
+    expect(rows()).toEqual(['work@example.comWeekly 100%', 'side@example.comWeekly 21%']);
+    expect(usagePanel()!.querySelector('.cu-acct-use b.spent')?.textContent).toBe('100%');
+    // A spent account would stop the session at once; Switch is an icon-only button so reset times fit.
+    const workSwitch = button('Switch to work@example.com')!;
+    const sideSwitch = button('Switch to side@example.com')!;
+    expect(workSwitch.disabled).toBe(true);
+    expect(sideSwitch.disabled).toBe(false);
+    expect(workSwitch.classList.contains('orbit-button-icon-only')).toBe(true);
+    expect(sideSwitch.classList.contains('orbit-button-icon-only')).toBe(true);
+    expect(sideSwitch.querySelector('svg.cu-acct-switch-icon')).not.toBeNull();
+    expect(button('Use reset credit')).not.toBeNull();
+    await until('the operations read', () => server.listed().size === 1);
+    await pause(50);
+    expect(server.listed()).toEqual(new Set([RESET_FINGERPRINT]));
+  });
+
+  it('hands Switch the account, spins while it moves, and offers Sign in for a signed-out one', async () => {
+    new FakeResetApi();
+    const runner = resetAccountsRunner(new Date());
+    const onSwitch = vi.fn();
+    const [work, side] = accountsOf(runner);
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [{ ...work, signedOut: true }, side],
+      onSwitch,
+    });
+    await openUsage();
+    expect(rows()).toEqual(['work@example.comSigned outSign in', 'side@example.comWeekly 21%']);
+    await click(button('Switch to side@example.com')!);
+    expect(onSwitch).toHaveBeenCalledWith(SIDE_SLOT, false);
+    await click(button('Sign in to work@example.com')!);
+    expect(onSwitch).toHaveBeenLastCalledWith(WORK_SLOT, true);
+    await unmount();
+
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, { accounts: [work, side], onSwitch, switching: SIDE_SLOT });
+    await openUsage();
+    expect(rows()).toEqual(['work@example.comWeekly 100%', 'side@example.comWeekly 21%']);
+    expect(button('Switch to work@example.com')!.disabled).toBe(true);
+    const busy = button('Switching to side@example.com')!;
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('data-loading')).toBe('true');
+    expect(busy.classList.contains('orbit-button-icon-only')).toBe(true);
+  });
+
+  it("reads the time a window resets today, the day otherwise, and offers no Switch where the runner can't move the session", async () => {
+    new FakeResetApi();
+    const now = new Date();
+    const runner = resetAccountsRunner(now);
+    const [work, side] = accountsOf(runner);
+    const later = new Date(now.getTime() + 60_000);
+    const sameDay = later.getDate() === now.getDate();
+    const nextWeek = new Date(now.getTime() + 3 * 24 * 3600_000);
+    const at = (snapshot: typeof side.usage, iso: string) => ({ ...snapshot, secondary: { ...snapshot.secondary!, resetsAt: iso } });
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [
+        { ...work, usage: { ...work.usage, secondary: { ...work.usage.secondary!, utilization: 50 } } },
+        { ...side, usage: at(side.usage, nextWeek.toISOString()) },
+      ],
+    });
+    await openUsage();
+    const day = nextWeek.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(rows()).toEqual(['work@example.comWeekly 50%', `side@example.comWeekly 21% · resets ${day}`]);
+    expect(usagePanel()!.querySelector('.cu-acct button')).toBeNull();
+    await unmount();
+
+    if (!sameDay) return;
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [{ ...side, usage: at(side.usage, later.toISOString()) }],
+    });
+    await openUsage();
+    expect(rows()[0]).toMatch(/^side@example\.comWeekly 21% · resets \d{1,2}:\d{2} (AM|PM)$/);
+  });
+
+  it('names the account in the confirmation where the runner has several', async () => {
+    new FakeResetApi();
+    await mount(resetAccountsRunner(new Date()), true, { label: 'Default' });
+    await openUsage();
+    await click(button('Use reset credit')!);
+    await until('the confirmation', () => confirmation() !== null);
+    expect(confirmation()!.textContent).toContain('AccountDefault');
+    expect(confirmation()!.textContent).toContain('Current usage92% → reset');
   });
 });

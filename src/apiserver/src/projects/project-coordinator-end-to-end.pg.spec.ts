@@ -19,13 +19,13 @@ import {
   CreatorType,
   PrismaClient,
   ProjectStatus,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   SessionRunSource,
   TaskStatus,
   TaskVerdict,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunStatus as SharedRunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -201,7 +201,7 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
         title: 'T8 project seed',
         prompt: 'Create the project',
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         runSource: SessionRunSource.MANUAL,
       },
@@ -221,11 +221,15 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
       },
       { sessionId: seedSessionId, workspaceId },
     );
-    // A project is created un-started: `create` does not write `coordinator_enabled`, so it lands
-    // on the column default and the coordinator may do nothing. What turns it on is the owner
-    // confirming what would settle the project — so T8 replays the product's order, which now has
+    // A project is created un-started. Every project is Automatic (2210), so what keeps the
+    // coordinator idle is the start, not the Automatic switch: nothing moves until the owner
+    // confirms what would settle the project — so T8 replays the product's order, which now has
     // that confirmation in front of the first dispatch rather than behind the last task.
-    assert.equal(project.coordinatorEnabled, false, 'a project nobody has confirmed coordinates nothing');
+    const created = await stack.db.project.findUniqueOrThrow({
+      where: { id: project.id },
+      select: { startedAt: true },
+    });
+    assert.equal(created.startedAt, null, 'a project nobody has confirmed is not started');
     assert.equal(project.coordinatorWorkspaceId, workspaceId);
     const standing = await stack.acceptance.standardSetConfirmation(ownerId, project.id);
     await stack.acceptance.confirmStandardSet(ownerId, project.id, {
@@ -233,10 +237,9 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
     });
     const started = await stack.db.project.findUniqueOrThrow({
       where: { id: project.id },
-      select: { coordinatorEnabled: true },
+      select: { startedAt: true },
     });
-    assert.equal(started.coordinatorEnabled, true,
-      'confirming the standard set is what authorises the work below');
+    assert.ok(started.startedAt, 'confirming the standard set is what starts the work below');
     await establishProjectContractForPgTest(db, ownerId, project.id, 'T8 integrated replay');
 
     // Create the edge before releasing it. The production signoff service owns the instant
@@ -281,7 +284,7 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
       await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
       await tx.session.update({
         where: { id: firstRun.id },
-        data: { status: RunStatus.RUNNING, startedAt: new Date() },
+        data: { turnState: 'IN_FLIGHT', startedAt: new Date() },
       });
     });
     await db.conversationTurn.create({
@@ -355,7 +358,7 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
     );
     await db.session.update({
       where: { id: failureJudgment.id },
-      data: { status: RunStatus.SUCCEEDED, finishedAt: new Date() },
+      data: { turnState: null, finishedAt: new Date() },
     });
 
     await (stack.tasks as unknown as { reconcileReadyTasks(): Promise<void> })

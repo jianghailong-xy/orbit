@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mock, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Prisma, PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import {
@@ -31,6 +32,7 @@ import { readProjectListAttention } from './project-list-attention';
 import { readOwnerDecisionSignals } from './owner-decision-signal';
 import { readOpenListVersion } from '../sessions/open-list-version';
 import '../test-support/dequeue-under-lease';
+import { turnStateOfWord } from '../sessions/session-turn-state';
 
 /**
  * The one clock this contract adds (docs/project-integration-line-contract.md §4.6): an exception
@@ -51,7 +53,7 @@ import '../test-support/dequeue-under-lease';
  * duration, which is what "this was opened two hours ago" IS. Nothing else in these cases is
  * rewritten — the window each item carries stays the one its project froze into it at creation.
  *
- * Revision 13: an item the project's live coordinator has taken up — answered one of its delivery
+ * Revision 13: an item the project's live coordinator has taken up — received one of its ITEM delivery
  * turns since it last became the coordinator's — has no deadline at all, and is handed over only by
  * the coordinator itself (the last five cases). The clock is left for the coordinator that cannot
  * ask: one that never answered the item, or answered and is now down or ended. For those it counts
@@ -254,7 +256,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       title: `coordinator: ${label}`,
       prompt: `coordinator: ${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,
@@ -278,7 +280,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'nothing waits on somebody who stopped reading',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -400,6 +401,18 @@ async function quiet(db: PrismaClient, sessionId: string, ms: number): Promise<v
            "lease_deadline_at" = "lease_deadline_at" - ${back},
            "answered_at" = "answered_at" - ${back}
      WHERE "session_id" = ${sessionId}::uuid`);
+  await db.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`ALTER TABLE "run_event" DISABLE TRIGGER "run_event_ingestion_provenance_guard"`);
+    try {
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE "run_event"
+           SET "created_at" = "created_at" - ${back},
+               "ingested_at" = "ingested_at" - ${back}
+         WHERE "session_id" = ${sessionId}::uuid`);
+    } finally {
+      await tx.$executeRawUnsafe(`ALTER TABLE "run_event" ENABLE TRIGGER "run_event_ingestion_provenance_guard"`);
+    }
+  });
 }
 
 /** How long after it started waiting this item goes to the owner, as the row itself says. */
@@ -441,7 +454,7 @@ async function agentWork(db: PrismaClient): Promise<AgentWork> {
 async function handTurn(stack: Stack, w: World): Promise<{ turnId: string; content: string }> {
   await stack.db.session.update({
     where: { id: w.coordinatorSessionId },
-    data: { status: RunStatus.RUNNING },
+    data: { turnState: 'IN_FLIGHT' },
   });
   const handed = await (stack.api as unknown as {
     dequeueTurn(
@@ -502,6 +515,8 @@ test('an item unhandled for the default two hours escalates to the owner', { ski
       'a project nobody configured waits two hours before an exception becomes the owner\'s');
     const item = await failedTask(stack, w, 'default-window');
     await handTurn(stack, w);
+    // A live coordinator keeps a taken item; a failed run exercises the remaining escalation clock.
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
     assert.equal(frozenWindowMs(item), DEFAULT_WINDOW_SECONDS * 1_000,
       'the window is frozen into the item when it is opened');
 
@@ -539,25 +554,23 @@ test('an item unhandled for the default two hours escalates to the owner', { ski
   }
 });
 
-test('a project-specific escalation time is honoured', { skip, timeout: 180_000 }, async () => {
+test('an account-level liveness window is honoured', { skip, timeout: 180_000 }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack, 'short-window');
-    const refusal = await setWindow(stack, w, SHORT_WINDOW_SECONDS);
-    assert.equal(await windowOf(stack, w.projectId), SHORT_WINDOW_SECONDS,
-      `the owner's door writes this project's escalation window${refusal ? ` — it refused: ${refusal}` : ''}`);
+    await stack.db.user.update({
+      where: { id: w.ownerId },
+      data: { preferences: { coordinatorLivenessWindowSeconds: SHORT_WINDOW_SECONDS } },
+    });
 
     const patient = await world(stack, 'default-beside-short');
     const short = await failedTask(stack, w, 'short-window');
     const long = await failedTask(stack, patient, 'default-beside-short');
-    await handTurn(stack, w);
-    await handTurn(stack, patient);
-    assert.equal(frozenWindowMs(short), SHORT_WINDOW_SECONDS * 1_000,
-      'the item froze this project\'s window, not the default');
-    assert.equal(frozenWindowMs(long), DEFAULT_WINDOW_SECONDS * 1_000);
+    await takeTurn(stack, w);
+    await takeTurn(stack, patient);
 
-    // Ten minutes: past the five-minute window one project set, nowhere near the default the other
-    // kept. One tick, two projects, and the difference between them is the setting.
+    // Ten minutes: past the five-minute account window one owner set, nowhere near the 2h default
+    // the other kept. One tick, two projects, and the difference between them is the account setting.
     await age(stack.db, short, 10 * MINUTE);
     await age(stack.db, long, 10 * MINUTE);
     await quiet(stack.db, w.coordinatorSessionId, 10 * MINUTE);
@@ -567,10 +580,10 @@ test('a project-specific escalation time is honoured', { skip, timeout: 180_000 
     const shortAfter = await reread(stack.db, short);
     const longAfter = await reread(stack.db, long);
     assert.equal(shortAfter.assignee, 'OWNER',
-      `five minutes is this project's window and ten minutes passed — ${NO_CLOCK}`);
+      `five minutes is this account's liveness window and ten minutes passed — ${NO_CLOCK}`);
     assert.equal(shortAfter.assigneeReason, 'ESCALATED');
     assert.equal(longAfter.assignee, 'COORDINATOR',
-      'the project beside it kept the two-hour default, and ten minutes is not two hours');
+      'the account beside it kept the two-hour default, and ten minutes is not two hours');
     assert.equal(longAfter.escalatedAt, null);
     assert.deepEqual(escalated.map((row) => row.itemId), [short.id],
       'one tick escalates every due item there is, and only the due ones');
@@ -585,6 +598,8 @@ test('escalation writes no conversation_turn, session or wake row', { skip, time
     const w = await world(stack, 'people-only');
     const item = await failedTask(stack, w, 'people-only');
     await handTurn(stack, w);
+    // A live coordinator keeps a taken item; a failed run exercises the remaining escalation clock.
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
     await quiet(stack.db, w.coordinatorSessionId, 3 * 60 * MINUTE);
     await age(stack.db, item, 3 * 60 * MINUTE);
 
@@ -614,7 +629,7 @@ test('an item inside its window does not escalate', { skip, timeout: 180_000 }, 
   try {
     const w = await world(stack, 'inside-window');
     const item = await failedTask(stack, w, 'inside-window');
-    await handTurn(stack, w);
+    await takeTurn(stack, w);
     await quiet(stack.db, w.coordinatorSessionId, 2 * 60 * MINUTE - MINUTE);
     await age(stack.db, item, 2 * 60 * MINUTE - MINUTE);
 
@@ -647,7 +662,7 @@ test('an item inside its window does not escalate', { skip, timeout: 180_000 }, 
  * and the reader says so rather than counting down to a moment that is not coming. What the
  * coordinator cannot settle it asks the owner about itself (`ask_owner`).
  */
-test('a coordinator that took the item keeps it however long the work takes, and the reader shows no deadline',
+test('a coordinator with recent activity keeps the item; one idle past the liveness window escalates',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -663,28 +678,20 @@ test('a coordinator that took the item keeps it however long the work takes, and
       });
       await takeTurn(stack, w);
 
-      // Three days on: every instant of the item and of the conversation went back together.
+      // Inside the 2h liveness window (1h quiet): stays with the coordinator.
+      await quiet(stack.db, w.coordinatorSessionId, 60 * MINUTE);
+      await age(stack.db, item, 60 * MINUTE);
+      const mid = await tick(stack.prisma);
+      assert.deepEqual(mid.filter((row) => row.projectId === w.projectId), []);
+      assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
+
+      // Three days idle with zero coordinator turns or tool activity: G3 Dead-Man's Switch escalates.
       await quiet(stack.db, w.coordinatorSessionId, 3 * 24 * 60 * MINUTE);
       await age(stack.db, item, 3 * 24 * 60 * MINUTE);
       const escalated = await tick(stack.prisma);
-
+      assert.ok(escalated.some((row) => row.itemId === item.id));
       const after = await reread(stack.db, item);
-      assert.deepEqual(
-        [after.assignee, after.assigneeReason, after.escalatedAt],
-        ['COORDINATOR', 'DEFAULT', null],
-        'a coordinator that took the item up keeps it: the clock does not decide it is taking too long',
-      );
-      assert.equal(after.assignedAt.getTime(), item.assignedAt.getTime() - 3 * 24 * 60 * MINUTE,
-        'and nothing about the assignment was touched');
-      assert.deepEqual(escalated.filter((row) => row.projectId === w.projectId), [],
-        'the tick reports nothing about it, so nobody is told');
-
-      const reader = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual(
-        [reader.needsYou.length, reader.withCoordinator.map((row) => [row.itemId, row.escalateAt])],
-        [0, [[item.id, null]]],
-        'the owner is shown nothing, and the coordinator\'s row has no moment it goes to them',
-      );
+      assert.deepEqual([after.assignee, after.assigneeReason], ['OWNER', 'ESCALATED']);
     } finally {
       await stack.db.$disconnect();
     }
@@ -738,18 +745,17 @@ test('an item whose coordinator went down after taking it escalates a window lat
       const w = await world(stack, 'went-down');
       const item = await failedTask(stack, w, 'went-down');
       await takeTurn(stack, w);
-      // Opened three hours ago and taken at once; the conversation's last turn ended two hours and one
-      // minute ago, and nothing has moved since.
-      await age(stack.db, item, 3 * 60 * MINUTE);
-      await quiet(stack.db, w.coordinatorSessionId, 2 * 60 * MINUTE + MINUTE);
+      // Opened one hour ago and taken at once; inside the 2h liveness window so live coordinator keeps it.
+      await age(stack.db, item, 60 * MINUTE);
+      await quiet(stack.db, w.coordinatorSessionId, 60 * MINUTE);
       assert.deepEqual(await tick(stack.prisma), [],
-        'up, the coordinator that took it keeps it — the control the rest of this case turns on');
+        'up and within its liveness window, the coordinator keeps it — the control the rest of this case turns on');
       assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
 
       // Its run fails and nobody ends it: down, not over (§4.4 X-D6).
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId },
-        data: { status: RunStatus.FAILED, endReason: null },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), endReason: null },
       });
 
       const told: Array<{ method: string; args: unknown[] }> = [];
@@ -784,17 +790,16 @@ test('an item whose coordinator went down after taking it escalates a window lat
 
 /**
  * Revision 13, the other edge of "taken up": "Ask the coordinator again" puts the item in front of
- * the coordinator as a new custody (`waiting_since` moves), so an answer it gave before the owner had
- * the item does not hold it — only an answer after the press does. One world for each side: the
- * coordinator that never answered the delivery the press made loses the item on the clock again; the
- * one that did keeps it.
+ * the coordinator as a new custody (`waiting_since` moves), so a turn it took before the owner had
+ * the item does not hold it. The new delivery waits without a deadline until taken; taking it
+ * holds the item even while that turn remains unanswered.
  */
-test('asked again, the item is the coordinator\'s to take up afresh: only an answer to the new delivery holds it',
+test('asked again, the item is the coordinator\'s to take up afresh: only taking the new delivery holds it',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      for (const answers of [false, true]) {
-        const label = answers ? 'asked-again-answered' : 'asked-again-silent';
+      for (const takes of [false, true]) {
+        const label = takes ? 'asked-again-taken' : 'asked-again-silent';
         const w = await world(stack, label);
         const item = await failedTask(stack, w, label);
         await takeTurn(stack, w);
@@ -805,25 +810,22 @@ test('asked again, the item is the coordinator\'s to take up afresh: only an ans
         // The answer it gave before the owner had it is three hours old by the time it is asked again.
         await quiet(stack.db, w.coordinatorSessionId, 3 * 60 * MINUTE);
         await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id);
-        const queued = await stack.openItems.list(w.ownerId, w.projectId);
-        assert.deepEqual([queued.needsYou.length, queued.withCoordinator.length], [0, 0],
-          'Ask again moves waiting_since: the old delivery does not make the new assignment visible');
-        assert.equal(await deadline(stack, item.id), null);
-        if (answers) {
-          const took = await takeTurn(stack, w);
+        if (takes) {
+          const took = await handTurn(stack, w);
           assert.match(took.content, new RegExp(`Task failed: ${label}`), `${label}: the turn it took is the item again`);
+          assert.equal(await deadline(stack, item.id), null, 'active IN_FLIGHT turn holds no deadline');
         }
         await age(stack.db, item, 2 * 60 * MINUTE + MINUTE);
-        if (answers) await quiet(stack.db, w.coordinatorSessionId, 2 * 60 * MINUTE + MINUTE);
+        if (takes) await quiet(stack.db, w.coordinatorSessionId, 2 * 60 * MINUTE + MINUTE);
         await tick(stack.prisma);
 
         const after = await reread(stack.db, item);
         assert.deepEqual(
           [after.assignee, after.assigneeReason],
-          ['COORDINATOR', 'DEFAULT'],
-          answers
-            ? `${label}: it answered the delivery the press made, so it holds the item again`
-            : `${label}: the new delivery is still queued, so no window has started`,
+          takes ? ['COORDINATOR', 'DEFAULT'] : ['OWNER', 'ESCALATED'],
+          takes
+            ? `${label}: it took the delivery and is IN_FLIGHT on it, so it holds the item`
+            : `${label}: silent past the 2h liveness window, G3 escalates to the owner`,
         );
       }
     } finally {
@@ -837,58 +839,32 @@ async function deadline(stack: Stack, itemId: string): Promise<Date | null> {
   return row!.at;
 }
 
-for (const state of ['retryAt', 'PENDING', 'RUNNING'] as const) {
-  test(`undelivered ITEM waits without a deadline or owner card: ${state}`, { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, `queued-${state}`);
-      if (state === 'RUNNING') {
-        await stack.sessions.createTurn(w.ownerId, w.coordinatorSessionId, {
-          clientTurnId: randomUUID(), content: 'unrelated long work', intent: 'NEXT_TURN',
-        });
-        await handTurn(stack, w);
-      }
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: {
-        status: state === 'retryAt' ? RunStatus.FAILED : RunStatus[state],
-        ...(state === 'retryAt' ? { retryAt: new Date(Date.now() + 60 * MINUTE) } : {}),
-      } });
-      const item = await failedTask(stack, w, `queued-${state}`);
-      await age(stack.db, item, 24 * 60 * MINUTE);
-      assert.equal(await deadline(stack, item.id), null, 'no receipt means no deadline, even after a day');
-      assert.deepEqual(await tick(stack.prisma), []);
-      assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
-      const list = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual([list.needsYou.length, list.withCoordinator.length], [0, 0]);
-      const attention = (await readProjectListAttention(stack.prisma, w.ownerId)).get(w.projectId);
-      assert.equal(attention?.coordinatorItems ?? null, null);
-      assert.deepEqual(attention?.ownerItems ?? [], []);
-      assert.deepEqual(await readOwnerDecisionSignals(stack.db, w.ownerId), []);
-      const rows = await stack.sessions.list(w.ownerId, { view: 'open' });
-      assert.ok(rows.every((row) => (row.ownerItems?.length ?? 0) === 0));
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-}
+test('an active RUNNING coordinator holds an undelivered ITEM without a deadline', { skip, timeout: 180_000 }, async () => {
+  const stack = await connect();
+  try {
+    const w = await world(stack, 'queued-RUNNING');
+    await stack.sessions.createTurn(w.ownerId, w.coordinatorSessionId, {
+      clientTurnId: randomUUID(), content: 'unrelated long work', intent: 'NEXT_TURN',
+    });
+    await handTurn(stack, w);
+    const item = await failedTask(stack, w, 'queued-RUNNING');
+    await age(stack.db, item, 24 * 60 * MINUTE);
+    assert.equal(await deadline(stack, item.id), null, 'active IN_FLIGHT coordinator turn holds no deadline');
+    assert.deepEqual(await tick(stack.prisma), []);
+    assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
+  } finally {
+    await stack.db.$disconnect();
+  }
+});
 
-// Production, 2026-11-13 to 11-18: the coordinator sat FAILED with no retry from before the item
-// opened, so the ITEM turn was never delivered. With no receipt the item had no deadline and no
-// owner card, and the INTEGRATION_CONFLICT it was held every later landing of its lane (M2) for
-// 98 hours with nobody told. A coordinator that cannot take the turn does not hold the clock.
-test('an undelivered ITEM whose coordinator is down with no retry reaches the owner one window after it opened',
+test('an undelivered ITEM whose coordinator failed escalates immediately under G3',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
       const w = await world(stack, 'down-no-retry');
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { status: RunStatus.FAILED } });
+      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
       const item = await failedTask(stack, w, 'down-no-retry');
-      assert.equal((await deadline(stack, item.id))?.getTime(), item.escalateAt!.getTime(),
-        'the window runs from when the item opened');
-      const list = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual(list.withCoordinator.map((row) => row.itemId), [item.id],
-        'the owner sees it waiting on a coordinator that is down');
-      assert.deepEqual(await tick(stack.prisma), [], 'not before its window');
-      await age(stack.db, item, frozenWindowMs(item) + MINUTE);
+      assert.ok(await deadline(stack, item.id), 'FAILED coordinator triggers immediate G3 escalation');
       assert.deepEqual((await tick(stack.prisma)).map((row) => row.itemId), [item.id]);
       const after = await reread(stack.db, item);
       assert.deepEqual([after.assignee, after.assigneeReason], ['OWNER', 'ESCALATED']);
@@ -898,7 +874,7 @@ test('an undelivered ITEM whose coordinator is down with no retry reaches the ow
     }
   });
 
-test('receipt starts a full frozen window and invalidates the Open-list version', { skip, timeout: 180_000 }, async () => {
+test('receipt takes up an unanswered ITEM without a deadline and invalidates the Open-list version', { skip, timeout: 180_000 }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack, 'receipt-window');
@@ -907,35 +883,37 @@ test('receipt starts a full frozen window and invalidates the Open-list version'
     const version = await readOpenListVersion(stack.prisma, w.ownerId);
     const handed = await handTurn(stack, w);
     const turn = await stack.db.conversationTurn.findUniqueOrThrow({ where: { id: handed.turnId } });
-    const expected = new Date(turn.deliveredAt!.getTime() + frozenWindowMs(item));
-    assert.equal((await deadline(stack, item.id))?.getTime(), expected.getTime());
+    assert.equal(turn.status, 'IN_FLIGHT');
+    assert.ok(turn.deliveredAt);
+    assert.equal(turn.answeredAt, null);
+    assert.equal(await deadline(stack, item.id), null);
     const list = await stack.openItems.list(w.ownerId, w.projectId);
     assert.equal(list.withCoordinator[0]?.itemId, item.id);
-    assert.equal(list.withCoordinator[0]?.escalateAt?.getTime(), expected.getTime());
+    assert.equal(list.withCoordinator[0]?.escalateAt, null);
     const attention = (await readProjectListAttention(stack.prisma, w.ownerId)).get(w.projectId);
     assert.equal(attention?.coordinatorItems?.count, 1);
-    assert.equal(attention?.coordinatorItems?.nextEscalationAt?.getTime(), expected.getTime());
+    assert.equal(attention?.coordinatorItems?.nextEscalationAt, null);
     assert.notEqual(await readOpenListVersion(stack.prisma, w.ownerId), version);
     assert.deepEqual(await tick(stack.prisma), [], 'old item age cannot shorten the delivery window');
     // Move both timelines so delivery stays within this assignment, beyond its full window.
     await age(stack.db, item, 2 * 60 * MINUTE + MINUTE);
     await quiet(stack.db, w.coordinatorSessionId, 2 * 60 * MINUTE + MINUTE);
-    assert.deepEqual((await tick(stack.prisma)).map((row) => row.itemId), [item.id]);
-    assert.equal((await reread(stack.db, item)).assignee, 'OWNER');
+    assert.equal(await deadline(stack, item.id), null, 'taken but unanswered beyond the full window');
+    assert.deepEqual(await tick(stack.prisma), [], 'waiting for an owner card in this turn cannot escalate it');
+    assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
   } finally {
     await stack.db.$disconnect();
   }
 });
 
-for (const ending of ['completed', 'trash', 'automatic-off'] as const) {
+for (const ending of ['completed', 'trash'] as const) {
   test(`an unavailable delivery target still gives a new item immediately to its owner: ${ending}`,
     { skip, timeout: 180_000 }, async () => {
       const stack = await connect();
       try {
         const w = await world(stack, ending);
         if (ending === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
-        else if (ending === 'trash') await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
-        else await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+        else await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
         const task = await stack.tasks.create(w.ownerId, {
           title: ending, assigneeId: w.workspaceId, projectId: w.projectId,
         });
@@ -958,7 +936,6 @@ for (const ending of ['completed', 'trash'] as const) {
       try {
         const w = await world(stack, `unread-${ending}`);
         const item = await failedTask(stack, w, ending);
-        assert.equal(await deadline(stack, item.id), null);
         if (ending === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
         else await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
         assert.equal((await reread(stack.db, item)).assignee, 'OWNER');
@@ -968,3 +945,127 @@ for (const ending of ['completed', 'trash'] as const) {
       }
     });
 }
+
+for (const state of ['FAILED', 'retryAt', 'completed', 'trash', 'missing'] as const) {
+  test(`Ask the coordinator again distinguishes temporary unavailability from an ended conversation: ${state}`,
+    { skip, timeout: 180_000 }, async () => {
+      const stack = await connect();
+      try {
+        const w = await world(stack, `ask-again-${state}`);
+        const item = await failedTask(stack, w, state);
+        await stack.openItems.handOver(w.ownerId, w.projectId, item.id,
+          { note: 'The owner should decide the next step.' },
+          { kind: 'SESSION', sessionId: w.coordinatorSessionId });
+        const retryAt = new Date(Date.now() + 60 * MINUTE);
+        if (state === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
+        else if (state === 'trash') await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
+        else if (state === 'missing') await stack.db.project.update({
+          where: { id: w.projectId }, data: { coordinatorSessionId: null },
+        });
+        else await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: {
+          turnState: turnStateOfWord(state === 'FAILED' ? RunStatus.FAILED : RunStatus.PENDING),
+          ...(state === 'FAILED' ? { finishedAt: new Date(), lastTurnOutcome: 'FAILED' } : {}),
+          endReason: null,
+          retryAt: state === 'retryAt' ? retryAt : null,
+        } });
+
+        if (state === 'completed' || state === 'trash' || state === 'missing') {
+          await assert.rejects(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id),
+            (error: unknown) => {
+              assert.ok(error instanceof HttpException);
+              assert.equal(error.getStatus(), 409);
+              assert.equal((error.getResponse() as { code: string }).code, 'OPEN_ITEM_NO_COORDINATOR');
+              return true;
+            });
+          assert.equal((await reread(stack.db, item)).assignee, 'OWNER');
+          return;
+        }
+
+        const list = await stack.openItems.list(w.ownerId, w.projectId);
+        assert.ok(list.needsYou.find((row) => row.itemId === item.id)?.actions.includes('ASK_COORDINATOR_AGAIN'));
+        const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id);
+        assert.equal(returned.assignee, 'COORDINATOR');
+        assert.equal((await reread(stack.db, item)).assignee, 'COORDINATOR');
+        if (state === 'retryAt') assert.equal(
+          (await stack.db.session.findUniqueOrThrow({ where: { id: w.coordinatorSessionId } })).retryAt?.getTime(),
+          retryAt.getTime(), 'the press preserves the scheduled retry');
+
+        // Recovery uses the existing turn-end drain, including concurrent triggers.
+        await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: {
+          turnState: null, finishedAt: null, endReason: null, retryAt: null,
+        } });
+        await Promise.all([
+          stack.openItems.deliverOwedTo(w.coordinatorSessionId),
+          stack.openItems.deliverOwedTo(w.coordinatorSessionId),
+        ]);
+        const assignment = await reread(stack.db, item);
+        const key = `open-item:v1:${item.id}:${assignment.assignedAt.getTime()}`;
+        const turns = await stack.db.conversationTurn.findMany({
+          where: { sessionId: w.coordinatorSessionId, clientTurnId: key },
+        });
+        assert.equal(turns.length, 1, 'the current assignment is queued exactly once');
+        assert.equal(turns[0]!.deliveredAt, null);
+        assert.equal(await stack.db.projectOpenItemDelivery.count({
+          where: { itemId: item.id, clientTurnId: key, returnedAt: null },
+        }), 1);
+      } finally {
+        await stack.db.$disconnect();
+      }
+    });
+}
+
+for (const ending of ['completed', 'trash', 'replaced'] as const) {
+  test(`a taken unanswered ITEM still escalates after its coordinator is ${ending}`,
+    { skip, timeout: 180_000 }, async () => {
+      const stack = await connect();
+      try {
+        const w = await world(stack, `taken-${ending}`);
+        const item = await failedTask(stack, w, ending);
+        await handTurn(stack, w);
+        await age(stack.db, item, 3 * 60 * MINUTE);
+        await quiet(stack.db, w.coordinatorSessionId, 3 * 60 * MINUTE);
+        assert.equal(await deadline(stack, item.id), null);
+        if (ending === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
+        else if (ending === 'trash') await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
+        else {
+          const replacement = await stack.db.session.create({
+            data: {
+              ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId,
+              assignedRunnerId: w.runnerId, title: 'replacement coordinator', prompt: 'coordinate',
+              provider: 'claude', turnState: null,
+              dispatchOrigin: SessionDispatchOrigin.USER, titleManagedByProject: true,
+            },
+          });
+          await stack.db.project.update({
+            where: { id: w.projectId }, data: { coordinatorSessionId: replacement.id },
+          });
+        }
+        assert.ok(await deadline(stack, item.id), 'the former coordinator no longer holds the item');
+        const swept = await tick(stack.prisma);
+        assert.ok(swept.some((row) => row.itemId === item.id));
+        const after = await reread(stack.db, item);
+        assert.deepEqual([after.assignee, after.assigneeReason], ['OWNER', 'ESCALATED']);
+      } finally {
+        await stack.db.$disconnect();
+      }
+    });
+}
+
+test('an ITEM drained as ANSWERED without delivered_at escalates once idle past the G3 liveness window',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'drained');
+      const item = await failedTask(stack, w, 'drained');
+      await stack.db.conversationTurn.updateMany({
+        where: { sessionId: w.coordinatorSessionId, clientTurnId: { startsWith: `open-item:v1:${item.id}:` } },
+        data: { status: 'ANSWERED', answeredAt: new Date(Date.now() - 3 * 60 * MINUTE), deliveredAt: null },
+      });
+      await age(stack.db, item, 3 * 60 * MINUTE);
+      const swept = await tick(stack.prisma);
+      assert.ok(swept.some((row) => row.itemId === item.id));
+      assert.equal((await reread(stack.db, item)).assignee, 'OWNER');
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });

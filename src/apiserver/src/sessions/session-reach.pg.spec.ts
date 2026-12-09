@@ -36,7 +36,9 @@ import { test } from 'node:test';
 import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { type Prisma, RunStatus, RunnerStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { type Prisma, RunnerStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -79,6 +81,10 @@ import { SessionRequestService } from './session-request.service';
 import { SessionsService } from './sessions.service';
 import '../test-support/daemon-routes-over-http';
 import { sessionLease } from '../test-support/dequeue-under-lease';
+import type { SessionFixture } from '../test-support/session-word';
+import { turnStateOfWord } from './session-turn-state';
+import { assertFailedRunFiled } from '../test-support/failed-task-run';
+import { WORD_SELECT } from '../test-support/session-word';
 
 declare global {
   interface BigInt { toJSON(): string; }
@@ -255,18 +261,22 @@ test('a session reaches a wider session only as the table says', {
   /** A session parked between turns, in a mode and on an engine. A stored mode of null is written as null. */
   async function sessionIn(
     mode: string | null,
-    extra: Partial<Prisma.SessionUncheckedCreateInput> = {},
+    extra: SessionFixture = {},
   ): Promise<string> {
     const id = randomUUID();
     const engine = extra.engine ?? 'claude';
+    const { status: fixtureStatus = RunStatus.AWAITING_INPUT, ...extraFacts } = extra;
     await prisma.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
         title: `${mode} ${id.slice(-6)}`, prompt: `${mode}`,
         provider: engine, providerBuiltin: true, engine, permissionMode: mode,
-        status: RunStatus.AWAITING_INPUT, numTurns: 1, startedAt: new Date(), runtimeSessionId: randomUUID(),
+        turnState: turnStateOfWord(fixtureStatus), numTurns: 1, startedAt: new Date(), runtimeSessionId: randomUUID(),
         dispatchOrigin: SessionDispatchOrigin.USER,
-        ...extra,
+        ...extraFacts,
+        ...(isReleasedStatus(fixtureStatus) ? {
+          finishedAt: extra.finishedAt ?? new Date(),
+        } : {}),
       },
     });
     return id;
@@ -339,7 +349,7 @@ test('a session reaches a wider session only as the table says', {
    * Every direct relation, built the way the records hold it. Each makes the two sessions and returns
    * them: the caller first. `recipientExtra` is the target's shape, for a door that needs one.
    */
-  type Shape = Partial<Prisma.SessionUncheckedCreateInput>;
+  type Shape = SessionFixture;
   const RELATIONS: Record<string, (caller: string, target: string, shape?: Shape) => Promise<{ from: string; to: string }>> = {
     'parent to its child': async (caller, target, shape) => {
       const from = await sessionIn(caller);
@@ -405,7 +415,7 @@ test('a session reaches a wider session only as the table says', {
     const row = await prisma.session.findUniqueOrThrow({
       where: { id: sessionId },
       select: {
-        status: true, endReason: true, completedAt: true, deletedAt: true, mergeStatus: true, cancelRequestedAt: true,
+        ...WORD_SELECT, endReason: true, completedAt: true, deletedAt: true, mergeStatus: true, cancelRequestedAt: true,
         folderId: true,
       },
     });
@@ -428,7 +438,7 @@ test('a session reaches a wider session only as the table says', {
   async function deliveredTo(sessionId: string): Promise<{ content: string; turnId: unknown }> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
-      await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+      await tx.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
     });
     for (let i = 0; i < 4; i++) {
       const next = await send('GET', `${path(sessionId)}/inbox?leaseGeneration=${await sessionLease(prisma, sessionId)}`);
@@ -1012,6 +1022,50 @@ test('a session reaches a wider session only as the table says', {
     const other = (await prisma.runEvent.findFirstOrThrow({ where: { sessionId: plan, seq: 1 } })).payload as Record<string, any>;
     assert.equal(other.sessionMessage?.fromMode, 'auto', JSON.stringify(other));
     assert.equal('fromModeNarrower' in (other.sessionMessage ?? {}), false, JSON.stringify(other));
+  });
+
+  await t.test('the creator can file its released failed run, and a narrower unrelated session cannot', async () => {
+    const creator = await sessionIn('default');
+    const unrelated = await sessionIn('default');
+    const taskId = await taskIn(null, { creatorSessionId: creator, autoRunWhenReady: false });
+    const failed = await sessionIn('auto', { taskId, startsTaskWork: true, status: RunStatus.FAILED, lastTurnOutcome: 'FAILED' });
+
+    const denied = await send('POST', `${path(failed)}/complete-session`, {}, await asSession(unrelated));
+    assert.equal(denied.status, 403, denied.text);
+
+    // The creator can escalate to the owner by continuing its own conversation.
+    const queued = await send('POST', `${path(creator)}/turns`, {
+      message: 'What happened to the task?',
+      clientTurnId: randomUUID(),
+    });
+    assert.equal(queued.status, 201, queued.text);
+    const { turnId } = await deliveredTo(creator);
+    const escalated = await send('POST', `${path(creator)}/events`, {
+      events: [{
+        seq: 1, type: 'assistant', ts: new Date().toISOString(), turnId,
+        payload: { text: 'The task is blocked. Please review its failed run.' },
+      }],
+    });
+    assert.equal(escalated.status, 202, escalated.text);
+    assert.equal((await prisma.session.findUniqueOrThrow({ where: { id: failed } })).completedAt, null);
+
+    const completed = await send('POST', `${path(failed)}/complete-session`, {}, await asSession(creator));
+    assert.equal(completed.status, 201, completed.text);
+    await assertFailedRunFiled(prisma, failed);
+  });
+
+  await t.test('starting a fresh task run files the earlier released failure', async () => {
+    const creator = await sessionIn('auto');
+    const taskId = await taskIn(null, { creatorSessionId: creator, autoRunWhenReady: false });
+    const failed = await sessionIn('auto', { taskId, startsTaskWork: true, status: RunStatus.FAILED, lastTurnOutcome: 'FAILED' });
+    const answer = await send(
+      'POST', `/runner/tasks/${uuidToBase62(taskId)}/execute`, { triggerId: uuidToBase62(randomUUID()) },
+      await asSession(creator),
+    );
+    assert.equal(answer.status, 201, answer.text);
+    await assertFailedRunFiled(prisma, failed);
+    const next = await prisma.session.findFirstOrThrow({ where: { taskId, id: { not: failed } } });
+    assert.equal(next.completedAt, null);
   });
 
   await t.test('a paused run told by a narrower session: the brief stays the brief, and the block follows it', async () => {

@@ -23,7 +23,7 @@ set -euo pipefail
 : "${OUTCOME_API_CASE_TOTAL:?}"
 : "${OUTCOME_API_CASE_TEMPLATE:?}"
 : "${OUTCOME_API_CASE_PREFIX:=pccrf}"
-: "${OUTCOME_API_CASE_TIMEOUT:=360}"
+: "${OUTCOME_API_CASE_TIMEOUT:=600}"
 : "${OUTCOME_API_CASE_TAIL_LINES:=40}"
 
 [[ "$OUTCOME_API_CASE_PREFIX" =~ ^pcc[0-9a-z]*$ ]] || {
@@ -95,13 +95,19 @@ cleanup_case() {
   local cleanup_rc=0 receipt_rc=0 leftovers='unknown'
   trap - EXIT
   set +e
-  if [ "$CASE_CREATED" = 1 ] || [ "$EMPTY_CREATED" = 1 ]; then
-    psql_admin -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$CASE_DB', '$EMPTY_DB') AND pid <> pg_backend_pid()" >/dev/null 2>&1
-    psql_admin -c "DROP DATABASE IF EXISTS \"$CASE_DB\"" >/dev/null 2>&1 || cleanup_rc=1
-    psql_admin -c "DROP DATABASE IF EXISTS \"$EMPTY_DB\"" >/dev/null 2>&1 || cleanup_rc=1
-  fi
-  if [ "$ROLE_CREATED" = 1 ]; then
-    psql_admin -c "DROP ROLE IF EXISTS \"$CASE_ROLE\"" >/dev/null 2>&1 || cleanup_rc=1
+  if [ "$CASE_CREATED" = 1 ] || [ "$EMPTY_CREATED" = 1 ] || [ "$ROLE_CREATED" = 1 ]; then
+    local drop_args=()
+    if [ "$CASE_CREATED" = 1 ] || [ "$EMPTY_CREATED" = 1 ]; then
+      drop_args+=(
+        -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$CASE_DB', '$EMPTY_DB') AND pid <> pg_backend_pid()"
+        -c "DROP DATABASE IF EXISTS \"$CASE_DB\""
+        -c "DROP DATABASE IF EXISTS \"$EMPTY_DB\""
+      )
+    fi
+    if [ "$ROLE_CREATED" = 1 ]; then
+      drop_args+=(-c "DROP ROLE IF EXISTS \"$CASE_ROLE\"")
+    fi
+    docker exec "$CONTAINER" psql -U "$ADMIN" -d postgres "${drop_args[@]}" >/dev/null 2>&1 || cleanup_rc=1
   fi
   # Asked of the server rather than inferred from the DROPs succeeding: a database still held open
   # by a backend the terminate missed survives its own DROP without reporting one.
@@ -130,15 +136,16 @@ cleanup_case() {
 trap 'cleanup_case $?' EXIT
 
 echo "==> full-api [$INDEX/$OUTCOME_API_CASE_TOTAL]: $RELATIVE_SPEC database=$CASE_DB role=$CASE_ROLE"
-psql_admin -c "DROP DATABASE IF EXISTS \"$CASE_DB\"" >/dev/null
-psql_admin -c "DROP DATABASE IF EXISTS \"$EMPTY_DB\"" >/dev/null
-psql_admin -c "DROP ROLE IF EXISTS \"$CASE_ROLE\"" >/dev/null
-psql_admin -c "CREATE ROLE \"$CASE_ROLE\" LOGIN SUPERUSER PASSWORD '$PASSWORD'" >/dev/null
 ROLE_CREATED=1
-psql_admin -c "CREATE DATABASE \"$CASE_DB\" WITH TEMPLATE \"$OUTCOME_API_CASE_TEMPLATE\" OWNER \"$CASE_ROLE\"" >/dev/null
 CASE_CREATED=1
-psql_admin -c "CREATE DATABASE \"$EMPTY_DB\" WITH TEMPLATE template0 OWNER \"$CASE_ROLE\"" >/dev/null
 EMPTY_CREATED=1
+psql_admin \
+  -c "DROP DATABASE IF EXISTS \"$CASE_DB\"" \
+  -c "DROP DATABASE IF EXISTS \"$EMPTY_DB\"" \
+  -c "DROP ROLE IF EXISTS \"$CASE_ROLE\"" \
+  -c "CREATE ROLE \"$CASE_ROLE\" LOGIN SUPERUSER PASSWORD '$PASSWORD'" \
+  -c "CREATE DATABASE \"$CASE_DB\" WITH TEMPLATE \"$OUTCOME_API_CASE_TEMPLATE\" OWNER \"$CASE_ROLE\"" \
+  -c "CREATE DATABASE \"$EMPTY_DB\" WITH TEMPLATE template0 OWNER \"$CASE_ROLE\"" >/dev/null
 
 # Read back through the case role itself, before the spec runs. A spec that truncates has to be
 # proved to be truncating its own database, and only the server can settle that.

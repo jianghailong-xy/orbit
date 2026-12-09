@@ -49,6 +49,9 @@ export class PublicIdPipe implements PipeTransform<unknown, unknown> {
   /** Prefixes whose values this pipe hands through untouched — see `allowingPrefixed`. */
   private prefixes?: readonly string[];
 
+  /** The shape of the values this pipe hands through untouched when they are not an id — see `orMatching`. */
+  private otherwise?: RegExp;
+
   /** Body form: `@Body(PublicIdPipe.forFields('workspaceId'))`. */
   static forFields(...fields: string[]): PublicIdPipe {
     const pipe = new PublicIdPipe();
@@ -84,6 +87,17 @@ export class PublicIdPipe implements PipeTransform<unknown, unknown> {
     return pipe;
   }
 
+  /** Query form for a slot that names a row by its public id or something else by a shape of its own:
+   *  `@Query('around', PublicIdPipe.orMatching(TOOL_USE_ID_RE))`, a transcript record or a call's tool_use
+   *  id. A value that decodes as an id is resolved as always; one that does not, but matches `pattern`,
+   *  is handed through untouched for the service to match; anything else is the usual 400. A pattern
+   *  that admits an id-shaped value never sees it: the id is decoded first. */
+  static orMatching(pattern: RegExp): PublicIdPipe {
+    const pipe = new PublicIdPipe();
+    pipe.otherwise = pattern;
+    return pipe;
+  }
+
   transform(value: unknown, metadata?: ArgumentMetadata): unknown {
     if (this.fields) return this.normalizeFields(value);
     // A route param is part of the address: `undefined` here would reach Prisma as "no filter"
@@ -95,6 +109,13 @@ export class PublicIdPipe implements PipeTransform<unknown, unknown> {
     }
     if (this.sentinels?.has(value)) return value;
     if (this.prefixes?.some((prefix) => value.startsWith(prefix))) return value;
+    if (this.otherwise) {
+      try {
+        return toUuid(value);
+      } catch {
+        if (this.otherwise.test(value)) return value;
+      }
+    }
     return resolve(value, metadata?.data);
   }
 

@@ -35,7 +35,8 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
 import { resetTranslationBreaker } from './translation';
 
-import { CreatorType, RunStatus, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { CreatorType, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -54,6 +55,7 @@ import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence
 import { TaskOwnerConfirmationService } from '../tasks/task-owner-confirmation.service';
 import { replyTranslationsSettled } from './reply-translation';
 import { SessionsService } from './sessions.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 // The translator's circuit breaker is the process's: each test starts with it closed and nothing counted.
 beforeEach(() => resetTranslationBreaker());
@@ -345,7 +347,7 @@ test('six more owner cards are translated, once, whole or failed', { skip, concu
       const taskId = await task(evidenceProject, 'judged work', 'EVIDENCE_JUDGMENT');
       const runSessionId = await session('the run that did the work', taskId);
       const toolUseId = `toolu_card_${taskId.slice(0, 8)}`;
-      await db.toolCall.create({ data: { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+      await seedToolCalls(db, { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
       const filed = await evidence.submit(a.ownerId, taskId, { type: CreatorType.AGENT, id: a.workspaceId }, {
         sourceSessionId: runSessionId,
         evidence: { claim: CLAIM, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: EVIDENCE_GAPS },
@@ -537,7 +539,7 @@ async function newSession(db: Db, a: Account, title: string, taskId: string | nu
   await db.session.create({
     data: {
       id, ownerId: a.ownerId, creatorId: a.ownerId, workspaceId: a.workspaceId, assignedRunnerId: a.runnerId, taskId,
-      title, prompt: title, provider: 'claude', status: RunStatus.AWAITING_INPUT,
+      title, prompt: title, provider: 'claude', turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER, numTurns: 1, startedAt: new Date(), runtimeSessionId: randomUUID(),
       startsTaskWork: taskId !== null,
     },

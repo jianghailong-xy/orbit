@@ -23,17 +23,25 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  LANDING_AUTHORITIES,
+  MAX_LANDING_POLICY_REASON,
+  MAX_LANDING_POLICY_TEXT,
   PROJECT_RULING_LIMITS,
   ProjectStatus,
   type AcceptedGap,
   type DeliveryMode,
   type DoneRequestGap,
+  type HardGuardrailSpec,
+  type LandingAuthority,
+  type LandingPolicyChangeFiling,
   type MoveCriterionRequestBody,
   type ProjectDoneRequestDeclineBody,
   type ProjectDoneRequestBody,
+  type ProjectLandingPolicyInput,
   type ProjectStartRequestBody,
   type RequestProjectDoneBody,
   type StartProjectRequestBody,
+  type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
 import { MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS } from '../tasks/task-criterion-shape-advice';
@@ -77,8 +85,8 @@ export const MAX_PROJECT_ACCEPTANCE_VERIFICATION_METHOD_CHARS = 4_000;
  * Both are the owner's own numbers, so the bounds are generous rather than opinionated — they are
  * here to catch the value nobody meant (a pasted timestamp, an extra zero) at the edit that made
  * it, instead of letting it be stored as a limit that never limits anything. A cap of one is the
- * lowest that still admits work; zero would spell "run nothing", which is what
- * `coordinatorEnabled: false` already spells, with a state a reader can tell apart.
+ * lowest that still admits work; zero would spell "run nothing", which is what pausing the project
+ * already spells, with a state a reader can tell apart.
  */
 export const MAX_PROJECT_CONCURRENT_TASKS = 100;
 export const MAX_PROJECT_SESSION_BUDGET_PER_DAY = 10_000;
@@ -106,9 +114,6 @@ export const SHA256_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
  * it alone", sending `null` means "make it null", and only the second is a claim about the value.
  * A field that CAN be nulled (`sessionBudgetPerDay`, the prose fields) keeps `@IsOptional()`.
  */
-/** How long the non-code mark's reason may be: a sentence, not a document. */
-export const MAX_NON_CODE_REASON_CHARS = 280;
-
 function IsSent(): PropertyDecorator {
   return ValidateIf((_object, value) => value !== undefined);
 }
@@ -213,8 +218,8 @@ export class UpdateProjectIntegrationDto implements IntegrationSettings {
   /** `MAIN` lands finished tasks straight on the upstream; `PROJECT_BRANCH` on the project's own
    *  branch first. */
   @IsOptional() @IsIn(INTEGRATION_LINES) line?: IntegrationLine;
-  /** The project branch as a full ref, `refs/heads/project/<project id>` unless named. Naming one
-   *  chooses `PROJECT_BRANCH`. */
+  /** The project branch as a full ref, `refs/heads/project/<title slug>-<8 characters of the
+   *  project id>` unless named (`projectBranchRef`). Naming one chooses `PROJECT_BRANCH`. */
   @IsOptional()
   @Matches(BRANCH_REF, {
     message: 'CODEBASE_AUTHORITY_INVALID: projectBranchName must be a full branch ref such as refs/heads/project/next',
@@ -226,13 +231,6 @@ export class UpdateProjectIntegrationDto implements IntegrationSettings {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** The check run on the combined tree before a landing; null or blank removes it. */
-  @IsOptional() @IsString() mergeCheckCommand?: string | null;
-  /** That check's budget in seconds; null returns it to the one-hour default. */
-  @IsOptional() @IsInt() @Min(1) mergeCheckTimeoutSeconds?: number | null;
-  /** Landing check overrides; null falls back to the merge check setting. */
-  @IsOptional() @IsString() landingCheckCommand?: string | null;
-  @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
   /**
    * How long one of this project's exception items may wait on its coordinator before it becomes
    * yours (§4.6). Five minutes to a week, the same range the column's CHECK holds; two hours unless
@@ -278,9 +276,14 @@ export class CreateProjectDto {
   @IsOptional() @ValidateNested() @Type(() => UpdateProjectIntegrationDto)
   integration?: UpdateProjectIntegrationDto;
 
-  /** Owner-selected governance, settable in the same request that creates the project. Runner
-   * callers are refused these fields at their boundary. */
+  /** The retired Automatic switch, as a client that still has it sends it. Every project is
+   * Automatic: `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC`, `true` is accepted and writes
+   * nothing (`project-always-automatic.ts`). Declared so that it is answered by name rather than
+   * stripped by the whitelist; runner callers and personal access tokens are refused it whatever
+   * its value. */
   @IsSent() @IsBoolean() coordinatorEnabled?: boolean;
+  /** Owner-selected governance, settable in the same request that creates the project. Runner
+   * callers are refused this field at their boundary. */
   @IsSent() @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks?: number;
   /**
    * Where this project's coordinator conversation opens — and, because naming one OPENS it, the
@@ -301,13 +304,13 @@ export class CreateProjectDto {
   sessionBudgetPerDay?: number | null;
 
   /**
-   * Not this door's fields, and nothing here writes them: a new project's Automatic is
-   * `coordinatorEnabled`, and its coordinator is whoever opens where `workspaceId` says. Declared all
-   * the same, and validated as `PATCH /projects/:id` validates them, so that a request carrying one is
-   * refused it by name with the rest of the authorization set rather than having it stripped by the
-   * whitelist and a project made without it: a personal access token at the user door
-   * (docs/personal-access-token-design.md §5.1), an agent at the runner door. A login is not refused
-   * them, and they stay unwritten.
+   * Not this door's fields, and nothing here writes them: `automatic` is the other name of the
+   * retired switch above, under the same rule, and a new project's coordinator is whoever opens
+   * where `workspaceId` says. Declared all the same, and validated as `PATCH /projects/:id` validates
+   * them, so that a request carrying one is refused it by name with the rest of the authorization
+   * set rather than having it stripped by the whitelist and a project made without it: a personal
+   * access token at the user door (docs/personal-access-token-design.md §5.1), an agent at the
+   * runner door. A login is not refused `coordinatorAgentId`, and it stays unwritten.
    */
   @IsSent() @IsBoolean() automatic?: boolean;
   @IsOptional() @IsPublicId() coordinatorAgentId?: string | null;
@@ -348,17 +351,6 @@ export class UpdateProjectDto {
    * automatic-only, so a project is settled by whoever writes this column and by nothing else. */
   @IsOptional() @IsIn(PROJECT_STATUSES) status?: ProjectStatus;
 
-  /** The explicit non-code mark (migration 0535; owner decision 2026-11-11 — never inferred). True
-   *  marks the project non-code, false clears it. Written by the account owner, or by the
-   *  conversation the project is coordinated from (`project_update`); any other session is refused.
-   *  Each write records who and when (`nonCodeSetBy`, `nonCodeSetBySessionId`, `nonCodeSetAt`).
-   *  A marked project reads no landing; whether its criteria are met is unchanged. */
-  @IsSent() @IsBoolean() nonCode?: boolean;
-  /** An optional short reason for the mark, sent with `nonCode` and stored with it (migration
-   *  0555): every `nonCode` write replaces it, null or blank when none is given. Refused 400 sent
-   *  without `nonCode`. */
-  @IsOptional() @IsString() @MaxLength(MAX_NON_CODE_REASON_CHARS) nonCodeReason?: string | null;
-
   /** This project's integration line and merge check (`UpdateProjectIntegrationDto`). The line is
    *  the account owner's alone, refused whole to a request carrying an acting session. The merge
    *  check may be changed from a session, but only on a confirmation card the owner has answered
@@ -367,20 +359,18 @@ export class UpdateProjectDto {
   integration?: UpdateProjectIntegrationDto;
 
   // ── What the project's coordinator is allowed to do ────────────────────────────────────────
-  // The four fields below are the authorization set: they are the only fields whose value decides
-  // whether an action the coordinator wants to take may happen. Writing any of them bumps
-  // `configRevision` by one (see ProjectsService.update), which is what makes a revoke that races
-  // an action readable afterwards. Everything else on this DTO is prose or filing.
+  // `maxConcurrentTasks` and `sessionBudgetPerDay` below are the authorization set: they are the
+  // only fields whose value decides whether an action the coordinator wants to take may happen.
+  // Writing either bumps `configRevision` by one (see ProjectsService.update), which is what makes a
+  // revoke that races an action readable afterwards. Everything else on this DTO is prose or filing.
 
-  /** Automatic, as a client that only has the one switch writes it — and means it: on those clients
-   *  the switch is also whether the project moves. Off turns Automatic off and pauses a started
-   *  project (`LEGACY_AUTOMATIC_OFF`); on turns it on and lifts that pause, never the owner's own
-   *  (`project-pause.ts`). A newer client writes `automatic` instead, and pauses with the pause door. */
+  /** The retired Automatic switch, as the oldest clients send it. Every project is Automatic:
+   *  `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC` and nothing is paused; `true` is accepted and
+   *  writes nothing, bumps no revision and lifts no pause (`project-always-automatic.ts`). To stop
+   *  a project, `POST /projects/:id/pause`. */
   @IsSent() @IsBoolean() coordinatorEnabled?: boolean;
-  /** Automatic — the project's `coordinator_enabled` — and nothing else: whether its coordinator
-   *  decides for the owner (when a task is done, conflicts and failed checks, merging the branch into
-   *  main). It does not pause or resume the project; `POST /projects/:id/pause` and `/resume` do.
-   *  Not in the same request as `coordinatorEnabled`, which writes the same column. */
+  /** The same retired switch, as later clients send it, under the same rule. Not in the same
+   *  request as `coordinatorEnabled`: that is a 400. */
   @IsSent() @IsBoolean() automatic?: boolean;
   /** How many of this project's tasks may be in flight at once. An admission limit: lowering it
    *  never stops anything already running. */
@@ -469,8 +459,8 @@ export class RebindProjectCoordinatorDto {
    * Required, and with no `null` spelling. Clearing a landing is not the other half of moving one:
    * it is how a project reaches `COORDINATOR_UNAVAILABLE` — the state this endpoint exists to
    * resolve — and offering it here would be offering the owner a way to break the thing they came
-   * to fix. A project that should stop being coordinated turns its coordinator off
-   * (`coordinatorEnabled`), which says so where every reader already looks.
+   * to fix. A project that should stop moving is paused (`POST /projects/:id/pause`), which says so
+   * where every reader already looks.
    */
   @IsPublicId() workspaceId!: string;
 }
@@ -538,7 +528,11 @@ export class DeclineDoneRequestDto implements ProjectDoneRequestDeclineBody {
  * criteria the owner read, and every setting the project is to run with — each one required,
  * because a start writes the whole set and a field left out would be a setting nobody chose.
  *
- * `mergeCheckTimeoutSeconds` is the exception, and deliberately: a client that predates it sends
+ * `automatic` is not a setting any more: every project is Automatic. A client that still has the
+ * switch may send it; `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC` and the project is not
+ * started, `true` starts it as leaving the field out does (`project-always-automatic.ts`).
+ *
+ * `mergeCheckTimeoutSeconds` is the other exception, and deliberately: a client that predates it sends
  * no such field, and reading that as "no budget" would clear a setting its owner never saw. Left
  * out it is not named and the binding keeps the budget it has; `null` is the naming that says the
  * check runs on its default.
@@ -549,9 +543,9 @@ export class StartProjectDto implements StartProjectRequestBody {
   })
   criteriaDigest!: string;
   /** Where finished tasks land: the project's own branch first, or directly into main. */
-  @IsIn(INTEGRATION_LINES) line!: IntegrationLine;
-  /** The project branch as a full ref, with `PROJECT_BRANCH` only; `refs/heads/project/<project
-   *  id>` unless named. */
+  @IsOptional() @IsIn(INTEGRATION_LINES) line?: IntegrationLine;
+  /** The project branch as a full ref, with `PROJECT_BRANCH` only; `refs/heads/project/<title
+   *  slug>-<8 characters of the project id>` unless named (`projectBranchRef`). */
   @IsOptional()
   @Matches(BRANCH_REF, {
     message: 'CODEBASE_AUTHORITY_INVALID: projectBranchName must be a full branch ref such as refs/heads/project/next',
@@ -564,15 +558,14 @@ export class StartProjectDto implements StartProjectRequestBody {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** Automatic: whether the coordinator runs the project for the owner. */
-  @IsBoolean() automatic!: boolean;
+  /** The retired Automatic switch; see above. */
+  @IsSent() @IsBoolean() automatic?: boolean;
   @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks!: number;
-  /** The check run on the combined tree before anything lands; null for none. Sent either way. */
-  @ValidateIf((_object, value) => value !== null) @IsString() mergeCheckCommand!: string | null;
-  /** That check's budget in seconds; null runs it on the one-hour default. Left out, the setting is
-   *  not named and the binding keeps the budget it has. */
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
+  @IsOptional() @ValidateIf((_object, value) => value !== null) @IsString() mergeCheckCommand?: string | null;
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
   @IsOptional() @IsInt() @Min(1) mergeCheckTimeoutSeconds?: number | null;
-  /** Landing check overrides; null falls back to the merge check setting. */
+  /** Legacy wire field kept optional for backward compatibility with older clients; retired in Phase 3e. */
   @IsOptional() @IsString() landingCheckCommand?: string | null;
   @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
   /** The coordinator's start request this start answers, when the card was drawn from one. */
@@ -580,16 +573,20 @@ export class StartProjectDto implements StartProjectRequestBody {
   /** How finished work reaches the upstream (§10.5 O-L1), the owner's choice; left out, the
    *  project keeps the one it has. Written on a started line too, and `AGENT_PUSH` needs MAIN. */
   @IsOptional() @IsIn(DELIVERY_MODES) deliveryMode?: DeliveryMode;
+  /** Optional landing policy sealed at Start (docs/design/agent-first-landing.md §10.3). */
+  @IsOptional() @IsObject() landingPolicy?: ProjectLandingPolicyInput;
 }
 
 /**
  * `POST /runner/projects/:id/start-requests` (`@orbit/shared` `ProjectStartRequestBody`): the
  * settings a project's coordinator suggests it start with — the ones `StartProjectDto` writes, under
- * the same rules — and why the plan is ready. The merge check may be left out, which suggests none,
- * and so may Automatic, which suggests it on.
+ * the same rules — and why the plan is ready. The merge check may be left out, which suggests none.
+ * `automatic` is left out; a runner that still sends it is answered as the start is: `false` is
+ * refused 409 `PROJECT_ALWAYS_AUTOMATIC` and nothing is filed, `true` files the request.
  */
 export class RequestProjectStartDto implements ProjectStartRequestBody {
-  @IsIn(INTEGRATION_LINES) line!: IntegrationLine;
+  /** Left out, the project starts with no line: it is decided when the first task with commits is done. */
+  @IsOptional() @IsIn(INTEGRATION_LINES) line?: IntegrationLine;
   @IsOptional()
   @Matches(BRANCH_REF, {
     message: 'CODEBASE_AUTHORITY_INVALID: projectBranchName must be a full branch ref such as refs/heads/project/next',
@@ -602,7 +599,7 @@ export class RequestProjectStartDto implements ProjectStartRequestBody {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** Left out is on: the owner's card opens with Automatic on whatever is suggested. */
+  /** The retired Automatic switch; see above. */
   @IsOptional() @IsBoolean() automatic?: boolean;
   @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks!: number;
   @IsOptional() @ValidateIf((_object, value) => value !== null) @IsString()
@@ -615,6 +612,34 @@ export class RequestProjectStartDto implements ProjectStartRequestBody {
   @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
   /** Shown to the owner on the card, as written. */
   @IsString() @MinLength(1) @MaxLength(MAX_START_REQUEST_WHY) why!: string;
+  /** Optional landing policy proposed by the coordinator at Start (docs/design/agent-first-landing.md §10.3). */
+  @IsOptional() @IsObject() landingPolicy?: ProjectLandingPolicyInput;
+}
+
+/**
+ * `PATCH /projects/:id/landing-policy` (`@orbit/shared` `UpdateProjectLandingPolicyBody`,
+ * docs/design/agent-first-landing.md §9.3, §10.3): owner-interactive edits to a project's landing policy.
+ */
+export class UpdateProjectLandingPolicyDto implements UpdateProjectLandingPolicyBody {
+  @IsOptional()
+  @Matches(BRANCH_REF, {
+    message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
+  })
+  upstreamRef?: string;
+  @IsOptional() @IsIn(LANDING_AUTHORITIES) authority?: LandingAuthority;
+  @IsOptional() @IsString() @MaxLength(MAX_LANDING_POLICY_TEXT) policyText?: string;
+  @IsOptional() @IsArray() hardGuardrails?: HardGuardrailSpec[];
+}
+
+/**
+ * `POST /runner/projects/:id/landing-policy/propose-change` (`@orbit/shared` `LandingPolicyChangeFiling`,
+ * docs/design/agent-first-landing.md §9.3, §10.3): coordinator proposal for a dedicated LANDING_POLICY_CHANGE card.
+ */
+export class ProposeLandingPolicyChangeDto implements LandingPolicyChangeFiling {
+  @IsString() @MinLength(1) @MaxLength(MAX_LANDING_POLICY_TEXT) policyText!: string;
+  @IsString() @MinLength(1) @MaxLength(MAX_LANDING_POLICY_REASON) reason!: string;
+  @IsOptional() @IsIn(LANDING_AUTHORITIES) authority?: LandingAuthority;
+  @IsOptional() @IsArray() hardGuardrails?: HardGuardrailSpec[];
 }
 
 /**
@@ -980,6 +1005,32 @@ export class DecideProjectHandoffDto {
     message: 'acknowledgedCrossingKey must be the crossingKey you read from the crossing',
   })
   acknowledgedCrossingKey?: string;
+}
+
+/** One crossing of a batch answer: the row, and the crossing key the client read from it. */
+export class TaskMoveAnswerDto {
+  @IsPublicId() handoffId!: string;
+
+  @IsString() @Matches(/^[0-9a-f]{64}$/, {
+    message: 'crossingKey must be the crossingKey you read from the crossing',
+  })
+  crossingKey!: string;
+}
+
+/**
+ * The answer to a batch of task moves, given from the move card in a session: every crossing of
+ * the batch, each with the crossing key the card was drawn from. Every key is checked against its
+ * row, and if any one names another crossing or is no longer waiting, nothing is written.
+ */
+export class DecideTaskMoveBatchDto {
+  @IsIn(['APPROVE', 'DENY']) decision!: 'APPROVE' | 'DENY';
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => TaskMoveAnswerDto)
+  moves!: TaskMoveAnswerDto[];
 }
 
 /** The project a move creates: a title, and a goal when the owner gave one. */

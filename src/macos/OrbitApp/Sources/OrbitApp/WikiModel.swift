@@ -95,6 +95,10 @@ final class WikiModel {
     /// what the settings page reads to name the model instead of a provider. Nil until read, and from an older
     /// control plane — which runs nothing on the server.
     private(set) var systemModel: WikiSystemModelStatus?
+    /// Health of the space currently in view, used by the macOS directory column's Activity alarm dot.
+    private(set) var spaceHealth: WikiSpaceHealth?
+    /// The section currently visible in an open document page, so the macOS directory highlights it (`wk-doc-section`).
+    var activeDocSection: (slug: String, key: String)?
 
     private let api: APIClient
     @ObservationIgnored private var nudgeTask: Task<Void, Never>?
@@ -463,6 +467,8 @@ final class WikiModel {
             failedArticles = []
             topicEntries = [:]
             docsDirectory = nil
+            spaceHealth = nil
+            activeDocSection = nil
             docs = [:]
             missingDocs = []
             failedDocs = []
@@ -542,6 +548,20 @@ final class WikiModel {
         return (try? await api.wikiSearch(trimmed, spaceID: currentSpace?.id))?.hits ?? []
     }
 
+    /// The entries a query finds across every space of the account, for the ⌘K search palette.
+    func searchAllSpaces(_ query: String) async -> [WikiGlobalSearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return (try? await api.wikiGlobalSearch(trimmed))?.hits ?? []
+    }
+
+    /// Health of the space on screen, for the macOS directory column's Activity alarm dot.
+    func loadSpaceHealth() async {
+        guard let space = articlesSpace() else { return }
+        guard let read = try? await api.wikiHealth(spaceID: space.id), articlesSpaceID == space.id else { return }
+        if read != spaceHealth { spaceHealth = read }
+    }
+
     /// `wiki.changed` arrived, or a write landed: re-read what is loaded, once for a burst.
     func nudge() {
         guard nudgeTask == nil else { return }
@@ -549,7 +569,10 @@ final class WikiModel {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard let self else { return }
             self.nudgeTask = nil
-            await self.reloadLoaded()
+            // Hidden since it was asked: owed, one read when the app is shown (§4 R3).
+            VisibilityGate.app.read("wiki.loaded") { [weak self] in
+                Task { await self?.reloadLoaded() }
+            }
         }
     }
 

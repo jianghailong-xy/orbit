@@ -258,8 +258,11 @@ type runner struct {
 	nextBeat        time.Time
 	beatOut         time.Time
 	beatWhole       bool
-	beatInterval    time.Duration
-	nextLateCheck   time.Time
+	// factsHeld: with -process-facts, a gateway that keeps facts for the process (Welcome.process_facts) has been
+	// sent them whole, so the first beat on a later such connection goes by digest.
+	factsHeld     bool
+	beatInterval  time.Duration
+	nextLateCheck time.Time
 }
 
 func newRunner(g *loadgen, n int, fr fleetRunner) *runner {
@@ -288,6 +291,11 @@ func (r *runner) run(ctx context.Context, stop <-chan struct{}) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	defer r.closeAll()
+	defer func() {
+		if !r.beatOut.IsZero() && time.Since(r.beatOut) <= ackLate {
+			r.g.stats.with(func(w *window) { w.HeartbeatsInFlight++ })
+		}
+	}()
 	r.dialAt = time.Now()
 	generating := true
 	stopC := stop
@@ -367,6 +375,9 @@ func (r *runner) closeAll() {
 	}
 }
 
+// renewing: the connection that will replace the one in use is being opened.
+func (r *runner) renewing() bool { return r.quiescing && r.dialing }
+
 // tick does whatever is due.
 func (r *runner) tick(ctx context.Context, now time.Time, generating bool) {
 	g := r.g
@@ -395,7 +406,9 @@ func (r *runner) tick(ctx context.Context, now time.Time, generating bool) {
 		r.beatLate = true
 		g.stats.fail("heartbeat_ack_late", fmt.Sprintf("runner %s conn %s: no HeartbeatAck %s after a beat", r.id, r.cur.id, now.Sub(r.beatOut).Round(time.Millisecond)))
 	}
-	if generating && r.cur != nil && r.beatOut.IsZero() && !now.Before(r.nextBeat) {
+	// None while the next connection is being opened: the gateway closes this one once that one is welcomed, which would
+	// cut the beat's call short and lose its answer. The next connection beats as soon as it is in.
+	if generating && r.cur != nil && !r.renewing() && r.beatOut.IsZero() && !now.Before(r.nextBeat) {
 		r.beat(now)
 	}
 	// Events.
@@ -458,7 +471,9 @@ func (r *runner) nextDeadline(now time.Time, generating bool) time.Time {
 	}
 	if r.cur != nil {
 		if r.beatOut.IsZero() {
-			take(r.nextBeat)
+			if !r.renewing() {
+				take(r.nextBeat)
+			}
 		} else if !r.beatLate {
 			take(r.beatOut.Add(ackLate + time.Millisecond))
 		}
@@ -724,9 +739,10 @@ func (r *runner) onDial(ctx context.Context, d dialResult, now time.Time) {
 	}
 	// Who watches which session, as Welcome states it: nobody until the connection's first HeartbeatAck (live.go).
 	r.hintState(c.welcome.GetHints(), now)
-	// A runner beats as soon as it has read Welcome, every part whole: this connection holds none of them yet.
+	// A runner beats as soon as it has read Welcome, every part whole: this connection holds none of them yet. With
+	// -process-facts, a gateway that keeps the facts for the process is sent them by digest once it has had them whole.
 	r.beatOut = time.Time{}
-	r.beatWhole = true
+	r.beatWhole = !(g.o.processFacts && c.welcome.GetProcessFacts() && r.factsHeld)
 	r.nextBeat = now
 	for _, s := range r.active {
 		if !s.started {
@@ -799,6 +815,9 @@ func (r *runner) beat(now time.Time) {
 		// beats at once.
 		g.note("heartbeat_send_failed")
 		return
+	}
+	if r.beatWhole && g.o.processFacts && r.cur.welcome.GetProcessFacts() {
+		r.factsHeld = true
 	}
 	r.beatWhole = false
 	r.beatOut = now
@@ -877,7 +896,11 @@ func (r *runner) onFrame(c *rconn, f *linkpb.Frame, now time.Time) {
 		r.beatOut = time.Time{}
 		switch {
 		case len(ack.GetWantFacts()) > 0:
-			g.stats.fail("heartbeat_want_facts", fmt.Sprintf("runner %s conn %s: the gateway asked for %v", r.id, c.id, ack.GetWantFacts()))
+			if g.o.processFacts {
+				g.note("heartbeat_want_facts") // no node held a digest this connection's first beat named: send them whole
+			} else {
+				g.stats.fail("heartbeat_want_facts", fmt.Sprintf("runner %s conn %s: the gateway asked for %v", r.id, c.id, ack.GetWantFacts()))
+			}
 			r.beatWhole = true
 			r.nextBeat = now
 		case ack.GetMode() != linkpb.Mode_MODE_LINK:

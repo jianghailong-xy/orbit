@@ -903,6 +903,14 @@ describe('landingLine, from a server that lists its jobs', () => {
   });
 });
 
+describe('landingCard for a project with no line', () => {
+  it('is null while the integration read says line: null, whatever is queued', () => {
+    const queued = { ...listing([merge()]), line: null, lineAbsentReason: 'NOT_DECIDED' as const, ref: null };
+    expect(landingCard(queued, NOW, { updatedAt: NOW })).toBeNull();
+    expect(landingCard({ ...queued, line: 'PROJECT_BRANCH', lineAbsentReason: null }, NOW, { updatedAt: NOW })).not.toBeNull();
+  });
+});
+
 describe('landingJobLines', () => {
   it('is empty from a server that does not list its jobs', () => {
     expect(landingJobLines(integration(), NOW, { updatedAt: NOW })).toEqual([]);
@@ -1102,6 +1110,38 @@ describe('§7.2 V6: the head once the server derives the claim’s liveness', ()
     // A server that does not say the kind leaves the M out rather than guessing one.
     expect(landingHead(landingLine(view6(claimed({ kind: undefined }), []), V6_NOW)!).detail)
       .toBe('checking · output 6s ago · claim 1 · round 1');
+  });
+
+  it('says a job waiting for its runner’s local lock is waiting, and names the job holding it', () => {
+    // 2026-11-19: a merge claimed by workstation-gpu sat behind another project's merge check for
+    // 78 minutes and read "fetching · no output for 78m · claim 1". It had not started its work.
+    const waitStart = '2026-09-25T12:41:20Z';
+    const holder = 'Waiting for runner workstation-gpu’s repository lock: the merge check of project “Wiki” holds it';
+    const lock = {
+      kind: 'LAND_PROMOTION' as const, taskTitle: null, taskId: null, phase: 'FETCH' as const, check: null,
+      runner: 'workstation-gpu', stepStartedAt: waitStart, startedAt: waitStart,
+      outputMovedAt: waitStart, liveness: 'QUIET' as const,
+      blockingReason: { code: 'WAITING_LOCAL_LOCK' as const, summary: holder, jobId: 'job-holder' },
+    };
+    const view = view6(claimed(lock), [listed({ ...lock, runnerName: 'workstation-gpu' })]);
+    const line = landingLine(view, V6_NOW, { updatedAt: V6_NOW })!;
+    const head = landingHead(line);
+    expect(line.state).toBe('waiting');
+    // The wait's own clock: from the step that began it, 78 minutes ago.
+    expect(head).toEqual({ right: '78m 0s', isClock: true, detail: `waiting · ${holder} · claim 1 · round 1` });
+    expect(head.detail).not.toContain('fetching');
+    expect(head.detail).not.toContain('no output');
+    // The job list and the card say the same.
+    const [job] = landingJobLines(view, V6_NOW, { updatedAt: V6_NOW });
+    expect(job.line.state).toBe('waiting');
+    expect(landingHead(job.line).detail).toBe(`waiting · ${holder} · claim 1 · round 1`);
+    expect(landingCard(view, V6_NOW, { updatedAt: V6_NOW })!.state).toBe('waiting');
+
+    // A runner gone silent while it waited is the runner's fact, not the lock's.
+    const silent = landingHead(landingLine(view6(
+      claimed({ ...lock, liveness: 'SILENT', heartbeatAt: '2026-09-25T13:50:20Z' }),
+      [listed({ ...lock, liveness: 'SILENT', heartbeatAt: '2026-09-25T13:50:20Z' })]), V6_NOW)!);
+    expect(silent.detail).toBe('fetching · no word from runner workstation-gpu for 9m · claim 1 · round 1');
   });
 
   it('writes "round N of 3" only for a task’s landing', () => {
@@ -1478,8 +1518,11 @@ describe('the project’s main branch, by name', () => {
     expect(jobWords()).toEqual(JOB_WORDS);
     expect(jobWords('main')).toEqual({
       LAND_TASK: 'Landing', CHECK_PROMOTION: 'Merge check', LAND_PROMOTION: 'Merge to main', OBSERVE_LANDING: 'Observation',
+      STAGE_TASK: 'Staging', PREPARE_CANDIDATE: 'Preparing candidate', LANDING_STEP_SHELL: 'Verifying', LAND_CANDIDATE: 'Landing to main',
     });
-    expect(jobWords('master')).toEqual({ ...JOB_WORDS, LAND_PROMOTION: 'Merge to master' });
+    expect(jobWords('master')).toEqual({
+      ...JOB_WORDS, LAND_PROMOTION: 'Merge to master', LAND_CANDIDATE: 'Landing to master',
+    });
     expect(jobPhases()).toEqual(JOB_PHASES);
     expect(jobPhases('main').MAIN_SYNC).toBe('syncing main');
     expect(jobPhases('master')).toEqual({ ...JOB_PHASES, MAIN_SYNC: 'syncing master' });

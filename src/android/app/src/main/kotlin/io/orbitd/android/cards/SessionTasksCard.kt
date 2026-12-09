@@ -48,21 +48,29 @@ fun SessionTasksCard(app: OrbitApplication, handle: SessionHandle, sessionId: St
     val card = SessionTaskCard.of(cards.created, summary?.watchedTasks(now).orEmpty()) ?: return
     val staleLines = summary?.taskStaleLines(now).orEmpty()
     var opened by rememberSaveable(sessionId) { mutableStateOf(false) }
+    SessionTasksCardView(card, staleLines, now, opened, onToggle = { opened = !opened }, open = open)
+}
+
+@Composable
+internal fun SessionTasksCardView(card: SessionTaskCard, staleLines: List<String>, now: java.time.Instant,
+    opened: Boolean, onToggle: () -> Unit, open: (String) -> Unit) {
     val shape = RoundedCornerShape(8.dp)
+    // iOS `composerBandCard` (`Color.primary` 4% fill / 10% border) in `ComposerBand`'s 16dp gutter, matching `WorktreeBar`.
+    val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(shape)
-        .background(accent.copy(alpha = 0.04f)).border(1.dp, accent.copy(alpha = 0.10f), shape).testTag("session-tasks")) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (opened) "Hides the tasks" else "Shows the tasks") { opened = !opened }
-            .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("session-tasks:line"),
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).clip(shape)
+        .background(ink.copy(alpha = 0.04f)).border(1.dp, ink.copy(alpha = 0.1f), shape).testTag("session-tasks")) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (opened) "Hides the tasks" else "Shows the tasks", onClick = onToggle)
+            .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("session-tasks:line"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.ic_task), null, Modifier.size(14.dp), tint = secondary)
+            Icon(painterResource(R.drawable.ic_created_tasks), null, Modifier.size(14.dp), tint = secondary)
             Text(SessionTaskCard.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
             val single = card.single
             if (single != null) {
                 Text(single.title, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (single.watched) Eye(single.stale)
-                single.pill?.let { WatchTaskStatusPill(it) }
+                single.pill?.let { LineEnd(it) }
             } else {
                 if (card.watching > 0) Row(Modifier.testTag("session-tasks:watching"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -72,21 +80,21 @@ fun SessionTasksCard(app: OrbitApplication, handle: SessionHandle, sessionId: St
                 val band = card.band
                 if (band != null) {
                     BandLine(band, Modifier.weight(1f))
-                    band.row.pill?.let { WatchTaskStatusPill(it) }
+                    band.row.pill?.let { LineEnd(it) }
                 } else Spacer(Modifier.weight(1f))
             }
             Icon(if (opened) WatchIcons.chevronDown else WatchIcons.chevronRight, null, Modifier.size(14.dp), tint = secondary)
         }
         if (opened) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            HorizontalDivider(color = ink.copy(alpha = 0.08f))
             Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()).testTag("session-tasks:list")) {
                 staleLines.forEach { line ->
                     Text(line, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelSmall,
                         color = LocalOrbitColorsNeedsYou())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    HorizontalDivider(color = ink.copy(alpha = 0.08f))
                 }
                 card.rows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    if (index > 0) HorizontalDivider(color = ink.copy(alpha = 0.08f))
                     TaskRow(row, now, open)
                 }
             }
@@ -96,6 +104,16 @@ fun SessionTasksCard(app: OrbitApplication, handle: SessionHandle, sessionId: St
 
 @Composable
 private fun LocalOrbitColorsNeedsYou() = io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+
+/** The line's right edge: a running task is the spinner alone, the Background row's running mark (13dp, a 2dp stroke, the accent) in
+ * the same column; any other state is its pill. The opened list keeps every pill. */
+@Composable
+internal fun LineEnd(pill: WatchTaskPill) {
+    if (pill.kind == WatchTaskPill.Kind.RUNNING)
+        CircularProgressIndicator(Modifier.size(13.dp).semantics { contentDescription = pill.label }.testTag("session-tasks:spinner"),
+            strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+    else WatchTaskStatusPill(pill)
+}
 
 /** The eye a watched row carries, orange while the watch over it goes unchecked. */
 @Composable
@@ -123,16 +141,16 @@ private fun BandLine(band: SessionTaskCard.Band, modifier: Modifier) {
 private fun TaskRow(row: SessionTaskCard.Row, now: java.time.Instant, open: (String) -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Opens the task") { open("orbit-task:${row.id}") }
-        .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("created-task:${row.id}"),
+        .heightIn(min = 31.dp).padding(horizontal = 12.dp).testTag("created-task:${row.id}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.widthIn(min = 70.dp)) { row.pill?.let { WatchTaskStatusPill(it) } }
-        Box(Modifier.width(14.dp)) { if (row.watched) Eye(row.stale) }
+        Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { if (row.watched) Eye(row.stale) }
         Text(buildAnnotatedString {
             append(row.title)
             row.replaces?.text("title")?.let { withStyle(SpanStyle(color = secondary)) { append(" · ${SessionTaskCard.replacesPrefix}$it") } }
         }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (row.elsewhere) SessionTaskCard.elsewhere else row.createdAt?.let { TaskTime.relative(it, now) }.orEmpty(),
-            style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+        val age = if (row.elsewhere) SessionTaskCard.elsewhere else row.createdAt?.let { TaskTime.relative(it, now) }
+        if (!age.isNullOrEmpty()) Text(age, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
         Icon(WatchIcons.chevronRight, null, Modifier.size(12.dp), tint = secondary.copy(alpha = 0.6f))
     }
 }

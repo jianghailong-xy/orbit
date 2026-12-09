@@ -21,6 +21,7 @@ type subagentFallbackRig struct {
 	answers   []func(w http.ResponseWriter)
 	// What happened, in order.
 	ran       []string // engine|model|prompt
+	calls     []subagentChild
 	fallbacks []map[string]interface{}
 	patch     map[string]interface{}
 }
@@ -30,6 +31,7 @@ func (r *subagentFallbackRig) child(engine string) subagentChildRunner {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.ran = append(r.ran, engine+"|"+c.exec.Model+"|"+c.prompt)
+		r.calls = append(r.calls, c)
 		n := len(r.ran) - 1
 		var err error
 		if n < len(r.childErrs) {
@@ -135,7 +137,8 @@ func TestSubagentMovesToTheNextCandidateAfterAUsageLimit(t *testing.T) {
 	}
 }
 
-// A third limit in a row, after two moves, ends the call failed without a third ask.
+// A third limit in a row, after two moves, ends the call failed with the server's refusal: the runner asks a third
+// time, since the server holds the bound (a refused trial is not counted against it) and closes that attempt.
 func TestSubagentFailsAfterTwoMoves(t *testing.T) {
 	rig := &subagentFallbackRig{
 		children: []ExecResult{
@@ -146,16 +149,22 @@ func TestSubagentFailsAfterTwoMoves(t *testing.T) {
 		answers: []func(http.ResponseWriter){
 			moveTo(2, providerCodex, "gpt-5.5", "Moved to gpt-5.5 after claude-opus-5-5's account hit its limit"),
 			moveTo(3, providerClaude, "claude-sonnet-5-5", "Moved to claude-sonnet-5-5 after gpt-5.5's account hit its limit"),
+			func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusConflict)
+				b, _ := json.Marshal(map[string]interface{}{"code": "SUBAGENT_FALLBACK_SPENT", "statusCode": 409,
+					"message": "The SubAgent hit a usage limit, capacity or a failed login on 3 candidates in a row; it was moved 2 times, the most one delegate call is."})
+				_, _ = w.Write(b)
+			},
 		},
 	}
 	report := rig.run(t)
 	t.Logf("child runs: %q", rig.ran)
 	t.Logf("result: %s", report.Result)
-	if len(rig.ran) != 3 || len(rig.fallbacks) != 2 {
-		t.Fatalf("ran %d children and asked %d times, want 3 and 2", len(rig.ran), len(rig.fallbacks))
+	if len(rig.ran) != 3 || len(rig.fallbacks) != 3 {
+		t.Fatalf("ran %d children and asked %d times, want 3 and 3", len(rig.ran), len(rig.fallbacks))
 	}
 	if report.Status != subagentStatusFailed || rig.patch["status"] != subagentStatusFailed ||
-		!strings.Contains(report.Result, "was moved 2 times") {
+		!strings.Contains(report.Result, "SUBAGENT_FALLBACK_SPENT") || !strings.Contains(report.Result, "was moved 2 times") {
 		t.Fatalf("report = %+v", report)
 	}
 }
@@ -241,5 +250,51 @@ func TestSubagentLimitFailureReadsOnlyLimitsAndCapacity(t *testing.T) {
 		if _, got := subagentLimitFailure(c.res, c.err); got != c.want {
 			t.Errorf("subagentLimitFailure(%+v, %v) = %v, want %v", c.res, c.err, got, c.want)
 		}
+	}
+}
+
+// A move to another Claude account of the same model (§4.3) is a new conversation on the new account's environment:
+// the engine session is a fresh id, it is not a resume, and the child gets the new CLAUDE_CONFIG_DIR.
+func TestSubagentAccountMoveStartsANewConversationOnTheNewEnv(t *testing.T) {
+	rig := &subagentFallbackRig{
+		children: []ExecResult{
+			{Status: stSucceeded, Result: sessionLimit},
+			{Status: stSucceeded, Result: "Fixed it in a_test.go"},
+		},
+		answers: []func(http.ResponseWriter){
+			func(w http.ResponseWriter) {
+				b, _ := json.Marshal(map[string]interface{}{
+					"runId": "run1", "attempt": 2, "reason": "Moved to account \"B\" after claude-opus-5-5's account hit its limit",
+					"exec": map[string]interface{}{
+						"provider": providerClaude, "model": "claude-opus-5-5",
+						"env": map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude-bbbbbbbb"},
+					},
+				})
+				_, _ = w.Write(b)
+			},
+		},
+	}
+	report := rig.run(t)
+	if len(rig.calls) != 2 {
+		t.Fatalf("children ran %d times, want 2: %q", len(rig.calls), rig.ran)
+	}
+	first, second := rig.calls[0], rig.calls[1]
+	if second.exec.Model != first.exec.Model || second.exec.Provider != first.exec.Provider {
+		t.Fatalf("the move changed engine or model: %q", rig.ran)
+	}
+	if got := second.exec.Env["CLAUDE_CONFIG_DIR"]; got != "/home/u/.claude-bbbbbbbb" {
+		t.Fatalf("second attempt's CLAUDE_CONFIG_DIR = %q, want account B's", got)
+	}
+	if second.resume {
+		t.Fatalf("the second attempt resumed the first's conversation; a new account cannot")
+	}
+	if second.engineSession == "" || second.engineSession == first.engineSession {
+		t.Fatalf("engine session %q after %q, want a new conversation id", second.engineSession, first.engineSession)
+	}
+	if second.scratch == first.scratch {
+		t.Fatalf("both attempts share scratch %q", second.scratch)
+	}
+	if report.Status != subagentStatusDone || report.Result != "Fixed it in a_test.go" {
+		t.Fatalf("report = %+v", report)
 	}
 }

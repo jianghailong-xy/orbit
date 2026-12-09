@@ -202,9 +202,7 @@ echo '{"type":"system","subtype":"init","slash_commands":["loop","clear"],"skill
 // directory the runner happens to be in: `/` under launchd, the register directory in a terminal.
 func TestSlashRegistryProbeNeedsPrivateProbeDirectory(t *testing.T) {
 	home := t.TempDir()
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	loosen(t, home, 0o755)
 	t.Setenv("ORBIT_HOME", home)
 	prev := slashReg
 	slashReg = newSlashRegistry(filepath.Join(t.TempDir(), "reg.json"))

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AgentProvider, SESSION_SOURCE_PIN_V1 } from '@orbit/shared';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { RunnerApiController } from './runner-api.controller';
 import {
   DSH_RUNNER_UPGRADE_ERROR,
@@ -65,8 +66,8 @@ test('P1b dsh reclaim withholds unsupported Harness while retaining legacy check
 test('P1b dsh provider notices distinguish native and legacy colliding identities', async () => {
   const marked: Array<{ where: unknown; data: { error: string } }> = [];
   const prisma = {
-    // A heartbeat declaring Cursor CLI and not Harness, so the only notice is Harness's.
-    runner: { findUnique: async () => ({ capabilities: ['provider:cursor'], capabilitiesReportedAt: new Date() }) },
+    // A heartbeat declaring Cursor CLI and Grok Build and not Harness, so the only notice is Harness's.
+    runner: { findUnique: async () => ({ capabilities: ['provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date() }) },
     // An admin, for whom the configured rows on a runtime include the shared ones (usableProviderScope).
     user: { findUnique: async () => ({ role: 'ADMIN' }) },
     modelProvider: { findMany: async ({ where }: { where: { runtime: string } }) =>
@@ -76,13 +77,13 @@ test('P1b dsh provider notices distinguish native and legacy colliding identitie
       updateMany: async (args: { where: unknown; data: { error: string } }) => { marked.push(args); return { count: 1 }; },
     },
   };
-  await controller(prisma, { claimSessionForRunner: async () => null }).claim(runner, 'claude,codex,opencode,antigravity,cursor');
+  await controller(prisma, { claimSessionForRunner: async () => null }).claim(runner, 'claude,codex,opencode,antigravity,cursor,grok');
   assert.equal(marked.length, 1);
   assert.equal(marked[0].data.error, DSH_RUNNER_UPGRADE_ERROR);
   // A session recorded on Harness is noticed whatever key it spends; one without an engine by the old
   // identities, where a configured `dsh` keyword collision stays configured (migration 0414).
   assert.deepEqual(marked[0].where, {
-    id: { in: ['native'] }, assignedRunnerId: runner.id, status: 'PENDING',
+    id: { in: ['native'] }, assignedRunnerId: runner.id, AND: [turnStateFilter(['QUEUED'])],
     sessionKind: 'CONVERSATION',
     OR: [
       { engine: 'dsh' },

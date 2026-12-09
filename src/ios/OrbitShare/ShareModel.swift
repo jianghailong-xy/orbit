@@ -10,9 +10,9 @@ import OrbitKit
 
 /// The Share Extension's state: what was shared, where it goes, and the hand-off to the app
 /// (docs/share-to-orbit-design.md §3.1). Nothing here holds a credential or touches the network:
-/// the picker reads the app's snapshot and Add writes one inbox entry, then hands off: a local
-/// notification on iOS, opening the app with the link on macOS (§3.3). The macOS Share-menu
-/// extension hosts this same model and view.
+/// the picker reads the app's snapshot and the tapped row writes one inbox entry, then hands off: on iOS it
+/// opens the app with the link if `openApp` can, else posts a local notification; on macOS it
+/// opens the app with the link (§3.3). The macOS Share-menu extension hosts this same model and view.
 @MainActor
 @Observable
 final class ShareModel {
@@ -38,10 +38,13 @@ final class ShareModel {
     enum Phase: Equatable {
         case loading
         case picking
-        case adding
+        /// Handing off to the tapped destination: its row spins, the rest wait.
+        case adding(Destination)
         /// Added. `notified` says whether the hand-off reached the person: the "tap to finish"
         /// notification was posted (iOS), or the app was opened on the entry (macOS).
         case done(title: String, notified: Bool)
+        /// Added, and Orbit was opened on the entry (iOS): the sheet closes at once.
+        case opened
         case failed(String)
     }
 
@@ -55,11 +58,16 @@ final class ShareModel {
     var items: [SharePickerItem] { loaded.map(\.item) }
     /// Nil: no snapshot, so signed out.
     let snapshot: RecentSessionsSnapshot?
-    var query = ""
-    var note = ""
-    var destination: Destination?
+    /// The workspace the sheet is in: the one the person is using in the app until they pick
+    /// another. New session starts here and the session rows are its sessions.
     var workspace: RecentSessionsSnapshot.Workspace?
+    /// The search over the chosen workspace's sessions (the All sessions page).
+    var sessionQuery = ""
+    /// The search over the workspace list (the Workspace page).
+    var workspaceQuery = ""
     private(set) var phase: Phase = .loading
+    /// iOS: opens the containing app on a link; false when it could not. Set by the host controller.
+    var openApp: ((URL) async -> Bool)?
 
     private let container: URL?
     private let scratch: URL
@@ -67,30 +75,51 @@ final class ShareModel {
     init(container: URL? = ShareAppGroup.container()) {
         self.container = container
         let snapshot = container.flatMap { RecentSessionsSnapshotStore(root: $0).load() }
-        let workspace = snapshot?.defaultWorkspace
         self.snapshot = snapshot
-        self.workspace = workspace
-        destination = SharePicker.rows(snapshot ?? .init(sessions: []), query: "").first.map(Destination.session)
-            ?? workspace.map(Destination.newSession)
+        workspace = snapshot?.defaultWorkspace
         scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("OrbitShare-\(UUID().uuidString)", isDirectory: true)
     }
 
-    var rows: [RecentSessionsSnapshot.Row] {
-        snapshot.map { SharePicker.rows($0, query: query) } ?? []
+    var workspaces: [RecentSessionsSnapshot.Workspace] { snapshot?.choices ?? [] }
+
+    /// The chosen workspace's sessions, newest first; the All sessions page narrows them by its search.
+    func sessions(query: String = "") -> [RecentSessionsSnapshot.Row] {
+        guard let snapshot, let workspace else { return [] }
+        return SharePicker.rows(snapshot, workspaceId: workspace.id, query: query)
+    }
+
+    /// The all-sessions page's groups: You sent recently, then Other open sessions.
+    func sessionGroups(query: String = "") -> (sent: [RecentSessionsSnapshot.Row], others: [RecentSessionsSnapshot.Row]) {
+        guard let snapshot, let workspace else { return ([], []) }
+        return SharePicker.sessionGroups(snapshot, workspaceId: workspace.id, query: query)
+    }
+
+    var workspaceGroups: (recent: [RecentSessionsSnapshot.Workspace], all: [RecentSessionsSnapshot.Workspace]) {
+        guard let snapshot else { return ([], []) }
+        return SharePicker.workspaceGroups(snapshot, chosen: workspace?.id, query: workspaceQuery)
     }
 
     var going: [Loaded] { loaded.filter(\.item.goes) }
 
-    var canAdd: Bool {
-        phase == .picking && snapshot != nil && destination != nil && !going.isEmpty
+    /// Every destination is one tap: they all go while something can go and nothing is under way.
+    /// A failed hand-off leaves them live, so another tap tries again.
+    var canGo: Bool {
+        switch phase {
+        case .picking, .failed: return snapshot != nil && !going.isEmpty
+        default: return false
+        }
     }
 
-    func choose(_ destination: Destination) { self.destination = destination }
+    /// The row that was tapped, while its hand-off runs.
+    var adding: Destination? {
+        if case .adding(let d) = phase { return d }
+        return nil
+    }
 
     func chooseWorkspace(_ w: RecentSessionsSnapshot.Workspace) {
         workspace = w
-        destination = .newSession(w)
+        sessionQuery = ""
     }
 
     // MARK: loading what was shared
@@ -166,12 +195,12 @@ final class ShareModel {
 
     // MARK: Add
 
-    /// Writes the inbox entry, then posts "N files ready … tap to finish" (iOS) or opens Orbit on
-    /// it (macOS). Nothing is uploaded or sent: the app stages the items in the composer and the
-    /// person sends from there.
-    func add() async {
-        guard canAdd, let destination, let container else { return }
-        phase = .adding
+    /// Writes the inbox entry for the tapped destination, then opens Orbit on it; on iOS, where that is
+    /// not a supported API and may fail, it posts "N files ready … tap to finish" instead. Nothing is
+    /// uploaded or sent: the app stages the items in the composer and the person writes and sends there.
+    func add(to destination: Destination) async {
+        guard canGo, let container else { return }
+        phase = .adding(destination)
         var sources: [ShareInbox.Source] = []
         var texts: [String] = []
         for l in going {
@@ -182,7 +211,7 @@ final class ShareModel {
             case .unsupported: break
             }
         }
-        let text = SharePicker.composerText(sharedTexts: texts, note: note)
+        let text = SharePicker.composerText(sharedTexts: texts)
         let entry: ShareEntry
         do {
             entry = try ShareInbox(root: container).write(target: destination.target, items: sources, note: text)
@@ -194,6 +223,10 @@ final class ShareModel {
         #if os(macOS)
         let notified = NSWorkspace.shared.open(ShareHandoffLink.url(target: entry.target, entryID: entry.id))
         #else
+        if let openApp, await openApp(ShareHandoffLink.url(target: entry.target, entryID: entry.id)) {
+            phase = .opened
+            return
+        }
         let notified = await Self.notify(entry: entry, title: destination.title)
         #endif
         phase = .done(title: destination.title, notified: notified)

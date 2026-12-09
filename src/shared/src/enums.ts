@@ -34,6 +34,9 @@ export enum SessionEndReason {
   COMPLETED = 'completed', // user moved it to Completed
   DELETED = 'deleted', // user deleted it (trash)
   CANCELLED = 'cancelled', // user stopped the run (batch-stop)
+  /** A move to another workspace released it (POST /sessions/:id/move): resumable like ENDED, and every client draws it as
+   *  a held idle session, since the person only moved it. */
+  MOVED = 'moved',
 }
 
 /**
@@ -230,7 +233,7 @@ export function deriveSessionState(input: SessionStateInput): SessionState {
 /**
  * Terminal RunStatus for a session whose end was a *graceful* recycle, or null when it
  * wasn't one (a hard complete/delete/batch-stop, or no reason recorded). TASK_DONE settles
- * SUCCEEDED; TASK_CANCELLED/ENDED settle CANCELLED. Returning an explicit status is
+ * SUCCEEDED; TASK_CANCELLED/ENDED/MOVED settle CANCELLED. Returning an explicit status is
  * load-bearing for the reaper: its forceFinalize defaults to FAILED, so null would
  * resurface an unacknowledged graceful recycle as a run failure. Shared so the runner's
  * /finalize and the reaper's backstop cannot drift apart.
@@ -241,6 +244,7 @@ export function gracefulEndStatus(endReason: string | null | undefined): RunStat
       return RunStatus.SUCCEEDED;
     case SessionEndReason.TASK_CANCELLED:
     case SessionEndReason.ENDED:
+    case SessionEndReason.MOVED:
       return RunStatus.CANCELLED;
     default:
       return null;
@@ -299,6 +303,12 @@ export const CURSOR_PERMISSION_MODES: readonly PermissionMode[] = [
 /** What a new Cursor CLI session runs in when its caller named no mode and the account default is one
  *  Cursor CLI refuses: its own default allowlist. */
 export const CURSOR_DEFAULT_PERMISSION_MODE = PermissionMode.ACCEPT_EDITS;
+
+/** Grok accepts the five launch permission modes and exposes Plan through ACP session/set_mode. */
+export const GROK_PERMISSION_MODES: readonly PermissionMode[] = [
+  PermissionMode.DEFAULT, PermissionMode.ACCEPT_EDITS, PermissionMode.AUTO,
+  PermissionMode.DONT_ASK, PermissionMode.BYPASS, PermissionMode.PLAN,
+];
 
 /** Normalized run-event types streamed from runner → control plane → UI. */
 export enum RunEventType {
@@ -433,6 +443,18 @@ export enum RunEventType {
   // translation.ts). The breaker is per process and the same for every account, so it reaches every user; only a
   // nudge, to read `GET /users/me` again.
   TRANSLATION_STATUS_CHANGED = 'translation_status_changed',
+  // The owner's drive changed (docs/drive-technical-design.md §4.1, §5.4): a commit, create, rename, move,
+  // delete or restore wrote rows to the change feed. Owner-scoped, and only a nudge carrying the feed's seq: a client
+  // reads `GET /drive/changes` for what changed.
+  DRIVE_CHANGED = 'drive_changed',
+  // An agent's directory sync into the owner's Drive started, moved or ended (docs/drive-directory-sync-design.md
+  // S4). Owner-scoped, and only a nudge naming the sync: a client reads `GET /drive/syncs`.
+  DRIVE_SYNC = 'drive_sync',
+  // What some sessions' schedule cards (`GET /sessions/:id/schedule-cards`) read may have moved: a card was put up or
+  // decided, a change was recorded or undone, or a schedule its cards and records name changed. Owner-scoped like the
+  // libraries above, and only a nudge naming those sessions: streamForUser maps it to
+  // ControlEventType.SCHEDULE_CARDS_CHANGED, for a stream that declared `hints=schedule_cards` only.
+  SCHEDULE_CARDS_CHANGED = 'schedule_cards_changed',
 }
 
 /** Control-plane-internal lifecycle signals (see RunEventType): published through the realtime
@@ -453,7 +475,10 @@ export function isLifecycleType(t: RunEventType): boolean {
     t === RunEventType.WATCH_CHANGED ||
     t === RunEventType.WIKI_CHANGED ||
     t === RunEventType.TERMINALS_CHANGED ||
-    t === RunEventType.TRANSLATION_STATUS_CHANGED
+    t === RunEventType.TRANSLATION_STATUS_CHANGED ||
+    t === RunEventType.DRIVE_CHANGED ||
+    t === RunEventType.DRIVE_SYNC ||
+    t === RunEventType.SCHEDULE_CARDS_CHANGED
   );
 }
 
@@ -506,4 +531,71 @@ export enum AgentProvider {
   /** Cursor CLI, driven through its own ACP server (`agent acp`); see docs/cursor-runtime-contract.md.
    *  Migration 0426 moved any configured provider, pool or retired name that held the slug aside. */
   CURSOR = 'cursor',
+  GROK = 'grok',
 }
+
+// ── Agent-First Landing (docs/design/agent-first-landing.md §6, §7, §10.1) ────────────────────
+
+/** Who decides whether a verified candidate enters upstream (`ProjectLandingPolicy.authority`). */
+export const LANDING_AUTHORITIES = ['AUTOMATIC', 'ASK_OWNER'] as const;
+export type LandingAuthority = (typeof LANDING_AUTHORITIES)[number];
+
+/** Closed state machine for one `ProjectLandingCandidate` (§7.2). */
+export const PROJECT_LANDING_CANDIDATE_STATES = [
+  'PREPARING',
+  'PLANNING',
+  'VERIFYING',
+  'JUDGING',
+  'AWAITING_OWNER',
+  'LANDING',
+  'PULL_REQUEST',
+  'LANDED',
+  'CONFLICT',
+  'FAILED',
+  'DECLINED',
+  'CANCELLED',
+  'SUPERSEDED',
+] as const;
+export type ProjectLandingCandidateState = (typeof PROJECT_LANDING_CANDIDATE_STATES)[number];
+
+/** Terminal candidate states guarded by `project_landing_candidate_terminal_guard` (J4). */
+export const PROJECT_LANDING_CANDIDATE_TERMINAL_STATES = [
+  'LANDED',
+  'CONFLICT',
+  'FAILED',
+  'DECLINED',
+  'CANCELLED',
+  'SUPERSEDED',
+] as const;
+export type ProjectLandingCandidateTerminalState =
+  (typeof PROJECT_LANDING_CANDIDATE_TERMINAL_STATES)[number];
+
+/** Policy Agent Turn 2 (`JUDGING`) sign-off verdict (§6.1, D2). */
+export const GATE_VERDICTS = ['PASS', 'FAIL', 'NEEDS_OWNER'] as const;
+export type GateVerdict = (typeof GATE_VERDICTS)[number];
+
+/** Risk level assigned by Policy Agent Turn 1 (`PLANNING`) in `InspectionPlan`. */
+export const LANDING_PLAN_RISK_LEVELS = ['LOW', 'MEDIUM', 'HIGH'] as const;
+export type LandingPlanRiskLevel = (typeof LANDING_PLAN_RISK_LEVELS)[number];
+
+/** First-class step kinds inside `InspectionPlan` (§6.4). */
+export const LANDING_PLAN_STEP_KINDS = ['SHELL', 'AGENT_CHECK'] as const;
+export type LandingPlanStepKind = (typeof LANDING_PLAN_STEP_KINDS)[number];
+
+/** Runtime verification modes for `AGENT_CHECK` steps (§6.4). */
+export const AGENT_INSPECTION_STEP_MODES = ['BROWSER_VISUAL', 'SANDBOX_SMOKE', 'CUSTOM'] as const;
+export type AgentInspectionStepMode = (typeof AGENT_INSPECTION_STEP_MODES)[number];
+
+/** Execution receipt states for one `ProjectLandingPlanStep` (§10.1). */
+export const LANDING_PLAN_STEP_STATUSES = [
+  'PENDING',
+  'RUNNING',
+  'PASSED',
+  'FAILED',
+  'INCONCLUSIVE',
+  'NEEDS_OWNER',
+  'REUSED',
+  'SKIPPED_UPSTREAM_FAIL',
+  'CANCELLED',
+] as const;
+export type LandingPlanStepStatus = (typeof LANDING_PLAN_STEP_STATUSES)[number];

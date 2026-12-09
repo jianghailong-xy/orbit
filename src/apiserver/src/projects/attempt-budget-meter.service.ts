@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { AttemptBudgetReport, AttemptSpend } from './attempt-budget';
-import { COORDINATOR_DISABLED, meterAttempt } from './attempt-budget-meter';
+import { ATTEMPT_BUDGET_WAKE_PROJECT_GONE, meterAttempt } from './attempt-budget-meter';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
   CoordinatorWakeService,
@@ -28,15 +28,15 @@ import { AttemptRow, SessionAttemptService } from './session-attempt.service';
  * WHY THE MEASUREMENT IS NOT AN ARGUMENT
  * ======================================
  * Nobody passes a spend in. It is read from `session.num_turns`, `session.cost_usd`,
- * `session.context_tokens/context_window`, `session.started_at`, `count(tool_call)` and
- * `task_attempt.coordinator_steers` — committed columns, every one of them written by somebody
+ * `session.context_tokens/context_window`, `session.started_at`, the session's `tool_use` events and
+ * `task_attempt.coordinator_steers` — committed rows, every one of them written by somebody
  * other than the code that is about to be bounded by them. A budget a caller reports its own spend
  * against is not a budget.
  *
  * WHY THIS HOLDS NO TIMER
  * =======================
  * It is called from where the spend is COMMITTED — the runner's turn-complete, once the turn's
- * numbers, its events and its tool calls are all in the database. A sweep that asked "has anything
+ * numbers and its events, tool calls included, are all in the database. A sweep that asked "has anything
  * gone over?" on a clock is the shape `coordinator-wake.ts` §0 forbids, and it would answer the
  * question for every live session in the fleet to find the nought or one that moved.
  *
@@ -127,12 +127,12 @@ export class AttemptBudgetMeterService {
    * costume of a transient failure.
    */
   private readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
-    const [project] = await this.prisma.$queryRaw<Array<{ coordinatorEnabled: boolean }>>(Prisma.sql`
-      SELECT "coordinator_enabled" AS "coordinatorEnabled" FROM "project"
+    const [project] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "project"
        WHERE "id" = ${fact.projectId}::uuid
     `);
-    if (!project?.coordinatorEnabled) {
-      return { allowed: false, refusalCode: COORDINATOR_DISABLED };
+    if (!project) {
+      return { allowed: false, refusalCode: ATTEMPT_BUDGET_WAKE_PROJECT_GONE };
     }
     return this.convergence.authorizeWake(fact, claim);
   };
@@ -143,6 +143,12 @@ export class AttemptBudgetMeterService {
    * `status <> 'CLOSED'` on purpose: a closed attempt's budget is history. Re-measuring one would
    * report a wall clock that kept running after the work stopped, and waking a coordinator about a
    * run that already wrote down how it ended is the emptiest kind of wake there is.
+   *
+   * `t.status <> 'DONE'` for the same reason, one level up: a task that is DONE was judged, and its
+   * attempt's budget is history whether or not the attempt row was closed. The turn its work session
+   * runs after that — the landing-fix turn of docs/project-integration-line-contract.md §12.5 W6 — is
+   * the platform's delivery of a failed landing, not the attempt spending; metering it would charge the
+   * fix against a budget already settled and wake the coordinator about a task nobody is to decide.
    */
   private async boundAttempt(
     sessionId: string,
@@ -155,6 +161,7 @@ export class AttemptBudgetMeterService {
         FROM "task_attempt" a
         JOIN "task" t ON t."id" = a."task_id" AND t."owner_id" = a."owner_id"
        WHERE a."session_id" = ${sessionId}::uuid AND a."status" <> 'CLOSED'
+         AND t."status" <> 'DONE'
     `);
     return row ?? null;
   }

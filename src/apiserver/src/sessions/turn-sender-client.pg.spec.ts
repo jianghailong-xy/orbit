@@ -32,16 +32,17 @@ import {
   type Prisma,
   type PrismaClient,
   type Runner,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   SessionRunSource,
 } from '@prisma/client';
-import { uuidToBase62 } from '@orbit/shared';
+import { RunStatus } from '@orbit/shared';
+import { AgentProvider, PermissionMode, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 import { filter, map, Subject } from 'rxjs';
 
 import type { AuthUser } from '../common/current-user.decorator';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { sha256 } from '../common/crypto.util';
 import { publicIdHeaders } from '../common/public-id-headers';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
@@ -63,11 +64,15 @@ import { RunnerSessionsController } from '../runner-api/runner-sessions.controll
 import { ListEventsService } from '../task-lists/list-events.service';
 import { ReferenceExpansionService } from '../tasks/reference-expansion';
 import { TasksService } from '../tasks/tasks.service';
+import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
+import { SessionTagsService } from '../session-tags/session-tags.service';
 import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 import '../test-support/daemon-routes-over-http';
 import { sessionLease } from '../test-support/dequeue-under-lease';
+import type { SessionFixture } from '../test-support/session-word';
+import { turnStateOfWord } from './session-turn-state';
 
 declare global {
   interface BigInt { toJSON(): string; }
@@ -123,15 +128,19 @@ test('each turn says which client sent it, on the events page and the SSE, and n
   await prisma.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'shop-api', enabled: true } });
   const runner = { id: runnerId, ownerId } as Runner;
 
-  async function session(title: string, data: Partial<Prisma.SessionUncheckedCreateInput> = {}): Promise<string> {
+  async function session(title: string, input: SessionFixture = {}): Promise<string> {
     const id = randomUUID();
+    const { status: word = RunStatus.AWAITING_INPUT, ...data } = input;
     await prisma.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
-        title, prompt: title, provider: 'claude', status: RunStatus.AWAITING_INPUT,
+        title, prompt: title, provider: 'claude', turnState: turnStateOfWord(word),
         numTurns: 1, startedAt: new Date(), runtimeSessionId: `runtime-${id}`,
         dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
         ...data,
+        ...(['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(word)
+          ? { finishedAt: data.finishedAt ?? new Date()}
+          : {}),
       },
     });
     return id;
@@ -181,7 +190,7 @@ test('each turn says which client sent it, on the events page and the SSE, and n
 
   // ── the app: the real runner door, its guard, main.ts's middleware and interceptor ─────────────
   @Module({
-    controllers: [RunnerApiController],
+    controllers: [RunnerApiController, SessionsController],
     providers: [
       { provide: PrismaService, useValue: prisma },
       { provide: QueueService, useValue: queue },
@@ -195,6 +204,10 @@ test('each turn says which client sent it, on the events page and the SSE, and n
       { provide: ProjectAcceptanceService, useValue: {} },
       { provide: TasksService, useValue: {} },
       { provide: MergeReceiptService, useValue: {} },
+      { provide: SessionTagsService, useValue: {} },
+      { provide: AutoRetryService, useValue: {} },
+      { provide: JwtService, useValue: { verifyAsync: async () => ({ sub: ownerId }) } },
+      JwtAuthGuard,
       RunnerAuthGuard,
     ],
   })
@@ -207,6 +220,31 @@ test('each turn says which client sent it, on the events page and the SSE, and n
   app.useGlobalInterceptors(new PublicIdInterceptor());
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
+
+  await t.test('PATCH config attributes the setconfig and reload turns to the request sender', async () => {
+    const senderSessionId = await session('Calling session');
+    const select = { senderClient: true, senderClientDetail: true, senderSessionId: true };
+    for (const [engine, model, kind] of [
+      [AgentProvider.CLAUDE, 'claude-opus-5-5', 'setconfig'],
+      [AgentProvider.CODEX, 'gpt-5.5', 'reload'],
+    ] as const) {
+      const id = await session(`Configure ${engine}`, { engine, provider: engine, model });
+      const response = await fetch(`${base}/api/sessions/${uuidToBase62(id)}/config`, {
+        method: 'PATCH',
+        headers: {
+          authorization: 'Bearer owner',
+          'content-type': 'application/json',
+          'x-orbit-client': 'ios/1.0',
+          'x-orbit-device': 'ipad',
+          'x-orbit-session-id': uuidToBase62(senderSessionId),
+        },
+        body: JSON.stringify({ permissionMode: PermissionMode.PLAN }),
+      });
+      assert.equal(response.status, 200, await response.text());
+      const turn = await prisma.conversationTurn.findFirstOrThrow({ where: { sessionId: id, kind }, select });
+      assert.deepEqual(turn, { senderClient: 'ios', senderClientDetail: 'ipad', senderSessionId });
+    }
+  });
 
   async function http(method: 'GET' | 'POST', route: string, body?: unknown): Promise<Answer> {
     const response = await fetch(`${base}/api${route}`, {
@@ -227,7 +265,7 @@ test('each turn says which client sent it, on the events page and the SSE, and n
   async function claimAndPoll(sessionId: string): Promise<Answer> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
-      await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+      await tx.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
     });
     const delivered = await http('GET', `/runner/sessions/${uuidToBase62(sessionId)}/inbox?leaseGeneration=${await sessionLease(prisma, sessionId)}`);
     assert.equal(delivered.status, 200, `inbox answered ${delivered.status}: ${delivered.text}`);

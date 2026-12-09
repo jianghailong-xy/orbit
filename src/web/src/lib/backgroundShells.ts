@@ -6,7 +6,9 @@
 export type { BgShell, BgShellStatus, BgShellCtx } from '@orbit/shared';
 export { deriveBackgroundShells, classifyShellStatus } from '@orbit/shared';
 
-import type { BgShell } from '@orbit/shared';
+import { deriveBackgroundShells, type BgShell } from '@orbit/shared';
+import type { RunEvent, TaskActivity } from '../components/Transcript';
+import { EMPTY_LIVE_TASK_PROGRESS } from './liveTaskProgress';
 
 /**
  * Fold the server's authoritative list (`server` — every shell the session ever launched, with
@@ -29,18 +31,23 @@ export function mergeBackgroundShells(server: BgShell[], live: BgShell[]): BgShe
     // (only possible while it's still running); otherwise the live row wins / introduces the shell.
     //
     // "While it's still running" is not the only way the live row can be the newer one. The server
-    // row is a SNAPSHOT taken when this session was opened (one read per open, cached for
-    // BG_TTL_MS): a shell that was running then and has terminated since is reported by the live
+    // row is a SNAPSHOT taken when this session was opened (one read per open, held for the
+    // stream-aware staleTime — useSessionStream's sessionBackgroundQuery): a shell that was running then and has terminated since is reported by the live
     // stream and by nothing else this client will see. Keeping the snapshot there left the tray
     // spinning — and its completion toast silent, which is the one signal that toast exists for —
     // for a process the person had just watched stop (a Stop's kill among them). So a live row
     // that has left `running` also wins over a server row still in it; the two terminal rows
     // together still keep the server's authoritative copy, and its output is not lost either way
     // (keepNewerOutput).
-    if (s && (l.status === 'running' || s.status === 'running')) byId.set(l.shellId, keepNewerOutput(l, s));
+    if (s && (l.status === 'running' || s.status === 'running')) byId.set(l.shellId, keepServerFacts(keepNewerOutput(l, s), s));
     else if (!s) byId.set(l.shellId, l);
   }
   return [...byId.values()].sort((a, b) => a.startedSeq - b.startedSeq);
+}
+
+/** What only the server states about a shell, kept on the live row that wins: whether its owner can stop it. */
+function keepServerFacts(row: BgShell, server: BgShell): BgShell {
+  return server.stoppable === undefined ? row : { ...row, stoppable: server.stoppable };
 }
 
 /**
@@ -59,4 +66,17 @@ function keepNewerOutput(live: BgShell, server: BgShell): BgShell {
     latestOutputSeq: server.latestOutputSeq,
     latestOutputTs: server.latestOutputTs,
   };
+}
+
+/**
+ * Which background Agent/Workflow calls are still at work, read off the transcript alone, for a page that has no
+ * session stream (a share link, a guest's page): the owner's own live overlay (useSessionStream), without the server
+ * list. A call's result is only its launch receipt, so without this its card is checked off the moment it starts.
+ */
+export function transcriptTaskActivity(events: readonly RunEvent[], sessionLive: boolean): TaskActivity {
+  const running = new Set<string>();
+  for (const s of deriveBackgroundShells(events as RunEvent[], { sessionLive })) {
+    if ((s.kind === 'agent' || s.kind === 'workflow') && s.status === 'running') running.add(s.toolUseId);
+  }
+  return { live: EMPTY_LIVE_TASK_PROGRESS, running };
 }

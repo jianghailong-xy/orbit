@@ -14,6 +14,9 @@
  *      section's own material asks the model nothing at all;
  *   3. a press's section is written whatever its fingerprint, from material that carries the entry the card wrote
  *      and the owner's words in the chat, keeps its version with the chat's reason, and the card reads the rewrite;
+ *   3½. a rewrite card queued without a press (contract `chat.drafts.auto`): its fact is marked auto, its section is
+ *      written whatever its fingerprint from material that holds no turn of the chat, and it counts toward no day's
+ *      budget of merges and landings (`docs.follow.daily`);
  *   4. the day's budget: past 40 sections for merges and landings the rest are left for the next maintenance run and
  *      Activity's Docs rows say how many, while a press's section is neither counted nor left;
  *   5. a follow job runs beside articles and verify and waits for maintain, as the claim reads the rule, and the
@@ -39,6 +42,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
   toUuid,
   WIKI_DOCS_FOLLOW,
+  WIKI_REPO_INDEX_VERSION,
   WIKI_REPO_OP_CAPABILITY,
   WIKI_REPO_OP_READ_CAPABILITY,
   WIKI_REPO_OPS,
@@ -341,7 +345,7 @@ function readOne(files: Record<string, string>, item: { path: string }): Record<
 }
 
 /** `git diff --name-status` between two commits of the history, as the runner's wikiRepoOpDiff answers it. */
-function diffOf(history: History, from: string, to: string): Record<string, unknown> {
+function diffOf(history: History, from: string, to: string, paths: string[] = ['docs/']): Record<string, unknown> {
   const a = history.trees.get(from) ?? {};
   const b = history.trees.get(to) ?? {};
   const files: Array<{ status: string; path: string }> = [];
@@ -350,7 +354,7 @@ function diffOf(history: History, from: string, to: string): Record<string, unkn
     else if (!(path in b)) files.push({ status: 'D', path });
     else if (a[path] !== b[path]) files.push({ status: 'M', path });
   }
-  const docs = files.filter((file) => file.status === 'A' && file.path.startsWith('docs/')).map((file) => file.path);
+  const docs = files.filter((file) => file.status === 'A' && paths.some((path) => file.path === path || file.path.startsWith(path.replace(/\/$/u, '') + '/'))).map((file) => file.path);
   return { diff: { from, to, files, docs } };
 }
 
@@ -377,9 +381,9 @@ function playRunner(h: Harness, runnerId: string, history: History): { ops: Arra
           const files = history.trees.get(head)!;
           result = op.input.skipSha === head && held
             ? { sha: head, skipped: true }
-            : { sha: head, index: JSON.stringify({ sha: head, files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [...history.commits].reverse() }) };
+            : { sha: head, index: JSON.stringify({ sha: head, files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [...history.commits].reverse() }), indexVersion: WIKI_REPO_INDEX_VERSION };
         } else if (op.kind === 'diff') {
-          result = diffOf(history, String(op.input.from), String(op.input.to));
+          result = diffOf(history, String(op.input.from), String(op.input.to), op.input.docPaths as string[] | undefined);
         } else {
           const files = history.trees.get(String(op.input.sha)) ?? {};
           const items = ((op.input.items as Array<{ path: string }>) ?? []).map((item) => readOne(files, item));
@@ -438,7 +442,7 @@ const CONTRACT = '{\n  "name": "session",\n  "delivery": "at least once, idempot
 /** origin/main's first commit: the design document, the run loop, the contract and a README no section cites. */
 function history(): History {
   const h: History = { commits: [], trees: new Map() };
-  commit(h, { 'docs/design.md': DESIGN, 'src/runloop.go': RUNLOOP, 'contracts/session.contract.json': CONTRACT, 'README.md': 'An app.\n' });
+  commit(h, { 'design/guide.md': DESIGN, 'docs/design.md': DESIGN, 'src/runloop.go': RUNLOOP, 'contracts/session.contract.json': CONTRACT, 'README.md': 'An app.\n' });
   return h;
 }
 
@@ -492,7 +496,7 @@ async function scene(h: Harness, name: string): Promise<Scene> {
 }
 
 /** One document: its overview, then a flow read from the run loop, a concept from the design and an interface from the contract. */
-function planFor(): Record<string, unknown> {
+function planFor(designPath: string): Record<string, unknown> {
   return {
     categories: [{ key: 'dev', title: 'Development', question: 'How it works', forAgents: true }],
     docs: [{
@@ -507,7 +511,7 @@ function planFor(): Record<string, unknown> {
       sections: [
         { title: 'Overview', kind: 'overview', covers: 'This document says how a session runs.', length: 300, sources: {} },
         { title: 'The run loop', kind: 'flow', covers: 'How `runLoop` claims work.', length: 400, sources: { code: [{ path: 'src/runloop.go', symbols: ['runLoop'] }] } },
-        { title: 'Delivery', kind: 'concepts', covers: 'How a turn is delivered.', length: 400, sources: { docs: [{ path: 'docs/design.md', section: '2. Delivery' }] } },
+        { title: 'Delivery', kind: 'concepts', covers: 'How a turn is delivered.', length: 400, sources: { docs: [{ path: designPath, section: designPath.endsWith('.md') ? '2. Delivery' : null }] } },
         { title: 'The session contract', kind: 'interface', covers: 'What the session contract says.', length: 400, sources: { contracts: [{ path: 'contracts/session.contract.json' }] } },
       ],
     }],
@@ -523,9 +527,9 @@ interface Keys {
 }
 
 /** The plan drafted and confirmed: the confirmation makes the space's docs_build job. */
-async function confirmPlan(h: Harness, s: Scene): Promise<{ keys: Keys; build: string }> {
+async function confirmPlan(h: Harness, s: Scene, designPath = 'docs/design.md'): Promise<{ keys: Keys; build: string }> {
   const drafted = await h.plans.submitServerDraft(s.drafter, {
-    baseVersion: null, target: { min: 1, max: 10 }, plan: planFor(), repoCheck: { sha: 'a'.repeat(40), checked: 3, missing: [] }, model: MODEL,
+    baseVersion: null, target: { min: 1, max: 10 }, plan: planFor(designPath), repoCheck: { sha: 'a'.repeat(40), checked: 3, missing: [] }, model: MODEL,
   });
   expectStatus(await call(h, s.owner.bearer, 'POST', `/wiki/spaces/${s.spaceId}/plan/versions/${drafted.version}/confirm`), 200, 'the owner confirms the plan');
   const plan = await call(h, s.owner.bearer, 'GET', `/wiki/spaces/${s.spaceId}/plan`);
@@ -564,10 +568,10 @@ async function runToEnd(h: Harness, w: Worker, jobId: string): Promise<JobRow> {
 }
 
 /** A space whose documents are written at the history's first commit: the plan confirmed and its build run. */
-async function built(h: Harness, name: string): Promise<{ s: Scene; keys: Keys; history: History; w: Worker; A: string }> {
+async function built(h: Harness, name: string, designPath = 'docs/design.md'): Promise<{ s: Scene; keys: Keys; history: History; w: Worker; A: string }> {
   await modelUp(h);
   const s = await scene(h, name);
-  const { keys, build } = await confirmPlan(h, s);
+  const { keys, build } = await confirmPlan(h, s, designPath);
   const commits = history();
   playRunner(h, s.runnerId, commits);
   const w = worker(h);
@@ -580,8 +584,8 @@ async function built(h: Harness, name: string): Promise<{ s: Scene; keys: Keys; 
 async function mergingSession(h: Harness, s: Scene, title: string, settledAt = new Date()): Promise<string> {
   const id = randomUUID();
   await h.sql.query(
-    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id","status","dispatch_origin","branch","last_turn_at","updated_at")
-     VALUES ($1,$2,'p',$3,$3,$4,$5,'SUCCEEDED'::run_status,'USER',$6,$7,now())`,
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id","turn_state","dispatch_origin","branch","last_turn_at","updated_at","finished_at")
+     VALUES ($1,$2,'p',$3,$3,$4,$5,NULL,'USER',$6,$7,now(),$7)`,
     [id, title, s.owner.id, s.workspaceId, s.runnerId, `orbit/${id.slice(0, 8)}`, settledAt],
   );
   return id;
@@ -620,7 +624,7 @@ function writePrompts(h: Harness, from: number): string[] {
 }
 
 /** A press of a card in its own transaction, as C6's Apply makes one. */
-async function press(h: Harness, s: Scene, input: { chatId: string; sections: Array<{ doc: string; key: string }>; entryIds: string[] }): Promise<{ draftId: string; jobId: string }> {
+async function press(h: Harness, s: Scene, input: { chatId: string; sections: Array<{ doc: string; key: string }>; entryIds: string[]; auto?: boolean }): Promise<{ draftId: string; jobId: string }> {
   const draftId = randomUUID();
   const queued = await h.prisma.$transaction((tx) => followWikiDocsPress(tx, { ownerId: s.owner.id, spaceId: s.spaceId, draftId, ...input }));
   assert.ok(queued, 'the press joins or makes the space\'s follow job');
@@ -727,6 +731,17 @@ test('a merge into main makes one follow job: the same receipt again and a secon
 
 // ── 2. only what the merge touched; an unchanged fingerprint asks nothing; catch-up does not skip it ──────
 
+test('a follow report lists a design document added under the confirmed plan’s Docs path', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  const { s, history: commits, w, A } = await built(h, 'design-path', 'design/');
+  const B = commit(commits, { 'design/new.md': '# New design', 'docs/unrelated.md': '# Other' });
+  await merged(h, s, await mergingSession(h, s, 'Add a design document'), A, B);
+  const [follow] = await follows(h, s.spaceId);
+  const ended = await runToEnd(h, w, follow.id);
+  assert.equal(ended.state, 'succeeded', ended.error ?? undefined);
+  assert.deepEqual(ended.report?.newDocuments, ['design/new.md']);
+});
+
 test('a merge has only the sections citing a file it changed written, while the space catches up, and a change no section reads asks the model nothing', { skip, timeout: 180_000 }, async () => {
   const h = await boot();
   const { s, keys, history: commits, w, A } = await built(h, 'affected');
@@ -826,6 +841,41 @@ test('a press has its section written whatever its fingerprint, from the entry t
   const read = (await readWikiDocsFollowRewrites(h.prisma as unknown as PrismaService, { ownerId: s.owner.id, spaceId: s.spaceId, draftIds: [draftId] })).get(draftId)!;
   assert.deepEqual([read.jobId, read.result, read.sha, read.sections.map((one) => [one.key, one.result, one.versionId])],
     [jobId, 'updated', A, [[keys.delivery, 'updated', kept?.id]]]);
+});
+
+// ── 3½. a rewrite queued without a press ─────────────────────────────────────────────────────────────
+
+test('a rewrite queued without a press is written from main with no turn of its chat, and counts toward no merge budget', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  const { s, keys, w, A } = await built(h, 'auto');
+  const talk = await chat(h, s, 'Chat about delivery', CHAT_WORDS);
+  const hits = h.model.hits.length;
+  const { draftId, jobId } = await press(h, s, { chatId: talk.id, sections: [{ doc: SLUG, key: keys.delivery }], entryIds: [], auto: true });
+  const queued = await job(h, jobId);
+  assert.deepEqual([queued.state, queued.priority], ['queued', WIKI_DOCS_FOLLOW.priorities.press]);
+  const fact = (queued.input as { facts: Array<Record<string, unknown>> }).facts.find((one) => one.draftId === draftId)!;
+  assert.deepEqual([fact.kind, fact.auto], ['press', true], 'the fact says it was queued without a press');
+
+  const ended = await runToEnd(h, w, jobId);
+  assert.equal(ended.state, 'succeeded', JSON.stringify(ended).slice(0, 1200));
+  const section = ended.report!.sections.find((one) => one.key === keys.delivery)!;
+  assert.deepEqual([section.outcome, section.forced, section.draftIds], ['written', true, [draftId]], 'written whatever its fingerprint');
+  const prompt = writePrompts(h, hits).find((one) => one.includes('## 2. Delivery'))!;
+  assert.ok(prompt, 'the delivery section was written from its own material');
+  assert.ok(!prompt.includes(CHAT_WORDS), 'no word of the chat is material: nothing the owner pressed published it');
+  const notes = (await h.sql.query<{ kind: string; ref: string }>(
+    `SELECT f."kind", f."ref" FROM "wiki_doc_footnote" f
+       JOIN "wiki_doc_sentence" t ON t."id" = f."sentence_id" JOIN "wiki_doc_section" x ON x."id" = t."section_id"
+       JOIN "wiki_doc" d ON d."id" = x."doc_id"
+      WHERE d."space_id" = $1 AND x."key" = $2`,
+    [s.spaceId, keys.delivery],
+  )).rows;
+  assert.ok(!notes.some((note) => note.kind === 'turn' && note.ref === talk.turnId), JSON.stringify(notes));
+  assert.equal((await writtenAt(h, s.spaceId)).get(keys.delivery), A);
+  const kept = await latestVersion(h, s.spaceId, keys.delivery);
+  assert.deepEqual([kept?.reason, kept?.job_id], ['chat', jobId]);
+  // Not a merge's or a landing's: the day's count of those (rules.sectionsPerDay) does not move.
+  assert.equal(await wikiDocsFollowSectionsToday(h.prisma as unknown as PrismaService, { ownerId: s.owner.id, spaceId: s.spaceId, now: new Date() }), 0);
 });
 
 // ── 4. the day's budget ──────────────────────────────────────────────────────────────────────────────

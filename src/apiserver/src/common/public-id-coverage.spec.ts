@@ -19,6 +19,7 @@ import { UpdateTaskListDto } from '../task-lists/dto';
 import { ReorderWorkspacesDto } from '../workspaces/dto';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
 import { AttachmentsController } from '../attachments/attachments.controller';
+import { AdminModelTiersController } from '../providers/admin-model-tiers.controller';
 import { AdminProvidersController } from '../providers/admin-providers.controller';
 import { ProvidersController } from '../providers/providers.controller';
 import { SharedPoolsController } from '../providers/shared-pools.controller';
@@ -92,13 +93,21 @@ const NON_ID_PARAMS = new Set(['token', 'userCode', 'seq', 'version', 'account',
 
 const OPAQUE_PARAM_ROUTES: Readonly<Record<string, string>> = {};
 
+// An id a runner issued, not an Orbit public id: a bg_run job handle (`bgj_…`) on the two routes that
+// stop one and read its output (POST /sessions/:id/background/jobs/:jobId/stop, GET …/tail). The
+// service matches it against the session's own `running_bg_jobs` text array and never decodes it, so
+// there is no Orbit row to resolve and no id to translate; a string naming no job of that session is
+// a 404, which is what the other three lists' members are protected against too.
+const RUNNER_ISSUED_PARAMS = new Set(['jobId']);
+
 // Query filters, on the other hand, are a mixed bag of ids and ordinary filters, so those do
 // read the shared classification — one list, so a name can't be an id on the way out and a
 // free-form string on the way in.
 //
 // Plus the query names that carry an id without being a field of anything, so no body ever spells
 // them: `around`, the transcript record — a turn, an event or a tool call — that
-// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link).
+// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link). A tool call is
+// named by its tool_use id, which the pipe hands through untouched (`PublicIdPipe.orMatching`).
 const QUERY_ONLY_IDS: ReadonlySet<string> = new Set(['around']);
 const ID_QUERIES: ReadonlySet<string> = new Set([...PUBLIC_ID_FIELDS, ...QUERY_ONLY_IDS]);
 
@@ -106,6 +115,8 @@ const CONTROLLERS = [
   WorkspacesController,
   AttachmentsController,
   AdminProvidersController,
+  // The server's model tier table (migration 2143): a row, addressed by its public id on edit and delete.
+  AdminModelTiersController,
   ProvidersController,
   // Shared Codex pools (migration 0321): the pool, a person and a key, each addressed by its public id.
   SharedPoolsController,
@@ -154,7 +165,8 @@ const CONTROLLERS = [
   WikiChatController,
   // Each account's own Feishu app (migration 0489, docs/feishu-bot-design.md §10): an administrator's removal
   // names the account by its id. The account's own routes (FeishuController) name a connected group by its id (§8.1),
-  // and its confirm names the workspace the group's sessions open in.
+  // and its confirm names the workspace the group's sessions open in; the access save (§14.1) names the workspace the
+  // sessions other people start open in.
   FeishuAdminController,
   FeishuController,
 ];
@@ -207,7 +219,7 @@ function inspect(controller: new (...args: never[]) => unknown) {
         if (!validatesOpaqueUuid(arg.pipes ?? [])) opaqueUnvalidated.push(routeArg);
       }
       const wanted =
-        (kind === PARAM && !NON_ID_PARAMS.has(name) && !OPAQUE_PARAM_ROUTES[routeArg])
+        (kind === PARAM && !NON_ID_PARAMS.has(name) && !RUNNER_ISSUED_PARAMS.has(name) && !OPAQUE_PARAM_ROUTES[routeArg])
         || (kind === QUERY && ID_QUERIES.has(name));
       if (!wanted) continue;
       seen.push(`${method}(${name})`);

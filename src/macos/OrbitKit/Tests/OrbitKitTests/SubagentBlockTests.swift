@@ -149,7 +149,8 @@ final class SubagentBlockTests: XCTestCase {
             let block = SubagentBlock.describe(input: call, run: run(status: status, changedFiles: ["a.ts"]),
                                                status: .ok, result: "partial")
             XCTAssertEqual(block.outcome, word)
-            XCTAssertTrue(block.outcomeIsFailure)
+            // A stop is no failure: grey, not red (board docs/mocks/subagent-card-and-end-line D1).
+            XCTAssertEqual(block.outcomeIsFailure, status != "STOPPED")
         }
     }
 
@@ -258,26 +259,26 @@ final class SubagentBlockTests: XCTestCase {
         XCTAssertEqual(SubagentSessionSummary.make([done, older, one])?.band, "2 running · \(deploy)", "the newest running one")
         XCTAssertEqual(SubagentSessionSummary.make([done, run(status: "RUNNING", endedAt: nil)])?.band, "2 · 1 running",
                        "no description keeps the counts")
-        XCTAssertEqual(SubagentSessionSummary.make([done, one])?.failed, 0, "the spinner has the right edge while one runs")
+        let broke = run(status: "FAILED", createdAt: "2026-11-11T07:00:00.000Z", description: "Audit")
+        let both = try XCTUnwrap(SubagentSessionSummary.make([broke, one]))
+        XCTAssertEqual(both.spoken, "Agents: \(deploy)", "a failure is not counted: the owner can do nothing about it")
         XCTAssertEqual(SubagentSessionSummary.make([done, one])?.current?.description, " \(deploy) ")
     }
 
-    func testTheIdleBandSaysTheCountAndHowManyFailed() throws {
+    func testTheIdleBandSaysTheCountAlone() throws {
         let older = run(status: "DONE", createdAt: "2026-11-11T07:00:00.000Z", endedAt: "2026-11-11T07:01:00.000Z",
                         description: "Audit")
         let newest = run(status: "DONE", createdAt: "2026-11-11T08:00:00.000Z", endedAt: "2026-11-11T08:00:50.000Z",
                          description: "Deploy dacad7403 to production")
         let idle = try XCTUnwrap(SubagentSessionSummary.make([older, newest]))
         XCTAssertEqual(idle.band, "2", "the newest run's title is on its row, not the band")
-        XCTAssertEqual(idle.failed, 0, "no check when all succeeded")
         XCTAssertNil(idle.current)
 
         let failed = run(status: "FAILED", createdAt: "2026-11-11T09:00:00.000Z", endedAt: "2026-11-11T09:04:12.000Z",
                          description: "Run the OrbitKit test suite")
         let red = try XCTUnwrap(SubagentSessionSummary.make([older, newest, failed]))
         XCTAssertEqual(red.band, "3")
-        XCTAssertEqual(red.failed, 1)
-        XCTAssertTrue(red.spoken.hasSuffix("1 failed"))
+        XCTAssertFalse(red.spoken.contains("failed"), "a failure is not counted on the band")
     }
 
     func testTheBandCountsModelsAndMachines() throws {
@@ -460,7 +461,29 @@ final class SubagentBlockTests: XCTestCase {
         let ended = SubagentRuns.signature(items: [card(.ok, resultSeq: 9)], background: [])
         XCTAssertNotEqual(started, ended)
         XCTAssertEqual(SubagentRuns.signature(items: [], background: []), "",
-                       "a session that never delegated reads nothing")
+                       "an empty window carries no delegate signal")
+    }
+
+    func testTheSignatureSeesAgentBackgroundAndWakeTurnsAboveTheWindow() {
+        let runningBg = BackgroundProc(id: "toolu_above", command: nil, status: "running",
+                                       outputTail: "", kind: "agent")
+        let doneBg = BackgroundProc(id: "toolu_above", command: nil, status: "completed",
+                                    outputTail: "", kind: "agent")
+        let sigRunning = SubagentRuns.signature(items: [], background: [runningBg])
+        let sigDone = SubagentRuns.signature(items: [], background: [doneBg])
+        XCTAssertEqual(sigRunning, "toolu_above:running")
+        XCTAssertNotEqual(sigRunning, sigDone)
+
+        let wakeNote = """
+            <orbit-subagent-finished>
+              SubAgent Find callers (run 34y5Qcall0000000000001) finished: DONE
+              (no result)
+              The control plane opened this turn for it.
+            </orbit-subagent-finished>
+            """
+        let wake = TranscriptItem.user(UserBubble(id: "u1", text: "", pending: false, note: wakeNote))
+        XCTAssertEqual(SubagentRuns.signature(items: [wake], background: []),
+                       "wake:34y5Qcall0000000000001:DONE")
     }
 
     // MARK: - nesting
@@ -509,5 +532,14 @@ final class SubagentBlockTests: XCTestCase {
         }
         XCTAssertEqual(grep.name, "Grep")
         XCTAssertEqual(words.text, "Three callers, all in quota/.")
+    }
+
+    func testTheSheetNamesAModelWithoutItsBuildNumber() {
+        XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "DeepSeek V4.1 Flash 1017")),
+                       "DeepSeek V4.1 Flash")
+        XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Kimi K3")), "Kimi K3")
+        XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Opus 5.5")), "Opus 5.5")
+        XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "GPT-6.2-Sol")), "GPT-6.2-Sol")
+        XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Qwen 235")), "Qwen 235")
     }
 }

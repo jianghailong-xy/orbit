@@ -11,6 +11,7 @@ import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -24,8 +25,8 @@ import org.robolectric.annotation.Config
 
 /** Settings → General (once Sessions), as iOS has it since docs/mocks/ios-settings-order (2A, scope 3A) and ios-settings-web-groups:
  * Personal's first row opens the page, the
- * list itself holds none of the account's five session settings, and the page draws them in iOS's order (SessionSettings), each
- * with the web's hint as its footer. */
+ * list itself holds none of the account's session settings, and the page draws them in iOS's order (SessionSettings), each
+ * with the web's hint as its footer. Route by tier and Optimize For are on Providers › Model routing (ModelRoutingPageTest). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ManagementShellApplication::class, qualifiers = "w411dp-h4000dp")
 class SessionSettingsPageTest {
@@ -53,7 +54,7 @@ class SessionSettingsPageTest {
 
     private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
 
-    private val settings = listOf("Default permission", "Session orchestration", SMART_MODEL_SELECTION, SUGGESTED_REPLIES, SESSION_RECAPS)
+    private val settings = listOf("Default permission", "Session orchestration", SUGGESTED_REPLIES, SESSION_RECAPS)
 
     @Test fun personalFirstRowOpensTheGeneralPage() {
         val api = api()
@@ -71,23 +72,33 @@ class SessionSettingsPageTest {
         assertEquals(GENERAL, settingsTitle("sessions"))
     }
 
-    @Test fun theSessionsPageDrawsTheFiveInIosOrderEachWithItsHintUnderIt() {
+    @Test fun theSessionsPageDrawsThemInIosOrderEachWithItsHintUnderIt() {
         val api = api()
         compose.setContent {
             SettingsScreen(api, OrbitRoute(Destination.SETTINGS, "sessions"), revision, {}, {}, logout = {}, changed = {}, workspaceDeleted = {},
                 deviceAlerts = { true }, notifications = {}, about = {})
         }
         await(SESSION_RECAPS)
-        val hints = listOf(DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT, SMART_MODEL_SELECTION_HINT, SUGGESTED_REPLIES_HINT,
-            SESSION_RECAPS_HINT)
+        val hints = listOf(DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT, SUGGESTED_REPLIES_HINT, SESSION_RECAPS_HINT)
         val tops = settings.zip(hints).flatMap { (title, hint) -> listOf(top(title), top(hint)) }
         assertEquals("each setting, then its hint, in iOS's order", tops.sorted(), tops)
-        // The fixture's account says auto and orchestration on, and names none of the other three: absent reads as on, but smart
-        // model selection's, which is off unless turned on.
+        // The fixture's account says auto and orchestration on, and names neither of the other two: absent reads as on.
         compose.onNode(hasText("Default permission") and hasText("Auto") and hasClickAction()).assertExists()
         compose.onNode(hasText("Session orchestration") and isToggleable()).assertIsOn()
-        compose.onNode(hasText(SMART_MODEL_SELECTION) and isToggleable()).assertIsOff()
         compose.onNode(hasText(SUGGESTED_REPLIES) and isToggleable()).assertIsOn()
         compose.onNode(hasText(SESSION_RECAPS) and isToggleable()).assertIsOn()
+    }
+
+    /** Route by tier and Optimize For moved to Providers › Model routing, as the web has them: General draws neither, nor their words. */
+    @Test fun theGeneralPageNoLongerHasTheRoutingSwitches() {
+        val api = api()
+        compose.setContent {
+            SettingsScreen(api, OrbitRoute(Destination.SETTINGS, "sessions"), revision, {}, {}, logout = {}, changed = {}, workspaceDeleted = {},
+                deviceAlerts = { true }, notifications = {}, about = {})
+        }
+        await(SESSION_RECAPS)
+        listOf(SMART_MODEL_SELECTION, SMART_MODEL_SELECTION_HINT, OPTIMIZE_FOR, OPTIMIZE_FOR_DETAIL, "Balance").forEach {
+            assertEquals(it, 0, compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().size)
+        }
     }
 }

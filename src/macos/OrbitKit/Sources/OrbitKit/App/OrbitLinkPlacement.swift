@@ -25,11 +25,16 @@ import Foundation
 public enum OrbitRenderBlock: Equatable, Sendable {
     case markdown(MarkdownBlock)
     case card(OrbitLinkRef)
+    /// An `orbit-settings:` link on a line of its own: the Open in Settings row (design §6).
+    case settings(SettingPlace)
 }
 
 public enum OrbitLinkPlacement {
     /// The paragraph that is nothing but a reference link, and the destination it points at.
     private static let loneReference = Pattern("^\\[([^\\]]*)\\]\\((orbit-(?:task|session|project|list|wiki):[^)\\s]+)\\)$")
+
+    /// The paragraph that is nothing but a link to a row of Settings.
+    private static let loneSettings = Pattern("^\\[([^\\]]*)\\]\\(orbit-settings:([^)\\s]+)\\)$")
 
     /// Rewrite a parsed conversation so every link a card can stand for is one.
     ///
@@ -43,6 +48,10 @@ public enum OrbitLinkPlacement {
         guard case .paragraph(let text) = block else { return [.markdown(block)] }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let groups = loneSettings.groups(trimmed), groups.count > 2, let name = groups[2],
+           let place = SettingsFromConversation.place(name) {
+            return [.settings(place)]
+        }
         if let groups = loneReference.groups(trimmed), groups.count > 2,
            let destination = groups[2],
            let target = OrbitLinkParser.target(forReference: destination) {
@@ -60,6 +69,36 @@ public enum OrbitLinkPlacement {
             cursor = match.range.upperBound
         }
         append(&out, .paragraph(text: String(text[cursor...])))
+        return out
+    }
+
+    /// The task a block names when it is nothing but `[名字](orbit-task:<id>)`: what a paragraph of
+    /// its own draws as a card. Nil for anything else, and for a reference to another kind.
+    public static func loneTaskReference(_ text: String) -> OrbitLinkRef? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let groups = loneReference.groups(trimmed), groups.count > 2, let destination = groups[2],
+              let target = OrbitLinkParser.target(forReference: destination), target.kind == .task else { return nil }
+        return OrbitLinkRef(target: target, source: .reference(destination))
+    }
+
+    /// Two or more task cards in a row become one task list (docs/mocks/task-link-card/board.png, B);
+    /// every other item, and a task card alone, stays as it was. Only drawing changes: which links
+    /// become cards, and where they stand, is still `place`'s rule and the fixture the clients share.
+    /// `task` says which items are task cards, and the task each one names.
+    public static func taskRuns<Item>(_ items: [Item], task: (Item) -> OrbitLinkRef?) -> [OrbitTaskRun<Item>] {
+        var out: [OrbitTaskRun<Item>] = []
+        var run: [(Item, OrbitLinkRef)] = []
+        func flush() {
+            if run.count >= 2 { out.append(.tasks(run.map(\.1))) }
+            else { out.append(contentsOf: run.map { .item($0.0) }) }
+            run = []
+        }
+        for item in items {
+            if let ref = task(item) { run.append((item, ref)); continue }
+            flush()
+            out.append(.item(item))
+        }
+        flush()
         return out
     }
 
@@ -81,4 +120,11 @@ public enum OrbitLinkPlacement {
         let punctuation = ".,;:!?…·、。，；：！？'\"“”‘’()[]{}<>「」『』（）【】《》"
         return text.allSatisfy { $0.isWhitespace || punctuation.contains($0) }
     }
+}
+
+/// An item of a rendered conversation after `OrbitLinkPlacement.taskRuns`: as it was, or two or more
+/// task cards in a row as one task list.
+public enum OrbitTaskRun<Item> {
+    case item(Item)
+    case tasks([OrbitLinkRef])
 }

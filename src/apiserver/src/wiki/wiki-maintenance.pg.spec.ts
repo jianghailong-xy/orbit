@@ -88,6 +88,7 @@ import { WikiPlans } from './wiki-plan';
 import { WikiPlanController } from './wiki-plan.controller';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -276,8 +277,9 @@ async function session(
   const id = randomUUID();
   await h.sql.query(
     `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id",
-                            "task_id","status","last_turn_at","dispatch_origin","created_at","updated_at")
-     VALUES ($1,'a session','p',$2,$2,$3,$4,$5,$6::run_status,$7,'USER',$8,now())`,
+                            "task_id","turn_state","last_turn_at","dispatch_origin","created_at","updated_at", "finished_at")
+     VALUES ($1,'a session','p',$2,$2,$3,$4,$5,(CASE ($6)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END),$7,'USER',$8,now(),
+             CASE WHEN $6::text IN ('SUCCEEDED', 'FAILED', 'CANCELLED') THEN $7::timestamp END)`,
     [id, ownerId, shape.workspaceId, shape.runnerId ?? null, shape.taskId ?? null, shape.status ?? 'SUCCEEDED',
       utc(shape.lastTurnAt ?? minutesAgo(30)), utc(minutesAgo(24 * 60 * 3))],
   );
@@ -929,13 +931,13 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
 
   // An agent session that read the web proposed into the space too, and ended without its op's verdict.
   const reader = await session(h, s.owner.id, { workspaceId: s.workspaceId, runnerId: s.machine.id, status: 'RUNNING' });
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'WebFetch',$3)`, [randomUUID(), reader, JSON.stringify('a page from the web')]);
+  await recordToolCall(h.sql, { sessionId: reader, name: 'WebFetch', input: { url: 'https://example.com' }, output: 'a page from the web' });
   const web = await call(h, { runner: s.machine.token, session: reader }, 'POST', '/runner/wiki/changesets',
     { ops: [{ op: 'add', entry: concept('A claim a session that read the web made'), sources: cite }], rationale: 'read off the web', idempotencyKey: randomUUID() });
   expectStatus(web, 200, 'the agent proposes');
   const tainted = web.body.ops[0] as { opId: string; entryId: string };
   assert.equal((await opRow(tainted.opId)).tainted, true);
-  await h.sql.query(`UPDATE "session" SET "status" = 'SUCCEEDED', "completed_at" = now() WHERE "id" = $1`, [reader]);
+  await h.sql.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()), "completed_at" = now() WHERE "id" = $1`, [reader]);
 
   // And a session still running has an op waiting: the server's verification of that session's ops is its own, and
   // nobody adopts it.
@@ -983,7 +985,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
   await t.test('nobody but the space\'s maintenance run adopts them, and another owner meets a 404', async () => {
     // A session's own list is its own ops: none of the failed run's.
     const ordinary = await session(h, s.owner.id, { workspaceId: s.workspaceId, runnerId: s.machine.id, status: 'RUNNING' });
-    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary, toolCallId: null }, s.spaceId);
+    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary }, s.spaceId);
     assert.deepEqual(theirs.items, [], "an ordinary session's own list");
     // A job of the space that is not its maintenance run adopts nothing.
     const verifyJob = randomUUID();

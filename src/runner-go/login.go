@@ -27,6 +27,22 @@ const codexAccountLoginCapabilityV1 = "codex-account-login/v1"
 
 const antigravityGoogleLoginCapabilityV1 = "antigravity-google-login/v1"
 
+// antigravityGoogleLoginMacOSCapabilityV1 declares that this runner also signs Antigravity in with
+// Google on macOS, kept to a token file per account there as on Linux (antigravityTokenFileOnlyEnv).
+// A Mac runner without it refuses the sign-in, so the control plane asks for an update instead.
+const antigravityGoogleLoginMacOSCapabilityV1 = "antigravity-google-login-macos/v1"
+
+// antigravityGoogleLoginWindowsCapabilityV1 declares the same of Windows, where the sign-in runs in a
+// pseudoconsole this runner hosts (pty_host_windows.go). A Windows runner without it refuses the sign-in.
+const antigravityGoogleLoginWindowsCapabilityV1 = "antigravity-google-login-windows/v1"
+
+// loginTerminalColumns and loginTerminalRows are the size of the terminal a sign-in runs in where the runner
+// makes it: wide enough that no CLI wraps its sign-in link.
+const (
+	loginTerminalColumns = 4096
+	loginTerminalRows    = 48
+)
+
 // lookLoginEngine is lookEngine, the binary the relay probes. A variable so a test can stand a
 // fake CLI in: the service PATH lookEngine searches puts ~/.local/bin first, where a dev machine's
 // real codex lives.
@@ -51,8 +67,9 @@ const loginReasonExpired = "expired"
 // target, terminated by BEL, then the URL again as the visible label — whole, or in wrapped
 // fragments, depending on the CLI version — closed by an escape byte (its colour's reset, or the
 // link's end). So a match stops at BEL or ESC. Requiring the oauth path keeps a stray docs link
-// from matching.
-var loginURLRe = regexp.MustCompile(`https://claude\.com/[^\s\x1b\x07"']*oauth/authorize\?[^\s\x1b\x07"']+`)
+// from matching. The host is claude.com up to 2.1.32x and claude.ai from 2.1.330, which prints
+// https://claude.ai/oauth/authorize?<opaque token> in place of the spelled-out query.
+var loginURLRe = regexp.MustCompile(`https://claude\.(?:com|ai)/[^\s\x1b\x07"']*oauth/authorize\?[^\s\x1b\x07"']+`)
 
 // What the CLI prints when a pasted code is rejected: "Invalid code. Please make sure the full
 // code was copied." — written after the existing prompt, on the same line. This is the ONLY
@@ -122,7 +139,8 @@ func codexDeviceCode(s string) string {
 // not merely in command spelling:
 //
 //   - claude prints a URL whose redirect_uri is Anthropic-hosted, then waits on stdin for the
-//     code that page hands the user. It is a TUI, so it needs a pty to print anything at all.
+//     code that page hands the user. It is a TUI, so it needs a pty to print anything at all:
+//     `script`'s, or on Windows a pseudoconsole the runner hosts (underPTYHost).
 //   - codex's `--device-auth` prints a URL *and* a one-time code to enter there, then polls for
 //     the approval itself. Nothing is handed back, and it is plain stdout — no pty needed.
 //   - kimi's `login` is also a device flow, printed to stderr. Its documented exit 0 is the
@@ -201,6 +219,14 @@ func loginFlowFor(engine string) loginFlow {
 			argv:     []string{cursorEntryPoint, "login"},
 			progress: cursorLoginProgress,
 			outcome:  cursorLoginOutcome,
+		}
+	}
+	if engine == providerGrok {
+		return loginFlow{
+			engine:   providerGrok,
+			argv:     []string{grokExecutable, "login", "--device-auth"},
+			progress: grokLoginProgress,
+			outcome:  grokLoginOutcome,
 		}
 	}
 	// Anything else (including the empty engine an older control plane sends) is claude.
@@ -289,6 +315,17 @@ type loginRun struct {
 	binPath  string
 	finished chan struct{}
 	signedIn bool
+	// report is this attempt's own report (it names the attempt and the account), and published the last
+	// report that gave the owner a link: what a sign-in in the runner's browser (login_runner_browser.go) opens,
+	// and reports again with what became of it. Both read and written with the relay's mu held.
+	report    func(LoginResultRequest)
+	published *LoginResultRequest
+	// reportedDone: this attempt reported loginDone, the machine signed in (login_runner_browser.go closes its tab
+	// then). Read and written with the relay's mu held.
+	reportedDone bool
+	// browser is how far a sign-in in the runner's browser got for this attempt (login_runner_browser.go): "",
+	// browserOpening while the tab is being opened, loginBrowserOpened once it is.
+	browser string
 }
 
 // loginAccountKey names the account a sign-in writes: the engine's one login, or — for an engine
@@ -333,10 +370,6 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 	flow := loginFlowFor(lr.Engine)
 	if flow.engine == providerOpenCode {
 		report(LoginResultRequest{Status: loginFailed, Message: "OpenCode sign-in is provider-specific — run `opencode auth login` on this runner and choose the provider there", Attempt: attempt})
-		return
-	}
-	if flow.engine == providerAntigravity && runtime.GOOS != "linux" {
-		report(LoginResultRequest{Status: loginFailed, Message: "Signing Antigravity in with Google works only on a Linux runner for now.", Attempt: attempt})
 		return
 	}
 	// An engine whose CLI keeps a login per directory can sign in another account; every other
@@ -408,8 +441,25 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 	// Every report names the attempt it is about and the account signing in, so the control plane
 	// can tell which account this is and drop what a sign-in it has moved past still says.
 	send := report
+	// The run this attempt becomes, once it has one: the reports that give the owner a link are kept on it.
+	var self *loginRun
 	report = func(res LoginResultRequest) {
 		res.Attempt, res.Account = attempt, account
+		if res.Status == loginDone {
+			r.mu.Lock()
+			if self != nil {
+				self.reportedDone = true
+			}
+			r.mu.Unlock()
+		}
+		if (res.Status == loginAwaitingCode || res.Status == loginAwaitingApproval) && res.URL != "" && res.Browser == "" {
+			r.mu.Lock()
+			if self != nil {
+				kept := res
+				self.published = &kept
+			}
+			r.mu.Unlock()
+		}
 		send(res)
 	}
 	// A sign-in that cannot even start still added this attempt's account, and an account nobody
@@ -525,7 +575,7 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 			giveUp("could not prepare the Google sign-in: " + firstLine(err.Error()))
 			return
 		}
-		cmd.Env = envWithValue(cmd.Env, "SSH_CONNECTION", "127.0.0.1 1 127.0.0.1 2")
+		cmd.Env = envWithValue(cmd.Env, "SSH_CONNECTION", antigravitySSHConnection)
 		cmd.Env = envWithValue(cmd.Env, "TERM", "xterm-256color")
 		finishGoogle, err = preserveAntigravityGoogleLogin(antigravityGoogleDirIn(env))
 		if err != nil {
@@ -537,14 +587,22 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		}
 		google = &antigravityGoogleLoginOutput{}
 	} else if flow.engine == providerCursor {
-		cmd = exec.CommandContext(ctx, cursorExe, flow.argv[1:]...)
+		cmd = engineCommandContext(ctx, cursorExe, flow.argv[1:]...)
 		cmd.Dir = filepath.Join(cursorDir, "home")
 		// The whole tree goes when the sign-in ends early: the launcher execs node, which keeps polling.
 		configureEngineCommandTree(cmd)
+	} else if flow.pty && runtime.GOOS == "windows" {
+		// The sign-in needs a terminal, and Windows has no `script` to give it one: the runner hosts it.
+		name := flow.argv[0]
+		if path, ok := lookLoginEngine(flow.engine); ok {
+			name = path
+		}
+		cmd = engineCommandContext(ctx, name, flow.argv[1:]...)
+		underPTYHost(cmd, loginTerminalColumns, loginTerminalRows)
 	} else if flow.pty {
 		cmd = ptyCommand(ctx, flow.argv...)
 	} else {
-		cmd = exec.CommandContext(ctx, flow.argv[0], flow.argv[1:]...)
+		cmd = engineCommandContext(ctx, flow.argv[0], flow.argv[1:]...)
 	}
 	if google == nil {
 		cmd.Env = env
@@ -591,6 +649,7 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		r.runs = map[string]*loginRun{}
 	}
 	r.runs[key] = run
+	run.report, self = report, run
 	r.wg.Add(1)
 	r.mu.Unlock()
 
@@ -927,11 +986,20 @@ func (r *loginRelay) submitCode(lr LoginCommand, report func(LoginResultRequest)
 		return
 	}
 	seen := strings.Count(run.out.String(), loginInvalidCodeMarker)
-	if _, err := io.WriteString(run.stdin, strings.TrimSpace(code)+"\n"); err != nil {
+	if _, err := io.WriteString(run.stdin, strings.TrimSpace(code)+loginCodeEnter()); err != nil {
 		report(LoginResultRequest{Status: loginFailed, Message: "could not hand the code to the CLI: " + err.Error()})
 		return
 	}
 	go r.watchRejected(run, seen, report)
+}
+
+// loginCodeEnter is what ends a pasted code: a line's end to `script`, which the CLI reads as Enter, and
+// the Enter key itself to the pseudoconsole a Windows runner hosts (pty_host_windows.go).
+func loginCodeEnter() string {
+	if runtime.GOOS == "windows" {
+		return "\r"
+	}
+	return "\n"
 }
 
 // watchRejected turns the CLI's "Invalid code" line into a report the user can act on.
@@ -1004,7 +1072,7 @@ func engineDisplayName(engine string) string {
 }
 
 func signInStartError(err error, flow loginFlow) string {
-	if flow.pty && strings.Contains(err.Error(), "executable file not found") {
+	if flow.pty && runtime.GOOS != "windows" && strings.Contains(err.Error(), "executable file not found") {
 		return "this machine has no `script` command, which the browser-less sign-in needs — run `" + flow.cmdLine() + "` on it directly"
 	}
 	return "could not start the sign-in: " + firstLine(err.Error())

@@ -38,7 +38,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
-import { toUuid, uuidToBase62, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
+import { toUuid, uuidToBase62, WIKI_REPO_INDEX_VERSION, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -287,7 +287,7 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
           const held = await prisma.wikiRepoSnapshot.findFirst({ where: { sha: SHA }, select: { sha: true } });
           result = op.input.skipSha === SHA && held
             ? { sha: SHA, skipped: true }
-            : { sha: SHA, index: JSON.stringify({ sha: SHA, files: Object.entries(FILES).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [SHA] }) };
+            : { sha: SHA, index: JSON.stringify({ sha: SHA, files: Object.entries(FILES).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [SHA] }), indexVersion: WIKI_REPO_INDEX_VERSION };
         } else {
           const items = ((op.input.items as Array<{ path: string }>) ?? []).map(readOne);
           result = { read: { sha: op.input.sha, items, chars: items.reduce((sum, one) => sum + (one.chars as number), 0) } };
@@ -443,6 +443,11 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
 
     // Card B names a project in a session condition: the gate finds it now.
     await sql.query(`INSERT INTO "project" ("id", "title", "owner_id", "updated_at") VALUES ($1, 'Runner hosting', $2, now())`, [projectId, ownerId]);
+    await sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, ownerId, REPO_URL],
+    );
     const named = { ...pageDoc, sections: pageDoc.sections.map((s: object, i: number) => (i === 2 ? { ...s, covers: 'What the contract says, and what its project decided.', sources: { contracts: [{ path: 'contracts/session.contract.json' }], sessions: { projects: [pub(projectId)], keywords: ['contract'] } } } : s)) };
     const second = await draft({ ...base, reason: 'Cite what the project decided.', change: { doc: named }, idempotencyKey: `plan-b-${RUN}` });
     assert.equal(second.status, 200, second.text);
@@ -593,7 +598,7 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
     const note = await prisma.$transaction(async (tx) => appendWikiChatNotes(tx as never, {
       ownerId, spaceId, sessionId: chat, turn: { seq: 99, kind: 'message', wikiContext: null },
     }, 'Thanks.'));
-    assert.match(note ?? '', /<orbit_wiki_drafts applied="1" edited="0" discarded="0" undone="0">/u);
+    assert.match(note ?? '', /<orbit_wiki_drafts applied="1" edited="0" discarded="0" undone="0" rewritten="0" settled="0">/u);
     assert.match(note ?? '', new RegExp(`- ${pub(cardA)} Plan change: applied by the owner\\. It made version 2 of the plan from version 1 and confirmed it`, 'u'));
   });
 

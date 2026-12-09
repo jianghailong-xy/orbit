@@ -15,7 +15,9 @@ class DshApprovalCardTest {
         val command = """python3 -c "print(open('watched.txt').read())" """.trimEnd()
         val input = buildJsonObject { put("command", command); put("orbitScheduleCheckOnly", true) }
         assertEquals(listOf(PermissionRule("Bash", command)), ApprovalRules.remember("Bash", input))
-        assertEquals(listOf(PermissionRule("Bash", "python3:*")), ApprovalRules.remember("Bash", buildJsonObject { put("command", command) }))
+        // An ordinary card remembers prefixes, and none for an interpreter: python3:* would cover every script.
+        assertEquals(listOf(PermissionRule("Bash", "psql:*")), ApprovalRules.remember("Bash", buildJsonObject { put("command", "psql -c \"select 1\" db") }))
+        assertEquals(emptyList<PermissionRule>(), ApprovalRules.remember("Bash", buildJsonObject { put("command", command) }))
     }
 
     private val raw = fixture().obj("snapshot")!!
@@ -33,8 +35,24 @@ class DshApprovalCardTest {
 
     @Test fun everyOtherEngineKeepsAllowAndRemember() {
         for (engine in listOf("claude", "codex", "kimi", "opencode", "antigravity")) {
-            assertEquals(engine, listOf(CardVerb.ALLOW, CardVerb.DENY, CardVerb.REMEMBER), bash(on(engine)).actions)
+            assertEquals(engine, listOf(CardVerb.ALLOW, CardVerb.REMEMBER, CardVerb.DENY), bash(on(engine)).actions)
         }
-        assertEquals("a server that doesn't say the engine", listOf(CardVerb.ALLOW, CardVerb.DENY, CardVerb.REMEMBER), bash(raw).actions)
+        assertEquals("a server that doesn't say the engine", listOf(CardVerb.ALLOW, CardVerb.REMEMBER, CardVerb.DENY), bash(raw).actions)
+    }
+
+    @Test fun rememberLabelCapsAtFourNamesLikeIosAndWeb() {
+        val three = listOf(
+            PermissionRule("Bash", "cd:*"),
+            PermissionRule("Bash", "git add:*"),
+            PermissionRule("Bash", "echo:*"),
+        )
+        assertEquals("cd, git add, echo", ApprovalRules.rememberLabel(three))
+        val six = three + listOf(
+            PermissionRule("Bash", "grep:*"),
+            PermissionRule("Bash", "cat:*"),
+            PermissionRule("Bash", "ls:*"),
+        )
+        assertEquals("cd, git add, echo, grep +2", ApprovalRules.rememberLabel(six))
+        assertEquals("WebFetch", ApprovalRules.rememberLabel(listOf(PermissionRule("WebFetch"))))
     }
 }

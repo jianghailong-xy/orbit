@@ -525,3 +525,123 @@ describe("Merge's ffClash refusal (board 03, relation to Merge)", () => {
   });
 });
 
+
+describe('a missing git identity (GIT_IDENTITY_MISSING)', () => {
+  const MISSING: MainCheckoutActionResult = {
+    ...BASE, requestId: 'r-id', kind: 'commit', status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main',
+    runnerName: 'orbit-hpc', identityName: 'Ada Lovelace',
+  };
+  const RETRY = {
+    kind: 'commit' as const, root: '/root/orbit', fingerprint: 'mc1:62325fb:a', files: ['src/api/client.ts'], message: 'Update client.ts',
+  };
+  const identityNotice = (result: MainCheckoutActionResult = MISSING): MainCheckoutResultNotice => ({ ...resultNotice(result), retry: RETRY });
+  const fields = (view: ParentNode) => [...view.querySelectorAll<HTMLInputElement>('.mck-identity input')];
+  async function type(el: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  async function submit(view: HTMLElement) {
+    await act(async () => {
+      view.querySelector<HTMLFormElement>('.mck-identity')!.requestSubmit();
+    });
+  }
+
+  it('says what is missing, for which repository on which runner, and asks for a name and email under the line', async () => {
+    const host = makeHost({ setIdentity: vi.fn() });
+    const view = await mount(<MainCheckoutResultRow notice={identityNotice()} />, host);
+    const line = view.querySelector('.mck-result')!;
+    expect(line.textContent).toBe(
+      "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. " +
+        'Nothing was changed. Add a name and email to continue.',
+    );
+    expect(line.querySelector('strong')?.textContent).toBe('Nothing committed:');
+    expect(view.textContent).not.toMatch(/identity unknown/i);
+    // Starts with what git already has for the repository, and nothing else.
+    expect(fields(view).map((f) => f.value)).toEqual(['Ada Lovelace', '']);
+    expect([...view.querySelectorAll('.mck-identity-label')].map((l) => l.textContent)).toEqual(['Name', 'Email']);
+    expect(view.querySelector('.mck-identity-note')?.textContent).toBe(
+      'Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.',
+    );
+    expect(button(view, 'Save and try again')).toBeTruthy();
+  });
+
+  it('starts empty when git has neither value: nothing is guessed', async () => {
+    const { identityName: _, ...none } = MISSING;
+    const view = await mount(<MainCheckoutResultRow notice={identityNotice(none)} />, makeHost({ setIdentity: vi.fn() }));
+    expect(fields(view).map((f) => f.value)).toEqual(['', '']);
+  });
+
+  it('refuses a blank name or email and sends nothing; a field never holds more than one line', async () => {
+    const setIdentity = vi.fn().mockResolvedValue(null);
+    const view = await mount(<MainCheckoutResultRow notice={identityNotice()} />, makeHost({ setIdentity }));
+    const [name, email] = fields(view);
+    await type(name, '   ');
+    await submit(view);
+    expect([...view.querySelectorAll('.mck-identity-error')].map((e) => e.textContent)).toEqual(['Enter a name.', 'Enter an email.']);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(setIdentity).not.toHaveBeenCalled();
+
+    await type(name, 'Ada\nLovelace');
+    await type(email, 'ada@example.com');
+    await submit(view);
+    expect(view.querySelectorAll('.mck-identity-error')).toHaveLength(0);
+    expect(setIdentity).toHaveBeenCalledTimes(1);
+    const sent = setIdentity.mock.calls[0][0];
+    expect(sent.name).not.toMatch(/[\r\n]/);
+    expect(sent.email).toBe('ada@example.com');
+    expect(sent.retry).toEqual(RETRY);
+  });
+
+  it('says why set_identity was refused and keeps the form; once it is done the form goes', async () => {
+    const setIdentity = vi.fn().mockResolvedValueOnce({
+      ...BASE, requestId: 's1', kind: 'set_identity', status: 'refused', code: 'ACTION_FAILED', gitMessage: 'could not lock config file',
+    } satisfies MainCheckoutActionResult);
+    const view = await mount(<MainCheckoutResultRow notice={identityNotice()} />, makeHost({ setIdentity }));
+    await type(fields(view)[1], 'ada@example.com');
+    await submit(view);
+    expect(view.querySelector('.mck-identity [role="alert"]')?.textContent).toBe(
+      "Nothing set: git couldn't set the name and email (“could not lock config file”). The main checkout was left as it was.",
+    );
+    expect(setIdentity.mock.calls[0][0]).toMatchObject({ name: 'Ada Lovelace', email: 'ada@example.com' });
+    setIdentity.mockResolvedValueOnce({ ...BASE, requestId: 's2', kind: 'set_identity', status: 'done' });
+    await submit(view);
+    expect(view.querySelector('.mck-identity')).toBeNull();
+    expect(view.querySelector('.mck-result')).toBeTruthy();
+  });
+
+  it('draws the line alone where nothing can answer it', async () => {
+    for (const [notice, host] of [
+      [identityNotice(), makeHost()],
+      [identityNotice(), makeHost({ setIdentity: vi.fn(), actionsSupported: false })],
+      [resultNotice(MISSING), makeHost({ setIdentity: vi.fn() })],
+      [identityNotice(), null],
+    ] as const) {
+      const view = await mount(<MainCheckoutResultRow notice={notice} />, host);
+      expect(view.querySelector('.mck-result')?.textContent).toContain('has no name or email for /root/orbit');
+      expect(view.querySelector('.mck-identity')).toBeNull();
+      await act(async () => root!.unmount());
+      root = null;
+    }
+  });
+
+  it('in the conversation: asks until a set_identity after it is done, then the retried action reads as usual', async () => {
+    const event = (seq: number, payload: MainCheckoutResultNotice) => ({ seq, type: 'system', payload: payload as unknown as Record<string, unknown> });
+    const setDone = resultNotice({ ...BASE, requestId: 's1', kind: 'set_identity', status: 'done', runnerName: 'orbit-hpc' });
+    const stale = resultNotice({ ...BASE, requestId: 'r2', kind: 'commit', status: 'refused', code: 'FINGERPRINT_STALE', paths: ['src/api/client.ts'] });
+    const host = makeHost({ setIdentity: vi.fn() });
+    let view = await mount(<Transcript events={[event(1, identityNotice())]} />, host);
+    expect(view.querySelector('.mck-identity')).toBeTruthy();
+    await act(async () => root!.unmount());
+    root = null;
+    view = await mount(<Transcript events={[event(1, identityNotice()), event(2, setDone), event(3, stale)]} />, host);
+    expect(view.querySelector('.mck-identity')).toBeNull();
+    expect([...view.querySelectorAll('.mck-result')].map((l) => l.textContent)).toEqual([
+      "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue.",
+      "Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only.",
+      'Nothing committed: the main checkout changed since you looked (src/api/client.ts). Review again',
+    ]);
+  });
+});

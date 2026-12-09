@@ -1,0 +1,118 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+*{box-sizing:border-box}
+body{margin:0;padding:32px;background:#f1f1f4;font-family:Inter,NotoSC,sans-serif;color:#1f2329;width:1480px}
+h1{font-size:22px;margin:0 0 4px}
+.lede{color:#646a73;font-size:14px;margin:0 0 24px;max-width:1100px;line-height:1.5}
+.cols{display:flex;gap:24px;align-items:flex-start}
+.col{flex:1}
+.col h2{font-size:15px;margin:0 0 4px}
+.col p{font-size:12.5px;color:#646a73;margin:0 0 10px;line-height:1.45;min-height:36px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:2px}
+.tag.rec{background:#e8f6ec;color:#1a7f37}.tag.now{background:#e3e6eb;color:#646a73}
+/* dark sidebar, drawn after the screenshot */
+.side{background:#1c1c1e;border-radius:12px;padding:4px 6px;width:100%;position:relative}
+.row{display:flex;gap:10px;padding:10px 10px 10px 8px;border-radius:8px;position:relative;border-bottom:1px solid #2a2a2c}
+.row.sel{background:#253552;border-bottom-color:transparent}
+.row.hov{background:#2b2b2e}
+.spin{width:16px;flex:none;padding-top:3px}
+.spin i{display:block;width:12px;height:12px;border-radius:50%;border:2px solid transparent;border-left-color:#3d7bff;border-bottom-color:#3d7bff;transform:rotate(20deg)}
+.main{flex:1;min-width:0}
+.title{display:flex;gap:6px;align-items:center;font-size:13.5px;color:#ececee;font-weight:500}
+.title span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.term{width:14px;height:11px;border:1.4px solid #9a9aa0;border-radius:2px;flex:none;position:relative}
+.term:after{content:'>_';position:absolute;font-size:6px;color:#9a9aa0;left:1px;top:-1px;font-weight:700}
+.sub{display:flex;gap:6px;align-items:center;margin-top:5px}
+.prev{font-size:12.5px;color:#8e8e93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.dots{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:44px;height:40px;border-radius:8px;background:#3a3a3e;color:#ddd;display:flex;align-items:center;justify-content:center;font-size:16px;letter-spacing:1px}
+.sel .dots{background:#3466c2}
+/* the chip: .session-project-progress, dark tokens */
+.session-project-progress{display:inline-flex;align-items:center;gap:4px;flex:none;height:18px;padding:0 5px;border:1px solid #3a3a3e;border-radius:4px;color:#9a9aa0;font-size:10px;line-height:1}
+.session-project-progress-bar{display:flex;width:32px;height:4px;overflow:hidden;border-radius:2px;background:#55555a}
+.session-project-progress-bar .d{background:#3fb950}.session-project-progress-bar .r{background:#3d7bff}
+/* new: the abbreviation */
+.session-project-abbr{font-weight:600;letter-spacing:.03em;color:#c7c7cc;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-project-progress.done{color:#3fb950;border-color:#1f4d2b;background:#13261a}
+.session-project-progress.done .session-project-abbr{color:#3fb950}
+.session-project-progress .count{color:#8e8e93;font-weight:400}
+.tip{position:absolute;left:52px;top:128px;background:#f5f5f7;color:#1f2329;font-size:11.5px;padding:6px 9px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.45);z-index:3;white-space:nowrap;line-height:1.45}
+.tip b{font-weight:600}
+.ring{outline:2px dashed #ff9f0a;outline-offset:2px}
+/* decisions */
+.dec{margin-top:30px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.card{background:#fff;border-radius:12px;padding:16px 18px;border:1px solid #dee0e3}
+.card h3{margin:0 0 8px;font-size:14.5px}
+.card .q{font-size:12.5px;color:#646a73;margin:0 0 10px;line-height:1.45}
+.opt{display:flex;gap:10px;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.45;margin-bottom:6px;border:1px solid #eceef1}
+.opt.pick{border-color:#b6e7c4;background:#f3fbf5}
+.opt .k{font-weight:700;width:16px;flex:none}
+table{border-collapse:collapse;font-size:12px;width:100%;margin-top:4px}
+td,th{padding:5px 8px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:middle}
+th{color:#8f959e;font-weight:500;font-size:11px}
+td.m{background:#1c1c1e;border-bottom-color:#1c1c1e}
+</style></head><body>
+<h1>Session rows: project abbreviation instead of the progress bar</h1>
+<p class="lede">Hand-drawn after the macOS sidebar screenshot (dark). The chip is today's <code>.session-project-progress</code> mark, shown on a member session whose project has no row of its own in the list; it still opens the project's sessions page when clicked. Only what's inside the chip changes. Project titles here are examples.</p>
+
+<div class="cols">
+ <div class="col"><h2>Now <span class="tag now">today</span></h2>
+  <p>Bar + done/total. Three rows read "57/85", but nothing tells you which project that is.</p>
+  <div class="side" id="now"></div></div>
+ <div class="col"><h2>A: abbreviation only <span class="tag rec">recommended</span></h2>
+  <p>The bar and count are gone. The chip names the project: <b>WFG</b> = "Whiteboard fleet gate". The count moves to the hover tip.</p>
+  <div class="side" id="a"></div></div>
+ <div class="col"><h2>B: abbreviation + count</h2>
+  <p>Drops only the bar and keeps 57/85 next to the name. Wider chip, so the preview text loses about 5 characters.</p>
+  <div class="side" id="b"></div></div>
+</div>
+
+<div class="dec">
+ <div class="card"><h3>1 · How the abbreviation is made</h3>
+  <p class="q">Projects have no short-name field today, only <code>title</code>. Titles can be English or Chinese.</p>
+  <div class="opt pick"><span class="k">A</span><div><b>Derived automatically (recommended).</b> Latin titles: the first letters of up to 4 words, upper-cased, skipping a/an/the/of/for/and. CJK titles: the first 2 characters. Capped at about 64px, with an ellipsis past that. Needs no schema change, and every client computes the same result from the same rule.</div></div>
+  <div class="opt"><span class="k">B</span><div><b>The title's head, cut short.</b> The first word, or the first 4 CJK characters. Easier to recognise, but wider and less like a tag.</div></div>
+  <div class="opt"><span class="k">C</span><div><b>A short name the owner sets</b> on the project (a new field, defaulting to A). Most control, but it needs a migration, an edit control on 4 clients, and API/MCP fields.</div></div>
+  <table><tr><th>Project title</th><th>A</th><th>B</th></tr>
+   <tr><td>Whiteboard fleet gate</td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">WFG</span></span></td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">Whiteboard</span></span></td></tr>
+   <tr><td>Runner link v1</td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">RLV</span></span></td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">Runner</span></span></td></tr>
+   <tr><td>The list freshness project</td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">LFP</span></span></td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">List</span></span></td></tr>
+   <tr><td>機隊作業目錄</td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">機隊</span></span></td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">機隊作業</span></span></td></tr>
+   <tr><td>白板選門 / 白板機組可設定 (two projects)</td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">白板</span></span> <span style="color:#ff9f0a;font-size:11px">collide</span></td><td class="m"><span class="session-project-progress"><span class="session-project-abbr">白板選門</span></span></td></tr>
+  </table>
+  <p class="q" style="margin-top:8px">Under A, two CJK titles that start alike get the same abbreviation; the hover tip still names the full title. If that happens often in your projects, B (or C) is the safer pick.</p>
+ </div>
+ <div class="card"><h3>2 · What the chip keeps</h3>
+  <div class="opt pick"><span class="k">A</span><div><b>Name only, count in the tip (recommended).</b> Tip: <i>"Whiteboard fleet gate · 57/85 done · open its sessions"</i>. A done project keeps today's green chip, and a paused one goes grey.</div></div>
+  <div class="opt"><span class="k">B</span><div><b>Name + 57/85.</b> The progress number stays visible at a glance, but the chip is about 30px wider.</div></div>
+  <h3 style="margin-top:16px">3 · Which clients</h3>
+  <div class="opt pick"><span class="k">A</span><div><b>All four (recommended):</b> web, macOS, iOS and Android all draw this mark today, and parity tests pin the copy across them.</div></div>
+  <div class="opt"><span class="k">B</span><div><b>macOS / web only</b> for now.</div></div>
+  <h3 style="margin-top:16px">Done / paused in A</h3>
+  <div style="background:#1c1c1e;border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center">
+   <span class="session-project-progress"><span class="session-project-abbr">WFG</span></span><span style="color:#8e8e93;font-size:11px">running</span>
+   <span class="session-project-progress done"><span class="session-project-abbr">RLV</span></span><span style="color:#8e8e93;font-size:11px">done</span>
+   <span class="session-project-progress" style="opacity:.6"><span class="session-project-abbr" style="color:#8e8e93">LFP</span></span><span style="color:#8e8e93;font-size:11px">paused</span>
+  </div>
+ </div>
+</div>
+
+<script>
+const rows=[
+ {t:'Task: CDD14 NRSA 起步：開始 baseline',p:'dev 窗也排上了：albert 隊列第 3 位…',term:1},
+ {t:'Task: 機隊作業目錄：作業完成回報',p:"A1's final candidate passed the local checks",proj:1,sel:1},
+ {t:'Task: 白板選門：純測試腳本拆分',p:'The local checks on the branch are green',proj:1,hov:1},
+ {t:'接續(ai-vn)：擋閘取樣間隙 v2',p:'第 5 次 claim 還沒送出。協調者已接手…',term:1},
+ {t:'Task: 白板機組可設定：gate-config',p:'The related suites on the branch pass',proj:1},
+ {t:'接續(ai-vn)：讓位路線保護 rr…',p:'c9 已在 14:28Z 從第 7 窗續跑，帶上…',term:1},
+];
+const chip={
+ now:'<span class="session-project-progress"><span class="session-project-progress-bar"><span class="d" style="width:63%"></span><span class="r" style="width:12%"></span></span>57/85</span>',
+ a:'<span class="session-project-progress"><span class="session-project-abbr">WFG</span></span>',
+ b:'<span class="session-project-progress"><span class="session-project-abbr">WFG</span><span class="count">57/85</span></span>',
+};
+for(const k of ['now','a','b']){
+ document.getElementById(k).innerHTML=rows.map((r,i)=>`<div class="row${r.sel?' sel':''}${r.hov?' hov':''}"><div class="spin"><i></i></div><div class="main"><div class="title"><span>${r.t}</span>${r.term&&!(r.sel||r.hov)?'<i class="term"></i>':''}</div><div class="sub">${r.proj?chip[k].replace('class="session-project-progress"',k!=='now'&&i===1?'class="session-project-progress ring"':'class="session-project-progress"'):''}<div class="prev">${r.p}</div></div></div>${r.sel||r.hov?'<div class="dots">···</div>':''}</div>`).join('')
+  + (k==='a'?'<div class="tip"><b>Whiteboard fleet gate</b> · 57/85 done · open its sessions</div>':'');
+}
+</script></body></html>

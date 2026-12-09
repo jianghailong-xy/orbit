@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome card, step 1: the agent on that computer does the setup</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9e9ee; }
+.board { width: 1760px; padding: 44px 48px 56px; background: #f4f4f7; color: #16161a;
+  font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 10px; }
+.lede { color: #4a4a54; font-size: 15.5px; max-width: 1500px; margin: 0 0 26px; }
+code { font: 12.5px "JetBrains Mono", monospace; background: #e3e3ea; border-radius: 4px; padding: 1px 5px; }
+.section { display: flex; align-items: baseline; gap: 14px; margin: 34px 0 16px; padding-top: 18px; border-top: 1px solid #dcdce3; }
+.section.first { border-top: 0; padding-top: 0; margin-top: 0; }
+.sec { flex: none; font-size: 15px; font-weight: 700; border-radius: 999px; padding: 3px 14px; }
+.sec.now { background: #ffe0dc; color: #8f1d13; }
+.sec.after { background: #d9e6ff; color: #14428f; }
+.sec.edge { background: #e2f3e4; color: #1d5e2a; }
+.sec.ask { background: #fff0c2; color: #6b4a00; }
+.sec-sub { color: #5a5a64; font-size: 14.5px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; }
+.tile { min-width: 0; margin: 0; background: #fff; border-radius: 16px; padding: 18px 20px 16px; box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04); }
+.tile-title { font-size: 16px; font-weight: 650; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.num { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5372b; color: #fff;
+  font-size: 12.5px; font-weight: 700; align-items: center; justify-content: center; flex: none; }
+.notes { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; line-height: 1.6; color: #34343c; }
+.notes li { display: flex; gap: 10px; margin: 6px 0; }
+.notes li .num { margin-top: 1px; width: 20px; height: 20px; font-size: 11.5px; }
+.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 9px 10px; border-top: 1px solid #ececf1; line-height: 1.55; }
+.cmp th { border-top: 0; color: #6a6a74; font-size: 13px; font-weight: 600; }
+.cmp td:first-child { width: 200px; font-weight: 600; }
+.rb { font-size: 14px; line-height: 1.6; color: #34343c; }
+.rb ol { margin: 6px 0 10px; padding-left: 22px; }
+.rb li { margin: 3px 0; }
+.rb h4 { margin: 10px 0 2px; font-size: 14px; }
+
+/* ---- product surface: tokens and .runner-* rules from src/web/src/index.css ---- */
+.ui { --bg-raised:#fff; --bg-hover:#f5f6f7; --bg-sunken:#f7f8fa; --border:#dee0e3; --border-subtle:#eceef1;
+  --text-1:#1f2329; --text-2:#646a73; --text-3:#8f959e; --brand:#3370ff; --success:#2ea121; --warn:#de7802;
+  font: 13px/1.45 Inter, "Noto Sans SC", sans-serif; color: var(--text-1);
+  background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; position: relative; overflow: hidden; }
+.pane { padding: 34px 44px 30px; }
+.page-title { font-size: 20px; font-weight: 650; margin: 0 0 8px; }
+.runner-sub { color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
+.seg { display: inline-flex; background: var(--bg-hover); border-radius: 8px; padding: 3px; margin-bottom: 18px; font-size: 13.5px; }
+.seg span { padding: 4px 11px; border-radius: 6px; color: var(--text-2); }
+.seg span.on { background: #fff; color: var(--brand); box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 2px rgba(0,0,0,.06); }
+.runner-cmd { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; background: var(--bg-hover);
+  border: 1px solid var(--border); border-radius: 8px; }
+.runner-cmd-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; font: 13px ui-monospace, Menlo, monospace; }
+.runner-cmd-prompt { margin-right: 8px; color: var(--text-3); }
+.runner-copy { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 12px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text-1); white-space: nowrap; }
+.runner-copy.copied { color: var(--success); border-color: var(--success); }
+.runner-status { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 16px 18px; border-radius: 10px; }
+.runner-status.waiting { background: rgba(51,112,255,.07); border: 1px solid rgba(51,112,255,.18); }
+.runner-spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(51,112,255,.22); border-top-color: var(--brand); }
+.runner-status-text { flex: 1; min-width: 0; }
+.runner-status-title { font-size: 14px; font-weight: 600; }
+.runner-status-sub { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.link { color: var(--brand); font-size: 13px; }
+
+/* new pieces */
+.ask { border: 1px solid rgba(51,112,255,.35); border-radius: 10px; padding: 16px 16px 14px; background: linear-gradient(0deg, rgba(51,112,255,.03), rgba(51,112,255,.03)), #fff; }
+.ask-h { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 650; }
+.ask-h .spark { color: var(--brand); font-size: 15px; }
+.ask-help { color: var(--text-2); font-size: 13px; margin: 4px 0 12px; line-height: 1.55; }
+.prompt { display: flex; gap: 12px; align-items: flex-start; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 8px; padding: 11px 10px 11px 14px; }
+.prompt-text { flex: 1; font-size: 13.5px; line-height: 1.6; color: var(--text-1); }
+.runner-copy.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+.works { margin-top: 10px; font-size: 12.5px; color: var(--text-3); }
+.manual { margin-top: 14px; display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-top: 1px solid var(--border-subtle);
+  font-size: 13.5px; color: var(--text-2); }
+.manual b { color: var(--text-1); font-weight: 550; }
+.manual .chev { color: var(--text-3); font-size: 11px; width: 12px; }
+.manual .hint { color: var(--text-3); font-size: 12.5px; }
+.manual-body { padding: 2px 0 4px 20px; }
+
+.steps { margin-top: 18px; border: 1px solid var(--border-subtle); border-radius: 10px; padding: 4px 16px; }
+.st { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.st:first-child { border-top: 0; }
+.dot { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); color: var(--text-3);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 600; margin-top: 1px; }
+.dot.spin { border: 2.5px solid rgba(51,112,255,.22); border-top-color: var(--brand); }
+.dot.done { background: var(--success); border-color: var(--success); color: #fff; }
+.dot.warn { background: var(--warn); border-color: var(--warn); color: #fff; }
+.dot.cur { border-color: var(--brand); color: var(--brand); }
+.st-b { flex: 1; min-width: 0; }
+.st-t { font-size: 14px; font-weight: 600; }
+.st.later .st-t { color: var(--text-3); font-weight: 500; }
+.st-s { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.st-r { flex: none; font-size: 12.5px; color: var(--text-3); align-self: center; }
+.code-row { display: flex; gap: 8px; margin-top: 9px; align-items: center; }
+.code-in { width: 190px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 0 10px; display: flex; align-items: center;
+  font: 14px ui-monospace, Menlo, monospace; letter-spacing: .06em; color: var(--text-3); }
+.code-in.filled { color: var(--text-1); border-color: var(--brand); box-shadow: 0 0 0 3px rgba(51,112,255,.12); }
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text-1);
+  font: 13.5px Inter, sans-serif; display: inline-flex; align-items: center; white-space: nowrap; }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.dark { background: #1f2329; border-color: #1f2329; color: #fff; }
+.btn.dis { opacity: .45; }
+.or { font-size: 12.5px; color: var(--text-3); }
+.req { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: #fff; }
+.req-h { display: flex; align-items: center; gap: 10px; }
+.req-ic { width: 30px; height: 30px; border-radius: 7px; background: var(--bg-hover); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.req-n { font-size: 14px; font-weight: 600; }
+.req-m { font-size: 12.5px; color: var(--text-2); }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 3px 10px; margin: 10px 0 0; font-size: 13px; }
+.kv dt { color: var(--text-3); }
+.kv dd { margin: 0; }
+.ok { color: var(--success); }
+.req-f { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.req-warn { font-size: 12.5px; color: var(--text-2); margin-left: auto; }
+.eng { margin-top: 8px; display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; font-size: 13px; max-width: 420px; }
+.eng .s { color: var(--text-2); }
+.eng .s.ok { color: var(--success); }
+.done-row { display: flex; gap: 8px; margin-top: 14px; }
+.amber { margin-top: 10px; background: rgba(222,120,2,.07); border: 1px solid rgba(222,120,2,.22); border-radius: 8px; padding: 12px 14px; }
+.amber .prompt { margin-top: 8px; background: #fff; }
+
+/* the agent's terminal (illustrative, any of the three engines) */
+.term { background: #17181b; color: #d7d9de; border-radius: 12px; padding: 16px 18px; font: 12.5px/1.6 ui-monospace, Menlo, monospace; }
+.term .bar { display: flex; gap: 6px; margin: -4px 0 12px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a3c42; }
+.term .bar span { margin-left: 10px; color: #7d8089; font-size: 11.5px; }
+.term .you { color: #fff; background: #26282d; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
+.term .tool { color: #8fb5ff; }
+.term .out { color: #8d9099; padding-left: 16px; }
+.term .say { color: #e9ebef; margin-top: 8px; }
+.term .hl { color: #ffd27a; font-weight: 600; }
+.term .g { color: #7ad08a; }
+
+.ring { position: absolute; border: 2px solid #e5372b; border-radius: 9px; pointer-events: none; }
+.pin { position: absolute; }
+.wc { border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px 6px; background:#fff; }
+.wc-head { display:flex; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--border-subtle); }
+.wc-ic { width:34px; height:34px; border-radius:9px; background:rgba(51,112,255,.1); color:var(--brand); display:flex; align-items:center; justify-content:center; flex:none; }
+.wc-t { font-size:15px; font-weight:650; }
+.wc-l { font-size:13px; color:var(--text-2); }
+.wc-step { display:flex; gap:12px; padding:14px 0; border-top:1px solid var(--border-subtle); }
+.wc-head + .wc-step { border-top:0; }
+.wc-n { width:22px; height:22px; border-radius:50%; border:1.5px solid var(--border); color:var(--text-3); font-size:11.5px; font-weight:600; display:flex; align-items:center; justify-content:center; flex:none; }
+.wc-b { flex:1; min-width:0; }
+.wc-st { font-size:14px; font-weight:600; }
+.wc-sh { font-size:13px; color:var(--text-2); margin-top:2px; }
+.wc-later { font-size:13px; color:var(--text-3); margin-top:6px; }
+.sub-way { margin-top:12px; font-size:13px; color:var(--text-2); }
+.wait { margin-top:10px; font-size:13px; color:var(--text-3); display:flex; align-items:center; gap:8px; }
+.mini-spin { width:12px; height:12px; border-radius:50%; border:2px solid rgba(51,112,255,.22); border-top-color:var(--brand); flex:none; }
+.links { margin-top:6px; font-size:13px; display:flex; gap:14px; }
+.links span { color:var(--brand); }
+.phone { --bg-raised:#fff; --bg-hover:#f5f6f7; --bg-sunken:#f7f8fa; --border:#dee0e3; --border-subtle:#eceef1; --text-1:#1f2329; --text-2:#646a73; --text-3:#8f959e; --brand:#3370ff; --success:#2ea121; font: 13px/1.45 Inter, sans-serif; color: var(--text-1); width:390px; border-radius:36px; border:10px solid #111; background:#f2f2f7; padding:44px 14px 24px; margin:0 auto; }
+.phone .wc { border-radius:16px; padding:14px 14px 4px; }
+.phone .prompt { flex-direction:column; align-items:stretch; }
+.phone .runner-copy { justify-content:center; }
+.tag { display:inline-block; font-size:11.5px; font-weight:600; border-radius:999px; padding:1px 8px; background:#e2f3e4; color:#1d5e2a; margin-left:6px; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>Welcome card, step 1: the agent on that computer does the setup</h1>
+<p class="lede">A new account with no Orbit Cloud machine lands on the welcome card (<code>docs/mocks/new-user-onboarding</code>, board 02, P3). Its step 1, <b>A computer to work on</b>, is today's install command alone. This board brings it in line with the settings page built on this branch (<code>board.html</code> beside this one):
+the agent prompt first, today's command kept in full, approval in the browser tab, the code only as a fallback, and <b>Having trouble?</b> as a prompt.
+Steps 2 and 3, the Orbit Cloud path and the card's rules (board 03) do not change. Names and addresses are made up.</p>
+
+<div class="section first"><span class="sec now">① Today</span><span class="sec-sub">web <code>RunnerRegisterGuide.tsx</code> (welcome branch) · macOS/iOS <code>WelcomeCard.swift</code> · Android <code>WelcomeCard.kt</code>, each <code>NoMachineWelcomeCard</code></span></div>
+<div class="grid2">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">1</span>Step 1 is the command and a waiting line</div>
+    <div class="ui"><div class="pane">
+      <div class="wc">
+        <div class="wc-head"><span class="wc-ic">✦</span><div><div class="wc-t">Welcome to Orbit, Mia</div><div class="wc-l">Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.</div></div></div>
+        <div class="wc-step"><span class="wc-n">1</span><div class="wc-b"><div class="wc-st">A computer to work on</div><div class="wc-sh">Connect the computer you want the agent to work on. Run this there:</div>
+          <div class="seg" style="margin:10px 0 8px"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+          <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+          <div class="wait">Waiting for it to connect… this page moves on by itself.</div>
+          <div class="links"><span>Having trouble?</span></div></div></div>
+        <div class="wc-step"><span class="wc-n">2</span><div class="wc-b"><div class="wc-st">A model to think with</div><div class="wc-later">Opens after step 1</div></div></div>
+        <div class="wc-step"><span class="wc-n">3</span><div class="wc-b"><div class="wc-st">Your first message</div><div class="wc-later">Opens after step 1</div></div></div>
+      </div>
+    </div></div>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title">The same problem as the old settings page</div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>One way in: copy a command and run it yourself. The agent that is very likely already on that computer goes unused.</span></li>
+      <li><span class="num">2</span><span>On the web, <b>Having trouble?</b> is a dead link (a TODO in <code>RunnerRegisterGuide.tsx</code>). On macOS, iOS and Android it opens the Add Runner sheet, which at least has the no-browser code.</span></li>
+      <li><span class="num">3</span><span>This is a new person's first minute in Orbit, where a bare terminal command costs the most, so it's where the agent prompt helps most.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<div class="section"><span class="sec after">② Proposal</span><span class="sec-sub">Only step 1 changes; the card, steps 2–3 and moving on by itself stay as they are</span></div>
+<div class="grid2">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">A</span>Web: two ways in, inside step 1</div>
+    <div class="ui"><div class="pane">
+      <div class="wc">
+        <div class="wc-head"><span class="wc-ic">✦</span><div><div class="wc-t">Welcome to Orbit, Mia</div><div class="wc-l">Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.</div></div></div>
+        <div class="wc-step"><span class="wc-n">1</span><div class="wc-b"><div class="wc-st">A computer to work on</div>
+          <div class="wc-sh">Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:</div>
+          <div class="prompt" style="margin-top:10px"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div><span class="runner-copy pri">⧉ Copy prompt</span></div>
+          <div class="sub-way">Or run this there yourself:</div>
+          <div class="seg" style="margin:8px 0 8px"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+          <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+          <div class="wait"><span class="mini-spin"></span>Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.</div>
+          <div class="links"><span>No browser on that machine? Enter its code</span><span>Having trouble?</span></div></div></div>
+        <div class="wc-step"><span class="wc-n">2</span><div class="wc-b"><div class="wc-st">A model to think with</div><div class="wc-later">Opens after step 1</div></div></div>
+        <div class="wc-step"><span class="wc-n">3</span><div class="wc-b"><div class="wc-st">Your first message</div><div class="wc-later">Opens after step 1</div></div></div>
+      </div>
+    </div></div>
+    <ul class="notes">
+      <li><span class="num">4</span><span>Lighter than the settings page because it sits inside one step: no boxed sections, the prompt first and the command under "Or run this there yourself". Both stay visible; neither folds away.</span></li>
+      <li><span class="num">5</span><span><b>Enter its code</b> opens the same code box, request details and Approve as the settings page, inside step 1. Once approved, the card waits for that runner by id, then moves on as it does today.</span></li>
+      <li><span class="num">6</span><span><b>Having trouble?</b> shows the troubleshooting prompt under the links, as on the settings page.</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">B</span>iPhone and Android: the same step, stacked</div>
+    <div class="phone">
+      <div class="wc">
+        <div class="wc-head"><span class="wc-ic">✦</span><div><div class="wc-t">Welcome to Orbit, Mia</div></div></div>
+        <div class="wc-step"><span class="wc-n">1</span><div class="wc-b"><div class="wc-st">A computer to work on</div>
+          <div class="wc-sh">Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:</div>
+          <div class="prompt" style="margin-top:10px"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div><span class="runner-copy pri">⧉ Copy prompt</span></div>
+          <div class="sub-way">Or run this there yourself:</div>
+          <div class="seg" style="margin:8px 0 8px"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+          <div class="runner-cmd" style="flex-direction:column;align-items:stretch"><span class="runner-cmd-text" style="white-space:normal;word-break:break-all"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy" style="justify-content:center">⧉ Copy</span></div>
+          <div class="wait"><span class="mini-spin"></span>Waiting for it to connect…</div>
+          <div class="links" style="flex-direction:column;gap:4px"><span>No browser on that machine? Enter its code</span><span>Having trouble?</span></div></div></div>
+        <div class="wc-step"><span class="wc-n">2</span><div class="wc-b"><div class="wc-st">A model to think with</div><div class="wc-later">Opens after step 1</div></div></div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><span class="num">7</span><span>The words come from <code>WelcomeCopy.swift</code> and <code>WelcomeCopy.kt</code>, which parity tests hold to the web's <code>welcomeCopy.ts</code>, so one change of words moves all three.</span></li>
+      <li><span class="num">8</span><span>On a phone the computer is somewhere else, so copying is a hand-off either way. The prompt is no harder to hand over than the command (Android keeps its Share button beside Copy, as on its Add Runner sheet).</span></li>
+      <li><span class="num">9</span><span><b>Enter its code</b> and <b>Having trouble?</b> open the Add Runner sheet the apps already have. That sheet gets the agent prompt in a separate step.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<div class="section"><span class="sec ask">③ For you to decide</span><span class="sec-sub">My recommendation first in each</span></div>
+<div class="tile">
+<table class="cmp">
+  <tr><th>Question</th><th>Recommended</th><th>Instead</th></tr>
+  <tr><td>Clients in this step</td><td><b>Web, macOS/iOS and Android together</b>: the words are shared and held equal by tests, so changing one alone turns the parity tests red. <span class="tag">recommended</span></td><td>Web now and the apps later, with the parity tests loosened for a while.</td></tr>
+  <tr><td>The apps' Add Runner sheet</td><td><b>Later, as its own step</b>: it is the apps' counterpart of the settings page and needs its own board. <span class="tag">recommended</span></td><td>In this step too.</td></tr>
+</table>
+</div>
+
+</div>
+</body>
+</html>

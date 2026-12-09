@@ -1,0 +1,56 @@
+# Fill the standby's empty volume with a base backup of the primary (10.66.0.4), streaming through slot
+# standby_10_66_0_3. Run once, after standby.yaml; the standby Pod waits for its standby.signal. It refuses a volume
+# that already holds data: to build the standby again, scale it to 0, move the data aside, then run this again.
+#
+#   kubectl -n orbit-pg-standby delete job pg-standby-basebackup --ignore-not-found
+#   kubectl apply -f deploy/pg-standby/basebackup.yaml
+#   kubectl -n orbit-pg-standby logs -f job/pg-standby-basebackup
+#
+# A lost slot (wal_status = lost on the primary) is re-created there first:
+#   select pg_drop_replication_slot('standby_10_66_0_3');
+#   select pg_create_physical_replication_slot('standby_10_66_0_3', true);
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-standby-basebackup
+  namespace: orbit-pg-standby
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: basebackup
+          image: docker.io/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760 # 16.14-alpine
+          command:
+            - sh
+            - -ec
+            - |
+              D=/var/lib/postgresql/data/pgdata
+              if [ -e "$D" ] && [ -n "$(ls -A "$D")" ]; then
+                echo "$D is not empty: refusing to overwrite it" >&2
+                exit 1
+              fi
+              mkdir -p "$D"
+              chown postgres:postgres "$D"
+              chmod 700 "$D"
+              export PGPASSWORD="$(cat /run/orbit-replication/password)"
+              su-exec postgres pg_basebackup -h 10.66.0.4 -p 5432 -U replicator -D "$D" \
+                -X stream -S standby_10_66_0_3 -R --checkpoint=spread --max-rate=40M -v -P
+              # The standby's own setting (docs/postgres-standby.md): allowed on a standby, applied on promotion.
+              grep -q "^wal_level" "$D/postgresql.auto.conf" || printf '%s\n' "wal_level = 'logical'" >> "$D/postgresql.auto.conf"
+              echo "base backup done"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: replication-password
+              mountPath: /run/orbit-replication
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pg-standby-data
+        - name: replication-password
+          secret:
+            secretName: pg-standby-replication
+            defaultMode: 0400

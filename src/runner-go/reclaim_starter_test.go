@@ -346,10 +346,15 @@ func TestRunLoopStartsTheStartupReclaimInTheBackground(t *testing.T) {
 	}
 	before, inLoop := body[:loop], body[loop:]
 	for _, want := range []string{
+		// By need first, and the whole snapshot from a control plane that does not read by need.
+		"reclaimNeededSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, hostNeeded)",
+		"if errors.Is(reclaimErr, errReclaimUnfiltered) {\n\t\tbyNeed = false",
 		"reclaimWaitedOnSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)",
 		"startupStarts = newReclaimStarter(pool, pendingStarts, idleReclaims,",
 		"startupStarts.run(reclaimStartWorkers,",
-		"logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook))",
+		"} else {\n\t\t\tstartupStarts.expectRest()",
+		"startupStarts.onRestRead = func(reclaimed map[string]bool) {",
+		"logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook, restTook))",
 		"go func() {\n\t\t\tif err := startupStarts.takeOverIdle(loopCtx,",
 		"armed: reclaimed && !reclaimSkipped && startupStarts.finished()}",
 	} {
@@ -361,10 +366,10 @@ func TestRunLoopStartsTheStartupReclaimInTheBackground(t *testing.T) {
 		t.Error("the startup reclaim starts its sessions inline again, holding the claim loop behind all of them")
 	}
 	arm := strings.Index(inLoop, "if armOnceStarted && startupStarts.finished() {")
-	if arm < 0 || !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "} else {\n\t\t\t\tworktreeGC.armed = true\n\t\t\t\tpool.endUnclaimedHostlessJobs()\n\t\t\t\tgcUploads(pool.ids())") {
+	if arm < 0 || !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "} else {\n\t\t\t\tworktreeGC.armed = true\n\t\t\t\tpool.endUnclaimedHostlessJobs()\n\t\t\t\tgcUploads(t, pool.ids())") {
 		t.Error("the claim loop does not arm the sweep, and end unclaimed jobs, once the startup starts have ended")
 	}
-	if arm >= 0 && !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "if startupStarts.setAside() {\n\t\t\t\t// The idle phase set sessions aside over takeover conflicts: as when the startup reclaim\n\t\t\t\t// sets one aside, the deferred retry takes them over, and arms the sweep once nothing is left.\n\t\t\t\treclaimRetryAt = time.Now().Add(reclaimRetryInterval)\n\t\t\t} else {") {
+	if arm >= 0 && !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "if idleSetAside := startupStarts.setAside(); len(idleSetAside) > 0 {\n\t\t\t\t// The idle phase set sessions aside over takeover conflicts: as when the startup reclaim\n\t\t\t\t// sets one aside, the deferred retry takes them over, and arms the sweep once nothing is left.\n\t\t\t\tretrySetAside(idleSetAside)\n\t\t\t} else {") {
 		t.Error("an idle-phase session set aside does not schedule the deferred retry in place of arming the sweep")
 	}
 	settle := strings.Index(inLoop, "if replaced, tookOver := startupStarts.settle(job.SessionID); tookOver && strings.EqualFold(job.LeaseOwner, replaced) {\n\t\t\tjob.LeaseOwner = t.leaseOwner")

@@ -2,8 +2,9 @@ import { Prisma } from '@prisma/client';
 import type { ProjectIntegrationBuckets } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { dependenciesSatisfiedSql, everyPrerequisiteTailDoneSql } from '../tasks/task-dependencies';
+import { IN_FLIGHT_CANDIDATE_STATES_SQL } from './in-flight-job-states';
 import { projectTaskDependencyFactsSql } from './project-dependency-facts';
-import { isCodeTaskSql, lineStartedSql, taskLandingSql } from './project-criterion-landing';
+import { hasWorkToLandSql, lineStartedSql, taskLandingSql } from './project-criterion-landing';
 import { projectTaskWorkStateSql } from './project-task-work-state';
 
 /**
@@ -119,7 +120,8 @@ export async function readProjectPanorama(
   // three buckets `done` splits across are a partition of it, and computing them in a second query
   // would let the two disagree about one task across the gap between them.
   const landing = Prisma.raw(taskLandingSql('task_row'));
-  const isCode = Prisma.raw(isCodeTaskSql('task_row'));
+  // §12.15 P-M1: a DONE that delivered nothing of its own is not work this line integrates.
+  const isCode = Prisma.raw(hasWorkToLandSql('task_row'));
   const lineStarted = Prisma.raw(lineStartedSql('task_row'));
   // Held up by a landing AND BY NOTHING ELSE: the dependency predicate refuses it, and the same
   // predicate with the landing clause lifted would not. The subtraction is what makes this
@@ -165,10 +167,19 @@ export async function readProjectPanorama(
         JOIN landing_candidate ON landing_candidate."id" = task_row."id"
        WHERE ${blockedByLanding}
     ),
+    -- Note: keep landing_candidate CTE name unshadowed; live Agent-First Landing rows live in
+    -- project_landing_candidate (agent-first-landing.md §10.1, §12 Phase 1).
+    active_candidate_tasks AS MATERIALIZED (
+      SELECT DISTINCT unnest(plc."source_task_ids") AS "taskId"
+        FROM "project_landing_candidate" plc
+       WHERE plc."owner_id" = ${ownerId}::uuid
+         AND plc."project_id" = ${projectId}::uuid
+         AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}
+    ),
     work AS MATERIALIZED (
       SELECT task_row."id" AS "taskId", (${workState})::text AS "workState",
              (${landing})::text AS "landing",
-             (${isCode}) AS "isCode",
+             (${isCode} OR task_row."id" IN (SELECT "taskId" FROM active_candidate_tasks)) AS "isCode",
              (SELECT "lineStarted" FROM line_started) AS "lineStarted",
              -- Blocked BY A LANDING: false for every row the candidate set above leaves out,
              -- which is why it is read only under a BLOCKED filter.

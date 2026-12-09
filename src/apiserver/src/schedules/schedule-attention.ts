@@ -5,7 +5,10 @@
  *   | NO_CHANGE                        | no       |                                        |
  *   | CHANGED, new key                 | once     | push, opens the run's session          |
  *   | CHANGED, known key               | no       | lastSeenRunId moves and links merge    |
+ *   | a CONDITION run reports          | once     | push, opens the run's session, any key |
+ *   |   (NO_CHANGE or CHANGED; a LAND run when its landing settles; the finding rows move as above)          |
  *   | FAILED                           | yes      | push and Waiting on you                |
+ *   | inferred failure, reported late  | once     | push replacing the failure's banner    |
  *   | HELD, AWAITING_APPROVAL          | yes      | push and Waiting on you                |
  *   | the run ended its own schedule   | once     | push, opens the schedule               |
  *   | a ONCE slot MISSED (§5.2)        | once     | push, opens the schedule               |
@@ -34,8 +37,10 @@ import {
   scheduleFailedPush,
   scheduleFailedWaiting,
   scheduleGoalReachedPushTitle,
+  scheduleReportedLatePushTitle,
   scheduleHeldClause,
   scheduleHeldWaiting,
+  scheduleStoppedAsPlannedText,
   scheduleWidenWaitingText,
   type ScheduleEnvelope,
   type ScheduleEnvelopePart,
@@ -58,8 +63,10 @@ export type ScheduleAlertKind =
   | 'AWAITING_APPROVAL'
   | 'WIDEN'
   | 'GOAL_REACHED'
+  | 'REPORTED_LATE'
   | 'ONCE_MISSED'
-  | 'OVER_BUDGET';
+  | 'OVER_BUDGET'
+  | 'PLANNED_END';
 
 /** One push. `opens` is where a tap goes: the run's session, or the schedule. */
 export interface ScheduleAlert {
@@ -78,6 +85,9 @@ export interface ScheduleAlert {
 
 export interface ScheduleNotifier {
   notify(alert: ScheduleAlert): Promise<void>;
+  /** A conversation's schedule card (a CREATE, or an UPDATE outside the envelope) is waiting on the owner's press:
+   *  tell them, as an asked question is told. Called once, after the commit that wrote the request. */
+  scheduleCardRaised?(requestId: string): Promise<void>;
 }
 
 export const SCHEDULE_NOTIFIER = Symbol('SCHEDULE_NOTIFIER');
@@ -259,11 +269,50 @@ export function findingCopy(title: string, summary: string): { title: string; bo
   return { title: line(title, 120), body: line(summary) };
 }
 
+/**
+ * A WHEN schedule's firing, told once when its run reports (docs/condition-triggers-design.md §5.2), whatever key the
+ * run chose: the board's frame 5, "Ceph capacity guard: raw used above 90%, read 90.4%", then what the run found, or
+ * that it found nothing. `firing` is null when the schedule's rule no longer names the condition that fired.
+ */
+export function firingCopy(input: {
+  title: string;
+  firing: { text: string; reading: string } | null;
+  outcome: 'CHANGED' | 'NO_CHANGE';
+  summary: string | null;
+}): { title: string; body: string } {
+  const f = input.firing;
+  const words = f ? (/^[A-Z][a-z]/.test(f.text) ? f.text[0].toLowerCase() + f.text.slice(1) : f.text) : null;
+  const title = f ? `${input.title}: ${words}, read ${f.reading}` : `${input.title}: its condition fired`;
+  const summary = input.summary?.trim() || null;
+  const body = input.outcome === 'CHANGED'
+    ? summary ?? 'The condition fired and the run reported a change.'
+    : `The condition fired and the run found nothing to report.${summary ? ` ${summary}` : ''}`;
+  return { title: line(title, 120), body: line(body) };
+}
+
+/** One banner per firing: a repeat is its own run, so its own banner. */
+export function firingCollapseId(runId: string): string {
+  return `schedule-firing-${runId}`;
+}
+
 export function goalReachedCopy(title: string): { title: string; body: string } {
   return {
     title: line(scheduleGoalReachedPushTitle(title), 120),
     body: 'A run found nothing left to watch and ended this scheduled task. Undo resumes it.',
   };
+}
+
+/**
+ * A run failed NO_REPORT or ENGINE_CRASHED that reported after the owner stepped in (§7.1): what it reported, over the
+ * failure's banner.
+ */
+export function reportedLateCopy(title: string, summary: string): { title: string; body: string } {
+  return { title: line(scheduleReportedLatePushTitle(title), 120), body: line(summary) };
+}
+
+/** §8.5: the one push for a planned end reached, "Stopped as planned after 12 runs". */
+export function plannedEndCopy(title: string, runs: number): { title: string; body: string } {
+  return { title: line(title, 120), body: scheduleStoppedAsPlannedText(runs) };
 }
 
 export function onceMissedCopy(title: string): { title: string; body: string } {

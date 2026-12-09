@@ -22,7 +22,7 @@ A session's permission mode decides what the agent may do without a person. You 
 | **Don't Ask** | Nobody is asked: anything not already allowed is refused. |
 | **Bypass** | Every check is skipped. |
 
-Not every engine supports every mode. When a mode cannot be honoured as chosen, the picker says so next to it, for example "unavailable on a root runner, runs as Auto". That note is what the session really does.
+Not every engine supports every mode. When a mode cannot be honoured as chosen, the picker says so next to it, for example "unavailable on a root runner". That note is what the session really does.
 
 For unattended work that has to run commands, use **Auto**. **Don't Ask** refuses any command nobody allowed.
 

@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -38,7 +37,8 @@ var (
 
 // setupService installs + starts a background service that runs `orbit run` (with
 // ORBIT_HOME=orbitHome) and restarts on failure, and returns the service it started, for
-// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent.
+// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent; Windows uses a
+// scheduled task started at the account's sign-in (service_windows_task.go).
 // Returns an error instead of exiting, so `orbit register` can call it best-effort. The
 // runner authenticates through the machine's local Claude Code login, so no API key is
 // involved here.
@@ -58,8 +58,10 @@ func setupService(orbitHome string, proxyVars []envVar) (*runnerService, error) 
 		})
 	case "darwin":
 		return installLaunchd(exe, orbitHome, launchdLabel, proxyVars)
+	case "windows":
+		return installWindowsTask(exe, orbitHome, proxyVars)
 	default:
-		return nil, errors.New("background service is only supported on Linux (systemd) and macOS (launchd); run `orbit run` under your own supervisor")
+		return nil, errors.New("background service is only supported on Linux (systemd), macOS (launchd) and Windows (a logon task); run `orbit run` under your own supervisor")
 	}
 }
 
@@ -79,6 +81,9 @@ func setupServiceLinux(socketPath string, proxyVars []envVar, installLegacy func
 	case err != nil:
 		return nil, err
 	case unit != "":
+		if u, err := registeringUser(); err == nil {
+			removeUserUnit(systemdServiceFor(u.Username))
+		}
 		return &runnerService{unit: unit, how: "runs at boot"}, nil
 	}
 	return installLegacy()
@@ -89,6 +94,9 @@ func setupServiceLinux(socketPath string, proxyVars []envVar, installLegacy func
 func uninstallService() {
 	switch runtime.GOOS {
 	case "linux":
+		if u, err := registeringUser(); err == nil {
+			removeUserUnit(systemdServiceFor(u.Username))
+		}
 		uninstallServiceLinux(serviceBrokerSocket, uninstallSystemd)
 	case "darwin":
 		home := os.Getenv("HOME")
@@ -98,6 +106,8 @@ func uninstallService() {
 			}
 		}
 		uninstallLaunchd(home, launchdLabel)
+	case "windows":
+		uninstallWindowsTask()
 	}
 }
 
@@ -237,10 +247,12 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 	if !root {
 		s, err := exec.LookPath("sudo")
 		if err != nil {
-			return nil, fmt.Errorf("installing the systemd service needs root: write %s then run `systemctl enable %s && systemctl restart %s`", unitPath, svc, svc)
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars,
+				fmt.Errorf("installing the systemd service needs root: write %s then run `systemctl enable %s && systemctl restart %s`", unitPath, svc, svc))
 		}
 		if !sudoUsable(s) {
-			return nil, fmt.Errorf("installing the systemd service needs root, and %s has no sudo that works without a terminal: run this at a terminal, give %s sudo that needs no password, or write %s then run `systemctl enable %s && systemctl restart %s`", u.Username, u.Username, unitPath, svc, svc)
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars,
+				fmt.Errorf("installing the systemd service needs root, and %s has no sudo that works without a terminal: run this at a terminal, give %s sudo that needs no password, or write %s then run `systemctl enable %s && systemctl restart %s`", u.Username, u.Username, unitPath, svc, svc))
 		}
 		sudo = s
 		if interactive() {
@@ -278,7 +290,8 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 		}
 		tmp.Close()
 		if err := run(sudo, "install", "-m", "0644", tmpPath, unitPath); err != nil {
-			return nil, fmt.Errorf("failed to install %s", unitPath)
+			// sudo refused: an account not in sudoers, or a password not given.
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars, fmt.Errorf("failed to install %s", unitPath))
 		}
 	}
 
@@ -301,12 +314,19 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 	if err := sctl("restart", svc); err != nil {
 		return nil, errors.New("systemctl restart failed — is this a systemd host?")
 	}
+	removeUserUnit(svc)
 	return &runnerService{unit: svc + ".service", how: "runs at boot"}, nil
 }
 
 // renderSystemdUnit is the per-user runner unit installSystemd writes: exe run as username,
 // with the account's home, the runner's state dir and its login PATH baked in.
 func renderSystemdUnit(username, group, exe, home, orbitHome, pathEnv string, proxyVars []envVar) string {
+	return renderRunnerUnit(username, fmt.Sprintf("User=%s\nGroup=%s\n", username, group), "multi-user.target", exe, home, orbitHome, pathEnv, proxyVars)
+}
+
+// renderRunnerUnit is the runner unit with the lines that name its account (none in a user
+// unit, which runs as the account whose manager loads it) and the target that starts it.
+func renderRunnerUnit(username, account, wantedBy, exe, home, orbitHome, pathEnv string, proxyVars []envVar) string {
 	return fmt.Sprintf(`[Unit]
 Description=Orbit runner (%s)
 After=network-online.target
@@ -314,9 +334,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=%s
-Group=%s
-ExecStart=%s run
+%sExecStart=%s run
 Restart=always
 RestartSec=5
 # Send SIGTERM to the runner only (not the claude children), so on stop/restart the
@@ -334,8 +352,8 @@ Environment=ORBIT_HOME=%s
 Environment=PATH=%s
 %s
 [Install]
-WantedBy=multi-user.target
-`, username, username, group, exe, home, orbitHome, pathEnv, systemdProxyEnv(proxyVars))
+WantedBy=%s
+`, username, account, exe, home, orbitHome, pathEnv, systemdProxyEnv(proxyVars), wantedBy)
 }
 
 // systemdServiceFor returns the per-OS-user runner unit name (e.g. "orbit-runner-alice"),
@@ -454,7 +472,7 @@ func primaryGroup(u *user.User) string {
 func runnerEnginePath(home, path string) string {
 	for _, dir := range engineInstallerDirs(home) {
 		if !pathContains(path, dir) {
-			path = dir + ":" + path
+			path = dir + pathListSeparator + path
 		}
 	}
 	return pathWithManagedRgLast(path)
@@ -479,11 +497,17 @@ func engineInstallerDirs(home string) []string {
 		return nil
 	}
 	home = filepath.Clean(home)
-	return []string{
+	dirs := []string{
 		filepath.Join(home, ".kimi-code", "bin"),
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".local", "bin"),
 	}
+	if runtime.GOOS == "windows" {
+		// Antigravity's Windows installer puts agy under %LOCALAPPDATA% rather than in ~/.local/bin.
+		// First here, so last on the PATH: ~/.local/bin keeps the lead it has everywhere.
+		dirs = append([]string{filepath.Join(windowsLocalAppData(home), "agy", "bin")}, dirs...)
+	}
+	return dirs
 }
 
 // installedByOfficialInstaller reports whether this binary sits where an official installer puts
@@ -508,6 +532,12 @@ const defaultSystemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
 // another user, the process PATH is root's (or sudo-sanitized), so query that
 // user's own login shell; otherwise the current PATH already is theirs.
 func userLoginPath(u *user.User, fallback string) string {
+	if runtime.GOOS == "windows" {
+		// A Windows user's Uid is a SID, never os.Getuid's -1, and there is no su: the
+		// runner installs and runs as the signed-in user, whose sign-in PATH is read
+		// from the registry.
+		return windowsLoginPath()
+	}
 	if u.Uid != strconv.Itoa(os.Getuid()) {
 		if out, err := exec.Command("su", "-", u.Username, "-c", "printenv PATH").Output(); err == nil {
 			if p := strings.TrimSpace(string(out)); p != "" {
@@ -522,8 +552,8 @@ func userLoginPath(u *user.User, fallback string) string {
 }
 
 func pathContains(path, dir string) bool {
-	for _, p := range strings.Split(path, ":") {
-		if p == dir {
+	for _, p := range splitPathList(path) {
+		if pathEntryKey(p) == pathEntryKey(dir) {
 			return true
 		}
 	}
@@ -873,8 +903,8 @@ func ensureOwnedByUser(dir string) {
 	if err != nil {
 		return
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) == os.Getuid() {
+	st, ok := unixStatOf(fi)
+	if !ok || int(st.uid) == os.Getuid() {
 		return
 	}
 	u, err := user.Current()

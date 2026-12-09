@@ -48,12 +48,12 @@ import {
   type Prisma,
   type PrismaClient,
   type Runner,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   SessionRunSource,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { ControlEventType, type CoordinatorDeliveryCard, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 import { EMPTY, filter, firstValueFrom, timeout } from 'rxjs';
@@ -218,7 +218,7 @@ test('a session row says when the message it previews is Orbit’s own', {
     await prisma.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
-        title, prompt: title, provider: 'claude', status: RunStatus.AWAITING_INPUT,
+        title, prompt: title, provider: 'claude', turnState: null,
         numTurns: 1, startedAt: new Date(), runtimeSessionId: `runtime-${id}`,
         dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
         ...data,
@@ -244,7 +244,7 @@ test('a session row says when the message it previews is Orbit’s own', {
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title, coordinatorEnabled: true,
+        id: projectId, ownerId, title,
         coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
       },
     });
@@ -391,7 +391,7 @@ test('a session row says when the message it previews is Orbit’s own', {
       await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
       // The runner here sends no process identity with its events, as a runner from before takeover
       // does: they are written while the row names none, and a revive (a retry's re-send) installs one.
-      await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING, inboxLeaseOwner: null } });
+      await tx.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT', inboxLeaseOwner: null } });
     });
     for (let i = 0; i < 3; i++) {
       const delivered = await asRunner('GET', `/runner/sessions/${uuidToBase62(sessionId)}/inbox?leaseGeneration=${await sessionLease(prisma, sessionId)}`);
@@ -628,8 +628,13 @@ test('a session row says when the message it previews is Orbit’s own', {
   await t.test('a project start told to its coordinator is Orbit’s', async () => {
     const { projectId, coordinator } = await coordinatedProject('the project the owner started');
     await task('held for the coordinator', { projectId, autoRunWhenReady: false });
+    // The owner's confirmation of the standard set is what starts a project, and its row is what the
+    // card is read from.
+    const confirmation = await db.projectStandardSetConfirmation.create({
+      data: { projectId, ownerId, criteriaDigest: '0'.repeat(64), criteriaMaterial: [], confirmedById: ownerId },
+    });
     const told = await tellCoordinatorProjectStarted(db, sessions, {
-      ownerId, projectId, start: { by: 'SWITCH', configRevision: '2', at: new Date() },
+      ownerId, projectId, start: { by: 'CONFIRMATION', confirmationId: confirmation.id, criteriaCount: 0, at: new Date() },
     });
     assert.ok(told, 'the coordinator was not told');
     const started = await turnKeyed(coordinator, PROJECT_STARTED_TURN_PREFIX);
@@ -808,8 +813,10 @@ test('a session row says when the message it previews is Orbit’s own', {
     await prisma.session.update({
       where: { id: sessionId },
       data: {
-        status: RunStatus.FAILED, retryAt: armedAt, retryAttempts: 0,
+        turnState: null, retryAt: armedAt, retryAttempts: 0,
         cancelRequestedAt: new Date(), finishedAt: new Date(),
+        // The settled turn's FAILED, copied (removal step R2): what reads the session as failed since R7.
+        lastTurnOutcome: 'FAILED',
       },
     });
     // A resume refuses a runner that has not been heard from in 90s, and this file runs for minutes.
@@ -936,7 +943,7 @@ test('a session row says when the message it previews is Orbit’s own', {
     // A session just made is waiting for a runner; the claim starts it, and a resume and the inbox read it
     // parked.
     await prisma.session.update({
-      where: { id: sessionId }, data: { status: RunStatus.AWAITING_INPUT, numTurns: 0, startedAt: new Date() },
+      where: { id: sessionId }, data: { turnState: null, numTurns: 0, startedAt: new Date() },
     });
     return row.prompt;
   }
@@ -957,7 +964,7 @@ test('a session row says when the message it previews is Orbit’s own', {
 
   await t.test('a coordinator’s opening is Orbit’s, and so is its re-send after the provider killed it', async () => {
     const projectId = randomUUID();
-    await prisma.project.create({ data: { id: projectId, ownerId, title: 'the project whose coordinator opens', coordinatorEnabled: true } });
+    await prisma.project.create({ data: { id: projectId, ownerId, title: 'the project whose coordinator opens' } });
     const opened = await projects.coordinator(ownerId, projectId, workspaceId);
     assert.equal(opened.created, true);
     assert.equal(await promptByOrbit(opened.sessionId), true);
@@ -965,7 +972,7 @@ test('a session row says when the message it previews is Orbit’s own', {
 
     // A second coordinator's opening fails before it is answered: the Retry re-sends it as Orbit's.
     const againId = randomUUID();
-    await prisma.project.create({ data: { id: againId, ownerId, title: 'the project whose coordinator’s opening failed', coordinatorEnabled: true } });
+    await prisma.project.create({ data: { id: againId, ownerId, title: 'the project whose coordinator’s opening failed' } });
     const again = await projects.coordinator(ownerId, againId, workspaceId);
     const prompt = await seedOpening(again.sessionId);
     await failAfterEcho(again.sessionId);
@@ -980,7 +987,7 @@ test('a session row says when the message it previews is Orbit’s own', {
   await t.test('a judgment session’s opening is Orbit’s', async () => {
     const projectId = randomUUID();
     await prisma.project.create({
-      data: { id: projectId, ownerId, title: 'the project a fact wakes a judgment for', coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId },
+      data: { id: projectId, ownerId, title: 'the project a fact wakes a judgment for', coordinatorWorkspaceId: workspaceId },
     });
     const ready = await task('Judge whether it can start', { projectId });
     const judgments = new CoordinatorJudgmentService(db, new CoordinatorWakeService(db), sessions);

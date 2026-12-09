@@ -23,9 +23,12 @@ import { uuidToBase62 } from '@orbit/shared';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { isReleasedStatus } from '../common/session-release';
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { type SessionFixture, WORD_SELECT, wordOf } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -93,11 +96,13 @@ async function task(o: Owner, projectId: string): Promise<string> {
   return row.id;
 }
 
-async function session(o: Owner, fields: Partial<Prisma.SessionUncheckedCreateInput>): Promise<string> {
+async function session(o: Owner, fields: SessionFixture): Promise<string> {
+  const { status = 'AWAITING_INPUT', ...fieldsFacts } = fields;
   const row = await o.h.db.session.create({
     data: {
       ownerId: o.id, creatorId: o.id, title: 'a session', prompt: 'p',
-      status: 'AWAITING_INPUT', dispatchOrigin: 'USER', ...fields,
+      turnState: turnStateOfWord(status), dispatchOrigin: 'USER', ...fieldsFacts,
+      ...(isReleasedStatus(status) ? { finishedAt: fields.finishedAt ?? new Date()} : {}),
     },
   });
   return row.id;
@@ -170,7 +175,7 @@ async function snapshot(o: Owner, ids: string[]) {
   const rows = await o.h.db.session.findMany({
     where: { id: { in: ids } },
     select: {
-      id: true, status: true, endReason: true, cancelRequestedAt: true, finishedAt: true,
+      id: true, ...WORD_SELECT, endReason: true, cancelRequestedAt: true, finishedAt: true,
       completedAt: true, archivedAt: true, deletedAt: true,
     },
   });
@@ -203,17 +208,18 @@ test('DONE: the coordinator and every member still in Open, in every workspace, 
   const elsewhere = await workspace(o, 'another workspace');
   const projectId = await project(o, 'a project that is done');
 
-  // The members still in Open, one of each role and run state.
+  // The members still in Open, one of each direct role and run state.
   const coordinatorId = await coordinator(o, projectId, here);
   const running = await session(o, { title: 'running its task', workspaceId: elsewhere, status: 'RUNNING', taskId: await task(o, projectId) });
   const queued = await session(o, { title: 'queued for its task', workspaceId: elsewhere, status: 'PENDING', taskId: await task(o, projectId) });
   const finished = await session(o, { title: 'ran and finished', workspaceId: elsewhere, status: 'SUCCEEDED', contextTaskId: await task(o, projectId) });
-  const child = await session(o, { title: 'a sub-agent of the coordinator', workspaceId: here, rootSessionId: coordinatorId, parentSessionId: coordinatorId, spawnDepth: 1 });
   const judged = await judgment(o, projectId, here);
-  const live = [coordinatorId, running, child, judged];
+  const live = [coordinatorId, running, judged];
   const members = [...live, queued, finished];
 
-  // Members that are not in Open, a landing container, and sessions of another project and of none.
+  // Sessions that are not project members (including one spawned from the coordinator via session_create),
+  // members already out of Open, a landing container, and sessions of another project or of none.
+  const spawned = await session(o, { title: 'a session spawned from the coordinator', workspaceId: here, rootSessionId: coordinatorId, parentSessionId: coordinatorId, spawnDepth: 1 });
   const completedAt = new Date('2026-11-01T00:00:00Z');
   const alreadyCompleted = await session(o, { title: 'completed before', workspaceId: elsewhere, status: 'SUCCEEDED', taskId: await task(o, projectId), endReason: 'task_done', completedAt, archivedAt: completedAt });
   const inTrash = await session(o, { title: 'in Trash', workspaceId: elsewhere, contextTaskId: await task(o, projectId), deletedAt: new Date() });
@@ -221,7 +227,7 @@ test('DONE: the coordinator and every member still in Open, in every workspace, 
   const otherProject = await project(o, 'another project');
   const otherMember = await session(o, { title: 'a member of another project', workspaceId: here, taskId: await task(o, otherProject) });
   const nobodys = await session(o, { title: 'an ordinary session', workspaceId: here });
-  const untouched = await snapshot(o, [alreadyCompleted, inTrash, landingId, otherMember, nobodys]);
+  const untouched = await snapshot(o, [spawned, alreadyCompleted, inTrash, landingId, otherMember, nobodys]);
   const finishedBefore = (await snapshot(o, [finished])).get(finished)!;
 
   await settle(o, projectId, 'DONE');
@@ -248,7 +254,7 @@ test('DONE: the coordinator and every member still in Open, in every workspace, 
   }
   // Never ran: settled at once, as Complete settles a queued session.
   const settledQueued = after.get(queued)!;
-  assert.equal(settledQueued.status, 'CANCELLED');
+  assert.equal(wordOf(settledQueued), 'CANCELLED');
   assert.equal(settledQueued.endReason, 'completed');
   assert.ok(settledQueued.finishedAt);
   assert.deepEqual(settledQueued.endTurns, []);

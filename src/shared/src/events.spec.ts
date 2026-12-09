@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  orbitWorkflowLaunchReceipt,
   isApiErrorText,
   isAsyncAgentLaunchAck,
   isAuthErrorText,
   isBenignEngineStderr,
   isConnectionFailureText,
   isRateLimitApiErrorText,
+  DROPPED_CONNECTION_ERROR_PREFIX,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   RATE_LIMIT_ENGINE_ERROR_PREFIX,
   RETRYABLE_ENGINE_ERROR_PREFIXES,
   toolResultText,
@@ -190,6 +194,24 @@ describe('isRetryableApiErrorText', () => {
     expect(isRetryableApiErrorText('exceeded retry limit, last status: 401 Unauthorized')).toBe(false);
   });
 
+  it('retries an Antigravity request whose connection dropped before Google answered', () => {
+    // Production, 2026-12-04: a runner behind a fake-IP proxy lost the upload of a 387k-token turn.
+    const error =
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
+    expect(isDroppedConnectionErrorText(error)).toBe(true);
+    // Google answered these, with a status: a refusal a re-send reproduces, or a quota with its own card.
+    expect(isRetryableApiErrorText('agent executor error: generating and executing: Error 400, Message: API key not valid.')).toBe(false);
+    expect(isDroppedConnectionErrorText('agent executor error: generating and executing: Error 429, Message: You exceeded your current quota')).toBe(false);
+    // A reply that only mentions the sentence is not one.
+    expect(isRetryableApiErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(null)).toBe(false);
+    // Spelled twice for the parity checks (see the rate-limit case below): the two must stay equal.
+    expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
+  });
+
   it('tells a rate limit apart from the rest of the transient list — the one a pool can answer', () => {
     const error = 'exceeded retry limit, last status: 429 Too Many Requests';
     expect(isRateLimitApiErrorText(`${error}, request id: 95e00d6c-68cc-4d64-b4da-01a6252260c2`)).toBe(true);
@@ -230,6 +252,13 @@ describe('isRetryableApiErrorText', () => {
       + 'For more information, pass `verbose: true` in the second argument to fetch()';
     expect(isConnectionFailureText(reset)).toBe(true);
     expect(isRetryableApiErrorText(reset)).toBe(true);
+    // DashScope's gateway timing out on its upstream, under a 406 that is not about the request.
+    const timedOut =
+      'API Error: 406 Post "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1/messages": read tcp '
+      + '[fdbd:dc53:2a:630::37]:38248->[64:ff9b::2fec:75bf]:443: read: connection timed out';
+    expect(isConnectionFailureText(timedOut)).toBe(true);
+    expect(isRetryableApiErrorText(timedOut)).toBe(true);
+    expect(isRetryableApiErrorText('API Error: 406 Not Acceptable')).toBe(false);
     // The same 403 with neither wording is still a fact about the request: no re-send.
     expect(isRetryableApiErrorText('Failed to authenticate. API Error: 403 Request not allowed')).toBe(false);
     // Anchored like the other classifications: a reply that merely quotes one is an ordinary reply,
@@ -339,6 +368,53 @@ describe('isUsageLimitErrorText', () => {
       true,
     );
   });
+  it('flags Antigravity individual quota and Gemini API-key 429 quota limits, not mid-paragraph quotes', () => {
+    const individual =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+    const apiKey429 =
+      'agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, ' +
+      'Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]';
+    expect(isUsageLimitErrorText(individual)).toBe(true);
+    expect(isUsageLimitErrorText('⚠ ' + individual)).toBe(true);
+    expect(isUsageLimitErrorText(apiKey429)).toBe(true);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + individual + '"',
+      ),
+    ).toBe(false);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + apiKey429 + '"',
+      ),
+    ).toBe(false);
+  });
+});
+
+// Verbatim from a Claude Code session on 2026-12-04: a limit on one model, not on the account.
+const fableLimit =
+  "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+  'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+describe('quotaLimitModel', () => {
+  // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
+  it('reads a model’s own limit as a spent quota and names the model', () => {
+    expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    // A quote past the opening window is an ordinary reply.
+    expect(isUsageLimitErrorText(`The run stopped, and the last thing the CLI printed was: "${fableLimit}"`)).toBe(false);
+    expect(quotaLimitModel(fableLimit)).toBe('Fable');
+    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
+  });
+  it('names no model for the account’s own windows', () => {
+    expect(quotaLimitModel("You've hit your weekly limit · resets 1pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)")).toBeNull();
+    expect(quotaLimitModel("You've hit your session limit · resets 6:20pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage")).toBeNull();
+  });
+  it('names none in a reply that only quotes one', () => {
+    expect(quotaLimitModel(`The run stopped with this: "${fableLimit}"`)).toBeNull();
+    expect(quotaLimitModel('API Error: 500')).toBeNull();
+    expect(quotaLimitModel(null)).toBeNull();
+  });
 });
 
 describe('isBenignEngineStderr', () => {
@@ -374,5 +450,16 @@ describe('isBenignEngineStderr', () => {
     expect(isBenignEngineStderr('API Error: 400 model "deepseek-v4-pro" not found')).toBe(false);
     expect(isBenignEngineStderr('')).toBe(false);
     expect(isBenignEngineStderr(null)).toBe(false);
+  });
+});
+
+describe('orbitWorkflowLaunchReceipt', () => {
+  it('reads the workflow tool\'s launch receipt, and nothing else', () => {
+    const receipt = JSON.stringify({ status: 'running', workflowRunId: 'wf1' }, null, 2);
+    expect(orbitWorkflowLaunchReceipt(receipt)).toEqual({ workflowRunId: 'wf1' });
+    expect(orbitWorkflowLaunchReceipt([{ type: 'text', text: receipt }])).toEqual({ workflowRunId: 'wf1' });
+    expect(orbitWorkflowLaunchReceipt(JSON.stringify({ status: 'DONE', workflowRunId: 'wf1' }))).toBeNull();
+    expect(orbitWorkflowLaunchReceipt(JSON.stringify({ status: 'running', runId: 'r1' }))).toBeNull();
+    expect(orbitWorkflowLaunchReceipt('workflow failed: no script')).toBeNull();
   });
 });

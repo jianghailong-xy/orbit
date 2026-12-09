@@ -52,11 +52,48 @@ export function normalizePermissionRule(
   // by an older client that derived a rule from Codex's raw `/bin/bash -lc …` command, so drop it
   // at every server boundary rather than letting a stale row suppress future approvals. A bare shell
   // keyword is the same grant by another route: `do:*` covers every command a loop runs.
-  if (SHELL_TOOLS.has(toolName) && ruleContent.endsWith(':*')) {
+  if ((SHELL_TOOLS.has(toolName) || toolName === SANDBOX_SHELL_TOOL) && ruleContent.endsWith(':*')) {
     const prefix = ruleContent.slice(0, -2);
-    if (isBashShellWrapperPrefix(prefix) || isBashCommandKeyword(prefix)) return null;
+    if (isBashShellWrapperPrefix(prefix) || isBashCommandKeyword(prefix) || coversOrbitSandbox(prefix)) return null;
   }
   return { toolName, ruleContent };
+}
+
+/**
+ * Whether a command prefix covers `orbit sandbox exec`: `orbit:*`, `orbit sandbox:*` or `orbit sandbox exec:*`.
+ * Such a rule allows everything a sandbox can run, so no client offers one (`RUNS_GIVEN_CODE` in @orbit/shared),
+ * and one that arrives anyway is not stored or honored (docs/sandbox-design.md §7.3).
+ */
+function coversOrbitSandbox(prefix: string): boolean {
+  const [program, ...rest] = prefix.trim().split(/\s+/);
+  if (program.slice(program.lastIndexOf('/') + 1) !== 'orbit') return false;
+  return prefixCovers(rest.join(' '), 'sandbox exec') || rest.length === 0;
+}
+
+/**
+ * The tool name an "always allow" given on a `bg_run {sandbox}` card is stored under (docs/sandbox-design.md
+ * §7.3). Its rules are command prefixes like `Bash`'s, matched on the command as it runs in the sandbox, and they
+ * answer only such cards: a rule given for a sandbox does not allow the command on the machine, nor a `Bash` rule
+ * the command in a sandbox. No engine has a tool of this name, so it is never handed to one.
+ */
+export const SANDBOX_SHELL_TOOL = 'SandboxBash';
+
+/** Whether a background job's card (runner-go background_gate.go) runs its command in a sandbox. */
+function sandboxJobCard(input: unknown): boolean {
+  const sandbox = input && typeof input === 'object' ? (input as { sandbox?: unknown }).sandbox : undefined;
+  return typeof sandbox === 'string' && sandbox.trim() !== '';
+}
+
+/**
+ * The rules an "always allow" on a background job's card stores. On a sandbox job's card, its command rules
+ * become `SandboxBash` rules and nothing else is kept: the card asks about one command in a sandbox. On any other
+ * card a `SandboxBash` rule is dropped, since it was not given for a sandbox.
+ */
+export function backgroundJobCardRules(input: unknown, rules: readonly PermissionRule[]): PermissionRule[] {
+  if (!sandboxJobCard(input)) return rules.filter((rule) => rule.toolName !== SANDBOX_SHELL_TOOL);
+  return rules
+    .filter((rule) => SHELL_TOOLS.has(rule.toolName) || rule.toolName === SANDBOX_SHELL_TOOL)
+    .map((rule) => ({ ...rule, toolName: SANDBOX_SHELL_TOOL }));
 }
 
 /** Canonicalize a list, dropping unstorable rules and collapsing duplicates. */
@@ -118,6 +155,7 @@ export function dispatchAllowedTools(
   // Scheduled grants are literal commands, matched only at the scheduled approval door.
   // Exporting them here would interpret command characters as engine permission syntax.
   for (const rule of normalizePermissionRules(rules.filter((r) => !r.fromScheduleRun))) {
+    if (rule.toolName === SANDBOX_SHELL_TOOL) continue;
     const token = permissionRuleToken(rule);
     if (seen.has(token)) continue;
     seen.add(token);
@@ -184,6 +222,20 @@ const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Terminal']);
  */
 const UNREADABLE_SHELL_SYNTAX = ['$(', '${', '`', '>', '<', '&'];
 
+/**
+ * The redirections agents append to almost every command, which only discard output or merge
+ * stderr into stdout: `2>/dev/null`, `>/dev/null`, `1>/dev/null`, `&>/dev/null` and `2>&1`.
+ * They write no file and run nothing, so they are taken out of a sub-command before the syntax
+ * check — otherwise no saved rule would ever answer an agent's command. Each must stand as a word
+ * of its own (`12>/dev/null`, `>/dev/nullx` and `>>/dev/null` stay), and anything else that
+ * redirects is still refused by `UNREADABLE_SHELL_SYNTAX`.
+ */
+const HARMLESS_REDIRECTION = /(^|[ \t])(?:(?:[12]|&)?>[ \t]*\/dev\/null|2>&1)(?=[ \t]|$)/g;
+
+function withoutHarmlessRedirections(text: string): string {
+  return text.replace(HARMLESS_REDIRECTION, '$1').trim();
+}
+
 /** Does one stored rule's prefix cover this sub-command's prefix? `git:*` covers `git commit`,
  *  and `git commit:*` does not cover `git push` — the same widening claude's own matcher does
  *  for a trailing-star rule, and no more. */
@@ -191,10 +243,10 @@ function prefixCovers(rulePrefix: string, commandPrefix: string): boolean {
   return commandPrefix === rulePrefix || commandPrefix.startsWith(`${rulePrefix} `);
 }
 
-/** The `:*`-suffixed prefixes of the Bash rules in a set, in claude's rule grammar. */
-function bashRulePrefixes(rules: readonly StoredPermissionRule[]): string[] {
+/** The `:*`-suffixed prefixes of the Bash rules in a set (or of its `SandboxBash` rules), in claude's rule grammar. */
+function bashRulePrefixes(rules: readonly StoredPermissionRule[], sandbox: boolean): string[] {
   return rules
-    .filter((rule) => SHELL_TOOLS.has(rule.toolName) && rule.ruleContent.endsWith(':*'))
+    .filter((rule) => (sandbox ? rule.toolName === SANDBOX_SHELL_TOOL : SHELL_TOOLS.has(rule.toolName)) && rule.ruleContent.endsWith(':*'))
     .map((rule) => rule.ruleContent.slice(0, -2).trim())
     .filter((prefix) => prefix.length > 0 && !isBashShellWrapperPrefix(prefix));
 }
@@ -209,20 +261,20 @@ function bashRulePrefixes(rules: readonly StoredPermissionRule[]): string[] {
  * approved command, so "covered" means the same thing at both ends of a rule's life, and a line
  * it cannot read for certain is not covered at all (`readableBashSegments`).
  */
-function commandCovered(command: string, rules: readonly StoredPermissionRule[]): boolean {
-  const prefixes = bashRulePrefixes(rules);
+function commandCovered(command: string, rules: readonly StoredPermissionRule[], sandbox = false): boolean {
+  const prefixes = bashRulePrefixes(rules, sandbox);
   if (prefixes.length === 0) return false;
   const segments = readableBashSegments(command);
   if (!segments) return false;
   return segments.every((segment) => {
-    const text = segment.trim();
+    const text = withoutHarmlessRedirections(segment.trim());
     if (!text) return false;
     // A keyword on a line of its own runs nothing, and no rule can name one. What it leads to is
     // the next sub-command, judged like any other.
     if (isBashCommandKeyword(text)) return true;
     if (UNREADABLE_SHELL_SYNTAX.some((syntax) => text.includes(syntax))) return false;
     const commandPrefix = bashPrefix(text);
-    if (!commandPrefix) return false;
+    if (!commandPrefix || coversOrbitSandbox(commandPrefix)) return false;
     return prefixes.some((rulePrefix) => prefixCovers(rulePrefix, commandPrefix));
   });
 }
@@ -266,15 +318,16 @@ export function ruleCoversApproval(
  * (runner-go background_gate.go). The same reading of the same rules as `ruleCoversApproval`, on every
  * runtime: its question came from the runner rather than from an engine, so no engine's matcher has
  * seen it, Claude's and the runtimes' that ask nothing themselves included, and no matcher but this one
- * ever will.
+ * ever will. A sandbox job's card is answered by `SandboxBash` rules only, and any other by `Bash` rules only.
  */
 export function ruleCoversBackgroundJobCard(input: unknown, rules: readonly PermissionRule[]): boolean {
-  return rulesAnswerCall('Bash', input, rules);
+  return rulesAnswerCall(sandboxJobCard(input) ? SANDBOX_SHELL_TOOL : 'Bash', input, rules);
 }
 
 function rulesAnswerCall(toolName: string, input: unknown, rules: readonly (PermissionRule & { fromScheduleRun?: boolean })[]): boolean {
   const stored = normalizePermissionRules(rules.filter((r) => !r.fromScheduleRun));
   if (stored.length === 0) return false;
+  if (toolName === SANDBOX_SHELL_TOOL) return commandCovered(approvalCommand(input), stored, true);
   if (SHELL_TOOLS.has(toolName)) {
     // A shell tool is covered only by a command-prefix rule. A tool-wide `Bash` grant is not
     // honored here: on claude it means "every command", and silently exporting that to another

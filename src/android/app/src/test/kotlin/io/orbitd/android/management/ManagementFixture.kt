@@ -32,6 +32,8 @@ object ManagementFixture {
     val queries = CopyOnWriteArrayList<String>()
     /** The account's switch for smart model selection as users/me's preferences carry it; null leaves it out, as before it was written. */
     @Volatile var modelRouting: Boolean? = null
+    /** The account-wide Optimize For as users/me's preferences carry it; null leaves it out, which reads as "balance". */
+    @Volatile var optimizeFor: String? = null
     /** The account's Session recaps switch as users/me's preferences carry it; null leaves it out, as before it was written. */
     @Volatile var recaps: Boolean? = null
     /** GET access-tokens' tokens, newest first; DELETE access-tokens/:id revokes one (REVOKED, by its USER). */
@@ -39,9 +41,15 @@ object ManagementFixture {
     @Volatile var accessTokensFail = false
     /** GET terminals' live terminals, newest first; DELETE terminals/:id revokes one, which leaves the list. */
     @Volatile var terminals: List<JsonObject> = emptyList()
+    /** GET terminals/requests: the terminals asking to be approved; POST terminals/requests/:id/approve|deny takes one off, or answers
+     * [terminalRefusal] (the server's 404 for one already decided or expired). */
+    @Volatile var terminalRequests: List<JsonObject> = emptyList()
+    @Volatile var terminalRefusal: String? = null
     /** GET providers (the pickers' catalogue, no ids) and GET providers/mine (the account's own, with ids, endpoints and hasApiKey). */
     @Volatile var providerCatalog = "[]"
     @Volatile var providersMine = "[]"
+    /** GET account-health's body; POST account-health/:id/check clears it, as the server's Check again does. */
+    @Volatile var accountHealth = """{"blocks":[]}"""
     /** Each DeepSeek key's balance answer by provider id, and a gate that holds a key's read until it completes. */
     val balances = java.util.concurrent.ConcurrentHashMap<String, String>()
     val balanceGates = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -50,11 +58,18 @@ object ManagementFixture {
     @Volatile var subagentTiers = """{"providers":[]}"""
     @Volatile var subagentBlocked: List<String>? = null
     @Volatile var workspaceExtra = ""
+    /** GET tasks/model-routing/report/subagents' body (Model routing's runs), or, given [routingReportFailure], a 503 in those words. */
+    @Volatile var routingReport = """{"subagents":[],"workflows":[]}"""
+    @Volatile var routingReportFailure: String? = null
     val bodies = CopyOnWriteArrayList<String>()
     /** GET tasks/:id for [TASK]. */
     @Volatile var task = "{}"
+    /** GET attachments/:id raw bytes by id. */
+    val attachments = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     /** GET tasks/:id/evidence for [TASK]: its evidence versions, oldest first. */
     @Volatile var evidence = "[]"
+    /** GET projects/P1: the task's project, as the page reads it for an exempt task's settingChanges. */
+    @Volatile var project = "{}"
     @Volatile var workspaceName = "Alpha"
     @Volatile var runnerAlias = "Old alias"
     @Volatile var runnerCapacity = 2
@@ -83,6 +98,8 @@ object ManagementFixture {
     /** The runner's engines as GET /runners reports them, and more of its members (`,"capabilities":[…],"antigravity":{…}`). */
     @Volatile var runnerEngines = "[]"
     @Volatile var runnerExtra = ""
+    /** More of the managed runner's row's members, as [runnerExtra] is the first's: its slots and engines among them. */
+    @Volatile var cloudRunnerExtra = ""
     /** More of the second runner's members, as [runnerExtra] is the first's: its engines and capabilities among them. */
     @Volatile var runnerTwoExtra = ""
     /** The sign-in relay as GET runners/:id/login reads it. POST login answers [loginStarted] and POST login/code [codeSent],
@@ -99,7 +116,14 @@ object ManagementFixture {
      * …/default/restore answers ok, or fails while [restoreFails]. Each that goes through runs [onAccountWrite] with its path, as what
      * GET runners serves then changes. */
     @Volatile var defaultRemoveRefusal: String? = null
+    /** POST runners/:id/accounts/:engine/:account/set-default answers [setDefaultAnswer] after [onAccountWrite] — as the server's next GET
+     * runners carries the swap in `claudeAccountSwap` — or, given [setDefaultRefusal], refuses 409 in those words. */
+    @Volatile var setDefaultRefusal: String? = null
+    @Volatile var setDefaultAnswer = """{"account":null,"status":"pending","message":null,"waitingOn":[],"foreignProcesses":[]}"""
     @Volatile var restoreFails = false
+    /** POST runners/:id/accounts/:engine/default/sign-out runs [onAccountWrite] with its path, then answers pending; given [signOutRefusal]
+     * it refuses 400 in those words. */
+    @Volatile var signOutRefusal: String? = null
     @Volatile var onAccountWrite: (String) -> Unit = {}
     /** POST runners/:id/engines/:engine/update-warning/dismiss runs this with the engine, then answers `{engine, latest}` with [dismissLatest],
      * as the server records the engine's current update.latest — so GET runners can serve the dismissal from then on. */
@@ -127,6 +151,8 @@ object ManagementFixture {
     @Volatile var deviceConflict = false
     @Volatile var deviceLastSeen: String? = null
     @Volatile var deviceGate: CompletableDeferred<Unit>? = null
+    /** The request is gone — past its ten minutes, used, or decided by another account: every device route answers 404. */
+    @Volatile var deviceGone = false
     /** GET auth/capabilities' body, or null for a server from before it (404). Without one there is no managed UI and no managed read. */
     @Volatile var capabilities: String? = null
     /** The first runner's version; null is one that has never reported (a managed runner still being prepared). */
@@ -146,17 +172,18 @@ object ManagementFixture {
         wikiLinks = false
         viewerRole = "ADMIN"; viewerCreates = true; membersCanAdd = false; membersCanAddAccounts = false; loginState = "ACTIVE"
         secondRunner = false; runnerOnline = true; runnerTwoOnline = true; runnerOrder = listOf(RUNNER, RUNNER_TWO); removedRunners = emptySet(); selfUpdate = null
-        reorderRequests.clear(); runnerEngines = "[]"; runnerExtra = ""; runnerTwoExtra = ""; loginRelay = """{"status":null}"""; loginStarted = """{"status":"pending"}"""
+        reorderRequests.clear(); runnerEngines = "[]"; runnerExtra = ""; cloudRunnerExtra = ""; runnerTwoExtra = ""; loginRelay = """{"status":null}"""; loginStarted = """{"status":"pending"}"""
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
-        defaultRemoveRefusal = null; restoreFails = false; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
+        defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
-        deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null
+        deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
-        queries.clear(); modelRouting = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; terminals = emptyList(); providerCatalog = "[]"; providersMine = "[]"
-        balances.clear(); balanceGates.clear(); task = "{}"; evidence = "[]"
+        queries.clear(); modelRouting = null; optimizeFor = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; terminals = emptyList(); terminalRequests = emptyList(); terminalRefusal = null; TerminalRequestStore.reset(); providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
+        balances.clear(); balanceGates.clear(); task = "{}"; attachments.clear(); evidence = "[]"; project = "{}"
         keyCheckAnswer = """{"ok":true,"keyCheck":"VALID","message":"Cursor accepted this key.","recorded":true,"keyCheckState":"VALID","keyCheckedAt":null}"""
         onKeyCheck = {}
         subagentTiers = """{"providers":[]}"""; subagentBlocked = null; workspaceExtra = ""; bodies.clear()
+        routingReport = """{"subagents":[],"workflows":[]}"""; routingReportFailure = null
         capabilities = null; runnerVersion = "0.1.200"; managedStatus = "{}"; ensured = "{}"; ensureRefusal = null; onEnsure = {}; ensureBodies.clear()
     }
 
@@ -193,13 +220,13 @@ object ManagementFixture {
 
     private val now get() = Instant.now()
     private fun user() = """{"id":"$ME","email":"a13@example.test","name":"Fixture","role":"MEMBER","avatarUpdatedAt":null,
-        "preferences":{"theme":"$theme","defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
+        "preferences":{"theme":"$theme","defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${optimizeFor?.let { ",\"optimizeFor\":\"$it\"" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
     private fun workspace() = """{"id":"$WORKSPACE","name":"$workspaceName","runnerId":"$RUNNER","enabled":true,"workDir":"/srv/alpha",
-        "lastProvider":"claude","effort":"","modelRouting":false,"env":{},"position":0,"createdAt":"2026-09-01T00:00:00Z"$workspaceExtra}"""
+        "lastProvider":"claude","effort":"","env":{},"position":0,"createdAt":"2026-09-01T00:00:00Z"$workspaceExtra}"""
     private fun runners() = runnerOrder.filter { (it == RUNNER || secondRunner) && it !in removedRunners }.joinToString(",", "[", "]") {
         when (it) {
             RUNNER -> runner()
-            CLOUD_RUNNER -> """{"id":"$CLOUD_RUNNER","name":"orbit-managed","managed":true,"online":true,"lastHeartbeatAt":"$now"}"""
+            CLOUD_RUNNER -> """{"id":"$CLOUD_RUNNER","name":"orbit-cloud","managed":true,"online":true,"lastHeartbeatAt":"$now"$cloudRunnerExtra}"""
             else -> runnerTwo()
         }
     }
@@ -261,17 +288,22 @@ object ManagementFixture {
             "users/me/preferences" -> {
                 body()["theme"]?.let { theme = it.jsonPrimitive.content }
                 body()["modelRouting"]?.let { modelRouting = it.jsonPrimitive.boolean }
+                body()["optimizeFor"]?.let { optimizeFor = it.jsonPrimitive.content }
                 body()["recaps"]?.let { recaps = it.jsonPrimitive.boolean }
                 body()["subagentBlockedProviders"]?.let { list -> subagentBlocked = list.jsonArray.map { it.jsonPrimitive.content } }
                 ok(user())
             }
             "terminals" -> ok("""{"terminals":${JsonArray(terminals)}}""")
+            "terminals/requests" -> ok("""{"requests":${JsonArray(terminalRequests)}}""")
             "access-tokens" -> if (accessTokensFail) fail(503, "token list failed") else ok("""{"tokens":${JsonArray(accessTokens)}}""")
             "providers" -> ok(providerCatalog)
             "providers/mine" -> ok(providersMine)
+            "account-health" -> ok(accountHealth)
             "providers/subagent-tiers" -> ok(subagentTiers)
+            "tasks/model-routing/report/subagents" -> routingReportFailure?.let { fail(503, it) } ?: ok(routingReport)
             "tasks/$TASK" -> ok(task)
             "tasks/$TASK/evidence" -> ok(evidence)
+            "projects/P1" -> ok(project)
             "users/me/avatar" -> fail(404, "no avatar")
             "workspaces" -> ok("[${workspace()}]")
             "workspaces/$WORKSPACE" -> { if (api.method == HttpMethod.PATCH) workspaceName = body()["name"]!!.jsonPrimitive.content; ok(workspace()) }
@@ -303,9 +335,9 @@ object ManagementFixture {
             "runners/$RUNNER/self-update" -> ok("""{"requestedAt":"$now"}""")
             "runners/$RUNNER/install" -> { installBodies += body(); ok("""{"status":"pending","engine":${body()["engine"]},"mode":"install"}""") }
             "runners/$RUNNER/region-check" -> { onRegionCheck(); ok("""{"requestedAt":"$now"}""") }
-            "runners/device/$DEVICE_CODE" -> ok(device())
-            "runners/device/$DEVICE_CODE/approve" -> decide("APPROVED")
-            "runners/device/$DEVICE_CODE/deny" -> decide("DENIED")
+            "runners/device/$DEVICE_CODE" -> if (deviceGone) fail(404, "enrollment request not found or expired") else ok(device())
+            "runners/device/$DEVICE_CODE/approve" -> if (deviceGone) fail(404, "enrollment request not found or expired") else decide("APPROVED")
+            "runners/device/$DEVICE_CODE/deny" -> if (deviceGone) fail(404, "enrollment request not found or expired") else decide("DENIED")
             "sessions" -> ok(if (api.query.contains("view" to "open")) "[${sessionRow()}]" else "[]")
             "sessions/$SESSION/share" -> when {
                 shareFails -> fail(503, "share read failed")
@@ -328,11 +360,23 @@ object ManagementFixture {
                 path.startsWith("runners/$RUNNER/engines/") && path.endsWith("/update-warning/dismiss") && api.method == HttpMethod.POST ->
                     path.split('/')[3].let { engine -> onEngineDismiss(engine); ok("""{"engine":"$engine","latest":"$dismissLatest"}""") }
                 path.startsWith("runners/$RUNNER/accounts/") && path.endsWith("/pause") -> { pauseBodies += "$path ${api.body!!.decodeToString()}"; ok("{}") }
+                path.startsWith("runners/$RUNNER/accounts/") && path.endsWith("/set-default") && api.method == HttpMethod.POST ->
+                    setDefaultRefusal?.let { fail(409, it) } ?: run { onAccountWrite(path); ok(setDefaultAnswer) }
+                path.startsWith("runners/$RUNNER/accounts/") && path.endsWith("/default/sign-out") && api.method == HttpMethod.POST ->
+                    signOutRefusal?.let { fail(400, it) }
+                        ?: run { onAccountWrite(path); ok("""{"engine":"${path.split('/')[3]}","account":"default","status":"pending","message":null}""") }
                 path.startsWith("runners/$RUNNER/accounts/") && path.endsWith("/default/restore") ->
                     if (restoreFails) fail(404, "runner not found") else { onAccountWrite(path); ok("""{"ok":true}""") }
                 path.startsWith("runners/$RUNNER/accounts/") && path.endsWith("/default") && api.method == HttpMethod.DELETE ->
                     defaultRemoveRefusal?.let { fail(400, it) }
                         ?: run { onAccountWrite(path); ok("""{"engine":"${path.split('/')[3]}","account":"default","status":"done","message":null}""") }
+                path.startsWith("terminals/requests/") && api.method == HttpMethod.POST -> {
+                    val (id, door) = path.removePrefix("terminals/requests/").split('/').let { it[0] to it[1] }
+                    terminalRefusal?.let { fail(404, it) } ?: run {
+                        terminalRequests = terminalRequests.filterNot { it["id"]?.jsonPrimitive?.content == id }
+                        ok("""{"id":"$id","status":"${if (door == "approve") "APPROVED" else "DENIED"}"}""")
+                    }
+                }
                 path.startsWith("terminals/") && api.method == HttpMethod.DELETE -> {
                     val id = path.removePrefix("terminals/")
                     terminals = terminals.filterNot { it["id"]?.jsonPrimitive?.content == id }
@@ -344,11 +388,16 @@ object ManagementFixture {
                         "revokedAt" to JsonPrimitive(now.toString()), "revokedReason" to JsonPrimitive("USER"))) else it }
                     ok("""{"id":"$id","revokedAt":"$now","revokedReason":"USER"}""")
                 }
+                path.startsWith("account-health/") && path.endsWith("/check") && api.method == HttpMethod.POST -> { accountHealth = """{"blocks":[]}"""; ok("""{"cleared":1}""") }
                 path.startsWith("providers/mine/") && path.endsWith("/key-check") && api.method == HttpMethod.POST -> { onKeyCheck(); ok(keyCheckAnswer) }
                 path.startsWith("providers/mine/") && path.endsWith("/balance") -> {
                     val id = path.removePrefix("providers/mine/").removeSuffix("/balance")
                     balanceGates[id]?.await()
                     balances[id]?.let(::ok) ?: fail(404, "Not Found")
+                }
+                path.startsWith("attachments/") && api.method == HttpMethod.GET -> {
+                    val id = path.removePrefix("attachments/")
+                    attachments[id]?.let { ApiResponse(200, it) } ?: fail(404, "attachment not found")
                 }
                 else -> ok("[]")
             }

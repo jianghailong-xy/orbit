@@ -2,35 +2,25 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The composer's `+` menu says the same words on both ends, and this is the tripwire that keeps it
-/// saying them.
+/// The composer's `+` menu says the same words in the same top-to-bottom order on both ends, and
+/// this is the tripwire that keeps it doing so.
 ///
-/// The web composer (`WorkspaceView.tsx`'s `menu.items`) and the native one (`ComposerView.swift`'s
-/// `addMenu`, shared by the macOS and iOS targets) draw the same five actions. Nothing in a build
-/// catches a label re-worded at one end only — the Swift client and the browser bundle share no
-/// compiler — so this check reads both sources and compares them.
-///
-/// Written 2026-09-13, when the web menu still read `Attach image` / `Upload file` against the
-/// native menu's `Image` / `File`: the native side had been shortened on 2026-07-07 (`f7f8adef`,
-/// "shorten attach menu labels") and the web side was never told. Both ends now carry one word per
-/// action, and the two attach items are offered unconditionally on both ends.
-///
-/// Deliberately NOT compared: the native-only `Paste image` item below the shared five, the
-/// web-only `Shell (session unavailable)` variant, and the gates on Command, Skill and Shell. This
-/// end offers Shell plain and gates Command and Skill on its catalog; the web gates Shell too and
-/// says why in the label. Those are gating decisions rather than copy, and asserting this end's
-/// words against the web's gate would pin the gate instead of the language.
+/// The web composer (`WorkspaceView.tsx`'s `menu.items`) and the native one (`ComposerAddMenu.rows`
+/// rendered by `ComposerView.swift`'s `addMenu` on both macOS and iOS) draw the same items in the
+/// same top-to-bottom order: `File`, `Image`, optional `Drive`, divider, `Shell`, `Skill`,
+/// `Command`. Nothing in a build catches a label or order changed at one end only — the Swift
+/// client and the browser bundle share no compiler — so this check reads the web source and
+/// compares it against `ComposerAddMenu` and `ComposerView.swift`.
 final class ComposerMenuCopyParityTests: XCTestCase {
 
     private static let webComposer = "src/web/src/components/WorkspaceView.tsx"
     private static let nativeComposer = "src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift"
 
-    /// The five actions, in the order both menus offer them, spelled the way the web's
-    /// `menu.items` keys spell them.
-    private static let keys = ["command", "skill", "shell", "image", "file"]
+    /// The shared items in top-to-bottom order, spelled the way the web's `menu.items` keys spell them.
+    private static let orderedKeys = ["file", "image", "drive", "divider", "shell", "skill", "command"]
 
     /// The two that hand the runner a file.
-    private static let attachKeys = ["image", "file"]
+    private static let attachKeys = ["file", "image"]
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -76,57 +66,16 @@ final class ComposerMenuCopyParityTests: XCTestCase {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    // MARK: reading the two ends
-
-    /// The native `+` menu: `addMenu` up to its closing brace. Anything after that brace — the
-    /// `.help` line, the iOS pickers — is not the menu and is not read.
-    private func nativeMenu() throws -> Substring {
-        let source = try source(Self.nativeComposer)
-        guard let start = source.range(of: "private var addMenu: some View {") else {
-            throw ParityError.unparsed("ComposerView.swift has no `addMenu`")
-        }
-        guard let end = source.range(of: "\n    }\n", range: start.upperBound..<source.endIndex)
-        else {
-            throw ParityError.unparsed("`addMenu` in ComposerView.swift has no closing brace")
-        }
-        return source[start.upperBound..<end.lowerBound]
-    }
-
-    /// Native items the web has no counterpart for: the iOS-only tail of `addMenu`. Today exactly
-    /// one — a `Paste image` item, because the browser pastes an image into the field instead.
-    /// A label listed here is expected NOT to be on the web menu; every other label the native
-    /// menu offers has to be one of the five both ends draw.
-    private static let nativeOnlyLabels = ["Paste image"]
-
-    /// The labels the native menu offers, in order.
-    private func nativeLabels() throws -> [String] {
-        var labels: [String] = []
-        var rest = try nativeMenu()
-        while let open = rest.range(of: "Label(\"") {
-            let after = rest[open.upperBound...]
-            guard let close = after.firstIndex(of: "\"") else {
-                throw ParityError.unparsed("an unterminated Label( in the native `addMenu`")
-            }
-            labels.append(String(after[after.startIndex..<close]))
-            rest = after[close...]
-        }
-        return labels
-    }
-
-    /// The labels both ends are supposed to share, in order: the native menu minus its
-    /// platform-only tail.
-    private func sharedNativeLabels() throws -> [String] {
-        try nativeLabels().filter { !Self.nativeOnlyLabels.contains($0) }
-    }
+    // MARK: reading the web end
 
     /// Each web menu item's own source, keyed by the item's key. An item is read from its `key:`
     /// line to its closing `},` — the one two spaces left of the `key:`, wherever the JSX around
     /// the menu happens to indent it; an item that no longer ends that way fails the parse rather
     /// than quietly matching nothing.
-    private func webItems() throws -> [String: Substring] {
+    private func webItems(_ keys: [String]) throws -> [String: Substring] {
         let source = try source(Self.webComposer)
         var items: [String: Substring] = [:]
-        for key in Self.keys {
+        for key in keys {
             let marker = "key: '\(key)',"
             let hits = source.components(separatedBy: marker).count - 1
             guard hits == 1, let start = source.range(of: marker) else {
@@ -151,9 +100,9 @@ final class ComposerMenuCopyParityTests: XCTestCase {
 
     /// Every single-quoted string in each item's `label:` expression, in order. The web writes its
     /// labels inline (no constant to anchor on), so the quoted literals are the contract.
-    private func webLabels() throws -> [String: [String]] {
+    private func webLabels(_ keys: [String]) throws -> [String: [String]] {
         var labels: [String: [String]] = [:]
-        for (key, item) in try webItems() {
+        for (key, item) in try webItems(keys) {
             guard let label = item.range(of: "label:") else {
                 throw ParityError.unparsed("the web item '\(key)' has no `label:`")
             }
@@ -174,59 +123,98 @@ final class ComposerMenuCopyParityTests: XCTestCase {
         return literals
     }
 
-    // MARK: the words
+    // MARK: order, copy, icons and gating
 
-    /// Both ends offer the same five actions under the same words. A rename at either end reddens
-    /// this: the expectation is read out of the native menu, and the web side has to match it.
-    ///
-    /// The two attach items are read in full by the next test, which is why the loop here skips
-    /// them — so a word changed at one end reddens exactly one check, and the failure says which.
-    func testTheMenuSaysWhatTheNativeMenuSays() throws {
-        let native = try sharedNativeLabels()
-        let web = try webLabels()
-
-        XCTAssertEqual(native.count, Self.keys.count,
-                       "the native `+` menu offers \(native.count) labelled actions, not the "
-                           + "\(Self.keys.count) this check reads the web against — a menu this "
-                           + "check no longer covers")
-
-        for (key, label) in zip(Self.keys, native) where !Self.attachKeys.contains(key) {
-            let literals = web[key] ?? []
-            XCTAssertTrue(
-                literals.contains(label),
-                "the web composer's '\(key)' item says \(literals) where the native `+` menu says "
-                    + "\(label.debugDescription)")
+    /// Both ends draw the same actions in the same top-to-bottom order under the same words.
+    func testTheMenuMatchesWebOrderAndCopy() throws {
+        let web = try source(Self.webComposer)
+        guard let menuStart = web.range(of: "popupClassName=\"composer-attach-menu\""),
+              let menuEnd = web.range(of: "aria-label=\"Add attachment\"", range: menuStart.upperBound..<web.endIndex)
+        else {
+            throw ParityError.unparsed("the web composer has no `composer-attach-menu` block")
         }
+        let attachMenu = web[menuStart.upperBound..<menuEnd.lowerBound]
+        let positions = try Self.orderedKeys.map { key -> String.Index in
+            let marker = "key: '\(key)',"
+            guard let range = attachMenu.range(of: marker) else {
+                throw ParityError.unparsed("the web composer `+` menu has no `\(marker)`")
+            }
+            return range.lowerBound
+        }
+        XCTAssertEqual(positions, positions.sorted(),
+                       "the web composer's `+` menu order changed from \(Self.orderedKeys)")
+
+        let rows = ComposerAddMenu.rows(driveShown: true)
+        XCTAssertEqual(rows.map(\.kind), [.file, .image, .drive, .separator, .shell, .skill, .command])
+        XCTAssertEqual(rows.map { $0.kind == .separator ? "─" : $0.title },
+                       ["File", "Image", "Drive", "─", "Shell", "Skill", "Command"])
+
+        let actionKeys = Self.orderedKeys.filter { $0 != "divider" }
+        let labels = try webLabels(actionKeys)
+        let actionRows = rows.filter { $0.kind != .separator }
+        for (key, row) in zip(actionKeys, actionRows) {
+            let literals = labels[key] ?? []
+            XCTAssertTrue(
+                literals.contains(row.title),
+                "the web composer's '\(key)' item says \(literals) where ComposerAddMenu says "
+                    + "\(row.title.debugDescription)")
+            XCTAssertFalse(row.systemImage.isEmpty, "row '\(key)' must carry an SF Symbol icon")
+        }
+
+        // Shell's unavailable copy matches the web's exact wording too.
+        let blocked = ComposerAddMenu.rows(driveShown: false, shellUnavailable: true)
+        XCTAssertEqual(blocked.map { $0.kind == .separator ? "─" : $0.title },
+                       ["File", "Image", "─", "Shell (session unavailable)", "Skill", "Command"])
+        let blockedShell = try XCTUnwrap(blocked.first { $0.kind == .shell })
+        XCTAssertTrue(blockedShell.disabled)
+        XCTAssertTrue((labels["shell"] ?? []).contains(blockedShell.title),
+                      "unavailable Shell copy drifted from the web composer's '\(labels["shell"] ?? [])'")
     }
 
-    /// The two attach items read one word and nothing else, and are offered unconditionally —
-    /// which is how the native menu has always drawn them. A state-dependent label or a gate
-    /// reappearing at one end is how the two ends drifted apart in the first place.
+    /// The attach items read one word and nothing else, and are offered unconditionally — even
+    /// while Shell, Skill and Command are disabled.
     func testTheAttachItemsCarryOneWordAndNoGate() throws {
-        let native = try sharedNativeLabels()
-        let web = try webLabels()
-        let items = try webItems()
-        let menu = try nativeMenu()
+        let labels = try webLabels(Self.attachKeys)
+        let items = try webItems(Self.attachKeys)
+        let gated = ComposerAddMenu.rows(
+            driveShown: true,
+            pasteImageShown: true,
+            shellUnavailable: true,
+            skillsEnabled: false,
+            commandsEnabled: false
+        )
 
-        for (key, label) in zip(Self.keys, native) where Self.attachKeys.contains(key) {
-            XCTAssertEqual(
-                web[key], [label],
-                "the web composer's '\(key)' item labels itself \(web[key] ?? []) rather than the "
-                    + "one word \(label.debugDescription) the native `+` menu uses")
-            XCTAssertFalse(
-                (items[key] ?? "").contains("disabled"),
-                "the web composer gates its '\(key)' item again; a state the upload cannot work in "
-                    + "is reported on pick now, and the item stays offered")
+        for key in Self.attachKeys {
+            let row = try XCTUnwrap(gated.first { $0.kind.rawValue == key })
+            XCTAssertEqual(labels[key], [row.title],
+                           "the web composer's '\(key)' item labels itself \(labels[key] ?? []) rather than \(row.title.debugDescription)")
+            XCTAssertFalse((items[key] ?? "").contains("disabled"),
+                           "the web composer gates its '\(key)' item again")
+            XCTAssertFalse(row.disabled, "ComposerAddMenu must never gate '\(key)'")
         }
+        XCTAssertFalse(try XCTUnwrap(gated.first { $0.kind == .drive }).disabled)
+        XCTAssertFalse(try XCTUnwrap(gated.first { $0.kind == .pasteImage }).disabled)
+        XCTAssertTrue(try XCTUnwrap(gated.first { $0.kind == .shell }).disabled)
+        XCTAssertTrue(try XCTUnwrap(gated.first { $0.kind == .skill }).disabled)
+        XCTAssertTrue(try XCTUnwrap(gated.first { $0.kind == .command }).disabled)
+    }
 
-        // Read from the attach items onward: the native menu does gate Command and Skill, and that
-        // gate is its own business.
-        guard let first = menu.range(of: "Label(\"Image\"") else {
-            throw ParityError.unparsed("the native `addMenu` offers no `Image` item")
-        }
-        XCTAssertFalse(
-            menu[first.lowerBound...].contains(".disabled"),
-            "the native `+` menu gates an attach item again")
+    /// ComposerView wires the shared menu on both macOS (`OrbitMenu` with icons and the Drive
+    /// picker popover) and iOS (with `.menuOrder(.fixed)` and `DrivePickerSheet`).
+    func testComposerViewWiresAddMenuWithIconsAndDriveOnMacOS() throws {
+        let native = try source(Self.nativeComposer)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+
+        XCTAssertTrue(native.contains("ComposerAddMenu.rows("))
+        XCTAssertTrue(native.contains("driveShown: app.drive?.shown == true"))
+        XCTAssertTrue(native.contains("shellUnavailable: console.availability == .blocked"))
+        XCTAssertTrue(native.contains("OrbitMenu(side: .top, align: .leading, minWidth: 180)"))
+        XCTAssertTrue(native.contains("OrbitMenuAction(row.title, systemImage: row.systemImage, disabled: row.disabled)"))
+        XCTAssertTrue(native.contains("DrivePickerPopover(project: sessionProjectForDrivePicker"))
+        XCTAssertTrue(native.contains("DrivePickerSheet(project: sessionProjectForDrivePicker, pick: insertDrivePaths)"))
+        XCTAssertTrue(native.contains(".menuOrder(.fixed)"))
     }
     // MARK: the model menu's Provider level (boards iOS 4 ④⑤, iOS 5)
 

@@ -6,11 +6,11 @@ import { ConflictException } from '@nestjs/common';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { uuidToBase62 } from '@orbit/shared';
@@ -42,6 +42,8 @@ import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * THE SERVER BINDS THE STANDARD A REVISION IS JUDGED AGAINST.
@@ -70,6 +72,8 @@ import { WakeDispositionService } from './wake-disposition.service';
  *       coordinator's CONFIRM settles it DONE.
  *   (2) An envelope with no `criterion` at all is accepted for a declared task, bound to that
  *       criterion, and decidable: the coordinator's CONFIRM settles it.
+ *   (2b) Task M2's case: a declared task whose envelope quotes its own task id and acceptanceCriteria
+ *       is stored with the declared key and live text, and the coordinator's CONFIRM settles it.
  *   (3) Rewording the declared criterion after submission makes the revision undecidable: the
  *       predicate, the pending read and the door all refuse it, and nothing is written.
  *   (4) A revision stored before the server bound the standard — the submitter's quote in the row —
@@ -188,7 +192,7 @@ async function conversation(
       title,
       prompt: title,
       provider: 'claude',
-      status: taskId === undefined ? RunStatus.AWAITING_INPUT : RunStatus.RUNNING,
+      turnState: turnStateOfWord(taskId === undefined ? RunStatus.AWAITING_INPUT : RunStatus.RUNNING),
       dispatchOrigin: SessionDispatchOrigin.USER,
       ...(taskId === undefined ? { titleManagedByProject: true } : {}),
     },
@@ -234,7 +238,6 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       id: projectId,
       ownerId: ids.ownerId,
       title: `${label} translation`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId,
     },
@@ -279,9 +282,7 @@ async function judgedTask(db: PrismaClient, w: World, label: string, declares: s
     [gate, '/mnt/data/tmp/34vcF5TXYgAVx3dCr6pnS/gradle.sh testDebugUnitTest assembleDebug'],
     [rerun, '/mnt/data/tmp/34vcF5TXYgAVx3dCr6pnS/web-parity.sh'],
   ] as const) {
-    await db.toolCall.create({
-      data: { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command }, isError: false },
-    });
+    await seedToolCalls(db, { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command }, isError: false });
   }
   return { taskId, runSessionId, gate, rerun };
 }
@@ -347,22 +348,12 @@ async function standing(stack: Stack, t: Judged, revision: bigint) {
 }
 
 /**
- * The pending read's row for this task. A decidable row is asked of a reader that may decide it;
- * in an Automatic project nobody else is asked while its coordinator holds the row or the row waits
- * for it, so the read is made with the switch off for that moment — the owner's card, drawn on the
- * coordinator's conversation — and the switch is turned back on. An undecidable row is put in front
- * of the run that has to file the next revision (`waitingOnYou`), and of nobody else.
+ * The pending read's row for this task, as the run reads it. A decidable row is the coordinator's,
+ * which holds it or is waiting for it, and nobody else is asked about it: whether the coordinator can
+ * decide it is the door's own predicate (`standing`, above) and its CONFIRM. An undecidable row is
+ * put in front of the run that has to file the next revision (`waitingOnYou`), and of nobody else.
  */
-async function pendingRow(stack: Stack, w: World, t: Judged, as: 'coordinator' | 'run') {
-  if (as === 'coordinator') {
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
-    try {
-      const read = await readPendingEvidenceJudgments(stack.prisma, w.ownerId, { id: w.coordinatorSessionId, taskId: null });
-      return read.pending.find((row) => row.taskId === t.taskId);
-    } finally {
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: true } });
-    }
-  }
+async function pendingRow(stack: Stack, w: World, t: Judged) {
   const read = await readPendingEvidenceJudgments(stack.prisma, w.ownerId, { id: t.runSessionId, taskId: t.taskId });
   return read.waitingOnYou.find((row) => row.taskId === t.taskId);
 }
@@ -408,10 +399,6 @@ test('(1) task D\'s revision 1 — another project criterion quoted — is decid
       const wake = await wakeOf(stack, t);
       assert.equal(wake.status, 'DELIVERED', `refused with ${wake.refusalCode}`);
       assert.equal(wake.sessionId, w.coordinatorSessionId);
-      const row = await pendingRow(stack, w, t, 'coordinator');
-      assert.ok(row, 'the pending read does not list the revision');
-      assert.deepEqual(row.decidability, { decidable: true, refusal: null, requiredAction: null, addressee: null });
-      assert.deepEqual(row.criterion, ownStandard);
 
       // And the coordinator's CONFIRM settles it.
       const decided = await confirm(stack, w, t, '1');
@@ -439,7 +426,6 @@ test('(2) an envelope without `criterion` is accepted, bound to the declared cri
       assert.deepEqual(stored.evidence.criterion, declared);
       assert.equal(stored.refusal, null, `the shared predicate refuses it: ${stored.refusal?.reason}`);
       assert.equal((await wakeOf(stack, t)).status, 'DELIVERED');
-      assert.equal((await pendingRow(stack, w, t, 'coordinator'))?.decidability.decidable, true);
 
       // A retry of the same submission replays the same revision.
       const replay = await submit(stack, w, t, envelope, `${t.taskId}-evidence-1`);
@@ -447,6 +433,35 @@ test('(2) an envelope without `criterion` is accepted, bound to the declared cri
       assert.equal(replay.evidenceDigest, receipt.evidenceDigest);
 
       await confirm(stack, w, t, '1');
+      assert.equal(await taskStatus(stack, t), TaskStatus.DONE);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('(2b) task M2\'s case: a declared task quoting its own task id and acceptanceCriteria is bound to the declared criterion and decidable',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack.db, 'm2-wrong-quote');
+      const t = await judgedTask(stack.db, w, 'm2-wrong-quote', w.declaredDefinitionId);
+      // What M2's revision 3 did: key = the task's own id, text = its own acceptanceCriteria.
+      const wrongQuote = { key: uuidToBase62(t.taskId), text: OWN_CRITERIA };
+      const envelope = { ...taskDRevisionOne(w, t), criterion: wrongQuote };
+      const receipt = await submit(stack, w, t, envelope, `${t.taskId}-evidence-m2`);
+      assert.equal(receipt.revision, '1');
+
+      const declared = { key: criterionKeyOf(w.declaredDefinitionId), text: DECLARED_CRITERION };
+      assert.notDeepEqual(declared, wrongQuote);
+      assert.deepEqual((receipt.evidence as Record<string, unknown>).criterion, declared);
+      assert.deepEqual(receipt.criterionMatch, { ...declared, matchesLive: true });
+      const stored = await standing(stack, t, 1n);
+      assert.deepEqual(stored.evidence.criterion, declared);
+      assert.equal(stored.refusal, null, `the shared predicate refuses it: ${stored.refusal?.reason}`);
+
+      // The decide that returned 409 EVIDENCE_JUDGMENT_CRITERION_MOVED for M2 now settles it.
+      const decided = await confirm(stack, w, t, '1');
+      assert.equal(decided.decision, 'CONFIRM');
       assert.equal(await taskStatus(stack, t), TaskStatus.DONE);
     } finally {
       await stack.db.$disconnect();
@@ -474,7 +489,7 @@ test('(3) rewording the declared criterion after submission makes the revision u
       });
       assert.ok(stored.refusal, 'the shared predicate still finds a live standard');
       assert.match(stored.refusal.reason, /is not what the project states today/);
-      const row = await pendingRow(stack, w, t, 'run');
+      const row = await pendingRow(stack, w, t);
       assert.ok(row, 'the run that has to resubmit is not shown the undecidable revision');
       assert.equal(row.decidability.decidable, false);
       assert.equal(row.decidability.requiredAction, 'ASK_FOR_EVIDENCE_AGAINST_THE_CURRENT_CRITERION');
@@ -523,7 +538,7 @@ test('(4) a revision stored before the server bound the standard behaves as it a
       const refused = await standing(stack, taskD, 1n);
       assert.ok(refused.refusal, 'an old quote of another criterion became decidable');
       assert.match(refused.refusal.reason, /the acceptance criteria this evidence quotes are not what this task states today/);
-      assert.equal((await pendingRow(stack, w, taskD, 'run'))?.decidability.decidable, false);
+      assert.equal((await pendingRow(stack, w, taskD))?.decidability.decidable, false);
       await assert.rejects(confirm(stack, w, taskD, '1'), (error: unknown) => {
         assert.ok(error instanceof ConflictException, String(error));
         assert.equal((error.getResponse() as { code?: string }).code, 'EVIDENCE_JUDGMENT_CRITERION_MOVED');
@@ -540,7 +555,6 @@ test('(4) a revision stored before the server bound the standard behaves as it a
       const right = await judgedTask(stack.db, w, 'old-right', null);
       await storeAsBefore(right, { key: uuidToBase62(right.taskId), text: OWN_CRITERIA }, 1n);
       assert.equal((await standing(stack, right, 1n)).refusal, null);
-      assert.equal((await pendingRow(stack, w, right, 'coordinator'))?.decidability.decidable, true);
       await confirm(stack, w, right, '1');
       assert.equal(await taskStatus(stack, right), TaskStatus.DONE);
     } finally {

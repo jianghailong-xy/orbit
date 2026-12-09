@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +13,13 @@ import (
 	"time"
 )
 
-// How long one flush may spend uploading the files its batch references. Generous next to a
-// same-connection upload of a screenshot-sized PNG, and small next to the flush permit it holds.
-const replyAttachmentBudget = 20 * time.Second
+// How long one upload of one reply file may take, and how many times a file is tried. Each file has
+// its own window: a slow server used to spend a shared 20s budget on the first picture and leave
+// every later file in the reply as a path no client can open. A second try is for a timeout or a
+// dropped connection only; a server that answers no has answered.
+var replyAttachmentUploadTimeout = 60 * time.Second
+
+const replyAttachmentUploadAttempts = 2
 
 // What an agent writes when it means "here is the thing I drew": a markdown link to the file it
 // just wrote — `![卡在聊天区怎么出现](/root/.orbit/worktrees/<session>/docs/mocks/x.png)`. Those
@@ -39,10 +46,14 @@ const replyAttachmentBudget = 20 * time.Second
 // (outsideReplyFilesNote), and a link to a local file that is not there gets one too (missingReplyFilesNote); a failed
 // upload of a file inside them does not, as before.
 func attachLocalReplyFiles(ctx context.Context, t *Transport, sessionID string, events []RunEvent, roots []string, memo *replyAttachmentIDs) {
-	if t == nil || memo == nil || len(events) == 0 || len(roots) == 0 {
+	if t == nil || memo == nil || len(events) == 0 {
 		return
 	}
 	upload := memo.uploader(t, sessionID)
+	resolveDrive := func(ctx context.Context, p string) (string, error) {
+		entry, err := driveStat(ctx, t, p)
+		return entry.ID, err
+	}
 	for i := range events {
 		if events[i].Type != evAssistant {
 			continue
@@ -54,7 +65,13 @@ func attachLocalReplyFiles(ctx context.Context, t *Transport, sessionID string, 
 		if !strings.Contains(text, "](") {
 			continue
 		}
-		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload)
+		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload, resolveDrive)
+		// A SubAgent's text rides the parent's stream (rewriteSubagentEvent) under the parent's turn, but the parent
+		// did not write it: telling the parent to fix it would wake it for a link it never made. Its files are
+		// still attached above, and its line still says what was not.
+		if _, child := events[i].Payload["subagentRunId"]; !child {
+			memo.remember(events[i].TurnID, roots, outside, missing)
+		}
 		// A failed flush restores the batch it already rewrote, so a retry sees the note it added.
 		if note := outsideReplyFilesNote(outside) + missingReplyFilesNote(missing); note != "" && !strings.HasSuffix(rewritten, note) {
 			rewritten += note
@@ -106,6 +123,175 @@ func missingReplyFilesNote(paths []string) string {
 type replyAttachmentIDs struct {
 	mu  sync.Mutex
 	ids map[string]string
+	// What replies linked that could not be attached since the agent's last turn, and the directories that work.
+	roots, outside, missing []string
+	// The turn the last of those replies was written in, and the turn Orbit queued to have the agent fix one
+	// (takeSelfFix): a reply written in that turn is not fixed again.
+	turnID, selfFixTurnID string
+}
+
+// remember keeps the links a reply made that could not be attached, for replyFileCorrection.
+func (a *replyAttachmentIDs) remember(turnID string, roots, outside, missing []string) {
+	if len(outside) == 0 && len(missing) == 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.turnID = turnID
+	a.roots = roots
+	a.outside = appendMissingStrings(a.outside, outside)
+	a.missing = appendMissingStrings(a.missing, missing)
+}
+
+func appendMissingStrings(have, add []string) []string {
+	for _, s := range add {
+		found := false
+		for _, h := range have {
+			found = found || h == s
+		}
+		if !found {
+			have = append(have, s)
+		}
+	}
+	return have
+}
+
+// takeCorrection is the note for the agent's next turn (replyFileCorrection), once: "" when its replies since the
+// last turn linked nothing that could not be attached.
+func (a *replyAttachmentIDs) takeCorrection() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	note := replyFileCorrection(a.roots, a.outside, a.missing)
+	a.outside, a.missing = nil, nil
+	return note
+}
+
+// selfFix is what the agent is told in a turn of its own, queued as the turn that linked the files ends
+// (requestReplyFileSelfFix): replyFileCorrection, and how to answer it. "" when turnID's replies linked nothing that
+// could not be attached, and when turnID is itself the turn that answered such a note: one that fails again ends
+// with the line under its reply, and the agent hears of it at its next turn.
+func (a *replyAttachmentIDs) selfFix(turnID string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if turnID == "" || a.turnID != turnID || turnID == a.selfFixTurnID {
+		return ""
+	}
+	note := replyFileCorrection(a.roots, a.outside, a.missing)
+	if note == "" {
+		return ""
+	}
+	// The uploads directory is the second root (replyFileRoots): a copy there stays out of the project's own files.
+	where := ""
+	if len(a.roots) > 1 {
+		where = " Prefer `" + a.roots[1] + "`, which is outside the project's files."
+	}
+	return strings.TrimSuffix(note, "]") + where +
+		" Do it now, then reply with the corrected links only: do not repeat the rest of your reply. If a file does not exist anywhere, say so in one line.]"
+}
+
+// selfFixQueued records that the control plane queued fixTurnID to answer selfFix: the agent has been told, so the
+// next turn's correction says nothing of these links.
+func (a *replyAttachmentIDs) selfFixQueued(fixTurnID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.selfFixTurnID = fixTurnID
+	a.outside, a.missing = nil, nil
+}
+
+// replyFileCorrection is what the agent is told at the start of its next turn when a reply linked a file the runner
+// could not attach (design D5): the reply-files paragraph is one sentence, and this says the rest where it applies,
+// naming the path and the directories that work. "" when there is nothing to correct.
+func replyFileCorrection(roots, outside, missing []string) string {
+	if len(outside) == 0 && len(missing) == 0 {
+		return ""
+	}
+	quote := func(paths []string) string {
+		names := make([]string, len(paths))
+		for i, p := range paths {
+			names[i] = "`" + p + "`"
+		}
+		return strings.Join(names, ", ")
+	}
+	var parts []string
+	if len(outside) > 0 {
+		parts = append(parts, quote(outside)+" is outside the directories a reply can link from")
+	}
+	if len(missing) > 0 {
+		parts = append(parts, quote(missing)+" does not exist")
+	}
+	return "[Orbit: your last reply linked a file the user cannot open: " + strings.Join(parts, "; ") + ". Only a file inside " +
+		quote(roots) + " is attached: copy it into one of them and link the copy.]"
+}
+
+// withReplyFileCorrection is text as the engine is to read it: led by the correction, when there is one.
+func withReplyFileCorrection(text, note string) string {
+	switch {
+	case note == "":
+		return text
+	case text == "":
+		return note
+	}
+	return note + "\n\n" + text
+}
+
+// replyFileWakeQueued is the outcome of a reply-file wake the control plane filed as a turn.
+const replyFileWakeQueued = "ENQUEUED"
+
+// requestReplyFileSelfFix asks the control plane for a turn that has the agent put the files its reply linked where a
+// reply can carry them, as the turn that linked them is about to be reported complete: the completion then finds a
+// turn queued, the session stays running, and the person sees the files without sending another message. Until this,
+// the agent heard of such a link only at its next turn (takeCorrection), which the person had to start.
+//
+// Only for a turn that succeeded, in a session whose agent may write: one in plan mode cannot copy a file, and a
+// scheduled check-only run changes nothing. A stopped, failed or shell turn asks for nothing, nor does a runner on
+// its way down. Anything but a queued turn (an older control plane's 404 among them) leaves the memo as it was, so
+// the next turn's correction still says it.
+func requestReplyFileSelfFix(memo *replyAttachmentIDs, job *ClaimedSession, req TurnCompleteRequest, stopping bool,
+	wake func(turnID, message string) (replyFileWakeReceipt, error)) {
+	if memo == nil || job == nil || stopping || req.Status != stSucceeded || req.Subtype == "shell" ||
+		job.Agent.PermissionMode == "plan" || job.Agent.ScheduledCheckOnly {
+		return
+	}
+	note := memo.selfFix(req.TurnID)
+	if note == "" {
+		return
+	}
+	receipt, err := wake(req.TurnID, note)
+	if err != nil {
+		logln("could not queue a turn to fix the reply files of", job.SessionID+":", err)
+		return
+	}
+	if receipt.Outcome != replyFileWakeQueued {
+		return
+	}
+	logln("queued a turn for", job.SessionID, "to fix the files its reply linked:", receipt.TurnID)
+	memo.selfFixQueued(receipt.TurnID)
+}
+
+// leadWithReplyFileCorrection is text, a message's words as its engine is to read them, led by the correction when
+// the session's replies since its last turn linked a file that could not be attached: what Claude's loop does where
+// it feeds a message (runClaudeSessionProcess), for the engines whose prompts are built elsewhere. Only a message
+// is led: a steer joins a turn already running, and a SubAgent's prompt, built by the same functions for a session
+// of the same id, is no turn of the inbox and has no kind. A session with no memo, which only a running supervisor
+// keeps, is told nothing.
+func leadWithReplyFileCorrection(sessionID string, resp *RunInboxResponse, text string) string {
+	if resp.Kind != "message" {
+		return text
+	}
+	memo, ok := replyFileMemos.Load(sessionID)
+	if !ok {
+		return text
+	}
+	return withReplyFileCorrection(text, memo.(*replyAttachmentIDs).takeCorrection())
+}
+
+// replyFileMemos is each running session's replyAttachmentIDs: the flush that attaches a reply's files and the loop
+// that feeds the agent its next message are different functions of one session, and share this.
+var replyFileMemos sync.Map
+
+func replyFilesOf(sessionID string) *replyAttachmentIDs {
+	memo, _ := replyFileMemos.LoadOrStore(sessionID, newReplyAttachmentIDs())
+	return memo.(*replyAttachmentIDs)
 }
 
 func newReplyAttachmentIDs() *replyAttachmentIDs {
@@ -121,7 +307,18 @@ func (a *replyAttachmentIDs) uploader(t *Transport, sessionID string) artifactUp
 		if cached {
 			return id, nil
 		}
-		id, err := t.uploadSessionAttachmentFile(ctx, sessionID, file, mimeType, filepath.Base(path))
+		var err error
+		for attempt := 1; ; attempt++ {
+			id, err = t.uploadSessionAttachmentFileWithin(ctx, replyAttachmentUploadTimeout, sessionID, file, mimeType, filepath.Base(path))
+			var netErr net.Error
+			if err == nil || attempt == replyAttachmentUploadAttempts || ctx.Err() != nil || !errors.As(err, &netErr) {
+				break
+			}
+			logln("assistant attachment upload of", path, "failed, trying again:", err)
+			if _, err = file.Seek(0, io.SeekStart); err != nil {
+				break
+			}
+		}
 		if err != nil {
 			return "", err
 		}

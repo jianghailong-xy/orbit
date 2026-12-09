@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { underEveryDrivePrefix } from '../drive/drive-routes';
 
 /**
  * The tenant isolation census (docs/google-sign-in-design.md §5.6, §11 T1). Orbit keeps accounts
@@ -36,6 +37,7 @@ export interface Tenant {
   deviceUserCode: string;
   /** An `orbit login` request this account approved. */
   cliLoginUserCode: string;
+  feishuSetupUserCode: string;
   /** A phone registered for the account's pushes: its token, and the key its registration answered. */
   deviceToken: string;
   deviceRegistrationId: string;
@@ -105,6 +107,8 @@ export interface Tenant {
   sharedPoolPersonId: string;
   watchId: string;
   watchDeliveryId: string;
+  /** A scheduled task of the account's, paused so that it never comes due while the census runs. */
+  scheduleId: string;
   wikiSpaceId: string;
   wikiEntryId: string;
   wikiChangesetId: string;
@@ -135,6 +139,26 @@ export interface Tenant {
   adminSubjectId: string;
   adminSubjectTokenId: string;
   adminProviderId: string;
+  /**
+   * The account's drive (docs/drive-technical-design.md §4.1): a folder, a file in it with a replaced
+   * version in Trash, and a Trash group of a deleted file.
+   */
+  driveFolderId: string;
+  driveFileId: string;
+  driveVersionId: string;
+  driveTrashGroupId: string;
+  /** An upload in progress (OWNER_UPLOAD staging) with no chunks yet. */
+  driveUploadId: string;
+  /** An agent's directory sync this account's runner opened. */
+  driveSyncId: string;
+  /**
+   * A Drive chat (drive/drive-chat-changes.ts): the session, a group of its changes made, a group held for Apply (both
+   * empty, so A's own Undo and Apply change nothing in its drive), and an overwrite question of two files of its own.
+   */
+  driveChatId: string;
+  driveChatGroupId: string;
+  driveChatHeldGroupId: string;
+  driveChatQuestionId: string;
   /** Objects a destructive route takes away, one each, so that no other case loses its own. */
   spare: {
     accessTokenId: string;
@@ -161,6 +185,17 @@ export interface Tenant {
     guestUserId: string;
     listId: string;
     taskId: string;
+    /** A drive file the owner moves to Trash, a replaced version deleted for good, and Trash groups deleted and restored. */
+    driveEntryId: string;
+    driveVersionId: string;
+    driveTrashGroupId: string;
+    driveRestoreGroupId: string;
+    /** A Trash group whose one item the owner restores on its own, and that item. */
+    driveRestoreItemGroupId: string;
+    driveRestoreItemEntryId: string;
+    /** An empty upload that completes, and one that is abandoned. */
+    driveCompleteUploadId: string;
+    driveAbandonUploadId: string;
   };
 }
 
@@ -189,6 +224,24 @@ export interface TenantCase {
 
 /** The path parameters a route template names: `GET /tasks/:id/comments/:commentId` → id, commentId. */
 export const paramsOf = (route: string): string[] => [...route.matchAll(/:(\w+)/g)].map((m) => m[1]);
+
+/**
+ * The /documents aliases of the Drive cases that spend a spare of A's: a delete or a restore that A's own request uses
+ * up, so a second run of it under /documents finds nothing left to answer. Read by hand instead (TENANT_ISOLATION_BY_HAND).
+ */
+const DRIVE_SPARE_SPENDING_ALIASES: Readonly<Record<string, string>> = {
+  'DELETE /documents/entries/:id': 'drive/drive.service.ts:1097 (moveToTrash)',
+  'POST /documents/uploads/:id/complete': 'drive/drive-uploads.service.ts:92 (complete)',
+  'DELETE /documents/uploads/:id': 'drive/drive-uploads.service.ts:153 (abandon)',
+  'DELETE /documents/versions/:id': 'drive/drive.service.ts:1386 (deleteVersion)',
+  'POST /documents/trash/groups/:id/restore': 'drive/drive.service.ts:1203 (restoreGroup)',
+  'DELETE /documents/trash/groups/:id': 'drive/drive.service.ts:1364 (deleteGroup)',
+  'POST /documents/trash/groups/:id/items/:entryId/restore': 'drive/drive.service.ts:1278 (restoreItem)',
+};
+
+/** Cases keyed `METHOD /drive/…`, each held under /drive and under its /documents alias (drive/drive-routes.ts). */
+const driveUnderEveryPrefix = <T>(cases: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(Object.entries(cases).flatMap(([key, c]) => underEveryDrivePrefix(key).map((route) => [route, c])));
 
 const workspaceRoutes = (prefix: 'agents' | 'workspaces', ruleOf: (t: Tenant) => string, spareOf: (t: Tenant) => string) => ({
   [`GET /${prefix}/:id`]: { request: (of: Tenant) => ({ params: { id: of.workspaceId } }) },
@@ -222,6 +275,9 @@ const graphCursor = (ownerId: string, focusTaskId: string, anchorTaskId = focusT
     direction: 'prerequisites',
   })).toString('base64url');
 
+/** The id of the bg_run job every census session has running (tenant-isolation-fixtures.ts). */
+export const TENANT_ISOLATION_BG_JOB_ID = 'bgj_0a0b0c0d0e0f';
+
 /** A completion-evidence envelope, as a run submits one. */
 export const evidence = (claim: string) => ({
   claim,
@@ -248,6 +304,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
   'DELETE /admin/users/:id': { request: (of) => ({ params: { id: of.spare.adminSubjectId } }) },
   'PATCH /admin/users/:id/role': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { role: 'ADMIN' } }) },
+  // Followed from /role and /disabled (same AdminController, same admin-only guard): the subject is an enabled member whose
+  // quota the administrator sets; mode DEFAULT is already what the account has, so it is answered as it is and nothing is written.
+  'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -259,6 +318,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
   'PATCH /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.feishuChatRouteId }, body: { maxConcurrentSessions: 3 } }) },
   'DELETE /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.spare.feishuChatRouteId } }) },
+  // Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): once decided by one account, another
+  // account sees 404 (same as an unknown code).
+  'GET /integrations/feishu/setup-sessions/:userCode': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
+  'POST /integrations/feishu/setup-sessions/:userCode/approve': {
+    request: (of) => ({ params: { userCode: of.feishuSetupUserCode }, body: { appSecret: 'census-secret' } }),
+  },
+  'POST /integrations/feishu/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403
@@ -266,6 +332,16 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /admin/wiki/users/:id/spaces': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   'POST /admin/wiki/spaces/:id/plan/build': { request: (of) => ({ params: { id: of.wikiSpaceId }, body: { reason: 'the census' } }) },
   'DELETE /admin/providers/:id': { request: (of) => ({ params: { id: of.spare.adminProviderId } }) },
+  // The model tier table is the server's, not an account's: a member is refused. Rows 1 and 14 of migration 2143.
+  'PATCH /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' }, body: { name: 'renamed by the census' } }) },
+  'DELETE /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-058d-7b38-8ba2-ed7b3d7c1f86' } }) },
+  // The adaptive tiers' actions and history on a row (docs/model-tier-adaptive-design.md §7.4): the same table, so a
+  // member is refused before any of them reads the row. Row 1 again.
+  'GET /admin/model-tiers/:id/history': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/undo': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/lock': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/unlock': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/put-back': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
 
   // ── workspaces, under both of their names ────────────────────────────────────────────────────
   ...workspaceRoutes('agents', (t) => t.agentRuleId, (t) => t.spare.agentId),
@@ -276,12 +352,67 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 
   // ── attachments ──────────────────────────────────────────────────────────────────────────────
   'GET /attachments/:id': { request: (of) => ({ params: { id: of.attachmentId } }) },
+  'GET /attachments/:id/folder': { request: (of) => ({ params: { id: of.attachmentId } }) },
   'DELETE /attachments/:id': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
   'PUT /attachments/:id/pin': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
   'DELETE /attachments/:id/pin': { request: (of) => ({ params: { id: of.spare.attachmentId } }) },
   'GET /attachments/usage/projects/:id/files': { request: (of) => ({ params: { id: of.projectId } }) },
   'GET /attachments/usage/tasks/:id/files': { request: (of) => ({ params: { id: of.taskId } }) },
   'DELETE /attachments/:id/everywhere': { request: (of) => ({ params: { id: of.spare.storedFileId } }) },
+
+  // ── Drive (docs/drive-technical-design.md §4.1, §4.4): every read and write by (id, owner) ──────────
+  ...driveUnderEveryPrefix({
+    'GET /drive/entries/:id': { request: (of) => ({ params: { id: of.driveFileId } }) },
+    'GET /drive/syncs/:id': { request: (of) => ({ params: { id: of.driveSyncId } }) },
+    'POST /drive/syncs/:id/handled': { request: (of) => ({ params: { id: of.driveSyncId } }) },
+    'POST /drive/syncs/:id/fix': { request: (of) => ({ params: { id: of.driveSyncId } }) },
+    'PATCH /drive/entries/:id': { request: (of) => ({ params: { id: of.driveFileId }, body: { name: 'renamed by the census.txt' } }) },
+    'POST /drive/entries/:id/share-check': { request: (of) => ({ params: { id: of.driveFileId } }) },
+    'GET /drive/entries/:id/versions': { request: (of) => ({ params: { id: of.driveFileId } }) },
+    'GET /drive/entries/:id/content': { request: (of) => ({ params: { id: of.driveFileId } }) },
+    'GET /drive/versions/:id/content': { request: (of) => ({ params: { id: of.driveVersionId } }) },
+    'GET /drive/uploads/:id': { request: (of) => ({ params: { id: of.driveUploadId } }) },
+    // An empty body is answered 400 for A (a chunk holds at least one byte): not a 404, and B is refused before anything else is read.
+    'PUT /drive/uploads/:id/chunks/:idx': {
+      request: (of) => ({ params: { id: of.driveUploadId, idx: 0 }, headers: { 'x-orbit-chunk-sha256': 'a'.repeat(64) } }),
+    },
+    // As a copy: the owner's own restore leaves the version in Trash for the cases after it.
+    'POST /drive/versions/:id/restore': { request: (of) => ({ params: { id: of.driveVersionId }, body: { as: 'COPY' } }) },
+    'GET /drive/trash/groups/:id': { request: (of) => ({ params: { id: of.driveTrashGroupId } }) },
+    'POST /drive/entries/:id/download-link': { request: (of) => ({ params: { id: of.driveFileId } }) },
+    // A Drive chat's changes and questions, found by (session, owner) and then by the group or question under that
+    // session. A's own Undo, Apply and answer are made once; the alias's second one is a 409, which is not a refusal.
+    'GET /drive/chats/:sessionId/groups': { request: (of) => ({ params: { sessionId: of.driveChatId } }) },
+    'GET /drive/chats/:sessionId/groups/:groupId': {
+      request: (of) => ({ params: { sessionId: of.driveChatId, groupId: of.driveChatGroupId } }),
+      nested: ['groupId'],
+    },
+    'POST /drive/chats/:sessionId/groups/:groupId/undo': {
+      request: (of) => ({ params: { sessionId: of.driveChatId, groupId: of.driveChatGroupId } }),
+      nested: ['groupId'],
+    },
+    'POST /drive/chats/:sessionId/groups/:groupId/apply': {
+      request: (of) => ({ params: { sessionId: of.driveChatId, groupId: of.driveChatHeldGroupId } }),
+      nested: ['groupId'],
+    },
+    'GET /drive/chats/:sessionId/questions': { request: (of) => ({ params: { sessionId: of.driveChatId } }) },
+    'POST /drive/chats/:sessionId/questions/:questionId': {
+      request: (of) => ({ params: { sessionId: of.driveChatId, questionId: of.driveChatQuestionId }, body: { choice: 'KEEP_BOTH' } }),
+      nested: ['questionId'],
+    },
+  }),
+  // Each of these spends a spare of A's, so it is held under /drive alone; its /documents alias is read by hand
+  // (DRIVE_SPARE_SPENDING_ALIASES).
+  'DELETE /drive/entries/:id': { request: (of) => ({ params: { id: of.spare.driveEntryId } }) },
+  'POST /drive/uploads/:id/complete': { request: (of) => ({ params: { id: of.spare.driveCompleteUploadId } }) },
+  'DELETE /drive/uploads/:id': { request: (of) => ({ params: { id: of.spare.driveAbandonUploadId } }) },
+  'DELETE /drive/versions/:id': { request: (of) => ({ params: { id: of.spare.driveVersionId } }) },
+  'POST /drive/trash/groups/:id/restore': { request: (of) => ({ params: { id: of.spare.driveRestoreGroupId } }) },
+  'DELETE /drive/trash/groups/:id': { request: (of) => ({ params: { id: of.spare.driveTrashGroupId } }) },
+  'POST /drive/trash/groups/:id/items/:entryId/restore': {
+    request: (of) => ({ params: { id: of.spare.driveRestoreItemGroupId, entryId: of.spare.driveRestoreItemEntryId } }),
+    nested: ['entryId'],
+  },
 
   // ── projects ─────────────────────────────────────────────────────────────────────────────────
   'GET /projects/:id': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -339,7 +470,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /projects/:id/start': {
     request: (of) => ({
       params: { id: of.projectId },
-      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null },
+      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null },
     }),
   },
   'GET /projects/:id/done-check': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -398,6 +529,11 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /projects/:id/integration': {
     request: (of) => ({ params: { id: of.projectId }, body: { exceptionEscalationSeconds: 900 } }),
   },
+  'GET /projects/:id/landing-policy': { request: (of) => ({ params: { id: of.projectId } }) },
+  'PATCH /projects/:id/landing-policy': {
+    request: (of) => ({ params: { id: of.projectId }, body: { policyText: 'the census' } }),
+  },
+  'GET /projects/:id/landings': { request: (of) => ({ params: { id: of.projectId } }) },
   'POST /projects/:id/coordinator': { request: (of, mine) => ({ params: { id: of.projectId }, body: { workspaceId: mine.workspaceId } }) },
   'POST /projects/:id/coordinator/replace': { request: (of) => ({ params: { id: of.projectId } }) },
   'GET /projects/:id/coordinator/status': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -536,8 +672,17 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /runners/:id/accounts/:engine/:account': {
     request: (of) => ({ params: { id: of.runnerId, ...of.runnerAccount } }),
   },
+  'DELETE /runners/:id/accounts/:engine/:account/set-default': {
+    request: (of) => ({ params: { id: of.runnerId, ...of.runnerAccount } }),
+  },
+  'POST /runners/:id/accounts/:engine/:account/set-default': {
+    request: (of) => ({ params: { id: of.runnerId, ...of.runnerAccount } }),
+  },
   'POST /runners/:id/accounts/:engine/default/restore': {
     request: (of) => ({ params: { id: of.runnerId, engine: of.runnerAccount.engine } }),
+  },
+  'POST /runners/:id/accounts/:engine/default/sign-out': {
+    request: (of) => ({ params: { id: of.runnerId, engine: of.runnerAccount.engine }, body: { force: true } }),
   },
   'POST /runners/:id/attention/:kind/fix': {
     request: (of) => ({ params: { id: of.runnerId, kind: 'installFailed' }, body: { engine: 'codex' } }),
@@ -593,6 +738,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // ── sessions ─────────────────────────────────────────────────────────────────────────────────
   'GET /sessions/:id': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/compact': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'GET /sessions/:id/task-moves': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /sessions/:id/task-moves/decision': {
+    request: (of) => ({
+      params: { id: of.sessionId },
+      body: { decision: 'DENY', moves: [{ handoffId: of.handoffId, crossingKey: 'a'.repeat(64) }] },
+    }),
+  },
   // A landing session's check output (contract §2.9 LS2): the subject the session belongs to is the
   // account's, and another account's session is the same 404 as one that does not exist.
   'GET /sessions/:id/landing/log': { request: (of) => ({ params: { id: of.landingSessionId } }) },
@@ -611,6 +763,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /sessions/:id/turns': { request: (of) => ({ params: { id: of.sessionId } }) },
   // A session's SubAgent runs (docs/subagent-design.md §6.4): B on A's session is 404 (SessionsService.listSubagentRuns).
   'GET /sessions/:id/subagents': { request: (of) => ({ params: { id: of.sessionId } }) },
+  // And the Orbit workflows they are calls of (docs/subagent-workflow-design.md §5.1): the same 404 (listWorkflowRuns).
+  'GET /sessions/:id/workflows': { request: (of) => ({ params: { id: of.sessionId } }) },
   'DELETE /sessions/:id/turns/:turnId': {
     request: (of) => ({ params: { id: of.sessionId, turnId: of.turnId } }),
     nested: ['turnId'],
@@ -653,6 +807,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // Another account's session is not B's to throw work away from, whatever B knows of it.
   'POST /sessions/:id/checkout/discard': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/adopt-branch': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /sessions/:id/merge-failure/dismiss': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/retry-message': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/retry-message': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
   'POST /sessions/:id/auto-retry': {
@@ -662,6 +817,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/complete': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/archive': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/restore': { request: (of) => ({ params: { id: of.sessionId } }) },
+  // Run now (sessions/run-now.ts): another account's queued message is not B's to put over A's runner's limit.
+  'POST /sessions/:id/run-now': { request: (of) => ({ params: { id: of.sessionId } }) },
+  // Start anyway (sessions/start-anyway.ts): another account's held session is not B's to start on A's full disk.
+  'POST /sessions/:id/start-anyway': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/pin': { request: (of) => ({ params: { id: of.sessionId } }) },
   'DELETE /sessions/:id/pin': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/move-targets': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -673,8 +832,15 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     nested: ['approvalId'],
   },
   'GET /sessions/:id/background': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'GET /sessions/:id/background/jobs/:jobId/tail': {
+    request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID } }),
+  },
+  'POST /sessions/:id/background/jobs/:jobId/stop': {
+    request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
+  },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'GET /sessions/:id/permission-mode-changes': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/search': { request: (of) => ({ params: { id: of.sessionId }, query: { q: 'census' } }) },
   'GET /sessions/:id/events/:seq/full': { request: (of) => ({ params: { id: of.sessionId, seq: of.eventSeq } }) },
   'POST /sessions/:id/events/:seq/translation/retry': { request: (of) => ({ params: { id: of.sessionId, seq: of.replyEventSeq } }) },
@@ -727,6 +893,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
   'POST /tasks/:id/dependency-graph/nodes': { request: (of) => ({ params: { id: of.taskId }, body: { taskIds: [of.taskId] } }) },
   'POST /tasks/:id/execute': { request: (of) => ({ params: { id: of.taskId }, body: {} }) },
+  'POST /tasks/:id/rerun-check': { request: (of) => ({ params: { id: of.taskId } }) },
   'GET /tasks/:id/progress': { request: (of) => ({ params: { id: of.taskId } }) },
   'POST /tasks/:id/progress': { request: (of) => ({ params: { id: of.taskId }, body: { phase: 'census' } }) },
   'GET /tasks/:id/share': { request: (of) => ({ params: { id: of.taskId } }) },
@@ -879,6 +1046,29 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'POST /sandboxes/:id/wake':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/extend':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/stop':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'GET /sandboxes/:id/history':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' and no line of its history (managed-runners/sandbox-control.ts:342 (history)); sandbox-usage.pg.spec.ts reads another account's sandbox both ways round, and sandbox-settings-wire.pg.spec.ts sends another account's sandbox at a web login over HTTP",
+  'DELETE /sandboxes/:id':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
+  ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
+    `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `
+    + 'DriveController is one class mounted under both prefixes (drive/drive.controller.ts:33, '
+    + `@Controller(DRIVE_ROUTE_PREFIXES)), so the alias reaches the same lookup by (id, owner), ${scoped}; the case `
+    + "spends a spare of A's, which a second run under /documents would find already spent"])),
+  // ── the owner's tier for a built-in engine's model (docs/subagent-design.md §7) ─────────────────────────
+  'PATCH /providers/builtin/:engine/model-tier':
+    'the path names an engine (claude, cursor, …), which every account shares, not an object of any account: the write '
+    + 'is one UPDATE of the caller\'s own user row (WHERE "id" = the caller, providers/providers.service.ts:793 '
+    + 'in setBuiltinModelTier), and the model is checked against the caller\'s own runners; no other account\'s row can be '
+    + 'named. subagent-settings.pg.spec.ts section 5 sets and clears it and reads the caller\'s preferences back',
   // ── the managed runner browser (docs/runner-browser-design.md §5, §6) ──────────────────────────────────
   'GET /runners/:id/browser':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
@@ -890,11 +1080,18 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + '(runner id, the caller) through its managed_runner row before anything is written, and another account\'s runner, '
     + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
     + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
-  // ── Still stuck (help center board 02 ②): the id is an Ask, which the census's fixture account has none of ──
+  'POST /runners/:id/browser/sign-in':
+    "behind the browser switch, which the census server leaves off. The owner's managed runner is read by (runnerId, ownerId) "
+    + 'before its sign-in is read or updated (managed-runners/browser-state.ts:177); login-runner-browser.pg.spec.ts sends it as another account.',
+  // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
+  'GET /help/ask/:id':
+    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:158, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+  'POST /help/ask/:id/messages':
+    'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:142, :146, :260); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
-    'the Ask is read by (id, the caller, help_ask set, not deleted) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:207, :238); help-ask-stuck.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:282, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/admin':
-    'the Ask is read by (id, the caller, help_ask set, not deleted) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task or hand-off row is written (help/help-ask.ts:207, :271); help-ask-stuck.pg.spec.ts "another account" sends it and counts both',
+    'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:300, :260); help-ask.pg.spec.ts "another account" sends it and counts both',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '
@@ -908,12 +1105,20 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // ── scheduled tasks (docs/scheduled-tasks-design.md §9.1) ─────────────────────────────────────────
   'GET /schedules/:id':
     "read by (id, the caller) and nothing else, 404 for another account's id (schedules/schedule-reads.service.ts:98)",
+  'GET /schedules/:id/change':
+    "the schedule is looked up by (id, ownerId) before reading any conversation or opening. Another account's schedule returns 404 "
+    + '(schedules/schedule-change-conversation.ts:76).',
+  'POST /schedules/:id/change':
+    'the same owner-scoped schedule lookup returns 404 before appending a turn or creating a session '
+    + '(schedules/schedule-change-conversation.ts:76).',
   'GET /schedules/:id/runs':
     "the schedule is counted by (id, the caller) first, 404 for another account's id (schedules/schedule-reads.service.ts:128)",
   'POST /schedules/:id/pause':
     "the schedule is read FOR UPDATE by (id, the caller) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
   'POST /schedules/:id/resume':
     "the schedule is read FOR UPDATE by (id, the caller) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
+  'POST /schedules/:id/rename':
+    "the schedule is read FOR UPDATE by (id, the caller) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:951)",
   'POST /schedules/:id/undo':
     "the schedule is read FOR UPDATE by (id, the caller) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
   'DELETE /schedules/:id':
@@ -930,7 +1135,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "the request is read FOR UPDATE by (id, the caller as its owner) and nothing else, 404 SCHEDULE_REQUEST_NOT_FOUND for another account's (schedules/schedules.service.ts:427)",
   'GET /sessions/:id/schedule-cards':
     "the session is read by (id, the caller) first, 404 for another account's (schedules/schedule-reads.service.ts:183), and the cards and records are read by the caller as owner",
-  // Settings → Storage's file lists (docs/orbit-files-design.md §2.10).
+  // Settings → Storage's file lists (docs/drive-design.md §2.10).
   'GET /attachments/usage/weeks/:week/files':
     'the week is a date, not an object: every row the list reads is filtered by the caller\'s owner_id, in the scope, in what is counted as holding it and in its totals, so another account\'s files never reach it (files/files.service.ts:963, :965, :1011); it writes nothing',
   // ── main checkout (0534) ──
@@ -957,6 +1162,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's",
   'GET /guest-sessions/:id/stream':
     "GuestInvitationGuard (session-guests/guest-invitation.guard.ts:24) reads the caller's live session_guest row on that session (session-guests/session-guests.service.ts:246) before the stream reads or subscribes to anything, and answers the one 404 without it, so a session B was never invited to — A's included — is refused as a status, not inside a 200; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. viewer-stream.pg.spec.ts sends the invited guest's and a stranger's",
+  'GET /guest-sessions/:id/turns':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. The turns are then read by (that session, external sender ORBIT_GUEST, the caller) only (session-guests/session-guests.service.ts readOwnTurns); session-guests.pg.spec.ts (3) reads them as the guest, another guest and a removed guest",
   'POST /guest-sessions/:id/attachments':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the image is then kept on that session only, naming the guest (session-guests/session-guests.service.ts uploadImage), and a turn names only the guest's own (guestImages; session-guests-images.pg.spec.ts)",
   'POST /guest-sessions/:id/turns':
@@ -967,6 +1174,10 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
   'POST /guest-sessions/:id/prompt-optimizations':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:313) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests-optimizer.pg.spec.ts sends a stranger's, a removed guest's, a guest who left and a guest of a session in the Trash; the day's count is then written on that guest's own row only, and the optimizer reads only that session's shared turns (getSharedTurnEvents)",
+  'POST /guest-sessions/:id/turns/:turnId/translation/retry':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
+  'POST /guest-sessions/:id/turns/:turnId/translation/send-as-written':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
   'POST /guest-sessions/:id/leave':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's",
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
@@ -984,17 +1195,39 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/done':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270); owner-requests.pg.spec.ts (f) sends it',
   'POST /owner-requests/:id/secret':
-    'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and the grant takes its runner and session from that row, never from the body (owner-requests/owner-secrets.service.ts:244); owner-secrets.pg.spec.ts (h) sends it',
+    'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and the grant takes its runner and session from that row, never from the body (owner-requests/owner-secrets.service.ts:249); owner-secrets.pg.spec.ts (h) sends it',
   'POST /owner-requests/:id/secret/cancel':
-    'the grant is written by (request id, the caller) only; when that matched nothing the request is counted by (id, the caller), 404 for another account\'s (owner-requests/owner-secrets.service.ts:314); owner-secrets.pg.spec.ts (h) sends it',
+    'the grant is written by (request id, the caller) only; when that matched nothing the request is counted by (id, the caller), 404 for another account\'s (owner-requests/owner-secrets.service.ts:328); owner-secrets.pg.spec.ts (h) sends it',
   'POST /owner-requests/:id/secret/revoke':
-    'the grant is read and written by (request id, the caller) only, 404 for another account\'s (owner-requests/owner-secrets.service.ts:332); owner-secrets.pg.spec.ts (h) sends it',
+    'the grant is read and written by (request id, the caller) only, 404 for another account\'s (owner-requests/owner-secrets.service.ts:347); owner-secrets.pg.spec.ts (h) sends it',
   'PUT /account-secrets/:id':
-    'written by (id, the caller) only, and 404 when that matched nothing (owner-requests/owner-secrets.service.ts:404); owner-secrets.pg.spec.ts (h) sends another account\'s',
+    'written by (id, the caller) only, and 404 when that matched nothing (owner-requests/owner-secrets.service.ts:455); owner-secrets.pg.spec.ts (h) sends another account\'s',
   'DELETE /account-secrets/:id':
-    'deleted by (id, the caller) only, and 404 when that matched nothing (owner-requests/owner-secrets.service.ts:412); owner-secrets.pg.spec.ts (h) sends another account\'s',
+    'read FOR UPDATE by (id, the caller) only, 404 when that matched nothing, before anything is written; the copies revokeCopies ends are read by (that id, the caller) (owner-requests/owner-secrets.service.ts:470); owner-secrets.pg.spec.ts (h) sends another account\'s',
+  'POST /account-health/:id/check':
+    'the pressed row is read inside the one UPDATE by (id, owner = the caller, still live), so another account\'s id matches no row, clears nothing, and the controller answers 404 for the zero it returns (providers/account-health.service.ts:206, providers/account-health.controller.ts:90); account-health-check-again.pg.spec.ts (3) presses another owner\'s row and finds it still blocked. The census Tenant holds no account_health row to aim at, so no case is stood up here',
+  'POST /account-secrets/grants/:id/revoke':
+    'the grant is read by (id, the caller) only, 404 for another account\'s, and its request is then revoked by (request id, the caller) (owner-requests/owner-secrets.service.ts:828); owner-secrets.pg.spec.ts (k) sends another account\'s',
   'POST /owner-requests/:id/create-wiki':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:306); the wiki is made under the caller\'s account through wiki.createSpace from that row\'s repository and workspace, never from the body, and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:521)',
+  'POST /owner-requests/:id/apply':
+    'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and its runner is then read FOR UPDATE by (the id its change_spec names, the caller), 404 when that finds nothing, before anything is written; the body carries only the value, never a runner (owner-requests/owner-requests.service.ts:897, owner-requests/owner-requests.service.ts:931); owner-request-change.pg.spec.ts (11) sends another account\'s',
+  'POST /owner-requests/:id/apply-settings':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
+  'POST /owner-requests/:id/git-identity':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
+  'POST /owner-requests/:id/reopen-project':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
+  'POST /owner-requests/:id/apply-landing-policy':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:956); the project locked and policy written is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:972), never one the body names, and the card settles by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:1015)',
+  'POST /projects/:id/landings/candidates':
+    'reads project strictly by (projectId, caller) first (projects/landing-candidate.service.ts:183), validates any acting X-Orbit-Session-Id is that project\'s active coordinator session, validates all referenced taskIds strictly by (id, ownerId, projectId) answering 404 for another account\'s task or project, and validates every source commit against holding/staging refs of this project before creating the candidate; stage-task-fluid-topology.pg.spec.ts exercises coordinator/owner submission and cross-tenant boundaries',
+  'POST /projects/:id/landings/:candidateId/approve':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:543); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/decline':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:708); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/cancel':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':
@@ -1126,6 +1359,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // The default workspace of the owner's Feishu direct messages (docs/feishu-bot-design.md §7.3): the workspace is read
   // before the app, so A's is answered as one that names nothing (404) and nothing is written.
   'PATCH /integrations/feishu body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
+  // The workspace sessions other people start open in (§14.1, owner channel): read before the app, so A's is answered as
+  // one that names nothing (404) and nothing is written. Saved as Only you, so the census opens the bot to nobody.
+  'PUT /integrations/feishu/access body workspaceId': {
+    request: (of) => ({ params: {}, body: { mode: 'OWNER_ONLY', workspaceId: of.workspaceId } }),
+  },
 
   ...workspaceFieldCases('agents'),
   ...workspaceFieldCases('workspaces'),
@@ -1191,7 +1429,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({
       params: { id: mine.projectId },
       body: {
-        criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+        criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null,
         requestId: of.openItemId,
       },
     }),
@@ -1204,6 +1442,46 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   },
   'GET /projects/:id/tasks/page query parentId': {
     request: (of, mine) => ({ params: { id: mine.projectId }, query: { parentId: of.projectTaskId } }),
+  },
+
+  // ── Drive: a folder named in B's own request ─────────────────────────────────────────────
+  'POST /share-links body driveEntryId': {
+    request: (of) => ({ params: {}, body: { kind: 'DRIVE_FILE', driveEntryId: of.driveFileId } }),
+  },
+  ...driveUnderEveryPrefix({
+    'GET /drive/entries query parentId': { request: (of) => ({ params: {}, query: { parentId: of.driveFolderId } }) },
+    'GET /drive/trash/groups/:id query parentId': {
+      request: (of, mine) => ({ params: { id: mine.driveTrashGroupId }, query: { parentId: of.driveFolderId } }),
+    },
+    'POST /drive/folders body parentId': { request: (of) => ({ params: {}, body: { parentId: of.driveFolderId, name: 'census folder' } }) },
+    'POST /drive/uploads body parentId': { request: (of) => ({ params: {}, body: { parentId: of.driveFolderId, name: 'census.bin', size: 1 } }) },
+    'POST /drive/uploads body dropRootId': {
+      request: (of, mine) => ({ params: {}, body: { parentId: mine.driveFolderId, name: 'census.bin', size: 1, relativePath: 'Dir/census.bin', dropRootId: of.driveFolderId } }),
+    },
+    'POST /drive/entries/:id/download-link body versionId': {
+      request: (of, mine) => ({ params: { id: mine.driveFileId }, body: { versionId: of.driveVersionId } }),
+    },
+    'PATCH /drive/entries/:id body parentId': {
+      request: (of, mine) => ({ params: { id: mine.driveFileId }, body: { parentId: of.driveFolderId } }),
+    },
+    // A Drive chat named into another account's workspace: the body's workspaceId is accepted and ignored (every new chat
+    // runs in the account's own Drive-chat workspace, docs/drive-chat-runs-on-cloud.md S3), so A's is never read or written.
+    'POST /drive/chats body workspaceId': {
+      request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId, text: 'from the census', clientTurnId: CENSUS_CHAT_TURN } }),
+    },
+    // Its first message sent with another account's upload: no such file for this one, as for a new session.
+    'POST /drive/chats body attachmentIds': {
+      request: (of, mine) => ({
+        params: {},
+        body: { workspaceId: mine.workspaceId, text: 'from the census', clientTurnId: CENSUS_CHAT_TURN, attachmentIds: [of.attachmentId] },
+      }),
+    },
+  }),
+
+  // A schedule's change conversation opened with another account's upload: no such file for this one, as for a new
+  // session, and no conversation is opened.
+  'POST /schedules/:id/change body attachmentIds[]': {
+    request: (of, mine) => ({ params: { id: mine.scheduleId }, body: { text: 'from the census', attachmentIds: [of.attachmentId] } }),
   },
 
   // ── providers, phones, runners ───────────────────────────────────────────────────────────────
@@ -1249,7 +1527,17 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'GET /sessions query tagId': { request: (of) => ({ params: {}, query: { tagId: of.tagId } }) },
   'GET /sessions query agentId': { request: (of) => ({ params: {}, query: { agentId: of.workspaceId } }) },
   'GET /sessions query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
+  'GET /sessions/search query folderId': { request: (of) => ({ params: {}, query: { folderId: of.folderId } }) },
+  'GET /sessions/listing query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
+  'GET /sessions/listing query folderId': {
+    request: (of, mine) => ({ params: {}, query: { workspaceId: mine.workspaceId, folderId: of.folderId } }),
+  },
   'GET /sessions query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The free-model trial's eligibility read: the runner is looked up among the caller's own, so A's answers 404 as one
+  // that names nothing does (free-model-trial/free-model-trial.ts).
+  'GET /free-model-trial query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The workspace it may be asked about is looked up among the caller's own the same way.
+  'GET /free-model-trial query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   // The attempt a landing page names: B reads its own landing with A's job in the query, and is
   // answered as if it named nothing — the job is resolved within that landing and nowhere else.
   'GET /sessions/:id/landing/log query jobId': {
@@ -1293,6 +1581,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'GET /sessions/imported query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'GET /sessions/compact query parentSessionId': { request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }) },
   'POST /sessions/remove-imported body workspaceId': { request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId } }) },
+  'DELETE /sessions/trash query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'POST /share-links/turn-off body shareLinkIds[]': { request: (of) => ({ params: {}, body: { shareLinkIds: [of.spare.shareLinkId] } }) },
 
   // ── task lists and tasks ─────────────────────────────────────────────────────────────────────
@@ -1410,6 +1699,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of) => ({ params: {}, query: { decidingSessionId: of.sessionId } }),
   },
   'GET /tasks/model-routing/report query agentId': { request: (of) => ({ params: {}, query: { agentId: of.workspaceId } }) },
+  'GET /tasks/model-routing/report/subagents query agentId': {
+    request: (of) => ({ params: {}, query: { agentId: of.workspaceId } }),
+  },
   'POST /tasks/batch-assign body taskIds[]': {
     request: (of, mine) => ({ params: {}, body: { taskIds: [mine.taskId, of.taskId], assigneeId: mine.workspaceId } }),
   },
@@ -1446,10 +1738,6 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'POST /wiki/spaces/:id/maintenance/probe body workspaceId': {
     request: (of, mine) => ({ params: { id: mine.wikiSpaceId }, body: { workspaceId: of.workspaceId } }),
   },
-  // An Ask on another account's machine: no such machine for this one (HelpAsk.create).
-  'POST /help/ask body runnerId': {
-    request: (of) => ({ params: {}, body: { content: 'from the census', runnerId: of.runnerId, engine: 'claude' } }),
-  },
   // A chat named into another account's workspace: no such workspace for this one (WikiChat.chosenWorkspace).
   'POST /wiki/spaces/:id/chats body workspaceId': {
     request: (of, mine) => ({
@@ -1469,6 +1757,14 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'PATCH /wiki/spaces/:id body chat.workspaceId': {
     request: (of, mine) => ({ params: { id: mine.wikiSpaceId }, body: { chat: { workspaceId: of.workspaceId } } }),
   },
+  // A batch answer naming another account's move from the caller's own session: the rows are read by
+  // (id, the caller) before anything is locked or written, so it is the 404 of a move that does not exist.
+  'POST /sessions/:id/task-moves/decision body moves[].handoffId': {
+    request: (of, mine) => ({
+      params: { id: mine.sessionId },
+      body: { decision: 'DENY', moves: [{ handoffId: of.handoffId, crossingKey: 'a'.repeat(64) }] },
+    }),
+  },
   'POST /wiki/changesets/:id/decide body decisions[].opId': {
     request: (of, mine) => ({
       params: { id: mine.wikiChangesetId },
@@ -1479,10 +1775,16 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'PUT /admin/model-tiers/order body ids[]':
+    "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
+  'GET /sandboxes query runsForSessionId':
+    "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':
     "handed to SessionsService.create, which reads the workspace by (id, the caller) and refuses one that is not the caller's before anything is written (sessions/sessions.service.ts:1244), as POST /sessions body workspaceId",
+  'POST /schedules/chat body workspaceId':
+    "the open page chat is looked up by (ownerId, workspaceId), so another account's workspace finds none; the create is then SessionsService.create, which refuses a workspace that is not the caller's before anything is written (schedules/schedule-page-chat.ts:58), as POST /schedules/drafts body workspaceId; schedule-page-chat.pg.spec.ts sends another account's",
   'POST /workspaces/:id/main-checkout/actions body targetSessionId':
     'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
   'POST /workspaces/:id/main-checkout/actions body initiatedFromSessionId':
@@ -1502,7 +1804,7 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /tasks/batch-create body tasks[].fork.sessionId':
     'refused 403 whatever it names: the browser door has no calling session, and a fork is only ever of the session making the call (tasks/task-fork.ts:117); task-session-fork.pg.spec.ts sends one from the owner door',
   'POST /owner-requests/:id/secret body savedSecretId':
-    'read by (id, the caller) before anything is written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:217); owner-secrets.pg.spec.ts (h) sends another account\'s',
+    'read by (id, the caller) before anything is written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:222); owner-secrets.pg.spec.ts (h) sends another account\'s',
   'POST /tasks/:id/execute body triggerId':
     'an idempotency key the caller makes up for one press, not a thing it names: it keys only the caller\'s own '
     + 'run receipt, (owner_id, action_kind, request_token) — tasks.service.ts:12779',
@@ -1521,4 +1823,10 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /tasks/:taskId/owner-confirmation body reviewRecordId':
     'never looked up on its own: compared with the current review of the caller\'s own task\'s request — '
     + 'owner-confirmation-review.ts:788 and :820; another account\'s record is stale like any other id',
+  'GET /projects/:id/landings query candidateId':
+    'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /projects/:id/landings/candidates body taskIds':
+    'queried strictly under (id, ownerId, projectId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',
 };

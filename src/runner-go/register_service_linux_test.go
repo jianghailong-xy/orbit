@@ -324,7 +324,8 @@ func TestUnregisterFinishesAServiceLeftWithNoConfig(t *testing.T) {
 
 // Under sudo someone asked for a running service with root in hand. A service step that cannot get root
 // again, with no terminal and a sudo that wants a password, is no finished setup, and register says so
-// and exits 1. Nobody's sudo is involved in a plain account's registration, which ends as it did.
+// and exits 1, with no user unit in its place. A plain account's registration gets one instead
+// (TestRegisterWithoutSudoInstallsAUserUnit).
 func TestRegisterUnderSudoCountsAServiceItCouldNotInstallAsNotOnline(t *testing.T) {
 	account := &user.User{Uid: "4242", Gid: "4242", Username: "c2b", Name: "c2b", HomeDir: t.TempDir()}
 	cp := newRegisterStub(t)
@@ -348,8 +349,6 @@ func TestRegisterUnderSudoCountsAServiceItCouldNotInstallAsNotOnline(t *testing.
 		want                 registerOutcome
 	}{
 		{"handed off", "root", "1", serviceNotOnline},
-		{"root's own sudo -u", "root", "", registeredOnly},
-		{"a plain account", "", "", registeredOnly},
 	} {
 		t.Setenv("SUDO_USER", tc.sudoUser)
 		t.Setenv(sudoHandOffMark, tc.mark)
@@ -361,5 +360,97 @@ func TestRegisterUnderSudoCountsAServiceItCouldNotInstallAsNotOnline(t *testing.
 		if wantLine := "✗ Could not start the background service: installing the systemd service needs root, and c2b has no sudo that works without a terminal: run this at a terminal"; !strings.Contains(out, wantLine) {
 			t.Errorf("%s: output lacks %q:\n%s", tc.name, wantLine, out)
 		}
+		if fileExists(filepath.Join(userUnitDir(account.HomeDir), "orbit-runner-c2b.service")) {
+			t.Errorf("%s: a user unit was written", tc.name)
+		}
+	}
+}
+
+// An account with no sudo it can use gets the runner as a user unit of its own, which needs no root: the
+// account's service manager runs it, and unregister takes it down again. Without lingering it says the
+// runner stops at logout and what an admin runs about that. Beside a system unit of the account's, which
+// only root can take down, it installs nothing.
+func TestRegisterWithoutSudoInstallsAUserUnit(t *testing.T) {
+	account := &user.User{Uid: "4242", Gid: "4242", Username: "c2b", Name: "c2b", HomeDir: t.TempDir()}
+	unitDir := pretendRegisterHost(t, func() {})
+	sudo, err := exec.LookPath("sudo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sudo, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", account.HomeDir)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("SUDO_USER", "")
+	t.Setenv(sudoHandOffMark, "")
+	prevEUID, prevCurrent := processEUID, currentUser
+	t.Cleanup(func() { processEUID, currentUser = prevEUID, prevCurrent })
+	processEUID = func() int { return 4242 }
+	currentUser = func() (*user.User, error) { return account, nil }
+	linger := "no"
+	answerServiceQueries(t, func(cmd string) (string, error) {
+		if cmd == "loginctl show-user c2b --property=Linger --value" {
+			return linger + "\n", nil
+		}
+		t.Errorf("asked %q", cmd)
+		return "", errors.New("unexpected")
+	})
+	commands := recordCommands(t)
+	userUnit := filepath.Join(account.HomeDir, ".config", "systemd", "user", "orbit-runner-c2b.service")
+
+	var svc *runnerService
+	out := captureServiceOutput(t, func() { svc, err = setupService(filepath.Join(account.HomeDir, ".orbit"), nil) })
+	if err != nil {
+		t.Fatalf("setupService: %v\n%s", err, out)
+	}
+	want := []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user enable orbit-runner-c2b",
+		"systemctl --user restart orbit-runner-c2b",
+		"loginctl --no-ask-password enable-linger c2b",
+	}
+	if !slices.Equal(*commands, want) {
+		t.Errorf("ran %q, want %q", *commands, want)
+	}
+	b, err := os.ReadFile(userUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unit := string(b); strings.Contains(unit, "User=") || strings.Contains(unit, "Group=") || !strings.Contains(unit, "WantedBy=default.target") {
+		t.Errorf("user unit:\n%s", unit)
+	}
+	if fileExists(filepath.Join(unitDir, "orbit-runner-c2b.service")) {
+		t.Error("a system unit was written")
+	}
+	if !svc.userUnit || svc.unit != "orbit-runner-c2b.service" || svc.how != "runs while c2b is logged in" ||
+		len(svc.notes) != 1 || !strings.Contains(svc.notes[0], "sudo loginctl enable-linger c2b") {
+		t.Errorf("service = %+v", svc)
+	}
+	if got := svc.whereToLook(); got[0] != "systemctl --user status orbit-runner-c2b.service" {
+		t.Errorf("whereToLook = %q", got)
+	}
+
+	// Lingering already: it comes back at boot, and enabling it is not asked for again.
+	linger, *commands = "yes", nil
+	captureServiceOutput(t, func() { svc, err = setupService(filepath.Join(account.HomeDir, ".orbit"), nil) })
+	if err != nil || svc.how != "runs at boot" || len(svc.notes) != 0 || slices.Contains(*commands, want[3]) {
+		t.Errorf("with lingering: service = %+v, err = %v, ran %q", svc, err, *commands)
+	}
+
+	*commands = nil
+	out = captureServiceOutput(t, uninstallService)
+	if fileExists(userUnit) || len(*commands) == 0 || (*commands)[0] != "systemctl --user disable --now orbit-runner-c2b" ||
+		!strings.Contains(out, "✓ removed the orbit-runner-c2b user service") {
+		t.Errorf("unregister ran %q, left the unit: %v, printed:\n%s", *commands, fileExists(userUnit), out)
+	}
+
+	if err := os.WriteFile(filepath.Join(unitDir, "orbit-runner-c2b.service"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	*commands = nil
+	captureServiceOutput(t, func() { _, err = setupService(filepath.Join(account.HomeDir, ".orbit"), nil) })
+	if err == nil || !strings.Contains(err.Error(), "already has a system unit") || fileExists(userUnit) {
+		t.Errorf("beside a system unit: err = %v, user unit written: %v, ran %q", err, fileExists(userUnit), *commands)
 	}
 }

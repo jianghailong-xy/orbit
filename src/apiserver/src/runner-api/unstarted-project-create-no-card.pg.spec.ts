@@ -1,8 +1,8 @@
 /**
  * D3 over real HTTP and a real PostgreSQL: in a project nobody has started, the tasks its
  * coordinator files are not put in front of the owner one card at a time — the start card reviews
- * them — nor in a project whose Automatic is on, where its coordinator decides them; every other
- * create is asked exactly as before.
+ * them — nor in a started one, where its coordinator decides them; every other create is asked
+ * exactly as before.
  *
  * Driven through the doors a runner reaches, in the order `askBeforeCreate` / `askBeforeBatch`
  * reach them: the batch preview, the card (`POST /api/runner/sessions/:id/approvals`) and the poll
@@ -17,15 +17,15 @@
  *      count — and the tasks are written.
  *   2. One item in a project that has started: asked.
  *   3. The same create from a conversation that does not coordinate the project: asked.
- *   4. The project already started, with Automatic off: asked.
+ *   4. (Retired with Manual mode: a started project's coordinator is not asked either — see 7.)
  *   5. The batch preview in the unstarted project promises no run, where the same batch in a
  *      started project does: nothing starts before the start.
  *   6. An item that names no project is asked even from the coordinator: which project an unnamed
  *      create lands in is the write's own derivation, and the card door does not guess it.
- *   7. All of it in a started project whose Automatic is on, from its coordinator: as in 1, under
- *      the Automatic rule's own message, and the tasks are written.
- *   8. The Automatic project, but from a conversation that does not coordinate it, or with one
- *      item in another project: asked.
+ *   7. All of it in a started project, from its coordinator: as in 1, under the Automatic rule's
+ *      own message, and the tasks are written.
+ *   8. The started project, but from a conversation that does not coordinate it, or with one item
+ *      in another project: asked.
  *   9. A single create whose own write is refused — the acceptance prose reads like a mechanically
  *      decided result under a declaration that says nothing about why — is refused at the card with
  *      that write's own body, and no card is raised: the answer to it is the CALLER's, and a person
@@ -44,7 +44,8 @@ import { test } from 'node:test';
 
 import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
-import { RunStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType, toUuid, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -55,6 +56,8 @@ import { PublicIdInterceptor } from '../common/public-id.interceptor';
 import { TransientDbConflictFilter } from '../common/transient-db-conflict.filter';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
+import { pastCreateAllowance } from '../test-support/past-create-allowance';
+import { SESSION_CREATE_ALLOWANCE_MESSAGE } from './session-create-allowance';
 import { AttemptBudgetMeterService } from '../projects/attempt-budget-meter.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -104,7 +107,7 @@ interface Answer {
 const silent = (): unknown =>
   new Proxy({}, { get: (_target, key) => (key === 'then' ? undefined : () => undefined) });
 
-test('a coordinator’s creates in a project nobody has started, or one that is Automatic, are not carded one by one', {
+test('a coordinator’s creates in its own project, started or not, are not carded one by one', {
   skip, concurrency: 1, timeout: 300_000,
 }, async (t) => {
   const url = URL!;
@@ -227,7 +230,7 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
   });
 
   /** A conversation on this runner, in the middle of a turn — where an agent's create is asked. */
-  async function conversation(title: string): Promise<string> {
+  async function conversation(title: string, { fresh = false } = {}): Promise<string> {
     const id = randomUUID();
     await prisma.session.create({
       data: {
@@ -240,18 +243,20 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
         prompt: title,
         provider: 'claude',
         providerBuiltin: true,
-        status: RunStatus.RUNNING,
+        turnState: 'IN_FLIGHT',
         dispatchOrigin: SessionDispatchOrigin.USER,
         startedAt: new Date(),
       },
     });
+    // Past its card-free creates unless asked: these cases are about the card a person answers.
+    if (!fresh) await pastCreateAllowance(prisma, ownerId, id);
     return id;
   }
 
-  /** A project of this owner, coordinated from `coordinator` when one is given; Automatic off unless asked. */
+  /** A project of this owner, coordinated from `coordinator` when one is given. */
   async function project(
     title: string,
-    options: { coordinator?: string; started: boolean; automatic?: boolean },
+    options: { coordinator?: string; started: boolean },
   ): Promise<string> {
     const id = randomUUID();
     await prisma.project.create({
@@ -263,7 +268,6 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
           ? { coordinatorWorkspaceId: workspaceId, coordinatorSessionId: options.coordinator }
           : {}),
         startedAt: options.started ? new Date() : null,
-        coordinatorEnabled: options.automatic ?? false,
       },
     });
     await prisma.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
@@ -433,16 +437,6 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
     assert.equal((await raised(someoneElse)).cards, 2);
   });
 
-  // ── 4 ────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('the project already started, with Automatic off: asked', async () => {
-    const coordinator = await conversation('协调：已开工');
-    const started = await project('已开工的项目（协调）', { coordinator, started: true });
-
-    const card = await ask(coordinator, 'orbit_task_create', taskBody('after the start', started));
-
-    await assertAsked(coordinator, card);
-  });
-
   // ── 5 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('the batch preview in the unstarted project promises no run', async () => {
     const coordinator = await conversation('协调：预览');
@@ -489,7 +483,7 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
   // ── 7 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('all of it in the Automatic project, from its coordinator: no card, and the tasks are written', async () => {
     const coordinator = await conversation('协调：Automatic 项目');
-    const automatic = await project('Automatic 的项目', { coordinator, started: true, automatic: true });
+    const automatic = await project('Automatic 的项目', { coordinator, started: true });
 
     const single = taskBody('a fix the coordinator decided on', automatic);
     const card = await ask(coordinator, 'orbit_task_create', single);
@@ -520,8 +514,8 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
   // ── 8 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('the Automatic project from another conversation, or with an item elsewhere: asked', async () => {
     const coordinator = await conversation('协调：Automatic 项目（反例）');
-    const automatic = await project('Automatic 的项目（反例）', { coordinator, started: true, automatic: true });
-    const elsewhere = await project('另一个 Automatic 的项目', { started: true, automatic: true });
+    const automatic = await project('Automatic 的项目（反例）', { coordinator, started: true });
+    const elsewhere = await project('另一个 Automatic 的项目', { started: true });
     const someoneElse = await conversation('一个普通会话（Automatic）');
 
     const fromElsewhere = await ask(someoneElse, 'orbit_task_create', taskBody('filed from elsewhere', automatic));
@@ -620,5 +614,92 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
     // Stored as sent: the card renders the body the runner spelled, public id and all.
     assert.equal(stored.assigneeId, assigneeId);
     assert.equal(stored.title, 'an ordinary create');
+  });
+
+  // ── 11 ───────────────────────────────────────────────────────────────────────────────────────
+  await t.test('by default a session files 8 tasks without a card, and the create that goes past 8 is asked', async () => {
+    const someone = await conversation('an ordinary session, first creates', { fresh: true });
+
+    const batch = Array.from({ length: 7 }, (_, i) => taskBody(`step ${i + 1}`, null));
+    const batchCard = await askBatch(someone, batch);
+    assert.equal(batchCard.status, 'ALLOWED');
+    assert.deepEqual(await approvalRow(batchCard.id), {
+      status: 'ALLOWED',
+      message: SESSION_CREATE_ALLOWANCE_MESSAGE,
+      decided_by_id: null,
+      decided: true,
+    });
+    await write(someone, '/runner/tasks/batch-create', { tasks: batch });
+
+    // The eighth is still within the default 8.
+    const eighth = taskBody('step 8', null);
+    const eighthCard = await ask(someone, 'orbit_task_create', eighth);
+    assert.equal(eighthCard.status, 'ALLOWED');
+    await write(someone, '/runner/tasks', eighth);
+    assert.deepEqual(await raised(someone), { cards: 0, pushes: 0, pending: 0 });
+
+    // The ninth would go past 8: a person is asked.
+    const ninth = await ask(someone, 'orbit_task_create', taskBody('step 9', null));
+    await assertAsked(someone, ninth);
+  });
+
+  // ── 12 ───────────────────────────────────────────────────────────────────────────────────────
+  await t.test("the account's cardFreeTaskCreates replaces the default, and 0 cards every create", async () => {
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { preferences: true } });
+    const withAllowance = async (n: number) =>
+      prisma.user.update({
+        where: { id: ownerId },
+        data: { preferences: { ...((before.preferences ?? {}) as object), cardFreeTaskCreates: n } },
+      });
+    try {
+      await withAllowance(2);
+      const two = await conversation('an account that allows 2', { fresh: true });
+      const pair = [taskBody('one', null), taskBody('two', null)];
+      assert.equal((await askBatch(two, pair)).status, 'ALLOWED');
+      await write(two, '/runner/tasks/batch-create', { tasks: pair });
+      await assertAsked(two, await ask(two, 'orbit_task_create', taskBody('three', null)));
+
+      await withAllowance(0);
+      const none = await conversation('an account that allows none', { fresh: true });
+      await assertAsked(none, await ask(none, 'orbit_task_create', taskBody('the first', null)));
+    } finally {
+      await prisma.user.update({
+        where: { id: ownerId },
+        data: { preferences: (before.preferences ?? {}) as object },
+      });
+    }
+  });
+
+  // ── 13 ───────────────────────────────────────────────────────────────────────────────────────
+  await t.test('what a coordinator files before its project starts takes nothing from its 8, then or after the start', async () => {
+    const coordinator = await conversation('a coordinator with a plan of nine', { fresh: true });
+    const unstarted = await project('a plan of nine', { coordinator, started: false });
+
+    const plan = Array.from({ length: 9 }, (_, i) => taskBody(`plan step ${i + 1}`, unstarted));
+    const planCard = await askBatch(coordinator, plan);
+    assert.equal(planCard.status, 'ALLOWED');
+    assert.equal((await approvalRow(planCard.id)).message, START_CARD_REVIEWS_MESSAGE);
+    await write(coordinator, '/runner/tasks/batch-create', { tasks: plan });
+
+    // Nine filed into the unstarted project, and the session's own 8 are untouched. A create that names no
+    // project is still a card the allowance answers; the write files it under the coordinator's project.
+    const unnamed = taskBody('an unnamed create', null);
+    const card = await ask(coordinator, 'orbit_task_create', unnamed);
+    assert.equal(card.status, 'ALLOWED');
+    assert.equal((await approvalRow(card.id)).message, SESSION_CREATE_ALLOWANCE_MESSAGE);
+    await write(coordinator, '/runner/tasks', unnamed);
+    assert.equal((await tasksIn(unstarted)).length, 10);
+
+    // The start does not bring the ten filed before it into the count: all 8 are left after it.
+    await prisma.project.update({ where: { id: unstarted }, data: { startedAt: new Date() } });
+    const eight = Array.from({ length: 8 }, (_, i) => taskBody(`after the start ${i + 1}`, null));
+    const eightCard = await askBatch(coordinator, eight);
+    assert.equal(eightCard.status, 'ALLOWED');
+    assert.equal((await approvalRow(eightCard.id)).message, SESSION_CREATE_ALLOWANCE_MESSAGE);
+    await write(coordinator, '/runner/tasks/batch-create', { tasks: eight });
+    assert.deepEqual(await raised(coordinator), { cards: 0, pushes: 0, pending: 0 });
+
+    // The next one is the ninth that counts: asked.
+    await assertAsked(coordinator, await ask(coordinator, 'orbit_task_create', taskBody('one past 8', null)));
   });
 });

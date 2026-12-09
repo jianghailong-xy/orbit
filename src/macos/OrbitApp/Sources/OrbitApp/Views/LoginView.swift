@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 import OrbitKit
 
@@ -8,6 +9,9 @@ struct LoginView: View {
     @FocusState private var focus: Field?
     @State private var showsPassword = false
     @State private var serverSheet = false
+    /// The raw nonce of the Sign in with Apple request under way (`AppleSignIn`).
+    @State private var appleNonce = ""
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum Field { case email, password }
 
@@ -73,11 +77,11 @@ struct LoginView: View {
                         }
                         .buttonStyle(SignInButtonStyle())
                         .keyboardShortcut(.return)
-                        .disabled(model.busy || model.googleBusy || model.email.isEmpty || model.password.isEmpty)
+                        .disabled(model.busy || model.googleBusy || model.appleBusy || model.email.isEmpty || model.password.isEmpty)
                         .padding(.top, 8)
 
-                        if model.signInMethods.google {
-                            googleSignIn
+                        if appleOffered || model.signInMethods.google {
+                            otherSignIn
                         }
                     }
                     .padding(.top, compact ? 24 : 36)
@@ -102,37 +106,90 @@ struct LoginView: View {
         .task(id: model.instanceField) { await model.loadSignInMethods() }
     }
 
-    /// Continue with Google, under the form, for a server that offers it (docs/google-sign-in-design.md
-    /// §8.2) — and, where Google opens new accounts, the line that says so.
-    @ViewBuilder private var googleSignIn: some View {
+    /// Sign in with Apple on iPhone and iPad, where the server offers it: the Mac app ships outside the
+    /// App Store, without the entitlement.
+    private var appleOffered: Bool {
+        #if os(iOS)
+        model.signInMethods.apple
+        #else
+        false
+        #endif
+    }
+
+    /// Whether a new person can open an account from this page, and with what.
+    private var signupLine: String? {
+        let apple = appleOffered && model.signInMethods.appleSignup
+        let google = model.signInMethods.google && model.signInMethods.googleSignup
+        switch (apple, google) {
+        case (true, true): return "New to Orbit? Continue with Apple or Google to create an account."
+        case (true, false): return "New to Orbit? Sign in with Apple to create an account."
+        case (false, true): return "New to Orbit? Continue with Google to create an account."
+        case (false, false): return nil
+        }
+    }
+
+    /// Under the form, for a server that offers them: Sign in with Apple (iOS), then Continue with Google
+    /// (docs/google-sign-in-design.md §8.2), the two the same size — and, where either opens new
+    /// accounts, the line that says so.
+    @ViewBuilder private var otherSignIn: some View {
         HStack(spacing: 12) {
             Rectangle().fill(.quaternary).frame(height: 1)
             Text("or").font(.orbitLabel).foregroundStyle(.secondary)
             Rectangle().fill(.quaternary).frame(height: 1)
         }
         .padding(.vertical, 4)
-        Button {
-            Task { await model.loginWithGoogle() }
-        } label: {
-            HStack(spacing: 10) {
-                if model.googleBusy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    GoogleMark().frame(width: 18, height: 18)
-                }
-                Text("Continue with Google")
-            }
+        #if os(iOS)
+        if appleOffered {
+            appleSignIn
         }
-        .buttonStyle(GoogleButtonStyle())
-        .disabled(model.busy || model.googleBusy)
-        if model.signInMethods.googleSignup {
-            Text("New to Orbit? Continue with Google to create an account.")
+        #endif
+        if model.signInMethods.google {
+            Button {
+                Task { await model.loginWithGoogle() }
+            } label: {
+                HStack(spacing: 10) {
+                    if model.googleBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        GoogleMark().frame(width: 18, height: 18)
+                    }
+                    Text("Continue with Google")
+                }
+            }
+            .buttonStyle(GoogleButtonStyle())
+            .disabled(model.busy || model.googleBusy || model.appleBusy)
+        }
+        if let signupLine {
+            Text(signupLine)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
     }
+
+    #if os(iOS)
+    /// Apple's own button, in the style Apple's guidelines give for each appearance. Each press asks
+    /// with a fresh nonce: only its sha256 goes to Apple, and the raw one to the server with the answer.
+    private var appleSignIn: some View {
+        SignInWithAppleButton(.continue) { request in
+            let nonce = AppleSignIn.rawNonce()
+            appleNonce = nonce
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = AppleSignIn.nonceHash(nonce)
+        } onCompletion: { result in
+            let nonce = appleNonce
+            Task { await model.loginWithApple(result, rawNonce: nonce) }
+        }
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .frame(height: 50)
+        .clipShape(Capsule())
+        .overlay {
+            if model.appleBusy { ProgressView().controlSize(.small) }
+        }
+        .disabled(model.busy || model.googleBusy || model.appleBusy)
+    }
+    #endif
 
     @ViewBuilder private var header: some View {
         if compact {
@@ -409,6 +466,57 @@ struct OrbitAppIcon: View {
             prompt.move(to: CGPoint(x: 33, y: 35.8))
             prompt.addLine(to: CGPoint(x: 39.5, y: 35.8))
             ctx.stroke(prompt, with: .color(Color(red: 0.20, green: 0.44, blue: 1)),
+                       style: StrokeStyle(lineWidth: 2.9, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// The web sidebar's unboxed vector mark (`TasksSidePanel.tsx` / `favicon.svg`): the 64-unit
+/// brand-gradient orbit ring, satellite and terminal prompt with no outer app-icon tile, so it
+/// stays sharp at 22pt in the macOS sidebar instead of raster-scaling `NSApp.applicationIconImage`.
+struct OrbitBrandMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Canvas { ctx, canvas in
+            ctx.scaleBy(x: canvas.width / 64, y: canvas.height / 64)
+            let start = CGPoint(x: 14, y: 12)
+            let end = CGPoint(x: 50, y: 54)
+            let brand = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [
+                    Color(red: 91 / 255, green: 139 / 255, blue: 1),
+                    Color(red: 51 / 255, green: 112 / 255, blue: 1)
+                ]),
+                startPoint: start, endPoint: end
+            )
+            let ring = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [
+                    Color(red: 91 / 255, green: 139 / 255, blue: 1, opacity: 0.6),
+                    Color(red: 51 / 255, green: 112 / 255, blue: 1, opacity: 0.6)
+                ]),
+                startPoint: start, endPoint: end
+            )
+
+            var orbit = ctx
+            orbit.translateBy(x: 32, y: 32)
+            orbit.rotate(by: .degrees(-26))
+            orbit.translateBy(x: -32, y: -32)
+            orbit.stroke(Path(ellipseIn: CGRect(x: 4, y: 19.5, width: 56, height: 25)),
+                         with: ring, lineWidth: 3.4)
+            orbit.fill(Path(ellipseIn: CGRect(x: 50.6, y: 20.2, width: 10.8, height: 10.8)),
+                       with: brand)
+
+            ctx.fill(Path(roundedRect: CGRect(x: 19, y: 20, width: 26, height: 24),
+                          cornerRadius: 6, style: .continuous),
+                     with: brand)
+            var prompt = Path()
+            prompt.move(to: CGPoint(x: 25, y: 27.5))
+            prompt.addLine(to: CGPoint(x: 30, y: 32))
+            prompt.addLine(to: CGPoint(x: 25, y: 36.5))
+            prompt.move(to: CGPoint(x: 33, y: 35.8))
+            prompt.addLine(to: CGPoint(x: 39.5, y: 35.8))
+            ctx.stroke(prompt, with: .color(.white),
                        style: StrokeStyle(lineWidth: 2.9, lineCap: .round, lineJoin: .round))
         }
         .frame(width: size, height: size)

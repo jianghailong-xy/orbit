@@ -36,9 +36,12 @@ export const SCHEDULE_RUN_STATES = [
 ] as const;
 export type ScheduleRunState = (typeof SCHEDULE_RUN_STATES)[number];
 
-/** §7.2, plus OVER_BUDGET, which S2d adds for a MISSED run. */
+/**
+ * §7.2, plus OVER_BUDGET, which S2d adds for a MISSED run. RUN_LIMIT names runs that failed before the run limit was
+ * removed (migration 1850); no run fails for it now.
+ */
 export const SCHEDULE_FAILURE_REASONS = [
-  'RUNNER_UNAVAILABLE', 'QUOTA', 'ENGINE_CRASHED_BEFORE_START', 'REPORTED_FAILED', 'NO_REPORT', 'ENGINE_CRASHED',
+  'RUNNER_UNAVAILABLE', 'RUNNER_FULL', 'QUOTA', 'ENGINE_CRASHED_BEFORE_START', 'REPORTED_FAILED', 'NO_REPORT', 'ENGINE_CRASHED',
   'APPROVAL_TIMEOUT', 'RUN_LIMIT', 'CANCELLED_BY_OWNER', 'OVER_BUDGET', 'LANDING_FAILED',
 ] as const;
 export type ScheduleFailureReason = (typeof SCHEDULE_FAILURE_REASONS)[number];
@@ -51,8 +54,16 @@ export const SCHEDULE_HELD_REASONS = [
 export type ScheduleHeldReason = (typeof SCHEDULE_HELD_REASONS)[number];
 
 /** PROBE_COMMAND: a WHEN rule's probe command other than the one the owner approved. */
-export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'RUN_LIMIT', 'PROBE_COMMAND'] as const;
-export type ScheduleEnvelopePart = (typeof SCHEDULE_ENVELOPE_PARTS)[number];
+export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'PROBE_COMMAND'] as const;
+/**
+ * DIAGNOSTIC_COMMANDS: a WHEN rule's diagnostic commands naming one the owner has not approved
+ * (docs/condition-triggers-design.md §7). Not yet in contracts/schedule.contract.json, like the rest of
+ * SCHEDULE_CONDITION_COPY: OrbitKit and Android take it there when they draw the list.
+ */
+export const SCHEDULE_CONDITION_ENVELOPE_PARTS = ['DIAGNOSTIC_COMMANDS'] as const;
+export type ScheduleEnvelopePart =
+  | (typeof SCHEDULE_ENVELOPE_PARTS)[number]
+  | (typeof SCHEDULE_CONDITION_ENVELOPE_PARTS)[number];
 
 export const SCHEDULE_REQUEST_KINDS = ['CREATE', 'UPDATE'] as const;
 export type ScheduleRequestKind = (typeof SCHEDULE_REQUEST_KINDS)[number];
@@ -93,7 +104,6 @@ export const SCHEDULE_COPY = {
   page: {
     title: 'Scheduled',
     allWorkspaces: 'All workspaces',
-    showPastRuns: 'Show past runs',
   },
   groups: {
     TODAY: 'Today',
@@ -119,6 +129,8 @@ export const SCHEDULE_COPY = {
     tomorrow: 'Tomorrow',
     todayLower: 'today',
     tomorrowLower: 'tomorrow',
+    yesterday: 'Yesterday',
+    yesterdayLower: 'yesterday',
     at: '{day} {time}',
   },
   /** A rule in words: `short` on cards and in the iOS inspector, `long` on a row's second line and the web inspector. */
@@ -155,8 +167,7 @@ export const SCHEDULE_COPY = {
   },
   landing: { landed: 'Landed on main: {sha}.', failed: 'Could not land on main: {reason}' },
   costs: {
-    upTo: 'Up to {runs}, {minutes} min each',
-    upToLower: 'up to {runs}, {minutes} min each',
+    upTo: 'Up to {runs}',
     runsOnly: 'up to {runs}',
     runs: { one: '{count} run a week', other: '{count} runs a week' },
     allowed: 'Allowed: {costs}',
@@ -170,6 +181,8 @@ export const SCHEDULE_COPY = {
     /** The phone's row line (schedulePhoneRowLine): "Daily 12:00 · web · running 21 min", "… · draft". */
     runningShort: 'running {minutes} min',
     draftShort: 'draft',
+    /** A schedule row's last-run line (scheduleLastRunLine): "Last run yesterday 10:00 · Passed · …". */
+    lastRun: 'Last run {when}',
   },
   tags: {
     failedInARow: 'Failed {count} in a row',
@@ -183,7 +196,7 @@ export const SCHEDULE_COPY = {
     QUEUED: 'Queued',
     RUNNING: 'Running',
     AWAITING_APPROVAL: 'Waiting for you',
-    NO_CHANGE: 'No change',
+    NO_CHANGE: 'Passed',
     CHANGED: 'Changed',
     FAILED: 'Failed',
     SKIPPED: 'Skipped',
@@ -194,6 +207,7 @@ export const SCHEDULE_COPY = {
   /** Why a run failed, as a clause ("The last run ended without a report"); a run's own reasonText wins. */
   failureReasons: {
     RUNNER_UNAVAILABLE: 'found no runner online',
+    RUNNER_FULL: 'waited for a full runner until its window closed',
     QUOTA: "hit the engine's usage limit",
     ENGINE_CRASHED_BEFORE_START: 'stopped before its engine started',
     REPORTED_FAILED: 'reported a failure',
@@ -207,7 +221,7 @@ export const SCHEDULE_COPY = {
   },
   /** A run's reasonText as the server writes it (ScheduleRunView.reasonText), for the reasons whose sentence is shared. */
   runReasonTexts: {
-    OVER_BUDGET: 'Not started: it had already started as many runs in the past 7 days as you allowed.',
+    OVER_BUDGET: 'Not started: it had already started as many scheduled runs in the past 7 days as you allowed.',
   },
   /** A failure that reported what went wrong says it, in the failure card and its push (one line, 120 characters). */
   failureReasonsWithSummary: {
@@ -271,12 +285,42 @@ export const SCHEDULE_COPY = {
     session: 'session',
     late: 'late',
     draftMeta: 'Draft · set up by the agent in {workspace} from what you typed',
+    openRun: 'Open run ›',
+  },
+  /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
+  runPane: {
+    schedule: 'Schedule ›',
+    openSession: 'Open ↗',
+    took: 'ran {minutes} min',
+    placeholder: 'Ask about this run…',
+    sessionGone: 'This run’s session was deleted.',
+    ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
+  },
+  /**
+   * A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started): its change conversation, led by a
+   * card of the schedule as it is now.
+   */
+  notStarted: {
+    state: 'Not started',
+    waiting: 'Waiting',
+    next: 'Not started · next run {when}, in {left}',
+    noNext: 'Not started · no next run',
+    waitingFor: 'Not started · waiting for {condition}',
+    paused: 'Paused · no run until you resume it',
+    held: 'Held · {clause}',
+    skipped: '{state} {when}',
+    notes: 'Notes',
+    last: 'Last',
+    reading: 'now {value}',
+    checked: 'checked {age}',
+    left: { minutes: '{minutes} min', hours: '{hours} h {minutes} min', wholeHours: '{hours} h', days: '{days} days' },
   },
   actions: {
     runNow: 'Run now',
     pause: 'Pause',
     resume: 'Resume',
     change: 'Change…',
+    rename: 'Rename…',
     delete: 'Delete',
     undo: 'Undo',
     open: 'Open',
@@ -291,6 +335,8 @@ export const SCHEDULE_COPY = {
     alwaysAllow: 'Always allow',
     allowOnce: 'Allow once',
     deny: 'Deny',
+    stop: 'Stop',
+    openLastRun: 'Open last run',
   },
   deleteConfirm: {
     title: 'Delete “{title}”?',
@@ -300,13 +346,51 @@ export const SCHEDULE_COPY = {
     confirm: 'Delete',
     cancel: 'Cancel',
   },
+  /** The phone's Rename… (§8.4 *Rename*): an alert with one text field. Web and macOS edit the title in place. */
+  renameAlert: {
+    title: 'Rename Schedule',
+    body: 'Only the name changes. When it runs and what it does stay the same.',
+    cancel: 'Cancel',
+    save: 'Save',
+  },
+  /** The phone's Stop on a run under way: asks first, as Delete does. */
+  stopConfirm: {
+    title: 'Stop this run?',
+    body: 'It ends where it is and counts as stopped by you. Its session is kept, and the schedule runs again at its next time.',
+    confirm: 'Stop',
+    cancel: 'Cancel',
+  },
   /** The decline button of an envelope card, by what it widens. */
   keep: {
     ACCESS_LEVEL: 'Keep check only',
     RUNS_PER_WEEK: 'Keep weekly',
-    RUN_LIMIT: 'Keep {minutes} min',
     WORKSPACE: 'Keep in {workspace}',
     other: 'Keep as it is',
+  },
+  every: {
+    minutes: 'Every {count} min',
+    hour: 'Every hour',
+    hours: 'Every {count} hours',
+    window: '{interval}, {time}–{until}',
+    from: '{interval} from {time}',
+    days: '{rule}, {days}',
+    workweek: 'Mon–Fri',
+    weekend: 'weekends',
+  },
+  /** The planned end (§8.5) and the line a run of missed slots collapses into. */
+  end: {
+    until: 'until {when}',
+    today: '{time} today',
+    tomorrow: '{time} tomorrow',
+    runLeft: '1 run left',
+    runsLeft: '{count} runs left',
+    missed: '{count} slots missed, {from}–{to}',
+    missedDated: '{count} slots missed, {fromDate}, {from}–{toDate}, {to}',
+    endLabel: 'Ends',
+    extend: 'Extend the end',
+    remove: 'Remove the end',
+    extendAsk: '{title}: extend the end',
+    removeAsk: '{title}: remove the end',
   },
   history: {
     who: { USER: 'You', SESSION: 'Session', RUN: 'Run', ALLOWED: 'You allowed' },
@@ -318,8 +402,8 @@ export const SCHEDULE_COPY = {
       rule: 'Time',
       timezone: 'Time zone',
       endAt: 'Ends',
+      maxRuns: 'Runs',
       accessLevel: 'Access',
-      runLimitMinutes: 'Run limit',
       workspaceId: 'Workspace',
     },
     change: '{field} {before} → {after}',
@@ -330,8 +414,25 @@ export const SCHEDULE_COPY = {
     paused: 'Paused',
     resumed: 'Resumed',
     ended: 'Ended: {reason}',
-    minutes: '{minutes} min',
+    renamed: 'Renamed from “{title}”',
     noEnd: 'no end',
+  },
+  /** A schedule's change conversation (§8.2, board 03-change): Orbit's opening, its strip, its input. */
+  changeConversation: {
+    title: 'Change {title}',
+    lead: 'What should change about {title}? This is what it does now:',
+    does: 'Does',
+    when: 'When',
+    runsIn: 'Runs in',
+    may: 'May',
+    costs: 'Costs',
+    tail:
+      'I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, '
+      + 'more access or another workspace need your Allow.',
+    placeholder: 'Say what to change…',
+    openSchedule: 'Open',
+    openInScheduled: 'Open in Scheduled',
+    conversation: 'conversation',
   },
   record: {
     changed: 'Changed {title}: {change}',
@@ -360,7 +461,6 @@ export const SCHEDULE_COPY = {
     titles: {
       ACCESS_LEVEL: 'Let {title} open PRs?',
       RUNS_PER_WEEK: 'Let {title} run more often?',
-      RUN_LIMIT: 'Let {title} run longer?',
       WORKSPACE: 'Let {title} run in {workspace}?',
       PROBE_COMMAND: 'Let {title} check with a new command?',
     },
@@ -401,6 +501,13 @@ export const SCHEDULE_COPY = {
   push: {
     failedBody: 'The last run {reason}. It keeps running until you pause it.',
     goalReachedTitle: '{title} ended itself',
+    /**
+     * §7.1: a run failed NO_REPORT or ENGINE_CRASHED that reported after the owner wrote to its session; replaces the
+     * failure banner.
+     */
+    reportedLateTitle: '{title} reported after all',
+    /** §8.5: a planned end (endAt or maxRuns) reached; also the ENDED row's read. */
+    stoppedAsPlanned: 'Stopped as planned after {runs}',
   },
   empty: {
     lead: 'Nothing scheduled. Say what should happen and when; an agent sets it up and asks you once.',
@@ -473,6 +580,18 @@ export const SCHEDULE_CONDITION_COPY = {
   seconds: '{count} s',
   minutes: '{count} min',
   hours: '{count} h',
+  /**
+   * The create card's line under the probe command (§7): the exact read-only commands the condition's runs may run
+   * with nobody asked, approved by the same press. Shown only when there are any.
+   */
+  mayRun: 'Its runs may run',
+  /** An envelope card for diagnostic commands the owner has not approved: its title, decline button and note. */
+  diagnosticsTitle: 'Let {title} run new diagnostic commands?',
+  diagnosticsKeep: 'Keep the approved commands',
+  diagnosticsNote: 'Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.',
+  diagnosticsNone: 'No diagnostic commands',
+  /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
+  refused: 'Refused · {commands}',
   /** The decline button of a card for a new probe command. */
   keep: 'Keep the approved command',
   /** Under a card for a new probe command: changing the command is changing what was approved (board ⑥). */
@@ -503,8 +622,14 @@ export type ScheduleRule =
   | { kind: 'ONCE'; at: string }
   | { kind: 'DAILY'; time: string }
   | { kind: 'WEEKLY'; time: string; weekdays: ScheduleWeekday[] }
+  /**
+   * Sub-daily: slots every `minutes` (30, 60, 120, 180, 240, 360, 480 or 720) from `time` through `until`
+   * (inclusive) or the end of the day, on `weekdays`, on the local wall clock. The server always writes `time` and
+   * `weekdays`, so a client that predates EVERY reads it as a weekly rule.
+   */
+  | { kind: 'EVERY'; minutes: number; time: string; weekdays: ScheduleWeekday[]; until?: string }
   /** Starts when its condition fires; `conditionId` is null on a create card, before Create writes the condition. */
-  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition };
+  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition; diagnosticCommands?: string[] };
 
 /** A WHEN schedule's condition as a list shows it: the newest reading and its age (condition-triggers board ④). */
 export interface ScheduleConditionReading {
@@ -520,9 +645,10 @@ export interface ScheduleEnvelope {
   workspaceId: string;
   accessLevel: ScheduleAccessLevel;
   runsPerWeek: number;
-  runLimitMinutes: number;
   /** A WHEN rule's approved probe command, as its sha256; null or absent for a timed schedule. */
   commandHash?: string | null;
+  /** A WHEN rule's approved diagnostic commands (§7), verbatim; [] or absent for none. */
+  diagnosticCommands?: string[];
 }
 
 export interface ScheduleLink {
@@ -552,6 +678,11 @@ export interface ScheduleRunView {
   reasonText?: string | null;
   /** Where the run's session stands (§7.4), where the door reads it. */
   session?: { id: string; state: ScheduleRunSessionState } | null;
+  /**
+   * What a run its condition started asked to run that was not one of its diagnostic commands, refused with no card
+   * (docs/condition-triggers-design.md §7); [] for none. Absent from a server that predates it.
+   */
+  refusedCommands?: string[];
 }
 
 /** A schedule as the list and the inspector read it. */
@@ -573,7 +704,6 @@ export interface ScheduleView {
   engine: string | null;
   accessLevel: ScheduleAccessLevel;
   may: string;
-  runLimitMinutes: number;
   runsPerWeek: number;
   envelope: ScheduleEnvelope;
   state: ScheduleState;
@@ -582,7 +712,14 @@ export interface ScheduleView {
   note: string | null;
   revision: number;
   startAt: string;
+  /** The planned end by time (§8.5); null for none. */
   endAt: string | null;
+  /** The planned end by count of started runs (§8.5); null for none. Absent from servers before it. */
+  maxRuns?: number | null;
+  /** The runs it has started in all, counted as the weekly budget counts them. Absent from servers before it. */
+  runsStarted?: number;
+  /** maxRuns minus runsStarted, at least 0; null without maxRuns. Absent from servers before it. */
+  runsLeft?: number | null;
   nextDueAt: string | null;
   consecutiveFailures: number;
   createdFromSessionId: string | null;
@@ -668,8 +805,197 @@ export interface ScheduleChangeRecord {
   after: Record<string, unknown>;
   undoOfRevision: number | null;
   undoneByRevision: number | null;
+  /** The person's words that asked for it, when it came from the schedule's change conversation (§8.2). */
+  askedText: string | null;
   createdAt: string;
   undo: ScheduleUndoDoor | null;
+}
+
+/**
+ * Orbit's opening of a change conversation (§8.2): the schedule as it was when the conversation was opened, drawn
+ * by every client from `SCHEDULE_COPY.changeConversation`. Kept on the session, so it still reads as the start of
+ * the conversation after the schedule has changed.
+ */
+export interface ScheduleChangeOpening {
+  scheduleId: string;
+  title: string;
+  revision: number;
+  /** The read-back ("What it does"). */
+  does: string;
+  /** "Every day at 09:00 · Asia/Shanghai". */
+  when: string;
+  /** "apiserver · Codex agent". */
+  runsIn: string;
+  /** "Open a PR · edits in its own worktree and opens a PR; can't merge or deploy". */
+  may: string;
+  /** "Up to 7 runs a week, 30 min each". */
+  costs: string;
+}
+
+/**
+ * `GET /api/schedules/:id/change`: the schedule's open change conversation if it has one, and the opening a new one
+ * would start with. `POST /api/schedules/:id/change {text}` opens one with the person's first words and answers
+ * `{ sessionId }`.
+ */
+export interface ScheduleChangeConversationResponse {
+  sessionId: string | null;
+  opening: ScheduleChangeOpening;
+}
+
+/** The opening's rows, in order, as label and text. */
+export function scheduleChangeOpeningRows(opening: ScheduleChangeOpening): Array<{ label: string; text: string }> {
+  const T = C.changeConversation;
+  return [
+    { label: T.does, text: opening.does },
+    { label: T.when, text: opening.when },
+    { label: T.runsIn, text: opening.runsIn },
+    { label: T.may, text: opening.may },
+    { label: T.costs, text: opening.costs },
+  ];
+}
+
+/**
+ * The Scheduled page's chat (docs/scheduled-chat-design.md §4.1, board scheduled-chat 01): Orbit's opening, static
+ * words around the account's live counts, and the tag its session carries in a session list. Its own constant, not a
+ * group of SCHEDULE_COPY: that copy is contracts/schedule.contract.json's, generated into each native client.
+ */
+export const SCHEDULE_PAGE_CHAT_COPY = {
+  fromScheduled: 'From Scheduled',
+  summary: 'You have {count} scheduled {tasks}: {counts}.',
+  task: 'task',
+  tasks: 'tasks',
+  active: '{count} active',
+  paused: '{count} paused',
+  held: '{count} held',
+  failing: '{count} failing',
+  none: 'none',
+  next: 'Next: {title}, {when} on {workspace}.',
+  nextAt: '{day} at {time}',
+  /** The next run in its schedule's zone, when that zone's clock differs from the viewer's or the viewer's is unknown. */
+  nextAtZone: '{day} at {time} {zone}',
+  deletedWorkspace: 'a deleted workspace',
+  examplesLead: 'Ask about them, or tell me what to change. For example:',
+  examples: [
+    'Pause everything on my laptop until Monday',
+    'Why did the last run take so long?',
+    "Every weekday at 09:00, check a changelog and tell me what's new",
+  ],
+  envelope:
+    'Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, '
+    + 'more access or another workspace need your Allow.',
+  empty: {
+    summary: 'You have no scheduled tasks yet.',
+    examplesLead: "Say what should happen and when, and I'll set it up. For example:",
+    examples: [
+      "Every weekday at 09:00, check a changelog and tell me what's new",
+      'Every hour until 18:00, watch the deploy and tell me if it fails',
+    ],
+    closing: 'Nothing runs until you say something.',
+  },
+} as const;
+
+/** The account's schedules as the page chat's opening counts them: every schedule that has not ended. */
+export interface SchedulePageChatCounts {
+  total: number;
+  active: number;
+  paused: number;
+  held: number;
+  /** ACTIVE with its last run failed (`consecutiveFailures > 0`), a part of `active`. */
+  failing: number;
+}
+
+/** The next run of an ACTIVE schedule, the soonest of them all. */
+export interface SchedulePageChatNext {
+  scheduleId: string;
+  title: string;
+  /** ISO instant. */
+  at: string;
+  timezone: string;
+  workspaceId: string;
+  workspaceName: string | null;
+}
+
+/**
+ * Orbit's opening of the Scheduled page's chat (docs/scheduled-chat-design.md §4.1): drawn from the account's schedules
+ * before any engine starts, and written nowhere. A client draws `summary` and `next` as the first paragraph, then
+ * `examplesLead` with `examples` as a list, then `closing`.
+ */
+export interface SchedulePageChatOpening {
+  counts: SchedulePageChatCounts;
+  next: SchedulePageChatNext | null;
+  /** "You have 4 scheduled tasks: 2 active, 2 paused, none failing." */
+  summary: string;
+  /** "Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.", or null when nothing is due. */
+  nextText: string | null;
+  examplesLead: string;
+  examples: string[];
+  /** What applies at once and what needs Allow; on an empty account, that nothing runs until the person speaks. */
+  closing: string;
+}
+
+/**
+ * `GET /api/schedules/chat`: the account's open page chat, if any, and the opening a new one starts with.
+ * `POST /api/schedules/chat {text, workspaceId}` opens one with the person's first words and answers
+ * `SchedulePageChatOpenAnswer`.
+ */
+export interface SchedulePageChatResponse {
+  sessionId: string | null;
+  opening: SchedulePageChatOpening;
+}
+
+/** `POST /api/schedules/chat`: the chat the words went to, and whether this request made it. */
+export interface SchedulePageChatOpenAnswer {
+  sessionId: string;
+  created: boolean;
+}
+
+/**
+ * The opening's words, from the counts and the next run, read at `now`. The next run is worded in its schedule's own
+ * zone; `viewerTimezone` is the IANA zone of the device reading it (the server keeps none for an account), and the
+ * line names the schedule's zone unless the viewer's clock reads the same there, or when the viewer's is not known.
+ */
+export function schedulePageChatOpening(input: {
+  counts: SchedulePageChatCounts;
+  next: SchedulePageChatNext | null;
+  now: Date;
+  viewerTimezone?: string | null;
+}): SchedulePageChatOpening {
+  const T = SCHEDULE_PAGE_CHAT_COPY;
+  const { counts, next } = input;
+  if (counts.total === 0) {
+    return {
+      counts, next: null, summary: T.empty.summary, nextText: null,
+      examplesLead: T.empty.examplesLead, examples: [...T.empty.examples], closing: T.empty.closing,
+    };
+  }
+  const n = (count: number) => (count === 0 ? T.none : String(count));
+  const parts = [scheduleFill(T.active, { count: n(counts.active) })];
+  if (counts.paused > 0) parts.push(scheduleFill(T.paused, { count: counts.paused }));
+  if (counts.held > 0) parts.push(scheduleFill(T.held, { count: counts.held }));
+  parts.push(scheduleFill(T.failing, { count: n(counts.failing) }));
+  const summary = scheduleFill(T.summary, {
+    count: counts.total,
+    tasks: counts.total === 1 ? T.task : T.tasks,
+    counts: parts.join(', '),
+  });
+  let nextText: string | null = null;
+  if (next) {
+    const at = new Date(next.at);
+    const day = scheduleDayText(at, input.now, next.timezone);
+    const here = localParts(at, next.timezone);
+    const viewer = input.viewerTimezone ? localParts(at, input.viewerTimezone) : null;
+    const sameClock = viewer !== null && viewer.dayNumber === here.dayNumber && viewer.time === here.time;
+    nextText = scheduleFill(T.next, {
+      title: next.title,
+      when: scheduleFill(sameClock ? T.nextAt : T.nextAtZone, {
+        day: day === C.dates.today ? C.dates.todayLower : day === C.dates.tomorrow ? C.dates.tomorrowLower : day,
+        time: here.time,
+        zone: next.timezone,
+      }),
+      workspace: next.workspaceName ?? T.deletedWorkspace,
+    });
+  }
+  return { counts, next, summary, nextText, examplesLead: T.examplesLead, examples: [...T.examples], closing: T.envelope };
 }
 
 export interface ScheduleCardDecision {
@@ -687,7 +1013,7 @@ export interface ScheduleRunsInLine {
 export interface ScheduleEnvelopeLines {
   runsIn: ScheduleRunsInLine;
   may: { accessLevel: ScheduleAccessLevel; text: string };
-  costs: { runsPerWeek: number; runLimitMinutes: number; text: string };
+  costs: { runsPerWeek: number; text: string };
 }
 
 interface ScheduleCardBase {
@@ -720,7 +1046,20 @@ export interface ScheduleCreateCard extends ScheduleCardBase, ScheduleEnvelopeLi
   };
   today: { key: string; summary: string | null; text: string } | null;
   notice: string;
+  /** The Ends line (§8.5); null when the card names no end. Absent from servers before it. */
+  ends?: ScheduleCardEnds | null;
   envelope: null;
+}
+
+/**
+ * A create card's planned end (§8.5): the end the agent named, or on an EVERY rule that named none the server's
+ * suggestion 7 days out. A PENDING card's suggestion offers No end (`ScheduleAllowBody.dropSuggestedEnd`); once
+ * allowed, the card reads the end Create wrote, still `suggested`, or null after No end.
+ */
+export interface ScheduleCardEnds {
+  endAt: string | null;
+  maxRuns: number | null;
+  suggested: boolean;
 }
 
 /** The envelope card (§4): *Now* and *Asked*. */
@@ -804,17 +1143,70 @@ export interface ScheduleDraftAnswer {
   session: unknown;
 }
 
+/** One try of a run (§7.2): the session it opened, and how far that session got. */
+export interface ScheduleRunTry {
+  sessionId: string;
+  /** When the try's session was opened. */
+  startedAt: string;
+  /** Whether a runner claimed the session (its engine was started, or tried to be). */
+  claimed: boolean;
+  /** Whether the session's first turn reached its engine. */
+  reachedEngine: boolean;
+}
+
+/** The full runner, run or batch a run's current session waits behind (sessions/queued-reason-sql.ts). */
+export interface ScheduleRunQueueGate {
+  queuedReason: 'runner_at_capacity' | 'tree_at_capacity' | 'batch_at_capacity' | (string & {});
+  queuedActive: number | null;
+  queuedLimit: number | null;
+  queuedHeldByJobs: number | null;
+  /** When the session went PENDING: what the wait counts from. */
+  since: string;
+  /** The run's catch-up deadline: past it, the run is MISSED (RUNNER_FULL). */
+  deadline: string;
+}
+
+/**
+ * What a run's session shows of the run it serves beside `run` (board docs/mocks/scheduled-run-not-started ②③④):
+ * its tries, when it gave up, its next try, the schedule's next run, and the queue its session waits in.
+ */
+export interface ScheduleRunSessionStatus {
+  /** Every try the run made, oldest first. */
+  tries: ScheduleRunTry[];
+  /** Which of `tries` this session is, from 1; null when it is none of them. */
+  thisTry: number | null;
+  /** When a run that ended with no try reaching its engine gave up; null otherwise. */
+  gaveUpAt: string | null;
+  /** A QUEUED run's next try. */
+  notBeforeAt: string | null;
+  /** The schedule's next run. */
+  nextDueAt: string | null;
+  /** The gate holding the run's current session while a full runner, run or batch does; null otherwise. */
+  queue: ScheduleRunQueueGate | null;
+}
+
 /** `GET /api/sessions/:id/schedule-cards`. */
 export interface SessionScheduleCardsResponse {
   /** A scheduled run's session (runSource SCHEDULE): the run it serves, however old; null for any other session. */
   run: ScheduleRunView | null;
+  /** Beside `run`: where it stands for this session. Null when `run` is; absent from servers before it. */
+  runStatus?: ScheduleRunSessionStatus | null;
   cards: ScheduleCard[];
   records: ScheduleChangeRecord[];
+  /**
+   * A schedule's change conversation (§8.2): Orbit's opening, as the schedule was when it was opened, for its strip
+   * and its first message. Null on every other session (and on servers before it).
+   */
+  change?: ScheduleChangeOpening | null;
 }
 
-/** `POST /api/schedule-requests/:id/allow`: a zone only for a CREATE card that names none. */
+/**
+ * `POST /api/schedule-requests/:id/allow`: a zone only for a CREATE card that names none; `dropSuggestedEnd` is the
+ * create card's No end (§8.5), so Create writes no end instead of the suggested one.
+ */
 export interface ScheduleAllowBody {
   timezone?: string;
+  dropSuggestedEnd?: boolean;
 }
 
 /** `POST /api/schedule-requests/:id/{allow,decline}`. */
@@ -904,6 +1296,17 @@ export function scheduleWhenText(at: Date, now: Date, timezone: string): string 
   return scheduleFill(C.dates.at, { day: scheduleDayText(at, now, timezone), time: localParts(at, timezone).time });
 }
 
+/** How long until a run, for the not-started card: "35 min", "20 h 40 min", "3 days". */
+export function scheduleLeftText(ms: number): string {
+  const L = C.notStarted.left;
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return scheduleFill(L.minutes, { minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return scheduleFill(L.days, { days: Math.round(hours / 24) });
+  const rest = minutes % 60;
+  return rest ? scheduleFill(L.hours, { hours, minutes: rest }) : scheduleFill(L.wholeHours, { hours });
+}
+
 /** A slot that has passed, inside a sentence: "Monday 09:00" within the last week, else "Nov 10, 09:00". */
 export function schedulePastWhenText(at: Date, now: Date, timezone: string): string {
   const p = localParts(at, timezone);
@@ -937,6 +1340,7 @@ export function scheduleRuleText(rule: ScheduleRule, form: 'short' | 'long' = 's
     return scheduleFill(CC.rules[form], { condition: form === 'long' ? lowerFirst(rule.condition.text) : rule.condition.text });
   }
   if (rule.kind === 'DAILY') return scheduleFill(t.daily, { time: rule.time });
+  if (rule.kind === 'EVERY') return everyRuleText(rule);
   const days = SCHEDULE_WEEKDAYS.filter((d) => rule.weekdays.includes(d));
   if (days.length === 7) return scheduleFill(t.daily, { time: rule.time });
   if (days.length === 5 && WORKWEEK.every((d) => days.includes(d))) return scheduleFill(t.weekdays, { time: rule.time });
@@ -947,6 +1351,114 @@ export function scheduleRuleText(rule: ScheduleRule, form: 'short' | 'long' = 's
       : scheduleFill(C.rules.long.weekday, { weekday: C.weekdays[d], time: rule.time });
   }
   return scheduleFill(t.days, { days: days.map((d) => C.weekdaysShort[d]).join(C.rules.daysSeparator), time: rule.time });
+}
+
+/** An EVERY rule's sentence, the same in both forms (design §9.2): "Every 30 min, 09:00–18:00, Mon–Fri", "Every hour". */
+function everyRuleText(rule: Extract<ScheduleRule, { kind: 'EVERY' }>): string {
+  const e = C.every;
+  const interval = rule.minutes < 60
+    ? scheduleFill(e.minutes, { count: rule.minutes })
+    : rule.minutes === 60 ? e.hour : scheduleFill(e.hours, { count: rule.minutes / 60 });
+  const text = rule.until
+    ? scheduleFill(e.window, { interval, time: rule.time, until: rule.until })
+    : rule.time === '00:00' ? interval : scheduleFill(e.from, { interval, time: rule.time });
+  const days = SCHEDULE_WEEKDAYS.filter((d) => rule.weekdays.includes(d));
+  if (days.length === 7) return text;
+  const named = days.length === 5 && WORKWEEK.every((d) => days.includes(d))
+    ? e.workweek
+    : days.length === 2 && days.includes('SAT') && days.includes('SUN')
+      ? e.weekend
+      : days.map((d) => C.weekdaysShort[d]).join(C.rules.daysSeparator);
+  return scheduleFill(e.days, { rule: text, days: named });
+}
+
+/**
+ * A schedule's planned end as one line: "until 18:00 today", "until Nov 25", "3 runs left", or both joined by the
+ * separator when it has an end by time and one by count. Null when it has no end.
+ */
+export function scheduleEndText(
+  schedule: Pick<ScheduleView, 'endAt' | 'maxRuns' | 'runsLeft'>,
+  now: Date,
+  timezone: string,
+): string | null {
+  const e = C.end;
+  const parts: string[] = [];
+  if (schedule.endAt) {
+    const at = new Date(schedule.endAt);
+    const day = scheduleDayText(at, now, timezone);
+    const time = localParts(at, timezone).time;
+    const when = day === C.dates.today ? scheduleFill(e.today, { time })
+      : day === C.dates.tomorrow ? scheduleFill(e.tomorrow, { time })
+        : scheduleDateText(at, timezone);
+    parts.push(scheduleFill(e.until, { when }));
+  }
+  if (schedule.maxRuns != null) {
+    const left = schedule.runsLeft ?? schedule.maxRuns;
+    parts.push(left === 1 ? e.runLeft : scheduleFill(e.runsLeft, { count: left }));
+  }
+  return parts.length ? parts.join(C.separator) : null;
+}
+
+/** "16 slots missed, 01:00–08:30", or with dates when the range spans days: "…, Nov 19, 22:00–Nov 20, 06:30". */
+export function scheduleMissedText(runs: readonly Pick<ScheduleRunView, 'plannedAt'>[], timezone: string): string {
+  const times = runs.map((r) => Date.parse(r.plannedAt));
+  const first = localParts(new Date(Math.min(...times)), timezone);
+  const last = localParts(new Date(Math.max(...times)), timezone);
+  if (first.month === last.month && first.day === last.day) {
+    return scheduleFill(C.end.missed, { count: runs.length, from: first.time, to: last.time });
+  }
+  const date = (p: typeof first) => scheduleFill(C.dates.day, { month: C.months[p.month - 1]!, day: p.day });
+  return scheduleFill(C.end.missedDated, {
+    count: runs.length, fromDate: date(first), from: first.time, toDate: date(last), to: last.time,
+  });
+}
+
+/**
+ * Collapses consecutive MISSED runs of one schedule into one item (two or more; a single one stays a run). A
+ * schedule's streak ends at any other run of it between two missed ones. The collapsed item takes the place of the
+ * first member in the list and the time of its last.
+ */
+export interface ScheduleMissedItem {
+  kind: 'MISSED';
+  schedule: ScheduleListRow;
+  runs: ScheduleRunView[];
+  at: string;
+}
+export function scheduleCollapseMissed(items: ScheduleTimelineItem[]): Array<ScheduleTimelineItem | ScheduleMissedItem> {
+  const runItems = items.filter((i): i is Extract<ScheduleTimelineItem, { kind: 'RUN' }> => i.kind === 'RUN');
+  const streakOf = new Map<ScheduleTimelineItem, ScheduleTimelineItem[]>();
+  const bySchedule = new Map<string, typeof runItems>();
+  for (const item of runItems) {
+    const list = bySchedule.get(item.schedule.id) ?? [];
+    list.push(item);
+    bySchedule.set(item.schedule.id, list);
+  }
+  for (const list of bySchedule.values()) {
+    list.sort((a, b) => Date.parse(a.run.plannedAt) - Date.parse(b.run.plannedAt));
+    let streak: typeof runItems = [];
+    const close = () => {
+      if (streak.length > 1) for (const m of streak) streakOf.set(m, streak);
+      streak = [];
+    };
+    for (const item of list) {
+      if (item.run.state === 'MISSED') streak.push(item);
+      else close();
+    }
+    close();
+  }
+  const out: Array<ScheduleTimelineItem | ScheduleMissedItem> = [];
+  const done = new Set<ScheduleTimelineItem[]>();
+  for (const item of items) {
+    const streak = item.kind === 'RUN' ? (streakOf.get(item) as typeof runItems | undefined) : undefined;
+    if (!streak || item.kind !== 'RUN') {
+      out.push(item);
+      continue;
+    }
+    if (done.has(streak)) continue;
+    done.add(streak);
+    out.push({ kind: 'MISSED', schedule: item.schedule, runs: streak.map((m) => m.run), at: streak[streak.length - 1]!.at });
+  }
+  return out;
 }
 
 /** Whether a row shows the repeat mark (↻) before its rule: a one-off does not. */
@@ -980,6 +1492,11 @@ export interface ScheduleWhenLines {
   /** "Keeps this cloud workspace awake while it waits." under the check line, for a workspace on Orbit Cloud; null
    *  otherwise. */
   awake: string | null;
+  /**
+   * Under the probe command, its own line (§7): "Its runs may run" and the diagnostic commands verbatim, approved by
+   * the same press as the probe; null when the rule lists none. Absent from a server that predates it.
+   */
+  diagnostics?: { label: string; commands: string[] } | null;
 }
 
 /** "2 hours", "hour", "90 minutes": a repeat's interval as the sentence says it. */
@@ -1002,6 +1519,7 @@ export function scheduleWhenLines(
   condition: ScheduleWhenCondition,
   runner: string | null,
   keepsWorkspaceAwake = false,
+  diagnosticCommands: readonly string[] = [],
 ): ScheduleWhenLines {
   const text = condition.holdSeconds > 0
     ? scheduleFill(CC.held, { condition: condition.text, duration: scheduleDurationText(condition.holdSeconds) })
@@ -1023,6 +1541,7 @@ export function scheduleWhenLines(
     command: condition.command,
     repeat: scheduleRepeatText(condition.repeatSeconds),
     awake: keepsWorkspaceAwake ? CC.keepsAwake : null,
+    diagnostics: diagnosticCommands.length > 0 ? { label: CC.mayRun, commands: [...diagnosticCommands] } : null,
   };
 }
 
@@ -1032,32 +1551,29 @@ export function scheduleRunsPerWeekText(runsPerWeek: number): string {
 }
 
 /**
- * The Costs line, "Up to 7 runs a week, 30 min each". `emphasis` is the part the card sets in bold. The apiserver's
+ * The Costs line, "Up to 7 runs a week". `emphasis` is the part the card sets in bold. The apiserver's
  * card lines read this same function (schedule-views.ts).
  */
-export function scheduleCostsParts(runsPerWeek: number, runLimitMinutes: number): {
+export function scheduleCostsParts(runsPerWeek: number): {
   text: string;
   before: string;
   emphasis: string;
   after: string;
 } {
   const emphasis = scheduleRunsPerWeekText(runsPerWeek);
-  const text = scheduleFill(C.costs.upTo, { runs: emphasis, minutes: runLimitMinutes });
+  const text = scheduleFill(C.costs.upTo, { runs: emphasis });
   const at = text.indexOf(emphasis);
   return { text, before: text.slice(0, at), emphasis, after: text.slice(at + emphasis.length) };
 }
 
-export function scheduleCostsText(runsPerWeek: number, runLimitMinutes: number): string {
-  return scheduleCostsParts(runsPerWeek, runLimitMinutes).text;
+export function scheduleCostsText(runsPerWeek: number): string {
+  return scheduleCostsParts(runsPerWeek).text;
 }
 
-/** "Allowed: up to 7 runs a week, 30 min each", under This month. */
-export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek' | 'runLimitMinutes'>): string {
+/** "Allowed: up to 7 runs a week", under This month. */
+export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek'>): string {
   return scheduleFill(C.costs.allowed, {
-    costs: scheduleFill(C.costs.upToLower, {
-      runs: scheduleRunsPerWeekText(envelope.runsPerWeek),
-      minutes: envelope.runLimitMinutes,
-    }),
+    costs: scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(envelope.runsPerWeek) }),
   });
 }
 
@@ -1110,9 +1626,9 @@ export function scheduleCreateWhen(card: Pick<ScheduleCreateCard, 'when'>, now: 
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * A row's circle (board 1/2 ①): `open` is to come (a queued run wears clock hands in it), `running` turns, `done` a grey tick (no change, or already
- * reported), `new` a green tick (a new finding), `failed` red, `held` amber, `draft` dashed, `paused` faint, `muted`
- * a run that never did the work (skipped, missed, cancelled).
+ * A row's circle (board 1/2 ①): `open` is to come (a queued run wears clock hands in it), `running` turns, `done` a grey
+ * tick, `new` a green tick (a run that passed or changed, docs/mocks/schedule-last-run D7), `failed` red, `held` amber,
+ * `draft` dashed, `paused` faint, `muted` a run that never did the work (skipped, missed, cancelled).
  */
 export const SCHEDULE_CIRCLES = ['open', 'running', 'done', 'new', 'failed', 'held', 'draft', 'paused', 'muted'] as const;
 export type ScheduleCircle = (typeof SCHEDULE_CIRCLES)[number];
@@ -1144,11 +1660,11 @@ export function scheduleRunCircle(
     case 'AWAITING_APPROVAL':
       return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: label } };
     case 'NO_CHANGE':
-      return { circle: 'done', mark: 'check', tag: { tone: 'mute', text: label } };
+      return { circle: 'new', mark: 'check', tag: { tone: 'new', text: label } };
     case 'CHANGED':
       return opts.newFinding
         ? { circle: 'new', mark: 'check', tag: { tone: 'new', text: C.tags.new } }
-        : { circle: 'done', mark: 'check', tag: { tone: 'mute', text: C.tags.known } };
+        : { circle: 'new', mark: 'check', tag: { tone: 'mute', text: C.tags.known } };
     case 'FAILED':
       return { circle: 'failed', mark: 'alert', tag: { tone: 'fail', text: C.tags.failed } };
     case 'HELD':
@@ -1338,6 +1854,49 @@ export function scheduleRunLine(
   return parts.join(C.separator);
 }
 
+/** A schedule row's last-run line (docs/mocks/schedule-last-run ②): the dot's tone, then its parts. */
+export interface ScheduleLastRunLine {
+  tone: ScheduleTagTone;
+  /** "Last run yesterday 10:00"; on a phone just "Yesterday 10:00". */
+  when: string;
+  /** The result, set in the tone: "Passed", "Changed", "Failed", "Missed". */
+  state: string;
+  /** Why or what: the failure's clause, else the run's summary. */
+  detail: string | null;
+  text: string;
+}
+
+const LAST_RUN_TONES: Record<ScheduleRunState, ScheduleTagTone> = {
+  QUEUED: 'mute', RUNNING: 'mute', AWAITING_APPROVAL: 'held',
+  NO_CHANGE: 'new', CHANGED: 'new', FAILED: 'fail', MISSED: 'held', HELD: 'held', SKIPPED: 'mute', CANCELLED: 'mute',
+};
+
+/**
+ * How a schedule's last ended run went, for its row: "Last run yesterday 10:00 · Changed · Bumped claude-code".
+ * None when it has never run (D3), or when that run was planned today, since Today lists it as a row of its own (D6).
+ * A run of the last week is named by its weekday ("Monday 09:00"), an older one by its date ("Nov 30 09:00").
+ */
+export function scheduleLastRunLine(
+  schedule: Pick<ScheduleListRow, 'lastRun'>,
+  opts: { now: Date; timezone: string; phone?: boolean },
+): ScheduleLastRunLine | null {
+  const run = schedule.lastRun;
+  if (!run) return null;
+  const at = localParts(new Date(run.plannedAt), opts.timezone);
+  const back = localParts(opts.now, opts.timezone).dayNumber - at.dayNumber;
+  if (back <= 0) return null;
+  const day = back === 1 ? (opts.phone ? C.dates.yesterday : C.dates.yesterdayLower)
+    : back < 7 ? C.weekdays[at.weekday]
+      : scheduleFill(C.dates.day, { month: C.months[at.month - 1]!, day: at.day });
+  const dayAt = scheduleFill(C.dates.at, { day, time: at.time });
+  const when = opts.phone ? dayAt : scheduleFill(C.row.lastRun, { when: dayAt });
+  const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
+  const clause = failed ? reportedFailureClause(run) ?? scheduleFailureClause(run) : null;
+  const detail = failed ? (clause ? capitalize(clause) : null) : run.summary?.replace(/\s+/g, ' ').trim() || null;
+  const state = C.runStates[run.state];
+  return { tone: LAST_RUN_TONES[run.state], when, state, detail, text: [when, state, detail].filter(Boolean).join(C.separator) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The timeline
 // ---------------------------------------------------------------------------------------------------------------
@@ -1359,13 +1918,53 @@ export interface ScheduleTimelineGroup {
 }
 
 const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL'];
+/** A run that gave its place to another one or was called off: it did no work, so it has no row of its own. */
+const NO_ROW: readonly ScheduleRunState[] = ['SKIPPED', 'CANCELLED'];
+
+/**
+ * The runs the timeline shows: one per schedule (owner 2026-12-04), its most recent. That is the one under way when
+ * there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one is
+ * MISSED, the streak of MISSED runs it ends, which scheduleCollapseMissed draws as one row. Skipped and cancelled
+ * runs are never shown.
+ */
+function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleRunView) => boolean): ScheduleRunView[] {
+  const bySchedule = new Map<string, ScheduleRunView[]>();
+  for (const run of runs) {
+    if (NO_ROW.includes(run.state)) continue;
+    if (!IN_PROGRESS.includes(run.state) && !isToday(run)) continue;
+    bySchedule.set(run.scheduleId, [...(bySchedule.get(run.scheduleId) ?? []), run]);
+  }
+  const planned = (r: ScheduleRunView) => Date.parse(r.plannedAt);
+  const out: ScheduleRunView[] = [];
+  for (const list of bySchedule.values()) {
+    list.sort((a, b) => planned(b) - planned(a));
+    const live = list.find((r) => r.state !== 'QUEUED' && IN_PROGRESS.includes(r.state))
+      ?? list.find((r) => r.state === 'QUEUED');
+    if (live) {
+      out.push(live);
+      continue;
+    }
+    const latest = list[0]!;
+    if (latest.state !== 'MISSED') {
+      out.push(latest);
+      continue;
+    }
+    for (const r of list) {
+      if (r.state !== 'MISSED') break;
+      out.push(r);
+    }
+  }
+  return out;
+}
 
 /**
  * The Scheduled page's groups (§9.2), in the viewer's zone:
  *
  *   * Today, Tomorrow, then each day of the coming week by its name ("Monday"), then Later. A schedule appears on
  *     the day of its next run, a draft on the day of its first. A run under way (queued, running or waiting for an
- *     approval) appears on its planned day; a run that has ended appears on today's list only with `showPastRuns`.
+ *     approval) appears on its planned day; a run that has ended appears on today's list when it was planned today
+ *     (docs/mocks/schedule-last-run D4); earlier ones are told by their schedule's last-run line (scheduleLastRunLine).
+ *     A schedule shows one run, its most recent, and never a skipped or cancelled one (timelineRuns).
  *   * Paused: the schedules that do not run, held before paused; a held one has no next run to be placed on.
  *
  * There is no group of errors (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own
@@ -1374,10 +1973,9 @@ const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING
  */
 export function scheduleTimeline(input: {
   schedules: ScheduleListRow[];
-  /** Runs to place: what is under way, and today's ended runs for Show past runs. */
+  /** Runs to place: what is under way, and today's ended runs. */
   runs?: ScheduleRunView[];
   drafts?: ScheduleCreateCard[];
-  showPastRuns?: boolean;
   now: Date;
   timezone: string;
 }): ScheduleTimelineGroup[] {
@@ -1401,14 +1999,10 @@ export function scheduleTimeline(input: {
   for (const card of input.drafts ?? []) {
     if (card.when.firstRunAt) place({ kind: 'DRAFT', card, at: card.when.firstRunAt });
   }
-  for (const run of input.runs ?? []) {
+  const isToday = (run: ScheduleRunView) => localParts(new Date(run.plannedAt), timezone).dayNumber === today;
+  for (const run of timelineRuns(input.runs ?? [], isToday)) {
     const schedule = byId.get(run.scheduleId);
-    if (!schedule) continue;
-    if (IN_PROGRESS.includes(run.state)) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    } else if (input.showPastRuns && localParts(new Date(run.plannedAt), timezone).dayNumber === today) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    }
+    if (schedule) place({ kind: 'RUN', schedule, run, at: run.plannedAt });
   }
 
   const byTime = (a: ScheduleTimelineItem, b: ScheduleTimelineItem) =>
@@ -1454,8 +2048,8 @@ export function scheduleWidenedParts(before: ScheduleEnvelope, after: ScheduleEn
   if (after.workspaceId !== before.workspaceId) parts.push('WORKSPACE');
   if (ACCESS_ORDER[after.accessLevel] > ACCESS_ORDER[before.accessLevel]) parts.push('ACCESS_LEVEL');
   if (after.runsPerWeek > before.runsPerWeek) parts.push('RUNS_PER_WEEK');
-  if (after.runLimitMinutes > before.runLimitMinutes) parts.push('RUN_LIMIT');
   if (after.commandHash && after.commandHash !== (before.commandHash ?? null)) parts.push('PROBE_COMMAND');
+  if ((after.diagnosticCommands ?? []).some((c) => !(before.diagnosticCommands ?? []).includes(c))) parts.push('DIAGNOSTIC_COMMANDS');
   return parts;
 }
 
@@ -1466,9 +2060,9 @@ export interface ScheduleEnvelopeSide {
   text: string;
 }
 
-/** The part a card is about: access first, then where it runs, how often, how long. */
+/** The part a card is about: access first, then where it runs, how often. */
 function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart | null {
-  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'RUNS_PER_WEEK', 'RUN_LIMIT'] as const) if (widens.includes(p)) return p;
+  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'DIAGNOSTIC_COMMANDS', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
   return null;
 }
 
@@ -1478,9 +2072,9 @@ function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart
  *   access:      Now "Check only — reads and reports"
  *                Asked "Open a PR — edits in its own worktree and opens a PR. It can't merge or deploy."
  *   how often:   Now "Mondays 10:00 · up to 1 run a week"
- *                Asked "Daily 10:00 · up to 7 runs a week, 30 min each"
+ *                Asked "Daily 10:00 · up to 7 runs a week"
  *
- * Now names the run limit only where it differs from Asked. `ruleNow` / `ruleAsked` are the schedule's rule and the
+ * `ruleNow` / `ruleAsked` are the schedule's rule and the
  * rule the change asks for (the card's `proposed.rule`, else the same).
  */
 export function scheduleEnvelopeSides(input: {
@@ -1503,10 +2097,13 @@ export function scheduleEnvelopeSides(input: {
       const command = rule?.kind === 'WHEN' ? rule.condition.command : '';
       return { lead: command, detail: '', text: command };
     }
-    const sameLimit = input.now?.runLimitMinutes === input.asked.runLimitMinutes;
-    const costs = isNow && sameLimit
-      ? scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) })
-      : scheduleFill(C.costs.upToLower, { runs: scheduleRunsPerWeekText(e.runsPerWeek), minutes: e.runLimitMinutes });
+    if (part === 'DIAGNOSTIC_COMMANDS') {
+      // The commands verbatim on both sides: what was approved, and what Allow would approve.
+      const commands = isNow ? (e.diagnosticCommands ?? []) : (rule?.kind === 'WHEN' ? rule.diagnosticCommands ?? [] : e.diagnosticCommands ?? []);
+      const text = commands.length > 0 ? commands.join('; ') : CC.diagnosticsNone;
+      return { lead: text, detail: '', text };
+    }
+    const costs = scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) });
     const lead = part === 'WORKSPACE'
       ? (input.workspaceNames?.[e.workspaceId] ?? e.workspaceId)
       : rule ? scheduleRuleText(rule, 'short') : '';
@@ -1521,6 +2118,7 @@ export function scheduleEnvelopeSides(input: {
 /** "Let Codex stable check open PRs?" */
 export function scheduleEnvelopeTitle(title: string, widens: readonly ScheduleEnvelopePart[], workspaceName?: string, accessLevel?: ScheduleAccessLevel): string {
   const part = headPart(widens) ?? 'RUNS_PER_WEEK';
+  if (part === 'DIAGNOSTIC_COMMANDS') return scheduleFill(CC.diagnosticsTitle, { title });
   return scheduleFill(part === 'ACCESS_LEVEL' && accessLevel === 'LAND' ? C.envelopeCard.landTitle : C.envelopeCard.titles[part], { title, ...(workspaceName ? { workspace: workspaceName } : {}) });
 }
 
@@ -1533,15 +2131,16 @@ export function scheduleKeepLabel(
   const part = headPart(widens);
   if (part === 'ACCESS_LEVEL' && now?.accessLevel === 'CHECK_ONLY') return C.keep.ACCESS_LEVEL;
   if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return C.keep.RUNS_PER_WEEK;
-  if (part === 'RUN_LIMIT' && now) return scheduleFill(C.keep.RUN_LIMIT, { minutes: now.runLimitMinutes });
   if (part === 'WORKSPACE' && workspaceName) return scheduleFill(C.keep.WORKSPACE, { workspace: workspaceName });
   if (part === 'PROBE_COMMAND') return CC.keep;
+  if (part === 'DIAGNOSTIC_COMMANDS') return CC.diagnosticsKeep;
   return C.keep.other;
 }
 
 /** The note under an envelope card. */
 export function scheduleEnvelopeNote(widens: readonly ScheduleEnvelopePart[]): string {
   if (widens.includes('PROBE_COMMAND')) return CC.commandNote;
+  if (widens.includes('DIAGNOSTIC_COMMANDS')) return CC.diagnosticsNote;
   return widens.includes('ACCESS_LEVEL')
     ? `${C.envelopeCard.appliesFromNextRun} ${C.envelopeCard.checkedEachRun}`
     : C.envelopeCard.appliesFromNextRun;
@@ -1592,15 +2191,17 @@ export function scheduleHistoryWho(record: Pick<ScheduleChangeRecord, 'changedBy
 }
 
 function fieldValueText(field: string, value: unknown, names: Record<string, string>): string {
-  if (value === null || value === undefined) return field === 'endAt' ? C.history.noEnd : '';
+  if (value === null || value === undefined) return field === 'endAt' || field === 'maxRuns' ? C.history.noEnd : '';
   if (field === 'accessLevel') return C.access[value as ScheduleAccessLevel]?.label ?? String(value);
-  if (field === 'runLimitMinutes') return scheduleFill(C.history.minutes, { minutes: Number(value) });
   if (field === 'workspaceId') return names[String(value)] ?? String(value);
   return String(value);
 }
 
 function ruleChangeText(before: ScheduleRule | undefined, after: ScheduleRule): { field: string | null; text: string } {
-  if (before && before.kind !== 'ONCE' && after.kind !== 'ONCE' && before.kind !== 'WHEN' && after.kind !== 'WHEN') {
+  if (
+    before && before.kind !== 'ONCE' && after.kind !== 'ONCE' && before.kind !== 'WHEN' && after.kind !== 'WHEN'
+    && before.kind !== 'EVERY' && after.kind !== 'EVERY'
+  ) {
     const sameShape = before.kind === after.kind
       && (before.kind !== 'WEEKLY' || after.kind !== 'WEEKLY' || before.weekdays.join() === after.weekdays.join());
     if (sameShape && before.time !== after.time) {
@@ -1668,6 +2269,16 @@ export function scheduleRecordParts(
   }
   if (key === 'accessLevel') return { field: label, text: scheduleFill(C.history.changeTo, { field: label, after: a }) };
   return { field: label, text: scheduleFill(C.history.change, { field: label, before: fieldValueText(key, before[key], names), after: a }) };
+}
+
+/**
+ * A person's rename as the history says it (§8.4 *Rename*): "Renamed from “Codex check”". Null for any other record,
+ * an agent's new title included, which reads as every change does ("Name: Codex check → Codex stable check").
+ */
+export function scheduleRenamedText(record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>): string | null {
+  const keys = Object.keys(record.after ?? {});
+  if (record.changedBy !== 'USER' || !record.before || keys.length !== 1 || keys[0] !== 'title') return null;
+  return scheduleFill(C.history.renamed, { title: String(record.before.title) });
 }
 
 export function scheduleRecordText(
@@ -1764,6 +2375,16 @@ export function scheduleGoalReachedPushTitle(title: string): string {
   return scheduleFill(C.push.goalReachedTitle, { title });
 }
 
+/** A run failed NO_REPORT or ENGINE_CRASHED that reported late, once the owner stepped in: "Nightly audit reported after all". */
+export function scheduleReportedLatePushTitle(title: string): string {
+  return scheduleFill(C.push.reportedLateTitle, { title });
+}
+
+/** §8.5: "Stopped as planned after 12 runs", "after 1 run": the planned-end push and an ENDED row's read. */
+export function scheduleStoppedAsPlannedText(runs: number): string {
+  return scheduleFill(C.push.stoppedAsPlanned, { runs: `${runs} ${runs === 1 ? 'run' : 'runs'}` });
+}
+
 /** A held schedule's card: "Weekly dependency audit is held". */
 export function scheduleHeldWaiting(input: {
   title: string;
@@ -1831,6 +2452,12 @@ export function scheduleRunStripText(
   });
 }
 
+/** "Refused · ceph osd purge; rm -rf /tmp/x" for a run that asked to run commands its door refused; null for none. */
+export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>): string | null {
+  const commands = run.refusedCommands ?? [];
+  return commands.length > 0 ? scheduleFill(CC.refused, { commands: commands.join('; ') }) : null;
+}
+
 /** "run of Nov 13". */
 export function scheduleRunOfText(run: Pick<ScheduleRunView, 'plannedAt'>, timezone: string): string {
   return scheduleFill(C.runSession.runOf, { date: scheduleDateText(new Date(run.plannedAt), timezone) });
@@ -1845,4 +2472,203 @@ export function scheduleReportedText(
   if (run.key) parts.push(run.key);
   if (opts.notified) parts.push(C.row.notified);
   return parts.join(C.separator);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A run's session when the run did not get under way in it (board docs/mocks/scheduled-run-not-started ②③④)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The card a run's session shows in place of its report and composer when the run never reached its engine there
+ * (owner's B1): it did not run, it waits on a full runner, or it started on a later try. In
+ * contracts/schedule.contract.json as `runStatusCopy`, which OrbitKit and Android pin.
+ */
+export const SCHEDULE_RUN_STATUS_COPY = {
+  /** The strip of a run that did not start in this session: no start time to name. */
+  strip: 'Scheduled run · planned {planned} · access {access}',
+  didntRun: {
+    title: "Didn't run",
+    /** RUNNER_UNAVAILABLE: the runner was there and did not take it. */
+    notPickedUp: "{runner} didn't pick it up on any of {tries} tries, so the run never started.",
+    notPickedUpOnce: "{runner} didn't pick it up, so the run never started.",
+    /** RUNNER_FULL: it waited in the runner's queue until its window closed. */
+    full: '{runner} was full the whole time, so the run never started.',
+    /** ENGINE_CRASHED_BEFORE_START. */
+    engineFailed: "{runner} couldn't start the engine on any of {tries} tries, so the run never started.",
+    engineFailedOnce: "{runner} couldn't start the engine, so the run never started.",
+    quota: "The engine's usage limit was reached, so the run never started.",
+    cancelled: 'You cancelled the run before it started.',
+    nothingChanged: 'Nothing was changed.',
+    gaveUp: 'gave up {time}',
+    nextRun: 'Next run: {when}',
+  },
+  queued: {
+    /** `Queued · runner full`; the gate's own tag for a full run or batch. */
+    title: 'Queued · {tag}',
+    waited: '{waited} · gives up at {deadline}',
+    givesUp: 'Gives up at {deadline}',
+  },
+  startedOn: {
+    title: 'Started on try {try}',
+    body: 'This try stopped before its engine started ({why}). Try {try} started at {time}.',
+    engineExited: '{engine} exited',
+    notPickedUp: "{runner} didn't pick it up",
+  },
+  actions: {
+    runNow: 'Run now',
+    openSchedule: 'Open schedule',
+    cancelRun: 'Cancel run',
+    openRun: 'Open the run →',
+  },
+} as const;
+
+const RS = SCHEDULE_RUN_STATUS_COPY;
+
+/** Which card a run's session shows, if any: ② `DIDNT_RUN`, ③ `QUEUED_FULL`, ④ `STARTED_ON`. */
+export type ScheduleRunStatusKind = 'DIDNT_RUN' | 'QUEUED_FULL' | 'STARTED_ON';
+
+const GAVE_UP_STATES: readonly ScheduleRunState[] = ['MISSED', 'CANCELLED', 'SKIPPED'];
+
+/**
+ * The card for this session of the run, or null when its run reached its engine here (its report and composer are
+ * the session's own then), or is between tries with nothing to say yet.
+ *
+ *   * ② the run ended with no try reaching its engine: from any of its tries' sessions;
+ *   * ③ the run's current session waits on a full runner, run or batch: from it and from earlier tries;
+ *   * ④ this try did not reach its engine, and the run's current session did.
+ */
+export function scheduleRunStatusKind(
+  run: Pick<ScheduleRunView, 'state' | 'sessionId'>,
+  status: ScheduleRunSessionStatus | null | undefined,
+): ScheduleRunStatusKind | null {
+  if (!status || status.thisTry === null) return null;
+  const mine = status.tries[status.thisTry - 1];
+  if (!mine || mine.reachedEngine) return null;
+  if (status.gaveUpAt && GAVE_UP_STATES.includes(run.state)) return 'DIDNT_RUN';
+  if (status.queue && run.state === 'RUNNING') return 'QUEUED_FULL';
+  const current = run.sessionId ? status.tries.find((t) => t.sessionId === run.sessionId) : undefined;
+  if (current && current.sessionId !== mine.sessionId && current.reachedEngine) return 'STARTED_ON';
+  return null;
+}
+
+/** "Scheduled run · planned 03:32 · access Edit and land on main". */
+export function scheduleRunNotStartedStripText(
+  run: Pick<ScheduleRunView, 'plannedAt'>,
+  accessLevel: ScheduleAccessLevel,
+  timezone: string,
+): string {
+  return scheduleFill(RS.strip, { planned: localParts(new Date(run.plannedAt), timezone).time, access: C.access[accessLevel].label });
+}
+
+/** "tomorrow 06:00", "Monday 06:00", "Nov 24 06:00": a time inside a sentence. */
+function inlineWhenText(at: Date, now: Date, timezone: string): string {
+  return lowerDay(scheduleWhenText(at, now, timezone));
+}
+
+function lowerDay(text: string): string {
+  for (const [day, lower] of [[C.dates.today, C.dates.todayLower], [C.dates.tomorrow, C.dates.tomorrowLower]] as const) {
+    if (text.startsWith(day)) return lower + text.slice(day.length);
+  }
+  return text;
+}
+
+/** ② The reason a run did not run, as one sentence, then "Nothing was changed.". */
+export function scheduleDidntRunReasonText(
+  run: Pick<ScheduleRunView, 'failureReason'>,
+  tries: number,
+  runner: string,
+): string {
+  const n = { runner, tries };
+  let reason: string;
+  switch (run.failureReason) {
+    case 'RUNNER_FULL':
+      reason = scheduleFill(RS.didntRun.full, n);
+      break;
+    case 'CANCELLED_BY_OWNER':
+      reason = RS.didntRun.cancelled;
+      break;
+    case 'QUOTA':
+      reason = RS.didntRun.quota;
+      break;
+    case 'ENGINE_CRASHED_BEFORE_START':
+      reason = scheduleFill(tries > 1 ? RS.didntRun.engineFailed : RS.didntRun.engineFailedOnce, n);
+      break;
+    default:
+      reason = scheduleFill(tries > 1 ? RS.didntRun.notPickedUp : RS.didntRun.notPickedUpOnce, n);
+  }
+  return `${reason} ${RS.didntRun.nothingChanged}`;
+}
+
+/** ② The card's words: its title, reason, each try's time, when it gave up and the next run. */
+export function scheduleDidntRunText(input: {
+  run: Pick<ScheduleRunView, 'failureReason'>;
+  status: Pick<ScheduleRunSessionStatus, 'tries' | 'gaveUpAt' | 'nextDueAt'>;
+  runner: string;
+  now: Date;
+  timezone: string;
+}): { title: string; reason: string; tries: string[]; gaveUp: string | null; next: string | null } {
+  const { status, timezone } = input;
+  return {
+    title: RS.didntRun.title,
+    reason: scheduleDidntRunReasonText(input.run, status.tries.length, input.runner),
+    tries: status.tries.map((t) => localParts(new Date(t.startedAt), timezone).time),
+    gaveUp: status.gaveUpAt
+      ? scheduleFill(RS.didntRun.gaveUp, { time: localParts(new Date(status.gaveUpAt), timezone).time })
+      : null,
+    next: status.nextDueAt
+      ? scheduleFill(RS.didntRun.nextRun, { when: inlineWhenText(new Date(status.nextDueAt), input.now, timezone) })
+      : null,
+  };
+}
+
+/**
+ * ③ The card's title and its foot: "Queued · runner full", "Waiting 1 h 12 min · gives up at 03:32 tomorrow". The
+ * sentence between them is the queued message's own (web queuedCapacity `capacityHeldMessageText`), said of the run.
+ */
+export function scheduleQueuedFullText(input: {
+  tag: string;
+  waited: string | null;
+  deadline: string;
+  now: Date;
+  timezone: string;
+}): { title: string; waited: string } {
+  const at = new Date(input.deadline);
+  const time = localParts(at, input.timezone).time;
+  const day = scheduleDayText(at, input.now, input.timezone);
+  const deadline = day === C.dates.today ? time : `${time} ${lowerDay(day)}`;
+  return {
+    title: scheduleFill(RS.queued.title, { tag: input.tag }),
+    waited: scheduleFill(input.waited ? RS.queued.waited : RS.queued.givesUp, { waited: input.waited ?? '', deadline }),
+  };
+}
+
+/** ④ "Started on try 3", and why this try stopped: "This try stopped before its engine started (Claude Code exited)…". */
+export function scheduleStartedOnText(input: {
+  run: Pick<ScheduleRunView, 'sessionId'>;
+  status: Pick<ScheduleRunSessionStatus, 'tries' | 'thisTry'>;
+  engine: string;
+  runner: string;
+  timezone: string;
+}): { title: string; body: string } | null {
+  const { tries } = input.status;
+  const index = tries.findIndex((t) => t.sessionId === input.run.sessionId);
+  const mine = input.status.thisTry === null ? undefined : tries[input.status.thisTry - 1];
+  if (index < 0 || !mine) return null;
+  const n = index + 1;
+  const why = mine.claimed
+    ? scheduleFill(RS.startedOn.engineExited, { engine: input.engine })
+    : scheduleFill(RS.startedOn.notPickedUp, { runner: input.runner });
+  return {
+    title: scheduleFill(RS.startedOn.title, { try: n }),
+    body: scheduleFill(RS.startedOn.body, { why, try: n, time: localParts(new Date(tries[index]!.startedAt), input.timezone).time }),
+  };
+}
+
+/**
+ * What a Scheduled page chat message carries of the page it was sent from (docs/scheduled-chat-design.md §4.2): the
+ * workspace the list is filtered to and the schedule whose chip is on, as ids. Never text: delivery reads what they name.
+ */
+export interface SchedulePageChatContext {
+  scheduleFilter?: string;
+  scheduleId?: string;
 }

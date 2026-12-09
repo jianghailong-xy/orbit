@@ -100,6 +100,7 @@ import {
   type WikiRepoOpWait,
   type WikiRepoOpWake,
   wikiRepoFileText,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 import {
   carryWikiDocsSection,
@@ -114,7 +115,7 @@ import {
   type WikiDocsWriteRequest,
 } from './wiki-docs-build';
 import { WikiDocsSnapshotRepo } from './wiki-docs-build-job';
-import { wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
+import { wikiPlanDocPaths, wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
 import { verifyWikiOps } from './wiki-verify-job';
 
 /**
@@ -191,7 +192,7 @@ export interface WikiMaintainJobDeps {
 
 /** The principal the run writes as: the space's maintenance, with no session and no user (the docs job's own). */
 export function wikiMaintainJobPrincipal(ownerId: string, jobId: string): WikiPrincipal {
-  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, jobId, toolCallId: null, authorKind: 'system' };
+  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, jobId, authorKind: 'system' };
 }
 
 /** The runner the worker's module registers for `maintain`. */
@@ -207,7 +208,7 @@ export interface WikiMaintainReport {
   dossiers: number;
   unchanged: number;
   offTopic: number;
-  entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number };
+  entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
   /**
    * The pass that only checks the agent's notes (contract `maintenance.job.report`), apart from `entries`, which stays the
    * extraction's. Its ops go through the same steps as the extraction's, and count in `ops` with them.
@@ -323,6 +324,7 @@ interface WikiMaintainContext {
   breaker: { minActiveEntries: number; maxChangedPercent: number };
   workspaceId: string | null;
   topics: WikiMaintainTopic[];
+  platformKnowledge: 'off_topic' | 'keep';
   expect: string;
   runSessions: number;
   catchUp: string | null;
@@ -786,7 +788,7 @@ class WikiMaintainRun {
     });
     if (!space) throw new WikiJobContentError('the space this run maintains is gone, or in Trash');
     const settings = space.settings as Record<string, unknown> | null;
-    const maintenance = (settings?.maintenance ?? {}) as { workspaceId?: string | null };
+    const maintenance = (settings?.maintenance ?? {}) as { workspaceId?: string | null; platformKnowledge?: unknown };
     const reviewMode = ((settings?.reviewMode as WikiReviewMode | undefined) ?? 'tiered');
     const activeEntries = await prisma.wikiEntry.count({ where: { ownerId: job.ownerId, spaceId: job.spaceId, status: 'active' } });
     const pendingInSpace = reviewMode === 'manual'
@@ -805,6 +807,7 @@ class WikiMaintainRun {
       breaker: { minActiveEntries: WIKI_REVIEW_RULES.breakerMinActiveEntries, maxChangedPercent: WIKI_REVIEW_RULES.breakerMaxChangedPercent },
       workspaceId: maintenance.workspaceId ?? null,
       topics: wikiMaintainTopicsOf(topics),
+      platformKnowledge: maintenance.platformKnowledge === 'off_topic' ? 'off_topic' : 'keep',
       expect: expectAt && expectKind && expectRef
         ? (encodeCursorToken(space.id, { at: expectAt, kind: expectKind as never, ref: expectRef }) ?? '')
         : '',
@@ -866,11 +869,9 @@ class WikiMaintainRun {
   /** The snapshot operation: the space's held sha skipped, and a folder allowed when the runner can read one. */
   private async askSnapshot(skip = true): Promise<WikiRepoOpWait> {
     const { job } = this.jobContext;
-    const held = skip
-      ? await this.deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } })
-      : null;
+    const skipSha = skip ? await wikiRepoSnapshotSkipSha(this.deps.prisma, { ownerId: job.ownerId, spaceId: job.spaceId }) : null;
     // A runner that reads folders is allowed to by the enqueue (`allowFolder`), for this and every other operation.
-    return this.operation('snapshot', { skipSha: held?.sha ?? null, ...(this.acceptFolder ? { acceptFolder: true } : {}) },
+    return this.operation('snapshot', { skipSha, ...(this.acceptFolder ? { acceptFolder: true } : {}) },
       'the snapshot of the default branch');
   }
 
@@ -1140,7 +1141,8 @@ class WikiMaintainRun {
     });
     this.report.entries.kept = ops.length;
     this.jobContext.log(`extracted ${ops.length} entr(ies) from ${dossiers.length} dossier(s) (${this.report.offTopic} off topic, `
-      + `${this.report.entries.dropped} dropped by the checks, ${this.report.entries.foreign} anchored outside the repository)`);
+      + `${this.report.entries.dropped} dropped by the checks, ${this.report.entries.foreign} anchored outside the repository`
+      + `${this.report.entries.platform ? `, ${this.report.entries.platform} rules of the Orbit platform` : ''})`);
     return ops;
   }
 
@@ -1172,14 +1174,14 @@ class WikiMaintainRun {
     }
     const parsedEntries = parseWikiImportAnswer(answer.text);
     const repo: WikiMaintainRepoGate | null = this.snapshot?.anchors ?? null;
-    const built = buildWikiMaintainOps(parsedEntries ?? [], dossier, lines, repo, this.context.topics);
+    const built = buildWikiMaintainOps(parsedEntries ?? [], dossier, lines, repo, this.context.topics, undefined, this.context.platformKnowledge);
     const problems = parsedEntries === null ? ['the answer was not a JSON array of entries'] : built.problems;
     if (parsedEntries === null || built.problems.length > 0) {
       const retry = before?.retry ?? { ...call, prompt: call.prompt + wikiMaintainRetrySuffix(answer.text, parsedEntries !== null, built) };
       try {
         const again = await this.ask(step, `${dossier.sessionId}#retry`, retry.system, retry.prompt, retry.maxTokens);
         const second = parseWikiImportAnswer(again.text);
-        if (second !== null) mergeWikiMaintainBuilt(built, buildWikiMaintainOps(second, dossier, lines, repo, this.context.topics));
+        if (second !== null) mergeWikiMaintainBuilt(built, buildWikiMaintainOps(second, dossier, lines, repo, this.context.topics, undefined, this.context.platformKnowledge));
       } catch (error) {
         if (!(error instanceof WikiJobContentError)) throw error;
       }
@@ -1190,6 +1192,7 @@ class WikiMaintainRun {
     this.report.entries.extracted += built.extracted;
     this.report.entries.dropped += built.dropped;
     this.report.entries.foreign += built.foreign;
+    if (built.platform > 0) this.report.entries.platform = (this.report.entries.platform ?? 0) + built.platform;
     this.report.entries.principles += built.principles;
     return built.ops.slice(0, WIKI_MAINTENANCE_JOB.entriesPerSessionMax);
   }
@@ -2227,8 +2230,8 @@ class WikiMaintainRun {
   }
 
   /** `git diff --name-status -M` between two commits, as the space's runner answers it. */
-  private async diffOf(from: string, to: string): Promise<{ files: Array<{ status: string; path: string; from: string | null }>; docs: string[] }> {
-    const settled = await this.operation('diff', { from, to }, `the diff ${from.slice(0, 12)}..${to.slice(0, 12)}`);
+  private async diffOf(from: string, to: string, docPaths?: string[]): Promise<{ files: Array<{ status: string; path: string; from: string | null }>; docs: string[] }> {
+    const settled = await this.operation('diff', { from, to, docPaths }, `the diff ${from.slice(0, 12)}..${to.slice(0, 12)}`);
     if (settled.state !== 'succeeded') {
       throw new WikiJobInfraError(`REPO_OP_FAILED: the diff ${from.slice(0, 12)}..${to.slice(0, 12)} ${settled.state}: ${settled.error ?? ''}`);
     }
@@ -2248,7 +2251,7 @@ class WikiMaintainRun {
         + 'no design document is taken as new');
       return [];
     }
-    const diff = await this.diffOf(base, head);
+    const diff = await this.diffOf(base, head, wikiPlanDocPaths(this.plan?.docs ?? []));
     const renames = new Map(diff.files.filter((file) => file.status.startsWith('R')).map((file) => [file.path, file.from ?? '']));
     const docs: WikiNewDesignDoc[] = [];
     for (const path of diff.docs) {

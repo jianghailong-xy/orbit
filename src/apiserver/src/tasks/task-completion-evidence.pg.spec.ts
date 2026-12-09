@@ -15,11 +15,11 @@ import test from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -28,6 +28,8 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -84,22 +86,20 @@ async function fixture(db: PrismaClient) {
       title: 'awaiting but resumable',
       prompt: 'run the task',
       provider: 'codex',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       startsTaskWork: true,
     },
   });
   // Since the envelope landed, evidence has to cite a row of this task's own: the ledger's
   // properties are asserted below through submissions that pass that check, not around it.
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId,
       name: 'Bash',
       toolUseId: 'toolu_n10_green',
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return { ownerId, workspaceId, projectId, taskId, sessionId };
 }
 
@@ -200,7 +200,7 @@ suite('AWAITING_INPUT submits versioned evidence without changing either lifecyc
   // 2026-09-02 the ledger's whole job is to record what a run produced.
   const session = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
   const task = await db.task.findUniqueOrThrow({ where: { id: f.taskId } });
-  assert.equal(session.status, RunStatus.AWAITING_INPUT);
+  assert.equal(wordOf(session), RunStatus.AWAITING_INPUT);
   assert.equal(task.status, TaskStatus.IN_PROGRESS);
   assert.equal(
     await db.projectBlocker.count({ where: { projectId: f.projectId, resolvedAt: null } }),
@@ -275,21 +275,19 @@ suite('verifier evidence is recorded for its own verdict and files no second che
         title: 'verifier evidence source',
         prompt: 'check the subject',
         provider: 'codex',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
       },
     });
 
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: verifierSessionId,
         name: 'Bash',
         toolUseId: 'toolu_verifier_check',
         input: { command: 'npm test', description: 'the verifier re-ran the subject command' },
         isError: false,
-      },
-    });
+      });
     const service = new TaskCompletionEvidenceService(db as unknown as PrismaService);
     const verifierActor = { type: CreatorType.AGENT, id: f.workspaceId };
     const verifierEvidence = {
