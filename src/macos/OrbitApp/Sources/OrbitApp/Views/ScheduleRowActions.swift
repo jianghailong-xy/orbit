@@ -47,8 +47,13 @@ struct ScheduleRowActions {
                     Task { await scheduled.runNow(s.id) }
                 }
             let change = RowSwipeAction(title: SC.Actions.change, systemImage: "bubble.left.fill", tint: .indigo) {
+                #if os(macOS)
+                // The Mac's column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
+                model.openSchedule(s.id)
+                #else
                 scheduled.inspectedID = nil
                 model.openChangeConversation(for: s)
+                #endif
             }
             // In the long-press / right-click menu only: the swipes stay Pause / Resume and Delete / Change….
             let rename = RowSwipeAction(title: SC.Actions.rename, systemImage: "pencil", tint: .gray) {

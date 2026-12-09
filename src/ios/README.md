@@ -21,7 +21,7 @@ src/ios/
   Support/Orbit.Debug.entitlements  # aps-environment = development (local on-device debug builds)
   Support/Assets.xcassets     # AppIcon + AccentColor
   ExportOptions.plist         # used by the release workflow's TestFlight upload
-  .github/workflows/client.yml       # (repo root) generate + build on CI (macOS + iOS)
+  .github/workflows/client.yml       # (repo root) Linux static audits (macOS/iOS builds run on orbit-ws05)
 
 ../macos/OrbitKit             # shared cross-platform core (models, SSE, transcript reducer) — SPM dep
 ../macos/OrbitApp/Sources     # shared SwiftUI views + @Observable models, referenced in place

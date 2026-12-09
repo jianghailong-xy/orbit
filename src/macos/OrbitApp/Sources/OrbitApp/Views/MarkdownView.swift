@@ -519,6 +519,11 @@ private struct MarkdownBlockView: View {
                     .frame(maxWidth: proseWidth, alignment: .leading)
                 #endif
             }
+            #if os(macOS)
+            // The bar is a greedy shape: without this the quote takes every point of height it is
+            // offered and centres its text in a tall empty box. Hug the text, like web's border-left.
+            .fixedSize(horizontal: false, vertical: true)
+            #endif
 
         case .rule:
             Divider()
