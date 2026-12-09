@@ -182,7 +182,7 @@ final class WikiChatWiringTests: XCTestCase {
         // `HeldScroll` (see ConsoleView.swift's note).
         let transcript = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
-        let conversation = try slice(views, from: "private struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
         assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
                                    ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
                                    ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
