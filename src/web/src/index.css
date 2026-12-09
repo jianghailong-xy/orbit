@@ -11420,12 +11420,18 @@ button.chat-jump-start:hover {
 }
 .html-panel-body {
   position: relative;
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   margin-top: 12px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.html-panel-body[data-kind='html'] {
   background: #fff;
 }
 .html-panel-page {
@@ -11438,6 +11444,72 @@ button.chat-jump-start:hover {
 .html-panel-state {
   padding: 24px 16px;
   color: var(--text-secondary);
+}
+.file-panel-doc {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.chat-file-preview-doc {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.file-preview-code {
+  display: flex;
+  flex: 1 0 auto;
+  padding: 16px 0;
+  font: 13px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+.file-preview-code pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+  tab-size: 4;
+}
+.file-preview-lines {
+  flex: none;
+  min-width: 48px;
+  padding: 0 16px 0 12px;
+  color: var(--text-4);
+  text-align: right;
+  user-select: none;
+}
+.file-preview-source {
+  flex: 1;
+  padding-right: 24px;
+}
+.file-preview-source code.hljs {
+  display: inline;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+}
+.file-preview-markdown {
+  flex: 1 0 auto;
+  padding: 20px 24px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.file-preview-note {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 12.5px;
 }
 .chat-html-preview-page {
   display: block;

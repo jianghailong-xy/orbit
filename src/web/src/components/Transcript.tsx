@@ -102,7 +102,13 @@ import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
-import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import {
+  FilePreviewBody,
+  previewFileKind,
+  savePreviewFile,
+  usePreviewFile,
+  type FilePreviewKind,
+} from './HtmlFileView';
 import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
@@ -4435,13 +4441,18 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </Tooltip>
     );
   }
-  if (looksLikeHtmlPath(label)) {
+  const previewKind = previewFileKind(label, mime);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`attachment:${id}`}
         name={label}
         label={label}
         path={null}
+        mime={mime}
+        previewKind={previewKind}
+        face={kind ? cardFace(kind.kind) : undefined}
+        cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, id)}
@@ -4740,12 +4751,6 @@ function isCheckoutRelativeImageSrc(src: string): boolean {
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
 }
 
-// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
-// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
-function looksLikeHtmlPath(name: string): boolean {
-  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
-}
-
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
 // reader, but the artifact route and the runner need the path without that location hint.
 function artifactPathFromLink(src: string): string {
@@ -4899,13 +4904,15 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
-  if (looksLikeHtmlPath(filename)) {
+  const previewKind = previewFileKind(filename);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`artifact:${artifactPath}`}
         name={filename}
         label={shown}
         path={artifactPath}
+        previewKind={previewKind}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -4928,16 +4935,20 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
-// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
-// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
-// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
-// says so itself (an attachment whose bytes have gone).
-function HtmlFileChip({
+// A previewable file's chip (HTML, Markdown, PDF, or text/code). Beside a conversation it opens the file
+// in the right panel (HtmlFilePanel, drawn by WorkspaceView; docs/mocks/html-preview-panel), and the chip
+// of the file open there reads as pressed. Where no panel is drawn (a phone, the public shared page) it
+// opens in a dialog, with Download. The bytes are read when it opens, and again on Try again. `onError`
+// hears why a read failed, for a chip that says so itself (an attachment whose bytes have gone).
+function PreviewFileChip({
   fileKey,
   name,
   label,
   path,
+  mime,
+  previewKind,
+  face,
+  cardClass = '',
   open,
   onOpenChange,
   load,
@@ -4947,6 +4958,10 @@ function HtmlFileChip({
   name: string;
   label: string;
   path: string | null;
+  mime?: string;
+  previewKind: FilePreviewKind;
+  face?: ReactNode;
+  cardClass?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load: () => Promise<string>;
@@ -4956,19 +4971,23 @@ function HtmlFileChip({
   const shown = useOpenHtmlFile();
   const inPanel = panel && shown?.key === fileKey;
   const dialogOpen = open && !panel;
-  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const { data, failed, retry } = usePreviewFile(fileKey, previewKind, load, onError, dialogOpen);
   const press = (): void => {
     if (!panel) return onOpenChange(true);
     if (inPanel) return closeHtmlFile();
-    openHtmlFile({ key: fileKey, name, path, load, onError });
+    openHtmlFile({ key: fileKey, name, path, mime, load, onError });
   };
   return (
     <>
       <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
-        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}${cardClass}`} onClick={press}
           aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
+          {face ?? (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+            </>
+          )}
         </button>
       </Tooltip>
       <Dialog
@@ -4978,13 +4997,19 @@ function HtmlFileChip({
         width="min(1100px, 94vw)"
         className="chat-html-preview"
         footer={
-          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
+          <Button icon={<DownloadOutlined />} disabled={data == null} onClick={() => data != null && savePreviewFile(data.blob, name)}>
             Download
           </Button>
         }
       >
-        {html != null ? (
-          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        {data != null ? (
+          <FilePreviewBody
+            name={name}
+            data={data}
+            frameClassName="chat-html-preview-page"
+            docClassName="chat-file-preview-doc"
+            stateClassName="chat-html-preview-state"
+          />
         ) : failed ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
