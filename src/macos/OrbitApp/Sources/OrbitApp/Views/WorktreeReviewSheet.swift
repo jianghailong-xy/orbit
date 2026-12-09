@@ -156,7 +156,8 @@ struct WorktreeReviewSheet: View {
     // MARK: rail
 
     private func listWidth(in total: CGFloat) -> CGFloat {
-        let wanted = dragWidth ?? (storedListWidth >= Self.listWidthMin ? storedListWidth : Self.listWidthDefault)
+        let stored = CGFloat(storedListWidth)
+        let wanted: CGFloat = dragWidth ?? (stored >= Self.listWidthMin ? stored : Self.listWidthDefault)
         return min(max(Self.listWidthMin, wanted), max(Self.listWidthMin, total - Self.paneMin))
     }
 
