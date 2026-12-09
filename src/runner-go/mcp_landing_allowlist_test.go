@@ -39,8 +39,10 @@ func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcRespon
 }
 
 // TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions ONLY list and execute
-// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict, and
-// that read-only git credentials refuse push attempts.
+// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict (plus
+// Claude Code's permission_prompt bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled, and never for
+// non-Claude engines with ORBIT_MCP_PERMISSION_PROMPT=0), and that read-only git credentials refuse
+// push attempts.
 func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
 	var lastMethod, lastPath, lastSession string
@@ -63,12 +65,34 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	t.Setenv(envSandbox, "on")
 	t.Setenv(envWiki, "on")
 
+	// Claude Code default (ORBIT_MCP_PERMISSION_PROMPT enabled): permission_prompt is listed and
+	// callable alongside ONLY the 5 allowlisted POLICY_GATE tools.
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
-	want := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+	want := []string{"permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
 	if strings.Join(listed, ",") != strings.Join(want, ",") {
-		t.Fatalf("POLICY_GATE tools/list = %v, want %v", listed, want)
+		t.Fatalf("POLICY_GATE (Claude) tools/list = %v, want %v", listed, want)
 	}
+
+	// Non-Claude engines spawn with ORBIT_MCP_PERMISSION_PROMPT=0: permission_prompt is omitted
+	// from tools/list and denied on tools/call with zero control-plane requests.
+	t.Run("non_claude_omits_permission_prompt", func(t *testing.T) {
+		t.Setenv(envMCPPermissionPrompt, "0")
+		nonClaude := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+		got := sortedMCPToolNames(nonClaude.listedToolDescriptors())
+		wantNoPrompt := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+		if strings.Join(got, ",") != strings.Join(wantNoPrompt, ",") {
+			t.Fatalf("POLICY_GATE (non-Claude) tools/list = %v, want %v", got, wantNoPrompt)
+		}
+		resp := callMCPJSONRPC(nonClaude, "tools/call", map[string]interface{}{
+			"name":      "permission_prompt",
+			"arguments": map[string]interface{}{"tool_name": "ToolSearch", "input": map[string]interface{}{}},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if !strings.Contains(permissionPromptText(t, res), `"behavior":"deny"`) {
+			t.Fatalf("non-Claude permission_prompt = %+v, want deny", res)
+		}
+	})
 
 	// Disallowed tools must be refused locally with ZERO control-plane requests.
 	for _, disallowed := range []string{
@@ -86,8 +110,56 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 			t.Errorf("POLICY_GATE allowed %q: %+v", disallowed, res)
 		}
 	}
+
+	// Claude Code permission_prompt bridge in POLICY_GATE:
+	//   - allowlisted read-only built-ins and POLICY_GATE MCP tools are auto-allowed with ZERO HTTP hits
+	//   - disallowed Orbit MCP tools, mutating edit tools, and interactive prompts are denied with ZERO HTTP hits
+	for _, autoAllowed := range []string{
+		"ToolSearch", "Read", "Grep", "Glob",
+		claudeToolName("wiki_search"),
+		claudeToolName("wiki_read"),
+		claudeToolName("wiki_get"),
+		claudeToolName(policyGateSubmitPlanTool),
+		claudeToolName(policyGateRecordVerdictTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoAllowed,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_pg_allow",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] == true {
+			t.Fatalf("POLICY_GATE permission_prompt(%q) returned tool error: %+v", autoAllowed, res)
+		}
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"allow"`) {
+			t.Errorf("POLICY_GATE permission_prompt(%q) = %s, want allow", autoAllowed, text)
+		}
+	}
+	for _, autoDenied := range []string{
+		"Edit", "MultiEdit", "Write", "NotebookEdit", "AskUserQuestion", "ExitPlanMode",
+		claudeToolName("task_create"),
+		claudeToolName("session_send"),
+		claudeToolName("wiki_propose"),
+		claudeToolName(verifierReportStepResultTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoDenied,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_pg_deny",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"deny"`) {
+			t.Errorf("POLICY_GATE permission_prompt(%q) = %s, want deny", autoDenied, text)
+		}
+	}
 	if hits.Load() != 0 {
-		t.Fatalf("disallowed POLICY_GATE tool calls reached the server %d times", hits.Load())
+		t.Fatalf("disallowed POLICY_GATE tool calls or permission prompts reached the server %d times", hits.Load())
 	}
 
 	// Allowed: policy_gate_submit_plan.
@@ -224,7 +296,8 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
 	for _, name := range listed {
-		allowed := name == "file_upload" || name == "file_list" || name == "file_fetch" ||
+		allowed := name == "permission_prompt" ||
+			name == "file_upload" || name == "file_list" || name == "file_fetch" ||
 			name == verifierReportStepResultTool ||
 			(strings.HasPrefix(name, "browser_") && name != "browser_request_sign_in") ||
 			strings.HasPrefix(name, "sandbox_") ||
@@ -238,6 +311,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		listedSet[name] = true
 	}
 	for _, required := range []string{
+		"permission_prompt",
 		"file_upload", "file_list", "file_fetch",
 		"browser_open", "browser_status", "browser_clear_logins",
 		"sandbox_create", "sandbox_stop", "bg_run", "bg_output", "bg_kill", "bg_list",
@@ -247,6 +321,16 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			t.Errorf("LANDING_VERIFIER missing required tool %q (listed: %v)", required, listed)
 		}
 	}
+
+	t.Run("non_claude_omits_permission_prompt", func(t *testing.T) {
+		t.Setenv(envMCPPermissionPrompt, "0")
+		nonClaude := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+		for _, name := range sortedMCPToolNames(nonClaude.listedToolDescriptors()) {
+			if name == "permission_prompt" {
+				t.Fatalf("LANDING_VERIFIER (non-Claude) unexpectedly listed permission_prompt")
+			}
+		}
+	})
 
 	// Disallowed tools must be refused locally with ZERO HTTP hits.
 	for _, disallowed := range []string{
@@ -264,8 +348,71 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			t.Errorf("LANDING_VERIFIER allowed %q: %+v", disallowed, res)
 		}
 	}
+
+	// Claude Code permission_prompt bridge in LANDING_VERIFIER: auto-allows read-only built-ins and
+	// allowlisted verifier MCP tools without raising an owner card; denies disallowed tools locally.
+	for _, autoAllowed := range []string{
+		"ToolSearch", "Read", "Grep", "Glob",
+		claudeToolName("file_upload"),
+		claudeToolName("bg_run"),
+		claudeToolName("sandbox_create"),
+		claudeToolName("browser_open"),
+		claudeToolName(verifierReportStepResultTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoAllowed,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_lv_allow",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"allow"`) {
+			t.Errorf("LANDING_VERIFIER permission_prompt(%q) = %s, want allow", autoAllowed, text)
+		}
+	}
+	for _, autoDenied := range []string{
+		"AskUserQuestion", "ExitPlanMode",
+		claudeToolName("task_create"),
+		claudeToolName("wiki_search"),
+		claudeToolName(policyGateSubmitPlanTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoDenied,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_lv_deny",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"deny"`) {
+			t.Errorf("LANDING_VERIFIER permission_prompt(%q) = %s, want deny", autoDenied, text)
+		}
+	}
 	if hits.Load() != 0 {
-		t.Fatalf("disallowed LANDING_VERIFIER calls reached server %d times", hits.Load())
+		t.Fatalf("disallowed LANDING_VERIFIER calls or permission prompts reached server %d times", hits.Load())
+	}
+
+	// Verify agent_tools_report.go ignores permission_prompt in family counts for both landing roles.
+	for _, role := range []string{openedByPolicyGate, openedByLandingVerifier} {
+		job := &ClaimedSession{OpenedBy: role, BrowserEnabled: true, SandboxEnabled: true}
+		tools := []interface{}{claudeToolName("permission_prompt")}
+		expectedCount := 0
+		for _, op := range operationCatalog().Ops {
+			if agentToolsFamilyOf(op) != "" && landingRoleAllowsTool(role, op.Tool) {
+				tools = append(tools, claudeToolName(op.Tool))
+				expectedCount++
+			}
+		}
+		report := claudeAgentToolsReport(job, map[string]interface{}{
+			"mcp_servers": []interface{}{map[string]interface{}{"name": "orbit", "status": "connected"}},
+			"tools":       tools,
+		})
+		if report.MCP.Tools != expectedCount {
+			t.Errorf("role %s agentToolsReport MCP.Tools = %d, want %d (permission_prompt must not be counted)", role, report.MCP.Tools, expectedCount)
+		}
 	}
 
 	// Allowed: verifier_report_step_result.
