@@ -14661,6 +14661,7 @@ const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> 
   modelCatalog: undefined,
 };
 const NOOP = () => {};
+const NOOP_CONFIG_MUT = { mutate: NOOP };
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
 function previewTitle(preview: LinkPreview | undefined): string | null {
@@ -14720,7 +14721,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const shownMode = owner?.shownMode ?? 'Default';
   const shownCapsule = owner?.modeCapsule;
   const autoModeNote = owner?.autoModeNote ?? null;
-  const configMut = owner?.configMut;
+  const configMut = owner?.configMut ?? NOOP_CONFIG_MUT;
   const onDraftMode = owner?.onDraftMode ?? NOOP;
   const permissionSemanticsFor = owner?.permissionSemanticsFor;
   const shownEngine = owner?.shownEngine ?? AgentProvider.CLAUDE;
@@ -15855,7 +15856,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             onValueChange={(v) => {
               if (v === null) return;
               if (live) {
-                configMut?.mutate({ permissionMode: MODE_TO_PERMISSION[v] });
+                configMut.mutate({ permissionMode: MODE_TO_PERMISSION[v] });
               } else {
                 onDraftMode(v);
               }

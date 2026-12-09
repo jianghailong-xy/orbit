@@ -62,9 +62,9 @@ import { newRunRequestToken } from '../lib/runRequestToken';
 import { supersedesLiveDrafts } from '../lib/steerDelivery';
 import {
   isSessionLive,
+  isSessionQueued,
+  isSessionWorking,
   sessionLifecycleStateOf,
-  sessionPhaseOf,
-  sessionRunStateOf,
   type SessionStateSource,
 } from '../lib/sessionState';
 import { NEAR_BOTTOM, sampleTail } from '../lib/tailPinning';
@@ -836,7 +836,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const owner = data.ownerName;
   const completed = sessionLifecycleStateOf(head) === 'COMPLETED';
   const live = isSessionLive(head) && !completed;
-  const running = live && (sessionPhaseOf(head) === 'RUNNING' || sessionRunStateOf(head) === 'RUNNING');
+  const running = live && isSessionWorking(head) && !isSessionQueued(head);
   const waiting = live && head.waitingOnOwner === true;
   const limitsLine = guestLimitsLine(owner, head.permissionMode);
 
