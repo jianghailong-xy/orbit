@@ -5551,6 +5551,15 @@ final class AppModel {
         launchSnapshotRestore = Task { [weak self] in
             let snapshot = await store.loadOffMain()
             guard !Task.isCancelled, let self, let snapshot else { return }
+            #if os(macOS)
+            if let landing = snapshot.landingAgentID(
+                lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey)),
+               let newest = SessionFilter.forAgent(snapshot.openSessions, agentID: landing, view: .open).first,
+               let registry = self.consoleRegistry {
+                await registry.preloadOffMain(newest.id)
+                guard !Task.isCancelled else { return }
+            }
+            #endif
             self.adoptLaunchSnapshot(snapshot)
         }
     }

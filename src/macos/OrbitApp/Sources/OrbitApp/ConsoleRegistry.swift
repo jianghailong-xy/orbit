@@ -40,15 +40,28 @@ final class ConsoleRegistry {
     /// The runners a console just read, handed to the app's runner snapshot (`ConsoleModel.onRunnersRead`).
     @ObservationIgnored var onRunnersRead: ([Runner]) -> Void = { _ in }
 
-    private var models: [String: ConsoleModel] = [:]
+    @Observable
+    private final class ObservedConsoleCell {
+        var model: ConsoleModel?
+        init(_ model: ConsoleModel? = nil) { self.model = model }
+    }
+
+    @ObservationIgnored private var models: [String: ConsoleModel] = [:]
+    /// Per-session observation boxes behind `peek(_:)` so inserting or evicting one session's
+    /// `ConsoleModel` only invalidates views observing that specific session ID instead of waking
+    /// unrelated views or forcing a synchronous full-graph flush during `syncConsoleFocus()`.
+    @ObservationIgnored private var observedCells: [String: ObservedConsoleCell] = [:]
+    /// Transcript reducers pre-decoded off the main actor (e.g. during `AppModel.restoreLaunchSnapshot`)
+    /// so `makeModel(_:agentID:)` can hydrate synchronously without disk/JSON I/O on Main Thread.
+    @ObservationIgnored private var preloadedReducers: [String: TranscriptReducer] = [:]
     /// The one session whose SSE stream is currently running (at most one), or nil when no console is
     /// focused. Driven by `focus(_:agentID:)` off the app's focus state.
-    private var streamingSessionID: String?
-    private var lru: LRUOrder
+    @ObservationIgnored private var streamingSessionID: String?
+    @ObservationIgnored private var lru: LRUOrder
     /// What is already on disk per session — lets `persist` skip no-op saves.
-    private var saved = TranscriptSaveLedger()
+    @ObservationIgnored private var saved = TranscriptSaveLedger()
     /// Records a link asked a console to open at, held until that console is made (`openRecord`).
-    private var pendingRecords: [String: String] = [:]
+    @ObservationIgnored private var pendingRecords: [String: String] = [:]
     /// The account a draft about to open for a workspace starts on, by workspace id: what the usage-limit
     /// card's "start a new session on …" asks for (board iOS 5 ⑧), taken by that draft as it appears.
     @ObservationIgnored private var pendingDraftAccounts: [String: (engine: String, account: String)] = [:]
@@ -66,8 +79,8 @@ final class ConsoleRegistry {
     /// followed here, not in the console: its poll stops with its focus, so leaving the session
     /// meant the result card never came — or came late, the next time the session was opened. From
     /// here it reaches `onToast` wherever the user is by then, as web's does.
-    private var pendingOperations = PendingSessionOperations()
-    private var operationsPoll: Task<Void, Never>?
+    @ObservationIgnored private var pendingOperations = PendingSessionOperations()
+    @ObservationIgnored private var operationsPoll: Task<Void, Never>?
     /// For that poll — each console reads through its own.
     private let api: APIClient
 
@@ -96,12 +109,30 @@ final class ConsoleRegistry {
         return FileTranscriptStore(directory: dir)
     }
 
+    /// Pre-decodes `sessionID`'s saved transcript off the main actor so an imminent `model(for:)`
+    /// hydrates without blocking Main Thread on disk read + JSON decoding.
+    func preloadOffMain(_ sessionID: String) async {
+        guard models[sessionID] == nil, preloadedReducers[sessionID] == nil else { return }
+        let store = self.store
+        let loaded = await Task.detached(priority: .userInitiated) {
+            store.load(sessionID: sessionID)
+        }.value
+        guard !Task.isCancelled, models[sessionID] == nil, let loaded else { return }
+        preloadedReducers[sessionID] = loaded
+    }
+
     /// The console for `sessionID`, hydrated from disk on first use. Marks it most-recently-used and
     /// evicts (persisting first) any console pushed past capacity. Mutates the cache — call from a
     /// `.task` / event handler, never from a view `body` (use `peek` there).
     func model(for sessionID: String, agentID: String? = nil) -> ConsoleModel {
-        let model = models[sessionID] ?? makeModel(sessionID, agentID: agentID)
-        models[sessionID] = model
+        let model: ConsoleModel
+        if let existing = models[sessionID] {
+            model = existing
+        } else {
+            model = makeModel(sessionID, agentID: agentID)
+            models[sessionID] = model
+            observedCells[sessionID]?.model = model
+        }
         for evicted in lru.use(sessionID) { evict(evicted) }
         return model
     }
@@ -205,8 +236,13 @@ final class ConsoleRegistry {
 
     /// Non-mutating lookup, safe inside a view `body`. Non-nil once `model(for:)` has run (the
     /// debounced activation pre-warms it), so the detail pane renders the warm transcript with no
-    /// spinner.
-    func peek(_ sessionID: String) -> ConsoleModel? { models[sessionID] }
+    /// spinner. Isolated per session ID via `ObservedConsoleCell`.
+    func peek(_ sessionID: String) -> ConsoleModel? {
+        if let cell = observedCells[sessionID] { return cell.model }
+        let cell = ObservedConsoleCell(models[sessionID])
+        observedCells[sessionID] = cell
+        return cell.model
+    }
 
     /// Make `sessionID` the single streaming console: start its live SSE loop and stop whichever one
     /// was streaming before. Pass nil (leaving a console for its list) to stop all streams. Idempotent
@@ -278,6 +314,9 @@ final class ConsoleRegistry {
         for model in models.values { model.stopStreaming() }
         streamingSessionID = nil
         models.removeAll()
+        preloadedReducers.removeAll()
+        for cell in observedCells.values where cell.model != nil { cell.model = nil }
+        observedCells.removeAll()
         saved.forgetAll()
         lru = LRUOrder(capacity: lru.capacity)
         // A result read after sign-out would land on whoever signs in next.
@@ -293,6 +332,8 @@ final class ConsoleRegistry {
         models[sessionID]?.stopStreaming()
         if streamingSessionID == sessionID { streamingSessionID = nil }
         models[sessionID] = nil
+        observedCells[sessionID]?.model = nil
+        preloadedReducers.removeValue(forKey: sessionID)
         saved.forget(sessionID)
         lru.remove(sessionID)
         store.remove(sessionID: sessionID)
@@ -301,7 +342,7 @@ final class ConsoleRegistry {
     // MARK: - internals
 
     private func makeModel(_ sessionID: String, agentID: String?) -> ConsoleModel {
-        let restored = store.load(sessionID: sessionID)
+        let restored = preloadedReducers.removeValue(forKey: sessionID) ?? store.load(sessionID: sessionID)
         if let restored { saved.restored(sessionID, restored) }
         let model = ConsoleModel(sessionID: sessionID, agentID: agentID, baseURL: baseURL,
                                  tokenStore: tokenStore, attachments: attachments, restoring: restored)
@@ -414,5 +455,6 @@ final class ConsoleRegistry {
         }
         if streamingSessionID == sessionID { streamingSessionID = nil }
         models[sessionID] = nil
+        observedCells[sessionID]?.model = nil
     }
 }

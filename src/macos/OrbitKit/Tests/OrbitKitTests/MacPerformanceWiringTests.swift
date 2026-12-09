@@ -216,4 +216,24 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(platform.contains("apply()\n            if cachedTable == nil, window != nil"),
                       "TableHighlightRemover must configure selectionHighlightStyle synchronously in viewDidMoveToWindow before falling back to async")
     }
+
+    func testRound11SessionListRowTypeErasureAndConsoleRegistryIsolation() throws {
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("struct SessionListRow<Content: View>: View"),
+                      "SessionListRow must erase its lazy Menu type to AnyView instead of parameterizing on Menu")
+        XCTAssertTrue(row.contains("private struct MacSessionRowHighlight: ViewModifier"),
+                      "MacSessionRowHighlight must be non-generic over MenuContent")
+        XCTAssertTrue(row.contains("private struct LazyContextMenu: View"),
+                      "LazyContextMenu must be non-generic over Content")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("@ObservationIgnored private var models: [String: ConsoleModel]")
+                      && registry.contains("private final class ObservedConsoleCell")
+                      && registry.contains("func preloadOffMain(_ sessionID: String) async"),
+                      "ConsoleRegistry must isolate peek observation per session and support off-main transcript preloading")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(newest.id)"),
+                      "AppModel.restoreLaunchSnapshot must pre-decode the provisional session transcript off-main")
+    }
 }
