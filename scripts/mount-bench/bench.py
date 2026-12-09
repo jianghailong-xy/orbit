@@ -480,9 +480,12 @@ class Bench:
         m, local = self.mount, os.path.join(self.args.local, "build-repo")
         if not os.path.exists(local):
             os.makedirs(local)
-            # What the web and Go builds read: the workspace manifests, shared, web, runner-go.
-            sh(f"cd {q(m)} && cp -a package.json package-lock.json {q(local)}/ && mkdir -p {q(local)}/src/apiserver && "
-               f"cp -a src/apiserver/package.json {q(local)}/src/apiserver/ && cp -a src/shared src/web src/runner-go {q(local)}/src/",
+            # What the web and Go builds read: the workspace manifests and tsconfig, shared, web, runner-go, and
+            # what web imports from outside its tree (apiserver sources, contracts, docs; not docs' evidence or mocks).
+            sh(f"cd {q(m)} && cp -a package.json package-lock.json tsconfig.base.json contracts {q(local)}/ && "
+               f"mkdir -p {q(local)}/src/apiserver && cp -a src/apiserver/package.json src/apiserver/tsconfig.json "
+               f"src/apiserver/src {q(local)}/src/apiserver/ && cp -a src/shared src/web src/runner-go {q(local)}/src/ && "
+               f"tar cf - --exclude=docs/evidence --exclude=docs/mocks docs | tar xf - -C {q(local)}",
                check=True)
         for d in (local,):
             for nm in ("node_modules", "src/web/node_modules", "src/shared/node_modules", "src/web/dist", "src/shared/dist"):
