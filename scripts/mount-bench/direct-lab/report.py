@@ -124,7 +124,9 @@ def main():
     w("")
     for run in runs + cuts:
         kind = "relay" if run in relay else "direct" if run in direct else "extra" if run in extra else "cut"
-        w(f"- **{run['label']}** ({kind}): " + "; ".join(run["lines"]))
+        ev = run["events.log"]
+        w(f"- **{run['label']}** ({kind}): " + "; ".join(run["lines"])
+          + f"; direct streams held {ev.count(' direct-held ')}, falls back to the relay {ev.count('mount-attach answered')}")
     w("")
     w("## Round trip, create and write: direct against relay")
     w("")
