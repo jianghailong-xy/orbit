@@ -257,9 +257,15 @@ public enum WorktreeDiff {
                           position: "\(i + 1)/\(order.count)")
     }
 
-    /// The file shown when a commit, or All changes, is opened: the first in the tree's order.
+    /// The file shown when a commit is opened: the first in the tree's order.
     public static func firstFile(_ files: [SessionChangedFile]) -> String? {
         treeOrder(tree(files)).first?.path
+    }
+
+    /// The file shown when All changes is opened: the first with a text diff, else the first (web `firstFile`).
+    public static func firstViewableFile(_ files: [SessionChangedFile]) -> String? {
+        let order = treeOrder(tree(files))
+        return (order.first { $0.additions >= 0 && $0.deletions >= 0 } ?? order.first)?.path
     }
 
     /// Whether one commit's file diff holds more than that commit: patches are per branch, so a file another

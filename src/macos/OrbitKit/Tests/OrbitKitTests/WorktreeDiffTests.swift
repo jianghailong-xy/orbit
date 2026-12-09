@@ -85,6 +85,9 @@ final class WorktreeDiffTests: XCTestCase {
         XCTAssertEqual(WorktreeDiff.treeOrder(nodes).map(\.path),
                        ["src/serve/lanes/x.ts", "src/serve/a.ts", "src/serve/b.ts", "README.md"])
         XCTAssertEqual(WorktreeDiff.firstFile([f("z.ts"), f("a/b.ts")]), "a/b.ts", "the first file is the tree's first")
+        XCTAssertEqual(WorktreeDiff.firstViewableFile([f("a/logo.png", -1, -1), f("b.ts")]), "b.ts",
+                       "All changes opens on the first file with a text diff")
+        XCTAssertEqual(WorktreeDiff.firstViewableFile([f("a/logo.png", -1, -1)]), "a/logo.png", "else on the first")
     }
 
     func testABinaryOnlyFolderIsMarkedSoItStartsShut() {
