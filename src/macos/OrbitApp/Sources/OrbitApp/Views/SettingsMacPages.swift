@@ -110,7 +110,8 @@ struct SettingsMacRow<Control: View>: View {
     /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
     var detail: Text? = nil
     /// The SubAgents group's row (web `.subagents-row`) with the web's line heights: a 13 px title (21 pt line), a
-    /// 12 px text-3 line 3 pt under it (18 pt line) and 11 pt above and below, so the row is 65 pt like the web's.
+    /// 12 px text-3 line 3 pt under it (the Mac's 15 pt line in the web's 18) and 11 pt above and below, so the row
+    /// is 65 pt like the web's 64.8.
     var small = false
     @ViewBuilder let control: Control
     @Environment(\.settingsMacWebLineHeights) private var webLineHeights
@@ -129,8 +130,8 @@ struct SettingsMacRow<Control: View>: View {
                         .foregroundStyle(small ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
                         // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
                         // 15 pt line, 2 pt above and below, 6 pt between lines).
-                        .lineSpacing(small ? 4 : webLineHeights ? 6 : 0)
-                        .padding(.vertical, small ? 2 : webLineHeights ? 2 : 0)
+                        .lineSpacing(small ? 3 : webLineHeights ? 6 : 0)
+                        .padding(.vertical, small ? 1.5 : webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1444,8 +1445,8 @@ struct SettingsMacWorkspacePage: View {
                                      fills: true)
                         Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
                             .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
-                            .lineSpacing(4)
-                            .padding(.vertical, 2)
+                            .lineSpacing(3)
+                            .padding(.vertical, 1.5)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 12)
