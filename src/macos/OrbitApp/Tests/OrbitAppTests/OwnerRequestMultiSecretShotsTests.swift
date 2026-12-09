@@ -144,9 +144,9 @@ final class OwnerRequestMultiSecretShotsTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
-            var root = URL(fileURLWithPath: #filePath)
-            for _ in 0..<5 { root.deleteLastPathComponent() }
-            let out = root.appendingPathComponent("macos/build/evidence/owner-request-multi-secret")
+            var repo = URL(fileURLWithPath: #filePath)
+            for _ in 0..<5 { repo.deleteLastPathComponent() }
+            let out = repo.appendingPathComponent("macos/build/evidence/owner-request-multi-secret")
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             try png.write(to: out.appendingPathComponent("mac-" + name + ".png"))
