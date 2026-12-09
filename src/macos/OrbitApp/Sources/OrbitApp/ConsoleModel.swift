@@ -594,16 +594,30 @@ final class ConsoleModel {
     @ObservationIgnored private var loadingOlderModes = false
     private var permissionIntentUpdatedAt: String?
 
-    var modeDisplay: SessionModeDisplay {
-        SessionModeDisplay(intent: permissionMode, actual: actualPermissionMode,
-                           beforeStart: isDraft || sessionStatus == .pending,
-                           latestChange: permissionModeChanges.last,
-                           runsAsRoot: runnerRunsAsRoot == true,
-                           autoStartsInDefault: autoStartHint != nil,
-                           refusal: PermissionModeRefusal.standing(loaded: permissionModeRefusals,
-                                                                   detail: detailModeRefusal,
-                                                                   latest: permissionModeChanges.last,
-                                                                   actual: actualPermissionMode))
+    /// A scheduled task's run (`runSource` SCHEDULE), which Claude Code always runs in Auto.
+    private var isScheduleRun = false
+    /// When this console last picked the running session's mode, while the pick travels to the engine.
+    private var modePickedAt: Date?
+
+    /// What the Mode capsule and the mode-change lines are read from (web `shownModeFacts`).
+    var modeFacts: ModeFacts {
+        ModeFacts(intent: permissionMode, engine: engine,
+                  modelHasAuto: !providerCapabilitiesResolved
+                      || AgentDefaults.supportsAuto(modelID, engine: engine, provider: provider,
+                                                    configured: configuredProviders, catalog: modelCatalog),
+                  modelLabel: AgentDefaults.friendlyName(modelID, engine: engine, provider: provider,
+                                                         catalog: modelCatalog, configured: configuredProviders),
+                  runsAsRoot: runnerRunsAsRoot == true, scheduled: isScheduleRun)
+    }
+
+    /// Whether the session has a recorded mode the capsule reads: a draft or a session not yet claimed shows the mode
+    /// it will start in.
+    var modeStarted: Bool { !isDraft && actualPermissionMode != nil }
+
+    /// The composer's Mode capsule at `now` (web `modeCapsule`): the mode running, with any gap from the intent.
+    func modeCapsule(now: Date = Date()) -> ModeCapsule {
+        ModeCapsule(facts: modeFacts, actual: isDraft ? nil : actualPermissionMode, latest: permissionModeChanges.last,
+                    pickedAt: modePickedAt, refusal: standingRefusal, now: now)
     }
 
     /// Keep every refused correction among `events` (pages and the live stream alike), once each.
@@ -616,40 +630,18 @@ final class ConsoleModel {
         permissionModeRefusals = (permissionModeRefusals + fresh).sorted { $0.seq < $1.seq }
     }
 
-    var autoStartHint: String? {
-        SessionModeDisplay.autoStartHint(model: modelID, engine: engine, provider: provider,
-                                         configured: configuredProviders, catalog: modelCatalog)
-    }
-
+    /// The transcript's mode-change lines (web `modeChangeInserts`), each placed at its moment.
     var permissionModeCards: [DeliveredDecisionCard] {
-        // The report a refusal answers is placed at the refusal's moment, just before it (`answeredChange`).
-        var placedAt: [Int: String] = [:]
-        for refusal in permissionModeRefusals {
-            if let i = refusal.answeredChange(in: permissionModeChanges) { placedAt[i] = refusal.at }
-        }
-        let last = permissionModeChanges.count - 1
-        return permissionModeChanges.enumerated().filter { i, change in
-            change.drawn(isLatest: i == last, intent: permissionMode, actual: actualPermissionMode)
-        }.map { i, change in
-            DeliveredDecisionCard(kind: .permissionModeChange(change), placement: .at(placedAt[i] ?? change.at))
-        } + permissionModeRefusals.map {
-            DeliveredDecisionCard(kind: .permissionModeRefusal($0), placement: .at($0.at))
-        }
+        PermissionModeLine.lines(permissionModeChanges, facts: modeFacts, actual: actualPermissionMode,
+                                 refusals: permissionModeRefusals)
+            .map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
     }
 
     /// The refusal that is the gap the mode control shows now, if one is.
     private var standingRefusal: PermissionModeRefusal? {
-        guard permissionMode.rawValue != actualPermissionMode else { return nil }
-        return PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
-                                              latest: permissionModeChanges.last, actual: actualPermissionMode)
+        PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
+                                       latest: permissionModeChanges.last, actual: actualPermissionMode)
     }
-
-    func modeChangeShowsGap(_ change: SessionPermissionModeChange) -> Bool {
-        standingRefusal == nil && change == permissionModeChanges.last && change.toMode == actualPermissionMode
-            && modeDisplay.reason != nil
-    }
-
-    func modeRefusalShowsGap(_ refusal: PermissionModeRefusal) -> Bool { refusal == standingRefusal }
     /// True once the user picks a Mode themselves. Only an edited pick is remembered as the account
     /// default (web parity — `modeWasEdited`): the untouched seed is the app floor, and writing that
     /// back would erase what Settings actually asked for.
@@ -2995,6 +2987,7 @@ final class ConsoleModel {
                 syncedConfig = (baseline.model, permissionMode.rawValue, baseline.effort, baseline.fastMode)
             }
         }
+        if let source = session.runSource { isScheduleRun = source == "SCHEDULE" }
         // A list refresh may arrive before the detail refresh, or finish after a newer one.
         guard (session.actualPermissionModeAt ?? "") >= (actualPermissionModeAt ?? "") else { return }
         let changed = session.actualPermissionModeAt != actualPermissionModeAt
@@ -3182,6 +3175,7 @@ final class ConsoleModel {
             return
         }
         permissionModeUpdating = true
+        modePickedAt = Date()
         await applyConfig(permissionMode: mode.rawValue)
         permissionModeUpdating = false
         await refreshPermissionMode()
@@ -5697,8 +5691,7 @@ final class ConsoleModel {
             case .scheduleCard(let requestID):
                 // Create or Allow on the card itself, by pressing.
                 return waiting(scheduleCard(requestID)?.isPending == true, question: false)
-            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeChange,
-                 .permissionModeRefusal:
+            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeLine:
                 return nil
             }
         }
