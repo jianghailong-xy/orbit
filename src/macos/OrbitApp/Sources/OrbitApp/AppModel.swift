@@ -4563,11 +4563,51 @@ final class AppModel {
         if macProjectColumnFolded != folded {
             macProjectColumnFolded = folded
         }
+        if folded {
+            restoreMacProjectColumnWindow()
+        } else if macProjectColumnVisibility.crowds, nav.projectSessionsColumn != nil {
+            widenMacWindowForProjectColumn()
+        }
         let nextOnDemand = !folded && macProjectColumnVisibility.crowds
         if macProjectColumnOnDemand != nextOnDemand {
             macProjectColumnOnDemand = nextOnDemand
         }
         UserDefaults.standard.set(folded, forKey: Self.projectColumnFoldedKey)
+    }
+
+    /// The window this model widened to dock the project column, with its frame before and after,
+    /// so folding the column gives the width back unless the window was moved or resized since.
+    @ObservationIgnored private weak var macProjectColumnWidenedWindow: NSWindow?
+    @ObservationIgnored private var macProjectColumnWidened: (before: NSRect, after: NSRect)?
+
+    /// Unfolding the column while the conversation is too narrow for it widens the window by the
+    /// shortfall so it docks beside the conversation; only when the screen has no room left (or the
+    /// window is full screen) does it float over the conversation instead.
+    private func widenMacWindowForProjectColumn() {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              !window.styleMask.contains(.fullScreen),
+              let visible = window.screen?.visibleFrame,
+              let detailWidth = macProjectColumnDetailWidth,
+              let frame = SessionProjectSheet.widenedWindowFrame(
+                  window: window.frame, visible: visible, maxWidth: window.maxSize.width,
+                  detailWidth: detailWidth, columnWidth: macProjectColumnWidth)
+        else { return }
+        let before = window.frame
+        window.setFrame(frame, display: true)
+        macProjectColumnWidenedWindow = window
+        macProjectColumnWidened = (before, window.frame)
+        // The panel measures the new width on its next layout pass; take it now so the column
+        // docks straight away instead of floating for a frame.
+        updateMacProjectColumnLayout(detailWidth: detailWidth + Double(window.frame.width - before.width),
+                                     columnWidth: macProjectColumnWidth)
+    }
+
+    private func restoreMacProjectColumnWindow() {
+        guard let widened = macProjectColumnWidened else { return }
+        macProjectColumnWidened = nil
+        guard let window = macProjectColumnWidenedWindow, window.frame == widened.after,
+              !window.styleMask.contains(.fullScreen) else { return }
+        window.setFrame(widened.before, display: true)
     }
 
     var macProjectColumnVisibility: SessionProjectSheet.DesktopColumnVisibility {
