@@ -8,11 +8,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"orbit/win-init/internal/qmp"
 )
 
 // bakeHarness is a bake against the fakes: a work directory, install media, and a guest whose powershell.exe is a
@@ -187,6 +191,59 @@ func TestBakeRefusals(t *testing.T) {
 	}
 	if exists(expired.b.p.imageConfig()) {
 		t.Error("a refused capture wrote vm.json")
+	}
+}
+
+// TestPressKeys: Enter goes to the install media's boot prompt until the guest reads boot.wim from the media, and
+// stops there, before Setup's pages.
+func TestPressKeys(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "qmp.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var presses atomic.Int32
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		enc, dec := json.NewEncoder(c), json.NewDecoder(c)
+		_ = enc.Encode(map[string]any{"QMP": map[string]any{}})
+		for {
+			var cmd struct {
+				Execute string `json:"execute"`
+				ID      string `json:"id"`
+			}
+			if dec.Decode(&cmd) != nil {
+				return
+			}
+			var ret any = map[string]any{}
+			switch cmd.Execute {
+			case "send-key":
+				presses.Add(1)
+			case "query-blockstats":
+				read := 2 << 20 // the firmware's, before the prompt takes a key
+				if presses.Load() >= 2 {
+					read = bootRead
+				}
+				ret = []map[string]any{{"device": "disk0", "stats": map[string]any{"rd_bytes": 1 << 30}},
+					{"device": "cd0", "stats": map[string]any{"rd_bytes": read}}}
+			}
+			_ = enc.Encode(map[string]any{"return": ret, "id": cmd.ID})
+		}
+	}()
+	ctx := bakeContext(t)
+	q, err := qmp.Dial(ctx, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	pressKeys(ctx, &machine{qmp: q})
+	if n := presses.Load(); n != 2 {
+		t.Errorf("Enter was pressed %d times, not twice: it went on after the guest read boot.wim", n)
 	}
 }
 
