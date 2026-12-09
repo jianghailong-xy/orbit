@@ -11,7 +11,7 @@ const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STOR
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y' };
+const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y', after: 'after main 7d464f5 35BVkVcg' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
@@ -32,10 +32,13 @@ const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
 // The owner's ruling of 2026-12-04 on the Files-style Drive (board drive-mac-android-files-native): no gear, a storage
 // pill from 90%, Finder's status bar, and Storage and Trash in Settings. Task 358hsWIs brought the board up to it.
 const FILES_1204 = 'accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)';
+// The owner's ruling of 2026-12-09 on main's two-row sidebar header (e142a2cff4): keep it.
+const HEADER_1209 = 'accepted by the owner 2026-12-09 (keep main’s two-row sidebar header)';
 const DIFFS = [
   ['shell', 'The + on Workspaces stays on the Mac.', T.found],
   ['shell', 'Projects has no ⌘P hint; the Mac has no such shortcut.', T.found],
   ['shell', 'The session list search opens the ⌘K session search instead of filtering in place.', T.console],
+  ['shell', 'Main’s two-row windowed sidebar header (main e142a2cff4): the traffic lights, search and the sidebar toggle on row 1, the brand on row 2, where the web has one row. So the sidebar’s rows sit lower than the web’s. At 1100×720, measured on parity run 48240745584 (text middles, pt down the window): the nav rows 26–28 pt lower (Projects 97 against 70, Drive 241.5 against 214), the Workspaces group 35 pt (Workspaces 300 against 265), the Wiki group 25–27 pt, the Projects group 16 pt (Checkout v2 556.5 against 541); the account row within 2 pt. 1600×1000 reads the same. The Mac pictures of the pages whose only change was this offset were re-accepted under the ruling.', T.after, HEADER_1209],
   ['session', 'The title row sits about 12 pt lower than the web, under the traffic-light band.', T.console],
   ['session', 'The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).', T.console],
   ['session', 'The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.', T.console],
