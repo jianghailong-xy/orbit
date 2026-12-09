@@ -166,7 +166,7 @@ struct ChatAttachmentFile: View {
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: name,
-            isMarkdown: textPreview?.isMarkdown ?? false,
+            previewKind: textPreview?.kind ?? .plain,
             onOpenFile: {
                 if let previewData, !FileHandoff.deliver(previewData, named: name, app: app) {
                     app?.showToast("Couldn't open that file", detail: name, tone: .error)
@@ -204,7 +204,7 @@ struct ChatAttachmentFile: View {
                 }
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: name) {
+            if let preview = TextFilePreview(data: data, fileName: name, mime: attachment.mime) {
                 previewData = data
                 textPreview = preview
             } else if !FileHandoff.deliver(data, named: name, app: app) {

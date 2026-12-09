@@ -1057,6 +1057,11 @@ private struct DrivePreviewBox: View {
             .frame(maxHeight: 420)
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        case .html:
+            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
+                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: 360)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         case .text:
             ScrollView {
                 Text(String(decoding: data, as: UTF8.self))

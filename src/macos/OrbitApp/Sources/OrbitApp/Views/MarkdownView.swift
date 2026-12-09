@@ -1076,7 +1076,7 @@ private struct MarkdownFileLinkView: View {
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: fileName,
-            isMarkdown: textPreview?.isMarkdown ?? false,
+            previewKind: textPreview?.kind ?? .plain,
             onOpenFile: {
                 if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
                     app?.showToast("Couldn't open that file", detail: fileName, tone: .error)

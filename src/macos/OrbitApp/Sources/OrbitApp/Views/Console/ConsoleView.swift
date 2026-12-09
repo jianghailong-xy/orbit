@@ -32,6 +32,7 @@ struct ConsoleView: View {
     @State private var coordinatorDeliveryTold: CoordinatorDeliveryTold?
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var evidenceFiles: EvidenceFilesTarget?
+    @State private var filePreview: TextFilePreviewTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
     @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
@@ -796,6 +797,25 @@ struct ConsoleView: View {
                 .sheet(item: $evidenceFiles) { target in
                     EvidenceFilesPage(console: console, target: target)
                 }
+                .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
+                    filePreview = target
+                })
+                .monospaceOutputViewer(
+                    isPresented: Binding(
+                        get: { filePreview != nil },
+                        set: { if !$0 { filePreview = nil } }
+                    ),
+                    text: filePreview?.preview.text ?? "",
+                    lineCount: filePreview?.preview.lineCount ?? 0,
+                    title: filePreview?.title ?? "File",
+                    previewKind: filePreview?.preview.kind ?? .plain,
+                    onOpenFile: {
+                        if let target = filePreview,
+                           !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
+                            appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
+                        }
+                    }
+                )
                 .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                               store: registry.attachments)
             } else {
@@ -821,6 +841,7 @@ struct ConsoleView: View {
             coordinatorDeliveryTold = nil
             approvalReview = nil
             evidenceFiles = nil
+            filePreview = nil
             approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false

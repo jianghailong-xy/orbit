@@ -106,6 +106,7 @@ struct SelectableText: UIViewRepresentable {
     /// The session this prose belongs to, when a console around it knows. What a link naming a file
     /// by its path needs: the artifact route fetches it from that session's runner.
     @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.openTextFilePreview) private var openFilePreview
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -153,6 +154,7 @@ struct SelectableText: UIViewRepresentable {
         context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
         context.coordinator.opensOverPage = context.environment.opensTasksOverPage
         context.coordinator.sessionID = sessionPreview?.sessionID
+        context.coordinator.openFilePreview = openFilePreview
         let openURL = context.environment.openURL
         context.coordinator.openTail = { openURL($0) }
         let key = renderKey
@@ -396,6 +398,7 @@ extension SelectableText {
         var sessionID: String?
         /// Answers the tail's link (`SelectableText.tail`) through the SwiftUI `openURL` around the view.
         var openTail: ((URL) -> Void)?
+        var openFilePreview: EquatableAction<TextFilePreviewTarget>?
         private var downloading: Set<String> = []
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
@@ -424,8 +427,9 @@ extension SelectableText {
                 }
             }
             if let id = AttachmentLink.attachmentID(url) {
+                let label = Self.linkLabel(in: textView, range: textItem.range)
                 return UIAction(title: "Download") { [weak self, weak textView] _ in
-                    self?.download(id, from: textView)
+                    self?.download(id, label: label, from: textView)
                 }
             }
             if let sessionID, let path = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID) {
@@ -436,8 +440,18 @@ extension SelectableText {
             return ExternalLink.mayLeaveTheApp(url) ? defaultAction : nil
         }
 
+        private static func linkLabel(in textView: UITextView, range: NSRange) -> String? {
+            guard range.location != NSNotFound,
+                  range.location + range.length <= textView.attributedText.length else { return nil }
+            let raw = textView.attributedText.attributedSubstring(from: range).string
+                .replacingOccurrences(of: "\u{FFFC}\u{2009}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? nil : raw
+        }
+
         /// A file the session's runner is holding, by path: the control plane asks it to upload the
-        /// bytes, and what comes back is handed on exactly as a downloaded attachment is.
+        /// bytes, and previewable text/Markdown/HTML files open in-app while everything else falls
+        /// back to the share sheet.
         private func downloadArtifact(_ path: String) {
             guard let attachments, let sessionID, !downloading.contains(path) else { return }
             downloading.insert(path)
@@ -448,24 +462,39 @@ extension SelectableText {
                     self?.app?.showToast("Couldn't download that file", tone: .error)
                     return
                 }
-                FileHandoff.deliver(data, named: AttachmentLink.fileName(inPath: path))
+                let fileName = AttachmentLink.fileName(inPath: path)
+                if let preview = TextFilePreview(data: data, fileName: fileName),
+                   let openFilePreview = self?.openFilePreview {
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: fileName))
+                } else {
+                    FileHandoff.deliver(data, named: fileName)
+                }
             }
         }
 
-        private func download(_ id: String, from view: UIView?) {
+        private func download(_ id: String, label: String?, from view: UIView?) {
             guard let attachments, !downloading.contains(id) else { return }
             downloading.insert(id)
             Task { [weak self] in
                 defer { self?.downloading.remove(id) }
                 // Say so rather than leaving the tap looking dead — the very complaint this handler
                 // exists to answer (offline, or an attachment the server no longer holds).
-                guard let data = await attachments.data(for: id), !data.isEmpty,
-                      let file = Self.writeToTemp(data, id: id) else {
+                guard let data = await attachments.data(for: id), !data.isEmpty else {
                     if let expired = attachments.expiry(id) {
                         self?.app?.showToast(EvidenceFiles.expiredLine(expired.expiredAt), tone: .neutral)
                     } else {
                         self?.app?.showToast("Couldn't download that file", tone: .error)
                     }
+                    return
+                }
+                if let label,
+                   let preview = TextFilePreview(data: data, fileName: label),
+                   let openFilePreview = self?.openFilePreview {
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: label))
+                    return
+                }
+                guard let file = Self.writeToTemp(data, id: id) else {
+                    self?.app?.showToast("Couldn't download that file", tone: .error)
                     return
                 }
                 Self.share(file, from: view)
