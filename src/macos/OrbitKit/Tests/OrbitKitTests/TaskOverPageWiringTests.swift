@@ -110,7 +110,11 @@ final class TaskOverPageWiringTests: XCTestCase {
         // The Mac floats it as the web's `.project-task-panel` card, its own top bar carrying ✕ (owner ruling H).
         let macPanel = try slice(panel, from: "#else", to: "#endif")
         XCTAssertFalse(macPanel.contains("closeButton"), "no Close strip of the Mac's own")
-        let float = try slice(main, from: ".overlay(alignment: .topTrailing) {", to: ".overlay(alignment: .trailing) {")
+        // After the project column's overlay, so the task floats over that column too.
+        let float = try slice(main, from: ".overlay(alignment: .topTrailing) {", to: ".onGeometryChange(for: CGFloat.self) { proxy in")
+        try assertInOrder(main, [".overlay(alignment: .trailing) {", "if let address = overlayProjectAddress {",
+                                 ".overlay(alignment: .topTrailing) {\n            if model.taskOverPageID != nil && !dockedTask {"],
+                          "the task's card draws over the project column")
         try assertInOrder(float, ["if model.taskOverPageID != nil && !dockedTask {", "TaskOverPagePanel()",
                                   ".frame(width: taskPanelWidth)", ".background { floatingPanelSurface }"],
                           "a card clamp(460px, 52vw, 780px) wide at the window's right, floating")

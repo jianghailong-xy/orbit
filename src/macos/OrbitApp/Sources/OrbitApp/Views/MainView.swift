@@ -1646,18 +1646,6 @@ struct MacPagePanel: View {
         // measures actual available space rather than an overflowing child sum, allowing right-hand
         // docked columns to auto-fold immediately when shrinking from fullscreen.
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        // A task over a page (`?task=`) floats as the web's `.project-task-panel` does: its own card at the window's
-        // right, `clamp(460px, 52vw, 780px)` wide, a panel gap in from the top, right and bottom, over the page and its
-        // list alike (owner ruling 2026-12-04 H, J).
-        .overlay(alignment: .topTrailing) {
-            if model.taskOverPageID != nil && !dockedTask {
-                TaskOverPagePanel()
-                    .frame(width: taskPanelWidth)
-                    .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                    .background { floatingPanelSurface }
-            }
-        }
         .overlay(alignment: .trailing) {
             if let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -1667,6 +1655,18 @@ struct MacPagePanel: View {
                                    onClose: { model.setMacProjectColumnFolded(true) })
                     .padding(.top, Self.contentTop - (sidebarVisible ? OrbitTokens.Space.panelGap : 0))
                     .frame(width: overlayWidth)
+                    .frame(maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+                    .background { floatingPanelSurface }
+            }
+        }
+        // A task over a page (`?task=`) floats as the web's `.project-task-panel` does: its own card at the window's
+        // right, `clamp(460px, 52vw, 780px)` wide, a panel gap in from the top, right and bottom, over the page and its
+        // list alike, and over the project column too (owner ruling 2026-12-04 H, J).
+        .overlay(alignment: .topTrailing) {
+            if model.taskOverPageID != nil && !dockedTask {
+                TaskOverPagePanel()
+                    .frame(width: taskPanelWidth)
                     .frame(maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
                     .background { floatingPanelSurface }
