@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+  :root{--brand:#3370ff;--brand-tint:#eaf1ff;--brand-border:#bcd3ff;--border:#dee0e3;--border-subtle:#eceef1;
+    --bg-raised:#fff;--bg-sunken:#f7f8fa;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--t4:#a8acb3}
+  *{box-sizing:border-box}
+  body{margin:0;background:#e9ebef;font-family:-apple-system,"SF Pro Text",Inter,"PingFang SC","Noto Sans SC",sans-serif;color:var(--t1)}
+  .board{width:2040px;padding:36px;background:#e9ebef}
+  h1{margin:0 0 4px;font-size:26px} .sub{color:var(--t2);font-size:14px;margin-bottom:24px}
+  .row{display:flex;gap:28px;align-items:flex-start}
+  .frame{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .frame h2{margin:0 0 10px;font-size:17px} .frame .cap{font-size:12.5px;color:var(--t2);margin:0 0 12px;line-height:1.5}
+  .num{display:inline-block;width:22px;height:22px;border-radius:11px;background:#1f2329;color:#fff;font-size:13px;text-align:center;line-height:22px;margin-right:6px}
+  .mk{display:inline-block;width:18px;height:18px;border-radius:9px;background:#f5222d;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px;vertical-align:middle;margin:0 4px}
+  /* web desktop card */
+  .tx{background:#fafbfc;border:1px solid var(--border-subtle);border-radius:10px;padding:14px;width:600px}
+  .bubble{font-size:13px;color:var(--t2);margin-bottom:10px;line-height:1.5}
+  .w-card{border:1px solid var(--brand-border);border-radius:10px;overflow:hidden;background:#fff}
+  .w-head{padding:10px 14px;font-size:13.5px;font-weight:600;background:var(--brand-tint);border-bottom:1px solid var(--brand-border)}
+  .w-body{padding:10px 14px}
+  .w-qs{display:flex;flex-direction:column;gap:10px}
+  .w-q{border:1px solid var(--border-subtle);border-radius:8px;padding:8px 10px;background:#fff}
+  .w-qh{font-size:11px;font-weight:600;color:var(--t3);margin-bottom:4px}
+  .w-qt{font-size:13px;margin-bottom:6px;line-height:1.45}
+  .w-opts{display:flex;flex-direction:column;gap:4px}
+  .w-opt{border:1px solid var(--border);border-radius:6px;background:var(--bg-sunken);padding:4px 8px}
+  .w-opt.on{border-color:var(--brand);background:var(--brand-tint)}
+  .w-opt b{font-size:12.5px;display:block} .w-opt.on b::before{content:'✓ ';color:var(--brand)}
+  .w-opt span{font-size:12px;color:var(--t2);line-height:1.4}
+  .w-in{margin-top:4px;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12.5px;color:var(--t4)}
+  .w-act{padding:10px 14px;border-top:1px solid var(--brand-border);display:flex;gap:10px}
+  .btn{font-size:13px;border-radius:6px;padding:5px 14px;border:1px solid var(--border);background:#fff}
+  .btn.p{background:var(--brand);border-color:var(--brand);color:#fff} .btn.p.off{opacity:.45}
+  /* mac sheet */
+  .sheet{width:560px;border-radius:12px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.22),0 0 0 .5px rgba(0,0,0,.2);overflow:hidden}
+  .s-title{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e5e5e5;font-weight:600;font-size:14px}
+  .s-title .x{margin-left:auto;width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#6e6e73;font-size:15px}
+  .s-title .x:hover{background:#eee}
+  .s-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+  .m-q{border:1px solid #e6e7ea;border-radius:9px;padding:10px 12px}
+  .m-qh{font-size:11.5px;font-weight:600;color:#8a8a8e;margin-bottom:3px}
+  .m-qt{font-size:13.5px;font-weight:600;margin-bottom:8px;line-height:1.45}
+  .m-opt{display:flex;gap:9px;border:1px solid #e3e4e8;background:#f6f7f9;border-radius:8px;padding:7px 10px;margin-bottom:5px}
+  .m-opt.on{border-color:rgba(0,122,255,.55);background:rgba(0,122,255,.10)}
+  .m-opt i{font-style:normal;width:16px;height:16px;border-radius:8px;border:1.5px solid #aeaeb2;flex:none;margin-top:1px}
+  .m-opt.on i{border:none;background:#007aff;color:#fff;font-size:10px;text-align:center;line-height:16px}
+  .m-opt b{font-size:13px;display:block} .m-opt span{font-size:12px;color:#6e6e73;line-height:1.4}
+  .m-in{border:1px solid #d1d1d6;border-radius:6px;padding:5px 8px;font-size:13px;color:#aeaeb2}
+  .s-foot{display:flex;gap:8px;padding:12px 16px;border-top:1px solid #e5e5e5;background:#f6f6f6}
+  .mb{font-size:13px;border-radius:6px;padding:4px 14px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.06)}
+  .mb.p{background:#007aff;color:#fff;box-shadow:none} .mb.p.off{opacity:.45}
+  .notes{flex:1;font-size:13.5px;line-height:1.65}
+  .notes table{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:6px}
+  .notes td,.notes th{border:1px solid #dcdfe4;padding:6px 8px;vertical-align:top;text-align:left}
+  .notes th{background:#f3f4f6}
+  .ask{background:#fff7e6;border:1px solid #ffd591;border-radius:10px;padding:12px 14px;margin-top:14px}
+  .today img{width:560px;display:block;border-radius:8px}
+</style></head>
+<body><div class="board">
+  <h1>macOS「A question for you」对齐 Web</h1>
+  <div class="sub">① 今天（你的截图）· ② Web 桌面版（按 ApprovalPanel.tsx QuestionForm + index.css 画，非实拍）· ③ 方案 A：保留弹窗，改成 Web 的样子 · ④ 方案 B：像 Web 桌面版一样直接画在对话里</div>
+  <div class="row">
+    <div class="frame today">
+      <h2><span class="num">1</span>今天 · Mac 弹窗</h2>
+      <p class="cap"><span class="mk">a</span>标题左边空一块　<span class="mk">b</span>Submit / Chat 居中　<span class="mk">c</span>底部多一条空栏，只放一个蓝色实心 ✕（看着像第二个“确定”）　<span class="mk">d</span>各个问题没有分组框，两题挤在一起</p>
+      <img src="01-today-mac.png">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:28px">
+      <div class="frame">
+        <h2><span class="num">2</span>Web 桌面版 · 直接在对话里，不弹窗</h2>
+        <p class="cap">桌面宽度下 ReviewCard 不收成预览，整张卡就在对话流里：蓝底标题条 → 每题一个框 → 底栏左对齐 Submit + Chat about this。没有 ✕（不是弹窗）。手机宽度才变成“预览 + 弹窗”。</p>
+        <div class="tx">
+          <div class="bubble">……诊断结果见上表。两件事需要你拍板：</div>
+          <div class="w-card">
+            <div class="w-head">❓ Claude has a question for you</div>
+            <div class="w-body"><div class="w-qs">
+              <div class="w-q"><div class="w-qh">新 app 修复</div>
+                <div class="w-qt">两个新 app（38038692、38038653）卡在 star「等待数仓构建」，数仓任务从未创建。是否现在触发它们的数仓构建接入？</div>
+                <div class="w-opts">
+                  <div class="w-opt on"><b>两个都触发（推荐）</b><span>对 38038692 和 38038653 各发一次 daily/create…</span></div>
+                  <div class="w-opt"><b>先只触发 38038692</b><span>先只对 38038692 触发，验证后再处理 38038653。</span></div>
+                  <div class="w-opt"><b>先不动</b><span>本轮只出诊断报告，不做任何生产写。</span></div>
+                </div>
+                <div class="w-in">Or type your own answer…</div></div>
+              <div class="w-q"><div class="w-qh">虚拟项目</div>
+                <div class="w-qt">30305302 当前就绪日 20261206 是人工写的……是否前推到 2026-12-07？</div>
+                <div class="w-opts">
+                  <div class="w-opt"><b>推到 20261207（推荐）</b><span>与源 min(app 55=20261207) 一致……</span></div>
+                  <div class="w-opt"><b>先不动</b><span>不改，等今天 app 55 推进后……</span></div>
+                  <div class="w-opt"><b>直接推到 20261208</b><span>跳过 app 55 的 12-07……</span></div>
+                </div>
+                <div class="w-in">Or type your own answer…</div></div>
+            </div></div>
+            <div class="w-act"><span class="btn p off">Submit</span><span class="btn">💬 Chat about this</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:28px">
+    <div class="frame">
+      <h2><span class="num">3</span>方案 A · 保留弹窗，改外框</h2>
+      <p class="cap"><span class="mk">a</span>标题行：问号图标 + 标题，右侧普通灰色 ✕（同 Start review 卡 12-02 的做法）<br><span class="mk">c</span>去掉底部 ✕ 空栏；Esc 仍可关闭<br><span class="mk">b</span>Submit / Chat 左对齐，同 Web<br><span class="mk">d</span>每个问题一个细边框，同 Web 的 .chat-q</p>
+      <div class="sheet">
+        <div class="s-title"><span style="color:#007aff">●</span>A question for you<span class="x">✕</span></div>
+        <div class="s-body">
+          <div class="m-q"><div class="m-qh">新 app 修复</div>
+            <div class="m-qt">两个新 app（38038692、38038653）卡在 star「等待数仓构建」，数仓任务从未创建。是否现在触发它们的数仓构建接入？</div>
+            <div class="m-opt on"><i>✓</i><div><b>两个都触发（推荐）</b><span>对 38038692 和 38038653 各发一次 daily/create…</span></div></div>
+            <div class="m-opt"><i></i><div><b>先只触发 38038692</b><span>先只对 38038692 触发，验证后再处理 38038653。</span></div></div>
+            <div class="m-opt"><i></i><div><b>先不动</b><span>本轮只出诊断报告，不做任何生产写。</span></div></div>
+            <div class="m-in">Or type your own answer…</div></div>
+          <div class="m-q"><div class="m-qh">虚拟项目</div>
+            <div class="m-qt">30305302 当前就绪日 20261206 是人工写的……是否前推到 2026-12-07？</div>
+            <div class="m-opt"><i></i><div><b>推到 20261207（推荐）</b><span>与源 min(app 55=20261207) 一致……</span></div></div>
+            <div class="m-opt"><i></i><div><b>先不动</b><span>不改，等今天 app 55 推进后……</span></div></div>
+            <div class="m-in">Or type your own answer…</div></div>
+        </div>
+        <div class="s-foot"><span class="mb p off">Submit</span><span class="mb">💬 Chat about this</span></div>
+      </div>
+    </div>
+
+    <div class="frame">
+      <h2><span class="num">4</span>方案 B · 直接画在对话里（同 Web 桌面）</h2>
+      <p class="cap">只改问题卡：Mac 上不再是“预览 + View details &amp; act → 弹窗”，选项直接在对话里点。卡太长时（如 4 题）卡体限高滚动，同 Web 的 max-height 360。iPhone 不变，仍是预览 + 弹窗。</p>
+      <div class="tx" style="width:560px">
+        <div class="bubble">……诊断结果见上表。两件事需要你拍板：</div>
+        <div class="sheet" style="width:100%;box-shadow:0 0 0 1px rgba(0,122,255,.35)">
+          <div class="s-title" style="background:rgba(0,122,255,.07)"><span style="color:#007aff">●</span>A question for you</div>
+          <div class="s-body">
+            <div class="m-q"><div class="m-qh">新 app 修复</div>
+              <div class="m-qt">两个新 app（38038692、38038653）卡在 star「等待数仓构建」……是否现在触发？</div>
+              <div class="m-opt on"><i>✓</i><div><b>两个都触发（推荐）</b></div></div>
+              <div class="m-opt"><i></i><div><b>先只触发 38038692</b></div></div>
+              <div class="m-opt"><i></i><div><b>先不动</b></div></div>
+              <div class="m-in">Or type your own answer…</div></div>
+            <div style="font-size:12px;color:#8a8a8e;text-align:center">⋯ 第 2 题，卡内滚动 ⋯</div>
+          </div>
+          <div class="s-foot"><span class="mb p off">Submit</span><span class="mb">💬 Chat about this</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <b>差异清单（今天 Mac vs Web）</b>
+      <table>
+        <tr><th>#</th><th>今天 Mac</th><th>Web</th><th>改法 / 文件</th></tr>
+        <tr><td>a</td><td>标题在窗口标题栏，左侧空白</td><td>卡自带标题条</td><td>macOS 卡头画标题 + ✕，隐藏 windowToolbar · ApprovalReview.swift</td></tr>
+        <tr><td>b</td><td>按钮居中</td><td>左对齐</td><td>ApprovalActions 左对齐（只 macOS）· ApprovalCards.swift</td></tr>
+        <tr><td>c</td><td>底部空栏 + 蓝色实心 ✕（.confirmationAction）</td><td>无</td><td>删掉这条栏，✕ 移到标题行</td></tr>
+        <tr><td>d</td><td>问题之间无分隔</td><td>每题一个边框</td><td>QuestionCard.questionBlock 加边框</td></tr>
+        <tr><td>—</td><td>单选圆圈 / 多选方块</td><td>无圆圈，选中前加 ✓</td><td><b>建议保留</b>：这是 Mac 原生的单选/多选提示，选中仍然整行变蓝</td></tr>
+        <tr><td>—</td><td>“A question for you”</td><td>“Claude has a question for you”</td><td>保留 Mac 文案（问的人不一定是 Claude）</td></tr>
+      </table>
+      <div class="ask"><b>待你定</b><br>
+        Q1 弹窗还是对话内？<b>推荐 A</b>：改动小，所有审阅弹窗（创建任务、批量等）一起受益；B 更像 Web，但 Mac 的长卡 10-04 才刻意改成弹窗，问题卡单独例外会不一致。<br>
+        Q2 a/c 的标题行 + ✕ 是否推广到所有审阅弹窗（不只问题卡）？<b>推荐：推广</b>，那条蓝色 ✕ 栏在每张卡上都一样。<br>
+        Q3 选项前的圆圈保留？<b>推荐：保留</b>。
+      </div>
+      <p style="color:#646a73;font-size:12px;margin-top:10px">②③④ 为 HTML 手绘示意，不是实拍；实现后按惯例补 Web | 改前 | 改后 实拍对比。</p>
+    </div>
+  </div>
+</div></body></html>
