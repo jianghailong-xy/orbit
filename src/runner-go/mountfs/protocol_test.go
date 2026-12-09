@@ -2,6 +2,7 @@ package mountfs
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -185,13 +186,45 @@ func TestMountProtocolVectors(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("tls-keys", func(t *testing.T) {
+		if len(vf.TLSKeyVectors) == 0 {
+			t.Fatal("no TLS key vectors")
+		}
+		for _, v := range vf.TLSKeyVectors {
+			t.Run(v.Name, func(t *testing.T) {
+				daemon, runner := DirectKeys(mustHex(t, v.K), mustHex(t, v.MountID))
+				for _, c := range []struct {
+					name         string
+					key          ed25519.PrivateKey
+					seed, public string
+				}{{"daemon", daemon, v.DaemonSeed, v.DaemonPublic}, {"runner", runner, v.RunnerSeed, v.RunnerPublic}} {
+					if got := hex.EncodeToString(c.key.Seed()); got != c.seed {
+						t.Errorf("%s seed = %s, want %s", c.name, got, c.seed)
+					}
+					if got := hex.EncodeToString(c.key.Public().(ed25519.PublicKey)); got != c.public {
+						t.Errorf("%s public key = %s, want %s", c.name, got, c.public)
+					}
+				}
+			})
+		}
+	})
 }
 
 type vectorFile struct {
-	Version        int              `json:"version"`
-	Messages       []vectorMessage  `json:"messages"`
-	ProtocolErrors []vectorError    `json:"protocolErrors"`
-	MACVectors     []vectorMAC      `json:"macVectors"`
+	Version        int             `json:"version"`
+	Messages       []vectorMessage `json:"messages"`
+	ProtocolErrors []vectorError   `json:"protocolErrors"`
+	MACVectors     []vectorMAC     `json:"macVectors"`
+	TLSKeyVectors  []struct {
+		Name         string `json:"name"`
+		K            string `json:"k"`
+		MountID      string `json:"mountId"`
+		DaemonSeed   string `json:"daemonSeed"`
+		DaemonPublic string `json:"daemonPublic"`
+		RunnerSeed   string `json:"runnerSeed"`
+		RunnerPublic string `json:"runnerPublic"`
+	} `json:"tlsKeyVectors"`
 }
 
 type vectorMessage struct {
