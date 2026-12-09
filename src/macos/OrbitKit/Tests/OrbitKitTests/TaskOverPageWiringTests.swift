@@ -40,6 +40,15 @@ final class TaskOverPageWiringTests: XCTestCase {
         return String(text[lower.lowerBound..<upper.upperBound])
     }
 
+    private func assertInOrder(_ text: String, _ pieces: [String], _ what: String) throws {
+        var from = text.startIndex
+        for piece in pieces {
+            let found = try XCTUnwrap(text.range(of: piece, range: from..<text.endIndex),
+                                      "\(what): `\(piece)` is missing or out of order")
+            from = found.upperBound
+        }
+    }
+
     /// The text without its comment lines, which are free to talk about what the code must not do.
     private func code(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)
@@ -98,6 +107,16 @@ final class TaskOverPageWiringTests: XCTestCase {
                       "the docked right sidebar reuses the same task detail page")
         XCTAssertTrue(panel.contains("Button { model.closeTaskOverPage() }"),
                       "one way down, back onto the page as it was")
+        // The Mac floats it as the web's `.project-task-panel` card, its own top bar carrying ✕ (owner ruling H).
+        let macPanel = try slice(panel, from: "#else", to: "#endif")
+        XCTAssertFalse(macPanel.contains("closeButton"), "no Close strip of the Mac's own")
+        let float = try slice(main, from: ".overlay(alignment: .topTrailing) {", to: ".overlay(alignment: .trailing) {")
+        try assertInOrder(float, ["if model.taskOverPageID != nil && !dockedTask {", "TaskOverPagePanel()",
+                                  ".frame(width: taskPanelWidth)", ".background { floatingPanelSurface }"],
+                          "a card clamp(460px, 52vw, 780px) wide at the window's right, floating")
+        let tasks = code(try source("Views/TasksView.swift"))
+        XCTAssertTrue(tasks.contains("besideTable || (overPage && !docked)"),
+                      "over a page the Mac draws the web panel's top bar, presses and Runs with chips")
         XCTAssertFalse(panel.contains("TaskDetailView()"),
                        "not the Tasks pane: that one reads the section's stack and would need a switch")
 

@@ -1590,10 +1590,6 @@ struct MacPagePanel: View {
                     ZStack {
                         SectionDetail(section: section)
                             .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
-                        // A task over the project page stays where it opens over every other page.
-                        if model.taskOverPageID != nil && !dockedTask {
-                            TaskOverPagePanel().padding(.top, projectPage ? Self.webPageLift : 0)
-                        }
                     }
                     .frame(width: fixedDetail, alignment: .leading)
                     .frame(minWidth: fixedDetail == nil ? 0 : nil,
@@ -1647,6 +1643,18 @@ struct MacPagePanel: View {
         // measures actual available space rather than an overflowing child sum, allowing right-hand
         // docked columns to auto-fold immediately when shrinking from fullscreen.
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        // A task over a page (`?task=`) floats as the web's `.project-task-panel` does: its own card at the window's
+        // right, `clamp(460px, 52vw, 780px)` wide, a panel gap in from the top, right and bottom, over the page and its
+        // list alike (owner ruling 2026-12-04 H, J).
+        .overlay(alignment: .topTrailing) {
+            if model.taskOverPageID != nil && !dockedTask {
+                TaskOverPagePanel()
+                    .frame(width: taskPanelWidth)
+                    .frame(maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+                    .background { floatingPanelSurface }
+            }
+        }
         .overlay(alignment: .trailing) {
             if let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -1685,9 +1693,9 @@ struct MacPagePanel: View {
         .ignoresSafeArea(.container, edges: .top)
         .background((sidebarVisible ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())
         .orbitDetailTopChrome()
+        // The web's rule (owner ruling 2026-12-04 G): docked beside the conversation from a 1640-wide window, at 420.
         .onGeometryChange(for: Double?.self) { proxy in
-            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - panelInset)
-            return TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
+            TaskRunSidebarLayout.macWebColumnWidth(windowWidth: Double(proxy.frame(in: .global).maxX))
         } action: { nextWidth in
             if sidebarAnimating {
                 pendingDockedSidebarWidth = nextWidth
@@ -2181,20 +2189,9 @@ struct TaskOverPagePanel: View {
                 }
                 .background(.background)
                 #else
-                // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
-                // the panel's own bar carries the one control the page does not: Close.
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        closeButton
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.bar)
-                    Divider()
-                    TaskDetailPage(taskID: taskID, overPage: true)
-                }
-                .background(.background)
+                // On the Mac the page draws the web panel's own top bar — the project, its presses, ⋮ and ✕ — as the
+                // Tasks page's panel does (owner ruling 2026-12-04 H); `MacPagePanel` floats it as the web's card.
+                TaskDetailPage(taskID: taskID, overPage: true)
                 #endif
             }
         }

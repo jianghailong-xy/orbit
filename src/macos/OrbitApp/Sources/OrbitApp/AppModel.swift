@@ -5146,10 +5146,18 @@ final class AppModel {
             guard let row = try? await api.taskRow(id), let project = row.projectId else { return }
             guard let self, self.selectedSection == .tasks,
                   self.selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id) else { return }
+            #if os(macOS)
+            // The web's `/tasks/<id>` of a project's task (owner ruling 2026-12-04 J): the project's page, with the
+            // task's panel over it. ✕ takes the panel down and leaves the project's page, as the web's does.
+            self.selectedTaskID = nil
+            self.openProject(PublicID.toPublic(project))
+            self.openTaskOverPage(id)
+            #else
             self.nav.moveTaskOverProject(id, project: PublicID.toPublic(project))
             // The section's setter re-points the detail store at the task now on screen — the same
             // task, so its page does not load again.
             self.selectedSection = .projects
+            #endif
         }
     }
 

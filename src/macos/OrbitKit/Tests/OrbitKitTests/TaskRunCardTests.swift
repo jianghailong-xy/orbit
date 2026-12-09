@@ -112,6 +112,12 @@ final class TaskRunCardTests: XCTestCase {
         XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 920), 380)
         XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 1100), 420)
 
+        // The Mac docks at the web's breakpoint and width (TASK_COLUMN_QUERY, `.is-docked` 420px; owner ruling G).
+        XCTAssertNil(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1600))
+        XCTAssertNil(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1639))
+        XCTAssertEqual(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1640), 420)
+        XCTAssertEqual(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1800), 420)
+
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1024, isPortrait: true))
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 820, isPortrait: false))
         XCTAssertTrue(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1180, isPortrait: false))
