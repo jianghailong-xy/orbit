@@ -347,7 +347,7 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 			h.installError = platformErr.Error()
 			return h
 		}
-		if ver, ok := manifestEngineVersion(providerDsh, path); ok && isExecutableFile(node) {
+		if ver, ok := manifestEngineVersion(providerDsh, path); ok && (node == "" || isExecutableFile(node)) {
 			h.version = ver
 		} else {
 			h.version, err = dshProbeVersion(node, path)

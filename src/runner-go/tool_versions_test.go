@@ -455,9 +455,10 @@ func TestManagedStartupEngineProbeTimingUnder500ms(t *testing.T) {
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "timing.log")
-	for _, bin := range []string{providerClaude, providerCodex, providerKimi, providerOpenCode, providerAntigravity} {
+	for _, bin := range []string{providerClaude, providerCodex, providerKimi, providerOpenCode, agyExecutable, "node"} {
 		writeProbeRecordingBin(t, dir, bin, logPath, `exit 42`)
 	}
+	t.Setenv("PATH", dir)
 	engineStore := filepath.Join(dir, "engine-store")
 	t.Setenv("ORBIT_ENGINE_STORE", engineStore)
 	cursorDir := filepath.Join(engineStore, "cursor", "versions", cursorSupportedVersion)
@@ -465,20 +466,27 @@ func TestManagedStartupEngineProbeTimingUnder500ms(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProbeRecordingBin(t, cursorDir, cursorEntryPoint, logPath, `exit 42`)
+	dshDir := filepath.Join(engineStore, "engines", "dsh", dshSupportedVersion, "node_modules", ".bin")
+	if err := os.MkdirAll(dshDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeProbeRecordingBin(t, dshDir, "dsh", logPath, `exit 42`)
 
 	setupTestManifest(t, "managed-timing", "ffffffffffffffffffffffffffffffffffffffff", map[string]string{
-		providerClaude:      "2.1.337 (Claude Code)",
-		providerCodex:       "codex-cli 0.174.0",
-		providerKimi:        "2.9.1",
-		providerOpenCode:    "opencode v2.4.6",
-		providerAntigravity: "1.5.26",
-		providerCursor:      cursorSupportedVersion,
+		providerClaude:   "2.1.337 (Claude Code)",
+		providerCodex:    "codex-cli 0.174.0",
+		providerKimi:     "2.9.1",
+		providerOpenCode: "opencode v2.4.6",
+		"agy":            "1.5.26",
+		providerCursor:   cursorSupportedVersion,
+		providerDsh:      dshSupportedVersion,
+		"node":           "v26.10.0",
 	})
 	version = "managed-timing"
 	sourceSHA = "ffffffffffffffffffffffffffffffffffffffff"
 
 	specs := []engineSpec{}
-	for _, bin := range []string{providerClaude, providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerCursor} {
+	for _, bin := range []string{providerClaude, providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerCursor, providerDsh} {
 		s, ok := specFor(bin)
 		if !ok {
 			t.Fatalf("specFor(%s) not found", bin)
@@ -508,6 +516,7 @@ func TestManagedStartupEngineProbeTimingUnder500ms(t *testing.T) {
 		providerOpenCode:    "opencode v2.4.6",
 		providerAntigravity: "1.5.26",
 		providerCursor:      cursorSupportedVersion,
+		providerDsh:         dshSupportedVersion,
 	}
 	for _, r := range reports {
 		if !r.Installed || r.Version != wantVersions[r.Engine] {

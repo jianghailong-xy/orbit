@@ -65,6 +65,13 @@ func readToolVersionsManifest() (toolVersionsManifest, bool) {
 	return m, true
 }
 
+func manifestToolKey(bin string) string {
+	if bin == providerAntigravity {
+		return "agy"
+	}
+	return bin
+}
+
 // manifestEngineVersion returns the verified version of bin from tool-versions.json
 // when ORBIT_NO_ENGINE_UPDATE=1, the manifest matches the running Orbit build, and
 // binPath exists as an executable regular file.
@@ -76,7 +83,7 @@ func manifestEngineVersion(bin, binPath string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	ver := strings.TrimSpace(m.ActualVersions[bin])
+	ver := strings.TrimSpace(m.ActualVersions[manifestToolKey(bin)])
 	if ver == "" {
 		return "", false
 	}
