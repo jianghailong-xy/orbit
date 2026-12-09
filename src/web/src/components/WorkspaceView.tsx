@@ -624,8 +624,10 @@ import {
 import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
 import {
   autoMenuNote,
+  liveRecordedMode,
   type ModeCapsule,
   modeCorrectionRefusals,
+  ownerPickPending,
   pickBecomesAccountDefault,
   standingRefusal,
 } from '../lib/sessionPermissionMode';
@@ -964,14 +966,16 @@ const PERMISSION_TO_MODE: Record<string, string> = Object.fromEntries(
 const MODE_OPTIONS = Object.keys(MODE_TO_PERMISSION);
 
 type RecordedMode = { actualPermissionMode?: string | null; actualPermissionModeAt?: string | null };
-/** The mode the server last recorded a session's engine running in, from whichever of its list row and its
- *  detail recorded it later: the row moves first (the Open list draws the column), the detail on its own read. */
-function newerRecordedMode(row: RecordedMode | null | undefined, detail: RecordedMode | null | undefined): string | null {
-  const rowAt = Date.parse(row?.actualPermissionModeAt ?? '');
-  const detailAt = Date.parse(detail?.actualPermissionModeAt ?? '');
-  if (!row?.actualPermissionMode) return detail?.actualPermissionMode ?? null;
-  if (!detail?.actualPermissionMode) return row.actualPermissionMode;
-  return detailAt > rowAt ? detail.actualPermissionMode : row.actualPermissionMode;
+/** The mode the server last recorded a session's engine running in, from whichever of its list row, its detail
+ *  and the runner's newest event of it loaded (liveRecordedMode) recorded it later: the row moves first (the Open
+ *  list draws the column), the detail on its own read, and a refused or made correction with its event, live. */
+function newerRecordedMode(...recorded: Array<RecordedMode | null | undefined>): string | null {
+  let newest: RecordedMode | null = null;
+  for (const one of recorded) {
+    if (!one?.actualPermissionMode) continue;
+    if (!newest || Date.parse(one.actualPermissionModeAt ?? '') > Date.parse(newest.actualPermissionModeAt ?? '')) newest = one;
+  }
+  return newest?.actualPermissionMode ?? null;
 }
 
 // New-session hotkey hint. The chord itself accepts ⌘/Ctrl on every platform; only the
@@ -7196,7 +7200,14 @@ export function WorkspaceView({
   // each change drawn where it happened, with who or what made it (docs/mocks/permission-mode-actual, B1).
   // Only a live session runs in one; an ended one's capsule shows the mode its next start runs in, so no line
   // of it is the reason for a gap.
-  const recordedPermissionMode = live ? newerRecordedMode(selected as RecordedMode | null, detailForSelected) : null;
+  // The runner's newest correction event loaded says it too, with the line it carries: no later read is waited for.
+  const liveModeEvent = useMemo(() => liveRecordedMode(transcriptEvents), [transcriptEvents]);
+  const recordedPermissionMode = live
+    ? newerRecordedMode(selected as RecordedMode | null, detailForSelected, liveModeEvent)
+    : null;
+  // A pick of this tab on its way to the engine: none of its lines is drawn as the claim behind a gap. The capsule
+  // draws again when its window ends (useModeCapsule), and these lines with it.
+  const modePickPending = ownerPickPending(modePickedAt?.sessionId === selectedId ? modePickedAt.at : null, Date.now());
   // The detail's newest changes, and the older ones as far back as the transcript is loaded (permissionModeChangeHistory).
   const permissionModeChanges = usePermissionModeChangeHistory(selectedTrashed ? null : selectedId, detailForSelected, {
     oldestEventTs: transcriptEvents[0]?.ts,
@@ -7237,11 +7248,13 @@ export function WorkspaceView({
               runsAsRoot: runner.runsAsRoot,
               scheduled: isScheduleRun,
               refusals: permissionModeRefusals,
+              pickPending: modePickPending,
             },
             transcriptEvents,
           ),
     [
       effectivePermissionMode,
+      modePickPending,
       permissionModeRefusals,
       isScheduleRun,
       lineModelHasAuto,
