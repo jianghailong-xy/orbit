@@ -61,6 +61,10 @@ test('a SECRET asks for several keys with secretSpecs: unique, one runner, and o
   assert.equal(one.secretSpecs, undefined);
   assert.deepEqual(one.secretSpec, { name: 'R2 secret access key', envVar: 'R2_SECRET_ACCESS_KEY' });
 
+  // A runner only a later key names is the one checked against the session's at filing.
+  const later = normalizeOwnerRequest({ ...base, secretSpecs: [pair[0], { ...pair[1], runnerId: 'r2' }] }, now);
+  assert.equal(later.secretSpec?.runnerId, 'r2');
+
   const refused = (filing: Record<string, unknown>, message: RegExp) =>
     assert.throws(() => normalizeOwnerRequest({ ...base, ...filing } as never, now), message);
   refused({ secretSpec: pair[0], secretSpecs: pair }, /secretSpec for one key or secretSpecs for several, not both/);

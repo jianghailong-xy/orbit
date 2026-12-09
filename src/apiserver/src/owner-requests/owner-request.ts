@@ -389,8 +389,10 @@ export function normalizeOwnerRequest(filing: OwnerRequestFiling, now: Date): Ow
       if (runners.size > 1) {
         throw new OwnerRequestNotFileable('every key of secretSpecs goes to the same runner, the one this session runs on');
       }
-      // One key is a single-key request, stored and drawn exactly as one filed with secretSpec.
-      secretSpec = specs[0];
+      // One key is a single-key request, stored and drawn exactly as one filed with secretSpec. A runner any key
+      // names is checked against the session's as the first key's would be, so a later key cannot name another.
+      const [claimed] = runners;
+      secretSpec = claimed ? { ...specs[0], runnerId: claimed } : specs[0];
       if (specs.length > 1) secretSpecs = specs;
     } else {
       secretSpec = normalizeSecretSpec(filing.secretSpec, 'secretSpec');
