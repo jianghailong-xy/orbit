@@ -11,6 +11,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { TaskIntegrationView } from '@orbit/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from '../api';
+import { SITUATIONS } from '../lib/sessionPhaseFields.fixture';
 import { newRunRequestToken } from '../lib/runRequestToken';
 import { encodeId } from '../lib/idCodec';
 import { TASK_RUN_HELD_TITLE, TASK_RUN_PIN_TITLE } from '../lib/taskRunHandoff';
@@ -19,7 +20,6 @@ import type { WriteToast } from './TaskScheduleEditor';
 import {
   PROJECT_CANCELLED_NOTE,
   TaskDetailPanel,
-  costLabel,
   elapsedLabel,
   evidenceCheckText,
   evidenceMeta,
@@ -93,6 +93,7 @@ const PROJECT_ID = '7bV4mNc1';
 const OTHER_PROJECT_ID = '2wX8dHt5';
 /** A run of the task, as the public id the panel links by. */
 const LIVE_RUN = '34MOJw69NzKSq2X0exxf9';
+const SECOND_RUN = '34MOJw69NzKSq2X0exxf8';
 
 /** A runnable task: assigned, unblocked, nothing in flight. */
 function task(over: Record<string, unknown> = {}) {
@@ -172,6 +173,20 @@ describe('the landing of a DONE task, apart from its status (§2.7a)', () => {
     /<section class="tdp-section" aria-label="Task landing">([\s\S]*?)<\/section>/.exec(html)?.[1];
   const meta = (html: string) => /<div class="tdp-meta">([\s\S]*?)<\/div>/.exec(html)?.[1];
 
+  it('does not render pruned v1 task landingCheckExempt controls even when legacy fields are present', () => {
+    const PROJECT_ID = '34WvwUS8YMXfOfWbMqVuu';
+    const reason = 'Only moves cron entries; the landing check needs a database this task cannot reach.';
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
+    const html = renderPanel(task({
+      status: 'DONE', projectId: PROJECT_ID, landingCheckExempt: true, landingCheckExemptReason: reason,
+      integration: integration('LANDED'),
+    }), false, qc);
+    const block = section(html)!;
+    expect(block).not.toContain('data-task-exempt');
+    expect(block).not.toContain('Remove exemption');
+    expect(section(renderPanel(task({ status: 'OPEN', landingCheckExempt: true, landingCheckExemptReason: reason })))).toBeUndefined();
+  });
+
   it.each([
     ['QUEUED', 'Waiting to land', 'tone-amber'],
     ['RUNNING', 'Landing', 'tone-blue'],
@@ -191,7 +206,8 @@ describe('the landing of a DONE task, apart from its status (§2.7a)', () => {
     expect(block).toContain('<span class="land-task-task-state">Task DONE</span>');
     expect(block).toContain(`<span class="tdp-badge ${tone}">${label}</span>`);
     expect(block).toContain('generation 19');
-    expect(block).toContain('<code title="refs/heads/project/landing-visibility">project/landing-visibility</code>');
+    // The full ref is the app tooltip's now (ProjectIntegrationLine.test asserts it); the markup shows the branch.
+    expect(block).toMatch(/<code[^>]*>project\/landing-visibility<\/code>/);
     expect(block).toContain('<dt>Queue wait</dt><dd>2m</dd>');
     expect(block).toContain(`dateTime="${QUEUED_AT}"`);
     expect(block).not.toMatch(/<button|<a /);
@@ -432,12 +448,18 @@ describe('the task panel’s delete', () => {
     expect(deleteButton(renderPanel(task()))).toBeNull();
   });
 
-  it('leaves ⋯ and Close beside the actions row rather than in it, so the phone rule keeps them by the title', () => {
-    // Below 600px index.css lifts exactly `.tdp-head > .orbit-button-icon-only` — the panel's own two
-    // window buttons — out of the pressing row and leaves them on the title's line.
+  it('leaves ⋯ and Close beside the actions rather than in them, at the end of the header’s first row', () => {
+    // A long action label wraps the actions inside their own box; the panel's own two window
+    // buttons are the toolbar's last children, so they stay at its right end.
     expect(renderPanel(task())).toMatch(
-      /<div class="tdp-head-actions">[\s\S]*?<\/div><button[^>]*aria-label="More actions"[\s\S]*?<button[^>]*aria-label="Close"/,
+      /<div class="tdp-head-actions">[\s\S]*?<\/div><button[^>]*aria-label="More actions"[\s\S]*?<button[^>]*aria-label="Close"[^>]*><[\s\S]*?<\/button><\/div><div class="tdp-head-main">/,
     );
+  });
+
+  it('gives the title its own row under the presses (docs/mocks/task-panel-header, A)', () => {
+    const html = renderPanel(task());
+    expect(html).toContain('<div class="tdp-head has-toolbar"><div class="tdp-toolbar">');
+    expect(html.indexOf('aria-label="Close"')).toBeLessThan(html.indexOf('class="tdp-title"'));
   });
 });
 
@@ -1106,8 +1128,8 @@ describe('the task page led by the run', () => {
     const badge = /<div class="tdp-meta"><span class="tdp-badge tone-([a-z]+)">([^<]+)</.exec(html);
     expect(badge?.[1]).toBe('blue');
     expect(badge?.[2]).toMatch(/^Running/);
-    // The run's cost, in the status line.
-    expect(html).toContain('· $0.84');
+    // The panel shows no money.
+    expect(html).not.toContain('$0.84');
   });
 
   it('says what the agent is doing now, with the position it last reported', () => {
@@ -1120,7 +1142,22 @@ describe('the task page led by the run', () => {
     expect(html).toContain('One manager per host');
     expect(html).toContain('Editing manager.service.ts');
     expect(html).toContain('aria-valuenow="60"');
-    expect(html).toContain('$0.84 so far');
+    expect(html).not.toContain('so far');
+  });
+
+  const nowTitle = (html: string) => /class="tdp-now-title">([^<]+)</.exec(html)?.[1];
+  const queuedRun = (situation: string) =>
+    task({ sessions: [{ ...SITUATIONS[situation], workFinished: false, endReason: null, id: LIVE_RUN, createdAt: STARTED, workspace: { name: 'Builder' } }] });
+
+  it('the Now card reads "Queued" with the On hold mark for a held queued run, by the run badge\'s own rule', () => {
+    const html = renderPanel(queuedRun('on hold'));
+    expect(nowTitle(html)).toBe('Queued');
+    expect(/class="tdp-now-title">Queued<span class="session-marks"><span class="session-mark tone-grey" data-mark="ON_HOLD"/.test(html)).toBe(true);
+  });
+
+  it('the Now card reads "Queued" for a queued run that nothing holds', () => {
+    const html = renderPanel(queuedRun('a queued turn'));
+    expect(nowTitle(html)).toBe('Queued');
   });
 
   it('draws no Now and no progress when nothing is running, and none from a revision-0 progress', () => {
@@ -1221,6 +1258,39 @@ describe('the task page led by the run', () => {
     expect(filed).toBeLessThan(run);
     expect(run).toBeLessThan(comment);
   });
+
+  it('docked beside a conversation, names that run This conversation and does not link to it', () => {
+    // docs/mocks/session-task-column: a fixed 420px column with no drag handle, beside the run it lists.
+    const data = task({
+      sessions: [
+        { id: LIVE_RUN, status: 'SUCCEEDED', createdAt: '2026-11-12T09:42:00.000Z', workspace: { name: 'Builder' } },
+        { id: SECOND_RUN, status: 'FAILED', createdAt: '2026-11-12T09:50:00.000Z', workspace: { name: 'Reviewer' } },
+      ],
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
+    qc.setQueryData(['task', TASK_ID], data);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <TaskDetailPanel taskId={TASK_ID} onOpenTask={() => {}} onClose={() => {}} onDelete={() => {}} deleting={false}
+            docked hereSessionId={LIVE_RUN} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('class="task-detail-panel is-docked"');
+    expect(html).not.toContain('tdp-resizer');
+    expect(html).toContain('<div class="tdp-session-title">This conversation</div>');
+    expect(html).not.toContain('<div class="tdp-session-title">Builder</div>');
+    expect(html).toContain('<div class="tdp-session-title">Reviewer</div>');
+    expect(html).not.toContain(`href="/sessions/${encodeId(LIVE_RUN)}"`);
+    expect(html).toContain(`href="/sessions/${encodeId(SECOND_RUN)}"`);
+
+    // Over any other page, as before: every run is a link, and the panel can be dragged wider.
+    const plain = renderPanel(data);
+    expect(plain).toContain('tdp-resizer');
+    expect(plain).not.toContain('This conversation');
+    expect(plain).toContain(`href="/sessions/${encodeId(LIVE_RUN)}"`);
+  });
 });
 
 describe('the task page’s words', () => {
@@ -1231,9 +1301,6 @@ describe('the task page’s words', () => {
     expect(elapsedLabel('2026-11-12T09:42:00.000Z', now)).toBe('1h 12m');
     expect(elapsedLabel('2026-11-12T08:54:00.000Z', now)).toBe('2h');
     expect(elapsedLabel(null, now)).toBeNull();
-    expect(costLabel(0)).toBeNull();
-    expect(costLabel(0.004)).toBe('<$0.01');
-    expect(costLabel(3.125)).toBe('$3.13');
   });
 
   it('says the plan: whether anything blocks it, and what waits on it', () => {

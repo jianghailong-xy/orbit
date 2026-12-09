@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import {
   Prisma,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus as PrismaTaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { TaskStatus as DeclaredTaskStatus } from '@orbit/shared';
@@ -117,7 +117,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       title: `coordinator: ${label}`,
       prompt: `coordinator: ${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
       numTurns: 1,
@@ -141,7 +141,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'fixes are explicit work',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -239,7 +238,18 @@ test('fix links validate every authority and are visible as handledBy', { skip, 
     }));
     assert.equal(wrongKind.code, 'FIXES_OPEN_ITEM_KIND_REFUSED');
 
+    // A live coordinator keeps an item it took (§4.6); the clock reaches it once that conversation
+    // is down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+    // (session_turn_state_released_chk), and then held again exactly as it was.
+    const held = await stack.db.session.findUniqueOrThrow({
+      where: { id: w.coordinatorSessionId }, select: { turnState: true, lastTurnOutcome: true },
+    });
+    await stack.db.session.update({
+      where: { id: w.coordinatorSessionId },
+      data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+    });
     await makeDue(stack, item.id);
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { ...held, finishedAt: null } });
     const closed = await stack.openItems.resolveOpenItem(
       w.ownerId, w.projectId, item.id, { note: 'closed before fixing' }, { kind: 'OWNER' },
     );
@@ -323,7 +333,7 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
     }
   });
 
-test('an answered delivery holds the item for its coordinator; unanswered, a generic chat turn does not',
+test('a taken delivery holds the item for its coordinator with or without an answer',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -359,11 +369,13 @@ test('an answered delivery holds the item for its coordinator; unanswered, a gen
 
       const escalated = (await stack.escalation.sweep()).map((row) => row.itemId);
       assert.ok(!escalated.includes(taken.id), 'the coordinator that answered the delivery keeps the item');
-      assert.ok(escalated.includes(unanswered.id),
-        'generic chat neither takes an item up nor renews its delivery clock');
+      assert.ok(!escalated.includes(unanswered.id),
+        'taking the ITEM is enough: it needs no answer or generic chat to retain custody');
       const read = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.equal(read.withCoordinator.find((row) => row.itemId === taken.id)?.escalateAt, null,
-        'the reader agrees that a taken-up item has no deadline');
+      const takenRow = read.withCoordinator.find((row) => row.itemId === taken.id);
+      assert.ok(takenRow, 'taken item stays with the coordinator');
+      assert.ok(takenRow!.escalateAt && takenRow!.escalateAt.getTime() > Date.now(),
+        'under G3 dead-man\'s switch, recent coordinator activity moves the liveness deadline into the future');
     } finally {
       await stack.db.$disconnect();
     }

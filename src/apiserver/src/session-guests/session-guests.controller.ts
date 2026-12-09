@@ -115,7 +115,8 @@ export class GuestSessionsController {
    * The guest page's stream (docs/session-viewer-stream-design.md §3–§4), shaped like the owner's `/sessions/:id/events`:
    * `sinceSeq` replays the gap after it, `maxPayload` trims bulky tool bodies. EventSource cannot send a header, so
    * the sign-in may ride `access_token` as on the owner's stream. The invitation is checked before anything is read
-   * (GuestInvitationGuard). The projection is the guest page's: tool output on, and head frames with `waitingOnOwner`.
+   * (GuestInvitationGuard). The projection is the guest page's: tool output on, and head frames with `waitingOnOwner`;
+   * and, to this guest alone, `guest_turns_changed` when their own `GET :id/turns` would answer differently.
    */
   @AllowQueryToken()
   @UseGuards(GuestInvitationGuard)
@@ -128,13 +129,14 @@ export class GuestSessionsController {
   ): Observable<MessageEvent> {
     return this.viewerStreams.stream(
       id,
-      { kind: 'GUEST', waitingOnOwner: (sessionId) => this.guests.waitingOnOwner(sessionId) },
+      { kind: 'GUEST' },
       {
         // The session gone, or this guest's invitation ended; a link's signals are not the guest's.
         named: (r) => !('linkId' in r) && r.sessionId === id && (r.guestId === undefined || r.guestId === user.userId),
         check: async () => ((await this.guests.isInvited(user.userId, id)) ? { until: null } : null),
       },
-      { sinceSeq, maxPayload: parseMaxPayload(maxPayload) },
+      // The caller's own messages, re-read on a queue change: a change to them alone is said, as guest_turns_changed.
+      { sinceSeq, maxPayload: parseMaxPayload(maxPayload), ownTurns: () => this.guests.readOwnTurns(user.userId, id) },
     );
   }
 
@@ -157,7 +159,7 @@ export class GuestSessionsController {
   @Post(':id/attachments')
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   uploadImage(
     @CurrentUser() user: AuthUser,
@@ -165,6 +167,12 @@ export class GuestSessionsController {
     @UploadedFile() file: FileUpload | undefined,
   ): Promise<{ id: string }> {
     return this.guests.uploadImage(user.userId, id, file);
+  }
+
+  /** The caller's own messages not delivered yet, queued or held for their translation (@orbit/shared GuestQueuedTurn). */
+  @Get(':id/turns')
+  ownTurns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.guests.ownTurns(user.userId, id);
   }
 
   @Post(':id/turns')
@@ -201,6 +209,24 @@ export class GuestSessionsController {
   @HttpCode(200)
   optimize(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: GuestPromptOptimizationRequest) {
     return this.guests.optimize(user.userId, id, body);
+  }
+
+  @Post(':id/turns/:turnId/translation/retry')
+  retryTurnTranslation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('turnId', PublicIdPipe) turnId: string,
+  ) {
+    return this.guests.retryTurnTranslation(user.userId, id, turnId);
+  }
+
+  @Post(':id/turns/:turnId/translation/send-as-written')
+  sendTurnAsWritten(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('turnId', PublicIdPipe) turnId: string,
+  ) {
+    return this.guests.sendTurnAsWritten(user.userId, id, turnId);
   }
 
   @Post(':id/leave')

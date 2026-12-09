@@ -156,6 +156,15 @@ test('the drift fields survive the trip, normalized the same way the times are',
   });
 });
 
+test('an engine its update left unable to start says so, and nothing but true says it', () => {
+  const update = (broken: unknown) =>
+    sanitizeRunnerEngines([
+      { engine: 'codex', installed: true, auth: 'yes', update: { status: 'failed', at: '2026-12-02T02:24:48Z', broken } },
+    ])![0].update;
+  assert.equal(update(true)?.broken, true);
+  for (const value of [false, 'true', 1, undefined]) assert.equal(update(value) && 'broken' in update(value)!, false);
+});
+
 test('both halves of the split status are accepted, and so is the one they replaced', () => {
   const status = (value: string) =>
     sanitizeRunnerEngines([{ engine: 'codex', installed: true, auth: 'yes', update: { status: value, at: '2026-08-04T09:00:00Z' } }])![0]
@@ -212,8 +221,8 @@ test('Antigravity keeps its display order when dsh is reported, and accounts lik
   assert.equal(engineKeepsAccounts('antigravity'), true);
   assert.equal(isInstallEngine('antigravity'), true);
   assert.equal(isReportedEngine('antigravity'), true);
-  assert.deepEqual(LOGIN_ENGINES, ['claude', 'codex', 'kimi', 'antigravity', 'cursor']);
-  assert.deepEqual(REPORTED_ENGINES, ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor']);
+  assert.deepEqual(LOGIN_ENGINES, ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok']);
+  assert.deepEqual(REPORTED_ENGINES, ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok']);
   // Reportable and installable, never signable-in: the install relay needs a command, the sign-in
   // relay a flow, and OpenCode only has the former.
   assert.equal(isInstallEngine('opencode'), true);

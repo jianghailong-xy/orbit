@@ -22,8 +22,8 @@ class OpenCodeKeysTest : ComposerShellTest() {
             "models":[{"value":"kimi-k3","label":"Kimi K3"}]}]"""
     }
 
-    /** The Provider list's rows after its heading's current credential. */
-    private fun providerRows() = section("Provider", until = setOf("Close")).drop(1)
+    /** The Provider submenu's rows after its header row. */
+    private fun providerRows() = menuLines().drop(1)
 
     @Test fun aKeyIsListedUnderOpenCodeAndANewSessionStartsOnItsModel() {
         openCodeRunner()
@@ -31,15 +31,18 @@ class OpenCodeKeysTest : ComposerShellTest() {
         compose.onNodeWithTag("new-session-engine").performClick()
         await { has(hasTestTag("engine:opencode") and hasClickAction()) }
         compose.onNodeWithTag("engine:opencode").performClick()
-        await { ComposerShell.calls.none { it.startsWith("PATCH") } && has(hasText("OpenCode ⌄")) }
+        await { ComposerShell.calls.none { it.startsWith("PATCH") } && has((hasTestTag("new-session-engine") and hasText("OpenCode"))) }
         openModelMenu()
+        openProviderSubmenu()
         assertEquals("OpenCode's own sign-in, then the keys it runs; a key OpenCode can't spend is not there",
-            listOf("On Fixture runner", "✓ OpenCode's own sign-in\nopencode auth", "API keys", "DeepSeek"), providerRows())
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
-        await { providerRows().lastOrNull() == "✓ DeepSeek" }
-        assertTrue("the menu lists the key's models, the new session on its first", shows("✓ DeepSeek Chat"))
+            listOf("On Fixture runner", "OpenCode's own sign-in\nCurrent · opencode auth", "API keys", "DeepSeek"), providerRows())
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+        await { !has(hasTestTag("composer-model-menu")) }
+        openModelMenu()
+        assertTrue("the menu lists the key's models, the new session on its first", menuLines().contains("DeepSeek Chat\nCurrent"))
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("OpenCode")
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithTag("composer-provider-value", useUnmergedTree = true).assertTextEquals("DeepSeek")
+        dismissModelMenu()
         compose.onNodeWithTag("composer-input").performTextInput("Review the diff")
         compose.onNodeWithTag("composer-send").performClick()
         await { ComposerShell.body("POST sessions") != null }
@@ -53,8 +56,9 @@ class OpenCodeKeysTest : ComposerShellTest() {
         openCodeRunner()
         ComposerShell.session = mapOf("engine" to JsonPrimitive("opencode"), "provider" to JsonPrimitive("deepseek"), "model" to JsonPrimitive("deepseek-chat"))
         signIn(); openSession(); openModelMenu()
-        assertEquals(listOf("On Fixture runner", "OpenCode's own sign-in\nopencode auth", "API keys", "✓ DeepSeek"), providerRows())
-        compose.onNode(hasText("OpenCode's own sign-in", substring = true) and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        openProviderSubmenu()
+        assertEquals(listOf("On Fixture runner", "OpenCode's own sign-in\nopencode auth", "API keys", "DeepSeek\nCurrent"), providerRows())
+        compose.onNode(hasText("OpenCode's own sign-in", substring = true) and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         assertEquals("a provider change on the session's own engine", buildJsonObject {
             put("provider", "opencode"); put("engine", "opencode"); put("model", ""); put("effort", "")

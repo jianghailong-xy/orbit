@@ -28,14 +28,21 @@ vi.mock('../api', async (importOriginal) => {
     getSessionMoveTargets: vi.fn(),
     listQueuedTurns: vi.fn(),
     resumeSession: vi.fn(),
+    uploadAttachment: vi.fn(),
   };
+});
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('../lib/toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/toast')>();
+  const toast = { ...actual.useToast(), error: toastError };
+  return { ...actual, useToast: () => toast };
 });
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
 }));
 
-const { api, getSession, getSessionEventPage, getSessionMoveTargets, getSessionRetryMessage, listQueuedTurns } =
+const { api, getSession, getSessionEventPage, getSessionMoveTargets, getSessionRetryMessage, listQueuedTurns, uploadAttachment } =
   await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView, sessionLine, statusLabel } = await import('./WorkspaceView');
@@ -111,8 +118,7 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
       await vi.waitFor(check, { timeout: 20_000, interval: 20 });
     });
 
-  const mount = async (managed: ManagedRunner | null, runner: Runner = RUNNER): Promise<void> => {
-    const session = HELD;
+  const mount = async (managed: ManagedRunner | null, runner: Runner = RUNNER, session: typeof HELD = HELD): Promise<void> => {
     vi.mocked(getSession).mockResolvedValue(session as never);
     const nextClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
     const nextContainer = document.createElement('div');
@@ -148,6 +154,11 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
     vi.mocked(getSessionMoveTargets).mockReset();
     vi.mocked(getSessionMoveTargets).mockResolvedValue({ folders: [], targets: [] } as never);
     vi.mocked(listQueuedTurns).mockImplementation(async () => []);
+    toastError.mockReset();
+    vi.mocked(uploadAttachment).mockReset();
+    vi.mocked(uploadAttachment).mockResolvedValue({ id: 'att-1' });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:staged' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
     apiMock.mockImplementation((path: string) => {
       const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
       if (path === '/users/me') {
@@ -201,6 +212,8 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
       document.body.innerHTML = '';
       delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
       vi.unstubAllGlobals();
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     }
@@ -208,6 +221,18 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
 
   const headDot = () => mounted().querySelector('.session-col-head .workspace-status-dot');
   const composerLine = () => mounted().querySelector('.managed-runner-composer-line');
+  /** Pastes a picture into the composer, as from the clipboard; whether the paste was taken. */
+  const pastePicture = async (): Promise<boolean> => {
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'screenshot.png', { type: 'image/png' });
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: () => '', items: [{ kind: 'file', getAsFile: () => file }] },
+    });
+    await act(async () => {
+      mounted().querySelector('textarea')!.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
   const placeholder = () => mounted().querySelector('textarea')?.getAttribute('placeholder') ?? '';
 
   it('asleep: Asleep on the head dot, the shared composer line, no notice, and the box takes a message', async () => {
@@ -229,10 +254,49 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
     expect(placeholder()).not.toContain('offline');
   });
 
+  it('failed with its slow retry scheduled: the box takes a message, which queues and wakes it; with no next try it does not', async () => {
+    await mount(managedIn('failed: kept running out of memory, its slow retry scheduled'));
+    expect(headDot()?.getAttribute('aria-label')).toBe(MANAGED_RUNNER_COPY.short.failed);
+    const notice = mounted().querySelector('.managed-runner-notice');
+    expect(notice?.getAttribute('data-kind')).toBe('failed');
+    expect(notice?.querySelector('.managed-runner-notice-next')?.textContent).toMatch(/^Attempt 6 · next automatic try /);
+    expect(placeholder()).not.toContain('offline');
+    expect(placeholder()).not.toBe(MANAGED_RUNNER_COPY.title.failed);
+    expect(mounted().querySelector('textarea')?.disabled).toBe(false);
+    expect(mounted().textContent).not.toMatch(/runner offline/i);
+    await act(async () => root!.unmount());
+    root = null;
+    container?.remove();
+
+    // No next try: it waits for the owner's Retry, and the box says it failed instead of taking a message.
+    await mount(managedIn('failed: kept running out of memory'));
+    expect(placeholder()).toBe(MANAGED_RUNNER_COPY.title.failed);
+  });
+
   it('any other runner offline: the heartbeat dot and Runner offline, as before', async () => {
     await mount(null);
     expect(headDot()?.hasAttribute('data-managed-kind')).toBe(false);
     expect(composerLine()).toBeNull();
     expect(placeholder()).toBe('Runner offline');
+  });
+
+  it('asleep: a pasted picture is uploaded, as a message is taken, rather than refused as offline', async () => {
+    // What the server says of an ended session on a runner that is not up: it resumes once the runner is.
+    const resumesOnWake = { ...HELD, capabilities: { canResume: false, canSend: false, resumeBlockedReason: 'RUNNER_OFFLINE' } };
+    await mount(managedIn('sleeping'), RUNNER, resumesOnWake as typeof HELD);
+    expect(await pastePicture()).toBe(true);
+    await waitFor(() => {
+      expect(uploadAttachment).toHaveBeenCalledTimes(1);
+    });
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('any other runner offline: a pasted picture says why it was not attached, instead of vanishing', async () => {
+    await mount(null);
+    expect(await pastePicture()).toBe(true);
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith('Attachments need a live session and an online runner');
+    });
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 });

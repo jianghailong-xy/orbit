@@ -25,7 +25,8 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { ConfigService } from '@nestjs/config';
-import { type PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -44,6 +45,7 @@ import { SessionsController } from '../sessions/sessions.controller';
 import { SessionsService } from '../sessions/sessions.service';
 import { FeishuTransport } from './feishu-transport';
 import { PushService } from './push.service';
+import { turnStateOfWord } from '../sessions/session-turn-state';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY = `feishu-card-close-${randomUUID()}`;
@@ -83,7 +85,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
   const owner = { userId: ownerId } as AuthUser;
   await db.user.create({ data: { id: ownerId, email: `owner-${RUN}@feishu-card-close.invalid`, name: 'The owner', passwordHash: 'x' } });
   await db.feishuApp.create({
-    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID },
+    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID, alertsInFeishu: true },
   });
   const runnerId = randomUUID();
   await db.runner.create({
@@ -101,7 +103,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
     await db.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: 'the work',
-        provider: 'claude', status, engineTurnActive: status === RunStatus.RUNNING, dispatchOrigin: SessionDispatchOrigin.USER,
+        provider: 'claude', turnState: turnStateOfWord(status), engineTurnActive: status === RunStatus.RUNNING, dispatchOrigin: SessionDispatchOrigin.USER,
         startedAt: new Date(), runtimeSessionId: randomUUID(),
       },
     });
@@ -175,6 +177,8 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
     const card = cardOf(updated[0]!);
     assertNoButtons(card);
     assert.match(card, /Allowed in Orbit · \d\d:\d\d UTC/);
+    assert.doesNotMatch(card, /needs? your reply/i, 'a settled card asks for nothing');
+    assert.equal(JSON.parse(card).header.subtitle.content, 'Bash', 'its subtitle is the tool alone');
     assert.match(card, /a web answer/, 'still the card it was: its session');
     const after = await rowOf({ sessionId: s });
     assert.equal(after.id, row.id);
@@ -218,7 +222,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
     const coordinator = await session(`coordinate ${RUN}`, RunStatus.AWAITING_INPUT);
     const projectId = randomUUID();
     await db.project.create({
-      data: { id: projectId, ownerId, title: `project ${RUN}`, coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
+      data: { id: projectId, ownerId, title: `project ${RUN}`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
     });
     await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     const itemId = randomUUID();
@@ -248,7 +252,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
       where: { id: itemId },
       data: { state: 'RESOLVED', resolution: 'ANSWERED', resolvedAt: new Date(), resolvedBy: 'USER', resolvedByUserId: ownerId, answer: { option: 0 } },
     });
-    await db.session.update({ where: { id: coordinator }, data: { status: RunStatus.RUNNING } });
+    await db.session.update({ where: { id: coordinator }, data: { turnState: 'IN_FLIGHT' } });
     realtime.publish(coordinator, { seq: 0, type: RunEventType.STATUS, payload: { status: RunStatus.RUNNING }, ts: new Date().toISOString() });
     await reconciled();
 
@@ -265,7 +269,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
     const row = await approvalCard(s, [id]);
 
     // The runner reports the session parked: it is not RUNNING, so nothing on it is waiting on the owner.
-    await db.session.update({ where: { id: s }, data: { status: RunStatus.AWAITING_INPUT, engineTurnActive: false } });
+    await db.session.update({ where: { id: s }, data: { turnState: null, engineTurnActive: false } });
     realtime.publish(s, { seq: 0, type: RunEventType.STATUS, payload: { status: RunStatus.AWAITING_INPUT }, ts: new Date().toISOString() });
     await reconciled();
 

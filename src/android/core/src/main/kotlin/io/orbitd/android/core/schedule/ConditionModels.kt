@@ -109,12 +109,24 @@ data class ScheduleWhenLines(
     val repeat: String? = null,
     /** "Keeps this cloud workspace awake while it waits."; null off Orbit Cloud. */
     val awake: String? = null,
+    /** Under the probe command, its own line (§7): "Its runs may run" and the diagnostic commands verbatim; null for none. */
+    val diagnostics: ScheduleDiagnosticsLine? = null,
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleWhenLines? {
             val o = json as? JsonObject ?: return null
             return ScheduleWhenLines(o.scheduleText("text") ?: return null, o.scheduleText("detail") ?: "", o.scheduleText("command") ?: "",
-                o.scheduleText("repeat"), o.scheduleText("awake"))
+                o.scheduleText("repeat"), o.scheduleText("awake"), ScheduleDiagnosticsLine.parse(o["diagnostics"]))
+        }
+    }
+}
+
+/** A create card's diagnostic-commands line: the label and each command verbatim. */
+data class ScheduleDiagnosticsLine(val label: String, val commands: List<String>) {
+    companion object {
+        fun parse(json: JsonElement?): ScheduleDiagnosticsLine? {
+            val o = json as? JsonObject ?: return null
+            return ScheduleDiagnosticsLine(o.scheduleText("label") ?: return null, o.scheduleStrings("commands") ?: emptyList())
         }
     }
 }

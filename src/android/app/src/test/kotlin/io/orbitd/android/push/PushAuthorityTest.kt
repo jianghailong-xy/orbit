@@ -3,6 +3,7 @@ package io.orbitd.android.push
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
+import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitLinks
@@ -98,11 +99,11 @@ class PushAuthorityTest {
             """{"title":"A","body":"B","kind":"approve-merge-to-main","sessionID":"$sid","openItemID":"$iid"}""")))
     }
 
-    @Test fun needsYouUsesAuthenticatedOpenSnapshotWithPublicAliasesAndExcludesStartOnlyAndFiledRows() = runBlocking {
+    @Test fun needsYouReadsTheStoresOpenRowsWithPublicAliasesAndExcludesStartOnlyAndFiledRows() = runBlocking {
         authorityFixture { authority, server, _ ->
-            server.respond = { request ->
-                assertEquals("/api/sessions?view=open", request.path)
-                response("""[
+            server.respond = { throw AssertionError("needsYou asks the server for nothing: ${it.path}") }
+            fun rows(json: String) = (Wire.json.parseToJsonElement(json) as JsonArray).map { it as JsonObject }
+            assertEquals(setOf(ObjectId.canonical("1"), ObjectId.canonical("3")), authority.needsYou(rows("""[
                     {"id":"1","status":"RUNNING","lifecycleState":"OPEN","pendingApprovals":1},
                     {"id":"${ObjectId.canonical("1")}","lifecycleState":"OPEN","pendingApprovals":2},
                     {"id":"2","lifecycleState":"OPEN","pendingApprovals":1,"waitingKind":"START_REQUEST"},
@@ -110,13 +111,8 @@ class PushAuthorityTest {
                     {"id":"5","lifecycleState":"OPEN","pendingApprovals":2,"cancelRequestedAt":"2026-10-04"},
                     {"id":"6","lifecycleState":"COMPLETED","pendingApprovals":1},
                     {"id":"7","lifecycleState":"TRASH","pendingApprovals":1}
-                ]""")
-            }
-            assertEquals(setOf(ObjectId.canonical("1"), ObjectId.canonical("3")), authority.needsYou())
-            server.respond = { response("{\"unexpected\":[]}") }
-            try { authority.needsYou(); fail("Invalid read is not an authoritative empty list") } catch (_: ProtocolException) { }
-            server.respond = { response("[{\"id\":\"1\",\"lifecycleState\":\"OPEN\",\"pendingApprovals\":\"broken\"}]") }
-            try { authority.needsYou(); fail("Invalid count is not an authoritative zero") } catch (_: ProtocolException) { }
+                ]""")))
+            try { authority.needsYou(rows("[{\"id\":\"1\",\"lifecycleState\":\"OPEN\",\"pendingApprovals\":\"broken\"}]")); fail("Invalid count is not an authoritative zero") } catch (_: ProtocolException) { }
         }
     }
 
@@ -222,9 +218,9 @@ class PushAuthorityTest {
     }
 
     /** A terminal asking to be approved (docs/terminal-session-design.md): the shared fixture's sample is what notifyTerminalLogin
-     * sends (push.service.spec). It parses, rings on the needs-you channel, opens the Waiting on you inbox, and stands while the
+     * sends (push.service.spec). It parses, rings on the needs-you channel, opens Machines & models with its card lit, and stands while the
      * request is still waiting. Without its request or its machine it is not a notification. */
-    @Test fun aTerminalAskingToBeApprovedOpensTheInboxAndStandsWhileItWaits() = runBlocking {
+    @Test fun aTerminalAskingToBeApprovedOpensMachinesAndModelsAndStandsWhileItWaits() = runBlocking {
         val sample = pushFixture()["samples"]!!.jsonArray.map { it.jsonObject }
             .single { it["name"]!!.jsonPrimitive.content == "terminal-login" }
         val data = sample["data"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
@@ -236,7 +232,7 @@ class PushAuthorityTest {
         assertEquals("Terminal on dev-laptop · code 7KQ-4MZ", push.payload.body)
         assertTrue(push.payload.isTerminalLogin)
         assertTrue(ObjectId.same(push.payload.terminalLoginId, request))
-        assertEquals(OrbitRoute(Destination.WAITING_ON_YOU, request, origin = Origin.EXTERNAL),
+        assertEquals(OrbitRoute(Destination.RUNNER, recordId = "terminal:${ObjectId.canonical(request)}", origin = Origin.EXTERNAL),
             push.link?.let { OrbitLinks.parse(it, origin = Origin.EXTERNAL) })
         for (missing in listOf("terminalLoginID", "runnerID")) {
             val payload = Json.parseToJsonElement(data.getValue("payload")).jsonObject - missing
@@ -308,6 +304,39 @@ class PushAuthorityTest {
             assertEquals(PushCheck.ACTIVE, authority.check(push))
             waiting = false
             assertEquals(PushCheck.STALE, authority.check(push))
+            deleted = true
+            assertEquals(PushCheck.MISSING, authority.check(push))
+        }
+    }
+
+    /** A decision card that became the owner's (push.service notifyDecisionCards, task 354adqnR5U6CZFIfyR5df): the shared fixture's
+     * sample is what the server sends for an evidence card. It parses — a new kind is dropped here unless `kinds` and the `when` both
+     * name it — rings as an owner decision, opens the conversation the card is drawn in, and stands while that conversation does.
+     * Naming no conversation it is not a notification. */
+    @Test fun aDecisionCardOpensTheConversationItIsDrawnInAndStandsWhileItDoes() = runBlocking {
+        val sample = pushFixture()["samples"]!!.jsonArray.map { it.jsonObject }
+            .single { it["name"]!!.jsonPrimitive.content == "decision-card" }
+        val data = sample["data"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+        val push = PushMessage.parse(data) ?: throw AssertionError("the server's decision-card push is dropped")
+        val session = sample["source"]!!.jsonObject["sessionID"]!!.jsonPrimitive.content
+        assertEquals(PushType.ALERT, push.type)
+        assertEquals(PushPayload.DECISION_CARD, push.payload.kind)
+        assertEquals("Archive the August receipts", push.payload.title)
+        assertEquals("Does this evidence settle the task? · Revision 1", push.payload.body)
+        assertEquals(2, push.payload.badge)
+        assertTrue(ObjectId.same(push.payload.sessionId, session))
+        assertTrue(push.payload.isOwnerDecision)
+        assertEquals(OrbitRoute(Destination.SESSION, session, origin = Origin.EXTERNAL),
+            push.link?.let { OrbitLinks.parse(it, origin = Origin.EXTERNAL) })
+        assertNull("it names the conversation its card is drawn in", PushMessage.parse(data + ("payload" to
+            """{"title":"Archive the August receipts","body":"Does this evidence settle the task?","kind":"decision-card","cardKind":"EVIDENCE"}""")))
+        authorityFixture { authority, server, _ ->
+            var deleted = false
+            server.respond = { request -> when (request.path) {
+                "/api/sessions/$session" -> response("""{"id":"$session","status":"AWAITING_INPUT","lifecycleState":"OPEN","deletedAt":${if (deleted) "\"2026-11-27\"" else "null"}}""")
+                else -> response("{}", 404)
+            } }
+            assertEquals(PushCheck.ACTIVE, authority.check(push))
             deleted = true
             assertEquals(PushCheck.MISSING, authority.check(push))
         }
@@ -409,6 +438,70 @@ class PushAuthorityTest {
     /** The server's one push per drain with the owner's work waiting (docs/runner-update-drain-design.md D3): it parses exactly as the
      * server sends it (the shared fixture's sample), names no engine, opens the runner, and stands while GET /runners lists the runner's
      * drainWaiting. Without its runner it is no notification. */
+    /** docs/account-health-owner-surface-contract.md §1: it opens its machine, names the row Check again takes, and stands only while
+     * GET /account-health lists that row. A key's push names no machine and no link. */
+    @Test fun anAccountNeedsActionPushOpensItsMachineAndStandsWhileTheBlockDoes() = runBlocking {
+        val push = message("account-needs-action", "runnerID" to runnerId, "accountHealthID" to "h1")
+        assertEquals(PushType.ALERT, push.type)
+        assertEquals("h1", push.payload.accountHealthId)
+        assertEquals(Destination.RUNNER, OrbitLinks.parse(push.link!!)!!.destination)
+        // A key or pool login has no machine: the Providers screen, where its row is.
+        val providers = message("account-needs-action", "accountHealthID" to "h2", "subjectKey" to "provider:k1").link
+        assertEquals("orbit://settings/providers", providers)
+        assertEquals(OrbitRoute(Destination.SETTINGS, "providers"), OrbitLinks.parse(providers!!)!!.copy(origin = OrbitRoute(Destination.SETTINGS).origin))
+        assertNull("it names its health row", runCatching { message("account-needs-action", "runnerID" to runnerId) }.getOrNull())
+        authorityFixture { authority, server, _ ->
+            var blocks = """[{"id":"h1"}]"""
+            server.respond = { request ->
+                assertEquals("/api/account-health", request.path)
+                response("""{"blocks":$blocks}""")
+            }
+            assertEquals(PushCheck.ACTIVE, authority.check(push))
+            blocks = "[]"
+            assertEquals("cleared by Check again", PushCheck.STALE, authority.check(push))
+        }
+    }
+
+    /** The server's pushes for a runner gone offline without signing off, and for it back (ReaperService.alertRunnerPresence): each parses
+     * exactly as the server sends it (the shared fixture's samples), opens the runner, shares one notification key so "back online" takes
+     * the place of "offline", and stands while GET /runners reads the runner offline or online respectively. Without its runner it is no
+     * notification. */
+    @Test fun aRunnerPresencePushOpensItsRunnerAndStandsWhileThePresenceItSaysDoes() = runBlocking {
+        val samples = pushFixture()["samples"]!!.jsonArray.map { it.jsonObject }
+        val pushes = listOf("runner-offline", "runner-online").map { kind ->
+            val sample = samples.single { it["name"]!!.jsonPrimitive.content == kind }
+            val data = sample["data"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val push = PushMessage.parse(data) ?: throw AssertionError("the server's $kind push is dropped")
+            assertEquals(PushType.ALERT, push.type)
+            assertEquals(kind, push.payload.kind)
+            assertTrue(ObjectId.same(push.payload.runnerId, sample["source"]!!.jsonObject["runnerID"]!!.jsonPrimitive.content))
+            assertEquals(Destination.RUNNER, push.link?.let { OrbitLinks.parse(it) }?.destination)
+            assertNull("it names its runner", PushMessage.parse(data + ("payload" to
+                """{"title":"studio-mac","body":"studio-mac is back online.","kind":"$kind"}""")))
+            push
+        }
+        val (offline, online) = pushes
+        assertEquals(offline.notificationKey, online.notificationKey)
+        val machine = offline.payload.runnerId!!
+        authorityFixture { authority, server, _ ->
+            var state = "false"
+            var listed = true
+            server.respond = { request ->
+                assertEquals("/api/runners", request.path)
+                response(if (listed) """[{"id":"$machine","online":$state}]""" else "[]")
+            }
+            assertEquals(PushCheck.ACTIVE, authority.check(offline))
+            assertEquals(PushCheck.STALE, authority.check(online))
+            state = "true"
+            assertEquals(PushCheck.STALE, authority.check(offline))
+            assertEquals(PushCheck.ACTIVE, authority.check(online))
+            state = "null"
+            assertEquals(PushCheck.UNKNOWN, authority.check(offline))
+            listed = false
+            assertEquals(PushCheck.MISSING, authority.check(online))
+        }
+    }
+
     @Test fun aRunnerUpdatingPushOpensItsRunnerAndStandsWhileWorkWaits() = runBlocking {
         val sample = pushFixture()["samples"]!!.jsonArray.map { it.jsonObject }
             .single { it["name"]!!.jsonPrimitive.content == "runner-updating" }
@@ -440,9 +533,10 @@ class PushAuthorityTest {
     }
 
     /** The orphan sweep's push to an owner whose project has no coordinator to tell (docs/evidence-always-has-an-addressee-design.md
-     * §4): it parses exactly as the server sends it (the shared fixture's sample), opens its project as project-done does, and stands
+     * §4): it parses exactly as the server sends it (the shared fixture's sample), opens the quiet run's session (else its task, else its
+     * project), and stands
      * while the project is open. Without its project it is no notification. */
-    @Test fun anOrphanReportOpensItsProjectAndStandsWhileTheProjectIsOpen() = runBlocking {
+    @Test fun anOrphanReportOpensItsSessionAndStandsWhileTheProjectIsOpen() = runBlocking {
         val sample = pushFixture()["samples"]!!.jsonArray.map { it.jsonObject }
             .single { it["name"]!!.jsonPrimitive.content == "project-orphan" }
         val data = sample["data"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
@@ -452,9 +546,15 @@ class PushAuthorityTest {
         assertEquals("project-orphan", push.payload.kind)
         assertTrue(ObjectId.same(push.payload.projectId, project))
         assertFalse(push.payload.isReminder)
-        assertEquals("orbit://project/$project", push.link)
+        // It opens the quiet run's session, else its task; a push from an older server naming neither opens the project.
+        val session = sample["source"]!!.jsonObject["sessionID"]!!.jsonPrimitive.content
+        val task = sample["source"]!!.jsonObject["taskID"]!!.jsonPrimitive.content
+        assertEquals("orbit-session:${ObjectId.canonical(session)}", push.link)
+        assertEquals("orbit-task:${ObjectId.canonical(task)}", push.copy(payload = push.payload.copy(sessionId = null)).link)
+        val older = push.copy(payload = push.payload.copy(sessionId = null, taskId = null))
+        assertEquals("orbit://project/$project", older.link)
         assertEquals(OrbitRoute(Destination.PROJECT_SESSIONS, project, origin = Origin.EXTERNAL),
-            push.link?.let { OrbitLinks.parse(it, origin = Origin.EXTERNAL) })
+            older.link?.let { OrbitLinks.parse(it, origin = Origin.EXTERNAL) })
         assertNull("it names its project", PushMessage.parse(data + ("payload" to
             """{"title":"Session translation: nobody has this","body":"Nobody can move it now.","kind":"project-orphan"}""")))
         authorityFixture { authority, server, _ ->
@@ -493,7 +593,6 @@ class PushAuthorityTest {
             val push = message("approval", "sessionID" to sid)
             server.server.shutdown()
             assertEquals(PushCheck.UNKNOWN, authority.check(push))
-            try { authority.needsYou(); fail("Offline must not clear current reminders") } catch (_: NetworkException) { }
             auth.logout()
             try { authority.check(push); fail("Retired account must not finish a check") } catch (_: SessionChanged) { }
         }

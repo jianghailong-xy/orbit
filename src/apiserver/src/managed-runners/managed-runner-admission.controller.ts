@@ -9,7 +9,9 @@ import {
   HttpCode,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
   Post,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -23,13 +25,19 @@ import {
   admissionReviewResponse,
   claimNamesOf,
   decidePodAdmission,
+  decidePodExecAdmission,
+  decideSandboxPodAdmission,
+  noSandboxesDecision,
+  podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
 } from './managed-runner-admission';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
+import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
+import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
@@ -129,12 +137,51 @@ export async function reviewPodAdmission(
     namespace: profile.kubernetes.namespace,
     managerUsername: profile.admission.managerUsername,
     image: profile.runner.image,
+    previousImage: profile.runner.previousImage,
   });
 }
 
 /**
+ * The decision for one Pod request in the sandbox namespace (managed-runner-admission.ts,
+ * `decideSandboxPodAdmission`), with the row its name points at read from the database: the row, never the Pod,
+ * says what the Pod must be. A failed read throws, which the API server, with `failurePolicy: Fail`, takes as a
+ * refusal.
+ */
+export async function reviewSandboxPodAdmission(
+  prisma: Pick<PrismaService, 'managedSandbox'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerSandboxGate, 'enabled'>,
+  request: PodAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const sandbox = profile.sandbox!;
+  const named = request.operation === 'CREATE' ? sandboxPodOfName(request.object?.metadata?.name ?? request.name) : null;
+  const row = named && named.kind !== 'canary'
+    ? await prisma.managedSandbox.findUnique({
+      where: { id: named.id },
+      select: {
+        id: true,
+        deploymentId: true,
+        state: true,
+        queuedFrom: true,
+        imageRef: true,
+        imageDigest: true,
+        pvcName: true,
+        reservedCpu: true,
+        reservedMemoryMiB: true,
+        reservedEphemeralMiB: true,
+        reservedPods: true, kind: true, androidProfile: true, reservedDiskGiB: true, reservedAttachments: true,
+      },
+    })
+    : null;
+  return decideSandboxPodAdmission(request, row, { sandbox, deploymentId: sandboxDeploymentId(profile), enabled: gate.enabled });
+}
+
+/**
  * POST /api/managed-runner/admission — the single-Pod admission webhook
- * (managed-runner-admission.ts). Raw ids both ways (`@MachineProtocol()`): the answer echoes the
+ * (managed-runner-admission.ts), and with the profile's sandbox section its two sandbox configurations: Pods in the
+ * sandbox namespace (`reviewSandboxPodAdmission`) and the sandbox manager's `pods/exec` CONNECTs
+ * (`decidePodExecAdmission`). Each request goes to the decision its own content names, whichever configuration
+ * sent it. Raw ids both ways (`@MachineProtocol()`): the answer echoes the
  * request's `uid` exactly. 200 with `allowed` true or false is a decision; anything else is the
  * webhook failing, which the API server turns into a refusal.
  */
@@ -145,7 +192,38 @@ export class ManagedRunnerAdmissionController {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate: ManagedRunnerSandboxGate = MANAGED_RUNNER_SANDBOX_OFF,
   ) {}
+
+  private async reviewExec(request: PodAdmissionRequest, profile: ManagedRunnerProfile): Promise<PodAdmissionDecision> {
+    const decision = decidePodExecAdmission(request, profile.sandbox);
+    if (!decision.allowed || decision.reason !== 'AUTHORIZED') return decision;
+    const id = sandboxPodOfName(request.name)!.id;
+    const row = await this.prisma.managedSandbox.findUnique({
+      where: { id, deploymentId: sandboxDeploymentId(profile) }, select: { kind: true, state: true, podName: true, stopReason: true },
+    });
+    if (!row) return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'No sandbox owns this Pod.' };
+    if (row.kind === 'LINUX') return decision;
+    const refused: PodAdmissionDecision = { allowed: false, code: 'ANDROID_EXEC_REFUSED', message: 'The device does not authorize this command.' };
+    const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: string[] } | undefined;
+    const argv = options?.command;
+    if (row.podName !== request.name || options?.container !== 'emulator' || options.tty
+        || !options.stdout || !options.stderr || !Array.isArray(argv) || argv.some(arg => typeof arg !== 'string')
+        || argv[0] !== '/.orbit/orbit-emu-init' || argv[1] !== 'ctl') return refused;
+    if (argv[2] === 'status' && argv.length === 3 && !options.stdin && ['STARTING', 'RUNNING', 'STOPPING'].includes(row.state)) return decision;
+    if (argv[2] === 'screenshot' && argv.length === 3 && !options.stdin && row.state === 'RUNNING') return decision;
+    if (argv[2] === 'adb' && argv.length === 6 && options.stdin && row.state === 'RUNNING' && /^[0-9a-f]{32}$/.test(argv[4])
+        && ((argv[3] === 'open' && argv[5] === '0') || (argv[3] === 'resume' && /^\d+$/.test(argv[5]) && Number.isSafeInteger(Number(argv[5]))))) return decision;
+    if (argv[2] === 'reset' && argv.length === 4 && !options.stdin && /^[0-9a-f]{32}$/.test(argv[3])
+        && row.state === 'STOPPING' && row.stopReason === null) {
+      const pending = await this.prisma.managedSandboxExec.findFirst({ where: { sandboxId: id, state: 'RUNNING', commandId: 'reset-' + argv[3] }, select: { id: true } });
+      if (pending) return decision;
+    }
+    return refused;
+  }
+
+  /** Every refusal is said here: the API server keeps no record of who was refused or why. */
+  log: Pick<Logger, 'log' | 'warn'> = new Logger('ManagedRunnerAdmission');
 
   @Post()
   @HttpCode(200)
@@ -154,6 +232,29 @@ export class ManagedRunnerAdmissionController {
     const runtime = this.runtime;
     if (!runtime?.available) throw new ServiceUnavailableException(managedRunnerUnavailableReason());
     if (runtime.profile.backend === 'docker') throw admissionNotApplicable();
-    return admissionReviewResponse(request.uid, await reviewPodAdmission(this.prisma, runtime.profile, request));
+    const profile = runtime.profile;
+    const decision = request.operation === 'CONNECT'
+      ? await this.reviewExec(request, profile)
+      : profile.sandbox && request.namespace === profile.sandbox.context.namespace
+        ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
+        : request.namespace === SANDBOX_NAMESPACE
+          ? noSandboxesDecision()
+          : await reviewPodAdmission(this.prisma, profile, request);
+    if (!decision.allowed) this.sayRefusal(request, decision, profile.runner.image);
+    return admissionReviewResponse(request.uid, decision);
+  }
+
+  /**
+   * A dry run is the manager's own probe, which the guard must refuse (`requireInstanceGuard`), so it is
+   * said quietly; any other refusal is a warning.
+   */
+  private sayRefusal(request: PodAdmissionRequest, decision: { code: string; message: string }, pinned: string): void {
+    const pod = request.object ?? request.oldObject;
+    const name = request.name || pod?.metadata?.name || '(unnamed)';
+    const line = `refused ${request.operation}${request.subResource ? ` ${request.subResource}` : ''}${request.dryRun ? ' (dry run)' : ''}`
+      + ` of Pod ${request.namespace}/${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
+      + ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})`;
+    if (request.dryRun) this.log.log(line);
+    else this.log.warn(line);
   }
 }

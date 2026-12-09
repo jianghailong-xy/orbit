@@ -4,11 +4,11 @@ import { test } from 'node:test';
 
 import {
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -39,10 +39,7 @@ import {
   LANDING_SERVING_WORK_SELECT, criterionLanding, landingBranchesFor, readLandingJobsByTask,
 } from './project-criterion-landing';
 import { ProjectAcceptanceService } from './project-acceptance.service';
-import {
-  ProjectTasksSettledProducer,
-  SETTLED_WAKE_COORDINATOR_DISABLED,
-} from './project-tasks-settled.producer';
+import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { ProjectsService } from './projects.service';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
@@ -192,7 +189,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  { coordinatorEnabled = true }: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -235,7 +231,7 @@ async function fixture(
       title: `协调：${label}`,
       prompt: `协调：${label}`,
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
       titleManagedByProject: true,
     },
@@ -255,7 +251,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 验收项目`,
-      coordinatorEnabled,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -335,12 +330,29 @@ async function mergeSession(
       title: `${label}-merge`,
       prompt: `${label}-merge`,
       provider: 'claude',
-      status: RunStatus.SUCCEEDED,
+      turnState: null, finishedAt: new Date(), 
       dispatchOrigin: SessionDispatchOrigin.USER,
       branch: `orbit/${label}`,
     },
   });
   return sessionId;
+}
+
+/**
+ * The task's work ran on a worktree branch and reported changes: it has commits to land, so until a
+ * receipt puts them on the branch its criterion is not landed. (Work that never ran a branch and
+ * reported nothing delivered no commit and has nothing to land, §12.15 P-M3.)
+ */
+async function ranOnABranch(stack: Stack, f: Fixture, taskId: string, label: string): Promise<void> {
+  await stack.db.session.create({
+    data: {
+      id: randomUUID(), ownerId: f.ownerId, creatorId: f.ownerId, taskId, workspaceId: f.workspaceId,
+      assignedRunnerId: f.runnerId, title: `${label}-work`, prompt: `${label}-work`, provider: 'claude',
+      turnState: null, dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+      isolationStatus: 'worktree', branch: `orbit/${label}-work`, changedFiles: ['src/work.ts'],
+      finishedAt: new Date(), 
+    },
+  });
 }
 
 /**
@@ -492,7 +504,6 @@ async function expectedTurnId(db: PrismaClient, projectId: string): Promise<stri
         select: {
           id: true,
           title: true,
-          status: true,
           // Everything the landing fold reads, spread from the module that folds it: this
           // expectation has to be folded from the same facts the product's own reader carries, or
           // the mirror can disagree with it.
@@ -632,6 +643,7 @@ test('a criterion that is not landed gets no card, and the same fixture gets one
 
       const onMain = await serve(stack, f, landed!.key, '已经合进 main 的那件活');
       const onBranch = await serve(stack, f, offBranch!.key, '还在分支上的那件活');
+      await ranOnABranch(stack, f, onBranch, 'off-branch');
       await recordLanding(stack, f, onMain, 'on-main');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onMain, 'on-main-work');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onBranch, 'on-branch-work');
@@ -754,6 +766,7 @@ test('the receipt alone cards the project, with no task row touched',
 
       const onMain = await serve(stack, f, landed!.key, '已经合进 main 的那件活');
       const onBranch = await serve(stack, f, offBranch!.key, '回执还没到的那件活');
+      await ranOnABranch(stack, f, onBranch, 'off-branch');
       await recordLanding(stack, f, onMain, 'on-main');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onMain, 'on-main-work');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onBranch, 'on-branch-work');
@@ -840,6 +853,7 @@ test('recording the last receipt through the door that writes one is what sends 
 
       const onMain = await serve(stack, f, landed!.key, '已经合进 main 的那件活');
       const onBranch = await serve(stack, f, offBranch!.key, '回执还没录的那件活');
+      await ranOnABranch(stack, f, onBranch, 'off-branch');
       await recordLanding(stack, f, onMain, 'on-main');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onMain, 'on-main-work');
       await completeHumanTaskForPgTest(stack.db, f.ownerId, onBranch, 'on-branch-work');
@@ -952,50 +966,6 @@ test('the same committed fact is not carded twice', { skip, timeout: 300_000 }, 
     await stack.db.$disconnect();
   }
 });
-
-/**
- * The switch, over the fact this card is its own event for.
- *
- * `coordinator-disabled-negatives.spec.ts` requires one of these per fact kind something can
- * build, and requires it to say four things rather than "the table is empty": the wake was
- * CLAIMED before it was authorized, so a fact stopped by the switch leaves EXACTLY ONE row saying
- * so. A control asserting zero rows would be equally green over a producer nobody calls.
- *
- * Its paired positive is the first case in this file, on the same fixture shape with the switch
- * on: that one is carded, this one is refused. Without that pair, "no card" here would be a
- * statement about the fixture rather than about the switch.
- */
-test('a settled and landed project whose coordinator is switched off is refused, told nothing, and opens nothing',
-  { skip, timeout: 300_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(stack, 'switched-off', { coordinatorEnabled: false });
-      const [only] = await state(stack, f, ['唯一的一条标准，活已经合进 main']);
-      const work = await serve(stack, f, only!.key, '服务这条标准的唯一一件活');
-      await recordLanding(stack, f, work, 'only');
-      await completeHumanTaskForPgTest(stack.db, f.ownerId, work, 'only-work');
-
-      assert.deepEqual(
-        await stack.producer.afterCommit([f.projectId]),
-        [{ projectId: f.projectId, outcome: 'REFUSED' }],
-      );
-
-      // The fact travelled the whole way and was stopped on the switch — one row, not none.
-      const wakes = await settledWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the refused fact left no ledger row at all');
-      assert.equal(wakes[0]!.event, 'PROJECT_ACCEPTANCE_LANDED');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, SETTLED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null, 'a refused wake names a session');
-
-      // Neither terminal happened: nothing was said to the standing conversation, and the branch
-      // this fact did not take opened nothing either.
-      assert.deepEqual(await coordinatorMessages(stack.db, f), []);
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
 
 test('the settled-card PostgreSQL target is explicitly disposable', { skip }, () => {
   assertCoordinatorPgUrlIsIsolated(URL);

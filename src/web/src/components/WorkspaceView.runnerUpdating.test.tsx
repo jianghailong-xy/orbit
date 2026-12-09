@@ -45,6 +45,15 @@ function mount(node: React.ReactNode) {
 const withQueries = (node: React.ReactNode) =>
   <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>;
 
+describe('a session Keep Free holds for low disk', () => {
+  it('reads Low disk space in the warning colour (board workspace-disk-low-mark, S2)', () => {
+    expect(sessionLine({ status: 'PENDING', queuedReason: 'disk_below_floor' }, true)).toEqual({
+      text: 'Low disk space',
+      tone: 'warning',
+    });
+  });
+});
+
 describe('a session held by its runner’s update', () => {
   it('reads Runner updating in the list, in the warning colour', () => {
     const row = { status: 'PENDING', ...gate };

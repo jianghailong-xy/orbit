@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { resetTranslationBreaker } from './translation';
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { AgentProvider, RunEventType, type NormalizedRunEvent } from '@orbit/shared';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -147,7 +147,6 @@ function world(opts: { translation?: boolean; preferences?: Record<string, unkno
     $executeRaw: async () => 1,
     runEvent,
     approval,
-    toolCall: { createMany: async () => ({ count: 0 }), updateMany: async () => ({ count: 0 }), findMany: async () => [] },
     sessionRequest: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     conversationTurn: { findMany: async () => [], findFirst: async () => null },
     projectCoordinatorWake: { findMany: async () => [] },

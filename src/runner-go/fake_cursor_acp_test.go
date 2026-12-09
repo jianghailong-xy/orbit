@@ -135,7 +135,7 @@ func fakeCursorSpawn(dir string) (int, error) {
 	ready := filepath.Join(dir, "command.json")
 	command := exec.Command(self)
 	command.Env = append(append([]string{}, env...), fakeCursorScopeProcessEnv+"=command", fakeCursorScopeReadyEnv+"="+ready)
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	command.SysProcAttr = testNewSessionAttr()
 	if err := command.Start(); err != nil {
 		return 0, err
 	}
@@ -180,7 +180,7 @@ func runFakeCursorScopeProcess(mode string) int {
 	switch mode {
 	case "command":
 		child, escaped := exec.Command("sleep", "600"), exec.Command("sleep", "600")
-		escaped.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		escaped.SysProcAttr = testNewSessionAttr()
 		for _, cmd := range []*exec.Cmd{child, escaped} {
 			if err := cmd.Start(); err != nil {
 				fmt.Fprintln(os.Stderr, "fake cursor command:", err)
@@ -197,7 +197,7 @@ func runFakeCursorScopeProcess(mode string) int {
 		return 0
 	case "daemonize":
 		daemon := exec.Command("sleep", "600")
-		daemon.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		daemon.SysProcAttr = testNewSessionAttr()
 		if err := daemon.Start(); err != nil {
 			fmt.Fprintln(os.Stderr, "fake cursor daemon:", err)
 			return 1
@@ -359,7 +359,7 @@ func runFakeCursorACP(dir string) int {
 	// SIGUSR1 closes the connection while the CLI runs on, whatever it is waiting on — a request of its own the
 	// runner has not answered among them, where Exit never ends it (cursorSignalReplay).
 	hangUp := make(chan os.Signal, 1)
-	signal.Notify(hangUp, syscall.SIGUSR1)
+	signal.Notify(hangUp, testSIGUSR1)
 	go func() {
 		<-hangUp
 		_ = os.Stdout.Close()
@@ -463,7 +463,7 @@ func runFakeCursorACP(dir string) int {
 		if (cursor == len(lines) || held) && waiting == "" {
 			switch script.Exit {
 			case "SIGKILL":
-				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				_ = testKill(os.Getpid(), syscall.SIGKILL)
 			case "close-stdout":
 				script.Exit = ""
 				_ = os.Stdout.Close()
@@ -543,7 +543,7 @@ func runFakeCursorACP(dir string) int {
 			session := firstString(params, "sessionId")
 			cancel(session)
 			if command != 0 {
-				_ = syscall.Kill(-command, syscall.SIGTERM)
+				_ = testKill(-command, syscall.SIGTERM)
 			}
 			for recorded, s := range running {
 				if !script.CancelEndsPrompt || s != session {

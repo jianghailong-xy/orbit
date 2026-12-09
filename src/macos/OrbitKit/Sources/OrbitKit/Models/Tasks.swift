@@ -9,46 +9,162 @@ import Foundation
 /// A task. `GET /tasks` returns the scalar columns + `assignee` (with its runner) + `_count` +
 /// the computed `running`/`queued`/`blocked`/`dependencyState`; `GET /tasks/:id` instead adds
 /// `comments` (author-resolved), `sessions`, `creatorSession`, and the dependency edges.
+///
+/// Copy-on-Write backed by a single heap box (`Storage`), like `Session`, so SwiftUI `List` /
+/// `ForEach` / `Equatable` value copies are one pointer retain instead of copying ~64 fields, and
+/// identical-reference equality short-circuits in O(1).
 public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
-    public let id: String
-    public let title: String
-    public let description: String?
-    public let status: TaskStatus
-    public let assigneeId: String?
-    public let listId: String?
-    public let dueDate: String?
+    private final class Storage: @unchecked Sendable {
+        var fields: Fields
+        init(_ fields: Fields) { self.fields = fields }
+    }
+
+    private struct Fields: Codable, Equatable, Sendable {
+        let id: String
+        let title: String
+        let description: String?
+        let status: TaskStatus
+        let assigneeId: String?
+        let listId: String?
+        let dueDate: String?
+        let projectId: String?
+        let terminalReason: String?
+        let completionCriterion: String?
+        let engine: String?
+        let provider: String?
+        let model: String?
+        let modelHint: String?
+        let modelHintReason: String?
+        let modelHintOptions: [ModelHintOption]?
+        let autoRunWhenReady: Bool?
+        let creatorSessionId: String?
+        let creatorType: String?
+        let creatorId: String?
+        let creatorName: String?
+        let createdAt: String?
+        let updatedAt: String?
+        let completionPolicy: String?
+        let verifiesTaskId: String?
+        let verificationState: String?
+        let verifier: TaskVerifierRef?
+        let acceptanceCriteria: String?
+        let acceptanceCommand: String?
+        let acceptanceExpectedExitCode: Int?
+        let runAt: String?
+        var startWhen: TaskStartWhenView? = nil
+        let labels: [String]?
+        let project: TaskProjectRef?
+        let attachments: [TaskInput]?
+        let supersededByTaskIdAbsentReason: String?
+        let supersedes: [TaskRef]?
+        let successorChain: [TaskRef]?
+        let forkSource: String?
+        let runsWith: TaskRunsWith?
+        let running: Bool?
+        let queued: Bool?
+        let runningSince: String?
+        let awaitingOwnerConfirmation: Bool?
+        let confirmationUnderReview: Bool?
+        let blocked: Bool?
+        let dependencyState: String?
+        let runnable: Bool?
+        let integration: TaskIntegrationView?
+        var landingCheckExempt: Bool? = nil
+        var landingCheckExemptReason: String? = nil
+        var landingCheckExemptBySessionId: String? = nil
+        var landingCheckExemptOwnerSetAt: String? = nil
+        var accountHold: TaskAccountHold? = nil
+        var hold: TaskSignInHoldMark? = nil
+        let assignee: TaskAssignee?
+        let progress: TaskProgressView?
+        let comments: [TaskComment]?
+        let sessions: [SessionRef]?
+        let creatorSession: SessionRef?
+        let dependsOn: [DependencyEdge]?
+        let dependedOnBy: [DependencyEdge]?
+        let counts: TaskCounts?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, description, status, assigneeId, listId, dueDate, engine, provider, model
+            case modelHint, modelHintReason, modelHintOptions
+            case projectId, terminalReason
+            case completionCriterion
+            case autoRunWhenReady
+            case creatorSessionId, creatorType, creatorId, creatorName, createdAt, updatedAt
+            case completionPolicy, verifiesTaskId, verificationState, verifier
+            case acceptanceCriteria, acceptanceCommand, acceptanceExpectedExitCode, runAt, startWhen, attachments
+            case labels, project
+            case supersededByTaskIdAbsentReason, supersedes, successorChain, forkSource, runsWith
+            case running, queued, runningSince, awaitingOwnerConfirmation, confirmationUnderReview, blocked
+            case dependencyState, runnable
+            case integration
+            case landingCheckExempt, landingCheckExemptReason, landingCheckExemptBySessionId, landingCheckExemptOwnerSetAt
+            case accountHold, hold
+            case assignee, progress, comments, sessions, creatorSession, dependsOn, dependedOnBy
+            case counts = "_count"
+        }
+    }
+
+    private var storage: Storage
+
+    public init(from decoder: Decoder) throws {
+        self.storage = Storage(try Fields(from: decoder))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try storage.fields.encode(to: encoder)
+    }
+
+    public static func == (lhs: TaskItem, rhs: TaskItem) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.fields == rhs.storage.fields
+    }
+
+    private mutating func mutate(_ body: (inout Fields) -> Void) {
+        if !isKnownUniquelyReferenced(&storage) {
+            storage = Storage(storage.fields)
+        }
+        body(&storage.fields)
+    }
+
+    public var id: String { storage.fields.id }
+    public var title: String { storage.fields.title }
+    public var description: String? { storage.fields.description }
+    public var status: TaskStatus { storage.fields.status }
+    public var assigneeId: String? { storage.fields.assigneeId }
+    public var listId: String? { storage.fields.listId }
+    public var dueDate: String? { storage.fields.dueDate }
     /// The project this task is filed under, and how the attempt ended when it did so by being
     /// replaced or dropped. Both are read by `TaskReopen`'s question and by nothing else here: the
     /// panel's Reopen sentence about the project is only true of work filed under one, and the
     /// sentence about a cleared record is only true of a row that carries one.
-    public let projectId: String?
-    public let terminalReason: String?
+    public var projectId: String? { storage.fields.projectId }
+    public var terminalReason: String? { storage.fields.terminalReason }
     /// Which of the four completion criteria settles this task. Carried on every task payload, so a
     /// panel can tell an OWNER_CONFIRMED task from the three a run or a verifier settles without a
     /// second read (`OwnerConfirmations.panelAction`).
-    public let completionCriterion: String?
+    public var completionCriterion: String? { storage.fields.completionCriterion }
     /// Per-task run override: the engine/provider/model this task's runs use instead of the assignee
     /// agent's own (docs/provider-engine-contract.md §1.2). The engine is the CLI that runs it, the
     /// provider where its credential comes from — one that engine runs. All nil = inherit from the
     /// assignee (the common case); a provider with no engine runs on the engine it runs on by default.
-    public let engine: String?
-    public let provider: String?
-    public let model: String?
+    public var engine: String? { storage.fields.engine }
+    public var provider: String? { storage.fields.provider }
+    public var model: String? { storage.fields.model }
     /// The tier suggested for this task's runs (S / M / L / XL), and the one sentence given for it
     /// (docs/model-routing-design.md §7.1). A suggestion, not a pin: a failed run can move the next
     /// one up, and a `model` pinned above wins over both. Nil = No suggestion.
-    public let modelHint: String?
-    public let modelHintReason: String?
+    public var modelHint: String? { storage.fields.modelHint }
+    public var modelHintReason: String? { storage.fields.modelHintReason }
     /// Each tier as the server resolved it for this task's engine on its assignee's runner — what
     /// the Suggested picker shows (§7.5), so no tier table is kept here. Detail payload only.
-    public let modelHintOptions: [ModelHintOption]?
-    public let autoRunWhenReady: Bool?
-    public let creatorSessionId: String?
-    public let creatorType: String?
-    public let creatorId: String?
-    public let creatorName: String?
-    public let createdAt: String?
-    public let updatedAt: String?
+    public var modelHintOptions: [ModelHintOption]? { storage.fields.modelHintOptions }
+    public var autoRunWhenReady: Bool? { storage.fields.autoRunWhenReady }
+    public var creatorSessionId: String? { storage.fields.creatorSessionId }
+    public var creatorType: String? { storage.fields.creatorType }
+    public var creatorId: String? { storage.fields.creatorId }
+    public var creatorName: String? { storage.fields.creatorName }
+    public var createdAt: String? { storage.fields.createdAt }
+    public var updatedAt: String? { storage.fields.updatedAt }
 
     // How this row is settled, and — on a row with no work of its own — the check that does it.
     // Absent on an older server, which reads as "no gate row": the detail only ever asks these
@@ -56,102 +172,116 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
     // unset verdict gives. See `TaskJudgment.isGateRow` for the predicate they spell. The
     // criterion beside them is declared above, with the payload's other scalars.
     /// `MANUAL` (this row has work) or `VERIFICATION_PASSED` (a verdict settles it).
-    public let completionPolicy: String?
+    public var completionPolicy: String? { storage.fields.completionPolicy }
     /// `verifies_task_id`: the subject this row checks. Non-null exactly on a check row.
-    public let verifiesTaskId: String?
+    public var verifiesTaskId: String? { storage.fields.verifiesTaskId }
     /// Where a subject's check stands: MISSING / PENDING / RUNNING / BLOCKED / FAILED / PASSED.
-    public let verificationState: String?
+    public var verificationState: String? { storage.fields.verificationState }
     /// The check that currently settles this row, from the detail read.
-    public let verifier: TaskVerifierRef?
+    public var verifier: TaskVerifierRef? { storage.fields.verifier }
 
     // What Copy as Markdown reads besides the fields above (`ShareMarkdown.task`): what settles the
     // task, and what replaced it or what it replaced. Detail payload only.
-    public let acceptanceCriteria: String?
-    public let acceptanceCommand: String?
-    public let acceptanceExpectedExitCode: Int?
+    public var acceptanceCriteria: String? { storage.fields.acceptanceCriteria }
+    public var acceptanceCommand: String? { storage.fields.acceptanceCommand }
+    public var acceptanceExpectedExitCode: Int? { storage.fields.acceptanceExpectedExitCode }
     /// When the task starts by itself, once (`Start at`); on list rows too, for their "Starts …".
     /// Nil = not scheduled.
-    public let runAt: String?
+    public var runAt: String? { storage.fields.runAt }
     /// Its startWhen, the peer of `runAt` (docs/condition-triggers-design.md §6.2): what it waits for, the newest
     /// reading, and "Waiting for: …" while it waits. Detail payload only; nil on a task without one.
-    public var startWhen: TaskStartWhenView? = nil
+    public var startWhen: TaskStartWhenView? {
+        get { storage.fields.startWhen }
+        set { mutate { $0.startWhen = newValue } }
+    }
     /// The grouping labels (a batch, a shard, a topic); a row names its first.
-    public let labels: [String]?
+    public var labels: [String]? { storage.fields.labels }
     /// The project it is filed under, named — the detail read's. Nil on a task in no project.
-    public let project: TaskProjectRef?
+    public var project: TaskProjectRef? { storage.fields.project }
     /// The files every run of this task is given (`Inputs`). Detail payload only.
-    public let attachments: [TaskInput]?
+    public var attachments: [TaskInput]? { storage.fields.attachments }
     /// Why a superseded task names no successor (`SUCCESSOR_DELETED` when it was deleted).
-    public let supersededByTaskIdAbsentReason: String?
+    public var supersededByTaskIdAbsentReason: String? { storage.fields.supersededByTaskIdAbsentReason }
     /// The attempts this task replaced.
-    public let supersedes: [TaskRef]?
+    public var supersedes: [TaskRef]? { storage.fields.supersedes }
     /// What replaced this task, oldest first: the last one is the live attempt.
-    public let successorChain: [TaskRef]?
+    public var successorChain: [TaskRef]? { storage.fields.successorChain }
     /// SR18's sentence for a task forked from a session (docs/task-fork-from-session-design.md
     /// §2.3), finished by the server — "Forked from session «title» at abc1234 (includes
     /// uncommitted changes)" — and drawn as it is. Detail payload only; nil on a task that was not
     /// forked, and from an older server.
-    public let forkSource: String?
+    public var forkSource: String? { storage.fields.forkSource }
     /// What the task's next run resolves to (`TaskRunsWith`): the detail read's `runsWith`, the same
     /// resolution dispatch makes. Nil on a list row, and from an older server.
-    public let runsWith: TaskRunsWith?
+    public var runsWith: TaskRunsWith? { storage.fields.runsWith }
 
     // Computed list-view flags (absent on the detail payload).
-    public let running: Bool?
-    public let queued: Bool?
+    public var running: Bool? { storage.fields.running }
+    public var queued: Bool? { storage.fields.queued }
     /// When the oldest live run began — what a running row's time slot counts from ("12m").
-    public let runningSince: String?
+    public var runningSince: String? { storage.fields.runningSince }
     /// An OWNER_CONFIRMED task whose run is waiting on the owner right now — the same reading the
     /// session list's "Waiting for your confirmation" takes. Absent on an older server.
-    public let awaitingOwnerConfirmation: Bool?
+    public var awaitingOwnerConfirmation: Bool? { storage.fields.awaitingOwnerConfirmation }
     /// The same task whose run's report is still with its reviewer (contract §5 N3): the row says
     /// "Under review" where it would say "Waiting for your confirmation". Never true together with
     /// `awaitingOwnerConfirmation`; absent on an older server.
-    public let confirmationUnderReview: Bool?
-    public let blocked: Bool?
-    public let dependencyState: String?
+    public var confirmationUnderReview: Bool? { storage.fields.confirmationUnderReview }
+    public var blocked: Bool? { storage.fields.blocked }
+    public var dependencyState: String? { storage.fields.dependencyState }
     /// Authoritative server Ready predicate on incremental list-row reads. Full Ready pages are
     /// already filtered server-side and older/detail payloads omit it, so presentation logic keeps
     /// its compatibility fallback when nil.
-    public let runnable: Bool?
+    public var runnable: Bool? { storage.fields.runnable }
 
     // Nested relations.
     /// Where this task's done code stands between the branch and main (§2.7, §7.3 V10) — the
     /// detail read's `integration`, which the task page's Landing section is drawn from. Nil on a
     /// task in no project, and from a server that predates the read.
-    public let integration: TaskIntegrationView?
-    public let assignee: TaskAssignee?
+    public var integration: TaskIntegrationView? { storage.fields.integration }
+    /// Exempt from its project's landing check (§12.15 P-C2), why, and who: the coordinator session
+    /// that marked it, or nil with `landingCheckExemptOwnerSetAt` when the owner did. All nil from a
+    /// server that predates them.
+    public var landingCheckExempt: Bool? {
+        get { storage.fields.landingCheckExempt }
+        set { mutate { $0.landingCheckExempt = newValue } }
+    }
+    public var landingCheckExemptReason: String? {
+        get { storage.fields.landingCheckExemptReason }
+        set { mutate { $0.landingCheckExemptReason = newValue } }
+    }
+    public var landingCheckExemptBySessionId: String? {
+        get { storage.fields.landingCheckExemptBySessionId }
+        set { mutate { $0.landingCheckExemptBySessionId = newValue } }
+    }
+    public var landingCheckExemptOwnerSetAt: String? {
+        get { storage.fields.landingCheckExemptOwnerSetAt }
+        set { mutate { $0.landingCheckExemptOwnerSetAt = newValue } }
+    }
+    /// Its next automatic start stands down: no account that could run it can run now (contract §3). Nil unless a hold stands.
+    public var accountHold: TaskAccountHold? {
+        get { storage.fields.accountHold }
+        set { mutate { $0.accountHold = newValue } }
+    }
+    /// The sign-in hold (an engine signed out): when it stands it wins over `accountHold`. Read for its presence only.
+    public var hold: TaskSignInHoldMark? {
+        get { storage.fields.hold }
+        set { mutate { $0.hold = newValue } }
+    }
+    public var assignee: TaskAssignee? { storage.fields.assignee }
     /// Where a run of this task last said it was (`task_progress_report`). Detail payload only.
-    public let progress: TaskProgressView?
-    public let comments: [TaskComment]?
-    public let sessions: [SessionRef]?
-    public let creatorSession: SessionRef?
-    public let dependsOn: [DependencyEdge]?
-    public let dependedOnBy: [DependencyEdge]?
+    public var progress: TaskProgressView? { storage.fields.progress }
+    public var comments: [TaskComment]? { storage.fields.comments }
+    public var sessions: [SessionRef]? { storage.fields.sessions }
+    public var creatorSession: SessionRef? { storage.fields.creatorSession }
+    public var dependsOn: [DependencyEdge]? { storage.fields.dependsOn }
+    public var dependedOnBy: [DependencyEdge]? { storage.fields.dependedOnBy }
 
     // `_count: { comments }` on the list payload.
-    public let counts: TaskCounts?
+    public var counts: TaskCounts? { storage.fields.counts }
 
     /// Comment count from whichever shape is present (`_count` on list, the array on detail).
     public var commentCount: Int? { counts?.comments ?? comments?.count }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, description, status, assigneeId, listId, dueDate, engine, provider, model
-        case modelHint, modelHintReason, modelHintOptions
-        case projectId, terminalReason
-        case completionCriterion
-        case autoRunWhenReady
-        case creatorSessionId, creatorType, creatorId, creatorName, createdAt, updatedAt
-        case completionPolicy, verifiesTaskId, verificationState, verifier
-        case acceptanceCriteria, acceptanceCommand, acceptanceExpectedExitCode, runAt, startWhen, attachments
-        case labels, project
-        case supersededByTaskIdAbsentReason, supersedes, successorChain, forkSource, runsWith
-        case running, queued, runningSince, awaitingOwnerConfirmation, confirmationUnderReview, blocked
-        case dependencyState, runnable
-        case integration
-        case assignee, progress, comments, sessions, creatorSession, dependsOn, dependedOnBy
-        case counts = "_count"
-    }
 }
 
 /// `runsWith` on `GET /tasks/:id` — apiserver workspaces/start-anchor.ts `TaskRunsWith`: the (engine,
@@ -207,11 +337,14 @@ public struct TaskIntegrationView: Codable, Equatable, Sendable {
     public let landTask: LandTaskIntegrationView?
     /// The project's main branch by name, which `ON_UPSTREAM` is on. Absent from an older server.
     public let mainBranch: String?
+    /// With `FIXING` (revision 42, §12.7): the task's own work session that holds the failed landing,
+    /// which pressing the row opens. Absent in every other state and from an older server.
+    public let workSessionId: String?
 
     public init(state: String, since: String? = nil, handler: String? = nil,
                 openItemId: String? = nil, jobId: String? = nil,
                 checksRunningForMs: Double? = nil, landTask: LandTaskIntegrationView? = nil,
-                mainBranch: String? = nil) {
+                mainBranch: String? = nil, workSessionId: String? = nil) {
         self.state = state
         self.since = since
         self.handler = handler
@@ -220,6 +353,7 @@ public struct TaskIntegrationView: Codable, Equatable, Sendable {
         self.checksRunningForMs = checksRunningForMs
         self.landTask = landTask
         self.mainBranch = mainBranch
+        self.workSessionId = workSessionId
     }
 
     public init(from decoder: Decoder) throws {
@@ -232,6 +366,7 @@ public struct TaskIntegrationView: Codable, Equatable, Sendable {
         checksRunningForMs = try? c.decodeIfPresent(Double.self, forKey: .checksRunningForMs)
         landTask = try? c.decodeIfPresent(LandTaskIntegrationView.self, forKey: .landTask)
         mainBranch = try? c.decodeIfPresent(String.self, forKey: .mainBranch)
+        workSessionId = try? c.decodeIfPresent(String.self, forKey: .workSessionId)
     }
 }
 
@@ -316,6 +451,7 @@ public struct SessionRef: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String?
     public let status: RunStatus?
+    public let runStatus: RunStatus?
     public let runState: SessionRunState?
     public let sessionState: SessionState?
     public let endReason: String?
@@ -331,13 +467,52 @@ public struct SessionRef: Codable, Equatable, Sendable, Identifiable {
     public let costUsd: Double?
     /// The routing decision this run was planned with (§7.5); nil on any other session.
     public let route: TaskRunRoute?
+    /// The session facts beside `status` (contracts/session-state.contract.json); absent from an older server.
+    @LenientSessionField public private(set) var phase: SessionPhase?
+    @LenientSessionField public private(set) var released: Bool?
+    @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
+    @LenientSessionField public private(set) var workFinished: Bool?
+    @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    public let activity: String?
+    /// The background jobs and shells still running, beside `activity` (`SessionDisplay.marks`); absent from an
+    /// older server.
+    public let runningBgCount: Int?
+    public let sessionKind: String?
+    /// The run's own outcome sentence ("runner offline", "acceptance command exited 1; expected 0"), which the
+    /// task card's status pill names its cause from (`TaskStatusReason`); absent from an older server.
+    public let error: String?
+    /// The EXECUTABLE acceptance rounds this run ran, newest first (migration 1672); absent from an older server.
+    public let acceptanceRounds: [TaskAcceptanceRound]?
 
-    /// Resolve the task detail's modern run state first, retaining compatibility with older
-    /// servers that only returned the raw runner status or the legacy mixed session state.
+    /// Resolve the task detail's run state from the session facts when sent, as web's task panel does
+    /// (the run state function), else the modern run state, retaining
+    /// compatibility with older servers that only returned the raw runner status or the legacy mixed state.
     public var resolvedRunState: SessionRunState? {
-        SessionRunState.resolveOptional(runState, legacy: sessionState,
+        if let fromFields = SessionRunState.fromPhaseFields(
+            phase: phase, released: released, lastTurnOutcome: lastTurnOutcome, endReason: endReason,
+            workFinished: workFinished, activity: activity, isLanding: sessionKind == "LANDING",
+            legacyStatus: runStatus.flatMap { $0 == .unknown ? nil : $0 } ?? status) {
+            return fromFields
+        }
+        return SessionRunState.resolveOptional(runState, legacy: sessionState,
                                         status: status, endReason: endReason)
     }
+}
+
+/// One EXECUTABLE acceptance round of a run (`@orbit/shared` `TaskAcceptanceRound`): what the runner's
+/// turn-complete reported for a server-queued acceptance shell turn.
+public struct TaskAcceptanceRound: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    /// The acceptance shell turn of the run's conversation that this round was.
+    public let turnId: String
+    /// What the command exited with; nil when the runner reported no code.
+    public let exitCode: Int?
+    public let expectedExitCode: Int
+    /// The commit the run's branch stood at when the round finished.
+    public let branchSha: String?
+    public let finishedAt: String
+    /// The last 16 KB of the command's output, redacted; empty when it printed nothing.
+    public let outputTail: String?
 }
 
 public struct AgentNameRef: Codable, Equatable, Sendable {
@@ -380,9 +555,14 @@ public struct TaskRunRoute: Codable, Equatable, Sendable {
     public let reasons: [String]
     public let policyVersion: Int
     public let decidedAt: String
+    /// A pinned run that went elsewhere because its pin can't run now: which pin, where it ran and why, in the
+    /// server's sentence (contract §3). Nil on any other run.
+    public var relaxedRun: String? = nil
 
     public init(level: String?, provider: String, model: String?, effort: String?, applied: Bool,
-                escalated: Bool = false, reasons: [String] = [], policyVersion: Int = 1, decidedAt: String = "") {
+                escalated: Bool = false, reasons: [String] = [], policyVersion: Int = 1, decidedAt: String = "",
+                relaxedRun: String? = nil) {
+        self.relaxedRun = relaxedRun
         self.level = level
         self.provider = provider
         self.model = model
@@ -395,7 +575,7 @@ public struct TaskRunRoute: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case level, provider, model, effort, applied, escalated, reasons, policyVersion, decidedAt
+        case level, provider, model, effort, applied, escalated, reasons, policyVersion, decidedAt, relaxedRun
     }
 
     public init(from decoder: Decoder) throws {
@@ -409,6 +589,7 @@ public struct TaskRunRoute: Codable, Equatable, Sendable {
         reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
         policyVersion = try c.decodeIfPresent(Int.self, forKey: .policyVersion) ?? 0
         decidedAt = try c.decodeIfPresent(String.self, forKey: .decidedAt) ?? ""
+        relaxedRun = try? c.decodeIfPresent(String.self, forKey: .relaxedRun)
     }
 }
 
@@ -593,6 +774,9 @@ public struct UpdateTaskRequest: Encodable, Sendable {
     /// both: a tier picked by hand clears the reason that argued for another).
     public var modelHint: FieldUpdate<String>
     public var modelHintReason: FieldUpdate<String>
+    /// §12.15 P-C2: false is the owner's Remove exemption; true needs a reason. Nil leaves it.
+    public var landingCheckExempt: Bool?
+    public var landingCheckExemptReason: String?
 
     public init(title: String? = nil, description: String? = nil, status: TaskStatus? = nil,
                 assigneeId: FieldUpdate<String> = .keep, listId: FieldUpdate<String> = .keep,
@@ -607,7 +791,10 @@ public struct UpdateTaskRequest: Encodable, Sendable {
                 acceptanceCommand: FieldUpdate<String> = .keep,
                 acceptanceExpectedExitCode: FieldUpdate<Int> = .keep,
                 modelHint: FieldUpdate<String> = .keep,
-                modelHintReason: FieldUpdate<String> = .keep) {
+                modelHintReason: FieldUpdate<String> = .keep,
+                landingCheckExempt: Bool? = nil, landingCheckExemptReason: String? = nil) {
+        self.landingCheckExempt = landingCheckExempt
+        self.landingCheckExemptReason = landingCheckExemptReason
         self.title = title
         self.description = description
         self.status = status
@@ -635,6 +822,7 @@ public struct UpdateTaskRequest: Encodable, Sendable {
         case supersededByTaskId, terminalReason
         case runAt, acceptanceCriteria, acceptanceCommand, acceptanceExpectedExitCode
         case modelHint, modelHintReason
+        case landingCheckExempt, landingCheckExemptReason
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -658,6 +846,8 @@ public struct UpdateTaskRequest: Encodable, Sendable {
         try acceptanceExpectedExitCode.encode(into: &c, forKey: .acceptanceExpectedExitCode)
         try modelHint.encode(into: &c, forKey: .modelHint)
         try modelHintReason.encode(into: &c, forKey: .modelHintReason)
+        try c.encodeIfPresent(landingCheckExempt, forKey: .landingCheckExempt)
+        try c.encodeIfPresent(landingCheckExemptReason, forKey: .landingCheckExemptReason)
     }
 }
 

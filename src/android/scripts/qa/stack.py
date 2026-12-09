@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A02d: seed a real Orbit QA stack with A02c's DS1, A06's DS3 and the QA cards, through its HTTP API only.
 
-  python3 stack.py seed --server URL       from an empty database: accounts, DS1, DS3 and the QA cards' objects
+  python3 stack.py seed --server URL [--link URL --link-env FILE]
+                                           from an empty database: accounts, DS1, DS3 and the QA cards' objects
+                                           (--link: a server from 2026-11 on takes runner calls over the runner link)
   python3 stack.py rebuild --server URL    after the database was reset: stop the service, seed, start the service
   python3 stack.py serve                   the fake runner (runs as the service below)
   python3 stack.py service start|stop|status   that service, as the transient systemd unit orbit-qa-fake-runner
@@ -170,9 +172,27 @@ def fake_runner(api, state, handler):
     creds = state.read('runners.json')
     if not creds:
         raise SystemExit(f'no runner tokens in {state.root}: run `seed` first')
+    link = state.read('link.json')
     return sr.FakeRunner(api, creds['runners'], str(uuid.uuid4()), handler, log=log,
                          engines={name: engines_of(name) for name in creds['runners']},
-                         idle_capacity={name: DS1_RUNNERS[name]['maxConcurrent'] for name in creds['runners']})
+                         idle_capacity={name: DS1_RUNNERS[name]['maxConcurrent'] for name in creds['runners']},
+                         link=link and sr.Link(api, link['internal'], link['gatewayToken']))
+
+
+def record_link(state, args):
+    """`--link` and `--link-env` as link.json (600), which every later command's fake runners read: a server from
+    2026-11 on answers the runner daemon's routes 426 over HTTPS and takes them only over the runner link."""
+    if not args.link:
+        if state.path('link.json').exists():
+            state.path('link.json').unlink()
+        return
+    if not args.link_env:
+        raise SystemExit('--link needs --link-env: the file that holds RUNNER_LINK_GATEWAY_TOKEN')
+    values = dict(line.split('=', 1) for line in Path(args.link_env).read_text().splitlines() if '=' in line)
+    token = values.get('RUNNER_LINK_GATEWAY_TOKEN', '').strip().strip('"\'')
+    if not token:
+        raise SystemExit(f'{args.link_env} has no RUNNER_LINK_GATEWAY_TOKEN')
+    state.write('link.json', {'internal': sr.checked_server(args.link), 'gatewayToken': token}, secret=True)
 
 
 # --------------------------------------------------------------------------------------------- scripts
@@ -325,10 +345,24 @@ def expected_session(s):
         return 'AWAITING_INPUT', None, 'INTERRUPTED is a legacy status this server no longer writes (an interrupted turn leaves AWAITING_INPUT)'
     if view == 'completed' and status == 'AWAITING_INPUT':
         return 'CANCELLED', 'completed', 'Complete ends a live session (CANCELLED, completed); AWAITING_INPUT plus completed cannot be made'
+    if status == 'SUCCEEDED':
+        return 'CANCELLED', reason, ('SUCCEEDED cannot be made: the server reads a runner that releases a session with '
+                                     'no end asked as stopped, CANCELLED (59721c967e), and only a task run ended done settles SUCCEEDED')
     return status, reason, None
 
 
 # ----------------------------------------------------------------------------------------------- tasks
+
+def space_repo(sp):
+    """The repository a DS1 wiki space and its workspaces share on the stack: on the unreachable example.test, as every
+    workspace's is, since the server refuses a space a workspace on any other repository."""
+    return f"git@example.test:{sp['repo'].split('/', 1)[1]}.git"
+
+
+def workspace_repo(world, w):
+    space = next((sp for sp in world.spaces if sp['repo'] and any(x['id'] == w['id'] for x in sp['workspaces'])), None)
+    return space_repo(space) if space else f"git@example.test:orbit/{w['slug']}.git"
+
 
 def task_plan(t):
     """How a DS1 task is filed and settled on a real server. DONE is never written directly: an owner
@@ -459,7 +493,7 @@ class Seeder:
         world = self.world
         for w in world.workspaces:
             body = {'name': w['name'], 'workDir': f"/srv/orbit/repos/{w['slug']}",
-                    'repoUrl': f"git@example.test:orbit/{w['slug']}.git", 'enableWorktree': False}
+                    'repoUrl': workspace_repo(world, w), 'enableWorktree': False}
             if w['description']:
                 body['description'] = w['description']
             if w['effort']:
@@ -496,25 +530,28 @@ class Seeder:
     def projects(self):
         """Every project; an open one opens its coordinator in the manifest coordinator's workspace, and that
         session plays the manifest coordinator's transcript (its first message is the server's brief)."""
+        self.coordinators = {}  # DS1 project id -> (its coordinator session, that session's runner)
         for p in sorted(self.world.projects, key=lambda p: p['created']):
             body = {'title': p['title'], 'goal': p['goal'], 'instructions': PROJECT_INSTRUCTIONS, 'maxConcurrentTasks': 3,
                     'acceptanceCriteriaItems': [{'text': c, 'verificationMethod': VERIFICATION_METHOD} for c in p['criteria']]}
             c = p['coordinator']
             made = self.owner.call('POST', '/projects', body)
+            # Every project is Automatic: a start opens the project's coordinator when it has none, so a started project
+            # always has one, DS1's five started projects with no coordinator too.
             self.record('DS1', 'project', p['id'], made['id'], p['title'],
-                        expect={'status': p['status'], 'started': bool(p['started']), 'coordinator': bool(c)},
-                        note='started with Automatic off: on, the server would message its coordinator about every '
-                             'task, adding turns to a DS1 transcript' if p['started'] and c else None)
-            if p['started']:
-                # Started before its coordinator opens: a coordinator open at the start is sent "project started",
-                # a turn the DS1 transcript does not have; one opened after it reads the start in its brief.
-                self.start_project(p, made['id'])
+                        expect={'status': p['status'], 'started': bool(p['started']), 'coordinator': bool(c or p['started'])})
             if c:
                 w = c['workspace']
                 with self.workspace_locks[w['id']]:
                     self.owner.call('PATCH', f"/workspaces/{self.ids[w['id']]}", {'enableWorktree': bool(c['branch'])})
+                    if p['started']:
+                        # Where the start opens the coordinator: opened by the start, it reads the start in its brief, where one
+                        # opened before it would also be sent "project started", a turn the DS1 transcript does not have.
+                        self.owner.call('POST', f"/projects/{made['id']}/coordinator/rebind", {'workspaceId': self.ids[w['id']]})
+                        self.start_project(p, made['id'])
                     self.owner.call('POST', f"/projects/{made['id']}/coordinator", {'workspaceId': self.ids[w['id']]})
                 coordinator = self.owner.call('GET', f"/projects/{made['id']}")['coordinatorSessionId']
+                self.coordinators[p['id']] = (coordinator, w['runner']['name'])
                 # The server writes the opening message (its brief); the transcript's user event is the manifest's.
                 self.scripts.add(as_uuid(coordinator), Script(f"DS1 coordinator {c['index']}", plans_of(self.world, c)))
                 self.record_session(c, coordinator, coordinates=made['id'])
@@ -523,13 +560,15 @@ class Seeder:
                 self.owner.call('PATCH', f'/sessions/{coordinator}/config', config)
                 if c['folderId']:
                     self.owner.call('POST', f'/sessions/{coordinator}/move', {'folderId': self.ids[c['folderId']]})
+            elif p['started']:
+                self.start_uncoordinated(p, made['id'])
         log(f'projects: {len(self.world.projects)} filed')
 
     def start_project(self, p, pid):
         digest = self.owner.call('GET', f'/projects/{pid}/acceptance/confirmation')['currentVersion']['digest']
-        # Automatic off: on, the server messages the coordinator about every task that fails or waits, and each
-        # message would be a turn added to a DS1 transcript.
-        body = {'criteriaDigest': digest, 'line': 'PROJECT_BRANCH', 'automatic': False, 'maxConcurrentTasks': 3,
+        # Every project is Automatic: the server refuses `automatic: false`, and messages a started project's coordinator
+        # about every task that fails or waits.
+        body = {'criteriaDigest': digest, 'line': 'PROJECT_BRANCH', 'maxConcurrentTasks': 3,
                 'mergeCheckCommand': 'npm test'}
         try:
             self.owner.call('POST', f'/projects/{pid}/start', body)
@@ -539,6 +578,18 @@ class Seeder:
             body.update(line='MAIN', mergeCheckCommand=None)
             self.owner.call('POST', f'/projects/{pid}/start', body)
             self.note_on(p['id'], 'started on MAIN with no merge check: PROJECT_BRANCH needs a repository the stack does not have')
+
+    def start_uncoordinated(self, p, pid):
+        """A DS1 project started with no coordinator, which a server where every project is Automatic does not have: its
+        start opens one, in the first workspace on an online runner. That conversation is not DS1's, and its turns are echoed."""
+        w = next(w for w in self.world.workspaces if w['enabled'] and (w['runner'] or {}).get('online'))
+        self.owner.call('POST', f'/projects/{pid}/coordinator/rebind', {'workspaceId': self.ids[w['id']]})
+        self.start_project(p, pid)
+        coordinator = self.owner.call('GET', f'/projects/{pid}')['coordinatorSessionId']
+        if coordinator:
+            self.coordinators[p['id']] = (coordinator, w['runner']['name'])
+            self.scripts.add(as_uuid(coordinator), Script(f"coordinator of {p['title']} (not DS1's)", []))
+        self.note_on(p['id'], f'every project is Automatic: its start opened a coordinator in "{w["name"]}", which DS1 does not have')
 
     def finish_projects(self):
         for p in self.world.projects:
@@ -556,6 +607,35 @@ class Seeder:
 
     # -- tasks --------------------------------------------------------------------------------------------
 
+    def agent_task(self, body, t):
+        """A task an agent files through the runner door. The server takes a task write on the runner's credential only
+        for an acting session, and only on the owner's answered card for that exact write. A project's task is filed by
+        the project's coordinator, the only session that holds its scope, whose card in its own Automatic project the
+        server allows; any other by the QA cards session, which no DS1 transcript is, on the owner's yes. Outside a
+        project that session also decides the task's evidence."""
+        acting, runner = self.coordinators[t['project']['id']] if t['project'] else (self.qa['cardsSession'], 'hpc-build-01')
+        door = self.door(runner)
+        # A session may not declare OWNER_CONFIRMED in an Automatic project (OWNER_CONFIRMATION_NOT_DELEGATED), nor
+        # outside one without a reason DS1 does not record (OWNER_CONFIRMATION_REASON_REQUIRED): the session files it
+        # under EVIDENCE_JUDGMENT and the owner, whom neither rule binds, asks for it.
+        owner_confirms = body['completionCriterion'] == 'OWNER_CONFIRMED'
+        filed = {**body, 'completionCriterion': 'EVIDENCE_JUDGMENT'} if owner_confirms else body
+        card = door.call('POST', f'/runner/sessions/{as_uuid(acting)}/approvals',
+                         {'toolName': 'orbit_task_create', 'input': filed, 'toolUseId': f'qa-task-{uuid.uuid4()}'})
+        if card['status'] == 'PENDING':
+            self.owner.call('POST', f"/sessions/{acting}/approvals/{card['id']}/decision", {'behavior': 'allow'})
+        headers = {'x-orbit-workspace-id': self.ids[t['assignee']['id']], 'x-orbit-session-id': as_uuid(acting)}
+        made = door.call('POST', '/runner/tasks', filed, attempts=1, headers=headers)
+        if owner_confirms:
+            self.owner.call('PATCH', f"/tasks/{made['id']}", {
+                'completionCriterion': 'OWNER_CONFIRMED', 'completionCriterionOverrideReason':
+                f'{SEED_NOTE}: DS1 records this agent-filed task under OWNER_CONFIRMED, which the filing session may not '
+                'declare'})
+            t['_plan']['notes'].append('filed under EVIDENCE_JUDGMENT, then set to OWNER_CONFIRMED by the owner (the task '
+                                       'shows that change): a session may not declare OWNER_CONFIRMED in an Automatic '
+                                       'project, nor outside one without a reason DS1 does not record')
+        return made
+
     def tasks(self):
         for t in sorted(self.world.tasks, key=lambda t: t['created']):
             plan = t['_plan'] = task_plan(t)
@@ -571,12 +651,7 @@ class Seeder:
             if t['project']:
                 body['projectId'] = self.ids[t['project']['id']]
             if plan['route'] == 'runner':
-                headers = {'x-orbit-workspace-id': self.ids[t['assignee']['id']]}
-                if plan['initial'] == 'EVIDENCE_JUDGMENT' and not t['project']:
-                    # Outside a project the session that files it decides its evidence: the QA cards session,
-                    # which no DS1 transcript is.
-                    headers['x-orbit-session-id'] = as_uuid(self.qa['cardsSession'])
-                made = self.door().call('POST', '/runner/tasks', body, attempts=1, headers=headers)
+                made = self.agent_task(body, t)
             else:
                 made = self.owner.call('POST', '/tasks', body)
             self.record('DS1', 'task', t['id'], made['id'], t['title'],
@@ -631,6 +706,9 @@ class Seeder:
         notes = [note] if note else []
         if s['recapText']:
             notes.append('no recap: the server writes recaps with a model this stack does not have')
+        if extra.get('coordinates'):
+            notes.append('its events differ from the manifest: the server writes a coordinator its brief and, every project '
+                         'being Automatic, tells it about its project, turns DS1 does not have')
         self.record('DS1', 'session', s['id'], sid_public, s['title'],
                     expect={'status': status, 'endReason': reason, 'view': s['view'], 'events': len(self.world.events[s['id']]),
                             'pinned': bool(s['pinnedAt']), 'branch': bool(s['branch'])},
@@ -742,10 +820,13 @@ class Seeder:
         world = self.world
         for sp in world.spaces:
             body = {'title': sp['title'], 'slug': sp['slug']}
+            note = None
             if sp['repo']:
-                body['repoUrl'] = 'https://' + sp['repo']
+                # A space takes only the workspaces on its own repository, so it is on the one its workspaces share.
+                body['repoUrl'] = space_repo(sp)
+                note = f"on {body['repoUrl']}, not https://{sp['repo']}: a space takes only workspaces on its repository"
             made = self.owner.call('POST', '/wiki/spaces', body)
-            self.record('DS1', 'wiki-space', sp['id'], made['id'], sp['title'], expect={'slug': sp['slug']})
+            self.record('DS1', 'wiki-space', sp['id'], made['id'], sp['title'], expect={'slug': sp['slug']}, note=note)
             for w in sp['workspaces']:
                 self.owner.call('POST', f"/wiki/spaces/{made['id']}/workspaces", {'workspaceId': self.ids[w['id']]})
         callers = {sp['id']: [s for s in world.sessions if s['workspace'] in sp['workspaces'] and s['view'] != 'trash'
@@ -1023,6 +1104,7 @@ def run_seed(args):
         if state.path(name).exists():
             state.path(name).unlink()
     state.write('stack.json', {'server': api.server, 'seedStartedAt': sr.now_iso()})
+    record_link(state, args)
     seeder = Seeder(state, api, args.workers)
     seeder.world, _ = ds.ds1_world()
     seeder.accounts()
@@ -1376,6 +1458,9 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument('--server', required=True, help='the stack, e.g. http://217.216.108.220:2087')
         cmd.add_argument('--workers', type=int, default=8, help='sessions played at once (default %(default)s)')
+        cmd.add_argument('--link', help="the apiserver's internal listener for the runner link, e.g. http://127.0.0.1:3948 "
+                         "(a server from 2026-11 on; reachable from its own host only)")
+        cmd.add_argument('--link-env', help='the env file holding that server\'s RUNNER_LINK_GATEWAY_TOKEN')
     serve = sub.add_parser('serve')
     serve.add_argument('--server')
     service = sub.add_parser('service')

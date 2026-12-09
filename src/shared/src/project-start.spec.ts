@@ -22,7 +22,14 @@ describe('differingStartSettings', () => {
       automatic: false,
       maxConcurrentTasks: 1,
       mergeCheckCommand: null,
-    })).toEqual(['line', 'automatic', 'maxConcurrentTasks', 'mergeCheckCommand']);
+    })).toEqual(['line', 'maxConcurrentTasks']);
+  });
+
+  it('never names Automatic: every project is, whatever a request stored before that said', () => {
+    expect(differingStartSettings({ ...ASKED, automatic: false }, ASKED)).toEqual([]);
+    const { automatic: _retired, ...withoutIt } = ASKED;
+    expect(differingStartSettings(withoutIt, ASKED)).toEqual([]);
+    expect(differingStartSettings(ASKED, withoutIt)).toEqual([]);
   });
 
   it('counts a branch it named and did not get, and not one it left to the project', () => {
@@ -39,9 +46,9 @@ describe('differingStartSettings', () => {
     expect(differingStartSettings(ASKED, { ...ASKED, upstreamRef: 'refs/heads/develop' })).toEqual([]);
   });
 
-  it('compares a merge check as it is stored: trimmed, and blank is none', () => {
+  it('never names retired mergeCheckCommand even when older callers send one', () => {
     expect(differingStartSettings({ ...ASKED, mergeCheckCommand: '  npm test ' }, ASKED)).toEqual([]);
-    expect(differingStartSettings({ ...ASKED, mergeCheckCommand: '   ' }, { ...ASKED, mergeCheckCommand: null }))
+    expect(differingStartSettings({ ...ASKED, mergeCheckCommand: 'npm test' }, { ...ASKED, mergeCheckCommand: null }))
       .toEqual([]);
   });
 });

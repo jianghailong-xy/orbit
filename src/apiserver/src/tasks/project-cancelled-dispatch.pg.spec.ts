@@ -145,7 +145,6 @@ async function seedProject(db: PrismaClient, ids: World, label: string): Promise
       id: projectId,
       ownerId: ids.ownerId,
       title: `${label}-${RUN}`,
-      coordinatorEnabled: true,
       maxConcurrentTasks: 8,
       // Started and not paused, so the one column the two worlds differ in is `status`: a project
       // that does not move holds its tasks back too (project-pause-dispatch.pg.spec.ts).

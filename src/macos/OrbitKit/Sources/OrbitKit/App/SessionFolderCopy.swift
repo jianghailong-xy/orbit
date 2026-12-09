@@ -1,10 +1,5 @@
 import Foundation
 
-public enum ScheduledRunsCopy {
-    public static let title = "Scheduled runs"
-    public static let empty = "No scheduled runs here."
-}
-
 /// The words the folder rows and folder pages say (docs/session-folders-move-design.md §3.3–3.4):
 /// the two management entries a folder offers, the delete confirmation, and what a refused create,
 /// rename or delete tells you. OrbitKit owns them so the entry points that ask the same question —
@@ -22,10 +17,15 @@ public enum SessionFolderCopy {
     /// session goes in with this one.
     public static let newFolder = SessionMoveCopy.newFolder
     public static let newFolderMessage = "It appears at the top of this list."
+    /// Under Trash in a folder page's ≡ menu: Trash has no folders, so picking it leaves the folder
+    /// for the workspace's Trash (docs/mocks/ios-folder-page-scope, web's rule).
+    public static let trashLeaves = "Opens the workspace’s Trash"
 
     // MARK: Rename…
 
     public static let renameTitle = "Rename Folder"
+    /// Under a name edited in place (web `FOLDER_COPY.editHint`); the Mac's schedule title is one.
+    public static let editHint = "Enter to save · Esc to cancel"
     public static let namePlaceholder = "Name"
     public static let save = "Save"
     public static let cancel = "Cancel"

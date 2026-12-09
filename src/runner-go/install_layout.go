@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // The install layout a runner can update itself in. The binary the background service runs is
@@ -47,8 +46,8 @@ var rootOwnedDir = func(dir string) bool {
 	if err != nil {
 		return false
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == 0
+	st, ok := unixStatOf(fi)
+	return ok && st.uid == 0
 }
 
 // rootsAlone reports whether path is a file no account but root can change: the rule hostd holds

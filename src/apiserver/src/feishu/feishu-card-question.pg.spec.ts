@@ -10,7 +10,7 @@
  *
  *   (1) single select: the runner's long poll gets allow with answers {question → [the chosen label]}, the same as the
  *       web app's decision route gives it for the same choice; recorded as FEISHU with one Activity row; toast
- *       `Answer sent.` and the card drawn as `Answered in Orbit` with no control;
+ *       `Answer sent.` and the card drawn as `Answered in Feishu` with no control;
  *   (2) multi select: answers {question → the chosen labels};
  *   (3) Other text: a typed answer on a single select is the answer, and on a multi select joins the picks;
  *   (4) TITLES_ONLY: the card has no answer control, only Open in Orbit, and shows no question; a submission naming
@@ -26,7 +26,8 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
-import { type PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
@@ -144,7 +145,7 @@ test('Feishu: the owner answers the agent\'s question on its card — single, mu
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',
-      messageDetail: 'FULL',
+      messageDetail: 'FULL', alertsInFeishu: true,
     },
   });
   const runnerId = randomUUID();
@@ -172,7 +173,7 @@ test('Feishu: the owner answers the agent\'s question on its card — single, mu
     await db.session.create({
       data: {
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: 'the work', provider: 'claude',
-        status: RunStatus.RUNNING, engineTurnActive: true, dispatchOrigin: SessionDispatchOrigin.USER, startedAt: new Date(),
+        turnState: 'IN_FLIGHT', engineTurnActive: true, dispatchOrigin: SessionDispatchOrigin.USER, startedAt: new Date(),
         runtimeSessionId: randomUUID(),
       },
     });
@@ -229,7 +230,7 @@ test('Feishu: the owner answers the agent\'s question on its card — single, mu
     assert.ok(c.ms < 3_000, `answered in ${c.ms}ms`);
     assert.deepEqual(c.answer.toast, { type: 'success', content: 'Answer sent.' });
     assert.deepEqual(answerControls(c.answer.card.data), [], 'the card is drawn with no control');
-    assert.match(JSON.stringify(c.answer.card.data), /Answered in Orbit · \d\d:\d\d UTC/);
+    assert.match(JSON.stringify(c.answer.card.data), /Answered in Feishu · \d\d:\d\d UTC/);
     const decision = await waiting;
     assert.equal(decision.status, 200, decision.text);
     assert.equal(decision.json.status, 'ALLOWED');

@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,6 +51,7 @@ class ScheduleDisplayTest {
                 is TimelineItem.Run -> item.schedule.title
                 is TimelineItem.Draft -> item.card.title ?: ""
                 is TimelineItem.Task -> item.task.title
+                is TimelineItem.Missed -> item.schedule.title
             }
         }
         "${g.title}|${g.subtitle ?: "nil"}|${items.joinToString(",")}"
@@ -161,13 +163,54 @@ class ScheduleDisplayTest {
         assertEquals(listOf("Today"), ScheduleDisplay.timeline(listOf(s), now = now, timezone = tz).map { it.title })
     }
 
-    @Test fun pastRunsOnlyWithShowPastRunsAndOnlyToday() {
+    @Test fun todaysEndedRunsAlwaysShowAndOnlyToday() {
         val s = schedule("Codex stable check", nextDueAt = sh("2025-11-15T09:00"))
         val runs = listOf(run(s, "CHANGED", sh("2025-11-14T10:00")), run(s, "NO_CHANGE", sh("2025-11-13T10:00")))
-        assertEquals(listOf("Tomorrow"), ScheduleDisplay.timeline(listOf(s), runs, now = now, timezone = tz).map { it.title })
-        val shown = ScheduleDisplay.timeline(listOf(s), runs, showPastRuns = true, now = now, timezone = tz)
+        val shown = ScheduleDisplay.timeline(listOf(s), runs, now = now, timezone = tz)
         assertEquals(listOf("Today|Fri, Nov 14|Codex stable check", "Tomorrow|Sat, Nov 15|Codex stable check"), names(shown))
         assertEquals("CHANGED", (shown[0].items[0] as TimelineItem.Run).run.state)
+    }
+
+    /** The shared `scheduleLastRunLine` cases (schedule.spec.ts), word for word. */
+    @Test fun aScheduleRowsLastRun() {
+        val s = schedule()
+        fun line(r: ScheduleRunView?, phone: Boolean = false) = ScheduleDisplay.lastRunLine(s.copy(lastRun = r), now, tz, phone)
+        fun ran(state: String, at: String, summary: String? = null, failureReason: String? = null) =
+            ScheduleRunView(id = "r-$at", scheduleId = s.id, plannedAt = sh(at), state = state, summary = summary, failureReason = failureReason)
+        assertNull(line(null))
+        assertNull("planned today: Today lists it (D6)", line(ran("NO_CHANGE", "2025-11-14T02:00")))
+        assertEquals(ScheduleDisplay.LastRunLine(TagTone.new, "Last run yesterday 09:00", "Passed", "All 6 runners on image 2026.12.01"),
+            line(ran("NO_CHANGE", "2025-11-13T09:00", summary = "All 6 runners on image 2026.12.01")))
+        assertEquals("Last run Monday 10:00 · Changed · Bumped to 2.1.310", line(ran("CHANGED", "2025-11-10T10:00", summary = "Bumped to 2.1.310"))?.text)
+        val failed = line(ran("FAILED", "2025-11-13T02:00", summary = "The releases page returned 503.", failureReason = "REPORTED_FAILED"))
+        assertEquals(TagTone.fail, failed?.tone)
+        assertEquals("Reported a failure: The releases page returned 503", failed?.detail)
+        assertEquals("Last run Nov 1 06:00 · Missed · Found no runner online",
+            line(ran("MISSED", "2025-11-01T06:00", failureReason = "RUNNER_UNAVAILABLE"))?.text)
+        assertEquals(TagTone.mute, line(ran("SKIPPED", "2025-11-13T09:00"))?.tone)
+        assertNull(line(ran("SKIPPED", "2025-11-13T09:00"))?.detail)
+        assertEquals("Yesterday 09:00 · Passed", line(ran("NO_CHANGE", "2025-11-13T09:00"), phone = true)?.text)
+    }
+
+    /** The shared "shows one run per schedule" cases (schedule.spec.ts). */
+    @Test fun oneRunPerScheduleItsMostRecentAndNoSkippedOrCancelledOne() {
+        val s = schedule(title = "Ceph guard")
+        fun shown(rs: List<ScheduleRunView>): List<String> =
+            ScheduleDisplay.timeline(listOf(s), rs, now = now, timezone = tz).flatMap { it.items }.mapNotNull {
+                when (it) {
+                    is TimelineItem.Run -> it.run.state
+                    is TimelineItem.Missed -> "MISSED x${it.runs.size}"
+                    else -> null
+                }
+            }
+        assertEquals(listOf("RUNNING"), shown(listOf(run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
+            run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
+        assertEquals(listOf("QUEUED"), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
+        assertEquals(listOf("CHANGED"), shown(listOf(run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
+            run(s, "SKIPPED", sh("2025-11-14T10:00")), run(s, "CANCELLED", sh("2025-11-14T11:00")))))
+        assertEquals(emptyList<String>(), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:00")))))
+        assertEquals(listOf("MISSED x2"), shown(listOf(run(s, "MISSED", sh("2025-11-14T07:00")), run(s, "NO_CHANGE", sh("2025-11-14T08:00")),
+            run(s, "MISSED", sh("2025-11-14T09:00")), run(s, "MISSED", sh("2025-11-14T10:00")))))
     }
 
     @Test fun aDraftOnTheDayOfItsFirstRun() {
@@ -183,8 +226,8 @@ class ScheduleDisplayTest {
     @Test fun everyRunStateHasACircle() {
         val expected = mapOf(
             "QUEUED" to Triple(Circle.open, Mark.clock, null), "RUNNING" to Triple(Circle.running, null, null),
-            "AWAITING_APPROVAL" to Triple(Circle.held, Mark.alert, "Waiting for you"), "NO_CHANGE" to Triple(Circle.done, Mark.check, "No change"),
-            "CHANGED" to Triple(Circle.done, Mark.check, "Known"), "FAILED" to Triple(Circle.failed, Mark.alert, "Failed"),
+            "AWAITING_APPROVAL" to Triple(Circle.held, Mark.alert, "Waiting for you"), "NO_CHANGE" to Triple(Circle.new, Mark.check, "Passed"),
+            "CHANGED" to Triple(Circle.new, Mark.check, "Known"), "FAILED" to Triple(Circle.failed, Mark.alert, "Failed"),
             "SKIPPED" to Triple(Circle.muted, Mark.check, "Skipped"), "MISSED" to Triple(Circle.muted, Mark.check, "Missed"),
             "HELD" to Triple(Circle.held, Mark.alert, "Held"), "CANCELLED" to Triple(Circle.muted, Mark.check, "Cancelled"),
         )
@@ -335,7 +378,7 @@ class ScheduleDisplayTest {
         assertEquals("run of Nov 13", ScheduleDisplay.runOfText(sh("2025-11-13T10:00"), tz))
         assertEquals("Run of Nov 13", ScheduleDisplay.capitalizedRunOf(sh("2025-11-13T10:00"), tz))
         assertEquals("Reported: Changed · codex@0.49.0 · you were notified", ScheduleDisplay.reportedText("CHANGED", "codex@0.49.0", notified = true))
-        assertEquals("Reported: No change", ScheduleDisplay.reportedText("NO_CHANGE", null))
+        assertEquals("Reported: Passed", ScheduleDisplay.reportedText("NO_CHANGE", null))
     }
 
     @Test fun theDeleteConfirmationNamesTheSchedule() {
@@ -408,5 +451,64 @@ class ScheduleDisplayTest {
             {"id":"o3","kind":"SOMETHING_ELSE","state":"PENDING","title":"t","why":"w","askedBySessionId":"s","createdAt":"2025-11-14T02:41:00.000Z"}]}"""))
         assertEquals(listOf("o1"), items.map { it.id })
         assertEquals("R1", items.first().scheduleRunId)
+    }
+
+    @Test fun everySentenceEndLineAndMissedRow() {
+        val workdays = listOf("MON", "TUE", "WED", "THU", "FRI")
+        val all = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+        fun text(rule: ScheduleRule) = ScheduleDisplay.ruleText(rule)
+        assertEquals("Every 30 min, 09:00–18:00, Mon–Fri", text(ScheduleRule.Every(30, "09:00", workdays, "18:00")))
+        assertEquals("Every hour", text(ScheduleRule.Every(60, "00:00", all)))
+        assertEquals("Every 2 hours from 08:00, weekends", text(ScheduleRule.Every(120, "08:00", listOf("SAT", "SUN"))))
+        assertEquals("Every 6 hours, Mon, Thu", text(ScheduleRule.Every(360, "00:00", listOf("MON", "THU"))))
+        assertEquals(text(ScheduleRule.Every(30, "09:00", workdays)), ScheduleDisplay.ruleText(ScheduleRule.Every(30, "09:00", workdays), ScheduleDisplay.RuleForm.long))
+
+        val now = java.time.Instant.parse("2026-11-20T10:00:00Z")
+        val rule = ScheduleRule.Every(30, "09:00", workdays)
+        fun view(endAt: String? = null, maxRuns: Int? = null, runsLeft: Int? = null) =
+            ScheduleView("s", "Poll", rule = rule, timezone = "UTC", workspaceId = "w", endAt = endAt, maxRuns = maxRuns, runsLeft = runsLeft)
+        assertEquals("until 18:00 today", ScheduleDisplay.endText(view(endAt = "2026-11-20T18:00:00Z"), now, "UTC"))
+        assertEquals("until 09:00 tomorrow", ScheduleDisplay.endText(view(endAt = "2026-11-21T09:00:00Z"), now, "UTC"))
+        assertEquals("until Nov 25", ScheduleDisplay.endText(view(endAt = "2026-11-25T09:00:00Z"), now, "UTC"))
+        assertEquals("3 runs left", ScheduleDisplay.endText(view(maxRuns = 5, runsLeft = 3), now, "UTC"))
+        assertEquals("1 run left", ScheduleDisplay.endText(view(maxRuns = 5, runsLeft = 1), now, "UTC"))
+        assertEquals("until 18:00 today${ScheduleCopy.separator}1 run left",
+            ScheduleDisplay.endText(view(endAt = "2026-11-20T18:00:00Z", maxRuns = 2, runsLeft = 1), now, "UTC"))
+        assertNull(ScheduleDisplay.endText(view(), now, "UTC"))
+
+        fun missed(id: String, at: String) = ScheduleRunView(id, "s", plannedAt = at, state = "MISSED")
+        val runs = listOf(missed("r1", "2026-11-20T01:00:00Z"), missed("r2", "2026-11-20T01:30:00Z"), missed("r3", "2026-11-20T08:30:00Z"))
+        assertEquals("3 slots missed, 01:00–08:30", ScheduleDisplay.missedText(runs, "UTC"))
+        assertEquals("2 slots missed, Nov 19, 22:00–Nov 20, 06:30",
+            ScheduleDisplay.missedText(listOf(missed("x1", "2026-11-19T22:00:00Z"), missed("x2", "2026-11-20T06:30:00Z")), "UTC"))
+        // The streak is the schedule's most recent run, so it is its one row; the earlier CHANGED run is not shown.
+        val groups = ScheduleDisplay.timeline(listOf(view()), runs + missed("r0", "2026-11-20T00:30:00Z").copy(state = "CHANGED"),
+            now = now, timezone = "UTC")
+        val items = groups.flatMap { it.items }
+        val collapsed = items.filterIsInstance<ScheduleDisplay.TimelineItem.Missed>().single()
+        assertEquals(3, collapsed.runs.size)
+        assertEquals(0, items.filterIsInstance<ScheduleDisplay.TimelineItem.Run>().size)
+    }
+
+    // Rename (§8.4)
+
+    @Test fun aRenameSavesTheTrimmedTitleAndNothingWhenEmptyOrUnchanged() {
+        assertEquals("New name", ScheduleDisplay.renameTitle("  New name \n", "Old name"))
+        assertNull(ScheduleDisplay.renameTitle("", "Old name"))
+        assertNull(ScheduleDisplay.renameTitle("   ", "Old name"))
+        assertNull(ScheduleDisplay.renameTitle("Old name", "Old name"))
+        assertNull(ScheduleDisplay.renameTitle(" Old name ", "Old name"))
+    }
+
+    @Test fun aPersonsRenameSaysWhatItWasCalled() {
+        fun record(changedBy: String, before: String?, after: String) = ScheduleChangeRecord("s", "t", revision = 2, changedBy = changedBy,
+            before = before?.let { Json.parseToJsonElement(it) as JsonObject }, after = Json.parseToJsonElement(after) as JsonObject)
+        val old = """{"title":"Codex check"}"""
+        val new = """{"title":"Codex stable check"}"""
+        assertEquals("Renamed from “Codex check”", ScheduleDisplay.renamedText(record("USER", old, new)))
+        assertNull(ScheduleDisplay.renamedText(record("SESSION", old, new)))
+        assertNull(ScheduleDisplay.renamedText(record("RUN", old, new)))
+        assertNull(ScheduleDisplay.renamedText(record("USER", null, new)))
+        assertNull(ScheduleDisplay.renamedText(record("USER", old, """{"title":"Codex stable check","note":"n"}""")))
     }
 }

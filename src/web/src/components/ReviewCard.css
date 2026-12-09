@@ -11,6 +11,12 @@
 .review-card-summary { -webkit-line-clamp: 3; }
 .review-card-meta { -webkit-line-clamp: 1; color: var(--text-3); font-size: 12px; }
 .review-card-open { color: var(--text-2); font-size: 13px; }
+/* The start card's preview, as iOS draws it: a rule, then the press that opens the whole card. */
+.start-card-preview-open {
+  display: flex; justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--border-subtle);
+  color: var(--brand); font-size: 13px; font-weight: 600;
+}
+.start-card-preview.is-stale .start-card-preview-open { color: var(--text-2); }
 .orbit-dialog-viewport:has(> .review-card-dialog) { padding: 24px 16px; }
 .review-card-dialog { display: flex; flex-direction: column; height: min(760px, calc(100dvh - 48px)); }
 .review-card-dialog > .orbit-overlay-header { flex: none; }

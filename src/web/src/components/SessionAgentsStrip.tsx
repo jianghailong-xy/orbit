@@ -18,21 +18,27 @@ import {
   type AgentParent,
   type SubagentSessionSummary,
 } from "../lib/subagentRuns";
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from "./ui/Tooltip";
 
 /** The `delegate` block a run was started from, where it is on the page (ToolView marks it). */
-const delegateBlockOf = (toolUseId: string): HTMLElement | null =>
+const delegateBlockOf = (toolUseId: string, runId?: string): HTMLElement | null =>
   typeof document === "undefined"
     ? null
     : (Array.from(
         document.querySelectorAll<HTMLElement>("[data-delegate-call]"),
-      ).find((block) => block.dataset.delegateCall === toolUseId) ?? null);
+      ).find(
+        (block) =>
+          block.dataset.delegateCall === toolUseId ||
+          (!!runId && block.dataset.subagentRun === runId),
+      ) ?? null);
 
 /**
  * The composer band's line for the session's Agents (`mcp__orbit__delegate`), between the Tasks card and the
- * branch bar: Apple's `AgentsBandRow` and `AgentsSheet` (docs/mocks/agents-band-models; no cost, as the Apple
+ * branch bar: Apple's `AgentsBandRow` and `AgentsList` (docs/mocks/agents-band-models; no cost, as the Apple
  * clients dropped it). Folded, it says what the running one is doing and where it runs: its machine and its
  * model, when either is not the session's own. With none running it says where the work went: how many
- * machines, then each model with how many runs took it; a failure is the only thing at its right edge. Always
+ * machines, then each model with how many runs took it. A failed run is not counted on the line: the reader
+ * can do nothing about it (the agent that started it was told); its row in the list keeps its red ✕. Always
  * one line: narrower, the models after the first fold into "+n", then the words give way to the marks. It
  * opens in place, as Background processes does, to every run, the running ones first, in one list with no
  * headings. A row folds the list, scrolls the conversation to the run's block and opens it. Absent until the
@@ -50,9 +56,9 @@ export function SessionAgentsStrip({
   const summary = subagentSessionSummary(runs.values(), parent);
   if (!summary) return null;
   const toggle = () => setOpen((o) => !o);
-  const reveal = (toolUseId: string) => {
+  const reveal = (toolUseId: string, runId?: string) => {
     setOpen(false);
-    const block = delegateBlockOf(toolUseId);
+    const block = delegateBlockOf(toolUseId, runId);
     if (!block) return;
     // Opened the way the reader opens it: its own row's toggle.
     if (!block.classList.contains("is-open"))
@@ -66,18 +72,18 @@ export function SessionAgentsStrip({
         <div
           className="bg-shell-head"
           role="button"
-          onClick={() => reveal(run.toolUseId)}
+          onClick={() => reveal(run.toolUseId, run.runId)}
         >
           <RunGlyph
             running={run.status === "RUNNING"}
             failed={subagentRunFailed(run)}
+            stopped={run.status === "STOPPED"}
           />
-          <span
-            className="bg-shell-cmd ag-title"
-            title={run.description ?? run.type}
-          >
-            {run.description ?? run.type}
-          </span>
+          <Tooltip content={run.description ?? run.type} truncatedOnly>
+            <span className="bg-shell-cmd ag-title">
+              {run.description ?? run.type}
+            </span>
+          </Tooltip>
           {facts}
           <span className="bg-shell-caret">
             <RightOutlined />
@@ -96,20 +102,14 @@ export function SessionAgentsStrip({
       >
         <span className="bg-tray-ico chat-subagent-icon ag-mark">✦</span>
         <span className="bg-tray-title ag-head">Agents</span>
-        <span className="bg-tray-count ag-band" title={summary.band}>
-          {summary.band}
-        </span>
+        <Tooltip content={summary.band} truncatedOnly>
+          <span className="bg-tray-count ag-band">
+            {summary.band}
+          </span>
+        </Tooltip>
         <Spread summary={summary} parent={parent} />
         <span className="wt-spacer" />
-        {summary.running > 0 ? (
-          <RunGlyph running failed={false} />
-        ) : (
-          summary.failed > 0 && (
-            <span className="ag-failed">
-              <CloseCircleFilled /> {summary.failed} failed
-            </span>
-          )
-        )}
+        {summary.running > 0 && <RunGlyph running failed={false} />}
         <button
           type="button"
           className="wt-expand"
@@ -131,11 +131,12 @@ export function SessionAgentsStrip({
   );
 }
 
-/** Running, failed or done, in the tool cards' own marks. */
-function RunGlyph({ running, failed }: { running: boolean; failed: boolean }) {
+/** Running, failed, stopped or done, in the tool cards' own marks. */
+function RunGlyph({ running, failed, stopped = false }: { running: boolean; failed: boolean; stopped?: boolean }) {
   if (running)
     return <LoadingOutlined spin className="chat-tool-status running" />;
   if (failed) return <CloseCircleFilled className="chat-tool-status err" />;
+  if (stopped) return <span className="chat-tool-status stopped" role="img" aria-label="stopped" />;
   return <CheckCircleFilled className="chat-tool-status ok" />;
 }
 
@@ -201,15 +202,16 @@ function AgentChip({
 }) {
   const name = engine ? agentShortName(engine) : null;
   return (
-    <span
-      className={`ag-chip${extra ? " ag-chip-extra" : ""}`}
-      data-engine={engine ?? undefined}
-      title={name && !label.startsWith(name) ? `${name} · ${label}` : label}
-    >
-      {name && <i className="ag-chip-mark">{name.charAt(0)}</i>}
-      <span className="ag-chip-name">{label}</span>
-      {count !== undefined && <span className="ag-chip-n">×{count}</span>}
-    </span>
+    <Tooltip content={name && !label.startsWith(name) ? `${name} · ${label}` : label} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span
+        className={`ag-chip${extra ? " ag-chip-extra" : ""}`}
+        data-engine={engine ?? undefined}
+      >
+        {name && <i className="ag-chip-mark">{name.charAt(0)}</i>}
+        <span className="ag-chip-name">{label}</span>
+        {count !== undefined && <span className="ag-chip-n">×{count}</span>}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -224,11 +226,13 @@ function MachineFact({
   title?: string;
 }) {
   return (
-    <span className="ag-fact" title={title}>
-      <DesktopOutlined />
-      {text}
-      {word && <span className="ag-word">{word}</span>}
-    </span>
+    <Tooltip content={title} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="ag-fact">
+        <DesktopOutlined />
+        {text}
+        {word && <span className="ag-word">{word}</span>}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -260,7 +264,7 @@ function RowFacts({ run }: { run: SubagentRunView }) {
   );
 }
 
-/** What a screen reader hears for the folded line: `Agents: 12, 4 machines, Opus 5.5 9 runs, 1 failed`. */
+/** What a screen reader hears for the folded line: `Agents: 12, 4 machines, Opus 5.5 9 runs`. */
 function spokenLine(summary: SubagentSessionSummary): string {
   const parts = [`Agents: ${summary.band}`];
   const current = summary.current;
@@ -272,7 +276,6 @@ function spokenLine(summary: SubagentSessionSummary): string {
       for (const m of summary.models)
         parts.push(`${m.label} ${m.count === 1 ? "1 run" : `${m.count} runs`}`);
     }
-    if (summary.failed > 0) parts.push(`${summary.failed} failed`);
   }
   return parts.join(", ");
 }

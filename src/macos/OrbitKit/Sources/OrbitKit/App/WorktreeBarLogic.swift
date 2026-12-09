@@ -162,7 +162,7 @@ public enum WorktreeBarLogic {
         switch status {
         case .pending, .running: return true
         case .awaitingInput, .interrupted: return sending || (runningSubagents ?? 0) > 0
-        case .succeeded, .failed, .cancelled: return false
+        case .succeeded, .failed, .cancelled, .unknown: return false
         }
     }
 
@@ -190,6 +190,40 @@ public enum WorktreeBarLogic {
     public static func conflictTarget(mergeTarget: String?, targets: [String],
                                       agentDefaultTarget: String?) -> String {
         mergeTarget ?? defaultTarget(targets: targets, agentDefaultTarget: agentDefaultTarget) ?? "main"
+    }
+
+    /// A merge waiting on its pull request (`mergeStatus == "pull_request"`): GitHub refused the push to the
+    /// target because of its rules, so the runner opened a pull request (design §4.6). Not a failure (§11.2):
+    /// the merge slot names the pull request's state in one line and opens it. Mirrors web's `MergeButton`.
+    public struct MergePullRequestLine: Equatable, Sendable {
+        public let label: String
+        /// The card's sentence, for the slot's help text.
+        public let detail: String
+        public let url: String?
+        public let tone: LandingPullRequestCard.Tone
+    }
+
+    public static func mergePullRequestLine(_ pr: LandingPullRequestView?, target: String) -> MergePullRequestLine {
+        guard let pr else {
+            return MergePullRequestLine(label: "Pull request open", detail: pullRequestFallback(target: target),
+                                        url: nil, tone: .blue)
+        }
+        let card = LandingPullRequestCard.make(pr, main: target)
+        let number = card.stage == .merged ? "" : pr.number.map { " #\($0)" } ?? ""
+        let right = card.right.map { " · \($0)" } ?? ""
+        return MergePullRequestLine(label: card.head + number + right, detail: card.detail,
+                                    url: pr.url.flatMap { $0.isEmpty ? nil : $0 }, tone: card.tone)
+    }
+
+    /// The card a merge that opened a pull request reports (mirrors web's merge-result notice).
+    public static func mergePullRequestNotice(_ pr: LandingPullRequestView?, target: String) -> (headline: String, detail: String) {
+        let headline = pr?.number.map { "Opened pull request #\($0) into \(target)" } ?? "Opened a pull request into \(target)"
+        let detail = pr.map { LandingPullRequestCard.make($0, main: target).detail } ?? pullRequestFallback(target: target)
+        return (headline, detail)
+    }
+
+    private static func pullRequestFallback(target: String) -> String {
+        "\(target) requires a pull request. Orbit merges it once the branch's rules pass."
     }
 
     /// User-facing reason for the failed commit/merge state. The runner keeps raw git output in
@@ -324,3 +358,19 @@ public enum WorktreeBarLogic {
         return text.isEmpty ? nil : text
     }
 }
+
+// MARK: - the Background list's bg_run jobs (job-card board, rulings R1 and R3 of 2026-11-21)
+
+extension WorktreeBarLogic {
+    /// A row the opened Background list scrolls to its Job card instead of opening in place: a bg_run
+    /// job's (web parity: `BackgroundShellsTray` `s.kind === 'job'`).
+    public static func jobRowScrollsToCard(_ proc: BackgroundProc) -> Bool { proc.kind == "job" }
+
+    /// A row that offers Stop: a running bg_run job its runner can stop. A job the list marks not
+    /// stoppable (an older runner) offers none (web parity: `s.kind === 'job' && s.status === 'running' &&
+    /// s.stoppable`).
+    public static func jobRowOffersStop(_ proc: BackgroundProc) -> Bool {
+        proc.kind == "job" && proc.status == "running" && proc.stoppable == true
+    }
+}
+

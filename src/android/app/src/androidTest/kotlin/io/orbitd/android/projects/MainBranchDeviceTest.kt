@@ -56,6 +56,8 @@ class MainBranchDeviceTest {
         bare to "Docs site refresh", running to "Checkout retries and idempotency", locked to "Payments ledger export")
     /** How it runs' main branch for [running], as the fixture's PATCH leaves it. */
     @Volatile private var runningBranch = "master"
+    /** [running]'s merge check, which the last step takes away. */
+    @Volatile private var runningMergeCheck: String? = "make test"
 
     @Test fun theMainBranchRowOnEveryPathTheOwnerMeetsIt() {
         instrumentation.sendStatus(0, android.os.Bundle().apply { putString("main_branch_pid", android.os.Process.myPid().toString()) })
@@ -82,41 +84,34 @@ class MainBranchDeviceTest {
                 await { exists(hasTestTag("project-sessions-review-start")) }
                 compose.onNodeWithTag("project-sessions-review-start").performClick()
                 await { exists(hasTestTag("project-start-request-main-branch")) }
-                compose.onNodeWithTag("project-start-request-main-branch").performScrollTo().assertTextEquals("master")
-                compose.onNodeWithTag("project-start-request-automatic-says", useUnmergedTree = true)
-                    .assertTextEquals(RunSettings.automaticSays(true, "PROJECT_BRANCH", true, "master"))
-                compose.onNodeWithTag("project-start-request-at-most").performScrollTo()
+                compose.onNodeWithTag("project-start-request-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("master")
+                compose.onNodeWithTag("project-start-request-at-most", useUnmergedTree = true).performScrollTo()
                 capture("01-start-card-main-branch")
-                // ③ The picker: the reported branches, the value ticked, what the choice decides under them.
-                tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-picker")) }
+                // ③ The picker, open in place under its row: the reported branches, the value ticked, what the choice decides under them.
+                tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-editor")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-head", useUnmergedTree = true).assertTextEquals("Branches in payments-api")
                 compose.onNodeWithTag("project-start-request-main-branch-picker:master").assertTextContains("✓")
                 capture("03-picker")
-                tap("project-start-request-main-branch-picker-cancel"); awaitGone("project-start-request-main-branch-picker")
-                // ⑫ Tasks land on's menu names the branch; ⑬–⑮ Automatic off, and the merge check opened.
+                tap("project-start-request-main-branch"); awaitGone("project-start-request-main-branch-editor")
+                // ⑫ Tasks land on's menu names the branch; ⑬ what comes to you, with no switch and no merge of the branch; ⑮ the merge
+                // check opened.
                 tap("project-start-request-line"); await { exists(hasTestTag("project-start-request-line:MAIN")) }
                 compose.onNode(hasText("Directly into master") and hasAnyAncestor(hasTestTag("project-start-request-line:MAIN")), useUnmergedTree = true).assertExists()
                 capture("12-line-menu")
                 tap("project-start-request-line:PROJECT_BRANCH"); settle()
-                tap("project-start-request-automatic")
-                tap("project-start-request-merge-check")
-                compose.onNodeWithTag("project-start-request-automatic-says", useUnmergedTree = true)
-                    .assertTextEquals("You decide when each task is done and when the branch goes into master.")
                 compose.onNodeWithTag("project-start-request-comes-to-you").performScrollTo()
-                assertTrue(exists(hasText("Merging the branch into master") and hasAnyAncestor(hasTestTag("project-start-request-comes-to-you")), unmerged = true))
-                capture("13-automatic-off")
-                compose.onNodeWithText(RunSettings.mergeCheckHint("master")).performScrollTo()
-                capture("15-merge-check-open")
-                tap("project-start-request-automatic"); tap("project-start-request-merge-check")
+                assertFalse(exists(hasTestTag("project-start-request-automatic")))
+                assertFalse(exists(hasText("Merging the branch into master") and hasAnyAncestor(hasTestTag("project-start-request-comes-to-you")), unmerged = true))
+                capture("13-comes-to-you")
                 // ⑤ A branch the runner never reported, typed and used.
                 tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-picker-field")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-field").performTextInput("release/3.0")
                 await { exists(hasTestTag("project-start-request-main-branch-picker-use")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-use").assertTextEquals("Use “release/3.0”")
                 capture("05-typed")
-                tap("project-start-request-main-branch-picker-use"); awaitGone("project-start-request-main-branch-picker")
-                compose.onNodeWithTag("project-start-request-main-branch").performScrollTo().assertTextEquals("release/3.0")
-                compose.onNodeWithTag("project-start-request-confirm").performScrollTo().performClick()
+                tap("project-start-request-main-branch-picker-use"); awaitGone("project-start-request-main-branch-editor")
+                compose.onNodeWithTag("project-start-request-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("release/3.0")
+                compose.onNodeWithTag("project-start-request-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$asked/start" } }
                 writes.last { it.first == "POST /api/projects/$asked/start" }.second.let { body ->
                     assertEquals("refs/heads/release/3.0", body["upstreamRef"]?.jsonPrimitive?.content)
@@ -127,15 +122,16 @@ class MainBranchDeviceTest {
                 // ② The second project in the repository: nobody asked, and it opens on the owner's last choice, saying so.
                 open("orbit-project:$second"); awaitScrollTo("project-detail", hasTestTag("project-start-own"))
                 tap("project-start-own"); await { exists(hasTestTag("project-start-main-branch")) }
-                compose.onNodeWithTag("project-start-main-branch").performScrollTo().assertTextEquals("master")
-                compose.onNodeWithTag("project-start-main-branch-last", useUnmergedTree = true).assertTextEquals("Your last choice for acme/payments-api")
-                compose.onNodeWithTag("project-start-at-most").performScrollTo()
+                compose.onNodeWithTag("project-start-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("master")
+                compose.onNodeWithTag("project-start-at-most", useUnmergedTree = true).performScrollTo()
                 capture("06-second-project-last-choice")
-                tap("project-start-main-branch"); await { exists(hasTestTag("project-start-main-branch-picker")) }
+                // Where it came from is said in its editor, open in place.
+                tap("project-start-main-branch"); await { exists(hasTestTag("project-start-main-branch-editor")) }
+                compose.onNodeWithTag("project-start-main-branch-last", useUnmergedTree = true).assertTextEquals("Your last choice for acme/payments-api")
                 compose.onNodeWithTag("project-start-main-branch-picker:master").assertTextContains("last chosen").assertTextContains("✓")
                 capture("07-picker-last-chosen")
-                tap("project-start-main-branch-picker-cancel"); awaitGone("project-start-main-branch-picker")
-                compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+                tap("project-start-main-branch"); awaitGone("project-start-main-branch-editor")
+                compose.onNodeWithTag("project-start-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$second/start" } }
                 assertEquals("refs/heads/master", writes.last { it.first == "POST /api/projects/$second/start" }.second["upstreamRef"]?.jsonPrimitive?.content)
                 awaitGone("project-start-sheet")
@@ -143,11 +139,11 @@ class MainBranchDeviceTest {
                 // Edge e: a project with no repository has no row, and its start names no main branch.
                 open("orbit-project:$bare"); awaitScrollTo("project-detail", hasTestTag("project-start-own"))
                 tap("project-start-own"); await { exists(hasTestTag("project-start-line")) }
-                compose.onNodeWithTag("project-start-merge-check").performScrollTo()
+                compose.onNodeWithTag("project-start-at-most-row").performScrollTo()
                 assertFalse(exists(hasTestTag("project-start-main-branch")))
                 assertFalse(exists(hasText(RunSettings.mainBranch)))
                 capture("edge-e-no-repository")
-                compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+                compose.onNodeWithTag("project-start-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$bare/start" } }
                 assertNull(writes.last { it.first == "POST /api/projects/$bare/start" }.second["upstreamRef"])
                 awaitGone("project-start-sheet")
@@ -158,7 +154,7 @@ class MainBranchDeviceTest {
                 compose.onNodeWithText("${RunSettings.mainBranchHint} ${RunSettings.mainBranchRemembers("acme/payments-api")}").performScrollTo()
                 capture("08-how-it-runs")
                 awaitScrollTo("project-detail", hasText(RunSettings.automaticHint("PROJECT_BRANCH", "master")))
-                capture("09-how-it-runs-automatic")
+                capture("09-how-it-runs-coordinator")
                 awaitScrollTo("project-detail", hasTestTag("project-main-branch"))
                 tap("project-main-branch"); await { exists(hasTestTag("project-main-branch-picker")) }
                 capture("08b-how-it-runs-picker")
@@ -202,15 +198,15 @@ class MainBranchDeviceTest {
         second -> view(null, null, lastChoice("master"), repository = "\"acme/payments-api\"", branches = branches)
         bare -> view(null, null, null, repository = "null", branches = "null")
         running -> view("\"PROJECT_BRANCH\"", "\"$runningBranch\"", lastChoice(runningBranch), repository = "\"acme/payments-api\"", branches = branches,
-            ref = "\"project/$running\"", chosenAt = "\"${ago(2 * 24 * 60)}\"")
+            ref = "\"project/$running\"", chosenAt = "\"${ago(2 * 24 * 60)}\"", mergeCheck = runningMergeCheck)
         else -> view("\"PROJECT_BRANCH\"", "\"master\"", lastChoice("master"), repository = "\"acme/payments-api\"", branches = branches,
             ref = "\"project/$locked\"", chosenAt = "\"${ago(5 * 24 * 60)}\"", lockedAt = ago(3 * 24 * 60))
     }
     private fun view(line: String?, upstream: String?, last: String?, repository: String, branches: String, ref: String = "null", chosenAt: String = "null",
-        lockedAt: String? = null) = """{"line":${line ?: "null"},"lineAbsentReason":${if (line == null) "\"NOT_DECIDED\"" else "null"},"ref":$ref,
+        lockedAt: String? = null, mergeCheck: String? = "make test") = """{"line":${line ?: "null"},"lineAbsentReason":${if (line == null) "\"NOT_DECIDED\"" else "null"},"ref":$ref,
         "upstreamRef":${upstream ?: "null"},"upstreamChosenAt":$chosenAt,"lastMainBranch":${last ?: "null"},"source":${if (line == null) "null" else "\"EXPLICIT\""},
-        "locked":${lockedAt != null},"startedAt":${lockedAt?.let { "\"$it\"" } ?: "null"},"mergeCheckCommand":${if (line == null) "null" else "\"make test\""},
-        "mergeCheckCommandAbsentReason":${if (line == null) "\"NOT_CONFIGURED\"" else "null"},"mergeCheckTimeoutSeconds":null,"escalationSeconds":7200,
+        "locked":${lockedAt != null},"startedAt":${lockedAt?.let { "\"$it\"" } ?: "null"},"mergeCheckCommand":${if (line == null || mergeCheck == null) "null" else "\"$mergeCheck\""},
+        "mergeCheckCommandAbsentReason":${if (line == null || mergeCheck == null) "\"NOT_CONFIGURED\"" else "null"},"mergeCheckTimeoutSeconds":null,"escalationSeconds":7200,
         "repository":$repository,"branches":$branches,"commitsAheadOfUpstream":${if (lockedAt != null) 3 else "null"},
         "commitsAheadOfUpstreamAbsentReason":${if (lockedAt != null) "null" else "\"NO_LANDING_YET\""},
         "lastUpstreamSyncAt":${if (lockedAt != null) "\"${ago(120)}\"" else "null"},"lastUpstreamSyncAbsentReason":${if (lockedAt != null) "null" else "\"NEVER_SYNCED\""},
@@ -226,7 +222,7 @@ class MainBranchDeviceTest {
 
     private fun document(project: String) = """{"id":"$project","title":"${titles.getValue(project)}","status":"OPEN","goal":"Move the order service's payments onto the new gateway.",
         "createdAt":"${ago(3 * 24 * 60)}","_count":{"tasks":4},"startedAt":${if (started(project)) "\"${ago(3 * 24 * 60)}\"" else "null"},
-        "coordinatorSessionId":"34MainBranchSessionC01","coordinatorEnabled":true,"configRevision":"7","maxConcurrentTasks":2,"exceptionEscalationSeconds":7200,
+        "coordinatorSessionId":"34MainBranchSessionC01","configRevision":"7","maxConcurrentTasks":2,"exceptionEscalationSeconds":7200,
         "pausedAt":null,"integration":${if (started(project)) """{"line":"PROJECT_BRANCH","ref":"project/$project","upstreamRef":"${if (project == running) runningBranch else "master"}",
         "escalationSeconds":7200}""" else """{"line":null,"upstreamRef":null,"escalationSeconds":7200}"""},"acceptanceCriteriaItems":${criteria(project)}}"""
 
@@ -240,7 +236,7 @@ class MainBranchDeviceTest {
 
     private fun openItems(project: String) = if (project != asked) """{"needsYou":[],"withCoordinator":[]}""" else """{"needsYou":[],"withCoordinator":[],
         "startRequest":{"itemId":"item-1","kind":"START_REQUEST","title":"Start this project?","assignee":"OWNER","waitingSince":"${ago(56)}","actions":[],
-        "startRequest":{"settings":{"line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/$asked","automatic":true,"maxConcurrentTasks":2,
+        "startRequest":{"settings":{"line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/$asked","maxConcurrentTasks":2,
         "mergeCheckCommand":"make test","upstreamRef":"refs/heads/master"},"why":"The repository's main branch is master (origin/HEAD), so the project branch is cut from master and merges back into it.",
         "criteriaDigest":"seal-$project","planDigest":"plan-1","repository":"acme/payments-api","warnings":[]}}}"""
 

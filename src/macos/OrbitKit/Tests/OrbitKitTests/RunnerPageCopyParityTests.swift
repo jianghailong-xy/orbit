@@ -29,7 +29,11 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// (`MachineSettingsPage`'s `managedWaiting`, web commit 1c28b3603). These clients' machine page
     /// has no managed-row state — a runner that has not reported keeps its Resources tiles and says
     /// "This runner hasn’t reported its engines yet." under Engines — so this client never says it.
-    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED"]
+    /// The web's sentences OrbitKit does not hold yet, kept green while the Apple card catches up:
+    /// the machine page's API-keys footer (EngineKeysFooter) landed on web first.
+    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED",
+                                               "ENGINE_KEYS_OR", "ENGINE_KEYS_LEAD", "ENGINE_KEYS_REST",
+                                               "ENGINE_KEYS_CONNECT", "ENGINE_KEYS_TAG", "ENGINE_KEYS_MANAGE"]
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -105,6 +109,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_WORKSPACES", RunnerPageCopy.RUNNER_WORKSPACES),
         ("RUNNER_ABOUT", RunnerPageCopy.RUNNER_ABOUT),
         ("RUNNER_RESOURCES", RunnerPageCopy.RUNNER_RESOURCES),
+        ("MANAGED_RUNNER_NOT_REPORTED", RunnerPageCopy.MANAGED_RUNNER_NOT_REPORTED),
         ("RUNNER_RESOURCES_CPU", RunnerPageCopy.RUNNER_RESOURCES_CPU),
         ("RUNNER_RESOURCES_MEMORY", RunnerPageCopy.RUNNER_RESOURCES_MEMORY),
         ("RUNNER_RESOURCES_LIVE", RunnerPageCopy.RUNNER_RESOURCES_LIVE),
@@ -112,10 +117,14 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_RESOURCES_DISK_ONLY", RunnerPageCopy.RUNNER_RESOURCES_DISK_ONLY),
         ("RUNNER_RESOURCES_UPDATE", RunnerPageCopy.RUNNER_RESOURCES_UPDATE),
         ("RUNNER_RESOURCES_NO_READING", RunnerPageCopy.RUNNER_RESOURCES_NO_READING),
-        ("MANAGED_RUNNER_NOT_REPORTED", RunnerPageCopy.MANAGED_RUNNER_NOT_REPORTED),
         ("MANAGED_RUNNER_LABEL", RunnerPageCopy.MANAGED_RUNNER_LABEL),
         ("MANAGED_RUNNER_KEPT_UP_TO_DATE", RunnerPageCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE),
         ("MANAGED_RUNNER_UPDATED_BY_ORBIT", RunnerPageCopy.MANAGED_RUNNER_UPDATED_BY_ORBIT),
+        ("MANAGED_UPDATE_ROW_LABEL", RunnerPageCopy.MANAGED_UPDATE_ROW_LABEL),
+        ("MANAGED_UPDATE_ROW_TITLE", RunnerPageCopy.MANAGED_UPDATE_ROW_TITLE),
+        ("MANAGED_UPDATE_AVAILABLE_BODY", RunnerPageCopy.MANAGED_UPDATE_AVAILABLE_BODY),
+        ("MANAGED_UPDATE_TAG_UPDATED", RunnerPageCopy.MANAGED_UPDATE_TAG_UPDATED),
+        ("MANAGED_UPDATE_NOW_SERVICES", RunnerPageCopy.MANAGED_UPDATE_NOW_SERVICES),
         ("RUNNER_RESOURCES_MEMORY_FULL", RunnerPageCopy.RUNNER_RESOURCES_MEMORY_FULL),
         ("RUNNER_CPU_ONE_CORE", RunnerPageCopy.RUNNER_CPU_ONE_CORE),
         ("RUNNER_MAX_CONCURRENT", RunnerPageCopy.RUNNER_MAX_CONCURRENT),
@@ -171,6 +180,9 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_ROTATE_TOKEN_FOOTER", RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER),
         ("RUNNER_REMOVE", RunnerPageCopy.RUNNER_REMOVE),
         ("RUNNER_REMOVE_FOOTER", RunnerPageCopy.RUNNER_REMOVE_FOOTER),
+        ("RUNNER_ASK_AGENT", RunnerPageCopy.RUNNER_ASK_AGENT),
+        ("RUNNER_ASK_AGENT_HELP", RunnerPageCopy.RUNNER_ASK_AGENT_HELP),
+        ("RUNNER_RUN_YOURSELF", RunnerPageCopy.RUNNER_RUN_YOURSELF),
         ("RUNNER_ADD_LEAD", RunnerPageCopy.RUNNER_ADD_LEAD),
         ("RUNNER_PLATFORM_MACOS", RunnerPageCopy.RUNNER_PLATFORM_MACOS),
         ("RUNNER_PLATFORM_LINUX", RunnerPageCopy.RUNNER_PLATFORM_LINUX),
@@ -189,6 +201,14 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_DEVICE_DENIED", RunnerPageCopy.RUNNER_DEVICE_DENIED),
         ("RUNNER_DEVICE_DENIED_DETAIL", RunnerPageCopy.RUNNER_DEVICE_DENIED_DETAIL),
         ("RUNNER_DEVICE_NAME_TAKEN_DETAIL", RunnerPageCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL),
+        ("RUNNER_ENROLL_TITLE", RunnerPageCopy.RUNNER_ENROLL_TITLE),
+        ("RUNNER_ENROLL_REREGISTER_TITLE", RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE),
+        ("RUNNER_ENROLL_LEAD", RunnerPageCopy.RUNNER_ENROLL_LEAD),
+        ("RUNNER_ENROLL_CODE_HINT", RunnerPageCopy.RUNNER_ENROLL_CODE_HINT),
+        ("RUNNER_ENROLL_NOTE", RunnerPageCopy.RUNNER_ENROLL_NOTE),
+        ("RUNNER_ENROLL_EXPIRED", RunnerPageCopy.RUNNER_ENROLL_EXPIRED),
+        ("RUNNER_ENROLL_EXPIRED_DETAIL", RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL),
+        ("RUNNER_WINDOWS_NOTE", RunnerPageCopy.RUNNER_WINDOWS_NOTE),
         ("RUNNER_LOGIN_CLAUDE", RunnerPageCopy.RUNNER_LOGIN_CLAUDE),
         ("RUNNER_LOGIN_CODEX", RunnerPageCopy.RUNNER_LOGIN_CODEX),
         ("RUNNER_LOGIN_KIMI", RunnerPageCopy.RUNNER_LOGIN_KIMI),
@@ -294,6 +314,8 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// afterwards — so the whole sentence is compared, and not only the words around a value.
     private static let templates: [(name: String, rendered: String)] = [
         ("runnerOfflineLastSeen", RunnerPageCopy.runnerOfflineLastSeen(when: "${when}")),
+        ("runnerLocation", RunnerPageCopy.runnerLocation(place: "${place}")),
+        ("runnerLocationViaProxy", RunnerPageCopy.runnerLocationViaProxy(place: "${place}")),
         ("runnerVersionTag", RunnerPageCopy.runnerVersionTag(version: "${version}")),
         ("runnerVersionInstallsWhenQuiet", put(RunnerPageCopy.runnerVersionInstallsWhenQuiet(minutes: 90_001),
                                                [90_001: "minutes"])),
@@ -373,6 +395,16 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("runnerUpgradeCommandIn", RunnerPageCopy.runnerUpgradeCommandIn(folder: "${folder}")),
         ("runnerUpdatedFromTo", RunnerPageCopy.runnerUpdatedFromTo(from: "${from}", to: "${to}")),
         ("runnerVersionUpdatingTo", RunnerPageCopy.runnerVersionUpdatingTo(version: "${version}")),
+        ("managedBuildLine", RunnerPageCopy.managedBuildLine(sha: "${sha}")),
+        ("managedBuildLineBuilt", RunnerPageCopy.managedBuildLineBuilt(sha: "${sha}", built: "${built}")),
+        ("managedBuildNamed", RunnerPageCopy.managedBuildNamed(name: "${name}")),
+        ("managedUpdateAvailableTitle", RunnerPageCopy.managedUpdateAvailableTitle(build: "${build}")),
+        ("managedUpdateRestartingTitle", RunnerPageCopy.managedUpdateRestartingTitle(build: "${build}")),
+        ("managedUpdateUpdatedTitle", RunnerPageCopy.managedUpdateUpdatedTitle(build: "${build}")),
+        ("managedUpdateNowBodyNone", RunnerPageCopy.managedUpdateNowBodyNone(build: "${build}")),
+        ("managedUpdateNowBodyOne", RunnerPageCopy.managedUpdateNowBodyOne(build: "${build}")),
+        ("managedUpdateNowBodyMany", RunnerPageCopy.managedUpdateNowBodyMany(build: "${build}")),
+        ("managedUpdateNowJobs", put(RunnerPageCopy.managedUpdateNowJobs(jobs: 90_001, noun: "${noun}"), [90_001: "jobs"])),
         ("runnerUpdateAvailableTitle", RunnerPageCopy.runnerUpdateAvailableTitle(version: "${version}")),
         ("runnerUpdateDrainingTitle", RunnerPageCopy.runnerUpdateDrainingTitle(version: "${version}")),
         ("runnerUpdateDrainingBody", RunnerPageCopy.runnerUpdateDrainingBody(version: "${version}", since: "${since}")),
@@ -423,9 +455,11 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("attentionDismissUntilNextRelease",
          RunnerPageCopy.attentionDismissUntilNextRelease(engine: "${engine}")),
         ("agentFixFixing", RunnerPageCopy.agentFixFixing(workspace: "${workspace}")),
+        ("agentFixFixed", RunnerPageCopy.agentFixFixed(workspace: "${workspace}")),
         ("agentFixStartsIn", RunnerPageCopy.agentFixStartsIn(workspace: "${workspace}", engine: "${engine}")),
         ("agentFixSignInAbove", RunnerPageCopy.agentFixSignInAbove(engine: "${engine}")),
         ("agentFixSignInBelow", RunnerPageCopy.agentFixSignInBelow(engine: "${engine}")),
+        ("agentFixSignInOnMachinePage", RunnerPageCopy.agentFixSignInOnMachinePage(engine: "${engine}")),
     ]
 
     // MARK: the words

@@ -1,0 +1,63 @@
+# The Cloudflare Tunnel that serves GitLab (gitlab.yaml) at https://git.orbitd.io.
+#
+# cloudflared dials out to Cloudflare, so nothing on the node listens for it. The tunnel, named orbit-gitlab, is
+# managed on Cloudflare's side (config_src cloudflare): its one route sends git.orbitd.io to
+# http://gitlab.orbit-gitlab.svc.cluster.local:80, and git.orbitd.io is a proxied CNAME to <tunnel id>.cfargotunnel.com.
+# Both are made through the API with a token allowed Account > Cloudflare Tunnel: Edit and Zone (orbitd.io) > DNS: Edit:
+#
+#   POST /accounts/$ACCOUNT/cfd_tunnel                         {"name":"orbit-gitlab","config_src":"cloudflare"}
+#   PUT  /accounts/$ACCOUNT/cfd_tunnel/$TUNNEL/configurations  {"config":{"ingress":[
+#          {"hostname":"git.orbitd.io","service":"http://gitlab.orbit-gitlab.svc.cluster.local:80"},
+#          {"service":"http_status:404"}]}}
+#   POST /zones/$ZONE/dns_records  {"type":"CNAME","name":"git","content":"$TUNNEL.cfargotunnel.com","proxied":true}
+#
+# Before the first apply, the tunnel's token as a Secret, never printed:
+#
+#   curl -s -H "Authorization: Bearer $CF_API_TOKEN" \
+#       https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/cfd_tunnel/$TUNNEL/token | jq -j .result \
+#     | kubectl -n orbit-gitlab create secret generic cloudflared-token --from-file=token=/dev/stdin
+#
+#   kubectl apply -f deploy/gitlab/cloudflared.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: orbit-gitlab
+spec:
+  # Two connectors, so a restart of one does not take the site down.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      labels:
+        app: cloudflared
+    spec:
+      containers:
+        - name: cloudflared
+          image: docker.io/cloudflare/cloudflared@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6 # 2026.11.2
+          args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflared-token
+                  key: token
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 2000
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 2000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi

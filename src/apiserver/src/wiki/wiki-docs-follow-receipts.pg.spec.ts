@@ -9,9 +9,13 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  *       put there, the session's title;
  *   (b) a landing line's results through the integration result route: a MAIN line's task — its own branch offered to
  *       main as a TASK_BRANCH promotion, checked, confirmed by the owner and landed — and a project's promotion of its
- *       branch, which Automatic confirms. Each makes the space's follow job with a landing fact titled by the task and
+ *       branch, which the platform confirms. Each makes the space's follow job with a landing fact titled by the task and
  *       by the project, over the range from main before to the commit the landing put there;
- *   (c) a LAND_TASK landed onto the project's own branch, which is not main, makes none.
+ *   (c) a LAND_TASK landed onto the project's own branch, which is not main, makes none;
+ *   (d) a project with a codebase in each of two repositories, each with its wiki (`docs.follow.space`): a receipt
+ *       reaches only the space of the repository its commits are in — the workspace's; where the workspace names none,
+ *       the codebase of the landing's integration job, or the one the session's source was taken from, or the
+ *       project's only repository; and no space where nothing says which.
  *
  * The space is the owner's on the repository the workspace and the project's codebase name, with a confirmed plan
  * (`docs.follow.space`). No worker runs here: what is asserted is the job the facts made, before anything claims it.
@@ -21,10 +25,11 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * Not destructive: every case owns freshly generated ids and asserts over its own space.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import {
@@ -39,7 +44,8 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND } from '../projects/project-integration-job';
+import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND, settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
+import { canonicalRepoUrl } from '../projects/project-criterion-landing';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
@@ -198,8 +204,8 @@ async function world(stack: Stack, label: string): Promise<World> {
   return { label, ownerId, runnerId, workspaceId, repoUrl, spaceId: space.id };
 }
 
-/** A project of the world's repository, integrating on the line named, with Automatic as given. */
-async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH', automatic: boolean): Promise<{ id: string; title: string }> {
+/** A project of the world's repository, integrating on the line named. */
+async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH'): Promise<{ id: string; title: string }> {
   const db = stack.db;
   const id = randomUUID();
   const title = `${w.label}: the ${line === 'MAIN' ? 'main-line' : 'branch'} project`;
@@ -207,7 +213,7 @@ async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH', 
   await db.session.create({
     data: {
       id: coordinatorSessionId, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
-      title: `coordinator: ${w.label}`, prompt: `coordinator: ${w.label}`, provider: 'claude', status: RunStatus.AWAITING_INPUT,
+      title: `coordinator: ${w.label}`, prompt: `coordinator: ${w.label}`, provider: 'claude', turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER, titleManagedByProject: true, numTurns: 1, startedAt: new Date(),
       runtimeSessionId: `runtime-${coordinatorSessionId}`,
     },
@@ -220,7 +226,7 @@ async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH', 
   });
   await db.project.create({
     data: {
-      id, ownerId: w.ownerId, title, goal: 'its work reaches main', coordinatorEnabled: automatic,
+      id, ownerId: w.ownerId, title, goal: 'its work reaches main',
       coordinatorWorkspaceId: w.workspaceId, coordinatorSessionId,
     },
   });
@@ -241,12 +247,13 @@ async function doneCodeTask(stack: Stack, w: World, projectId: string, label: st
   });
   const sessionId = randomUUID();
   const turnId = randomUUID();
+  const branch = `orbit/${label}-${randomUUID().slice(0, 6)}`;
   await db.session.create({
     data: {
       id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, taskId: declared.id, workspaceId: w.workspaceId,
-      assignedRunnerId: w.runnerId, title, prompt: title, provider: 'claude', status: RunStatus.RUNNING,
+      assignedRunnerId: w.runnerId, title, prompt: title, provider: 'claude', turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true, startedAt: new Date(),
-      finishedAt: new Date(Date.now() - 60_000), branch: `orbit/${label}-${randomUUID().slice(0, 6)}`, isolationStatus: 'worktree',
+      branch, isolationStatus: 'worktree',
       baseSha: 'b'.repeat(40),
     },
   });
@@ -269,6 +276,18 @@ async function doneCodeTask(stack: Stack, w: World, projectId: string, label: st
   });
   const task = await db.task.findUniqueOrThrow({ where: { id: declared.id }, select: { status: true } });
   assert.equal(task.status, TaskStatus.DONE, 'the acceptance command agreed');
+  // Release the work session before the integration job can claim the branch.
+  await db.$transaction(async (tx) => {
+    const finished = await tx.session.update({
+      where: { id: sessionId },
+      data: {
+        turnState: null, finishedAt: new Date(Date.now() - 60_000), 
+        branchSha: TASK_BRANCH_TIP, worktreeBranch: branch, worktreeDirty: false,
+      },
+      select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
+    });
+    await settleDeliveredIdentityAfterFinish(tx, finished);
+  });
   return { taskId: declared.id, title, sessionId };
 }
 
@@ -325,7 +344,7 @@ test('(a) a runner\'s merge result that lands a session on main makes the space\
       await stack.db.session.create({
         data: {
           id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
-          title: 'Shorten the offline window', prompt: 'p', status: RunStatus.SUCCEEDED, branch: 'orbit/offline-window',
+          title: 'Shorten the offline window', prompt: 'p', turnState: null, finishedAt: new Date(), branch: 'orbit/offline-window',
           isolationStatus: 'worktree',
         },
       });
@@ -364,7 +383,7 @@ test('(a) a wiki chat\'s merge into main is the owner\'s work: its follow job is
       await stack.db.session.create({
         data: {
           id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
-          title: 'Chat: the lease is two minutes', prompt: 'p', status: RunStatus.SUCCEEDED, branch: 'orbit/chat-lease',
+          title: 'Chat: the lease is two minutes', prompt: 'p', turnState: null, finishedAt: new Date(), branch: 'orbit/chat-lease',
           isolationStatus: 'worktree', wikiChatSpaceId: w.spaceId,
         },
       });
@@ -394,7 +413,7 @@ test('(b) a MAIN line\'s task landed on main through the integration result rout
     const stack = await connect('inert');
     try {
       const w = await world(stack, 'main-line');
-      const p = await project(stack, w, 'MAIN', false);
+      const p = await project(stack, w, 'MAIN');
       // On a MAIN line the task's own branch is offered to main (a TASK_BRANCH candidate): checked, then confirmed.
       const task = await doneCodeTask(stack, w, p.id, 'main-line-task');
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
@@ -423,7 +442,7 @@ test('(b, c) a project\'s promotion landed on main makes a landing fact titled b
     const stack = await connect('inert');
     try {
       const w = await world(stack, 'promotion');
-      const p = await project(stack, w, 'PROJECT_BRANCH', true);
+      const p = await project(stack, w, 'PROJECT_BRANCH');
       const task = await doneCodeTask(stack, w, p.id, 'promoted-task');
       // (c) The task lands onto the project's own branch: a receipt, but not into main, and no fact.
       const landing = await onlyClaim(stack, w, 'LAND_TASK');
@@ -436,7 +455,7 @@ test('(b, c) a project\'s promotion landed on main makes a landing fact titled b
       assert.deepEqual(onLine.map((r) => [r.result, r.targetBranch.startsWith('project/')]), [['MERGED', true]], 'the LAND_TASK wrote its receipt on the project branch');
       assert.deepEqual(await follows(stack, w.spaceId), [], 'a landing onto a project branch is no fact: nothing is followed');
 
-      // (b) The project's branch is promoted: its candidate (made by the landing's after-commit edge) is checked, Automatic
+      // (b) The project's branch is promoted: its candidate (made by the landing's after-commit edge) is checked, the platform
       // confirms it, and it lands on main — a receipt for each of its tasks, through the same result route.
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
       assert.equal(check.promotionSourceKind, 'PROJECT_BRANCH');
@@ -452,6 +471,159 @@ test('(b, c) a project\'s promotion landed on main makes a landing fact titled b
       assert.deepEqual([jobs[0]!.state, jobs[0]!.priority], ['queued', WIKI_DOCS_FOLLOW.priorities.landing]);
       assert.deepEqual(jobs[0]!.facts.map(factOf), [{ kind: 'landing', from: MAIN_CHECKED, sha: MERGE_COMMIT, title: p.title, chat: false }]);
       assert.equal(jobs[0]!.facts[0]!.receiptId, onMain[0]!.id);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+// ── (d) a project that spans two repositories: a receipt reaches the repository its commits are in ──────────────
+
+/** The wiki of a second repository of the same owner, with a confirmed plan, and no workspace on it. */
+async function secondRepository(stack: Stack, w: World): Promise<{ repoUrl: string; spaceId: string }> {
+  const repoUrl = `https://git.invalid/orbit/other-${w.label}-${w.ownerId.slice(0, 8)}.git`;
+  const space = await stack.db.wikiSpace.create({
+    data: { ownerId: w.ownerId, slug: `other-${w.label}`, title: `${w.label}'s other space`, repoUrlNorm: normalizeRepoUrl(repoUrl) },
+    select: { id: true },
+  });
+  await stack.db.wikiPlan.create({
+    data: {
+      spaceId: space.id, ownerId: w.ownerId, version: 1, status: 'confirmed', origin: 'owner', authorUserId: w.ownerId,
+      confirmedByUserId: w.ownerId, confirmedAt: new Date(), categories: [], docsMin: 1, docsMax: 1, gate: {},
+    },
+  });
+  return { repoUrl, spaceId: space.id };
+}
+
+/** A binding of the project to a repository, in the slot named; `primary` is the line's. */
+async function codebase(stack: Stack, w: World, projectId: string, slot: string, repoUrl: string): Promise<string> {
+  const row = await stack.db.projectCodebase.upsert({
+    where: { projectId_slot: { projectId, slot } },
+    create: {
+      ownerId: w.ownerId, projectId, slot, canonicalRepoUrl: canonicalRepoUrl(repoUrl)!, upstreamRef: 'refs/heads/main',
+      integrationRef: 'refs/heads/main', refAuthority: 'REMOTE',
+    },
+    update: {},
+    select: { id: true },
+  });
+  return row.id;
+}
+
+/** A session of a task of the project, in the world's workspace, merged into main by its runner. */
+async function mergedTaskSession(stack: Stack, w: World, projectId: string, title: string, over: Record<string, unknown> = {}, targetBranch = 'main'): Promise<void> {
+  const task = await stack.tasks.create(w.ownerId, { title, assigneeId: w.workspaceId, projectId });
+  const sessionId = randomUUID();
+  await stack.db.session.create({
+    data: {
+      id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, taskId: task.id, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
+      title, prompt: 'p', turnState: null, finishedAt: new Date(), branch: `orbit/${randomUUID().slice(0, 8)}`,
+      isolationStatus: 'worktree', ...over,
+    },
+  });
+  await stack.sessions.mergeToMain(w.ownerId, sessionId, targetBranch);
+  const lease = randomUUID();
+  const [operation] = await stack.realtime.drainMergeRequests(w.runnerId, lease);
+  assert.ok(operation, 'the runner was handed the merge');
+  await stack.api.mergeResult({ id: w.runnerId }, sessionId, {
+    status: 'merged', operationId: operation.operationId, leaseOwner: lease,
+    sourceSha: TASK_BRANCH_TIP, targetBranch, targetShaBefore: MAIN_CHECKED, mergedSha: MERGE_COMMIT,
+  });
+  const receipts = await stack.db.sessionMergeReceipt.findMany({ where: { sessionId }, select: { result: true, projectId: true } });
+  assert.deepEqual(receipts, [{ result: 'MERGED', projectId }], 'the merge wrote the project\'s receipt on main');
+}
+
+/** How many follow jobs each of the two spaces holds. */
+async function reached(stack: Stack, a: string, b: string): Promise<[number, number]> {
+  return [(await follows(stack, a)).length, (await follows(stack, b)).length];
+}
+
+async function bareProject(stack: Stack, w: World): Promise<string> {
+  const id = randomUUID();
+  await stack.db.project.create({ data: { id, ownerId: w.ownerId, title: `${w.label}: two repositories`, goal: 'g' } });
+  return id;
+}
+
+test('(d) a two-repository project\'s receipt from a session in A\'s workspace reaches A\'s space and not B\'s',
+  { skip, timeout: 120_000 }, async () => {
+    const stack = await connect('real');
+    try {
+      const w = await world(stack, 'two-repos');
+      const b = await secondRepository(stack, w);
+      const projectId = await bareProject(stack, w);
+      await codebase(stack, w, projectId, 'primary', w.repoUrl);
+      await codebase(stack, w, projectId, 'second', b.repoUrl);
+      const index = JSON.stringify({ sha: MAIN_CHECKED, defaultBranch: 'trunk' });
+      await stack.db.wikiRepoSnapshot.create({ data: {
+        ownerId: w.ownerId, spaceId: w.spaceId, sha: MAIN_CHECKED, defaultBranch: 'trunk',
+        digest: createHash('sha256').update(index).digest('hex'), sizeBytes: Buffer.byteLength(index),
+        fragmentCount: 1, fragments: { create: { ordinal: 0, content: index } },
+      } });
+      await mergedTaskSession(stack, w, projectId, 'A change on main');
+      assert.deepEqual(await follows(stack, w.spaceId), []);
+      await mergedTaskSession(stack, w, projectId, 'A change of repository A', {}, 'trunk');
+      assert.deepEqual((await follows(stack, b.spaceId)).map((job) => job.facts.map(factOf)), [], 'nothing of A reaches B\'s space');
+      assert.deepEqual((await follows(stack, w.spaceId)).map((job) => job.facts.map(factOf)),
+        [[{ kind: 'merge', from: MAIN_CHECKED, sha: MERGE_COMMIT, title: 'A change of repository A', chat: false }]]);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('(d) a workspace that names no repository: the receipt reaches the codebase its session\'s source was taken from, and no space where nothing says which',
+  { skip, timeout: 120_000 }, async () => {
+    const stack = await connect('real');
+    try {
+      const w = await world(stack, 'no-repo-workspace');
+      const b = await secondRepository(stack, w);
+      const projectId = await bareProject(stack, w);
+      await codebase(stack, w, projectId, 'primary', w.repoUrl);
+      const second = await codebase(stack, w, projectId, 'second', b.repoUrl);
+      await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: null } });
+
+      await mergedTaskSession(stack, w, projectId, 'Nothing says whose commits these are');
+      assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [0, 0], 'two repositories and nothing between them: neither is told');
+
+      await mergedTaskSession(stack, w, projectId, 'A change made from B\'s source', {
+        sourceState: 'SELECTED', sourceKind: 'PROJECT_UPSTREAM', sourceCodebaseId: second, sourceRepoUrl: canonicalRepoUrl(b.repoUrl),
+        sourceRef: 'refs/heads/main', sourceConfigRevision: 0n, sourceRefAuthority: 'REMOTE',
+      });
+      assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [0, 1], 'the source\'s codebase alone');
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('(d) a workspace that names no repository, in a project of one repository: that repository\'s space is told',
+  { skip, timeout: 120_000 }, async () => {
+    const stack = await connect('real');
+    try {
+      const w = await world(stack, 'one-codebase');
+      const b = await secondRepository(stack, w);
+      const projectId = await bareProject(stack, w);
+      await codebase(stack, w, projectId, 'primary', b.repoUrl);
+      await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: null } });
+      await mergedTaskSession(stack, w, projectId, 'A change of the project\'s one repository');
+      assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [0, 1]);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('(d) a landing whose session\'s workspace names no repository reaches the codebase its integration job landed in',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect('inert');
+    try {
+      const w = await world(stack, 'two-repo-landing');
+      const b = await secondRepository(stack, w);
+      const p = await project(stack, w, 'MAIN');
+      await doneCodeTask(stack, w, p.id, 'two-repo-task');
+      await codebase(stack, w, p.id, 'second', b.repoUrl);
+      await report(stack, w, await onlyClaim(stack, w, 'CHECK_PROMOTION'), cleanCheck(TASK_BRANCH_TIP));
+      const candidate = await stack.db.projectPromotion.findFirstOrThrow({ where: { projectId: p.id }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      await stack.promotions.confirm({ userId: w.ownerId }, p.id, candidate.id, TASK_BRANCH_TIP);
+      const land = await onlyClaim(stack, w, 'LAND_PROMOTION');
+      await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: null } });
+      await report(stack, w, land, landedOnMain(TASK_BRANCH_TIP));
+      assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [1, 0], 'the job\'s codebase is the line\'s: A\'s');
     } finally {
       await stack.db.$disconnect();
     }

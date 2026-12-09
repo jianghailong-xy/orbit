@@ -30,10 +30,22 @@ import {
   projectsEmptyKind,
   projectsPath,
   projectsQueryKey,
+  projectDetailBackPath,
   projectsReturnPath,
   projectsRoutePath,
   waitingToBeSeenOn,
 } from './ProjectsPage';
+
+// The app Tooltip draws its words only while open: this file reads them off the trigger, as `data-tip`.
+vi.mock('../components/ui/Tooltip', async () => {
+  const { cloneElement } = await import('react');
+  return {
+    CONTROL_TOOLTIP_DELAY_MS: 100,
+    TEXT_TOOLTIP_DELAY_MS: 600,
+    Tooltip: ({ children, content }: { children: import('react').ReactElement; content?: import('react').ReactNode }) =>
+      cloneElement(children, (content ? { 'data-tip': content } : {}) as object),
+  };
+});
 
 // react-query never dispatches a fetch during a static (effect-free) render — confirmed by
 // instrumenting it directly, matching TaskListView.test.tsx's own note that these tests must
@@ -188,6 +200,7 @@ const headerKeys = (projectUuid: string) => {
     // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
     ['project', id, 'panorama', 'ready', 5],
     ['project', id, 'coordinator', 'status'],
+    ['project-landing-policy', id],
     ['project', id, 'panorama', 'blocking', 5],
   ];
 };
@@ -287,10 +300,10 @@ describe('ProjectsPage', () => {
       // The other half of that pair — the replace door — moved to components/CoordinatorChange.tsx
       // with the coordinator's Change, and is held there (below). Its body names a
       // workspace only when the reader picked one: "start the next coordinator THERE".
-      // No Automatic PATCH here any more: the switch moved off the coordinator card into How it
-      // runs (`ProjectRunSettings`), which writes `automatic` with the rest of the settings the
-      // start card set — asserted over the requests that leave the client in
-      // ProjectRunSettings.test.tsx and ProjectsPage.automatic.test.tsx.
+      // No Automatic PATCH here, or anywhere: every project is Automatic, so How it runs
+      // (`ProjectRunSettings`) writes neither `automatic` nor `coordinatorEnabled` — asserted over
+      // the requests that leave the client in ProjectRunSettings.test.tsx and
+      // ProjectsPage.coordinator.test.tsx.
       // No rebind here any more: a project whose workspace broke starts its next coordinator in a
       // workspace the reader picks (the replace door with a workspaceId), in one step.
       // Exactly this, spelled out: the root level is requested by sending NO parentId, so an
@@ -339,7 +352,6 @@ describe('ProjectsPage', () => {
       [
         'import {',
         '  projectCoordinatorStatusQuery,',
-        '  projectIntegrationQuery,',
         '  projectsPath,',
         '  projectsQueryKey,',
         '  runnersQuery,',
@@ -347,6 +359,9 @@ describe('ProjectsPage', () => {
         "} from '../lib/queries';",
       ].join('\n'),
     );
+    // The integration line is read through the hook every part of a page shares, so one of them polls it
+    // (lib/pollOwner); the hook reads projectIntegrationQuery, whose one call is held below.
+    expect(source).toContain("import { useProjectIntegration } from '../lib/pollOwner';");
 
     // The page's SEVENTH and EIGHTH endpoints — the coordinator card's read, and the integration
     // line's. Their `api(...)` calls live in lib/queries.ts, so the scan above cannot see them and
@@ -972,6 +987,13 @@ describe('ProjectsPage — toolbar', () => {
     // Location state is not trusted as an arbitrary internal redirect.
     expect(projectsReturnPath({ projectsReturnTo: '/settings' })).toBe('/projects');
     expect(projectsReturnPath(null)).toBe('/projects');
+
+    // Opened from a workspace's project panel: back to that page, panel and all.
+    expect(projectDetailBackPath({ returnTo: '/workspaces/w1?project=p1' })).toBe('/workspaces/w1?project=p1');
+    expect(projectDetailBackPath({ projectsReturnTo: '/projects?status=DONE' })).toBe('/projects?status=DONE');
+    expect(projectDetailBackPath({ returnTo: '//evil.example' })).toBe('/projects');
+    expect(projectDetailBackPath({ returnTo: 'https://evil.example' })).toBe('/projects');
+    expect(projectDetailBackPath(null)).toBe('/projects');
   });
 
   it('stays on screen while the list is loading and after it fails', () => {
@@ -1790,7 +1812,7 @@ function timeTag(html: string): { instant: string; hover: string; text: string }
   const el = /<time\s+([^>]*)>([^<]*)<\/time>/i.exec(html);
   if (!el) return null;
   const attr = (name: string) => new RegExp(`\\b${name}="([^"]*)"`, 'i').exec(el[1])?.[1] ?? '';
-  return { instant: attr('datetime'), hover: attr('title'), text: el[2] };
+  return { instant: attr('datetime'), hover: attr('data-tip'), text: el[2] };
 }
 
 describe('ProjectDetailPage — a task’s scheduled start on its row', () => {
@@ -2295,8 +2317,8 @@ describe('ProjectDetailPage — integration', () => {
   });
 
   it('offers the integration settings under How it runs, in the right rail', () => {
-    // §7.2 V4 / mock board3 ④: the line, the merge check and the escalation window, with Automatic
-    // and the rest of what the start card set, in the one full-width block — not behind the row above.
+    // §7.2 V4 / mock board3 ④: the line, the merge check and the escalation window, with the
+    // coordinator's row and the rest of what the start card set, in the one full-width block — not behind the row above.
     const { html } = withIntegration();
     const page = html();
     const at = page.indexOf('data-project-block="run-settings"');
@@ -2307,11 +2329,12 @@ describe('ProjectDetailPage — integration', () => {
     expect(out).toContain('Tasks land on');
     expect(out).toContain('A project branch');
     expect(out).toContain('Directly into main');
-    expect(out).toContain('Merge check');
-    expect(out).toContain('cd src/runner-go &amp;&amp; go test -count=1 ./...');
-    expect(out).toContain('Escalate after');
-    expect(out).toContain('2 hours');
-    expect(out).toContain('Automatic');
+    expect(out).toContain('LANDING');
+    expect(out).toContain('Landing policy');
+    expect(out).toContain('Hard guardrails');
+    expect(out).not.toContain('Merge check');
+    expect(out).not.toContain('Escalate after');
+    expect(out).toContain('Coordinator');
     // The line is locked, so the choice cannot be re-made — and the card says why rather than
     // presenting a control that would be refused 409 INTEGRATION_LINE_LOCKED (L4).
     expect(out).toContain('started integrating');
@@ -2509,7 +2532,6 @@ describe('ProjectDetailPage — a project nobody has started', () => {
   const request = {
     settings: {
       line: 'PROJECT_BRANCH',
-      automatic: true,
       maxConcurrentTasks: 3,
       mergeCheckCommand: null,
     },
@@ -2568,7 +2590,6 @@ describe('ProjectDetailPage — a project nobody has started', () => {
   function page(over: Record<string, unknown>, items: Record<string, unknown> | null) {
     const qc = newClient();
     qc.setQueryData(key(), detail({
-      coordinatorEnabled: false,
       maxConcurrentTasks: 3,
       configRevision: '1',
       ...over,
@@ -2582,6 +2603,25 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     const at = html.indexOf('data-project-block="open-items"');
     return html.slice(at, html.indexOf('data-project-block=', at + 1));
   };
+
+  it('shows owner open items and hides open and settled coordinator items', () => {
+    const owner = { ...startRow, kind: 'INTEGRATION_CHECK_FAILED', title: 'Owner exception', startRequest: null };
+    const coordinator = { ...owner, itemId: 'coordinator-open', assignee: 'COORDINATOR', title: 'Coordinator open exception' };
+    const html = page({ startedAt: '2026-09-29T08:26:00.000Z' }, {
+      needsYou: [owner],
+      withCoordinator: [coordinator],
+      settled: [{
+        ...coordinator,
+        itemId: 'coordinator-settled',
+        title: 'Coordinator settled exception',
+        outcome: { state: 'RESOLVED', resolution: 'HANDLED', resolvedAt: owner.waitingSince },
+      }],
+    });
+
+    expect(text(openItemsOf(html))).toContain('Owner exception');
+    expect(html).not.toContain('Coordinator open exception');
+    expect(html).not.toContain('Coordinator settled exception');
+  });
 
   it('tags it Not started, where a started project reads Open', () => {
     const unstarted = page({ startedAt: null }, null);
@@ -2600,11 +2640,11 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     expect(items).toContain('Needs you');
     expect(items).toContain('Start this project?');
     // The row's own sentence for the suggestion, in the mock's words.
-    expect(items).toContain('The coordinator asked · a project branch · Automatic on · at most 3 at a time');
+    expect(items).toContain('The coordinator asked · a project branch · at most 3 at a time');
     expect(items).toContain('You waiting 2m');
     expect(openItemsOf(html)).toMatch(/<button[^>]*class="project-open-item-action is-primary"[^>]*>Review<\/button>/);
     // Counted with what needs you, because somebody is waiting on you.
-    expect(items).toContain('1 need you · 0 with the coordinator');
+    expect(items).toContain('1 need you');
     expect(items).not.toContain('not asked yet');
   });
 
@@ -2616,7 +2656,7 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     expect(text(items)).toContain('not asked yet');
     expect(text(items)).not.toContain('Start this project?');
     // Nobody is waiting on the owner for it, so it is not counted as something that needs them.
-    expect(text(items)).toContain('0 need you · 0 with the coordinator');
+    expect(text(items)).toContain('0 need you');
   });
 
   it('draws neither row once the project is started', () => {
@@ -2648,21 +2688,23 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     expect(started).not.toContain('starts when you start');
   });
 
-  it('has no How it runs until it is started — and then Automatic is there, not on the coordinator card', () => {
+  it('has no How it runs until it is started — and then it has the coordinator’s row, with no switch anywhere', () => {
     const unstarted = page({ startedAt: null }, null);
     expect(unstarted).not.toContain('data-project-block="run-settings"');
     expect(unstarted).not.toContain('How it runs');
 
-    const started = page({ startedAt: '2026-09-29T08:26:00.000Z', coordinatorEnabled: true }, null);
+    const started = page({ startedAt: '2026-09-29T08:26:00.000Z' }, null);
     const at = started.indexOf('data-project-block="run-settings"');
     expect(at).toBeGreaterThan(-1);
     expect(started).toContain('How it runs');
     // Below the command centre, after the coordinator in reading order.
     expect(started.indexOf('data-project-block="coordinator"')).toBeLessThan(at);
     expect(started.indexOf('class="project-command-rail"')).toBeLessThan(at);
-    // The switch is How it runs', and the coordinator card carries none.
+    // Every project is Automatic: How it runs has the coordinator's row and no switch, and the
+    // coordinator card carries none either.
     const block = started.slice(at, started.indexOf('data-project-block=', at + 1));
-    expect(block).toMatch(/role="switch"[^>]*aria-checked="true"|aria-checked="true"[^>]*role="switch"/);
+    expect(block).toContain('Coordinator');
+    expect(block).not.toContain('role="switch"');
     expect(started.slice(0, at)).not.toContain('role="switch"');
   });
 });

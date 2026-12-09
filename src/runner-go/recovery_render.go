@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -442,22 +443,54 @@ func mcpRequestIDSent(args map[string]interface{}) bool {
 
 // listedToolDescriptors is what tools/list answers.
 func (s *mcpServer) listedToolDescriptors() []map[string]interface{} {
+	return s.toolDescriptorsFor(os.Getenv(envSubagentRunID) != "")
+}
+
+// toolDescriptorsFor is what tools/list answers for a server of this session's switches, a SubAgent's or not.
+func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 	tools := toolDescriptors(s.allowPermissionPrompt, s.orchestrationEnabled())
+	if s.readsOwnTaskLanding() {
+		tools = withOwnLandingSessionGet(tools)
+	}
 	if s.watchesOff {
 		tools = withoutWatchTools(tools)
 	}
 	if s.wikiOff {
 		tools = withoutWikiTools(tools)
 	}
+	if s.documentsOff {
+		tools = withoutDriveTools(tools)
+	}
+	if !s.browserOn {
+		tools = withoutBrowserTools(tools)
+	} else if !onOrbitCloudRunner() {
+		// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
+		tools = withoutBrowserSignIn(tools)
+	}
+	if !s.sandboxOn {
+		tools = withoutSandboxTools(tools)
+	}
 	// schedule_run_report is a scheduled run's own (schedule_tools.go).
 	if !s.scheduleRun {
 		tools = withoutScheduleRunReport(tools)
 	}
-	// A SubAgent cannot hand work on again (subagent.go).
-	if os.Getenv(envSubagentRunID) == "" {
+	// A SubAgent cannot hand work on again (subagent.go), and a session whose Agent has Workflows off is not offered a
+	// workflow (subagent_workflow.go); delegate does not depend on that switch.
+	if !subagent {
 		cwd, _ := os.Getwd()
-		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)))
+		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)), subagentSendToolDescriptor(schemaObject))
+		if !s.workflowsOff {
+			tools = append(tools, workflowToolDescriptor(schemaObject))
+		}
+	} else {
+		// A SubAgent cannot rate another run.
+		tools = slices.DeleteFunc(tools, func(tool map[string]interface{}) bool {
+			return tool["name"] == "subagent_rate"
+		})
 	}
+	// Agent-First Landing (§6.1, §6.4, §9.2): enforce strict runner-side MCP tool projection for
+	// POLICY_GATE and LANDING_VERIFIER sessions, and hide internal gate/verifier tools from ordinary sessions.
+	tools = filterToolsForSessionRole(tools, s.sessionRole)
 	if s.onlyTools != nil {
 		tools = onlyMCPTools(tools, s.onlyTools)
 	}
@@ -625,13 +658,14 @@ var recoveryCLIOption = regexp.MustCompile(`--?[A-Za-z][A-Za-z0-9-]*`)
 // These local utilities deliberately are not agent capabilities, but still accept JSON.
 var recoveryUtilityCLI = []cliCapabilitySpec{
 	{Argv: []string{"orbit", "capabilities"}, Arguments: []string{"--json", "--summary", "--family <name>", "--id <id>"}},
+	{Argv: []string{"orbit", "status"}, Arguments: []string{"--json", "--short", "--check", "--agents"}},
 	{Argv: []string{"orbit", "token", "list"}, Arguments: []string{"--json"}},
 	{Argv: []string{"orbit", "token", "revoke"}, Arguments: []string{"[token-id]", "--json"}},
 	{Argv: []string{"orbit", "token", "mint"}, Arguments: []string{"--scope <scope>", "--workspace-id <id>", "--agent-id <id>", "--label <text>", "--ttl <duration>", "--json"}},
 }
 
 func recoveryCLISpecGroups() [][]cliCapabilitySpec {
-	return [][]cliCapabilitySpec{baseCLICapabilities, projectCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, providerCLICapabilities, notifyCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, userCLICapabilities, mergeReceiptCLICapabilities, guideCLICapabilities, recoveryUtilityCLI}
+	return [][]cliCapabilitySpec{baseCLICapabilities, projectCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, providerCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, userCLICapabilities, mergeReceiptCLICapabilities, guideCLICapabilities, recoveryUtilityCLI}
 }
 
 func recoveryCLIOptions(argv []string) (map[string]bool, int, int) {
@@ -761,7 +795,7 @@ func writeCLIFailure(prefix string, err error, mark transportMark, argv []string
 		_, _ = io.WriteString(errOut, text+"\n")
 		return
 	}
-	executable := orbitCLIExecutable()
+	executable := orbitCLIArgvExecutable(orbitCLIExecutable())
 	var capabilities []cliCapability
 	if executable != "" {
 		capabilities = buildCLICapabilities(executable).Capabilities

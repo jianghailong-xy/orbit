@@ -1,0 +1,1163 @@
+<!-- DESIGN MOCK (2026-12-06). Drive web console — interactive file list downloading.
+     Render: node docs/mocks/drive-list-download/render.mjs $PWD/docs/mocks/drive-list-download/01-board.html $PWD/docs/mocks/drive-list-download/01-board.png -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drive Web — Interactive List Download</title>
+<style>
+  :root {
+    --bg-base: #ffffff;
+    --bg-raised: #ffffff;
+    --bg-subtle: #fafbfc;
+    --bg-hover: #f5f6f7;
+    --bg-hover-strong: #e3e6eb;
+    --border: #dee0e3;
+    --border-subtle: #eceef1;
+    --text-1: #1f2329;
+    --text-2: #646a73;
+    --text-3: #8f959e;
+    --text-4: #a8acb3;
+    --brand: #3370ff;
+    --brand-strong: #245ae0;
+    --brand-tint: #eaf1ff;
+    --brand-border: #bcd3ff;
+    --success: #1a7f37;
+    --success-bg: #eef8f0;
+    --error: #cf3b35;
+    --error-bg: #fdeceb;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #eaecf0;
+    font-family: Inter, 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text-1);
+    -webkit-font-smoothing: antialiased;
+  }
+  code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.9em;
+    background: #e6e8ed;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .board {
+    width: 1680px;
+    padding: 44px 48px 56px;
+    background: #f4f5f8;
+  }
+  .board-head {
+    margin-bottom: 32px;
+  }
+  .board-head h1 {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-1);
+    margin-bottom: 8px;
+  }
+  .board-head .lede {
+    font-size: 15px;
+    line-height: 1.55;
+    color: #525866;
+    max-width: 1320px;
+  }
+
+  /* Frame section */
+  .section {
+    margin-bottom: 40px;
+  }
+  .fh {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .fh .n {
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: var(--text-1);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .fh h2 {
+    font-size: 18px;
+    font-weight: 650;
+    color: var(--text-1);
+  }
+  .tag {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: #dff3e4;
+    color: #166534;
+  }
+  .tag.red { background: #fde4e1; color: #b42318; }
+  .tag.blue { background: #e6efff; color: #1d4ed8; }
+  .tag.grey { background: #e6e8ed; color: #4b5563; }
+
+  .frame-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 24px;
+    align-items: start;
+  }
+  .frame-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  /* Side notes card */
+  .side {
+    background: #ffffff;
+    border: 1px solid #e2e5ea;
+    border-radius: 12px;
+    padding: 18px 20px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #3f4652;
+  }
+  .side h3 {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--text-1);
+    margin-bottom: 10px;
+  }
+  .side ol {
+    padding-left: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .side li {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .side p {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 12.8px;
+    color: var(--text-2);
+  }
+
+  /* Callout pin */
+  .pin {
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: #e5372b;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,0.2);
+  }
+  .pin-abs {
+    position: absolute;
+    z-index: 20;
+  }
+
+  /* Mock Orbit Web window */
+  .win {
+    position: relative;
+    background: var(--bg-base);
+    border: 1px solid #d9dde3;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+  }
+  .win.dark {
+    --bg-base: #202023;
+    --bg-raised: #2b2b2e;
+    --bg-subtle: #252529;
+    --bg-hover: #2d2e33;
+    --bg-hover-strong: #3a3b42;
+    --border: #3a3c42;
+    --border-subtle: #2e3036;
+    --text-1: #eef0f4;
+    --text-2: #a8aeb8;
+    --text-3: #838a96;
+    --text-4: #656b76;
+    --brand: #4c82ff;
+    --brand-strong: #79a3ff;
+    --brand-tint: rgba(76, 130, 255, 0.16);
+    --brand-border: rgba(76, 130, 255, 0.36);
+    --success: #46c06d;
+    --success-bg: rgba(46, 161, 33, 0.12);
+    --error: #f16660;
+    background: var(--bg-base);
+    border-color: #3a3c42;
+    color: var(--text-1);
+  }
+
+  /* Drive Page Header */
+  .files-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 22px 14px;
+    background: var(--bg-base);
+  }
+  .files-title {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 26px;
+    white-space: nowrap;
+    color: var(--text-1);
+  }
+  .files-title .p { color: var(--text-3); font-weight: 500; }
+  .files-title .sep { color: var(--text-3); font-weight: 400; }
+  .head-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .search-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 210px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-base);
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .search-box.active {
+    color: var(--text-1);
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px var(--brand-tint);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-base);
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .btn.pri {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fff;
+  }
+  .btn.danger {
+    color: var(--error);
+  }
+  .btn.sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    border-radius: 7px;
+  }
+  .btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-2);
+  }
+
+  /* Drive Body: tree + list */
+  .files-body {
+    display: grid;
+    grid-template-columns: 188px minmax(0, 1fr);
+    min-height: 280px;
+  }
+  .files-body.no-tree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .files-tree {
+    border-right: 1px solid var(--border-subtle);
+    padding: 2px 6px 14px 14px;
+    font-size: 13px;
+  }
+  .tree-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: var(--text-1);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .tree-row .tw { color: var(--text-3); font-size: 10px; width: 10px; text-align: center; }
+  .tree-row.active {
+    background: var(--brand-tint);
+    color: var(--brand-strong);
+    font-weight: 500;
+  }
+  .tree-row.marked {
+    background: var(--success-bg);
+  }
+  .tree-row .nm { overflow: hidden; text-overflow: ellipsis; }
+  .mark-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--success);
+    margin-left: 4px;
+    flex: none;
+  }
+
+  /* Selection action bar (Option A) */
+  .sel-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 20px 8px;
+    padding: 6px 10px 6px 12px;
+    border-radius: 9px;
+    background: var(--brand-tint);
+    border: 1px solid var(--brand-border);
+    font-size: 13px;
+  }
+  .sel-count {
+    font-weight: 600;
+    color: var(--brand-strong);
+  }
+  .sel-meta {
+    color: var(--text-2);
+    font-size: 12.5px;
+  }
+  .sel-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sel-close {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-2);
+  }
+
+  /* Table */
+  .list-wrap {
+    padding: 0 20px 16px;
+    position: relative;
+  }
+  table.files-list {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 13.5px;
+  }
+  .files-list th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 12.5px;
+    height: 34px;
+    color: var(--text-3);
+    padding: 0 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .files-list td {
+    height: 44px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-1);
+  }
+  .files-list th.r, .files-list td.r {
+    text-align: right;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .files-list td.w {
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .files-list tr.marked td {
+    background: var(--success-bg);
+  }
+  .files-list tr.hover td {
+    background: var(--bg-hover);
+  }
+  .files-list tr.marked.hover td {
+    background: #e2f3e6;
+  }
+  .win.dark .files-list tr.marked.hover td {
+    background: rgba(46, 161, 33, 0.2);
+  }
+  .files-list tr.selected td {
+    background: var(--brand-tint);
+  }
+  .files-list tr.hover td.w .agent-link {
+    color: var(--brand);
+    text-decoration: underline;
+  }
+  .name-cell {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .name-cell .fname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .writer-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .writer-cell span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Row actions cell */
+  td.col-act {
+    padding: 0 4px;
+    text-align: right;
+    overflow: visible;
+  }
+  .row-acts {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-3);
+    position: relative;
+  }
+  .icon-btn.hot {
+    color: var(--text-1);
+    background: var(--bg-hover-strong);
+  }
+  .icon-btn.brand {
+    color: var(--brand-strong);
+    background: rgba(51, 112, 255, 0.14);
+  }
+  .icon-btn.busy {
+    color: var(--brand);
+  }
+  .icon-btn.dim { opacity: 0; }
+
+  /* Tooltip mock */
+  .tip {
+    position: absolute;
+    bottom: 33px;
+    right: -4px;
+    background: #1f2329;
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 5px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+    z-index: 15;
+  }
+  .tip::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: 12px;
+    border: 4px solid transparent;
+    border-top-color: #1f2329;
+  }
+
+  /* Context menu mock */
+  .ctx-menu {
+    position: absolute;
+    width: 196px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 5px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    z-index: 15;
+    font-size: 13px;
+  }
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    color: var(--text-1);
+  }
+  .ctx-item.active {
+    background: var(--brand-tint);
+    color: var(--brand-strong);
+    font-weight: 500;
+  }
+  .ctx-item.danger { color: var(--error); }
+  .ctx-item .k {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .ctx-sep {
+    height: 1px;
+    background: var(--border-subtle);
+    margin: 4px 6px;
+  }
+
+  /* Spinner */
+  .spin {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    border: 2px solid var(--border);
+    border-top-color: var(--brand);
+    display: inline-block;
+  }
+
+  /* Subhead inside two-col frames */
+  .sub-fh {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sub-fh h3 {
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text-1);
+  }
+  .sub-cap {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #4b5563;
+  }
+
+  /* Decisions table */
+  .decisions {
+    background: #ffffff;
+    border: 1px solid #e2e5ea;
+    border-radius: 12px;
+    padding: 20px 24px;
+  }
+  .decisions h2 {
+    font-size: 17px;
+    font-weight: 650;
+    margin-bottom: 12px;
+  }
+  .q-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+  .q-card {
+    background: #f8f9fb;
+    border: 1px solid #e6e8ed;
+    border-radius: 10px;
+    padding: 14px 15px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .q-card h4 {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text-1);
+    margin-bottom: 7px;
+  }
+  .q-card .opt { margin-bottom: 5px; color: #3f4652; }
+  .q-card .opt b { color: var(--text-1); }
+  .rec {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    background: #dff3e4;
+    color: #166534;
+    padding: 0 5px;
+    border-radius: 4px;
+    margin-left: 3px;
+  }
+
+  /* SVG icons */
+  svg.ic {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  svg.ic.sm { width: 13.5px; height: 13.5px; }
+  svg.ic.lg { width: 17px; height: 17px; }
+  svg.ic.muted { color: var(--text-3); }
+  svg.ic.folder { color: var(--brand); }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="board-head">
+    <h1>Drive Web · Interactive File List Download</h1>
+    <p class="lede">
+      Today in <code>DrivePage.tsx</code>, downloading a file from the list requires opening the row's <code>⋯</code> menu (2 clicks) or opening the full-window viewer first.
+      Right-clicking a row triggers the browser's default menu, multi-selected rows have no batch download action, and search result rows have no actions at all.
+      This board proposes one-click row download, row right-click context menus, multi-select batch download, and search-row download — keeping the current layout and zero-memory browser streaming (<code>POST /drive/entries/:id/download-link</code>).
+    </p>
+  </div>
+
+  <!-- ① TODAY -->
+  <div class="section">
+    <div class="fh">
+      <span class="n">1</span>
+      <h2>Today (from screenshot)</h2>
+      <span class="tag red">2 clicks via ⋯ · no right-click · no multi-download</span>
+    </div>
+    <div class="frame-grid">
+      <div class="win">
+        <div class="files-head">
+          <div class="files-title">
+            <span class="p">Drive</span><span class="sep"> / </span><span class="p">Video</span><span class="sep"> / </span><span class="p">鬼灭之刃 游郭篇</span><span class="sep"> / </span>MKV
+          </div>
+          <div class="head-actions">
+            <div class="search-box"><i data-ic="search"></i>Search Drive</div>
+            <div class="btn"><i data-ic="folder-add"></i>New folder</div>
+            <div class="btn"><i data-ic="upload"></i>Upload</div>
+            <div class="btn pri"><i data-ic="robot"></i>Agents</div>
+          </div>
+        </div>
+        <div class="files-body">
+          <div class="files-tree">
+            <div class="tree-row"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">Drive</span></div>
+            <div class="tree-row" style="padding-left:18px"><span class="tw">▸</span><i data-ic="folder-muted"></i><span class="nm">App Store</span></div>
+            <div class="tree-row" style="padding-left:18px"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">Video</span></div>
+            <div class="tree-row" style="padding-left:30px"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">鬼灭之刃 游郭篇</span></div>
+            <div class="tree-row active" style="padding-left:42px"><span class="tw">▾</span><i data-ic="folder-brand"></i><span class="nm">MKV</span></div>
+            <div class="tree-row marked" style="padding-left:42px"><span class="tw">▸</span><i data-ic="folder-muted"></i><span class="nm">MP4</span><span class="mark-pill">New</span></div>
+          </div>
+          <div class="list-wrap">
+            <table class="files-list">
+              <colgroup>
+                <col><col style="width:225px"><col style="width:84px"><col style="width:82px"><col style="width:44px">
+              </colgroup>
+              <thead>
+                <tr><th>Name</th><th>Last written by</th><th class="r">Size</th><th class="r">Modified</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr class="marked hover">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E01.1080p.NowPlayer.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot-blue"></i><span class="agent-link">查找 App Store 上传截图</span></span></td>
+                  <td class="r">1.6 GB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act" style="position:relative">
+                    <span class="pin pin-abs" style="right:-12px;top:12px">a</span>
+                    <div class="row-acts"><span class="icon-btn"><i data-ic="more"></i></span></div>
+                  </td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E02.1080p.NowPlayer.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">842 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E09.1080p.NowPlayer.mkv</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">858 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E10.1080p.NowPlayer.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">860 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="side">
+        <h3>What's missing today</h3>
+        <ol>
+          <li><span class="pin">a</span><span>Hovering or selecting a file row reveals only <b>⋯</b>. Downloading a file takes <b>⋯ → Download</b> (2 clicks), or clicking the row opens the video viewer first (which can't decode <code>.mkv</code> in some browsers).</span></li>
+        </ol>
+        <p>Right-clicking a row opens the browser menu instead of Drive's menu. Selecting multiple rows with ⌘/Ctrl or Shift only attaches them to Drive Chat or drags to move — there is no batch download.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ② ROW QUICK DOWNLOAD + RIGHT-CLICK CONTEXT MENU -->
+  <div class="section">
+    <div class="fh">
+      <span class="n">2</span>
+      <h2>Single-file download: inline ↓ button + right-click menu</h2>
+      <span class="tag">Recommended</span>
+      <span class="tag blue">1-click download</span>
+      <span class="tag grey">keeps current row density</span>
+    </div>
+    <div class="frame-grid">
+      <div class="win">
+        <div class="files-head">
+          <div class="files-title">
+            <span class="p">Drive</span><span class="sep"> / </span><span class="p">Video</span><span class="sep"> / </span><span class="p">鬼灭之刃 游郭篇</span><span class="sep"> / </span>MKV
+          </div>
+          <div class="head-actions">
+            <div class="search-box"><i data-ic="search"></i>Search Drive</div>
+            <div class="btn"><i data-ic="folder-add"></i>New folder</div>
+            <div class="btn"><i data-ic="upload"></i>Upload</div>
+            <div class="btn pri"><i data-ic="robot"></i>Agents</div>
+          </div>
+        </div>
+        <div class="files-body" style="min-height:385px">
+          <div class="files-tree">
+            <div class="tree-row"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">Drive</span></div>
+            <div class="tree-row" style="padding-left:18px"><span class="tw">▸</span><i data-ic="folder-muted"></i><span class="nm">App Store</span></div>
+            <div class="tree-row" style="padding-left:18px"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">Video</span></div>
+            <div class="tree-row" style="padding-left:30px"><span class="tw">▾</span><i data-ic="folder-muted"></i><span class="nm">鬼灭之刃 游郭篇</span></div>
+            <div class="tree-row active" style="padding-left:42px"><span class="tw">▾</span><i data-ic="folder-brand"></i><span class="nm">MKV</span></div>
+            <div class="tree-row marked" style="padding-left:42px"><span class="tw">▸</span><i data-ic="folder-muted"></i><span class="nm">MP4</span><span class="mark-pill">New</span></div>
+          </div>
+          <div class="list-wrap">
+            <table class="files-list">
+              <colgroup>
+                <col><col style="width:215px"><col style="width:82px"><col style="width:76px"><col style="width:74px">
+              </colgroup>
+              <thead>
+                <tr><th>Name</th><th>Last written by</th><th class="r">Size</th><th class="r">Modified</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><div class="name-cell"><i data-ic="folder-brand"></i><span class="fname">Subtitles</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">—</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn dim"></span><span class="icon-btn" style="opacity:0.45"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="marked hover">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E01.1080p.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot-blue"></i><span class="agent-link">查找 App Store 上传截图</span></span></td>
+                  <td class="r">1.6 GB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act" style="position:relative">
+                    <span class="pin pin-abs" style="right:-12px;top:12px">a</span>
+                    <div class="row-acts">
+                      <span class="icon-btn brand" style="position:relative">
+                        <span class="tip" style="right:-6px;bottom:32px">Download</span>
+                        <i data-ic="download"></i>
+                      </span>
+                      <span class="icon-btn"><i data-ic="more"></i></span>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E02.1080p.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">842 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act" style="position:relative">
+                    <span class="pin pin-abs" style="right:-12px;top:12px">c</span>
+                    <div class="row-acts">
+                      <span class="icon-btn busy" title="Preparing download"><span class="spin"></span></span>
+                      <span class="icon-btn" style="opacity:0.5"><i data-ic="more"></i></span>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E09.1080p.mkv</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">858 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act">
+                    <div class="row-acts">
+                      <span class="icon-btn"><i data-ic="download"></i></span>
+                      <span class="icon-btn"><i data-ic="more"></i></span>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E10.1080p.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">860 MB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E11.1080p.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="w"><span class="writer-cell"><i data-ic="bot"></i><span>查找 App Store 上传截图</span></span></td>
+                  <td class="r">1.2 GB</td>
+                  <td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <!-- Right-click context menu positioned over row S03E09 -->
+            <div class="ctx-menu" style="left:285px;top:122px">
+              <span class="pin pin-abs" style="left:-11px;top:-10px">b</span>
+              <div class="ctx-item">Open</div>
+              <div class="ctx-item active"><i data-ic="download-sm"></i>Download</div>
+              <div class="ctx-item">Share link…</div>
+              <div class="ctx-sep"></div>
+              <div class="ctx-item">Rename</div>
+              <div class="ctx-item">Move to…</div>
+              <div class="ctx-item">New folder here</div>
+              <div class="ctx-sep"></div>
+              <div class="ctx-item danger">Move to Trash</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="side">
+        <h3>What this frame decides</h3>
+        <ol>
+          <li><span class="pin">a</span><span><b>Direct Download button on file rows</b>: hovering or selecting a file row reveals <code>↓</code> beside <code>⋯</code> (trailing column widens from <code>40px</code> to <code>72px</code>). Clicking <code>↓</code> calls <code>stopPropagation()</code> and starts the browser download immediately — no viewer, no menu. Folder rows keep only <code>⋯</code> (unless Q3 enables folder zip).</span></li>
+          <li><span class="pin">b</span><span><b>Right-click context menu</b>: right-clicking any row opens Drive's row menu at the cursor (as specified in <code>02-web</code> frame 2). On an unselected row, it selects that row first; on a row inside a multi-selection, it keeps the selection and opens the multi-row menu (frame 3).</span></li>
+          <li><span class="pin">c</span><span><b>In-flight feedback</b>: while <code>POST /drive/entries/:id/download-link</code> is minting the short-lived URL, <code>↓</code> briefly shows a spinner and disables repeat clicks until the browser takes over.</span></li>
+        </ol>
+        <p>Unselected, non-hovered rows stay visually quiet (no icon clutter across 50+ rows). Keyboard focus on the row action buttons also makes them visible (<code>:focus-visible</code>).</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ MULTI-SELECT BATCH DOWNLOAD (OPTION A vs OPTION B) -->
+  <div class="section">
+    <div class="fh">
+      <span class="n">3</span>
+      <h2>Multi-select download (⌘/Ctrl or Shift selection)</h2>
+      <span class="tag blue">compares Option A vs Option B</span>
+    </div>
+    <div class="frame-two-col">
+      <!-- Option A -->
+      <div>
+        <div class="sub-fh">
+          <h3>Option A · Contextual selection bar + multi-row menu</h3>
+          <span class="tag">Recommended</span>
+        </div>
+        <div class="win">
+          <div class="files-head" style="padding-bottom:10px">
+            <div class="files-title" style="font-size:16.5px">
+              <span class="p">Drive / Video / 鬼灭之刃 游郭篇 / </span>MKV
+            </div>
+            <div class="head-actions">
+              <div class="btn sm"><i data-ic="upload"></i>Upload</div>
+              <div class="btn sm pri"><i data-ic="robot"></i>Agents</div>
+            </div>
+          </div>
+          <!-- Selection Bar -->
+          <div class="sel-bar" style="position:relative">
+            <span class="pin pin-abs" style="left:-9px;top:-9px">a</span>
+            <span class="sel-count">3 selected</span>
+            <span class="sel-meta">· 3.3 GB</span>
+            <div class="sel-actions">
+              <span class="btn sm pri"><i data-ic="download-sm"></i>Download (3)</span>
+              <span class="btn sm">Move to…</span>
+              <span class="btn sm danger">Move to Trash</span>
+              <span class="sel-close" title="Clear selection"><i data-ic="close"></i></span>
+            </div>
+          </div>
+          <div class="list-wrap">
+            <table class="files-list">
+              <colgroup><col><col style="width:76px"><col style="width:68px"><col style="width:68px"></colgroup>
+              <thead><tr><th>Name</th><th class="r">Size</th><th class="r">Modified</th><th></th></tr></thead>
+              <tbody>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E01.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">1.6 GB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E02.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">842 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E03.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">844 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E04.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">834 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="sub-cap">
+          <span class="pin" style="width:18px;height:18px;font-size:10.5px;margin-right:4px">a</span>
+          Appears only when <b>2+ rows</b> are selected (⌘/Ctrl or Shift click). Shows count, total size, <b>Download (N)</b>, Move to…, Move to Trash, and ✕ to clear (Esc also clears). Keeps the breadcrumb and Agents button untouched. Right-clicking any selected row opens the same batch menu.
+        </div>
+      </div>
+
+      <!-- Option B -->
+      <div>
+        <div class="sub-fh">
+          <h3>Option B · Multi-row context menu only (no bar)</h3>
+          <span class="tag grey">zero layout shift</span>
+        </div>
+        <div class="win" style="overflow:visible">
+          <div class="files-head" style="padding-bottom:10px;border-radius:12px 12px 0 0">
+            <div class="files-title" style="font-size:16.5px">
+              <span class="p">Drive / Video / 鬼灭之刃 游郭篇 / </span>MKV
+            </div>
+            <div class="head-actions">
+              <div class="btn sm"><i data-ic="upload"></i>Upload</div>
+              <div class="btn sm pri"><i data-ic="robot"></i>Agents</div>
+            </div>
+          </div>
+          <div class="list-wrap" style="padding-top:4px">
+            <table class="files-list">
+              <colgroup><col><col style="width:76px"><col style="width:68px"><col style="width:68px"></colgroup>
+              <thead><tr><th>Name</th><th class="r">Size</th><th class="r">Modified</th><th></th></tr></thead>
+              <tbody>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E01.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">1.6 GB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E02.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">842 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn hot"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E03.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">844 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E04.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">834 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+                <tr class="marked">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E05.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">835 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="ctx-menu" style="right:28px;top:114px;width:205px">
+              <span class="pin pin-abs" style="left:-11px;top:-10px">b</span>
+              <div class="ctx-item active"><i data-ic="download-sm"></i>Download 3 files</div>
+              <div class="ctx-item">Move 3 items to…</div>
+              <div class="ctx-sep"></div>
+              <div class="ctx-item danger">Move 3 items to Trash</div>
+            </div>
+          </div>
+        </div>
+        <div class="sub-cap">
+          <span class="pin" style="width:18px;height:18px;font-size:10.5px;margin-right:4px">b</span>
+          No extra bar appears above the table, so rows never shift vertically. Batch download lives inside right-click and any selected row's <code>⋯</code> menu. Less discoverable than Option A if users don't expect right-click on web.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ④ SEARCH RESULTS + DARK MODE -->
+  <div class="section">
+    <div class="fh">
+      <span class="n">4</span>
+      <h2>Search results list &amp; Dark mode verification</h2>
+      <span class="tag">parity across list views</span>
+    </div>
+    <div class="frame-two-col">
+      <!-- Search results -->
+      <div>
+        <div class="sub-fh">
+          <h3>Search Drive results</h3>
+          <span class="tag blue">download without leaving search</span>
+        </div>
+        <div class="win">
+          <div class="files-head" style="padding-bottom:10px">
+            <div class="files-title" style="font-size:16.5px">Drive</div>
+            <div class="head-actions">
+              <div class="search-box active" style="width:240px"><i data-ic="search"></i>S03E0</div>
+              <div class="btn sm"><i data-ic="upload"></i>Upload</div>
+            </div>
+          </div>
+          <div class="list-wrap">
+            <table class="files-list">
+              <colgroup><col><col style="width:185px"><col style="width:74px"><col style="width:72px"></colgroup>
+              <thead><tr><th>Name</th><th>Folder</th><th class="r">Size</th><th></th></tr></thead>
+              <tbody>
+                <tr class="hover">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...Yuukaku-hen.2021.S03E01.1080p.mkv</span></div></td>
+                  <td class="w">Drive/Video/鬼灭之刃 游郭篇/MKV</td>
+                  <td class="r">1.6 GB</td>
+                  <td class="col-act" style="position:relative">
+                    <span class="pin pin-abs" style="right:-12px;top:12px">a</span>
+                    <div class="row-acts">
+                      <span class="icon-btn brand"><i data-ic="download"></i></span>
+                      <span class="icon-btn"><i data-ic="more"></i></span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...Yuukaku-hen.2021.S03E02.1080p.mkv</span></div></td>
+                  <td class="w">Drive/Video/鬼灭之刃 游郭篇/MKV</td>
+                  <td class="r">842 MB</td>
+                  <td class="col-act"></td>
+                </tr>
+                <tr>
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...Yuukaku-hen.2021.S03E01.1080p.mp4</span></div></td>
+                  <td class="w">Drive/Video/鬼灭之刃 游郭篇/MP4</td>
+                  <td class="r">612 MB</td>
+                  <td class="col-act"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="sub-cap">
+          <span class="pin" style="width:18px;height:18px;font-size:10.5px;margin-right:4px">a</span>
+          Today the search table has no action column, so you have to click a hit to navigate to its folder before downloading. Adding <code>↓</code> and <code>⋯</code> (plus right-click) lets you download directly from search results.
+        </div>
+      </div>
+
+      <!-- Dark mode -->
+      <div>
+        <div class="sub-fh">
+          <h3>Dark mode · hover, selected &amp; selection bar</h3>
+          <span class="tag grey">token contrast check</span>
+        </div>
+        <div class="win dark">
+          <div class="files-head" style="padding-bottom:10px">
+            <div class="files-title" style="font-size:16.5px">
+              <span class="p">Drive / Video / 鬼灭之刃 游郭篇 / </span>MKV
+            </div>
+            <div class="head-actions">
+              <div class="btn sm pri"><i data-ic="robot"></i>Agents</div>
+            </div>
+          </div>
+          <div class="sel-bar">
+            <span class="sel-count">2 selected</span>
+            <span class="sel-meta">· 2.4 GB</span>
+            <div class="sel-actions">
+              <span class="btn sm pri"><i data-ic="download-sm"></i>Download (2)</span>
+              <span class="btn sm">Move to…</span>
+              <span class="sel-close"><i data-ic="close"></i></span>
+            </div>
+          </div>
+          <div class="list-wrap">
+            <table class="files-list">
+              <colgroup><col><col style="width:76px"><col style="width:68px"><col style="width:72px"></colgroup>
+              <thead><tr><th>Name</th><th class="r">Size</th><th class="r">Modified</th><th></th></tr></thead>
+              <tbody>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E01.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">1.6 GB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="selected">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E02.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">842 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn brand"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+                <tr class="marked hover">
+                  <td><div class="name-cell"><i data-ic="video"></i><span class="fname">...S03E03.1080p.NowPlayer.WEB-DL.mkv</span><span class="mark-pill">Moved</span></div></td>
+                  <td class="r">844 MB</td><td class="r">Dec 4</td>
+                  <td class="col-act"><div class="row-acts"><span class="icon-btn"><i data-ic="download"></i></span><span class="icon-btn"><i data-ic="more"></i></span></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="sub-cap">
+          All tokens reuse existing <code>--brand-tint</code>, <code>--brand-border</code>, <code>--brand-strong</code>, and <code>--bg-hover-strong</code> vars — no dark-mode special cases needed.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DECISIONS -->
+  <div class="decisions">
+    <h2>Decisions to confirm before coding</h2>
+    <div class="q-grid">
+      <div class="q-card">
+        <h4>Q1 · Row action</h4>
+        <div class="opt"><b>A.</b> Inline <code>↓</code> beside <code>⋯</code> on hover/selection + right-click menu <span class="rec">Rec</span></div>
+        <div class="opt"><b>B.</b> Keep only <code>⋯</code> + right-click menu (no inline <code>↓</code> icon)</div>
+      </div>
+      <div class="q-card">
+        <h4>Q2 · Multi-select UI</h4>
+        <div class="opt"><b>A.</b> Contextual selection bar above list + multi-row menu <span class="rec">Rec</span></div>
+        <div class="opt"><b>B.</b> Multi-row right-click / <code>⋯</code> menu only (no bar)</div>
+      </div>
+      <div class="q-card">
+        <h4>Q3 · Multi-file &amp; folders</h4>
+        <div class="opt"><b>A.</b> Staggered individual browser downloads (files only, zero server change; best for multi-GB videos) <span class="rec">Rec</span></div>
+        <div class="opt"><b>B.</b> Add server streaming-ZIP endpoint (single <code>.zip</code> for multi-select &amp; folders)</div>
+      </div>
+      <div class="q-card">
+        <h4>Q4 · Search results</h4>
+        <div class="opt"><b>A.</b> Add <code>↓</code>, <code>⋯</code>, and right-click to Search Drive rows too <span class="rec">Rec</span></div>
+        <div class="opt"><b>B.</b> Main folder list only</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  search: `<svg class="ic sm muted" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  'folder-add': `<svg class="ic sm" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>`,
+  upload: `<svg class="ic sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  robot: `<svg class="ic sm" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></svg>`,
+  'folder-muted': `<svg class="ic muted" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  'folder-brand': `<svg class="ic folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  video: `<svg class="ic muted" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>`,
+  bot: `<svg class="ic sm muted" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2.5"/><path d="M12 3v4M9 13h.01M15 13h.01"/></svg>`,
+  'bot-blue': `<svg class="ic sm" style="color:var(--brand)" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2.5"/><path d="M12 3v4M9 13h.01M15 13h.01"/></svg>`,
+  download: `<svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  'download-sm': `<svg class="ic sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  more: `<svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+  close: `<svg class="ic sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+};
+document.querySelectorAll('i[data-ic]').forEach((el) => {
+  el.outerHTML = ICONS[el.getAttribute('data-ic')] || '';
+});
+</script>
+</body>
+</html>

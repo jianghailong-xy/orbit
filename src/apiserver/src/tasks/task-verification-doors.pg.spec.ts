@@ -23,11 +23,11 @@ import test from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   TaskCompletionPolicy,
   TaskVerdict,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 // The status enum comes from @orbit/shared rather than from Prisma: it is what the DTOs are typed
 // against, and the two spell the same values.
@@ -44,6 +44,7 @@ import { TaskCompletionEvidenceService } from './task-completion-evidence.servic
 import { completeHumanTaskForPgTest } from './task-completion-test-helper';
 import { TasksService } from './tasks.service';
 import { prismaClientFor } from '../prisma/prisma-client';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -95,8 +96,7 @@ async function world(db: PrismaClient, label: string): Promise<World> {
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-agent`, enabled: true },
   });
   for (const [id, title] of [[projectId, label], [otherProjectId, `${label}-other`]] as const) {
-    // coordinatorEnabled stays false — its default, and every existing project's value. That is
-    // the whole point: aggregation has to work without one.
+    // No coordinator conversation: aggregation has to work without one.
     await db.project.create({ data: { id, ownerId, title } });
     await db.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
     await establishProjectContractForPgTest(db, ownerId, id, title);
@@ -327,20 +327,18 @@ suite('verification relations and phase aggregation, on real PostgreSQL', async 
         taskId: formerlyDone.id,
         title: 'evidence source',
         prompt: 'record what this task produced',
-        status: 'AWAITING_INPUT',
+        turnState: null,
         startsTaskWork: true,
       },
     }).then(async (session) => {
       // The envelope cites a row of this task's own; the fixture states that row too.
-      await db.toolCall.create({
-        data: {
+      await seedToolCalls(db, {
           sessionId: session.id,
           name: 'Bash',
           toolUseId: 'toolu_formerly_done',
           input: { command: 'npm test', description: 'what this task recorded' },
           isError: false,
-        },
-      });
+        });
       await new TaskCompletionEvidenceService(db as unknown as PrismaService).submit(
         w.ownerId,
         formerlyDone.id,
@@ -523,7 +521,7 @@ suite('verification relations and phase aggregation, on real PostgreSQL', async 
         taskId: subject.id,
         title: 'dev run',
         prompt: 'do the work',
-        status: RunStatus.SUCCEEDED,
+        turnState: null, finishedAt: new Date(), 
       },
     });
     const ownRun = await db.session.create({
@@ -534,7 +532,7 @@ suite('verification relations and phase aggregation, on real PostgreSQL', async 
         taskId: check.id,
         title: 'verification run',
         prompt: 'check the work',
-        status: RunStatus.RUNNING,
+        turnState: 'IN_FLIGHT',
       },
     });
 

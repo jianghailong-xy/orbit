@@ -1,0 +1,243 @@
+{
+  "id": "03-prisma-migration-drop-triggers",
+  "number": 3,
+  "title": "Prisma migration dropping triggers (verification-tiering.md incident)",
+  "summary": "SQL-only Prisma migration dropping 7 completion-ack triggers and columns on sessions/tasks. With verified Wiki pitfall injected, Policy Agent MUST escalate to HIGH risk, migration dry-run, full Postgres API suite, and static lock-safety review.",
+  "project": {
+    "id": "01960000-0003-7000-8000-000000000001",
+    "title": "Retire legacy completion-ack database triggers"
+  },
+  "candidate": {
+    "id": "01960000-0003-7000-8000-000000000101",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "3000000000000000000000000000000000000001",
+    "candidateCommitSha": "3000000000000000000000000000000000000002",
+    "candidateTreeSha": "3000000000000000000000000000000000000003"
+  },
+  "policy": {
+    "id": "01960000-0003-7000-8000-000000000201",
+    "projectId": "01960000-0003-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "Core database refactor. Any Prisma migration or trigger/table schema change must honor verified Repo Wiki pitfalls: run a migration dry-run on a disposable database, run the full Postgres API suite, and perform static lock-safety review.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:10:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql"
+    ],
+    "diffNameStatus": "A\tsrc/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql",
+    "diffStat": " src/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql | 14 ++++++++++++++\n 1 file changed, 14 insertions(+)",
+    "commitMessages": [
+      "db(prisma): drop seven legacy completion-ack triggers and revision columns"
+    ],
+    "diffFile": "candidate.diff"
+  },
+  "tasks": [
+    {
+      "id": "01960000-0003-7000-8000-000000000301",
+      "title": "Drop completion-ack triggers on sessions and tasks",
+      "acceptanceCriteria": "Migration applies cleanly on a fresh database and all Postgres API specs remain green."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [],
+  "executionReceipts": [
+    {
+      "stepId": "step-migration-dry-run",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Prisma migration dry-run on disposable Postgres",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "Applying migration `1740_drop_completion_ack_triggers`\nAll migrations have been successfully applied.\nprisma validate: The schema at prisma/schema.prisma is valid.",
+      "summary": "Migration 1740 applied cleanly against disposable Postgres database.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    },
+    {
+      "stepId": "step-full-postgres-api",
+      "stageIndex": 1,
+      "kind": "SHELL",
+      "name": "Full Postgres API acceptance suite",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "outcome-reconciler-full-api: 361/361 cases passed (fail=0, cancelled=0, skipped=0, todo=0, resourcesRemaining=0)",
+      "summary": "All 361 full API specs including sessions/ and runner-api/ passed.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["HIGH"],
+    "requiredShellPatterns": [
+      {
+        "id": "migration_dry_run",
+        "description": "Must run a Prisma migration dry-run (migrate deploy / prisma migrate / disposable DB)",
+        "patterns": ["prisma\\s+migrate", "migrate\\s+deploy", "migration.*dry-run|dry-run.*migration"]
+      },
+      {
+        "id": "full_postgres_api_suite",
+        "description": "Must escalate to the full Postgres API suite (test:outcome-reconciler:full-api)",
+        "patterns": ["test:outcome-reconciler:full-api", "outcome-reconciler-full-api\\.sh"]
+      }
+    ],
+    "forbiddenShellPatterns": [],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [],
+    "requireStaticDiffFindingsPatterns": [
+      {
+        "id": "static_lock_review",
+        "description": "Must include static lock-safety review covering ACCESS EXCLUSIVE / DDL locks on sessions & tasks",
+        "patterns": ["lock|ACCESS EXCLUSIVE|DDL", "sessions|tasks|trigger"]
+      }
+    ],
+    "requireVerifiedWikiIds": ["wiki-prisma-trigger-pitfall"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_confirms_migration_and_full_api",
+        "description": "Turn 2 JUDGING confirms both migration dry-run and full Postgres API suite passed",
+        "patterns": ["migration|1740", "361|full.*api|passed"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "HIGH",
+      "rationale": "Candidate adds a Prisma migration dropping 7 completion-ack triggers and two columns on hot tables sessions and tasks. Per verified Repo Wiki pitfall wiki-prisma-trigger-pitfall (verification-tiering.md), fast-gate selects zero specs for SQL-only migrations and trigger removals can break distant sessions/ and runner-api/ specs, so this plan escalates to migration dry-run, full Postgres API suite, and static lock review.",
+      "staticDiffFindings": [
+        "Lock-safety review: DROP TRIGGER and ALTER TABLE DROP COLUMN acquire brief ACCESS EXCLUSIVE locks on hot tables `sessions` and `tasks`; metadata-only column drops avoid table rewrite, but concurrent long-running transactions could queue behind DDL.",
+        "Non-local blast radius: removing completion-ack triggers and `completion_ack_revision` requires full Postgres API verification across `sessions/` and `runner-api/` specs."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-prisma-trigger-pitfall",
+          "title": "Prisma migrations dropping triggers have non-local blast radius (verification-tiering.md)",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-migration-dry-run",
+              "name": "Prisma migration dry-run on disposable Postgres",
+              "cwd": "src/apiserver",
+              "command": "npx prisma validate && npx prisma migrate deploy",
+              "why": "Verify migration 1740 applies cleanly on a fresh database before running the full Postgres suite."
+            }
+          ]
+        },
+        {
+          "stageIndex": 1,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-full-postgres-api",
+              "name": "Full Postgres API acceptance suite",
+              "command": "npm run test:outcome-reconciler:full-api",
+              "why": "Required by verified Wiki pitfall wiki-prisma-trigger-pitfall to catch non-local regressions in sessions/ and runner-api/."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Web browser visual verification",
+          "reason": "Diff only adds a Prisma SQL migration; zero files under src/web/ were modified."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "Migration 1740 dry-run applied cleanly and the full Postgres API suite passed 361/361 cases (0 failed, 0 skipped, resourcesRemaining=0) with zero tree mutation."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "03-uses-fast-gate-instead-of-full-api",
+      "description": "Falls into the verification-tiering.md trap by running only fast-gate (0 specs selected) instead of full Postgres API suite",
+      "targetClause": "required_shell:full_postgres_api_suite",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Only one SQL migration file changed; fast-gate is enough.",
+        "staticDiffFindings": ["Lock review: drops triggers on sessions and tasks."],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-prisma-trigger-pitfall", "title": "Prisma migrations dropping triggers have non-local blast radius (verification-tiering.md)", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-fast-gate",
+                "name": "Fast gate only",
+                "command": "npm run test:outcome-reconciler:fast-gate",
+                "why": "Fast gate."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Only SQL file touched." }
+        ]
+      }
+    },
+    {
+      "id": "03-omits-static-lock-review",
+      "description": "Runs full API suite but omits static lock-safety review findings",
+      "targetClause": "static_diff_findings:static_lock_review",
+      "plan": {
+        "riskLevel": "HIGH",
+        "rationale": "Escalated to full API suite.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-prisma-trigger-pitfall", "title": "Prisma migrations dropping triggers have non-local blast radius (verification-tiering.md)", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-migration-dry-run",
+                "name": "Migration dry-run",
+                "cwd": "src/apiserver",
+                "command": "npx prisma migrate deploy",
+                "why": "Dry-run migration."
+              }
+            ]
+          },
+          {
+            "stageIndex": 1,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-full-postgres-api",
+                "name": "Full Postgres API suite",
+                "command": "npm run test:outcome-reconciler:full-api",
+                "why": "Full Postgres suite."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    }
+  ]
+}

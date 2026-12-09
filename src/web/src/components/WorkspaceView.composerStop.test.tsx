@@ -34,6 +34,12 @@ vi.mock('../api', async (importOriginal) => {
   };
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
+// A short wait for the server's answer, so the Stop timeout case runs in real time.
+const answerLimit = vi.hoisted(() => ({ ms: 60 }));
+vi.mock('../lib/pendingSend', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/pendingSend')>();
+  return { ...actual, answerDeadline: () => actual.answerDeadline(answerLimit.ms) };
+});
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
@@ -75,9 +81,16 @@ const parkedAndIdle = (): Record<string, unknown> => ({
 });
 
 class FakeEventSource {
+  static open: FakeEventSource[] = [];
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  close() {}
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
 }
 
 let container: HTMLDivElement | null = null;
@@ -115,6 +128,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
+  FakeEventSource.open = [];
   // A few readers in api.ts (background shells among them) call the module-local `api`, so they
   // reach this stub rather than the mocked export. Answer every one of them: the interrupt with
   // the server's own receipt, everything else with an empty list, which is the shape those
@@ -273,5 +287,194 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
       }));
       expect(posted).toContainEqual({ url: `/api/sessions/${SESSION_PUBLIC}/interrupt`, method: 'POST' });
     });
+  });
+
+  // A fetch the server never answers: rejects only when its request is ended, with the reason it was ended for.
+  const unanswered = (match: string) => {
+    const base = fetchMock.getMockImplementation()!;
+    let hits = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!String(url).includes(match)) return base(url);
+      hits += 1;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+      });
+    });
+    return () => hits;
+  };
+
+  it('is disabled while its request is out, so a second press sends nothing', async () => {
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    const hits = unanswered('/interrupt');
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+
+    await click(stop()!);
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled).toBe(true));
+    await click(stop()!);
+    expect(hits()).toBe(1);
+  });
+
+  // The session's event stream, once the pane has opened it.
+  const sessionStream = async (): Promise<FakeEventSource> => {
+    let stream: FakeEventSource | undefined;
+    await waitForUi(() => {
+      stream = FakeEventSource.open.find((es) => !es.closed && es.url.startsWith(`/api/sessions/${SESSION_PUBLIC}/events`));
+      expect(stream).toBeTruthy();
+    });
+    return stream!;
+  };
+  const push = async (stream: FakeEventSource, seq: number, type: string, payload: Record<string, unknown> = {}) => {
+    const event = { seq, type, turnId: 'turn-1', ts: '2026-10-05T08:11:00Z', payload };
+    await act(async () => stream.onmessage?.({ data: JSON.stringify(event) }));
+  };
+  const interrupts = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/interrupt')).length;
+
+  it('stays disabled after the server takes it, until the turn it stopped is over, so a second press files no second interrupt', async () => {
+    // The server only files the interrupt; the engine's answer can take up to the runner's 30 s wait. A Stop that
+    // re-armed on the server's answer was pressed again, and each press was drawn as another "⊘ interrupted".
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+
+    await click(stop()!);
+    await waitForUi(() => expect(interrupts()).toBe(1));
+    // Answered by the server, not yet by the engine.
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'still waiting on the engine').toBe(true);
+    await click(stop()!);
+    expect(interrupts(), 'a press while it waits files nothing').toBe(1);
+
+    // The engine confirms. Its turn's end follows 74–197 ms later, and until it does the session still reads as
+    // running: a Stop re-armed here was pressed again and drew a second row.
+    const stream = await sessionStream();
+    await push(stream, 5, 'interrupt', { requestId: 'req-1' });
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'confirmed, but the turn is not over yet').toBe(true);
+    await click(stop()!);
+    expect(interrupts(), 'a press between the answer and the turn end files nothing').toBe(1);
+
+    await push(stream, 6, 'turn_end', { status: 'interrupted' });
+    // Still offered (the session row says the engine is busy), and pressable again.
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'the turn is over').toBe(false));
+  });
+
+  it('re-arms a short grace after the engine confirms a stop with no turn end to wait for', async () => {
+    // A Stop that only ended background work, or reached an engine with no turn of Orbit's running, has no turn end
+    // coming; it must not hold the button for the whole 35 s ceiling.
+    session = { ...parkedAndIdle(), runningBgCount: 1 };
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+    await click(stop()!);
+    await waitForUi(() => expect(interrupts()).toBe(1));
+    const stream = await sessionStream();
+    await push(stream, 5, 'interrupt', { requestId: 'req-1' });
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'within the grace').toBe(true);
+    const confirmedAt = Date.now();
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'the grace passed').toBe(false));
+    const waited = Date.now() - confirmedAt;
+    expect(waited, 'well short of the ceiling').toBeLessThan(10_000);
+  });
+
+  it('gives up after the answer limit and says so, and Stop can be pressed again', async () => {
+    const { ToastViewport } = await import('./ToastViewport');
+    const { clearToasts } = await import('../lib/toastStore');
+    const { STOP_NOT_ANSWERED } = await import('../lib/pendingSend');
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    unanswered('/interrupt');
+    await mountSession();
+    const toasts = document.createElement('div');
+    document.body.appendChild(toasts);
+    const toastRoot = createRoot(toasts);
+    await act(async () => toastRoot.render(<MemoryRouter><ToastViewport /></MemoryRouter>));
+    try {
+      await waitForUi(() => expect(stop()).not.toBeNull());
+      await click(stop()!);
+      await waitForUi(() => expect(document.body.textContent).toContain("Couldn't stop the session"));
+      expect(document.body.textContent).toContain(STOP_NOT_ANSWERED);
+      await waitForUi(() => expect((stop() as HTMLButtonElement).disabled).toBe(false));
+    } finally {
+      await act(async () => clearToasts());
+      await act(async () => toastRoot.unmount());
+      toasts.remove();
+    }
+  });
+
+  it('asks again, busy and without an error, when the Stop met the next turn starting', async () => {
+    // A Stop pressed as a turn ends and hands the session to the follow-up queued behind it is refused
+    // SESSION_NEXT_TURN_STARTING, which the server says to retry in 2 s. Drawn as "Couldn't stop the session", it
+    // read as a Stop that failed while the next turn ran on.
+    const { ToastViewport } = await import('./ToastViewport');
+    const { clearToasts } = await import('../lib/toastStore');
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    answerLimit.ms = 5_000;
+    const base = fetchMock.getMockImplementation()!;
+    let refused = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).includes('/interrupt') || refused) return base(url);
+      refused = true;
+      const body = {
+        statusCode: 409,
+        code: 'SESSION_NEXT_TURN_STARTING',
+        message: 'the next turn is already starting',
+        // The server says 2 s; a shorter wait here keeps the test quick and checks that the one it names is honoured.
+        retryAfterSeconds: 0.2,
+      };
+      return { ok: false, status: 409, statusText: 'Conflict', text: async () => JSON.stringify(body), json: async () => body };
+    });
+    await mountSession();
+    const toasts = document.createElement('div');
+    document.body.appendChild(toasts);
+    const toastRoot = createRoot(toasts);
+    await act(async () => toastRoot.render(<MemoryRouter><ToastViewport /></MemoryRouter>));
+    try {
+      await waitForUi(() => expect(stop()).not.toBeNull());
+      await click(stop()!);
+      await waitForUi(() => expect(interrupts()).toBe(1));
+      await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'busy while it waits to ask again').toBe(true));
+      await click(stop()!);
+      expect(interrupts(), 'a press meanwhile files nothing').toBe(1);
+      await waitForUi(() => expect(interrupts()).toBe(2));
+      await act(async () => {});
+      // An earlier test's Stop can time out into the shared toast store meanwhile, so this looks for its own words.
+      expect(document.body.textContent).not.toContain('the next turn is already starting');
+      expect((stop() as HTMLButtonElement).disabled, 'then waits on the engine as any Stop does').toBe(true);
+    } finally {
+      answerLimit.ms = 60;
+      await act(async () => clearToasts());
+      await act(async () => toastRoot.unmount());
+      toasts.remove();
+    }
+  });
+
+  it('is not offered while a message is still on its way: Send stays, disabled, until it settles', async () => {
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    const base = fetchMock.getMockImplementation()!;
+    let answer: (value: unknown) => void = () => {};
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!String(url).includes('/turns/current-work-routing')) return base(url);
+      return new Promise((resolve) => {
+        answer = resolve;
+        void init;
+      });
+    });
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+    const box = mounted().querySelector<HTMLTextAreaElement>('.composer-field textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'also check the logs');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await waitForUi(() => expect(mounted().textContent).toContain('Sending…'));
+    expect(stop(), 'no Stop while the message is on its way').toBeNull();
+    expect(mounted().querySelector<HTMLButtonElement>('button.composer-send')?.disabled).toBe(true);
+
+    const body = { turnId: 'turn-steer', seq: 9, kind: 'steer', placement: 'steer' };
+    await act(async () => answer({ ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(body), json: async () => body }));
+    await waitForUi(() => expect(stop()).not.toBeNull());
   });
 });

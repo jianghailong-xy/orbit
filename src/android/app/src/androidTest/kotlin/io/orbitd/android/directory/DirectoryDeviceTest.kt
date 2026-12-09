@@ -40,6 +40,7 @@ class DirectoryDeviceTest {
     private val folderId = "347en66xizlGSG9a6Nej5"
     @Volatile private var completed = false
     @Volatile private var forbiddenDirectory = false
+    @Volatile private var waitingQuestion = false
 
     @Test fun keyboardDirectoryFoldersSearchAndSystemBack() {
         val report = android.os.Bundle().apply { putString("a05_pid", android.os.Process.myPid().toString()) }
@@ -72,8 +73,10 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("Research").performClick()
                 directoryScrollTo("Review navigation")
                 capture("folder")
-                // The bar's ⋯ (iOS `folderMenu`): the folder's own dialog. Not in the shell tests: a dialog holding a text field never settles in Robolectric.
-                compose.onNodeWithContentDescription("Folder actions").performClick()
+                // The bar's ≡ (iOS `folderMenu`) ends with Rename…: the folder's own dialog. Not in the shell tests: a dialog holding a text
+                // field never settles in Robolectric.
+                compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+                compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).performClick()
                 compose.waitUntil(5_000) { compose.onAllNodes(hasText("Folder options") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
                 compose.waitForIdle()
@@ -109,6 +112,29 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("Review").assertIsDisplayed() // the search survived
                 compose.onNodeWithContentDescription("Clear").performClick()
                 compose.onNodeWithText("Research").performClick()
+                // A question this session asked still waits on the owner: Complete asks first, and Keep it open sends nothing.
+                waitingQuestion = true
+                val store = io.orbitd.android.cards.OwnerRequestStore.of(app.session, (app.session.state.value as AuthState.SignedIn).handle, app.processScope)
+                store.load(io.orbitd.android.cards.OwnerRequestStore.OPEN)
+                compose.waitUntil(10_000) { store.state.value.open.isNotEmpty() }
+                compose.onNode(hasRowMenu("Options for Review navigation")).performScrollTo().openRowMenu()
+                compose.onNodeWithText("Complete", useUnmergedTree = true).performScrollTo().performClick()
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("This session has a question waiting on you").assertIsDisplayed()
+                // The row menu's dialog fades out as this one fades in: capture once it is gone and the UI is idle.
+                compose.waitUntil(10_000) { compose.onAllNodes(hasText("Move to Trash")).fetchSemanticsNodes().isEmpty() }
+                compose.onNodeWithText("Rename…").assertDoesNotExist()
+                compose.waitForIdle()
+                instrumentation.uiAutomation.waitForIdle(500, 5_000)
+                SystemClock.sleep(500)
+                capture("complete-ask")
+                compose.onNodeWithText("Keep it open").performClick()
+                compose.waitForIdle()
+                assertFalse(completed)
+                assertFalse(apiCalls.contains("POST /api/sessions/$sessionId/complete"))
+                waitingQuestion = false
+                store.load(io.orbitd.android.cards.OwnerRequestStore.OPEN)
+                compose.waitUntil(10_000) { store.state.value.open.isEmpty() }
                 compose.onNode(hasRowMenu("Options for Review navigation")).performScrollTo().openRowMenu()
                 compose.onNodeWithText("Complete", useUnmergedTree = true).performScrollTo().performClick()
                 compose.waitUntil(10_000) {
@@ -164,14 +190,14 @@ class DirectoryDeviceTest {
                 }
                 compose.waitForIdle()
                 instrumentation.uiAutomation.waitForIdle(500, 5_000)
-                compose.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("drawer:settings").assertIsDisplayed()
                 capture("drawer-swipe")
                 key(KeyEvent.KEYCODE_BACK)
-                compose.onNodeWithText("Settings").assertIsNotDisplayed()
+                compose.onNodeWithTag("drawer:settings").assertIsNotDisplayed()
                 compose.onNodeWithText("Research").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Back").assertDoesNotExist()
                 compose.onNodeWithContentDescription("Open navigation").performClick()
-                compose.onNodeWithText("Settings").performScrollTo().performClick()
+                compose.onNodeWithTag("drawer:settings").performClick()
                 // Settings opens on the account it is signed in as, once its read answers (A13's page has no "Signed in" line).
                 compose.waitUntil(15_000) { compose.onAllNodesWithText("Directory fixture").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("Directory fixture").assertIsDisplayed()
@@ -259,6 +285,7 @@ class DirectoryDeviceTest {
                 "/api/sessions/$sessionId", "/api/sessions/01a0cca7-8609-70ed-a0e2-d4b55b832b60" -> session
                 "/api/sessions/$sessionId/complete" -> { completed = true; "{}" }
                 "/api/events" -> return heartbeatStream()
+                "/api/owner-requests" -> if (waitingQuestion) """{"requests":[{"id":"34Question0000000001","kind":"DECISION","state":"PENDING","title":"Which dataset?","askedBySessionId":"$sessionId","createdAt":"2026-10-01T08:00:00Z","expiresAt":null}]}""" else """{"requests":[]}"""
                 else -> when {
                     path.endsWith("/events/page") -> """{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0}"""
                     path.endsWith("/events") -> return heartbeatStream()

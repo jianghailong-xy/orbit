@@ -239,7 +239,7 @@ func TestV2ProgressNamesTheLocalLockWaitAndThePrepareStep(t *testing.T) {
 
 	check := IntegrationCheckSpec{Name: "MERGE_CHECK", Command: "exit 0", ExpectedExitCode: 0, TimeoutSeconds: 60}
 	job := v2Job(r, "task/steps", "project/line", check)
-	root, err := git(r.work, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 	if err != nil {
 		t.Fatalf("rev-parse: %v", err)
 	}
@@ -260,6 +260,20 @@ func TestV2ProgressNamesTheLocalLockWaitAndThePrepareStep(t *testing.T) {
 	if waiting.Phase != "FETCH" {
 		t.Fatalf("the local lock wait was reported in phase %q, want FETCH", waiting.Phase)
 	}
+	// A wait can last hours behind another job's hung check (2026-11-19): every periodic report
+	// through it still names the step, so the control plane reads it as waiting, not fetching.
+	cp.waitForReport(t, "WAITING_LOCAL_LOCK on three ticks", func(IntegrationJobProgressRequest) bool {
+		reports, _, _, _ := cp.snapshot()
+		waits := 0
+		for _, report := range reports {
+			if report.Step != "WAITING_LOCAL_LOCK" || report.Phase != "FETCH" {
+				t.Errorf("a report during the wait said phase %q step %q", report.Phase, report.Step)
+				return true
+			}
+			waits++
+		}
+		return waits >= 3
+	})
 	held.Unlock()
 	preparing := cp.waitForReport(t, "PREPARE", func(report IntegrationJobProgressRequest) bool {
 		return report.Step == "PREPARE"
@@ -375,7 +389,7 @@ func TestV2StopEndsTheJobWithoutPushing(t *testing.T) {
 			if !sawStop {
 				t.Fatalf("reports = %+v, want the job to have reported its check", reports)
 			}
-			root, err := git(r.work, "rev-parse", "--show-toplevel")
+			root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 			if err != nil {
 				t.Fatalf("rev-parse: %v", err)
 			}
@@ -531,6 +545,39 @@ func TestV2PushWaitsForAClearAnswer(t *testing.T) {
 		}
 		if !sawPushReport {
 			t.Fatal("no synchronous PUSH report was sent")
+		}
+	})
+	t.Run("an ALREADY_LANDED main sync asks the same way", func(t *testing.T) {
+		// J-S3's push of the main sync its answer rests on goes through the same boundary: the task's
+		// branch is already in main by another route, and the line, behind main, would take the sync.
+		r, cp, transport := run(t, "sync-cancel")
+		r.checkout("main")
+		mustRun(t, r.work, "git", "merge", "--quiet", "--no-ff", "-m", "batch merge", "task/sync-cancel")
+		r.push("main")
+		before := r.originRev("refs/heads/project/line")
+		pushes := watchIntegrationPush(t)
+		job := v2Job(r, "task/sync-cancel", "project/line")
+		cp.answer = func(_ int, req IntegrationJobProgressRequest) (int, string) {
+			if req.Phase == "PUSH" {
+				return http.StatusOK, `{"accepted":true,"cancelRequested":true}`
+			}
+			return http.StatusOK, `{"accepted":true,"cancelRequested":false}`
+		}
+		runIntegrationJobAndReport(context.Background(), context.Background(), transport, job)
+		reports, _, results, _ := cp.snapshot()
+		if len(results) != 1 || results[0].State != "CANCELLED" || results[0].Phase != "PUSH" {
+			t.Fatalf("results = %+v, want one CANCELLED / PUSH", results)
+		}
+		for _, report := range reports {
+			if report.Phase == "REBASE" || report.Phase == "MERGE" {
+				t.Fatalf("the job reached %s: this is a landing of the task's work, not J-S3's sync", report.Phase)
+			}
+		}
+		if pushes.count(r.work) != 0 {
+			t.Fatalf("the push was attempted %d time(s) after a cancelled answer", pushes.count(r.work))
+		}
+		if after := r.originRev("refs/heads/project/line"); after != before {
+			t.Fatalf("the line moved from %s to %s", before, after)
 		}
 	})
 	t.Run("a promotion asks the same way", func(t *testing.T) {

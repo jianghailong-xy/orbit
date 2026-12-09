@@ -46,7 +46,7 @@ import { managedRunnerHeartbeat } from './managed-runner-sleep';
 import { recordManagedDemand } from './managed-runner-work';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const NEW_IMAGE = `registry.invalid/orbit-managed-runner@sha256:${'b'.repeat(64)}`;
+const NEW_IMAGE = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
 
 test('a managed runner on a previous image rolls onto the new one when idle', {
   skip: !URL, concurrency: 1, timeout: 600_000,
@@ -85,8 +85,8 @@ test('a managed runner on a previous image rolls onto the new one when idle', {
     const id = randomUUID();
     await sql.query(
       `INSERT INTO "session" ("id", "owner_id", "creator_id", "workspace_id", "assigned_runner_id", "title", "prompt", "provider",
-                              "status", "num_turns", "runtime_session_id", "started_at", "updated_at")
-       VALUES ($1, $2, $2, $3, $4, 'managed work', 'work', 'claude', $5::"run_status", 1, $6, now(), now())`,
+                              "turn_state", "num_turns", "runtime_session_id", "started_at", "updated_at")
+       VALUES ($1, $2, $2, $3, $4, 'managed work', 'work', 'claude', (CASE ($5)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END), 1, $6, now(), now())`,
       [id, m.ownerId, workspace.id, m.runnerId, status, randomUUID()],
     );
     return id;

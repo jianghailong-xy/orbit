@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { SESSION_MERGE_BESIDE_TURN_V1 } from '@orbit/shared';
+import { sessionReleasedSql } from './session-release';
 
 // Runner process owners and inbox generations are UUID v4. A terminal revive
 // uses a fresh UUID carrying the v5 tag as an out-of-band handoff marker. The
@@ -117,17 +118,23 @@ export function pendingWorktreeOperationMayBeExecuting(
  * terminal: either in the transaction that terminalizes it or as a revive preflight.
  * The Session keeps pointing at the tombstone so a later activation can prove the
  * prior engine is retired before installing its replacement.
+ *
+ * `held`: the one caller whose row is not terminal, the reaper's hold of an auto-run task's run for its lost runner
+ * (sessions/lost-runner-run.ts), which reserves the row's lease for a claim in the same transaction, as a revive does:
+ * the engine generation it retires is the lost process's, and nothing of it may be made current again.
  */
 export async function retireSessionInboxGeneration(
   tx: Prisma.TransactionClient,
   sessionId: string,
+  opts: { held?: boolean } = {},
 ): Promise<void> {
+  const ended = opts.held === true ? Prisma.sql`true` : sessionReleasedSql('session');
   await tx.$executeRaw`
     UPDATE "inbox_lease_generation" AS generation
     SET "retired_at" = COALESCE(generation."retired_at", now())
     FROM "session" AS session
     WHERE session.id = ${sessionId}::uuid
-      AND session.status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')
+      AND ${ended}
       AND generation."session_id" = session.id
       AND generation.generation = session."inbox_lease_generation"
   `;

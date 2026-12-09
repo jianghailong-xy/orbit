@@ -418,7 +418,7 @@ func TestEveryEngineIsToldWhatItsSparseCheckoutLeavesOut(t *testing.T) {
 	if note == "" || !strings.Contains(note, "`docs/mocks/`, `docs/evidence/`") {
 		t.Fatalf("checkoutInstructions = %q", note)
 	}
-	if got, want := job.appendSystemPrompt(), "Owner instructions.\n\n"+note; got != want {
+	if got, want := job.appendSystemPrompt(), "Owner instructions.\n\n"+branchCommitInstructions(job.WT)+"\n\n"+note; got != want {
 		t.Fatalf("appendSystemPrompt = %q, want the agent's own, then the note: %q", got, want)
 	}
 	for engine, instructions := range engineInstructions(t, job) {
@@ -475,7 +475,7 @@ func engineInstructions(t *testing.T, job *ClaimedSession) map[string]string {
 		"claude":                   strings.Join(claudeCommandArgs(job, t.TempDir(), true), "\n"),
 		"codex additional context": strings.Join(values, "\n"),
 		"codex user input":         fmt.Sprint(codexInput),
-		"kimi":                     fmt.Sprint(prepareKimiPrompt(context.Background(), nil, job, &RunInboxResponse{Content: "hi"}, nil).blocks),
+		"kimi":                     fmt.Sprint(prepareKimiPrompt(context.Background(), nil, job, &RunInboxResponse{Content: "hi"}, nil, nil).blocks),
 		"deepseek harness":         dshSessionAgentOverlay(job).AppendSystemPrompt,
 		"antigravity":              antigravityInstructions(job, "/usr/local/bin/orbit"),
 		"cursor":                   cursorAgentInstructions(job),

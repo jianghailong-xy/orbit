@@ -11,6 +11,7 @@ import {
 } from '@orbit/shared';
 import { withSessionCapabilities } from '../sessions/session-state';
 import { assertCursorPermissionMode, assertDshPermissionMode } from './permission-semantics';
+import { factsOfWord } from '../sessions/session-legacy-words.fixture';
 import { normalizeBuiltinPermissionMode } from './runtime-provider';
 
 const ASK_MODES = [PermissionMode.DEFAULT, PermissionMode.ACCEPT_EDITS, PermissionMode.PLAN];
@@ -69,6 +70,7 @@ test('Auto and Bypass are honored by supported runtimes; DeepSeek Harness honors
     [AgentProvider.OPENCODE]: { u: 'allow', h: true },
     [AgentProvider.ANTIGRAVITY]: { u: 'allow', h: true },
     [AgentProvider.DSH]: { u: 'allow', h: true },
+    [AgentProvider.GROK]: { u: 'allow', h: true },
     // Cursor CLI's Bypass is `--force`; its Auto is the runner's own review of each request.
     [AgentProvider.CURSOR]: { u: 'allow', h: true },
   };
@@ -246,6 +248,7 @@ test('P5c cursor: the server admits exactly the modes the picker describes as ke
 });
 
 const ROW = {
+  ...factsOfWord('RUNNING'),
   status: 'RUNNING',
   cancelRequestedAt: null,
   startedAt: new Date(),

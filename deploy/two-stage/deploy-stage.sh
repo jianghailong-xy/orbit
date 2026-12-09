@@ -9,14 +9,28 @@
 #   ORBIT_RELEASE_COMMIT     the commit the apiserver and web images were built from, and their tag
 #   ORBIT_REGISTRY           the registry every image is pulled from
 #   ORBIT_LINK_GATEWAY_TAG   the link gateway image's tag: the last commit under src/link-gateway
-#   ORBIT_NGINX_IMAGE, ORBIT_NATS_IMAGE
+#   ORBIT_NGINX_IMAGE, ORBIT_NATS_IMAGE, ORBIT_PROMETHEUS_IMAGE, ORBIT_NODE_EXPORTER_IMAGE, ORBIT_POSTGRES_EXPORTER_IMAGE,
+#   ORBIT_GRAFANA_IMAGE, ORBIT_LOKI_IMAGE, ORBIT_ALLOY_IMAGE, ORBIT_NGINX_EXPORTER_IMAGE, ORBIT_NATS_EXPORTER_IMAGE
 #                            the base images by digest, from that commit's deploy/two-stage/base-images.env (postgres,
 #                            pgbackup and db-proxy are pinned by deploy/postgres-pinned.yml and deploy/db-proxy.yml)
 #   ORBIT_MANAGED_RUNNER_IMAGE
-#                            the hosted runners' image by digest, <registry>/orbit-managed-runner@sha256:<64 hex>, or
+#                            the hosted runners' image by digest, <registry>/orbit-cloud-runner@sha256:<64 hex>, or
 #                            empty for a release without one. Where this host runs managed runners on Kubernetes, their
 #                            profile's runner.image is set to it before the apiserver is replaced, and the apiserver's
-#                            manager moves each runner onto it once that runner is idle (rollPreviousImage)
+#                            manager moves each runner onto it once that runner is idle (rollPreviousImage). A deploy
+#                            that changes runner.image writes the one it replaces to runner.previousImage in the same
+#                            rename, so that the admission guard still admits its Pods; otherwise that field is left alone.
+#                            One that is not pinned by digest is not written, and any previousImage there goes: the
+#                            apiserver refuses a profile with such a previousImage
+#   ORBIT_MANAGED_RUNNER_REVISION
+#                            the source commit that image was built from (ORBIT_SOURCE_SHA), 40 hex: the commit of the
+#                            release tag it was published for. Written to the profile's runner.imageRevision in the same
+#                            rename as runner.image, which is what lets Kubernetes runners offer Update Now. Empty leaves
+#                            runner.imageRevision alone
+#   ORBIT_MANAGED_RUNNER_VERSION
+#                            that release's version, the tag without its "v" (0.1.261-beta.83): what the image's runner
+#                            reports as its version. Written to the profile's runner.imageVersion in the same rename.
+#                            Empty leaves runner.imageVersion alone
 #   ORBIT_DEPLOY_PULL_BASE   1 lets a running postgres whose configuration changed be recreated (upgrade.sh --pull-base)
 #   ORBIT_DEPLOY_PRUNE       1 also prunes dangling images once the release runs (upgrade.sh --prune); earlier releases'
 #                            images beyond the last 3 are removed on every deploy
@@ -29,7 +43,7 @@
 # that names an image anywhere but the registry is refused.
 set -euo pipefail
 
-for name in ORBIT_DEPLOY_DIR ORBIT_RELEASE_COMMIT ORBIT_REGISTRY ORBIT_LINK_GATEWAY_TAG ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE; do
+for name in ORBIT_DEPLOY_DIR ORBIT_RELEASE_COMMIT ORBIT_REGISTRY ORBIT_LINK_GATEWAY_TAG ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE ORBIT_PROMETHEUS_IMAGE ORBIT_NODE_EXPORTER_IMAGE ORBIT_POSTGRES_EXPORTER_IMAGE ORBIT_GRAFANA_IMAGE ORBIT_LOKI_IMAGE ORBIT_ALLOY_IMAGE ORBIT_NGINX_EXPORTER_IMAGE ORBIT_NATS_EXPORTER_IMAGE; do
   if [ -z "${!name:-}" ]; then
     echo "error: $name is not set. deploy/two-stage/release.sh starts this script; run upgrade.sh on the build host." >&2
     exit 2
@@ -45,14 +59,32 @@ RELEASE_ENV=(
   "ORBIT_LINK_GATEWAY_TAG=$LINK_TAG"
   "ORBIT_NGINX_IMAGE=$ORBIT_NGINX_IMAGE"
   "ORBIT_NATS_IMAGE=$ORBIT_NATS_IMAGE"
+  "ORBIT_PROMETHEUS_IMAGE=$ORBIT_PROMETHEUS_IMAGE"
+  "ORBIT_NODE_EXPORTER_IMAGE=$ORBIT_NODE_EXPORTER_IMAGE"
+  "ORBIT_POSTGRES_EXPORTER_IMAGE=$ORBIT_POSTGRES_EXPORTER_IMAGE"
+  "ORBIT_GRAFANA_IMAGE=$ORBIT_GRAFANA_IMAGE"
+  "ORBIT_LOKI_IMAGE=$ORBIT_LOKI_IMAGE"
+  "ORBIT_ALLOY_IMAGE=$ORBIT_ALLOY_IMAGE"
+  "ORBIT_NGINX_EXPORTER_IMAGE=$ORBIT_NGINX_EXPORTER_IMAGE"
+  "ORBIT_NATS_EXPORTER_IMAGE=$ORBIT_NATS_EXPORTER_IMAGE"
 )
 MR_IMAGE="${ORBIT_MANAGED_RUNNER_IMAGE:-}"
+MR_REV="${ORBIT_MANAGED_RUNNER_REVISION:-}"
+if [ -n "$MR_REV" ] && ! [[ "$MR_REV" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "error: ORBIT_MANAGED_RUNNER_REVISION is not a full 40-character commit sha: $MR_REV" >&2
+  exit 2
+fi
+MR_VER="${ORBIT_MANAGED_RUNNER_VERSION:-}"
+if [ -n "$MR_VER" ] && ! [[ "$MR_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+  echo "error: ORBIT_MANAGED_RUNNER_VERSION is not a release version such as 0.1.261-beta.83: $MR_VER" >&2
+  exit 2
+fi
 PULL_BASE="${ORBIT_DEPLOY_PULL_BASE:-0}"
 PRUNE="${ORBIT_DEPLOY_PRUNE:-0}"
 PLAN="${ORBIT_DEPLOY_PLAN:-0}"
 STOP_THEN_START="${ORBIT_DEPLOY_STOP_THEN_START:-0}"
 # From here on Compose reads the release from release_dc's environment below, and then from .env, as anyone's would.
-unset ORBIT_REGISTRY ORBIT_IMAGE_TAG ORBIT_LINK_GATEWAY_TAG ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE
+unset ORBIT_REGISTRY ORBIT_IMAGE_TAG ORBIT_LINK_GATEWAY_TAG ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE ORBIT_PROMETHEUS_IMAGE ORBIT_NODE_EXPORTER_IMAGE ORBIT_POSTGRES_EXPORTER_IMAGE ORBIT_GRAFANA_IMAGE ORBIT_LOKI_IMAGE ORBIT_ALLOY_IMAGE ORBIT_NGINX_EXPORTER_IMAGE ORBIT_NATS_EXPORTER_IMAGE
 STAGE=".upgrade/release-$COMMIT"
 cd "$DIR"
 mkdir -p .upgrade
@@ -160,7 +192,9 @@ fail() {
 # names the container to send to, and nothing is mounted there. The deploy writes the file inside the running gateway,
 # checks the configuration and reloads. nginx reloads by starting new workers, which take every new connection, while
 # the old ones finish what they serve; a stream an old one carries ends when its apiserver stops, and the client opens it
-# again through a new worker. Only then does the running container stop, by itself, and its replacement start.
+# again through a new worker. (It is the apiserver's stop that ends the stream, never the reload; a stopping apiserver
+# lets a sandbox copy in flight finish first, up to 15 s — COPY_DRAIN_MS, src/apiserver/src/managed-runners/
+# sandbox-exec.ts.) Only then does the running container stop, by itself, and its replacement start.
 HANDOVER=/etc/nginx/handover
 # The running container of a service of this deployment, if one runs.
 running() {
@@ -438,11 +472,40 @@ done
 
 # The hosted runners' image. This host runs managed runners on Kubernetes when its .env switches them on and their
 # profile (profile.json in ORBIT_MANAGED_RUNNERS_DIR, which the apiserver reads as it starts) names that backend. The
-# profile names the image in one place, runner.image; a profile that names an image anywhere else is left alone.
+# profile names the image in one place, runner.image; a profile that names an image anywhere else is left alone. While
+# runner.image changes, runner.previousImage takes the one it replaces, which the admission guard still admits. Beside
+# it, runner.imageRevision names the commit that image was built from and runner.imageVersion the release it reports:
+# Kubernetes has no other way to know which build a hosted runner should be on, and offers Update Now only when it knows.
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
-MR_PROFILE=""
-MR_FROM=""
-if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
+# Every string value of a JSON file, one per line as <path><TAB><value>, the path being its object keys joined by dots
+# (an array's members are "[]"): runner.image and sandbox.defaultImage.image are told apart by it, which a pattern over
+# the file's lines cannot do. Any awk, mawk included; the file is read whole, however it is laid out.
+json_strings() {
+  awk 'BEGIN { RS = "\001" } { s = s $0 } END {
+    n = length(s); d = 0; i = 1
+    while (i <= n) {
+      c = substr(s, i, 1)
+      if (c == "{" || c == "[") { d++; obj[d] = (c == "{"); key[d] = (c == "{" ? "" : "[]"); want[d] = obj[d] }
+      else if (c == "}" || c == "]") d--
+      else if (c == ",") { if (obj[d]) want[d] = 1 }
+      else if (c == ":") want[d] = 0
+      else if (c == "\"") {
+        j = i + 1; v = ""
+        while (j <= n) { e = substr(s, j, 1); if (e == "\\") { v = v e substr(s, j + 1, 1); j += 2; continue } if (e == "\"") break; v = v e; j++ }
+        if (obj[d] && want[d]) key[d] = v
+        else { p = ""; for (k = 1; k <= d; k++) p = p (k > 1 ? "." : "") key[k]; print p "\t" v }
+        i = j
+      }
+      i++
+    }
+  }' "$1"
+}
+# The values a JSON file holds at one path, one per line.
+json_at() { json_strings "$1" | awk -F '\t' -v path="$2" '$1 == path { print $2 }'; }
+# The managed runners' profile, where this host runs them on Kubernetes: its .env switches them on, and profile.json in
+# ORBIT_MANAGED_RUNNERS_DIR names that backend. Empty otherwise.
+K8S_PROFILE=""
+if [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
   mr_dir="$(env_value ORBIT_MANAGED_RUNNERS_DIR)"
   case "$mr_dir" in
     "") ;;
@@ -451,22 +514,93 @@ if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]
   esac
   if [ -n "$mr_dir" ] && [ -f "$mr_dir/profile.json" ] \
     && grep -Eq '"backend"[[:space:]]*:[[:space:]]*"kubernetes"' "$mr_dir/profile.json"; then
-    if [ "$(grep -cE '"image"[[:space:]]*:' "$mr_dir/profile.json")" != 1 ]; then
-      refuse "error: $mr_dir/profile.json names an image in more than one place, so this deploy cannot tell which is" \
-        "       runner.image. Set runner.image to $MR_IMAGE by hand, or make it the only \"image\"."
-    fi
-    MR_PROFILE="$mr_dir/profile.json"
-    MR_FROM="$(sed -nE 's/.*"image"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$MR_PROFILE")"
-    echo "==> The hosted runners' image, in $MR_PROFILE"
-    if [ "$MR_FROM" = "$MR_IMAGE" ]; then
-      echo "    managed-runner   unchanged"
-    else
-      echo "    managed-runner   $MR_FROM"
-      echo "                  -> $MR_IMAGE"
-      echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
-      echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
-    fi
+    K8S_PROFILE="$mr_dir/profile.json"
   fi
+fi
+MR_PROFILE=""
+MR_FROM=""
+# Each of the three fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
+# profile has, and whether this deploy changes it. previousImage's is known once the profile is read.
+declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="") MR_HAS=() MR_CHANGES=()
+MR_FIELDS=(imageRevision imageVersion previousImage)
+MR_ANY_CHANGE=0
+# 1 when the image being replaced is not pinned by digest, so the profile is to be left with no previousImage.
+MR_DROP_PREVIOUS=0
+if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
+  # runner.image, by its path: the sandboxes' section has an "image" of its own (sandbox.defaultImage.image), which this
+  # deploy never writes.
+  MR_FROM="$(json_at "$K8S_PROFILE" runner.image)"
+  from_pattern="$(printf '%s' "$MR_FROM" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+  if [ -z "$MR_FROM" ] || [ "$(printf '%s\n' "$MR_FROM" | wc -l)" != 1 ] \
+    || [ "$(grep -oE "\"image\"[[:space:]]*:[[:space:]]*\"$from_pattern\"" "$K8S_PROFILE" | wc -l)" != 1 ]; then
+    refuse "error: $K8S_PROFILE does not name runner.image once, as an image no other \"image\" in it names, so this" \
+      "       deploy cannot tell which to set. Set runner.image to $MR_IMAGE by hand."
+  fi
+  for field in "${MR_FIELDS[@]}"; do
+    if [ "$(grep -cE "\"$field\"[[:space:]]*:" "$K8S_PROFILE")" -gt 1 ]; then
+      refuse "error: $K8S_PROFILE names $field in more than one place. Leave one, runner.$field."
+    fi
+  done
+  MR_PROFILE="$K8S_PROFILE"
+  if [ "$MR_FROM" != "$MR_IMAGE" ]; then
+    # The shape the apiserver's profile check asks of previousImage (PINNED_IMAGE, managed-runner-profile.ts).
+    if [[ "$MR_FROM" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then MR_WANT[previousImage]="$MR_FROM"; else MR_DROP_PREVIOUS=1; fi
+  fi
+  for field in "${MR_FIELDS[@]}"; do
+    MR_HAS[$field]="$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE")"
+    MR_CHANGES[$field]=0
+    if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
+  done
+  echo "==> The hosted runners' image, in $MR_PROFILE"
+  if [ "$MR_FROM" = "$MR_IMAGE" ]; then
+    echo "    managed-runner   unchanged"
+  else
+    echo "    managed-runner   $MR_FROM"
+    echo "                  -> $MR_IMAGE"
+  fi
+  for field in "${MR_FIELDS[@]}"; do
+    [ -n "${MR_WANT[$field]}" ] || continue
+    if [ "${MR_CHANGES[$field]}" = 1 ]; then
+      printf '    %-16s %s\n' "$field" "${MR_HAS[$field]:-(none)}"
+      echo "                  -> ${MR_WANT[$field]}"
+    else
+      printf '    %-16s unchanged\n' "$field"
+    fi
+  done
+  if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+    printf '    %-16s %s\n' previousImage "none: $MR_FROM is not pinned by digest"
+  fi
+  if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
+    echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
+    echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
+  fi
+fi
+
+# The sandboxes' two images (docs/sandbox-design.md §4.3, §4.5), where the profile has a sandbox section: sandbox.baseImage,
+# every run Pod's, and sandbox.defaultImage.image, a sandbox_create's that names none. The node pulls both by digest from
+# the registry (deploy/two-stage/publish-sandbox-images.sh pushed them), so a profile naming one the registry does not
+# serve would start an apiserver whose every sandbox fails. It is refused before anything changes, on every deploy and
+# plan, the switch on or off. This deploy never writes either: the operator does, from the publish script's output.
+if [ -n "$K8S_PROFILE" ] && json_strings "$K8S_PROFILE" | grep -q '^sandbox\.'; then
+  echo "==> The sandboxes' images, in $K8S_PROFILE"
+  for path in sandbox.baseImage sandbox.defaultImage.image; do
+    ref="$(json_at "$K8S_PROFILE" "$path")"
+    if ! [[ "$ref" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+      refuse "error: $K8S_PROFILE's $path is ${ref:-missing}, not an image pinned by digest (<repository>@sha256:<64 hex>)." \
+        "       Write it from deploy/two-stage/publish-sandbox-images.sh's output for the release, then deploy again."
+    fi
+    if ! out="$(docker manifest inspect --insecure "$ref" 2>&1 >/dev/null)"; then
+      case "$out" in
+        *"no such manifest"*|*"manifest unknown"*|*"not found"*)
+          refuse "error: $K8S_PROFILE's $path, $ref, is not in its registry. Publish the release's sandbox images" \
+            "       (ORBIT_REGISTRY=<registry> deploy/two-stage/publish-sandbox-images.sh <tag>, on the build host) and write" \
+            "       the digests it prints into the profile, or remove the profile's sandbox section." ;;
+        *)
+          refuse "error: could not ask the registry whether $K8S_PROFILE's $path, $ref, is there: $out" ;;
+      esac
+    fi
+    printf '    %-26s %s: in the registry\n' "$path" "$ref"
+  done
 fi
 
 # Every image, before anything changes. Each comes from the registry, or this release is not one this host can run.
@@ -503,26 +637,69 @@ if [ "$(docker compose config --hash '*' | sort)" != "$HASHES" ]; then
   exit 1
 fi
 
-# The hosted runners' profile names the release's image, by a rename, with the one it replaces kept beside it. The
-# apiserver reads it only as it starts: one this release does not replace otherwise is replaced for it.
-if [ -n "$MR_PROFILE" ] && [ "$MR_FROM" != "$MR_IMAGE" ]; then
+# The hosted runners' profile names the release's image, the commit it was built from, the version it reports and, where
+# the image changes, the one before it, in one rename, with the profile it replaces kept beside it. The apiserver reads it
+# only as it starts: one this release does not replace otherwise is replaced for it, also when only the revision or the
+# version was missing or wrong.
+if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; }; then
   backup="$MR_PROFILE.bak-$(date -u +%Y%m%dT%H%M%SZ)-before-${COMMIT:0:12}"
   cp -p "$MR_PROFILE" "$backup"
   cp -p "$MR_PROFILE" "$MR_PROFILE.new"
   from_pattern="$(printf '%s' "$MR_FROM" | sed 's/[][\.*^$+?(){}]/\\&/g')"
   sed -E "s|(\"image\"[[:space:]]*:[[:space:]]*)\"$from_pattern\"|\\1\"$MR_IMAGE\"|" "$backup" >"$MR_PROFILE.new"
-  if [ "$(grep -cF "\"$MR_IMAGE\"" "$MR_PROFILE.new")" != 1 ] || [ "$(wc -l <"$MR_PROFILE.new")" != "$(wc -l <"$backup")" ]; then
+  want_lines="$(wc -l <"$backup")"
+  # runner.image's own member, by the value it now has: the sandboxes' "image" names another one.
+  runner_image="\"image\"[[:space:]]*:[[:space:]]*\"$(printf '%s' "$MR_IMAGE" | sed 's/[][\.*^$+?(){}|]/\\&/g')\""
+  for field in "${MR_FIELDS[@]}"; do
+    [ "${MR_CHANGES[$field]}" = 1 ] || continue
+    want="${MR_WANT[$field]}"
+    if [ -n "${MR_HAS[$field]}" ]; then
+      sed -E -i "s|(\"$field\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"|\\1\"$want\"|" "$MR_PROFILE.new"
+    elif grep -q "\"$field\"" "$MR_PROFILE.new"; then
+      sed -E -i "s|(\"$field\"[[:space:]]*:[[:space:]]*)[^,}]*|\\1\"$want\"|" "$MR_PROFILE.new"
+    else
+      # A new line before the image's own, indented as it is; a profile written on one line gets it inline.
+      sed -E -i -e "s|^([[:space:]]+)($runner_image)|\\1\"$field\": \"$want\",\n\\1\\2|" \
+        -e t -e "s|($runner_image)|\"$field\": \"$want\", \\1|" "$MR_PROFILE.new"
+      if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines + 1)) ]; then want_lines=$((want_lines + 1)); fi
+    fi
+  done
+  if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+    # With the comma after it, or, as the last of its object, the one before it; -z lets a match cross the lines.
+    member='"previousImage"[[:space:]]*:[[:space:]]*("[^"]*"|[^],}"[:space:]]+)'
+    sed -z -E -i -e "s/$member[[:space:]]*,[[:space:]]*//" -e t -e "s/,[[:space:]]*$member//" "$MR_PROFILE.new"
+    if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines - 1)) ]; then want_lines=$((want_lines - 1)); fi
+  fi
+  written=1
+  if [ "$MR_DROP_PREVIOUS" = 1 ] && grep -qE '"previousImage"[[:space:]]*:' "$MR_PROFILE.new"; then written=0; fi
+  if [ "$(grep -cF "\"$MR_IMAGE\"" "$MR_PROFILE.new")" != 1 ] || [ "$(wc -l <"$MR_PROFILE.new")" != "$want_lines" ]; then written=0; fi
+  for field in "${MR_FIELDS[@]}"; do
+    want="${MR_WANT[$field]}"
+    [ -n "$want" ] || continue
+    if [ "$(grep -cE "\"$field\"[[:space:]]*:" "$MR_PROFILE.new")" != 1 ] \
+      || [ "$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE.new")" != "$want" ]; then
+      written=0
+    fi
+  done
+  named="$MR_IMAGE${MR_REV:+ at $MR_REV}${MR_VER:+, version $MR_VER}"
+  if [ "$written" != 1 ]; then
     rm -f "$MR_PROFILE.new"
-    fail "error: $MR_PROFILE could not be set to $MR_IMAGE; it is as it was. Nothing was recreated."
+    fail "error: $MR_PROFILE could not be set to $named; it is as it was. Nothing was recreated."
   fi
   mv -f "$MR_PROFILE.new" "$MR_PROFILE"
-  echo "==> $MR_PROFILE names $MR_IMAGE (the one before is in $backup)"
+  echo "==> $MR_PROFILE names $named (the one before is in $backup)"
   if [ "${STATE[apiserver]:-create}" = unchanged ]; then
     STATE[apiserver]=recreate
     FORCE[apiserver]=1
   fi
 fi
 
+# The operator's own scrape targets (docs/self-hosting.md, "Extra targets"), where the monitoring profile is on: no
+# release ships them, and Prometheus, which runs as nobody, reads them.
+if listed prometheus; then
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry ) \
+    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node,postgres-standby,kube-state-metrics,kubelet,registry}" >&2
+fi
 # From here on, plain `docker compose`, as anyone on this host would run it.
 up() { docker compose up -d --wait --no-deps --no-build "$@"; }
 # Without a gap, a web gateway this release recreates goes first, ahead of the apiserver, so that the gateway handing the

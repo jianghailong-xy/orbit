@@ -3,6 +3,7 @@ import {
   IntegrationRetryFacts,
   decideIntegrationRetry,
 } from './project-integration-retry';
+import { toUuid } from '@orbit/shared';
 import { landingFailureClass } from './project-integration-job';
 
 /**
@@ -109,9 +110,8 @@ function refuse(
  *
  * The order is the order a reader needs the answer in, and every question but the first is
  * `integration_retry`'s own — asked through the same function, so the two doors refuse a task that
- * is not DONE, a landing already in flight, a failure whose item is the account owner's, a project
- * that is not Automatic and a conversation that does not coordinate this project in one wording that
- * cannot drift between them.
+ * is not DONE, a landing already in flight, a failure whose item is the account owner's and a
+ * conversation that does not coordinate this project in one wording that cannot drift between them.
  *
  * THE FIRST QUESTION IS THE ONE THIS DOOR ADDS. A skip answers a CHECK — a command that ran on the
  * combined tree and whose result nobody accepts (CHECK_FAILED, including the check the runner killed
@@ -174,6 +174,19 @@ export function notAnApprovalId(approvalId: string): IntegrationSkipCheckRefusal
     { approvalId });
 }
 
+/** Whether a card's id and the landing's id name one row. The runner writes the card with the ids the
+ *  agent passed (public base62), while the service holds the decoded uuids; both sides are put in uuid
+ *  form before comparing. An id that decodes to nothing is not equal to anything. */
+function sameId(cardId: unknown, factId: string): boolean {
+  if (typeof cardId !== 'string') return false;
+  if (cardId === factId) return true;
+  try {
+    return toUuid(cardId) === toUuid(factId);
+  } catch {
+    return false;
+  }
+}
+
 /** Why the card this call named does not open the door, or null when it does. */
 function cardRefusal(facts: IntegrationSkipCheckFacts): IntegrationSkipCheckDecision | null {
   const approval = facts.approval ?? null;
@@ -218,7 +231,7 @@ function cardRefusal(facts: IntegrationSkipCheckFacts): IntegrationSkipCheckDeci
       { approvalId: approval.id, approvalSessionId: approval.sessionId });
   }
   const input = approval.input ?? {};
-  if (input.projectId !== facts.projectId || input.taskId !== facts.taskId) {
+  if (sameId(input.projectId, facts.projectId) === false || sameId(input.taskId, facts.taskId) === false) {
     return refuse(403, INTEGRATION_SKIP_CHECK_APPROVAL_MISMATCHED,
       'the card named was raised about another project or another task, so what the account owner '
       + 'approved is not this landing. Raise the card for the landing you mean to skip.',
@@ -248,8 +261,6 @@ export interface InFlightSkipFacts {
   progressProtocol: string | null;
   pushReportedGeneration: bigint | null;
   claimGeneration: bigint;
-  landingCheckCommand: string | null;
-  mergeCheckCommand: string | null;
 }
 
 /**
@@ -281,12 +292,6 @@ export function inFlightSkipRefusal(job: InFlightSkipFacts): { code: string; mes
       message: 'this landing has already been asked to stop. Wait for its answer, then decide again.',
     };
   }
-  if (!(job.landingCheckCommand ?? job.mergeCheckCommand)) {
-    return {
-      code: INTEGRATION_SKIP_CHECK_NO_CHECK,
-      message: 'this project has no landing check, so this landing runs none to skip.',
-    };
-  }
   const pastPush = job.state === 'RUNNING' && (
     job.phase === 'PUSH' || job.phase === 'VERIFY'
     || (job.pushReportedGeneration != null && job.pushReportedGeneration === job.claimGeneration));
@@ -297,5 +302,8 @@ export function inFlightSkipRefusal(job: InFlightSkipFacts): { code: string; mes
         + 'landed. Wait for its result.',
     };
   }
-  return null;
+  return {
+    code: INTEGRATION_SKIP_CHECK_NO_CHECK,
+    message: 'this project has no landing check, so this landing runs none to skip.',
+  };
 }

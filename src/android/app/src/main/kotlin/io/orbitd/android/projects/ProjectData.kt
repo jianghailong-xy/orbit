@@ -3,6 +3,7 @@ package io.orbitd.android.projects
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
@@ -27,6 +28,50 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun document(id: String) = readObject(listOf("projects", id))
     suspend fun panorama(id: String) = readObject(listOf("projects", id, "panorama"))
     suspend fun integration(id: String) = readObject(listOf("projects", id, "integration"))
+    /** The project's sealed landing policy (or legacy v1 compat view; `GET /projects/:id/landing-policy`). */
+    suspend fun landingPolicy(id: String): ProjectLandingPolicy =
+        Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landing-policy"))).body, ProjectLandingPolicy.serializer())
+    /** Owner-interactive landing policy update (`PATCH /projects/:id/landing-policy`). */
+    suspend fun updateLandingPolicy(id: String, body: UpdateProjectLandingPolicyBody, revision: String = ""): ProjectLandingPolicy {
+        val json = send("landing-policy:$revision", listOf("projects", id, "landing-policy"), HttpMethod.PATCH, body.toJson()) as? JsonObject
+            ?: throw ProtocolException()
+        return Wire.json.decodeFromJsonElement(ProjectLandingPolicy.serializer(), json)
+    }
+    /** Observe landing candidates for a project (`GET /projects/:id/landings`). */
+    suspend fun landings(id: String, candidateId: String? = null, state: String? = null): ProjectLandingsResponse {
+        val query = listOfNotNull(candidateId?.let { "candidateId" to it }, state?.let { "state" to it })
+        return Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landings"), query = query)).body, ProjectLandingsResponse.serializer())
+    }
+    /** Owner interactive approval of an `AWAITING_OWNER` landing candidate with strict CAS (`POST /projects/:id/landings/:candidateId/approve`). */
+    suspend fun approveLandingCandidate(id: String, candidateId: String, candidateTreeSha: String, policyRevision: Int): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:approve:$candidateId:$candidateTreeSha:$policyRevision",
+            listOf("projects", id, "landings", candidateId, "approve"),
+            body = buildJsonObject {
+                put("candidateTreeSha", candidateTreeSha)
+                put("policyRevision", policyRevision)
+            },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive decline of an `AWAITING_OWNER` landing candidate (`POST /projects/:id/landings/:candidateId/decline`). */
+    suspend fun declineLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:decline:$candidateId",
+            listOf("projects", id, "landings", candidateId, "decline"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive cancel of a non-terminal landing candidate (`POST /projects/:id/landings/:candidateId/cancel`). */
+    suspend fun cancelLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:cancel:$candidateId",
+            listOf("projects", id, "landings", candidateId, "cancel"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
     suspend fun openItems(id: String) = readObject(listOf("projects", id, "open-items"))
     suspend fun coordinator(id: String) = readObject(listOf("projects", id, "coordinator", "status"))
     suspend fun graph(id: String) = readObject(listOf("projects", id, "dependency-graph"))
@@ -65,9 +110,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         body = buildJsonObject { put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
     suspend fun setStatus(id: String, status: String, revision: String) = send(revision, listOf("projects", id), HttpMethod.PATCH, buildJsonObject { put("status", status) })
     suspend fun authorize(id: String, body: JsonObject) = send(body.text("expectedConfigRevision").orEmpty(), listOf("projects", id), HttpMethod.PATCH, body)
-    /** The owner's non-code mark (Delivers on How it runs): written at the press, who and when kept by the server. */
-    suspend fun setNonCode(id: String, nonCode: Boolean) = send("non-code:$nonCode", listOf("projects", id), HttpMethod.PATCH,
-        buildJsonObject { put("nonCode", nonCode) })
     /** How one criterion is met: the whole set restated (`DoneFollowUps.modeBody`); the server may hold it for a decision and
      * answers `acceptanceCriteriaHold.notice` then. */
     suspend fun setCriteria(id: String, body: JsonObject) = send("criteria:$body", listOf("projects", id), HttpMethod.PATCH, body) as? JsonObject
@@ -99,6 +141,13 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
      * not read here: the list the page reads again says what it left. */
     suspend fun decideCrossing(id: String, row: JsonObject, approve: Boolean) = send("crossing:${row.text("crossingKey")}",
         listOf("projects", id, "handoffs", ProjectCrossings.doorId(row), "decision"), body = ProjectCrossings.request(row, approve))
+    /** The task moves a session draws on its crossing cards (`GET /sessions/:id/task-moves`): every waiting batch, then the latest answered ones. */
+    suspend fun taskMoves(sessionId: String) = read(listOf("sessions", sessionId, "task-moves"))
+    /** One answer to a whole batch of moves, from the crossing card's review: every move with the crossing key the card read, so
+     * a batch that changed since the read is refused whole rather than answered in part (`POST /sessions/:id/task-moves/decision`). */
+    suspend fun decideMoveBatch(sessionId: String, batch: CrossingBatch, approve: Boolean) =
+        send("moves:${batch.pending.joinToString(",") { it.text("crossingKey").orEmpty() }}", listOf("sessions", sessionId, "task-moves", "decision"),
+            body = CrossingCards.moveRequest(batch, approve))
     /** The owner's Retry on a landing job the integration read says can be retried: its silent generation ends and the next one is
      * queued. Answers the integration view read again. */
     suspend fun retryJob(id: String, jobId: String) = send("retry:$jobId", listOf("projects", id, "integration", "jobs", jobId, "retry")) as? JsonObject
@@ -185,6 +234,14 @@ object ProjectMainBranch {
      * last choice there, else main — and null for a project with no repository (web's `storedUpstream`). */
     fun stored(view: JsonObject?): String? =
         if (repository(view) == null) null else RunSettings.mainBranchName(view?.text("upstreamRef") ?: lastChoice(view)?.branch)
+}
+
+/** A project that has started with no line (§12.15 P-M2, §12.16, ruling D2): no task has delivered a commit, so nothing has a line to
+ * land on. The page draws no landing card, no Landings row, no landing segment on its task rows and no landing lanes — and nothing
+ * in their place. Read off the server's integration view alone ([view] its line, null while undecided); nothing here asks whether
+ * the project has code. Until the line starts at the first committing DONE, then everything is drawn as before. */
+object ProjectLine {
+    fun none(view: JsonObject?, started: Boolean?): Boolean = started == true && view != null && view.text("line") == null
 }
 
 /** `APIClient.failureReason`: the server's own sentence when it wrote one (`ComposerLogic.serverMessage`). */

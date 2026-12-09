@@ -14,15 +14,6 @@ class LandingCheckTest {
             "LABEL" to LandingCheckCopy.label,
             "CONFIRM_TITLE" to LandingCheckCopy.confirmTitle,
             "CONFIRM_ACTION" to LandingCheckCopy.confirmAction,
-            "COMMAND" to LandingCheckCopy.command,
-            "TIMEOUT" to LandingCheckCopy.timeout,
-            "HINT" to LandingCheckCopy.hint,
-            "INHERITS" to LandingCheckCopy.inherits,
-            "COMMAND_PLACEHOLDER" to LandingCheckCopy.commandPlaceholder,
-            "INHERITS_TIMEOUT" to LandingCheckCopy.inheritsTimeout,
-            "TIMEOUT_PLACEHOLDER" to LandingCheckCopy.timeoutPlaceholder,
-            "TIMEOUT_HINT" to LandingCheckCopy.timeoutHint,
-            "MAIN" to LandingCheckCopy.main,
             "APPLIES" to LandingCheckCopy.applies,
             "WAITING" to LandingCheckCopy.waiting,
             "RESUMES" to LandingCheckCopy.resumes,
@@ -33,20 +24,26 @@ class LandingCheckTest {
             "BASELINE" to LandingCheckCopy.baseline,
             "VIEW_HELD" to LandingCheckCopy.viewHeld
         )
-        val keys = Regex("(?m)^  ([A-Z_]+): '([^']*)',").findAll(web).map { it.groupValues[1] }.toSet()
-        assertEquals("A missing counterpart must fail", keys, pairs.keys)
-        pairs.forEach { (key, value) -> assertTrue(key, web.contains("$key: '$value'")) }
-        assertEquals("Uses merge check: make all", LandingCheckCopy.inheritedCommand("make all"))
-        assertEquals("Uses merge check timeout: 900 seconds", LandingCheckCopy.inheritedTimeout(900))
+        val block = Regex("""export const LANDING_CHECK_COPY = \{\n(.*?)\n\} as const;""", RegexOption.DOT_MATCHES_ALL)
+        val body = block.find(web)?.groupValues?.get(1) ?: error("landingCheck.ts no longer declares LANDING_CHECK_COPY")
+        val entries = Regex("""(?m)^  ([A-Z_]+): '([^']*)',""").findAll(body).toList()
+        assertEquals("A missing counterpart or duplicate must fail", pairs.keys.sorted(), entries.map { it.groupValues[1] }.sorted())
+        entries.forEach { match ->
+            val (key, value) = match.destructured
+            assertEquals("LANDING_CHECK_COPY.$key", value, pairs[key])
+        }
+        listOf("LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY").forEach { pruned ->
+            assertFalse("$pruned must be pruned from landingCheck.ts", web.contains(pruned))
+        }
     }
-    @Test fun confirmationShowsBothChecksAndIndependentInheritance() {
+    @Test fun confirmationShowsBothChecks() {
         val input = Json.parseToJsonElement("""{"currentLandingCheckCommand":"  make fast  ",
           "currentLandingCheckTimeoutSeconds":300,"currentMergeCheckCommand":"make all",
           "currentMergeCheckTimeoutSeconds":900,"landingCheckTimeoutSeconds":null}""").jsonObject
         assertEquals("  make fast  ", IntegrationCheckProposal.command(input, "landing", true))
         assertEquals("make all", IntegrationCheckProposal.command(input, "merge", true))
         assertEquals("300 seconds", IntegrationCheckProposal.timeout(input, "landing", false))
-        assertEquals("Uses merge check timeout: 900 seconds", IntegrationCheckProposal.timeout(input, "landing", true))
+        assertNull(IntegrationCheckProposal.timeout(input, "landing", true))
     }
     @Test fun baselineCardShowsMeasurementsAndHeldTaskCount() {
         val row = Json.parseToJsonElement("""{"kind":"INTEGRATION_CHECK_FAILED",

@@ -107,18 +107,18 @@ func TestDelegateCallLogTakesTheAnnouncedCall(t *testing.T) {
 	log.note(sess, evToolUse, map[string]interface{}{"id": "run:x", "name": "mcp__orbit__delegate", "subagentRunId": "run",
 		"input": map[string]interface{}{"prompt": "do B"}})
 
-	if got := log.take(sess, "do B", "B", 0); got != "call_b" {
+	if got := log.take(sess, delegateToolName, "do B", "B", 0); got != "call_b" {
 		t.Fatalf("take(do B) = %q, want call_b", got)
 	}
-	if got := log.take(sess, "do B", "B", 0); got != "" {
+	if got := log.take(sess, delegateToolName, "do B", "B", 0); got != "" {
 		t.Fatalf("a call taken once was taken again: %q", got)
 	}
-	if got := log.take("other", "do A", "A", 0); got != "" {
+	if got := log.take("other", delegateToolName, "do A", "A", 0); got != "" {
 		t.Fatalf("another session's call was taken: %q", got)
 	}
 	// One whose id the engine sent is claimed, so a call without one does not take it.
 	log.claim(sess, "call_a")
-	if got := log.take(sess, "do A", "A", 0); got != "" {
+	if got := log.take(sess, delegateToolName, "do A", "A", 0); got != "" {
 		t.Fatalf("a claimed call was taken: %q", got)
 	}
 
@@ -128,18 +128,66 @@ func TestDelegateCallLogTakesTheAnnouncedCall(t *testing.T) {
 		log.note(sess, evToolUse, map[string]interface{}{"id": "call_late", "name": "orbit__delegate",
 			"input": map[string]interface{}{"prompt": "late"}})
 	}()
-	if got := log.take(sess, "late", "", 2*time.Second); got != "call_late" {
+	if got := log.take(sess, delegateToolName, "late", "", 2*time.Second); got != "call_late" {
 		t.Fatalf("take(late) = %q, want call_late", got)
 	}
 
 	// A call announced with no input (an engine that sends the arguments later) is the oldest open one.
 	log.note(sess, evToolUse, map[string]interface{}{"id": "call_bare", "name": "delegate"})
-	if got := log.take(sess, "anything", "", 0); got != "call_bare" {
+	if got := log.take(sess, delegateToolName, "anything", "", 0); got != "call_bare" {
 		t.Fatalf("take(bare) = %q, want call_bare", got)
 	}
 	log.forget(sess)
 	if len(log.sessions) != 0 {
 		t.Fatalf("forget left %v", log.sessions)
+	}
+}
+
+// Antigravity streams tool_info.parameters as a display subset that truncates long strings at 512 chars + "…",
+// so a delegate call's announced prompt is a truncated prefix of what `orbit mcp` received. Taking it must still
+// match the real call id — otherwise the SubAgent falls back to a synthetic `delegate_*` id and its terminal
+// background_task never removes the engine's launch id from runningSubagents.
+func TestDelegateCallLogMatchesTruncatedPromptsAndDescriptions(t *testing.T) {
+	log := &delegateCallLog{changed: make(chan struct{}), sessions: map[string][]*delegateCall{}}
+	const sess = "sess-trunc"
+	sharedPrefix := strings.Repeat("build and test ", 40) // > 512 chars
+	promptA := sharedPrefix + "macOS target details"
+	promptB := sharedPrefix + "iOS simulator details"
+	truncated := sharedPrefix[:512] + "…"
+
+	log.note(sess, evToolUse, map[string]interface{}{"id": "conv:2", "name": "mcp__orbit__delegate",
+		"input": map[string]interface{}{"description": "Build macOS", "prompt": truncated}})
+	log.note(sess, evToolUse, map[string]interface{}{"id": "conv:3", "name": "mcp__orbit__delegate",
+		"input": map[string]interface{}{"description": "Build iOS", "prompt": truncated}})
+
+	// Two parallel calls with the same truncated prompt prefix are still distinguished by description.
+	if got := log.take(sess, delegateToolName, promptB, "Build iOS", 0); got != "conv:3" {
+		t.Fatalf("take(promptB) = %q, want conv:3", got)
+	}
+	if got := log.take(sess, delegateToolName, promptA, "Build macOS", 0); got != "conv:2" {
+		t.Fatalf("take(promptA) = %q, want conv:2", got)
+	}
+
+	// ASCII "..." truncation and truncated descriptions also match, while an unrelated prefix does not.
+	log.note(sess, evToolUse, map[string]interface{}{"id": "conv:4", "name": "mcp__orbit__delegate",
+		"input": map[string]interface{}{"description": "Long desc...", "prompt": "Start of task..."}})
+	if got := log.take(sess, delegateToolName, "Different task entirely", "Long desc full", 0); got != "" {
+		t.Fatalf("unrelated truncated prompt matched %q", got)
+	}
+	if got := log.take(sess, delegateToolName, "Start of task with full body", "Long desc full", 0); got != "conv:4" {
+		t.Fatalf("take(ascii ellipsis) = %q, want conv:4", got)
+	}
+
+	// Workflow calls have no prompt: description picks the matching one rather than blindly taking oldest.
+	log.note(sess, evToolUse, map[string]interface{}{"id": "wf:1", "name": "mcp__orbit__workflow",
+		"input": map[string]interface{}{"description": "Audit"}})
+	log.note(sess, evToolUse, map[string]interface{}{"id": "wf:2", "name": "mcp__orbit__workflow",
+		"input": map[string]interface{}{"description": "Review"}})
+	if got := log.take(sess, workflowToolName, "", "Review", 0); got != "wf:2" {
+		t.Fatalf("workflow take(Review) = %q, want wf:2", got)
+	}
+	if got := log.take(sess, workflowToolName, "", "Audit", 0); got != "wf:1" {
+		t.Fatalf("workflow take(Audit) = %q, want wf:1", got)
 	}
 }
 

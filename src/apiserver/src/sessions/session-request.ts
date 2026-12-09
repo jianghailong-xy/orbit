@@ -14,6 +14,9 @@ import {
 import { attribute, type RequestForBlock } from './session-message';
 import { readRunQuestionCard, RUN_QUESTION_PREFIX } from './run-question';
 import { SESSION_REPLY_TURN_KEY_PREFIX } from './watch-turn-key';
+import { isReleased, releaseWasFailure, type ReleaseFailureFacts } from '../common/session-release';
+import { LEGACY_STATUS_SELECT, legacySessionStatus } from './session-legacy-words';
+import { isParked, type TurnStateFacts } from './session-turn-state';
 
 /**
  * One Orbit session asking another for a reply, and the one outcome every such request comes to
@@ -590,6 +593,9 @@ export type UnrunSessionRequests =
   | { code: 'TURN_INTERRUPTED' }
   /** The account owner withdrew one queued turn. */
   | { code: 'TURN_WITHDRAWN'; turnId: string }
+  /** These queued turns bounced: they waited QUEUED_TURN_BOUNCE_AFTER_MS behind a turn whose runner is unreachable
+   *  (realtime/unreachable-conversation.ts). The session lives on. */
+  | { code: 'RUNNER_UNREACHABLE'; turnIds: readonly string[] }
   /**
    * The session's run is ending and its turns are drained. `closesRequests` is true where the status
    * write that ends the run has ALREADY happened in this transaction (a failed turn, the runner's
@@ -645,6 +651,7 @@ export async function settleUnrunSessionRequests(
       kind: { in: ['message', 'steer'] },
       status: drainsInFlight ? { in: ['PENDING', 'IN_FLIGHT'] } : 'PENDING',
       ...(unrun.code === 'TURN_WITHDRAWN' ? { id: unrun.turnId } : {}),
+      ...(unrun.code === 'RUNNER_UNREACHABLE' ? { id: { in: [...unrun.turnIds] } } : {}),
     },
     select: { id: true, clientTurnId: true, kind: true, status: true, deliveryStatus: true },
   });
@@ -687,7 +694,9 @@ export async function settleUnrunSessionRequests(
       where: { toSessionId: sessionId, turnId: { in: queued }, state: 'OPEN' },
       data: {
         state: 'UNDELIVERED',
-        closeReason: unrun.code === 'TURN_INTERRUPTED' ? 'INTERRUPTED' : unrun.code === 'TURN_WITHDRAWN' ? 'WITHDRAWN' : 'DRAINED',
+        closeReason: unrun.code === 'TURN_INTERRUPTED' ? 'INTERRUPTED'
+          : unrun.code === 'TURN_WITHDRAWN' ? 'WITHDRAWN'
+            : unrun.code === 'RUNNER_UNREACHABLE' ? 'RUNNER_UNREACHABLE' : 'DRAINED',
         closedAt: new Date(),
       },
     });
@@ -874,8 +883,9 @@ async function lostDelivery(
   const recorded = new Set(records.flatMap((record) => (record.turnId ? [record.turnId] : [])));
   if (!taken || taken.kind !== 'message' || recorded.has(taken.id)) return null;
   if (taken.status !== 'ANSWERED') {
-    const session = await db.session.findUnique({ where: { id: sessionId }, select: { status: true } });
-    if (!session || !RUN_ENDED.includes(session.status)) return null;
+    // The run is over: a reap or a finalize released it before draining its turns.
+    const session = await db.session.findUnique({ where: { id: sessionId }, select: { finishedAt: true } });
+    if (!session || !isReleased(session)) return null;
   }
   // Looked for under the turn itself, not in the window of records.
   const reached = await db.runEvent.findFirst({
@@ -896,9 +906,6 @@ async function lostDelivery(
   });
   return after ? null : taken.id;
 }
-
-/** A run that is over: what a reap or a finalize writes before it drains the run's turns. */
-const RUN_ENDED: string[] = ['SUCCEEDED', 'FAILED', 'CANCELLED'];
 
 /**
  * Of these failed turns, the ones the auto-retry will find again: a turn the records it reads are about
@@ -1036,8 +1043,7 @@ export const RETRY_CLAIM_WINDOW_MS = 10 * 60_000;
  * outcome as well: told twice, and once wrongly.
  */
 export function awaitsAutoRetry(
-  session: {
-    status: string;
+  session: ReleaseFailureFacts & TurnStateFacts & {
     retryAt: Date | null;
     retryClaimedAt: Date | null;
     cancelRequestedAt: Date | null;
@@ -1048,8 +1054,9 @@ export function awaitsAutoRetry(
   now: Date = new Date(),
 ): boolean {
   if (session.deletedAt || session.completedAt || session.archivedAt) return false;
-  const parked = session.status === 'FAILED'
-    || (session.status === 'AWAITING_INPUT' && session.cancelRequestedAt == null);
+  // Parked: released by a failure (common/session-release.ts), or idle.
+  const parked = releaseWasFailure(session)
+    || (isParked(session) && session.cancelRequestedAt == null);
   if (!parked) return false;
   if (session.retryAt != null) return true;
   return session.retryClaimedAt != null && now.getTime() - session.retryClaimedAt.getTime() < RETRY_CLAIM_WINDOW_MS;
@@ -1118,7 +1125,7 @@ export async function expireSessionRequest(
   const recipient = await tx.session.findUnique({
     where: { id: request.toSessionId },
     select: {
-      status: true, endReason: true, completedAt: true, archivedAt: true, deletedAt: true, lastAssistantText: true,
+      ...LEGACY_STATUS_SELECT, completedAt: true, archivedAt: true, deletedAt: true, lastAssistantText: true,
     },
   });
   const { count } = await tx.sessionRequest.updateMany({
@@ -1126,7 +1133,8 @@ export async function expireSessionRequest(
     data: {
       state: 'EXPIRED',
       excerpt: recipient?.lastAssistantText ?? null,
-      closeReason: recipient ? deriveSessionState({ ...recipient, status: recipient.status }) : 'GONE',
+      // The projected word (session-legacy-words.ts); a request's recipient is a conversation, never a landing.
+      closeReason: recipient ? deriveSessionState({ ...recipient, status: legacySessionStatus(recipient) }) : 'GONE',
       closedAt: now,
     },
   });
@@ -1398,6 +1406,9 @@ const UNDELIVERED_BECAUSE: Record<string, string> = {
     + 'interrupted, and was cleared along with the queue. The recipient never saw it.',
   WITHDRAWN: 'This request was not delivered: the account owner withdrew it while it was still in the '
     + "recipient's queue. The recipient never saw it.",
+  RUNNER_UNREACHABLE: "This request was not delivered: the recipient's runner was unreachable, and the request waited "
+    + "5 minutes in the recipient's queue without being picked up. The recipient never saw it; send it again "
+    + 'once its runner is back if you still need it.',
   DRAINED: 'This request was not delivered: the turn the recipient was running failed, and the queued messages '
     + 'were cleared along with the queue (Orbit retries the failed turn, but does not resend this request). '
     + 'The recipient never saw it.',

@@ -91,20 +91,20 @@ class ReaderIncrementsTest : ComposerShellTest() {
         assertTrue(has(hasText("Read SessionReader.kt") and card(2), unmerged = true))
         assertFalse("the live line takes the progress line's place", has(hasText("Read · 3 tool calls") and card(2), unmerged = true))
         // Opened, the card reads its records instead.
-        compose.onNode(hasText("Show input and output") and card(2)).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:2"))).performClick()
         await { !has(hasTestTag("subagent-live-line") and card(2), unmerged = true) }
         // Ended, nothing is on right now.
         ComposerShell.answers[background] = { ApiResponse(200, "[]".encodeToByteArray()) }
-        compose.onNode(hasText("Hide input and output") and card(2)).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:2"))).performClick()
         app().realtime.refreshSession()
-        await { has(hasText("Complete") and card(2), unmerged = true) }
+        await { has(hasContentDescription("Complete") and card(2), unmerged = true) }
         assertFalse(has(hasTestTag("subagent-live-line") and card(2), unmerged = true))
         show(6)
-        await { has(hasText("Complete") and card(6), unmerged = true) }
+        await { has(hasContentDescription("Complete") and card(6), unmerged = true) }
         assertFalse(has(hasText("Grep · 3 tool calls") and card(6), unmerged = true))
     }
 
-    /** A06-12 (iOS 9d3751ec2): the tail keeps the fade's room, so the last line rests above it; the jump row is under the list. */
+    /** A06-12 (iOS 9d3751ec2): the tail keeps the fade's room, so the last line rests above it; the jump disc floats 6 dp above it (iOS). */
     @Test fun theLastLineRestsAboveTheFadeAndTheJumpRowSitsUnderTheList() {
         ComposerShell.events = (1L..30L).map { said(it, if (it % 2 == 1L) "user" else "assistant", "Message $it") }
         signIn(); openSession()
@@ -114,11 +114,38 @@ class ReaderIncrementsTest : ComposerShellTest() {
         val list = bounds("transcript-list")
         val last = compose.onNodeWithText("Message 30", useUnmergedTree = true).fetchSemanticsNode().let { Rect(it.positionInRoot, it.size.toSize()) }
         assertTrue("at rest nothing is in the fade: ${last.bottom} against ${list.bottom}", last.bottom <= list.bottom - dp(20f))
+        assertEquals("no extra gap sits between the last row and the 21 dp tail fade", dp(21f), list.bottom - last.bottom, dp(2f))
         compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
-        await { shows("Jump to latest") }
+        await { jumpShown() }
         compose.waitForIdle()
-        assertTrue("the jump row lies under the list, out of its fade", bounds("transcript-jump").top >= bounds("transcript-list").bottom - 0.5f)
+        // iOS's disc: over the list's bottom centre, 6 dp above its fade.
+        val jump = bounds("transcript-jump")
+        assertEquals("the disc sits 6 dp above the fade", list.bottom - dp(26f), jump.bottom, 1f)
+        assertEquals("the disc is centred", list.center.x, jump.center.x, 1f)
     }
+
+    @Test fun theRecapRestsDirectlyAboveTheParkingBarWithoutPhantomEmptyItems() {
+        ComposerShell.events = (1L..30L).map { said(it, if (it % 2 == 1L) "user" else "assistant", "Message $it") } +
+            event(31, "turn_end", """{"subtype":"success"}""") +
+            event(32, "prompt_suggestion", """{"text":"file a task for the frames test gloss timeout","source":"engine"}""")
+        ComposerShell.session = ComposerShell.session + ComposerShell.fields("""{
+            "recapText":"Client CI still red on a pre-existing Navigation gate.",
+            "recapAt":"2026-11-16T07:18:00.000Z",
+            "isolationStatus":"worktree","branch":"orbit/prompt-fix","mergeTarget":"main","worktreeDirty":false,
+            "changedFiles":[{"path":"TranscriptRows.kt","additions":4,"deletions":3,"status":"M"}]
+        }""")
+        signIn(); openSession()
+        await { has(hasTestTag("recap-card")) && has(hasTestTag("worktree-bar")) }
+        compose.waitForIdle()
+        val recap = bounds("recap-card")
+        val bar = bounds("worktree-bar")
+        // Only the 21 dp fade-clearance tail sits between Recap and the parking bar (no extra row spacing or empty items).
+        assertEquals("recap sits directly above the tail fade and parking bar", dp(21f), bar.top - recap.bottom, dp(2f))
+        assertTrue("empty interaction-cards anchor remains for device tests", has(hasTestTag("interaction-cards"), unmerged = true))
+        assertFalse("prompt_suggestion draws no transcript row", has(hasTestTag("event:32"), unmerged = true))
+    }
+
+    private fun jumpShown() = compose.onAllNodes(hasContentDescription("Jump to latest")).fetchSemanticsNodes().isNotEmpty()
 
     /**
      * A06-13 (iOS 900e1810d, 66c42e852) in the page: an agent starting grows its card a progress line and the card rail a
@@ -142,9 +169,9 @@ class ReaderIncrementsTest : ComposerShellTest() {
         assertEquals("the tail followed what grew", 0f, tailGap(), 1f)
 
         // The reader scrolls up a little, and the second agent's card grows below what they read: they stay where they went.
-        // (A scroll inside the rule's slack is TailPinningTest's `aScrollIsNeverFollowed`; here the jump row takes room too.)
+        // (A scroll inside the rule's slack is TailPinningTest's `aScrollIsNeverFollowed`; the jump disc floats over the list.)
         compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown(startY = centerY, endY = centerY + dp(40f), durationMillis = 1_000) }
-        await { shows("Jump to latest") }
+        await { jumpShown() }
         compose.waitForIdle()
         val reading = top("Waiting on the agents.")
         ComposerShell.answers[background] = running("toolu_first" to "Read", "toolu_second" to "Grep")
@@ -152,6 +179,6 @@ class ReaderIncrementsTest : ComposerShellTest() {
         await { has(hasText("Grep · 3 tool calls"), unmerged = true) }
         compose.waitForIdle()
         assertEquals("a reader who scrolled is never followed", reading, top("Waiting on the agents."), 1f)
-        assertTrue(shows("Jump to latest"))
+        assertTrue(jumpShown())
     }
 }

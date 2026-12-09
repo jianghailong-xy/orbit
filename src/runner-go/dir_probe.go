@@ -74,6 +74,9 @@ var lookAtDirProbe = func(ctx context.Context, out DirProbe) DirProbe {
 	if look.statErr != nil {
 		if !errors.Is(look.statErr, fs.ErrNotExist) {
 			out.Error = look.statErr.Error()
+		} else if file := fileAbove(out.Path); file != "" {
+			// Windows says "not found" for a path below a file, where Unix says ENOTDIR: nothing could be there.
+			out.Error = fmt.Sprintf("%s is a file, so nothing can be below it", file)
 		}
 		return out
 	}
@@ -94,4 +97,17 @@ var lookAtDirProbe = func(ctx context.Context, out DirProbe) DirProbe {
 		}
 	}
 	return out
+}
+
+// fileAbove is the nearest existing ancestor of path when it is not a directory, or "".
+func fileAbove(path string) string {
+	for dir := filepath.Dir(path); dir != path; path, dir = dir, filepath.Dir(dir) {
+		if info, err := os.Stat(dir); err == nil {
+			if !info.IsDir() {
+				return dir
+			}
+			return ""
+		}
+	}
+	return ""
 }

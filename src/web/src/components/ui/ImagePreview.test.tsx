@@ -311,6 +311,7 @@ describe('ImagePreview', () => {
 
     it('opens at its actual size from its top-left corner, and the wheel scrolls it to its edges', async () => {
       await board();
+      expect(picture().style.visibility).toBe('');
       expect(picture().style.width).toBe('1600px');
       expect(picture().style.height).toBe('2000px');
       expect(picture().style.transform).toBe('translate3d(300px, 600px, 0) scale3d(1, 1, 1) rotate(0deg)');
@@ -483,6 +484,9 @@ describe('what a caller adds to the viewer', () => {
 
   it('waits on an empty frame while a picture is being read', async () => {
     await render(<ImagePreview group open onClose={() => {}} items={[{ alt: 'still reading' }, ...ITEMS]} current={0} />);
-    expect(document.querySelector('.orbit-image-preview-img')?.hasAttribute('src')).toBe(false);
+    const img = document.querySelector<HTMLImageElement>('.orbit-image-preview-img')!;
+    expect(img.hasAttribute('src')).toBe(false);
+    // An img with alt text and no src draws as a broken image, so it stays hidden until a picture has loaded.
+    expect(img.style.visibility).toBe('hidden');
   });
 });

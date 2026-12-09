@@ -98,20 +98,21 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 }
 
 // routineOnDsh applies Auto's rule for one sandbox escalation to a job. The rule reads a command line, so a
-// request that also sets variables is not routine: LD_PRELOAD or BASH_ENV change what that line does.
+// request that also sets variables is not routine: LD_PRELOAD or BASH_ENV change what that line does. The
+// session's other directories (its uploads) count as the workspace does, as they do inside the session.
 func (s *bgJobService) routineOnDsh(spec bgJobSpec) bool {
 	if s.requestSetsEnv(spec) {
 		return false
 	}
 	return dshAutoRoutineEscalation(dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
 		"command": spec.Command, "workdir": spec.Dir, "sandbox_permissions": "require_escalated",
-	}}, s.execDir)
+	}}, s.execDir, s.extraDirs...)
 }
 
 // requestSetsEnv reports whether a job's environment holds anything beyond the agent's own.
 func (s *bgJobService) requestSetsEnv(spec bgJobSpec) bool {
 	for key, value := range spec.Env {
-		if own, ok := s.env[key]; !ok || own != value {
+		if own, ok := s.currentEnv()[key]; !ok || own != value {
 			return true
 		}
 	}
@@ -121,6 +122,25 @@ func (s *bgJobService) requestSetsEnv(spec bgJobSpec) bool {
 // cardInput is what the owner reads on the card: everything that decides what the job does, and that it runs
 // outside the engine's sandbox, which nothing else about a shell command says.
 func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
+	if spec.Sandbox != "" {
+		// The command as it runs there, and where (§7.3): the card never shows `orbit sandbox exec`, which is how the
+		// runner reaches the sandbox and would read as a grant for anything. `sandbox` is what the server scopes an
+		// "always allow" from this card by: to sandboxes alone (apiserver common/permission-rules.ts).
+		input := map[string]interface{}{
+			"command": spec.Command,
+			"cwd":     sandboxJobDir,
+			"kind":    spec.Kind,
+			"runsOn":  "sandbox " + spec.Sandbox,
+			"sandbox": spec.Sandbox,
+		}
+		if spec.Mount != "" {
+			input["mount"] = spec.Mount
+		}
+		if spec.Description != "" {
+			input["description"] = spec.Description
+		}
+		return input
+	}
 	input := map[string]interface{}{
 		"command": spec.Command,
 		"cwd":     spec.Dir,
@@ -133,7 +153,7 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 	if s.requestSetsEnv(spec) {
 		env := map[string]string{}
 		for key, value := range spec.Env {
-			if own, ok := s.env[key]; !ok || own != value {
+			if own, ok := s.currentEnv()[key]; !ok || own != value {
 				env[key] = value
 			}
 		}
@@ -347,8 +367,10 @@ func (b *bgTailer) gatedJobAnswer(g *bgGatedJob) (bgJobStatus, error) {
 // The live permission mode of a session, for the goroutines that serve its socket. job.Agent.PermissionMode is
 // the supervisor's own, written on its goroutine and re-read there; this holder is what crosses over.
 type sessionLiveMode struct {
-	mu   sync.RWMutex
-	mode string
+	mu                    sync.RWMutex
+	mode                  string
+	orbitMode, engineMode string
+	orbitKnown            bool
 }
 
 // notePermissionMode publishes the mode this session is now in: where the supervisor wrote a new mode to
@@ -359,6 +381,7 @@ func (j *ClaimedSession) notePermissionMode(mode string) {
 	}
 	j.liveMode.mu.Lock()
 	j.liveMode.mode = mode
+	j.liveMode.orbitMode, j.liveMode.orbitKnown = mode, true
 	j.liveMode.mu.Unlock()
 }
 
@@ -378,6 +401,33 @@ func (m *sessionLiveMode) current() string {
 	return m.mode
 }
 
+// Both sources must permit unattended edits. An explicitly unset Orbit mode
+// means Auto. A reclaim whose configuration has not yet arrived is unknown.
+func (m *sessionLiveMode) mountRefusal() string {
+	if m == nil {
+		return "an unknown mode"
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.orbitKnown {
+		return "an unknown mode"
+	}
+	for _, mode := range []string{m.orbitMode, m.engineMode} {
+		switch mode {
+		case "", "acceptEdits", "auto", "bypassPermissions":
+		case "plan":
+			return "Plan mode"
+		case "default":
+			return "Default mode"
+		case "dontAsk":
+			return "Don't Ask mode"
+		default:
+			return "an unknown mode"
+		}
+	}
+	return ""
+}
+
 // claudeNoteEngineMode takes a session's mode from what the CLI says it is in. Claude Code changes it by
 // itself as well: an approved plan leaves Plan, and a model can enter it. Nothing else reports either,
 // and job.Agent keeps the mode the next process is to be started with, so this goes to the holder alone.
@@ -385,10 +435,16 @@ func claudeNoteEngineMode(job *ClaimedSession, msg map[string]interface{}) {
 	if msg["type"] != "system" || (msg["subtype"] != "init" && msg["subtype"] != "status") || msg["parent_tool_use_id"] != nil {
 		return
 	}
-	if mode, _ := msg["permissionMode"].(string); mode != "" {
-		job.notePermissionMode(mode)
+	if mode, _ := msg["permissionMode"].(string); mode != "" && job.liveMode != nil {
+		job.liveMode.mu.Lock()
+		job.liveMode.mode, job.liveMode.engineMode = mode, mode
+		job.liveMode.mu.Unlock()
 	}
 }
+
+// ownerWaitJobDescriptionSuffix ends the description of every job startOwnerWait starts: what bg_list shows, and
+// what the live eval tells an owner wait's wake by (agent_eval_wake_test.go).
+const ownerWaitJobDescriptionSuffix = ": waiting for the owner's confirmation"
 
 // startOwnerWait is the one way a hosted job starts without passing the gate, and what it can do is fixed here
 // rather than asked for: it is `orbit mcp` serving a single call that puts a card in front of the owner and
@@ -437,17 +493,22 @@ func (s *bgJobService) startOwnerWait(args map[string]interface{}) bgSocketRespo
 	// rest of who is asking: the agent the write is attributed to, the current task, the orchestration
 	// switch. The timeout is cleared so the job waits as long as the owner takes, and only this tool is
 	// served. The request file is unlinked once open, so nothing is left behind however the job ends.
-	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s= %s mcp; } < %s",
+	// The browser switch too, which browser_request_sign_in is served under (browser_tools.go).
+	job := s.currentJob()
+	browserOn := job != nil && job.BrowserEnabled
+	sandboxOn := job != nil && job.SandboxEnabled
+	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
 		shellQuote(file.Name()), shellQuote(s.agentID), shellQuote(s.taskID),
-		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envMCPTools, shellQuote(name), envMCPCallTimeout,
+		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn), envSandbox, sandboxEnv(sandboxOn),
+		envMCPTools, shellQuote(name), envMCPCallTimeout,
 		shellQuote(exe), shellQuote(file.Name()))
 	status, err := s.bg.startJob(bgJobSpec{
 		Command:     command,
 		Kind:        bgKindWatch,
 		Dir:         s.execDir,
 		ScratchDir:  s.scratchDir,
-		Description: "Orbit " + name + ": waiting for the owner's confirmation",
-		Env:         mergedBgEnv(s.env, nil),
+		Description: "Orbit " + name + ownerWaitJobDescriptionSuffix,
+		Env:         mergedBgEnv(s.currentEnv(), nil),
 		SessionID:   s.sessionID,
 		WakeOnExit:  true,
 	})

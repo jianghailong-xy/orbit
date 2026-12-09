@@ -1,7 +1,9 @@
-import { RunStatus, TaskStatus } from '@prisma/client';
+import { TaskStatus } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
+import { isHeld } from '../common/session-release';
+import { turnStateOf } from '../sessions/session-turn-state';
 import { criterionStandingRefusal } from '../tasks/task-evidence-decision';
 import {
   heldStandard,
@@ -35,13 +37,14 @@ import {
  *   * EVIDENCE — the latest evidence revision, unanswered. Decidable: wherever `coordinatorHolds`
  *     places it (held by the coordinator it was delivered to; waiting for the coordinator; else the
  *     owner's card). Undecidable (`criterionStandingRefusal`): whoever `undecidableAddressees` names —
- *     the live run, the Automatic coordinator, the owner — told when the shared undecidable path
+ *     the live run, the project's coordinator, the owner — told when the shared undecidable path
  *     (`tellEvidenceUndecidable`) wrote that reader's turn under its key; the owner's Restart row is
  *     drawn from the moment it is theirs.
  *   * TASK_RUN — a run of the task whose conversation has not ended. It is its own addressee, told
  *     when it was started — unless it has reported no progress, taken no turn, and has no background
  *     job running and no wake-up waiting for the project's window (`exceptionEscalationSeconds`),
- *     in which case nobody is moving it.
+ *     in which case nobody is moving it. A run is reported quiet once: a run that takes a turn and goes
+ *     quiet again keeps its key, so the owner is not told again about the same session.
  *   * DEPENDENCIES — an OPEN task with a prerequisite that is not DONE: the prerequisite's own
  *     addressee, followed down the chain. A prerequisite with nothing of its own pending is the
  *     platform's when it will be started by itself (auto-run, not held), and nobody's otherwise.
@@ -163,7 +166,6 @@ type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 const PROJECT_SELECT = {
   id: true,
-  coordinatorEnabled: true,
   exceptionEscalationSeconds: true,
   coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
 } satisfies Prisma.ProjectSelect;
@@ -177,7 +179,9 @@ type CoordinatorSession = CoordinatorConversationState & { id: string };
  */
 function coordinatorTakesItLater(session: CoordinatorSession): boolean {
   if (conversationIsPaused(session)) return true;
-  return session.status !== RunStatus.AWAITING_INPUT && session.status !== RunStatus.INTERRUPTED;
+  // Not held and idle (plan §2.1: AI): a turn queued or in flight, or released.
+  const turn = turnStateOf(session);
+  return !(isHeld(session) && (turn === null || turn === 'ABANDONED'));
 }
 
 function later(...dates: Array<Date | null | undefined>): Date {
@@ -195,6 +199,48 @@ export async function readPendingAddressees(
   projectId: string,
   readAt: Date = new Date(),
 ): Promise<PendingAddresseeRead | null> {
+  return (await readPendingWithEvidence(tx, ownerId, projectId, readAt))?.read ?? null;
+}
+
+/** One unanswered latest revision, read as an EVIDENCE item whether or not it is its task's own item. */
+export interface PendingEvidence {
+  item: PendingItem;
+  /** The decision door's reason it would refuse every answer (`criterionStandingRefusal`), or null when decidable. */
+  undecidableReason: string | null;
+  /**
+   * For a decidable revision a coordinator conversation holds and has read (`coordinatorHolds`, HELD
+   * with its turn taken up): that conversation, the revision's number, and when the turn was taken
+   * up — what the orphan sweep's reminders count from. Null for every other revision.
+   */
+  held: { sessionId: string; revision: string; takenAt: Date } | null;
+  /**
+   * For a decidable revision that waits for the project's coordinator (`coordinatorHolds`, WAITING):
+   * the conversation it waits for. When that conversation is over, this is what the orphan sweep
+   * pauses the project over. Null for every other revision.
+   */
+  waitsFor: string | null;
+}
+
+export interface PendingReadWithEvidence {
+  read: PendingAddresseeRead;
+  /**
+   * Every unanswered latest revision of the project's unfinished tasks, as an EVIDENCE item of its
+   * own. A task's one pending item is its exception item when it has one, and that hides the
+   * revision: on 2026-11-12 M2 (34wRI2JqCvMMQ4hruFvch) had an open MAIN_SYNC item its coordinator
+   * had been handed, so its undecidable revision 3 never read as an orphan and nobody was told for
+   * 33 hours. The orphan sweep reads these too, so a revision nobody can decide or nobody was handed
+   * is reported whatever else the task waits on.
+   */
+  evidence: PendingEvidence[];
+}
+
+/** `readPendingAddressees`, with every unanswered revision beside the per-task items. */
+export async function readPendingWithEvidence(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  projectId: string,
+  readAt: Date = new Date(),
+): Promise<PendingReadWithEvidence | null> {
   const own = await tx.project.findFirst({ where: { id: projectId, ownerId }, select: { id: true } });
   if (!own) return null;
   const population = await tx.task.findMany({
@@ -252,7 +298,7 @@ export async function readPendingAddressees(
       ? [{ task, latest }]
       : [];
   });
-  const places = await coordinatorHolds(tx, ownerId, unanswered, readAt);
+  const places = await coordinatorHolds(tx, ownerId, unanswered);
   const standing = new Map<string, string>();
   for (const { task, latest } of unanswered) {
     const refusal = await criterionStandingRefusal(tx, task, latest.evidence);
@@ -466,7 +512,7 @@ export async function readPendingAddressees(
       kind: 'TASK_RUN',
       subjectId: run.id,
       since: quietSince,
-      orphanKey: `TASK_RUN:${run.id}:QUIET:${quietSince.getTime()}`,
+      orphanKey: `TASK_RUN:${run.id}:QUIET`,
       detail: `${detail} It has reported no progress, taken no turn, and has no background job running and no wake-up `
         + `waiting since ${quietSince.toISOString()}.`,
       addressee: null,
@@ -577,7 +623,7 @@ export async function readPendingAddressees(
     };
   };
 
-  return {
+  const read: PendingAddresseeRead = {
     projectId,
     readAt,
     items: population.flatMap((task) => {
@@ -585,6 +631,20 @@ export async function readPendingAddressees(
       return item ? [item] : [];
     }),
   };
+  const evidence = population.flatMap((task): PendingEvidence[] => {
+    const own = evidenceItem(task);
+    if (!own) return [];
+    const item: PendingItem = { taskId: task.id, title: task.title, status: task.status, waitsOnTaskId: null, ...own, orphan: false };
+    item.orphan = isOrphan(item, readAt);
+    const undecidableReason = standing.get(task.id) ?? null;
+    const place = places.get(task.id);
+    const held = undecidableReason === null && place?.place === 'HELD' && place.takenAt !== null
+      ? { sessionId: place.sessionId, revision: task.completionEvidence[0]!.revision.toString(), takenAt: place.takenAt }
+      : null;
+    const waitsFor = undecidableReason === null && place?.place === 'WAITING' ? place.coordinatorSessionId : null;
+    return [{ item, undecidableReason, held, waitsFor }];
+  });
+  return { read, evidence };
 }
 
 /** No addressee, or one never told, once the state it is in has had `ORPHAN_SETTLE_MS` to settle. */

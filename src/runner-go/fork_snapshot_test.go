@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -59,8 +58,8 @@ func indexFingerprint(t *testing.T, dir string) string {
 	data, _ := os.ReadFile(idx)
 	sum := sha256.Sum256(data)
 	var ino uint64
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		ino = st.Ino
+	if st, ok := unixStatOf(info); ok {
+		ino = st.ino
 	}
 	return fmt.Sprintf("index sha256=%s inode=%d mtime=%d", hex.EncodeToString(sum[:]), ino, info.ModTime().UnixNano())
 }

@@ -92,6 +92,8 @@ type codexAppServer struct {
 	orbitMCP bool
 	// consentScope tells this process's JSON-RPC ids from another's (mcpConsentToolUseID).
 	consentScope string
+	// windowsSandbox is the sandbox this process runs commands in on Windows (codex_windows_sandbox.go).
+	windowsSandbox codexWindowsSandbox
 
 	orbitExecutable string
 	// resetNotePending says the conversation was compacted or resumed since the last turn/start: the next one leads
@@ -245,6 +247,35 @@ func beginCodexAppTurnFinalize(activeMu *sync.Mutex, active **codexAppActiveTurn
 	}, true
 }
 
+// mergeCodexFailure gives result what the turn gathered of its failure when its end said none of its own: the
+// words and code of the error that came before it, and whether it did any work.
+func mergeCodexFailure(result codexTurnResult, snapshot codexAppTurnSnapshot) codexTurnResult {
+	if result.failureSaid == "" {
+		result.failureSaid = snapshot.result.failureSaid
+	}
+	if result.failureCode == "" {
+		result.failureCode = snapshot.result.failureCode
+	}
+	result.sawWork = result.sawWork || snapshot.result.sawWork
+	return result
+}
+
+// codexTurnAdmission is §5.2's measurement of a Codex turn: no reply text, no item of work, no billed token.
+func codexTurnAdmission(result codexTurnResult, snapshot codexAppTurnSnapshot) *bool {
+	said := strings.TrimSpace(snapshot.fullText) != "" || strings.TrimSpace(snapshot.deltaText) != ""
+	return turnAdmission(said || result.sawWork, result.Usage, 0)
+}
+
+// codexItemIsWork reports an item that is neither the conversation's text nor the model's reasoning: a command,
+// an edit, a tool call — anything that means the turn got past admission.
+func codexItemIsWork(item map[string]interface{}) bool {
+	switch firstString(item, "type", "kind") {
+	case "", "userMessage", "agentMessage", "reasoning":
+		return false
+	}
+	return true
+}
+
 func finishCodexAppTurnFinalize(activeMu *sync.Mutex, active **codexAppActiveTurn, finishing *codexAppActiveTurn) {
 	activeMu.Lock()
 	if *active == finishing {
@@ -272,6 +303,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		// session's is the home of its own (isolatedCodexStateForEnv).
 		processEnv = envWithValue(processEnv, "CODEX_HOME", state.CodexHome)
 	}
+	if job.Agent.ConditionRun {
+		if refusal := codexConditionRunRulesRefusalFor(processEnv, execDir); refusal != "" {
+			emit(evError, map[string]interface{}{"message": refusal})
+			return stFailed, true, false
+		}
+	}
 	// Plan usage is kept per account slot. A session's rolling rate limits refresh the windows of the
 	// slot it runs on and no other's; one on no slot's subscription keeps them out of every account's.
 	var sessionRateLimits func(map[string]interface{})
@@ -298,6 +335,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	initTimeout := codexConnectionInitTimeout
 	if state.Layout == codexStateLayoutLegacy {
 		initTimeout = codexStateInitTimeout
+	}
+	if state.Layout == codexStateLayoutIsolated {
+		// A home of the session's own shares the runner's Windows sandbox SIDs (codex_windows_sandbox.go).
+		seedCodexSandboxSIDs(state.CodexHome)
+		defer keepCodexSandboxSIDs(state.CodexHome)
 	}
 	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, job, execDir, state.Dir, processEnv, emit,
@@ -345,13 +387,18 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	// inject_items band is itself a narrow compatibility window, so prefer the
 	// bounded transcript over a per-generation copy.
 	resumedThread := job.RuntimeSessionID != ""
-	threadID, err := app.startOrResumeThread(ctx, job, execDir, upDir)
+	requestedThread := job.RuntimeSessionID
+	threadID, replaced, err := app.startOrResumeThread(ctx, job, execDir, upDir)
 	if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to start codex thread: " + err.Error()})
 		return stFailed, true, false
 	}
+	if replaced {
+		resumedThread = false
+		emit(evSystem, codexConversationLostNotice(requestedThread))
+	}
 	if !resumedThread && app.currentInstructionMode() == codexInstructionsInjectItems {
-		if err := app.injectAgentContext(ctx, threadID, job.Agent, job.insideRecordedWork(), job.watchesOn()); err != nil {
+		if err := app.injectAgentContext(ctx, threadID, job.Agent, job.sessionShape(app.orbitExecutable)); err != nil {
 			// Some downstream builds can report a newer-looking user agent while
 			// omitting the experimental method. Preserve discoverability through
 			// the lower-priority user-input fallback instead of failing the session.
@@ -361,13 +408,26 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	job.RuntimeSessionID = threadID
 	writeSessionMetaWithCodexState(scratchDir, job, execDir, state.Layout, state.Partition, state.CodexHome)
-	emit(evSystem, map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"})
+	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"}))
 	agentTools.carrier(app.currentInstructionMode())
 
 	var activeMu sync.Mutex
 	var active *codexAppActiveTurn
+	// The Codex turn running whoever started it, and the Stop waiting on Codex (codex_stop.go).
+	var stop codexStopState
+	// answerStop writes a Stop's answer on the turn it was pressed on: Interrupted once Codex has
+	// confirmed, the failure otherwise — the turn is still running and the person who pressed Stop
+	// needs to know it did not take.
+	answerStop := func(orbitTurnID string, err error) {
+		if err != nil {
+			emitFor(orbitTurnID, evError, map[string]interface{}{"message": interruptFailureMessage(err)})
+			return
+		}
+		emitFor(orbitTurnID, evInterrupt, map[string]interface{}{})
+	}
 	// The generation's inbox: what fetches its turns, and the turnIds being processed.
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
+	inbox.holdTurns(waitTurnPermit, job, completeTurn) // a turn waiting for its permit does not stop the inbox being read
 	defer inbox.close()
 
 	steerDispatch := &codexSteerDispatcher{
@@ -449,6 +509,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		if result.Usage == nil {
 			result.Usage = snapshot.result.Usage
 		}
+		result = mergeCodexFailure(result, snapshot)
 
 		if result.Status == "" {
 			result.Status = stSucceeded
@@ -458,6 +519,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		}
 		if result.Status == stFailed && result.Result == "" {
 			result.Result = result.Error
+		}
+		// A Stop pressed on this turn is answered by how it ended, ahead of its end: Interrupted
+		// when it was, nothing more when it ended on its own first.
+		if orbitTurnID, ok := takeCodexStop(&activeMu, &stop, snapshot.orbitTurnID, false); ok && result.Status == stInterrupted {
+			answerStop(orbitTurnID, nil)
 		}
 		emit(evTurnEnd, codexTurnEndPayload(result, 1, 0, job))
 		liveFiles, livePatches := liveDiff(job.WT)
@@ -477,10 +543,10 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			ChangedDiff:      livePatches,
 			BaseSha:          liveBaseSha,
 			WorktreeDirty:    worktreeIsDirty(job.WT),
-			BranchSha:        effectiveBranchSha(job.WT),
-			BranchMerged:     branchMergedInto(job.WT),
-			WorktreeBranch:   currentBranch(job.WT),
-		}, workerCtx); err != nil {
+			BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
+			BranchMerged:   branchMergedInto(job.WT),
+			WorktreeBranch: currentBranch(job.WT),
+		}.withFailure(codexTurnFailureOf(result), codexTurnAdmission(result, snapshot)), workerCtx); err != nil {
 			logln("turn-complete failed for", job.SessionID+":", err)
 		}
 		finishCodexAppTurnFinalize(&activeMu, &active, a)
@@ -488,6 +554,8 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		setTurn("")
 	}
 
+	// Codex's answer to turn/interrupt settles the Stop waiting on it, whichever way it went; it
+	// leaves nothing in flight either way, so a Stop after a refused or unanswered one asks again.
 	sendInterrupt := func(codexTurnID string) {
 		if codexTurnID == "" {
 			return
@@ -495,21 +563,33 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		asyncWg.Add(1)
 		go func(turnID string) {
 			defer asyncWg.Done()
-			reqCtx, cancel := context.WithTimeout(workerCtx, 10*time.Second)
+			deadline := time.Now().Add(codexInterruptTimeout)
+			reqCtx, cancel := context.WithDeadline(workerCtx, deadline)
 			defer cancel()
-			if _, err := app.request(reqCtx, "turn/interrupt", map[string]interface{}{"threadId": threadID, "turnId": turnID}); err != nil {
+			_, err := app.request(reqCtx, "turn/interrupt", map[string]interface{}{"threadId": threadID, "turnId": turnID})
+			if err != nil && workerCtx.Err() != nil {
+				// The process is going away; its teardown owns that account.
+				return
+			}
+			forgetCodexInterrupt(&activeMu, &active, &stop, turnID)
+			if err != nil {
 				logln("codex turn/interrupt failed for", job.SessionID+":", err)
+				if errors.Is(err, context.DeadlineExceeded) {
+					err = fmt.Errorf("Codex did not confirm it within %s", codexInterruptTimeout)
+				} else if awaitCodexTurnEnd(workerCtx, &activeMu, &stop, turnID, deadline) {
+					// Refused because the turn ended on its own: its end answered the Stop
+					// (finalizeActive, or the hook for a turn Codex started itself), with the
+					// marker if it ended interrupted. No failure to tell; nothing left waiting.
+					takeCodexStop(&activeMu, &stop, "", true)
+					return
+				} else if workerCtx.Err() != nil {
+					return
+				}
+			}
+			if orbitTurnID, ok := takeCodexStop(&activeMu, &stop, "", true); ok {
+				answerStop(orbitTurnID, err)
 			}
 		}(codexTurnID)
-	}
-
-	requestActiveInterrupt := func(finalizeBeforeStart bool) {
-		codexTurnID, beforeStart := requestCodexAppInterrupt(&activeMu, &active)
-		if beforeStart && finalizeBeforeStart {
-			finalizeActive(codexTurnResult{Status: stInterrupted, Subtype: "interrupted"})
-			return
-		}
-		sendInterrupt(codexTurnID)
 	}
 
 	recordCodexTurnID := func(orbitTurnID, codexTurnID string) {
@@ -541,6 +621,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			case <-app.done:
 				return
 			case msg := <-app.notifications:
+				// A turn Codex started itself has no Orbit turn to finalize: a Stop pressed on it is
+				// answered here, by how it ended.
+				if ended, interrupted := trackCodexRunningTurn(threadID, msg, &activeMu, &stop); ended {
+					if orbitTurnID, ok := takeCodexStop(&activeMu, &stop, "", false); ok && interrupted {
+						answerStop(orbitTurnID, nil)
+					}
+				}
 				handleCodexAppNotificationWithImageFallback(threadID, msg, emit, &activeMu, &active, finalizeActive, func(codexTurnID string) {
 					recordCodexTurnID("", codexTurnID)
 				}, func(text string) string {
@@ -806,12 +893,18 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 					TurnID: resp.TurnID, Status: stSucceeded,
 					Result: "started in background", Subtype: "shell",
 					RuntimeSessionID: currentRuntimeSessionID(job),
-					BranchSha:        effectiveBranchSha(job.WT),
+					BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 				}); err != nil {
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			} else {
-				req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+				// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+				// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+				var req TurnCompleteRequest
+				var shellErr error
+				inbox.readWhile(pollCtx, func() {
+					req, shellErr = runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
+				})
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
 					req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -833,8 +926,25 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
-			emit(evInterrupt, map[string]interface{}{})
-			requestActiveInterrupt(true)
+			// Asked of Codex whether or not a turn of OURS is in flight: Codex also runs turns nobody
+			// handed it, and those are the ones somebody reaches for Stop over. The marker is not
+			// written here: it goes up once Codex confirms (answerStop), and a stop that does not
+			// take says so instead.
+			plan := planCodexStop(&activeMu, &active, &stop)
+			switch {
+			case plan.idle && inbox.stoppedShellTurn(resp):
+				// The Stop ended a `!` shell command, and that turn carries its marker (shell_turn_stop.go).
+			case plan.idle:
+				// Nothing was stopped, which is not the Interrupted marker's to say — but the
+				// person who pressed Stop still gets an answer.
+				logln("stop for", job.SessionID, "found no codex turn running")
+				emit(evSystem, codexStopNothingRunningPayload())
+			case plan.beforeStart:
+				// Codex never had the turn: finalizing it interrupted is the confirmation.
+				finalizeActive(codexTurnResult{Status: stInterrupted, Subtype: "interrupted"})
+			default:
+				sendInterrupt(plan.interrupt)
+			}
 
 		case "reload":
 			applyRuntimeReload(job, resp.Content)
@@ -851,11 +961,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			liveFiles, livePatches := liveDiff(job.WT)
 			liveBaseSha := job.WT.baseSha()
 			if err := t.diffResult(job.SessionID, DiffResultRequest{
-				ChangedFiles:   liveFiles,
-				ChangedDiff:    livePatches,
-				BaseSha:        liveBaseSha,
-				WorktreeDirty:  worktreeIsDirty(job.WT),
-				BranchSha:      effectiveBranchSha(job.WT),
+				ChangedFiles:  liveFiles,
+				ChangedDiff:   livePatches,
+				BaseSha:       liveBaseSha,
+				WorktreeDirty: worktreeIsDirty(job.WT),
+				BranchSha:     effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 				BranchMerged:   branchMergedInto(job.WT),
 				WorktreeBranch: currentBranch(job.WT),
 			}); err != nil {
@@ -863,7 +973,8 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			}
 
 		case "end":
-			requestActiveInterrupt(false)
+			codexTurnID, _ := requestCodexAppInterrupt(&activeMu, &active)
+			sendInterrupt(codexTurnID)
 			// A turn/completed notification may already be flushing turn_end and
 			// /turn-complete on the notification goroutine. Keep the app-server and
 			// its ack context alive until that finalizer clears active.
@@ -876,25 +987,30 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 func requestCodexAppInterrupt(activeMu *sync.Mutex, active **codexAppActiveTurn) (string, bool) {
 	activeMu.Lock()
 	defer activeMu.Unlock()
-	if *active == nil {
+	return requestCodexAppInterruptLocked(*active)
+}
+
+// requestCodexAppInterruptLocked marks a interrupted and returns the Codex turn to send
+// turn/interrupt for, if one is to be sent now; beforeStart when the turn never reached Codex.
+// interruptSent stays set only while a turn/interrupt is on its way (forgetCodexInterrupt), so a
+// Stop after one that went unanswered or was refused sends another. Called with activeMu held.
+func requestCodexAppInterruptLocked(a *codexAppActiveTurn) (string, bool) {
+	if a == nil || a.finishing {
 		return "", false
 	}
-	if (*active).finishing {
-		return "", false
+	a.interruptRequested = true
+	if a.retryWake != nil {
+		close(a.retryWake)
+		a.retryWake = nil
 	}
-	(*active).interruptRequested = true
-	if (*active).retryWake != nil {
-		close((*active).retryWake)
-		(*active).retryWake = nil
-	}
-	if !(*active).startSent && (*active).codexTurnID == "" {
+	if !a.startSent && a.codexTurnID == "" {
 		return "", true
 	}
-	if (*active).codexTurnID == "" || (*active).interruptSent {
+	if a.codexTurnID == "" || a.interruptSent {
 		return "", false
 	}
-	(*active).interruptSent = true
-	return (*active).codexTurnID, false
+	a.interruptSent = true
+	return a.codexTurnID, false
 }
 
 func markCodexAppTurnStarted(activeMu *sync.Mutex, active **codexAppActiveTurn, orbitTurnID, codexTurnID string) (string, string) {
@@ -987,6 +1103,19 @@ func codexStderrIsStateInitFailure(line string) bool {
 // repeats through a session, and the turns themselves still complete.
 func codexStderrDiagnostic(line string) (map[string]interface{}, bool) {
 	lower := strings.ToLower(line)
+	// Codex's sandbox setup logs this at ERROR and then runs with its bundled copy, so the turn
+	// still works: a degraded sandbox, not a failed run. Matched on Codex's own sentence, not the
+	// URL or the word "bubblewrap", so another sandbox line keeps its existing treatment.
+	if strings.Contains(lower, "could not find bubblewrap on path") {
+		return map[string]interface{}{
+			"component":   "sandbox",
+			"phase":       "startup",
+			"severity":    "WARN",
+			"impact":      "degraded",
+			"recoverable": true,
+			"code":        "bubblewrap_missing",
+		}, true
+	}
 	tokenInvalidated := strings.Contains(lower, "token_invalidated") || strings.Contains(lower, "token has been invalidated")
 	if strings.Contains(lower, "codex_models_manager") &&
 		strings.Contains(lower, "failed to refresh available models") {
@@ -1036,6 +1165,11 @@ const codexReadonlySubagentMode = "orbitReadonlySubagent"
 
 // codexPermissionMode is the permission mode Codex is configured from for this claim.
 func codexPermissionMode(job *ClaimedSession) string {
+	// A condition run, and its read-only SubAgent, keep the mode they were claimed in (Default): Codex's read-only
+	// sandbox runs every command unasked, and on Orbit Cloud with no sandbox at all (condition_run.go).
+	if job.Agent.ConditionRun {
+		return job.Agent.PermissionMode
+	}
 	if job.readonlySubagent || codexScheduledCheckOnly(job) {
 		return codexReadonlySubagentMode
 	}
@@ -1184,6 +1318,11 @@ func bridgeCodexApprovalWithContext(ctx context.Context, t *Transport, job *Clai
 			input[key] = value
 		}
 	}
+	if command, ok := input["command"].(string); ok && job.Agent.ConditionRun {
+		// The approval door matches a condition run's command exactly against its owner's diagnostic commands, as
+		// written: hand it the command Codex's shell wrapper runs (condition_run.go).
+		input["command"] = codexConditionRunCommand(command)
+	}
 	if len(input) == 0 {
 		input["detail"] = params
 	}
@@ -1261,7 +1400,15 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		exe = ""
 	}
 	args := codexAppServerCommandArgs(job, stateDir, exe)
-	cmd := exec.CommandContext(procCtx, "codex", args...)
+	var windowsSandbox codexWindowsSandbox
+	if codexHome, err := effectiveCodexHome(processEnv, execDir); err == nil {
+		windowsSandbox = codexWindowsSandboxFor(codexHome)
+	}
+	args = windowsSandbox.appendConfig(args)
+	if windowsSandbox.Mode != "" {
+		logln("session", job.SessionID, "— Codex Windows sandbox:", windowsSandbox.Mode)
+	}
+	cmd := engineCommandContext(procCtx, "codex", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	// processEnv is the caller's (envWithAgent plus CODEX_HOME), and this is where the session's
@@ -1287,6 +1434,8 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 	// process and dies with it — deliberately, since terminateSessionProcessTree
 	// walks the ppid table precisely to catch escapees. Stage 4 verdict.
 	cmd.Env = append(cmd.Env, bgJobEnvPairs(job.SessionID)...)
+	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	cmd.Env = browserOpenerEnv(cmd.Env, job.BrowserEnabled)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -1315,8 +1464,9 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		orbitExecutable: orbitCLIExecutable(),
 		orbitMCP:        exe != "",
 		consentScope:    consentScope,
+		windowsSandbox:  windowsSandbox,
 	}
-	if err := startSessionProcess(cmd); err != nil {
+	if err := startSessionEngine(cmd, job.SessionID); err != nil {
 		cancel()
 		return nil, err
 	}
@@ -1350,6 +1500,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 func codexAppServerCommandArgs(job *ClaimedSession, stateDir, exe string) []string {
 	args := []string{"app-server", "--stdio", "-c", fmt.Sprintf("sqlite_home=%q", stateDir)}
 	args = appendCodexSessionToolConfig(args)
+	args = appendCodexCloudSandboxConfig(args)
 	args = appendCodexOrbitMCPConfig(args, exe)
 	args = appendCodexBrowserMCPConfig(args, exe)
 	return append(args, codexProviderArgs(job.Agent.Env)...)
@@ -1372,7 +1523,10 @@ func (a *codexAppServer) initialize(ctx context.Context) error {
 	return a.notify("initialized", map[string]interface{}{})
 }
 
-func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (string, error) {
+// startOrResumeThread starts the session's thread, or resumes the one it ran on. replaced reports that the thread asked
+// for was one codex will not reopen under this session's provider (codexThreadProviderGone) or reopened on another one
+// (codexThreadOnOtherProvider), and a new one was started in its place: the caller says so in the transcript and gives the new thread the agent's context.
+func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (threadID string, replaced bool, err error) {
 	params := codexThreadParams(job, execDir, upDir)
 	method := "thread/start"
 	if job.RuntimeSessionID != "" {
@@ -1380,32 +1534,83 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 		params["threadId"] = job.RuntimeSessionID
 	}
 	result, err := a.request(ctx, method, params)
-	if err != nil {
-		return "", err
-	}
 	if method == "thread/resume" {
+		gone := codexThreadProviderGone(err)
+		elsewhere := err == nil && codexThreadOnOtherProvider(job, result)
+		if gone || elsewhere {
+			why := fmt.Sprint(err)
+			if elsewhere {
+				why = "it runs on provider " + strconv.Quote(firstString(result, "modelProvider")) + ", this session on " + strconv.Quote(codexOrbitProviderID)
+			}
+			logln("codex thread", job.RuntimeSessionID, "of session", job.SessionID, "cannot be resumed here, starting a new one:", why)
+			delete(params, "threadId")
+			method, replaced = "thread/start", true
+			result, err = a.request(ctx, method, params)
+		}
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if method == "thread/resume" || replaced {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {
-		return id, nil
+		return id, replaced, nil
 	}
-	if job.RuntimeSessionID != "" {
-		return job.RuntimeSessionID, nil
+	if method == "thread/resume" {
+		return job.RuntimeSessionID, false, nil
 	}
-	return "", fmt.Errorf("%s response did not include thread.id", method)
+	return "", false, fmt.Errorf("%s response did not include thread.id", method)
+}
+
+// codexThreadProviderGone reports codex's refusal to resume a thread recorded under a model provider this process does
+// not configure. A thread keeps the provider it was started on, and codex reopens it under that one only: a session
+// that started on a configured provider (codexProviderArgs' "orbit") and runs on the built-in one now is refused on
+// every resume, and no thread/resume override gets past it — measured on codex-cli 0.174.0, `modelProvider: "openai"`
+// on the resume is refused with the same words. The conversation cannot be carried over; a new thread can.
+func codexThreadProviderGone(err error) bool {
+	var call *codexRPCCallError
+	return errors.As(err, &call) && strings.Contains(call.message, "model provider") &&
+		strings.Contains(call.message, "no longer configured")
+}
+
+// codexThreadOnOtherProvider reports a resume codex accepted on a provider other than the one this session runs on: a
+// thread started on the built-in provider, in a session that now runs on a configured one (codexProviderArgs). Codex
+// keeps the thread on the provider it was started on and says so in the answer's modelProvider; it neither refuses nor
+// follows the configured provider, and asking for it on the resume is refused ("Cannot change this thread's model
+// provider", codex-cli 0.174.0). Left alone, every turn would run on the built-in login, not the session's provider.
+// An answer that names no provider (an older codex) is taken as it is.
+func codexThreadOnOtherProvider(job *ClaimedSession, result map[string]interface{}) bool {
+	if len(codexProviderArgs(job.Agent.Env)) == 0 {
+		return false
+	}
+	got := firstString(result, "modelProvider")
+	return got != "" && got != codexOrbitProviderID
+}
+
+// codexConversationLostNotice is what the transcript says when startOrResumeThread replaced the thread it was asked for.
+func codexConversationLostNotice(lostThreadID string) map[string]interface{} {
+	return map[string]interface{}{
+		"noticeKind": "codex-conversation-lost",
+		"provider":   providerCodex,
+		"notice": "Codex could not reopen this session's earlier conversation (" + lostThreadID + "): it was recorded " +
+			"under a model provider this session no longer runs on. A new conversation started; what was said before " +
+			"is not in its context.",
+	}
 }
 
 func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *ClaimedSession, execDir, upDir, orbitTurnID, prompt string, imagePaths []string) (string, error) {
 	mode, generation := a.prepareInstructionContext(func() error {
-		return a.injectAgentContext(ctx, threadID, job.instructionAgent(), job.insideRecordedWork(), job.watchesOn())
+		return a.injectAgentContext(ctx, threadID, job.instructionAgent(), job.sessionShape(a.orbitExecutable))
 	})
 	prompt = a.turnPrompt(prompt, job.insideRecordedWork())
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
-			Executable: a.orbitExecutable,
-			Mode:       mode,
-			Generation: generation,
+			Executable:     a.orbitExecutable,
+			Mode:           mode,
+			Generation:     generation,
+			WindowsSandbox: a.windowsSandbox,
 		},
 	))
 	if err != nil {
@@ -1420,14 +1625,9 @@ func (a *codexAppServer) turnPrompt(prompt string, taskSession bool) string {
 	return withContextResetNote(prompt, a.resetNotePending.Swap(false), taskSession)
 }
 
-func (a *codexAppServer) injectAgentContext(
-	ctx context.Context,
-	threadID string,
-	agent AgentExecConfig,
-	insideRecordedWork bool,
-	watches bool,
-) error {
-	items := codexInjectedAgentItems(agent, a.orbitExecutable, insideRecordedWork, watches)
+// injectAgentContext gives the thread agent's context as a developer message; shape names the CLI as a.orbitExecutable.
+func (a *codexAppServer) injectAgentContext(ctx context.Context, threadID string, agent AgentExecConfig, shape SessionShape) error {
+	items := codexInjectedAgentItems(agent, shape)
 	if len(items) == 0 {
 		return nil
 	}
@@ -1438,16 +1638,16 @@ func (a *codexAppServer) injectAgentContext(
 	return err
 }
 
-func codexAgentContext(agent AgentExecConfig, executable string, insideRecordedWork, watches bool) string {
-	context := withOrbitCLIInstructions(agent.AppendSystemPrompt, executable, insideRecordedWork, watches, agentDelegates(agent))
+func codexAgentContext(agent AgentExecConfig, shape SessionShape) string {
+	context := withOrbitInstructions(agent.AppendSystemPrompt, compose(shape, codexProfile).System)
 	if strings.TrimSpace(context) == "" {
 		return codexImageDeliveryInstructions
 	}
 	return context + "\n\n" + codexImageDeliveryInstructions
 }
 
-func codexInjectedAgentItems(agent AgentExecConfig, executable string, insideRecordedWork, watches bool) []map[string]interface{} {
-	context := codexAgentContext(agent, executable, insideRecordedWork, watches)
+func codexInjectedAgentItems(agent AgentExecConfig, shape SessionShape) []map[string]interface{} {
+	context := codexAgentContext(agent, shape)
 	return []map[string]interface{}{
 		{
 			"type": "message",
@@ -1463,6 +1663,8 @@ type codexTurnContextOptions struct {
 	Executable string
 	Mode       codexInstructionMode
 	Generation uint64
+	// WindowsSandbox is the sandbox the turn's commands run in on Windows (codex_windows_sandbox.go).
+	WindowsSandbox codexWindowsSandbox
 }
 
 func (a *codexAppServer) setInstructionMode(mode codexInstructionMode) {
@@ -1626,13 +1828,7 @@ func codexContextParagraphs(text string, maxBytes int) []string {
 	return values
 }
 
-func codexAgentAdditionalContext(
-	agent AgentExecConfig,
-	executable string,
-	generation uint64,
-	insideRecordedWork bool,
-	watches bool,
-) map[string]interface{} {
+func codexAgentAdditionalContext(agent AgentExecConfig, shape SessionShape, generation uint64) map[string]interface{} {
 	context := map[string]interface{}{}
 	prefix := fmt.Sprintf("orbit_%08d_", generation)
 	context[prefix+"image_delivery"] = map[string]interface{}{
@@ -1641,13 +1837,13 @@ func codexAgentAdditionalContext(
 	}
 	// Orbit's instructions, the agent primer first, as whole paragraphs: one value of their length
 	// would pass the 1,000-token cap, and Codex would keep only part of it.
-	for i, part := range codexContextParagraphs(orbitCLIInstructions(executable, insideRecordedWork, watches, agentDelegates(agent)), codexContextValueMaxBytes) {
+	for i, part := range codexContextParagraphs(compose(shape, codexProfile).System, codexProfile.ValueCapBytes) {
 		context[fmt.Sprintf("%scli_%08d", prefix, i)] = map[string]interface{}{
 			"kind":  "application",
 			"value": part,
 		}
 	}
-	for i, part := range splitUTF8ByBytes(agent.AppendSystemPrompt, codexContextValueMaxBytes) {
+	for i, part := range splitUTF8ByBytes(agent.AppendSystemPrompt, codexProfile.ValueCapBytes) {
 		context[fmt.Sprintf("%sagent_append_%08d", prefix, i)] = map[string]interface{}{
 			"kind":  "application",
 			"value": part,
@@ -1656,15 +1852,15 @@ func codexAgentAdditionalContext(
 	return context
 }
 
-func codexLegacyAgentContext(agent AgentExecConfig, executable string, insideRecordedWork, watches bool) string {
-	context := codexAgentContext(agent, executable, insideRecordedWork, watches)
+func codexLegacyAgentContext(agent AgentExecConfig, shape SessionShape) string {
+	context := codexAgentContext(agent, shape)
 	return "<orbit_application_context>\n" + context + "\n</orbit_application_context>"
 }
 
 func codexTurnParams(threadID string, job *ClaimedSession, execDir, upDir, orbitTurnID, prompt string, imagePaths []string, contextOptions codexTurnContextOptions) map[string]interface{} {
 	input := []map[string]interface{}{}
 	if contextOptions.Mode == codexInstructionsUserInput {
-		if context := codexLegacyAgentContext(job.instructionAgent(), contextOptions.Executable, job.insideRecordedWork(), job.watchesOn()); context != "" {
+		if context := codexLegacyAgentContext(job.instructionAgent(), job.sessionShape(contextOptions.Executable)); context != "" {
 			input = append(input, map[string]interface{}{"type": "text", "text": context})
 		}
 	}
@@ -1688,8 +1884,14 @@ func codexTurnParams(threadID string, job *ClaimedSession, execDir, upDir, orbit
 	}
 	if contextOptions.Mode == codexInstructionsAdditionalContext {
 		if additional := codexAgentAdditionalContext(
-			job.instructionAgent(), contextOptions.Executable, contextOptions.Generation, job.insideRecordedWork(), job.watchesOn(),
+			job.instructionAgent(), job.sessionShape(contextOptions.Executable), contextOptions.Generation,
 		); len(additional) > 0 {
+			if note := contextOptions.WindowsSandbox.gitNote(codexPermissionMode(job)); note != "" {
+				additional[fmt.Sprintf("orbit_%08d_windows_sandbox_git", contextOptions.Generation)] = map[string]interface{}{
+					"kind":  "application",
+					"value": note,
+				}
+			}
 			// Application context becomes developer-role fragments without replacing
 			// local/project developer_instructions. Keys stay stable across ordinary
 			// turns and advance a generation after history compaction so the context
@@ -1717,7 +1919,7 @@ func codexThreadParams(job *ClaimedSession, execDir, upDir string) map[string]in
 	params := map[string]interface{}{
 		"cwd":                   execDir,
 		"approvalPolicy":        codexApprovalPolicy(codexPermissionMode(job)),
-		"sandbox":               codexSandboxMode(codexPermissionMode(job)),
+		"sandbox":               codexThreadSandboxMode(codexPermissionMode(job)),
 		"runtimeWorkspaceRoots": codexRuntimeWorkspaceRoots(codexPermissionMode(job), job, execDir, upDir),
 		// The thread's own source: a user's turn, as the CLI reports one, not Orbit's "orbit" — the
 		// backend sees `thread_source: user` in the turn metadata.
@@ -2202,6 +2404,9 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 		item := mapValue(firstPresent(params, "item"))
 		activeMu.Lock()
 		if *active != nil {
+			if codexItemIsWork(item) {
+				(*active).result.sawWork = true
+			}
 			handleCodexItemWithImageFallback(map[string]interface{}{"item": item}, emit, &(*active).result, &(*active).fullText, false, processAssistant, imageFallback)
 		}
 		activeMu.Unlock()
@@ -2231,7 +2436,8 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 		}
 		activeMu.Unlock()
 	case "error":
-		errMsg := nestedString(params, "error", "message")
+		said := nestedString(params, "error", "message")
+		errMsg := said
 		if errMsg == "" {
 			errMsg = "codex app-server error"
 		}
@@ -2242,6 +2448,8 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 			(*active).result.Status = stFailed
 			(*active).result.Subtype = "error"
 			(*active).result.Error = errMsg
+			(*active).result.failureSaid = said
+			(*active).result.failureCode = codexErrorInfoName(mapValue(params["error"])["codexErrorInfo"])
 		}
 		activeMu.Unlock()
 	case "item/autoApprovalReview/completed":
@@ -2294,6 +2502,8 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 			result.Status = stFailed
 			result.Subtype = "failed"
 			result.Error = errMsg
+			result.failureSaid = errMsg
+			result.failureCode = codexErrorInfoName(mapValue(turn["error"])["codexErrorInfo"])
 		case "interrupted":
 			result.Status = stInterrupted
 			result.Subtype = "interrupted"

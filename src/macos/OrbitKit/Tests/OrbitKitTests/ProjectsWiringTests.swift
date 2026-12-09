@@ -230,6 +230,21 @@ final class ProjectsWiringTests: XCTestCase {
                       "iOS 26's swipe-back from anywhere in the content included")
         let app = code(try appSource("AppModel.swift"))
         XCTAssertTrue(app.contains("var atDestinationRoot: Bool { nav.atDestinationRoot }"))
+
+        // CompactShell.body must read `model.atDestinationRoot` outside `GeometryReader`'s
+        // closure so `CompactShell` itself invalidates on stack pushes, `openDrag` must guard
+        // `model.atDestinationRoot` in both phases, and leaving a destination root must dismiss
+        // any open drawer / live drag.
+        let bodyBeforeGeo = try slice(shell, from: "struct CompactShell: View {", to: "GeometryReader { geo in")
+        XCTAssertTrue(bodyBeforeGeo.contains("let atDestinationRoot = model.atDestinationRoot"),
+                      "CompactShell.body tracks atDestinationRoot outside GeometryReader")
+        let shellBody = try slice(shell, from: "struct CompactShell: View {", to: "private func drawerWidth(_ w: CGFloat) -> CGFloat")
+        XCTAssertTrue(shellBody.contains(".onChange(of: atDestinationRoot)"),
+                      "leaving a destination root cancels any open drawer or live drag")
+        let openDrag = try slice(shell, from: "private func openDrag(width w: CGFloat) -> some Gesture {",
+                                 to: "private func closeDrag(width w: CGFloat) -> some Gesture {")
+        XCTAssertEqual(openDrag.components(separatedBy: "guard !drawerOpen, model.atDestinationRoot else {").count - 1, 2,
+                       "openDrag guards atDestinationRoot in both onChanged and onEnded")
     }
 
     /// The iPad's sidebar is this same drawer, seated in the split's first column (the owner's pick,
@@ -239,15 +254,16 @@ final class ProjectsWiringTests: XCTestCase {
     /// In the column the drawer closes nothing, its title and search ride the column's bar beside the
     /// system's sidebar toggle, and a work row only switches section, as the source list did: the list
     /// column is on screen anyway, and the detail keeps the page it had.
-    /// The Mac's source list is the drawer's rail (the owner's picks on docs/mocks/macos-sidebar, 01, 2026-11-12):
-    /// the work first with its amber counts, Waiting on you, the Workspaces one line each with the drawer's
-    /// row and a ⌘ hint, then every open project. No New session in the rail, and no Following, Settings
-    /// or Admin rows: the footer's gear and account menu reach them.
+    /// The Mac's rail is the drawer's (the owner's picks on docs/mocks/macos-sidebar, 01, 2026-11-12), drawn as the
+    /// web's (docs/mocks/macos-web-alignment, Shared foundation): the work first with its amber counts, then the
+    /// Workspaces group one line each with the drawer's row and a ⌘ hint, then every open project. No New session in
+    /// the rail, and no Following, Settings or Admin rows: the footer's account menu (and ⌘,) reach them — with no
+    /// gear beside it (owner ruling 3, 2026-12-01).
     func testTheMacSidebarIsTheDrawersRail() throws {
         let main = code(try appSource("Views/MainView.swift"))
         let sidebar = try slice(main, from: "struct SectionSidebar: View {", to: "struct AccountFooter: View {")
-        try assertInOrder(sidebar, ["ForEach(sections) { row in", "OwnerRequestInboxEntry()",
-                                    "Section(AppSection.agents.title, isExpanded: $workspacesExpanded)",
+        try assertInOrder(sidebar, ["ForEach(sections) { row in",
+                                    "SidebarGroup(title: AppSection.agents.title", "expanded: $workspacesExpanded",
                                     "ForEach(projects) { row in"],
                           "the drawer's order")
         XCTAssertTrue(sidebar.contains("model.projects?.drawerProjects(coordinators: model.projectCoordinators)"),
@@ -261,18 +277,32 @@ final class ProjectsWiringTests: XCTestCase {
         }
         // A project row opens the project's sessions page in the session column, as the iPad's does.
         XCTAssertTrue(sidebar.contains("model.openProjectSessions(id, inColumn: true)"))
+        // Each project row matches the web's ProjectRow: a leading status dot (not square.grid.2x2)
+        // in the icon column and an independent trailing needs-you count (no trailing spinner).
+        let macProjectRow = try slice(sidebar, from: "private func projectRow(_ row: SidebarProjectRow) -> some View {", to: "\n    }\n")
+        XCTAssertTrue(macProjectRow.contains("SidebarProjectDot(working: row.working)"))
+        XCTAssertTrue(macProjectRow.contains("if row.needsYou > 0 {\n                NeedsYouCountCapsule(count: row.needsYou)"))
+        XCTAssertFalse(macProjectRow.contains("AppSection.projects.systemImage"),
+                       "project list rows draw the status dot, not the section's 2x2 grid icon")
+        XCTAssertFalse(macProjectRow.contains("SpinnerGlyph"),
+                       "work in flight pulses the leading dot rather than adding a trailing spinner")
+        let dot = try slice(sidebar, from: "private struct SidebarProjectDot: View {", to: "private struct SidebarGroup<")
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.dotIdle"))
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.brand"))
+        XCTAssertTrue(dot.contains("MacPulsingDotView("))
         // A workspace row's right-click menu (board 01, owner 2026-11-12).
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         try assertInOrder(menu, ["Button(\"New Session\")", "Button(\"Open Sessions\")", "Button(\"Workspace Settings…\")",
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["Button { model.selectedSection = .settings }",
-                                   "Button(AppSection.settings.title) { model.selectedSection = .settings }",
-                                   "if isAdmin {", "Button(AppSection.admin.title) { model.selectedSection = .admin }",
-                                   "Button(AppSection.following.title) { model.selectedSection = .following }",
-                                   "Button(\"Sign out\", role: .destructive)"],
-                          "the gear, then the account menu")
+        try assertInOrder(footer, ["OrbitMenuAction(AppSection.settings.title", "model.selectedSection = .settings",
+                                   "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
+                                   "OrbitMenuAction(AppSection.following.title", "model.selectedSection = .following",
+                                   "OrbitMenuAction(\"Sign out\"", "role: .destructive)"],
+                          "the account menu")
+        XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
+                       "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them
@@ -325,23 +355,28 @@ final class ProjectsWiringTests: XCTestCase {
     func testTheProjectPageLeadsWithProgressAndOpensItemsFromTheToolbar() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let page = try slice(view, from: "private func page(", to: ".projectPageListStyle()")
-        let order = ["openItemsAttention(", "overviewSection(", "coordinatorSection(", "runSettingsSection(",
+        let order = ["openItemsPageSection(", "overviewSection(", "coordinatorSection(", "runSettingsSection(",
                      "goalSection(", "graphSection(", "blockersSection(", "runQueueSection(", "criteriaSection(",
                      "instructionsSection(", "tasksSection(", "crossingsSection("]
         let positions = order.map { page.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the page lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted(),
-                       "the owner's reminder precedes progress; the remaining sections keep their order")
-        XCTAssertFalse(page.contains("openItemsSection("), "the full inbox no longer occupies the project page")
+                       "Open items precede progress (D3 A); the remaining sections keep their order")
         let content = try slice(view, from: "private func content(", to: "private func page(")
-        XCTAssertTrue(content.contains("ToolbarItem(placement: .primaryAction) { openItemsEntry(store, document) }"))
-        let entry = try slice(view, from: "private func openItemsEntry(", to: "private func openItemsAttention(")
+        XCTAssertTrue(content.contains("ToolbarItem(placement: .primaryAction) { openItemsEntry(store, document) }"),
+                      "the toolbar's Open items stays beside the section")
+        let entry = try slice(view, from: "private func openItemsEntry(", to: "private func openItemsPageSection(")
         XCTAssertTrue(entry.contains("pageSheet = .openItems"))
         XCTAssertTrue(entry.contains("summary.count > 0"), "an empty inbox has no badge")
-        let attention = try slice(view, from: "private func openItemsAttention(", to: "private func openItemsSheet(")
-        XCTAssertTrue(attention.contains("if let attention = summary?.attention"))
-        XCTAssertTrue(attention.contains("pageSheet = .openItems"))
-        XCTAssertTrue(attention.contains("start.request == nil"), "the owner's own Start… stays on the page")
+        // D3 A: the section is on the page at all times, with web's header detail and its groups.
+        let section = try slice(view, from: "private func openItemsPageSection(", to: "private func openItemsSheet(")
+        XCTAssertTrue(section.contains("ProjectPage.openItemsSection(status: document.status, started: document.started,"))
+        XCTAssertTrue(section.contains("Text(section.hint)"))
+        XCTAssertTrue(section.contains("groupLabel(ProjectPage.needsYouGroup)"))
+        XCTAssertTrue(section.contains("if let done = section.done { doneItem(done, store: store, now: now) }"),
+                      "the owner's own Record as done… · not asked yet is a Needs you row")
+        XCTAssertTrue(section.contains("if let start = section.start { startItem(start, store: store, now: now) }"),
+                      "the owner's own Start… stays on the page")
         let sheet = try slice(view, from: "private func openItemsSheet(", to: "private func openItemsSection(")
         XCTAssertTrue(sheet.contains("openItemsSection(store, document, now: context.date)"))
         XCTAssertTrue(sheet.contains("TimelineView(.periodic(from: .now, by: 30))"), "the sheet's countdown keeps updating")
@@ -418,7 +453,7 @@ final class ProjectsWiringTests: XCTestCase {
 
         // Start… opens the same card, set by the default rule, saying nothing a coordinator said.
         let sheet = try slice(view, from: "struct OwnerStartProjectSheet: View {",
-                              to: "private struct MergeCheckEditor: View {")
+                              to: "private struct ProjectDoneSheet: View {")
         XCTAssertTrue(sheet.contains("StartProjectCard("))
         XCTAssertTrue(sheet.contains("askedAt: nil,"))
         XCTAssertTrue(sheet.contains("StartProject.defaultSettings(view: store.integration,"))
@@ -435,7 +470,7 @@ final class ProjectsWiringTests: XCTestCase {
         let cards = code(try appSource("Views/ApprovalCards.swift"))
         let card = try slice(cards, from: "struct StartProjectCard: View {",
                              to: "private struct CriteriaChangeCardView: View")
-        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))"),
+        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked))"),
                       "whose settings these are: the coordinator's suggestion, or the default rule's")
         XCTAssertTrue(card.contains(": StartProject.nobodyAskedLine(hasCoordinator: hasCoordinator))"),
                       "a card nobody asked for quotes nobody")
@@ -457,77 +492,41 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.contains("Toggle("), "Automatic is How it runs', not the coordinator card's")
         XCTAssertFalse(coordinator.contains("Automatic"))
 
-        let block = try slice(view, from: "private func runSettingsSection(", to: "private func lineSetting(")
+        let block = try slice(view, from: "private func runSettingsSection(", to: "private func runSettingsSummary(")
         XCTAssertTrue(block.contains("if RunSettings.shown(started: document.started) {"))
+        XCTAssertTrue(block.contains("sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)"))
+        XCTAssertTrue(block.contains("ProjectLandingSettingsView("))
         XCTAssertTrue(block.contains("sectionHeader(StartProject.howItRuns, detail: RunSettings.appliesFromNextTask)"))
         XCTAssertTrue(block.contains("Text(RunSettings.notLoaded)"))
-        let order = ["lineSetting(", "mainBranchSetting(", "automaticSetting(", "atMostSetting(",
-                     "mergeCheckSetting(", "escalationSetting(", "pauseSetting("]
+        let order = ["ProjectLandingSettingsView(", "atMostSetting(", "pauseSetting("]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the block lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted(),
-                       "the rows read in the web's order (ProjectRunSettingsCopyParityTests holds the web's)")
+                       "LANDING precedes How it runs (At most, Pause) with zero Escalate after in LANDING")
+        XCTAssertFalse(block.contains("escalationSetting("), "Escalate after is retired from LANDING")
 
-        let line = try slice(view, from: "private func lineSetting(", to: "private func lineOption(")
-        XCTAssertTrue(line.contains("if view.locked {"))
-        XCTAssertTrue(line.contains("systemImage: \"lock.fill\")"), "a locked line is drawn locked")
-        XCTAssertTrue(line.contains("RunSettings.lineLocked(since:"), "and says why it can no longer move")
-        XCTAssertTrue(line.contains("if RunSettings.storedMainBranch(view) == nil {"),
-                      "there, only on a project with no Main branch row: one that has the row says it under the row")
-        XCTAssertTrue(line.contains("RunSettings.lineMain(main)"), "Directly into the main branch it stands on")
-        // Main branch (board ③ ⑧ ⑩): under the line, picked on the start card's sheet and written the
-        // moment it is picked, locked with the line, and drawn only for a project with a repository.
-        let branch = try slice(view, from: "private func mainBranchSetting(", to: "private func automaticSetting(")
-        XCTAssertTrue(branch.contains("if let main = RunSettings.storedMainBranch(view),"))
-        XCTAssertTrue(branch.contains("let note = RunSettings.mainBranchNote(view, since:"))
-        XCTAssertTrue(branch.contains("if view.locked {"))
-        XCTAssertTrue(branch.contains("Label(main, systemImage: \"lock.fill\")"), "a locked branch is drawn locked")
-        XCTAssertTrue(branch.contains("pageSheet = .mainBranch"))
         let sheet = try slice(view, from: "case .mainBranch:", to: "case .landingJobs:")
-        XCTAssertTrue(sheet.contains("MainBranchPicker(current: main, branches: view.branches,"))
-        XCTAssertTrue(sheet.contains("remembered: view.lastMainBranch?.branch)"))
-        XCTAssertTrue(sheet.contains("notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name))"),
-                      "a pick is written at once, and a refusal says Couldn't do that")
-        let option = try slice(view, from: "private func lineOption(", to: "private func automaticSetting(")
-        XCTAssertTrue(option.contains("store.updateIntegration(RunSettings.lineWrite(view, to: line))"))
-        let automatic = try slice(view, from: "private func automaticSetting(", to: "private func atMostSetting(")
-        XCTAssertTrue(automatic.contains("store.updateAuthorization(automatic: next)"))
-        XCTAssertTrue(automatic.contains("RunSettings.automaticHint("))
-        let atMost = try slice(view, from: "private func atMostSetting(", to: "private func mergeCheckSetting(")
+        XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
+        XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
+        let atMost = try slice(view, from: "private func atMostSetting(", to: "private func pauseSetting(")
         XCTAssertTrue(atMost.contains("Stepper(RunSettings.atMost"))
         XCTAssertTrue(atMost.contains("store.stepConcurrency(to: next)"))
-        let check = try slice(view, from: "private func mergeCheckSetting(", to: "private func escalationSetting(")
-        XCTAssertTrue(check.contains("RunSettings.mergeCheckMissing(onLine: view.line,"))
-        XCTAssertTrue(check.contains("pageSheet = .mergeCheck"))
-        // Its editor keeps a refused save on the sheet — the door's words under the command as typed —
-        // and closes only on one that went through: an alert raised on the page while the sheet went
-        // down would be lost with it.
-        let editor = try slice(view, from: "private struct MergeCheckEditor: View {", to: "private extension View {")
-        XCTAssertTrue(editor.contains("if let refused {"))
-        let save = try slice(editor, from: "private func save() {", to: "\n    }\n")
-        XCTAssertTrue(save.contains("if let failure = await store.updateIntegration(write) {"))
-        XCTAssertFalse(try slice(save, from: "if let failure", to: "} else {").contains("dismiss()"),
-                       "a refused save keeps the sheet up")
-        XCTAssertTrue(save.components(separatedBy: "} else {").last?.contains("dismiss()") == true)
-        let escalate = try slice(view, from: "private func escalationSetting(", to: "private func pauseSetting(")
-        XCTAssertTrue(escalate.contains(".pickerStyle(.menu)"))
-        XCTAssertTrue(escalate.contains("RunSettings.escalationOptions(current: seconds)"))
-        XCTAssertTrue(escalate.contains("store.updateIntegration(RunSettings.escalationWrite(view, to: next))"))
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
         XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main)"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
-        // The writes: the integration door, now written from this client too, and the project's own
-        // with `automatic` — never `coordinatorEnabled`, whose off the server also reads as a pause.
+        // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.
         let model = code(try appSource("ProjectsModel.swift"))
         XCTAssertTrue(model.contains("api.updateProjectAuthorization("))
-        XCTAssertTrue(model.contains("UpdateProjectAuthorizationRequest(automatic: automatic,"))
+        XCTAssertTrue(model.contains("UpdateProjectAuthorizationRequest(maxConcurrentTasks: maxConcurrentTasks,"))
+        XCTAssertTrue(model.contains("api.updateProjectLandingPolicy(self.projectID, body)"))
         XCTAssertTrue(model.contains("api.updateProjectIntegration(self.projectID, body)"))
         XCTAssertTrue(model.contains("api.pauseProject(self.projectID)"))
         XCTAssertTrue(model.contains("api.resumeProject(self.projectID)"))
-        XCTAssertFalse(model.contains("coordinatorEnabled:"), "Automatic is written as `automatic`")
+        XCTAssertFalse(model.contains("coordinatorEnabled:"), "no switch is written")
+        XCTAssertFalse(model.contains("automatic:"), "no switch is written")
     }
 
     func testAnOwnerItemOpensItsCardInTheCoordinatorConversation() throws {

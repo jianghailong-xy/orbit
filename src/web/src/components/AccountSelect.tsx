@@ -51,7 +51,7 @@ function accountStatus(
   // directory, and an account it has not read shows none rather than borrowing another's.
   const snapshot = accountPlanUsage(withEnginePlanUsage(runner.planUsage, runner.engines), engine, account.id);
   // The window that stops it, not the first one: a 5-hour window at 6% says nothing of a spent week.
-  // Antigravity's is the bucket with the least left, by agy's own name for it, in what is left.
+  // Antigravity's is the bucket closest to its limit, by agy's own name for it.
   const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(snapshot)) : undefined;
   // A Cursor CLI account is spent when a turn on it met Cursor's limit; its 0% is no reading (§11).
   if (engine === 'cursor' && account.auth === 'yes') {
@@ -59,9 +59,10 @@ function accountStatus(
     if (!quota) return `${snapshot?.planName ? `${snapshot.planName} plan · ` : ''}usage unavailable · ${signIn}`;
   }
   if (!quota) return signIn;
+  // An Antigravity bucket goes by agy's own name for it (gemini-5h), which says the window too.
   return quota.remaining
     ? `${quota.groupLabel ?? quota.label} ${quota.percent}% left · ${signIn}`
-    : `${quota.label} ${quota.percent}% · ${signIn}`;
+    : `${engine === 'antigravity' ? (quota.groupLabel ?? quota.label) : quota.label} ${quota.percent}% · ${signIn}`;
 }
 
 interface AccountOption {

@@ -45,9 +45,25 @@ class AddRunnerCopyParityTest {
             "RUNNER_DEVICE_DENIED_DETAIL" to RunnerCopy.DEVICE_DENIED_DETAIL,
             "runnerDeviceNameTaken" to RunnerCopy.deviceNameTaken("{name}"),
             "runnerDeviceLastOnline" to RunnerCopy.deviceLastOnline("{when}"),
-            "RUNNER_DEVICE_NAME_TAKEN_DETAIL" to RunnerCopy.DEVICE_NAME_TAKEN_DETAIL)
+            "RUNNER_DEVICE_NAME_TAKEN_DETAIL" to RunnerCopy.DEVICE_NAME_TAKEN_DETAIL,
+            "RUNNER_ENROLL_TITLE" to RunnerCopy.ENROLL_TITLE,
+            "RUNNER_ENROLL_REREGISTER_TITLE" to RunnerCopy.ENROLL_REREGISTER_TITLE,
+            "RUNNER_ENROLL_LEAD" to RunnerCopy.ENROLL_LEAD,
+            "RUNNER_ENROLL_CODE_HINT" to RunnerCopy.ENROLL_CODE_HINT,
+            "RUNNER_ENROLL_NOTE" to RunnerCopy.ENROLL_NOTE,
+            "RUNNER_ENROLL_EXPIRED" to RunnerCopy.ENROLL_EXPIRED,
+            "RUNNER_ENROLL_EXPIRED_DETAIL" to RunnerCopy.ENROLL_EXPIRED_DETAIL)
         val web = templates + constants
         for ((name, said) in android) assertEquals(name, web[name], said)
+    }
+
+    @Test fun theAgentSectionSaysTheWebsWords() {
+        val android = mapOf(
+            "RUNNER_ASK_AGENT" to RunnerCopy.ASK_AGENT,
+            "RUNNER_ASK_AGENT_HELP" to RunnerCopy.ASK_AGENT_HELP,
+            "RUNNER_RUN_YOURSELF" to RunnerCopy.RUN_YOURSELF,
+            "RUNNER_ADD_LEAD" to RunnerCopy.ADD_LEAD)
+        for ((name, said) in android) assertEquals(name, constants[name], said)
     }
 
     /** The page's notice: "Last online 3d ago. " only when the server says when that runner last checked in, then the rest. */

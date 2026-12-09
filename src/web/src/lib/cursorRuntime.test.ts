@@ -8,10 +8,10 @@ import {
   runnerKnowsCursor,
 } from './cursorRuntime';
 import { cursorUsageLimit, currentPlanUsageRows, planUsageSnapshotForProvider } from './planUsage';
-import { brandForProvider, engineChoices, engineProviders, runtimeSummary, type ChoiceSources } from './sessionProviderChoices';
+import { brandForProvider, engineChoices, engineProviders, type ChoiceSources } from './sessionProviderChoices';
 import { slashAssetMatchesEngine } from './slashCommands';
 import {
-  clampPermissionModeForModel,
+  clampPermissionModeForEngine,
   defaultModelFor,
   effortOptionsFor,
   MODE_OPTIONS,
@@ -135,10 +135,10 @@ describe('Cursor CLI’s models, efforts and modes', () => {
   it('refuses Default and falls back to Accept Edits (D6), and keeps every mode Cursor CLI can be held to', () => {
     const offered = MODE_OPTIONS.filter((m) => permissionModeSupported(m.value, CURSOR)).map((m) => m.value);
     expect(offered).toEqual(['plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
-    expect(clampPermissionModeForModel('default', 'default', CURSOR, CURSOR, [], catalog)).toBe('acceptEdits');
-    expect(clampPermissionModeForModel('auto', 'default', CURSOR, CURSOR, [], catalog)).toBe('auto');
-    // Every other engine falls back as before.
-    expect(clampPermissionModeForModel('default', 'claude-opus-5', CLAUDE, CLAUDE, [], catalog)).toBe('default');
+    expect(clampPermissionModeForEngine('default', CURSOR)).toBe('acceptEdits');
+    expect(clampPermissionModeForEngine('auto', CURSOR)).toBe('auto');
+    // Every other engine keeps it.
+    expect(clampPermissionModeForEngine('default', CLAUDE)).toBe('default');
     // The picker's caveat is the shared table's, not the web's own words.
     expect(derivePermissionSemantics(CURSOR, 'default').shortNote).toBe('unsupported on Cursor CLI; session configuration is rejected');
   });
@@ -241,7 +241,7 @@ describe('Cursor CLI in the New Session hero and the Provider menu', () => {
     // Engines this runner reports nothing about claim nothing, and stay listed (DeepSeek Harness as
     // "Update runner", this runner lacking it); Cursor CLI comes last.
     const engines = engineChoices(sources(runner()));
-    expect(engines.map((e) => e.label)).toEqual(['Claude Code', 'Codex', 'Kimi Code', 'OpenCode', 'DeepSeek Harness', 'Cursor CLI']);
+    expect(engines.map((e) => e.label)).toEqual(['Claude Code', 'Codex', 'Kimi Code', 'OpenCode', 'DeepSeek Harness', 'Cursor CLI', 'Grok Build']);
     const cursor = engines.find((e) => e.slug === CURSOR)!;
     expect(cursor.provider).toMatchObject({ slug: CURSOR, kind: 'login', modelLabel: 'Auto' });
     expect(cursor.unavailable).toBeUndefined();
@@ -254,6 +254,7 @@ describe('Cursor CLI in the New Session hero and the Provider menu', () => {
       'Kimi Code',
       'OpenCode',
       'DeepSeek Harness',
+      'Grok Build',
     ]);
     // …but another runner that knows it makes this one say why it can't run it.
     const here = engineChoices({ configured: [], engineHealth: older.engines, dshRunner: older, fleet: [older, runner()] });
@@ -302,8 +303,7 @@ describe('Cursor CLI in the New Session hero and the Provider menu', () => {
     ]);
   });
 
-  it('names a Cursor key’s protocol and brand by Cursor’s own', () => {
-    expect(runtimeSummary('cursor')).toBe('Cursor API');
+  it('names a Cursor key’s brand by Cursor’s own', () => {
     expect(brandForProvider(CURSOR, 'Cursor CLI').glyphKey).toBe('cursor-api');
   });
 });

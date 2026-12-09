@@ -33,6 +33,7 @@ import type { CreateWatchDto } from './dto';
 import { WatchDeliveryService } from './watch-delivery.service';
 import { WatchEvaluatorService } from './watch-evaluator.service';
 import { WatchesService } from './watches.service';
+import { wordSql } from '../test-support/session-word';
 import '../test-support/dequeue-under-lease';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -153,9 +154,9 @@ async function insertTask(owner: string, status: string): Promise<string> {
 async function insertSession(owner: string, status: string, runnerId: string): Promise<string> {
   const id = randomUUID();
   await sql.query(
-    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","updated_at","status","assigned_runner_id",
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","updated_at","turn_state","assigned_runner_id",
                            "provider","provider_builtin","num_turns","started_at","runtime_session_id")
-     VALUES ($1,'watch qa','the opening prompt',$2,$2,now(),$3,$4,'claude',TRUE,1,now(),$5)`,
+     VALUES ($1,'watch qa','the opening prompt',$2,$2,now(),(CASE ($3)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END),$4,'claude',TRUE,1,now(),$5)`,
     [id, owner, status, runnerId, `runtime-${id}`],
   );
   await sql.query(
@@ -216,7 +217,7 @@ async function turnsOn(sessionId: string): Promise<Array<{ id: string; seq: numb
 }
 
 async function statusOf(sessionId: string): Promise<string> {
-  const { rows } = await sql.query<{ status: string }>(`SELECT "status" FROM "session" WHERE "id" = $1`, [sessionId]);
+  const { rows } = await sql.query<{ status: string }>(`SELECT ${wordSql()} AS status FROM "session" WHERE "id" = $1`, [sessionId]);
   return rows[0].status;
 }
 
@@ -329,12 +330,14 @@ defect('D2b', 'contract §0.6/§3, runner lost: the reaper finalizes a RUNNING o
 
   // The runner stops heartbeating past the offline window — a restart that outlasts it, a partition,
   // a crash — and the production reaper sweeps.
-  await sql.query(`UPDATE "runner" SET "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
+  // It signs off as it goes: a plain conversation whose runner only went quiet is kept rather than reaped
+  // (realtime/unreachable-conversation.ts), and the reap's drain is what this exercises.
+  await sql.query(`UPDATE "runner" SET "status" = 'OFFLINE', "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
   const reaper = new ReaperService(prisma as unknown as PrismaService, hub);
   await (reaper as unknown as { sweep(): Promise<void> }).sweep();
 
   const { rows: [session] } = await sql.query<{ status: string; retryArmed: boolean; error: string | null }>(
-    `SELECT "status", "retry_at" IS NOT NULL AS "retryArmed", "error" FROM "session" WHERE "id" = $1`,
+    `SELECT ${wordSql()} AS status, "retry_at" IS NOT NULL AS "retryArmed", "error" FROM "session" WHERE "id" = $1`,
     [observer],
   );
   const [wakeAfter] = (await turnsOn(observer)).filter((turn) => turn.id === wake.id);

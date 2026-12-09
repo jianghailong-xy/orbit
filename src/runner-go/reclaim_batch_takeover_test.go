@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestTheStartupReclaimTakesItsSessionsOverInBatches(t *testing.T) {
 			t.Fatalf("session %s got %d supervisors, want 1", r.SessionID, rig.ledger.registered[r.SessionID])
 		}
 	}
-	if handed, _ := rig.starter.idlePhase(); handed != 600 {
+	if handed, _, _ := rig.starter.idlePhase(); handed != 600 {
 		t.Fatalf("idle phase handed %d sessions over, want 600", handed)
 	}
 }
@@ -87,8 +88,8 @@ func TestABatchTakeoverConflictIsCountedPerRowAndTheOtherRowsAreTakenOver(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !skipped {
-		t.Fatal("the conflicted session was not reported as set aside")
+	if !slices.Equal(skipped, []string{conflicted}) {
+		t.Fatalf("set aside %v, want the conflicted session alone", skipped)
 	}
 	fake.mu.Lock()
 	batches := append([][]string(nil), fake.batches...)
@@ -131,17 +132,18 @@ func TestAnIdleBatchTakeoverConflictIsSetAsideAfterBoundedRefreshes(t *testing.T
 	defer srv.Close()
 	rig := startStartupReclaim(t, srv, 4)
 	rig.finish()
-	if !rig.starter.setAside() {
-		t.Fatal("a session set aside over takeover conflicts does not schedule the deferred retry")
+	if got := rig.starter.setAside(); !slices.Equal(got, []string{conflicted}) {
+		t.Fatalf("the idle phase set aside %v, want the conflicted session alone, for the deferred retry", got)
 	}
 	fake.mu.Lock()
-	refreshes, batches, singles := fake.reclaims-1, len(fake.batches), fake.singles
+	// Less the priority phase's read and the idle phase's read of the rest of the snapshot.
+	refreshes, batches, singles := fake.reclaims-2, len(fake.batches), fake.singles
 	fake.mu.Unlock()
 	if refreshes != takeoverConflictLimit-1 || batches != takeoverConflictLimit || singles != 0 {
 		t.Fatalf("%d refreshes, %d batches, %d single takeovers; want %d, %d, 0",
 			refreshes, batches, singles, takeoverConflictLimit-1, takeoverConflictLimit)
 	}
-	if handed, _ := rig.starter.idlePhase(); handed != 3 {
+	if handed, _, _ := rig.starter.idlePhase(); handed != 3 {
 		t.Fatalf("idle phase handed %d sessions over, want 3", handed)
 	}
 }

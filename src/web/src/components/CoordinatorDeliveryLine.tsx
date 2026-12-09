@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { ArrowRightOutlined } from '@ant-design/icons';
-import type { CoordinatorDeliveryCard } from '@orbit/shared';
+import { ArrowRightOutlined, WarningOutlined } from '@ant-design/icons';
+import type { CoordinatorDeliveryCard, CoordinatorDeliveryKind } from '@orbit/shared';
 import { AppLink } from './AppLink';
 import { decisionReceiptTime, sentToCoordinatorLine } from './EvidenceDecisionCard';
 import { OWNER_ANSWER_TOLD } from './OwnerAnswerLine';
@@ -11,6 +11,7 @@ import {
   coordinatorDeliverySentence,
 } from '../lib/coordinatorDelivery';
 import { routeId } from '../lib/idCodec';
+import { Tooltip } from './ui/Tooltip';
 
 /**
  * A turn Orbit wrote to tell a session about a committed fact — a fact a project's coordinator is told,
@@ -41,6 +42,11 @@ import { routeId } from '../lib/idCodec';
  * and opens to `What this session was told`, on the same clock: it went to the conversation the
  * reader is looking at, and saying the coordinator would be false.
  */
+const ATTENTION_DELIVERY_KINDS = new Set<CoordinatorDeliveryKind>([
+  'NOBODY_HAS_THIS',
+  'EVIDENCE_UNDECIDED',
+]);
+
 export function CoordinatorDeliveryLine({
   card,
   text,
@@ -58,23 +64,30 @@ export function CoordinatorDeliveryLine({
 }) {
   const sentence = coordinatorDeliverySentence(card);
   const taskPublic = card.task ? routeId(card.task.id) : null;
+  const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
   return (
     <div
-      className={`coordinator-delivery${queued ? ' is-queued' : ''}`}
+      className={`coordinator-delivery${attention ? ' is-attention' : ''}${queued ? ' is-queued' : ''}`}
       data-seq={seq}
       data-coordinator-delivery={card.kind}
       data-orbit-round
     >
       <details className="owner-answer-fold">
-        <summary className="owner-answer-line" title={sentence}>
-          <ArrowRightOutlined aria-hidden="true" />
-          <span className="coordinator-delivery-words">
-            <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
-            <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
-            <span className="coordinator-delivery-sent">{sentLine(card)}</span>
-          </span>
-          <span className="owner-answer-chev" aria-hidden="true">›</span>
-        </summary>
+        <Tooltip content={sentence} truncatedOnly>
+          <summary className="owner-answer-line">
+            {attention ? (
+              <WarningOutlined className="coordinator-delivery-icon" aria-hidden="true" />
+            ) : (
+              <ArrowRightOutlined className="coordinator-delivery-icon" aria-hidden="true" />
+            )}
+            <span className="coordinator-delivery-words">
+              <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
+              <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
+              <span className="coordinator-delivery-sent">{sentLine(card)}</span>
+            </span>
+            <span className="owner-answer-chev" aria-hidden="true">›</span>
+          </summary>
+        </Tooltip>
         <div className="owner-answer-told">
           <div className="owner-answer-told-head">
             {card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}

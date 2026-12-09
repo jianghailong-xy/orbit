@@ -1,4 +1,12 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { makeTrialDue } from './account-health.service';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AgentProvider,
@@ -25,7 +33,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { codexLoginView, codexPoolUnavailableReason, maskedAccount, POOL_LOGIN_SELECT } from './codex-login';
-import { engineTableOptions, revokeKeyGatewayTokens } from './key-gateway';
+import { engineTableOptions, gatewayKeyDialect, revokeKeyGatewayTokens } from './key-gateway';
 import { claudeCodexLoginEnabled, poolTableOptions } from './codex-login-claude';
 import { CreateModelProviderDto, CreateProviderPoolDto, UpdateModelProviderDto } from './dto';
 import { decryptSecret, encryptSecret } from './provider-crypto';
@@ -44,7 +52,7 @@ import { withPreset } from './preset-overlay';
 import { keyCredential, keyRowEngine, usableProviderScope } from './custom-provider';
 import { cursorKeyCheckers, cursorKeyCheckRelay } from './cursor-key-check-relay';
 import { RUNNER_BEATS } from '../runners/runner-presence';
-import { openCodeKeyModel } from '@orbit/shared';
+import { openCodeKeyModel, regionSiblings } from '@orbit/shared';
 import { storedCredential } from './engine-provider';
 import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
@@ -62,6 +70,7 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.OPENCODE,
   AgentProvider.ANTIGRAVITY,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
 ];
@@ -371,6 +380,8 @@ export type PoolMemberState =
 
 @Injectable()
 export class ProvidersService {
+  private readonly log = new Logger('Providers');
+
   constructor(
     private readonly prisma: PrismaService,
     // @Global RealtimeModule. Providers back every client's model picker, so a change pushes to
@@ -712,11 +723,14 @@ export class ProvidersService {
       await this.recordSessionEngines(current);
     }
     const row = await this.prisma.modelProvider.update({ where: { id }, data });
+    // A key saved again may be the fix for a block on it (docs/routing-account-health-design.md §6.3): its trial is due
+    // now; the ladder is kept. A key's health is its owner's, so a shared key has none to make due.
+    if (apiKeyEnc && row.ownerId) await makeTrialDue(this.prisma, row.ownerId, { providerId: row.id });
     // A key switched off, given a new secret or moved to another endpoint or protocol: the tokens Claude Code
     // sessions on it run with through the gateway stop at once (docs/claude-engine-openai-gateway-design.md
     // §4.2). The session's next claim mints a token on the key as it now is.
-    // Only an OpenAI key ever has such tokens.
-    if (keyDialect(current.runtime) === 'openai' && (dto.enabled === false || apiKeyEnc || protocolMoves || endpointMoves)) {
+    // Only an OpenAI or OpenAI-compatible key ever has such tokens.
+    if (gatewayKeyDialect(current.runtime) && (dto.enabled === false || apiKeyEnc || protocolMoves || endpointMoves)) {
       await revokeKeyGatewayTokens(this.prisma, row.id);
     }
     this.publishChanged(ownerId, row.id);
@@ -749,6 +763,50 @@ export class ProvidersService {
        WHERE "id" = ${current.id}::uuid`;
     this.publishChanged(ownerId, current.id);
     return this.desensitize(await this.prisma.modelProvider.findUniqueOrThrow({ where: { id: current.id } }));
+  }
+
+  /**
+   * Set or clear (null) the owner's SubAgent tier for one model of a built-in engine's catalogue
+   * (docs/subagent-design.md §4.2, §7): `UserPreferences.builtinModelTiers[engine][model]`, which overrides the
+   * model tier table for that model on that engine. A tier is set only for a model one
+   * of the owner's runners reports for that engine; a clear is always taken.
+   */
+  async setBuiltinModelTier(ownerId: string, engine: string, model: string, tier: 'S' | 'M' | 'L' | 'XL' | null) {
+    if (!isEngine(engine)) throw new NotFoundException('engine not found');
+    if (tier !== null) {
+      const runners = await this.prisma.runner.findMany({
+        where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+        select: { modelCatalog: true },
+      });
+      const reported = runners.some(({ modelCatalog }) => {
+        const rows = (modelCatalog as Record<string, unknown> | null)?.[engine];
+        return Array.isArray(rows) && rows.some((row) => (row as { value?: unknown } | null)?.value === model);
+      });
+      if (!reported) {
+        throw new BadRequestException({ code: 'MODEL_NOT_LISTED', message: `${ENGINE_CLI_NAMES[engine]} does not list ${model}` });
+      }
+    }
+    // The model's own key, set or removed inside the statement, as setModelTier does: two tiers set at once
+    // cannot overwrite each other. A map that is not an object is replaced.
+    await this.prisma.$executeRaw`
+      UPDATE "user"
+         SET "preferences" = jsonb_set(
+               CASE WHEN jsonb_typeof("preferences") = 'object' THEN "preferences" ELSE '{}'::jsonb END,
+               '{builtinModelTiers}',
+               CASE WHEN ${tier}::text IS NULL
+                 THEN CASE WHEN jsonb_typeof("preferences"->'builtinModelTiers') = 'object'
+                        THEN "preferences"->'builtinModelTiers' #- ARRAY[${engine}::text, ${model}::text]
+                        ELSE '{}'::jsonb END
+               ELSE (CASE WHEN jsonb_typeof("preferences"->'builtinModelTiers') = 'object'
+                       THEN "preferences"->'builtinModelTiers' ELSE '{}'::jsonb END)
+                    || jsonb_build_object(${engine}::text,
+                         (CASE WHEN jsonb_typeof("preferences"->'builtinModelTiers'->${engine}::text) = 'object'
+                            THEN "preferences"->'builtinModelTiers'->${engine}::text ELSE '{}'::jsonb END)
+                         || jsonb_build_object(${model}::text, ${tier}::text))
+               END)
+       WHERE "id" = ${ownerId}::uuid`;
+    this.publishChanged(ownerId, engine);
+    return { engine, model, tier };
   }
 
   /** The id of one of the caller's own providers, found by the slug `orbit provider list` shows — the
@@ -1110,7 +1168,16 @@ export class ProvidersService {
       runtime?: string;
     },
     ownerId?: string,
-  ): Promise<{ ok: boolean; status?: number; message: string; keyCheck?: CursorKeyCheckOutcome }> {
+  ): Promise<{
+    ok: boolean;
+    status?: number;
+    message: string;
+    keyCheck?: CursorKeyCheckOutcome;
+    /** Set when the key works but the model could not answer: why, shown beside "Key accepted" before it is saved. */
+    note?: string;
+    /** The vendor's other platform, when the key this one refused works there. */
+    region?: { id: string; label: string; baseUrl: string };
+  }> {
     // A Cursor key is no model API this side can probe, and is never sent anywhere from here: a runner of
     // the caller's asks Cursor CLI's `agent models` with it (checkCursorKey).
     if (dto.runtime === AgentProvider.CURSOR) {
@@ -1132,16 +1199,17 @@ export class ProvidersService {
     // would pass an endpoint — Gemini's OpenAI-compatible one is exactly this — that every session
     // on it then fails against.
     const isGemini = dto.runtime === 'antigravity';
-    const isResponses = dto.runtime === 'codex';
+    const isResponses = dto.runtime === 'codex' || dto.runtime === 'grok';
     const isOpenAIDialect = isResponses || dto.runtime === 'kimi';
     const isAnthropic = !isGemini && !isOpenAIDialect;
-    const endpoint = isGemini
-      ? `${base}/v1beta/models/${encodeURIComponent(geminiApiModel(model))}:generateContent`
-      : isResponses
-        ? `${base}/responses`
-        : isOpenAIDialect
-          ? `${base}/chat/completions`
-          : `${base}/v1/messages`;
+    const endpointOf = (root: string) =>
+      isGemini
+        ? `${root}/v1beta/models/${encodeURIComponent(geminiApiModel(model))}:generateContent`
+        : isResponses
+          ? `${root}/responses`
+          : isOpenAIDialect
+            ? `${root}/chat/completions`
+            : `${root}/v1/messages`;
     // The Gemini API takes its key in a header of its own, which is the one agy sends.
     const headers: Record<string, string> = isGemini
       ? { 'Content-Type': 'application/json', 'x-goog-api-key': dto.apiKey }
@@ -1160,17 +1228,50 @@ export class ProvidersService {
         ? { model, input: 'ping', max_output_tokens: 16 }
         : { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] };
     if (isAnthropic) body.system = "You are Claude Code, Anthropic's official CLI for Claude.";
-    try {
-      const resp = await fetch(endpoint, {
+    const send = (root: string) =>
+      fetch(endpointOf(root), {
         method: 'POST',
         redirect: 'manual',
         headers,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
       });
+    // The probe's answer otherwise reaches only the form, so a failure an owner reports (Google's
+    // 503 "high demand") left nothing on the server to look up. Never the key.
+    const failed = <T extends { ok: false; status?: number; message: string }>(r: T): T => {
+      this.log.warn(
+        `connection test failed: owner=${ownerId ?? '-'} runtime=${dto.runtime ?? '-'} host=${new URL(base).host} ` +
+          `model=${model} status=${r.status ?? '-'} — ${r.message}`,
+      );
+      return r;
+    };
+    try {
+      const resp = await send(base);
       if (resp.ok) return { ok: true, status: resp.status, message: 'Connected' };
+      // Google answers 503 when a model is overloaded and 429 when its requests run out, and both say
+      // nothing about the key — a refused key is a 400 (API_KEY_INVALID). Ask about the key alone:
+      // listing models spends nothing, and works even on an account whose credits are used up.
+      if (isGemini && (resp.status === 429 || resp.status >= 500)) {
+        const keyOk = await fetch(`${base}/v1beta/models?pageSize=1`, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { 'x-goog-api-key': dto.apiKey },
+          signal: AbortSignal.timeout(8000),
+        })
+          .then((r) => r.ok)
+          .catch(() => false);
+        if (keyOk) {
+          const why = resp.status === 503 ? 'is busy' : resp.status === 429 ? 'has no requests left' : "isn't answering";
+          return {
+            ok: true,
+            status: resp.status,
+            message: 'Connected',
+            note: `Google says ${model} ${why} right now (HTTP ${resp.status}), so the test got no answer. Sessions on it may need to retry or use another model.`,
+          };
+        }
+      }
       if (resp.status === 401 || resp.status === 403) {
-        return { ok: false, status: resp.status, message: 'Invalid API key' };
+        return failed({ ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) });
       }
       if (resp.status === 404) {
         // For codex a 404 on /responses is usually not a typo in the URL: it is an OpenAI-compatible
@@ -1179,7 +1280,7 @@ export class ProvidersService {
         // model, so a 404 that comes back as Google's own error is about the model, and says which;
         // only a bare one is a path that doesn't exist.
         const detail = isGemini ? this.extractErr(await resp.text().catch(() => '')) : '';
-        return {
+        return failed({
           ok: false,
           status: resp.status,
           message: isResponses
@@ -1187,20 +1288,46 @@ export class ProvidersService {
             : detail
               ? `HTTP ${resp.status} — ${detail}`
               : 'Endpoint not found — check the Base URL',
-        };
+        });
       }
       // Keep the status next to the vendor's own words: a body can carry a message as unhelpful as
       // "Error", and alone it reads like the form itself broke rather than the endpoint answering.
       const detail = this.extractErr(await resp.text().catch(() => ''));
-      return {
+      return failed({
         ok: false,
         status: resp.status,
         message: detail ? `HTTP ${resp.status} — ${detail}` : `Endpoint returned HTTP ${resp.status}`,
-      };
+      });
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError';
-      return { ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' };
+      return failed({ ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' });
     }
+  }
+
+  /**
+   * A vendor with separate international and China platforms (MiniMax, Z.AI/Zhipu, Moonshot) refuses
+   * a key from the other one with the same 401 as a wrong key. Before calling the key invalid, try it
+   * on the vendor's other platform — the same vendor, so the key goes nowhere it doesn't belong — and
+   * say which one it is from when it works there.
+   */
+  private async refusedKeyElsewhere(
+    base: string,
+    send: (root: string) => Promise<Response>,
+  ): Promise<{ message: string; region?: { id: string; label: string; baseUrl: string } }> {
+    const siblings = regionSiblings(base);
+    if (!siblings) return { message: 'Invalid API key' };
+    const platform = (r: { id: string }) => (r.id === 'cn' ? 'China platform' : 'international platform');
+    for (const other of siblings.others) {
+      const resp = await send(other.baseUrl.replace(/\/+$/, '')).catch(() => null);
+      if (resp?.ok) {
+        return {
+          message: `This key is from the ${platform(other)} (${other.site}), not the ${platform(siblings.region)}`,
+          region: { id: other.id, label: other.label, baseUrl: other.baseUrl },
+        };
+      }
+    }
+    const sites = [siblings.region, ...siblings.others].map((r) => r.site).join(' and ');
+    return { message: `Invalid API key — refused on both ${sites}` };
   }
 
   private async getScoped(ownerId: string | null, id: string) {

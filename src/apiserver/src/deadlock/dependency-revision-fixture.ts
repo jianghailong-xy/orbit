@@ -74,13 +74,12 @@ export async function insertTask(
 }
 
 /**
- * An owner, a runner, an agent, a coordinator-enabled Project with its runtime row, and three
- * tasks: the dispatch subject, a DONE prerequisite and an OPEN one.
+ * An owner, a runner, an agent, a Project with its runtime row, and three tasks: the dispatch
+ * subject, a DONE prerequisite and an OPEN one.
  *
- * `coordinator_enabled` is on the Project from the start — the state a real coordinated Project is
- * in by the time anything dispatches. (The order used to matter: 0122's `task_dispatch_authority_
- * derive` stamped each task at birth from that column, and 0290's fan-out rewrote the ones that
- * predated the flip. Both, and the column, are gone; what the Project carries is the flag itself.)
+ * (The Project's Automatic switch used to be set here first: 0122's `task_dispatch_authority_
+ * derive` stamped each task at birth from it, and 0290's fan-out rewrote the ones that predated the
+ * flip. Both are gone, and since every project is Automatic there is no switch to set.)
  */
 export async function seedRevisionFixture(client: Client, ids: RevisionIds): Promise<void> {
   try {
@@ -101,8 +100,8 @@ export async function seedRevisionFixture(client: Client, ids: RevisionIds): Pro
       [ids.workspaceId, ids.ownerId, `${ids.label}-workspace`, ids.runnerId],
     );
     await client.query(
-      `INSERT INTO "project" ("id", "owner_id", "title", "goal", "coordinator_enabled", "updated_at")
-       VALUES ($1::uuid, $2::uuid, $3, 'prove the dependency dispatch fence', true, CURRENT_TIMESTAMP)`,
+      `INSERT INTO "project" ("id", "owner_id", "title", "goal", "updated_at")
+       VALUES ($1::uuid, $2::uuid, $3, 'prove the dependency dispatch fence', CURRENT_TIMESTAMP)`,
       [ids.projectId, ids.ownerId, `${ids.label}-project`],
     );
     await client.query(
@@ -201,11 +200,11 @@ export const DELETE_EDGE =
  * at COMMIT.
  */
 export const INSERT_COORDINATOR_SESSION = `
-  INSERT INTO "session" ("id", "title", "prompt", "status", "provider", "provider_builtin",
+  INSERT INTO "session" ("id", "title", "prompt", "turn_state", "provider", "provider_builtin",
     "uses_runtime_default_model", "source", "creator_id", "owner_id", "task_id", "workspace_id",
     "assigned_runner_id", "dispatch_origin", "run_source", "resolution",
     "snapshot_frozen_at", "updated_at")
-  VALUES ($1::uuid, 'dispatch', 'dispatch', 'PENDING', 'claude', true, true, 'user',
+  VALUES ($1::uuid, 'dispatch', 'dispatch', 'QUEUED', 'claude', true, true, 'user',
     $2::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
     'PROJECT_COORDINATOR', 'PROJECT_COORDINATOR', '{"v": 1}'::jsonb,
     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;

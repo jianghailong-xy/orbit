@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
 import {
-  legacySwitchPauseWrite,
   ownerPauseWrite,
+  projectPauseReasonOf,
   projectPauseSessionRefusal,
   projectPauseState,
   resumeWrite,
@@ -117,7 +117,7 @@ function serviceFor(row: ProjectRow | null) {
   const service = new TasksService(
     prisma,
     // What a session may start is session-mode-ceiling.pg.spec.ts's question, not this one's.
-    { assertMayStartAtAccountDefault: async () => undefined } as never,
+    { assertMayStartInMode: async () => undefined } as never,
     {} as never,
   );
   const stub = service as unknown as Record<string, unknown>;
@@ -194,14 +194,39 @@ test('task_start is refused 409 PROJECT_PAUSED with the reason, and the owner\'s
   assert.deepEqual(started, [TASK], 'the owner\'s Run on a paused project must start it');
 });
 
-test('the older switch\'s pause is named as what it is', async () => {
+test('a legacy pause an older replica wrote during the 2210 rollout reads as the owner\'s', async () => {
   const { service } = serviceFor(project({ pausedAt: PAUSED_AT, pausedReason: 'LEGACY_AUTOMATIC_OFF' }));
   await assert.rejects(() => taskStart(service, 'trigger-1'), (error: unknown) => {
     const body = (error as ConflictException).getResponse() as { code: string; message: string };
     assert.equal(body.code, 'PROJECT_PAUSED');
-    assert.match(body.message, /switched Automatic off/);
+    assert.match(body.message, /Its owner paused it \(Pause project\)/);
+    assert.doesNotMatch(body.message, /Automatic/, 'the refusal still names the removed switch');
     return true;
   });
+});
+
+test('a pause over an ended coordinator says so, and does not send the agent to the owner for a resume', async () => {
+  const row = project({ pausedAt: PAUSED_AT, pausedReason: 'COORDINATOR_ENDED' });
+  const { service, started } = serviceFor(row);
+  await assert.rejects(() => taskStart(service, 'trigger-1'), (error: unknown) => {
+    assert.ok(error instanceof ConflictException);
+    const body = error.getResponse() as { code: string; message: string };
+    assert.equal(body.code, 'PROJECT_PAUSED');
+    assert.match(body.message, /is paused/);
+    assert.match(body.message, /Orbit paused it/);
+    assert.match(body.message, /its coordinator conversation has ended, and evidence is waiting for that coordinator/);
+    assert.match(body.message, /lifts by itself/);
+    assert.match(body.message, /Resume project/);
+    assert.doesNotMatch(body.message, /Its owner paused it/, 'the owner did not pause this project');
+    assert.doesNotMatch(body.message, /leave resuming it to them/, 'nobody has to press anything for it to lift');
+    assert.ok(body.message.includes(PAUSED_AT.toISOString()));
+    return true;
+  });
+  assert.deepEqual(started, []);
+  assert.deepEqual(await automatic(service), { ok: false, skipped: 'project-paused' },
+    'nothing starts by itself under this pause either');
+  await ownerRun(service, 'press-1');
+  assert.deepEqual(started, [TASK], 'the owner\'s Run is not held by it');
 });
 
 test('task_start on a started, unpaused project starts it: the refusal is about the pause alone', async () => {
@@ -217,36 +242,35 @@ const row = (overrides: Partial<{ startedAt: Date | null; pausedAt: Date | null;
 });
 const NOW = new Date('2026-09-29T10:00:00.000Z');
 
-test('the older switch: off pauses a started project, on lifts only the pause its off wrote', () => {
-  assert.deepEqual(legacySwitchPauseWrite(false, row(), NOW),
-    { pausedAt: NOW, pausedReason: 'LEGACY_AUTOMATIC_OFF' });
-  assert.equal(legacySwitchPauseWrite(false, row({ startedAt: null }), NOW), null,
-    'a project nobody started has nothing to pause');
-  assert.equal(legacySwitchPauseWrite(false, row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' }), NOW), null,
-    'an owner\'s pause is not rewritten');
-  assert.equal(legacySwitchPauseWrite(false, row({ pausedAt: PAUSED_AT, pausedReason: 'LEGACY_AUTOMATIC_OFF' }), NOW),
-    null, 'already paused, it keeps the instant it stopped');
-  assert.deepEqual(legacySwitchPauseWrite(true, row({ pausedAt: PAUSED_AT, pausedReason: 'LEGACY_AUTOMATIC_OFF' }), NOW),
-    { pausedAt: null, pausedReason: null });
-  assert.equal(legacySwitchPauseWrite(true, row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' }), NOW), null,
-    'the older switch lifted the owner\'s own pause');
-  assert.equal(legacySwitchPauseWrite(true, row(), NOW), null);
-  assert.equal(legacySwitchPauseWrite(undefined, row(), NOW), null, 'a write without the switch touched the pause');
-});
-
 test('the owner\'s pause and resume', () => {
   assert.equal(ownerPauseWrite(row({ startedAt: null }), NOW), 'NOT_STARTED');
   assert.deepEqual(ownerPauseWrite(row(), NOW), { pausedAt: NOW, pausedReason: 'OWNER' });
   assert.equal(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' }), NOW), null);
-  assert.deepEqual(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'LEGACY_AUTOMATIC_OFF' }), NOW),
-    { pausedAt: PAUSED_AT, pausedReason: 'OWNER' }, 'the older switch\'s pause becomes the owner\'s, same instant');
+  assert.deepEqual(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'COORDINATOR_ENDED' }), NOW),
+    { pausedAt: PAUSED_AT, pausedReason: 'OWNER' },
+    'a pause over an ended coordinator becomes the owner\'s, same instant, so the coordinator coming back cannot lift it');
   assert.equal(resumeWrite(row()), null);
-  for (const reason of ['OWNER', 'LEGACY_AUTOMATIC_OFF']) {
+  for (const reason of ['OWNER', 'COORDINATOR_ENDED']) {
     assert.deepEqual(resumeWrite(row({ pausedAt: PAUSED_AT, pausedReason: reason })), { pausedAt: null, pausedReason: null });
   }
   assert.deepEqual(projectPauseState(PROJECT, row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' })), {
     projectId: PROJECT, startedAt: STARTED_AT.toISOString(), pausedAt: PAUSED_AT.toISOString(), pausedReason: 'OWNER',
   });
+});
+
+test('every reader names the reason a paused project carries', () => {
+  for (const reason of ['OWNER', 'COORDINATOR_ENDED'] as const) {
+    assert.equal(projectPauseReasonOf(reason), reason);
+    assert.equal(
+      projectPauseState(PROJECT, row({ pausedAt: PAUSED_AT, pausedReason: reason })).pausedReason, reason);
+  }
+  assert.equal(projectPauseReasonOf('A_REASON_A_NEWER_BUILD_WROTE'), 'OWNER',
+    'an unknown reason reads as the pause only Resume project lifts');
+  assert.equal(projectPauseReasonOf('LEGACY_AUTOMATIC_OFF'), 'OWNER',
+    'the removed switch\'s pause, as an older replica could write it until 2225, reads as the owner\'s');
+  assert.equal(projectPauseReasonOf(null), 'OWNER');
+  assert.equal(projectPauseState(PROJECT, row({ pausedReason: 'COORDINATOR_ENDED' })).pausedReason, null,
+    'a project that is not paused carries no reason');
 });
 
 test('only a request with no acting session may pause or resume', () => {
@@ -270,7 +294,6 @@ test('a paused project is not merged into main by Automatic', () => {
   const clean: AutomaticConfirmationFacts = {
     sourceKind: 'PROJECT_BRANCH',
     line: 'PROJECT_BRANCH',
-    coordinatorEnabled: true,
     projectPaused: false,
     conflicts: [],
     checks: [],

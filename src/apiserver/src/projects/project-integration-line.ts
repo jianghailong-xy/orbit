@@ -24,10 +24,12 @@ import {
   type PromotionBlockedReason,
   type PromotionSourceKind,
   type PromotionState,
+  type LandingPullRequestView,
 } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { baselineHoldSql } from './baseline-hold';
+import { lineSyncHoldSql } from './line-sync-hold';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
 import {
@@ -56,6 +58,12 @@ import {
   type RunnerWait,
   readProjectLandTaskViews,
 } from './project-task-integration';
+import {
+  IN_FLIGHT_CANDIDATE_STATES_SQL,
+  IN_FLIGHT_JOB_STATES,
+  IN_FLIGHT_JOB_STATES_SQL,
+} from './in-flight-job-states';
+import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
 // are served from here too, where the line's readers have always found them.
@@ -125,9 +133,50 @@ export function defaultIntegrationLine(
     : 'MAIN';
 }
 
-/** A project's own branch, named after its public id — the spelling every client shows (A-Q1). */
-export function projectBranchRef(projectId: string): string {
-  return `refs/heads/project/${uuidToBase62(projectId)}`;
+/** Latin letters that Unicode does not split into a base letter and a mark, as they are spelled in ASCII. */
+const LATIN_WITHOUT_DECOMPOSITION: Readonly<Record<string, string>> = {
+  ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ł: 'l', þ: 'th', ı: 'i',
+};
+
+/** How long a branch's title part may be, in characters: it is cut back to a word boundary. */
+const PROJECT_BRANCH_SLUG_MAX = 40;
+
+/**
+ * A project title as a branch name part: lowercase ASCII letters and digits, every other run of
+ * characters one `-`, capped at {@link PROJECT_BRANCH_SLUG_MAX} on a word boundary. An accented
+ * letter keeps its base letter (`Café` is `cafe`). Empty for a title with no ASCII letter or digit
+ * in it, such as a Chinese one.
+ */
+export function projectBranchSlug(title: string): string {
+  const slug = title.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
+    .replace(/[ßæœøđłþı]/gu, (letter) => LATIN_WITHOUT_DECOMPOSITION[letter] ?? letter)
+    .replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
+  if (slug.length <= PROJECT_BRANCH_SLUG_MAX) return slug;
+  const cut = slug.slice(0, PROJECT_BRANCH_SLUG_MAX + 1);
+  const boundary = cut.lastIndexOf('-');
+  // One word longer than the cap is cut inside it, since there is no boundary to cut at.
+  return (boundary > 0 ? cut.slice(0, boundary) : cut.slice(0, PROJECT_BRANCH_SLUG_MAX)).replace(/-+$/u, '');
+}
+
+/**
+ * A project's own branch by default: `refs/heads/project/<title slug>-<first 8 characters of its
+ * public id>`, or `refs/heads/project/<8 characters>` when the title gives no slug. The name is
+ * chosen once, when the line is decided or starts, and stored as the binding's `integrationRef`;
+ * every later reader reads that, so renaming the project never renames its branch.
+ */
+export function projectBranchRef(projectId: string, title: string): string {
+  const id = uuidToBase62(projectId).slice(0, 8);
+  const slug = projectBranchSlug(title);
+  return `refs/heads/project/${slug ? `${slug}-${id}` : id}`;
+}
+
+/** {@link projectBranchRef} for a project read by id, its title from its own row. */
+async function defaultProjectBranchRef(
+  db: Pick<Prisma.TransactionClient, 'project'>,
+  projectId: string,
+): Promise<string> {
+  const { title } = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { title: true } });
+  return projectBranchRef(projectId, title);
 }
 
 /**
@@ -147,10 +196,6 @@ const LINE_COLUMNS = {
   integrationRef: true,
   integrationRefSource: true,
   integrationStartedAt: true,
-  landingCheckCommand: true,
-  landingCheckTimeoutSeconds: true,
-  mergeCheckCommand: true,
-  mergeCheckTimeoutSeconds: true,
   deliveryMode: true,
   deliveryModeChosenAt: true,
 } satisfies Prisma.ProjectCodebaseSelect;
@@ -215,7 +260,7 @@ export async function readProjectListBindings(
       projectId: true,
       // An observation is not an integration attempt (§10.6, A-Q23): it is not counted here.
       _count: { select: { integrationJobs: {
-        where: { state: { in: ['QUEUED', 'RUNNING'] }, kind: { not: 'OBSERVE_LANDING' } },
+        where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
       } } },
     },
   });
@@ -223,38 +268,45 @@ export async function readProjectListBindings(
   // so the two rows cannot state one job differently. The title travels with it: `task_id` is a
   // history reference with no foreign key (0423), so a job still in flight may name a task that was
   // deleted under it — and its line then says "a landing" rather than refusing to be drawn.
-  const inFlight = await readInFlightJobsForProjects(prisma, rows.map((row) => row.projectId));
+  const boundProjectIds = rows.map((row) => row.projectId);
+  const { jobs: inFlight, uncoveredCandidates: activeCandidates } =
+    await readInFlightJobsForProjects(prisma, boundProjectIds);
   const bindings = new Map<string, ProjectListBinding>();
   for (const row of rows) {
     const binding: ProjectListBinding = { integration: null, mainBranch: branchName(row.upstreamRef) };
     bindings.set(row.projectId, binding);
-    const line = decidedLine(row);
+    const extraCandidates = activeCandidates.get(row.projectId) ?? 0;
+    const line = decidedLine(row) ?? (extraCandidates > 0
+      ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
+      : null);
     if (!line) continue;
     const lead = inFlight.get(row.projectId)?.[0];
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs,
+      activeJobCount: row._count.integrationJobs + extraCandidates,
       ...(lead ? { inFlight: inFlightOf(lead) } : {}),
     };
   }
   return bindings;
 }
 
-/** How long this project's exception items wait on its coordinator before they are the owner's. */
-async function escalationWindow(
+/** {@link projectIntegrationView} for a project read by id: how long its exception items wait on
+ *  its coordinator before they are the owner's, and its title for the default branch name. */
+async function settingsViewOf(
   db: Pick<Prisma.TransactionClient, 'project'>,
   projectId: string,
-): Promise<number> {
-  const row = await db.project.findUniqueOrThrow({
+  row: ProjectCodebaseLine | null,
+): Promise<ProjectIntegrationSettingsView> {
+  const project = await db.project.findUniqueOrThrow({
     where: { id: projectId },
-    select: { exceptionEscalationSeconds: true },
+    select: { exceptionEscalationSeconds: true, title: true },
   });
-  return row.exceptionEscalationSeconds;
+  return projectIntegrationView(row, project.exceptionEscalationSeconds, { id: projectId, title: project.title });
 }
 
 /** The line a binding states, when somebody decided it: the owner, or the default rule at the start. */
-function decidedLine(row: ProjectCodebaseLine): IntegrationLine | null {
+export function decidedLine(row: ProjectCodebaseLine): IntegrationLine | null {
   if (row.integrationRefSource !== 'EXPLICIT' && !row.integrationStartedAt) return null;
   return row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH';
 }
@@ -274,26 +326,48 @@ export type ProjectIntegrationSettingsView = SharedProjectIntegrationSettings<Da
  *  answers (§1.6), and the five facts the project page's line row is drawn from. */
 export type ProjectIntegrationView = SharedProjectIntegrationView<Date>;
 
+/**
+ * The branch a project branch line of this project is on, as a full ref: the one its binding
+ * stores, once its line is decided on one, and otherwise the name {@link projectBranchRef} gives it
+ * now. What a client shows for a project branch nobody named, so it never builds one itself.
+ */
+export function defaultProjectBranchOf(
+  row: ProjectCodebaseLine | null,
+  project: { id: string; title: string },
+): string {
+  return row && decidedLine(row) === 'PROJECT_BRANCH'
+    ? row.integrationRef
+    : projectBranchRef(project.id, project.title);
+}
+
 export function projectIntegrationView(
   row: ProjectCodebaseLine | null,
   escalationSeconds: number,
+  project: { id: string; title: string },
 ): ProjectIntegrationSettingsView {
   const line = row ? decidedLine(row) : null;
   return {
     line,
     lineAbsentReason: line ? null : 'NOT_DECIDED',
     ref: row && line ? branchName(row.integrationRef) : null,
+    defaultProjectBranch: branchName(defaultProjectBranchOf(row, project)),
     upstreamRef: row ? branchName(row.upstreamRef) : null,
     upstreamChosenAt: row?.upstreamRefChosenAt ?? null,
     source: row && line ? (row.integrationRefSource as IntegrationRefSource) : null,
     locked: !!row?.integrationStartedAt,
     startedAt: row?.integrationStartedAt ?? null,
-    landingCheckCommand: row?.landingCheckCommand ?? null,
-    landingCheckTimeoutSeconds: row?.landingCheckTimeoutSeconds ?? null,
-    landingCheckCommandAbsentReason: row?.landingCheckCommand == null ? 'FALLS_BACK_TO_MERGE_CHECK' : null,
-    mergeCheckCommand: row?.mergeCheckCommand ?? null,
-    mergeCheckCommandAbsentReason: row?.mergeCheckCommand ? null : 'NOT_CONFIGURED',
-    mergeCheckTimeoutSeconds: row?.mergeCheckTimeoutSeconds ?? null,
+    landingCheckCommand: null,
+    landingCheckTimeoutSeconds: null,
+    landingCheckCommandAbsentReason: null,
+    landingCheck: {
+      command: null,
+      setBy: null,
+      setBySessionId: null,
+      setAt: null,
+    },
+    mergeCheckCommand: null,
+    mergeCheckCommandAbsentReason: 'NOT_CONFIGURED',
+    mergeCheckTimeoutSeconds: null,
     escalationSeconds,
     // The column's default when there is no row: the mode a binding starts with (§10.4).
     deliveryMode: (row?.deliveryMode ?? 'PLATFORM') as DeliveryMode,
@@ -356,7 +430,9 @@ export async function readProjectIntegrationView(
      LIMIT 1`);
   // The Landings window's jobs: an observation is not an integration attempt (§10.6, A-Q23), so it is
   // left out here and on the project list, while the line's own queue still holds it.
-  const jobs = (await readInFlightJobsForProjects(prisma, [projectId])).get(projectId) ?? [];
+  const inFlightWork = await readInFlightJobsForProjects(prisma, [projectId]);
+  const jobs = inFlightWork.jobs.get(projectId) ?? [];
+  const uncoveredCandidates = inFlightWork.uncoveredCandidates.get(projectId) ?? 0;
   // Each current LAND_TASK through the task read model, so this page and the task's own describe
   // one landing in the same words (§2.7a).
   const landTasks = await readProjectLandTaskViews(prisma, projectId);
@@ -372,7 +448,7 @@ export async function readProjectIntegrationView(
     commitsAheadOfUpstreamAbsentReason: ahead === null ? 'NO_LANDING_YET' : null,
     lastUpstreamSyncAt: synced?.at ?? null,
     lastUpstreamSyncAbsentReason: synced ? null : 'NEVER_SYNCED',
-    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length,
+    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length + uncoveredCandidates,
     queuedCount: jobs.filter((job) => job.state === 'QUEUED').length,
     mergeCheckOnTip: lastLandingCheck(newest?.checks),
     landTasks,
@@ -554,6 +630,16 @@ interface InFlightJobRow extends IntegrationCheckSource {
   ownerId: string;
   id: string;
   state: string;
+  /** The pull request a PULL_REQUEST job waits on (docs/design/protected-branch-landing.md §8). */
+  prNumber?: number | null;
+  prUrl?: string | null;
+  prState?: string | null;
+  prCondition?: string | null;
+  prChecks?: unknown;
+  prMergeMethod?: string | null;
+  prMergedSha?: string | null;
+  prRefusal?: unknown;
+  prWorkspaceId?: string | null;
   kind: IntegrationJobKind;
   phase: IntegrationJobPhase | null;
   generation: number;
@@ -609,6 +695,13 @@ interface InFlightJobRow extends IntegrationCheckSource {
   serialBlockOwnerId: string | null;
   serialBlockKind: string | null;
   serialBlockTaskTitle: string | null;
+  /** The job a claimed job waits behind on its runner's local lock: the earliest other RUNNING job on
+   *  the same runner, repository and target ref that is not itself waiting for the lock. */
+  lockHolderJobId: string | null;
+  lockHolderOwnerId: string | null;
+  lockHolderKind: string | null;
+  lockHolderTaskTitle: string | null;
+  lockHolderProjectTitle: string | null;
   /** The landing session of this attempt's subject (`project_landing.session_id`, §2.9); null for
    *  a job written before 0436. Pre-generated when the subject opens, so it needs no session row. */
   landingSessionId: string | null;
@@ -659,9 +752,20 @@ function blockingReasonOf(row: InFlightJobRow): IntegrationJobBlockingReason | n
     const localLock = row.progressProtocol === INTEGRATION_PROGRESS_V2_PROTOCOL
       ? row.step === 'WAITING_LOCAL_LOCK'
       : !!row.behindAnotherOnRunner;
-    return localLock
-      ? { code: 'WAITING_LOCAL_LOCK', summary: queueBlockingSummary('WAITING_LOCAL_LOCK', queueFacts(row)) }
-      : null;
+    if (!localLock) return null;
+    // The holder is named only to its own owner, as every other blocker is.
+    const mineHolder = row.lockHolderJobId !== null && mine(row.lockHolderOwnerId);
+    const reason: IntegrationJobBlockingReason = {
+      code: 'WAITING_LOCAL_LOCK',
+      summary: queueBlockingSummary('WAITING_LOCAL_LOCK', queueFacts(row, {
+        runnerName: row.runnerName,
+        blockingJobKind: mineHolder ? row.lockHolderKind : null,
+        blockingTaskTitle: mineHolder ? row.lockHolderTaskTitle : null,
+        blockingProjectTitle: mineHolder ? row.lockHolderProjectTitle : null,
+      })),
+    };
+    if (mineHolder) reason.jobId = row.lockHolderJobId!;
+    return reason;
   }
   if (row.cancelRequestedAt) {
     return { code: 'CANCELLING', summary: queueBlockingSummary('CANCELLING', queueFacts(row)) };
@@ -731,6 +835,14 @@ function queueFacts(row: InFlightJobRow, blocker: Partial<QueueBlockingFacts> = 
 /** One row as both the view's `inFlight` and its `inFlightJobs` entry state it. */
 function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): ProjectIntegrationJob<Date> {
   const running = row.state === 'RUNNING';
+  // §4.2: a job waiting on its pull request holds no runner and has no lease: never timed out, never silent.
+  const pullRequest = row.state === 'PULL_REQUEST' && row.prState
+    ? pullRequestViewOf({
+      number: row.prNumber ?? null, url: row.prUrl ?? null, state: row.prState, condition: row.prCondition ?? null,
+      checks: row.prChecks, mergeMethod: row.prMergeMethod ?? null, mergedSha: row.prMergedSha ?? null,
+      refusal: row.prRefusal ?? null, workspaceId: row.prWorkspaceId ?? null,
+    })
+    : null;
   const limitSeconds = integrationJobLimitSeconds(row);
   const timedOut = limitSeconds !== null && !row.behindAnotherOnRunner
     && (row.silentSeconds ?? 0) > limitSeconds;
@@ -740,7 +852,8 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
   return {
     jobId: row.id,
     kind: row.kind,
-    state: running ? 'RUNNING' : 'QUEUED',
+    state: running ? 'RUNNING' : row.state === 'PULL_REQUEST' ? 'PULL_REQUEST' : 'QUEUED',
+    ...(row.state === 'PULL_REQUEST' ? { pullRequest } : {}),
     landingSessionId: row.landingSessionId ?? null,
     phase: row.phase,
     taskId: row.taskId,
@@ -762,7 +875,7 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
     outputMovedAt: running ? row.outputMovedAt : null,
     typicalMs: (check?.name === 'MERGE_CHECK' || check?.name === 'LANDING_CHECK') ? typicalMs.get(row.projectId) ?? null : null,
     liveness: livenessOf(row, timedOut),
-    blockingReason: blockingReasonOf(row),
+    blockingReason: row.state === 'PULL_REQUEST' ? pullRequestBlockingReason(pullRequest, row.upstreamRef) : blockingReasonOf(row),
     retryable: timedOut && row.kind === 'LAND_TASK',
     skippable: row.taskId !== null && inFlightSkipRefusal({
       kind: row.kind,
@@ -773,11 +886,16 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
       progressProtocol: row.progressProtocol,
       pushReportedGeneration: row.pushReportedGeneration,
       claimGeneration: row.claimGeneration,
-      landingCheckCommand: row.landingCheckCommand ?? null,
-      mergeCheckCommand: row.mergeCheckCommand,
     }) === null,
     skipCheck: row.skipMergeCheck ? 'SKIPPED' : row.stoppingToSkip ? 'STOPPING' : null,
   };
+}
+
+/** Why a job waiting on its pull request waits (§8): the required checks or a review, in one sentence. */
+function pullRequestBlockingReason(pullRequest: LandingPullRequestView | null, upstreamRef: string | null): IntegrationJobBlockingReason {
+  const code = pullRequestBlockingCode(pullRequest?.condition ?? null);
+  const mainBranch = upstreamRef ? upstreamRef.replace(/^refs\/heads\//, '') : null;
+  return { code, summary: pullRequestWaitSummary(code, pullRequest, mainBranch) };
 }
 
 /** The oldest job of a project, as the project's line states it — the same fields the view's
@@ -789,6 +907,7 @@ function inFlightOf(job: ProjectIntegrationJob<Date>): ProjectIntegrationInFligh
     kind: job.kind,
     phase: job.phase,
     state: job.state,
+    ...(job.state === 'PULL_REQUEST' ? { pullRequest: job.pullRequest ?? null } : {}),
     startedAt: job.startedAt,
     heartbeatAt: job.heartbeatAt,
     waitMs: claimedWaitMs(job),
@@ -908,11 +1027,20 @@ async function readInFlightJobsForProjects(
    *  attempt (§10.6, A-Q23), so the Landings window and the project list leave it out; the queue's own
    *  readers — its timeouts (J-T9), its doors and the integration line's queue — read every job. */
   observations: 'INCLUDE' | 'EXCLUDE' = 'EXCLUDE',
-): Promise<Map<string, ProjectIntegrationJob<Date>[]>> {
-  if (projectIds.length === 0) return new Map();
+): Promise<{
+  jobs: Map<string, ProjectIntegrationJob<Date>[]>;
+  uncoveredCandidates: Map<string, number>;
+}> {
+  if (projectIds.length === 0) return { jobs: new Map(), uncoveredCandidates: new Map() };
   const ids = Prisma.join(projectIds.map((id) => Prisma.sql`${id}::uuid`));
-  const rows = await prisma.$queryRaw<InFlightJobRow[]>(Prisma.sql`
-    SELECT j."project_id" AS "projectId", j."owner_id" AS "ownerId",
+  type InFlightWorkRow = Omit<InFlightJobRow, 'id' | 'projectId'> & {
+    id: string | null;
+    projectId: string;
+    uncoveredCandidateCount?: number | null;
+  };
+  const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
+    WITH in_flight_jobs AS (
+    SELECT j."project_id" AS "jobProjectId", j."owner_id" AS "ownerId",
            j."id", j."state", j."kind", j."phase", j."generation",
            j."task_id" AS "taskId", t."title" AS "taskTitle",
            j."promotion_id" AS "promotionId",
@@ -933,10 +1061,6 @@ async function readInFlightJobsForProjects(
            st."acceptance_command" AS "acceptanceCommand",
            st."acceptance_expected_exit_code" AS "acceptanceExpectedExitCode",
            st."acceptance_timeout_seconds" AS "acceptanceTimeoutSeconds",
-           cb."landing_check_command" AS "landingCheckCommand",
-           cb."landing_check_timeout_seconds" AS "landingCheckTimeoutSeconds",
-           cb."merge_check_command" AS "mergeCheckCommand",
-           cb."merge_check_timeout_seconds" AS "mergeCheckTimeoutSeconds",
            j."skip_merge_check" AS "skipMergeCheck",
            j."push_reported_generation" AS "pushReportedGeneration",
            (j."cancel_requested_at" IS NOT NULL AND EXISTS (
@@ -971,10 +1095,19 @@ async function readInFlightJobsForProjects(
            sync_block."handlingGeneration" AS "syncHandlingGeneration",
            running_block."jobId" AS "serialBlockJobId", running_block."ownerId" AS "serialBlockOwnerId",
            running_block."kind" AS "serialBlockKind", running_block."taskTitle" AS "serialBlockTaskTitle",
-           landing."session_id" AS "landingSessionId"
+           landing."session_id" AS "landingSessionId",
+           -- docs/design/protected-branch-landing.md §8: the pull request a PULL_REQUEST job waits on.
+           pr."number" AS "prNumber", pr."url" AS "prUrl", pr."state" AS "prState", pr."condition" AS "prCondition",
+           pr."checks" AS "prChecks", pr."merge_method" AS "prMergeMethod", pr."merged_sha" AS "prMergedSha",
+           pr."refusal" AS "prRefusal",
+           pr."workspace_id"::text AS "prWorkspaceId",
+           lock_holder."jobId" AS "lockHolderJobId", lock_holder."ownerId" AS "lockHolderOwnerId",
+           lock_holder."kind" AS "lockHolderKind", lock_holder."taskTitle" AS "lockHolderTaskTitle",
+           lock_holder."projectTitle" AS "lockHolderProjectTitle"
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
       LEFT JOIN "project_landing" landing ON landing."id" = j."landing_id"
+      LEFT JOIN "github_pull_request" pr ON pr."id" = j."pull_request_id"
       LEFT JOIN "task" t ON t."id" = j."task_id"
       LEFT JOIN "session" s ON s."id" = j."session_id"
       LEFT JOIN "task" st ON st."id" = s."task_id"
@@ -1005,22 +1138,18 @@ async function readInFlightJobsForProjects(
       -- holds every later landing on it; the conflicted job's own later generations are exempt (M3),
       -- and so are the landings of a task filed to fix that item (fixes_open_item_id), as in the
       -- claim. The claim reads the item, not a handling generation (T17), so this does too.
+      -- The line-sync item (docs/design/project-line-upstream-sync.md §4.3) has no same-task exemption: lineSyncHoldSql.
       LEFT JOIN LATERAL (
         SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
-               ft."title" AS "taskTitle",
-               CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ('QUEUED', 'RUNNING')
+               -- The line-sync item is about the line, not the task that happened to land next.
+               CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
+               CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
                     THEN handling."generation" END AS "handlingGeneration"
           FROM "project_open_item" i
           JOIN "project_integration_job" f ON f."id" = i."integration_job_id"
           LEFT JOIN "task" ft ON ft."id" = f."task_id"
           LEFT JOIN "project_integration_job" handling ON handling."id" = i."handling_job_id"
-         WHERE j."state" = 'QUEUED'
-           AND f."serial_key" = j."serial_key" AND f."phase" = 'MAIN_SYNC'
-           AND i."kind" = 'INTEGRATION_CONFLICT' AND i."state" = 'OPEN'
-           AND f."task_id" IS DISTINCT FROM j."task_id"
-           AND NOT EXISTS (
-             SELECT 1 FROM "task" fix
-              WHERE fix."id" = j."task_id" AND fix."fixes_open_item_id" = i."id")
+         WHERE j."state" = 'QUEUED' AND ${lineSyncHoldSql('j')}
          ORDER BY i."created_at", i."id" LIMIT 1
       ) sync_block ON true
       LEFT JOIN LATERAL (
@@ -1041,24 +1170,73 @@ async function readInFlightJobsForProjects(
            AND r."serial_key" = j."serial_key" AND r."state" = 'RUNNING'
          ORDER BY COALESCE(r."claimed_at", r."created_at"), r."id" LIMIT 1
       ) running_block ON true
+      -- The runner's local lock is keyed by its checkout and the target ref (runner-go
+      -- integrationLock), so a claimed job waiting for it waits behind another RUNNING job of the
+      -- same runner, repository and target ref — of whichever project. The one not itself waiting
+      -- for the lock holds it; the earliest claimed of those is named.
+      LEFT JOIN LATERAL (
+        SELECT o."id" AS "jobId", o."owner_id" AS "ownerId", o."kind" AS "kind",
+               ot."title" AS "taskTitle", op."title" AS "projectTitle"
+          FROM "project_integration_job" o
+          JOIN "project_codebase" ocb ON ocb."id" = o."codebase_id"
+          LEFT JOIN "task" ot ON ot."id" = o."task_id"
+          LEFT JOIN "project" op ON op."id" = o."project_id"
+         WHERE j."state" = 'RUNNING'
+           AND (j."step" = 'WAITING_LOCAL_LOCK'
+                OR (j."progress_protocol" IS DISTINCT FROM ${INTEGRATION_PROGRESS_V2_PROTOCOL}
+                    AND j."heartbeat_at" <= j."claimed_at"))
+           AND o."state" = 'RUNNING' AND o."id" <> j."id"
+           AND o."runner_id" = j."runner_id"
+           AND o."target_ref" = j."target_ref"
+           AND (o."kind" = 'OBSERVE_LANDING') = (j."kind" = 'OBSERVE_LANDING')
+           AND ocb."canonical_repo_url" = cb."canonical_repo_url"
+         ORDER BY (o."step" IS NOT DISTINCT FROM 'WAITING_LOCAL_LOCK'), o."claimed_at", o."id" LIMIT 1
+      ) lock_holder ON true
      WHERE j."project_id" IN (${ids})
-       AND j."state" IN ('RUNNING', 'QUEUED')
+       AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
        ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
-     ORDER BY j."project_id" ASC,
+    ),
+    uncovered_candidates AS (
+      SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
+        FROM "project_landing_candidate" plc
+       WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
+         AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}
+         AND NOT EXISTS (
+           SELECT 1 FROM "project_integration_job" j
+            WHERE j."landing_id" = plc."landing_id"
+              AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+         )
+       GROUP BY plc."project_id"
+    )
+    SELECT j.*,
+           COALESCE(j."jobProjectId", uc."candidateProjectId") AS "projectId",
+           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount"
+      FROM in_flight_jobs j
+      FULL OUTER JOIN uncovered_candidates uc ON false
+     ORDER BY (j."id" IS NULL) ASC,
+              j."jobProjectId" ASC,
               (j."state" = 'RUNNING') DESC,
-              COALESCE(j."claimed_at", j."created_at") ASC, j."id" ASC`);
-  const typical = await readTypicalCheckMs(prisma, [...new Set(rows
+              COALESCE(j."claimedAt", j."createdAt") ASC,
+              j."id" ASC`);
+  const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
+  const uncoveredCandidates = new Map<string, number>();
+  for (const row of rows) {
+    if (row.id == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
+      uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
+    }
+  }
+  const typical = await readTypicalCheckMs(prisma, [...new Set(jobRows
     .filter((row) => row.state === 'RUNNING'
       && ['MERGE_CHECK', 'LANDING_CHECK'].includes(currentCheckOf(row.currentCheck)?.name ?? ''))
     .map((row) => row.projectId))]);
   const byProject = new Map<string, ProjectIntegrationJob<Date>[]>();
-  for (const row of rows) {
+  for (const row of jobRows) {
     const list = byProject.get(row.projectId) ?? [];
     list.push(inFlightJobOf(row, typical));
     byProject.set(row.projectId, list);
   }
-  return byProject;
+  return { jobs: byProject, uncoveredCandidates };
 }
 
 /** Every job this project has RUNNING and QUEUED, in `inFlight`'s order (§1.6 `inFlightJobs`), its
@@ -1070,7 +1248,7 @@ export async function readInFlightJobs(
   /** Read just this job — how the retry door judges a timeout by the rule the page shows. */
   jobId?: string,
 ): Promise<ProjectIntegrationJob<Date>[]> {
-  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).get(projectId) ?? [];
+  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).jobs.get(projectId) ?? [];
 }
 
 /** The page selectors `GET /runner/projects/:id/integration` reserves for the timeline and log
@@ -1141,7 +1319,7 @@ export async function readProjectPromotionIntegrationViews(
         FROM "project_integration_job" j
        WHERE j."project_id" = ${projectId}::uuid
          AND j."promotion_id" IS NOT NULL
-         AND j."state" IN ('QUEUED', 'RUNNING')
+         AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
     ),
     last_merged AS (
       SELECT p."id"
@@ -1254,7 +1432,7 @@ export async function readProjectIntegrationRead(
 ): Promise<ProjectIntegrationRead<Date>> {
   const [settings, queue, landTasks, promotionViews, log, timeline] = await Promise.all([
     readProjectCodebase(prisma, project.id).then((row) =>
-      projectIntegrationView(row, project.exceptionEscalationSeconds)),
+      projectIntegrationView(row, project.exceptionEscalationSeconds, project)),
     readInFlightJobs(prisma, project.id),
     readProjectLandTaskViews(prisma, project.id),
     readProjectPromotionIntegrationViews(prisma, project.id),
@@ -1392,7 +1570,7 @@ export function lastLandingCheck(checks: unknown): 'PASSING' | 'FAILING' | 'UNKN
   let complete = true;
   for (const check of checks) {
     if (!check || typeof check !== 'object') { complete = false; continue; }
-    if (check.name === 'LANDING_CHECK' && check.skipped === 'PATHS_EXEMPT') continue;
+    if (check.name === 'LANDING_CHECK' && (check.skipped === 'PATHS_EXEMPT' || check.skipped === 'TASK_EXEMPT')) continue;
     if (check.timedOut === true) return 'FAILING';
     if (typeof check.expectedExitCode !== 'number' || typeof check.exitCode !== 'number'
       || check.timedOut !== false) { complete = false; continue; }
@@ -1480,6 +1658,31 @@ export async function stopInFlightJob(
       return { outcome: 'CANCELLED', errorCode: null };
     }
     // It was claimed between the read and the write: fall through and ask that claim to stop.
+  } else if (job.state === 'PULL_REQUEST') {
+    // docs/design/protected-branch-landing.md §4.2 J-T18: a landing waiting on its pull request holds no runner, so
+    // the stop ends it on the spot. Nothing reached the target. The pull request stays open for the subject's next
+    // attempt, which pushes the same landing branch; the door merges no pull request nobody waits on.
+    const ended = await tx.projectIntegrationJob.updateMany({
+      where: { id: input.jobId, state: 'PULL_REQUEST' },
+      data: { state: 'CANCELLED', cancelRequestedAt: input.now, finishedAt: input.now },
+    });
+    if (ended.count === 1) {
+      await appendIntegrationJobEvent(tx, {
+        jobId: input.jobId,
+        key: 'cancelled',
+        kind: 'CANCELLED',
+        claim: job.claim ?? 0,
+        round: job.round ?? null,
+        phase: job.phase,
+        actor: input.actor ?? { type: 'PLATFORM' },
+        reason: input.reason ?? null,
+        data: { cause: input.cause ?? 'STOP', state: 'CANCELLED', pullRequestOpen: true },
+        text: 'Stopped · cancelled while its pull request waited; the pull request stays open',
+        at: input.now,
+      });
+      return { outcome: 'CANCELLED', errorCode: null };
+    }
+    return { outcome: 'NONE', errorCode: null };
   } else if (job.timedOut) {
     const errorCode = await endTimedOutLanding(tx, job, input.cause ?? 'STOP');
     if (errorCode !== null) {
@@ -1519,17 +1722,13 @@ export async function stopInFlightJob(
     : { outcome: 'NONE', errorCode: null };
 }
 
-/** What a request may set (L5). Each field is written only when sent; null clears the merge check. */
+/** What a request may set (L5). Each field is written only when sent. */
 export interface IntegrationSettings {
   line?: IntegrationLine;
   /** A full `refs/heads/…` ref; sending one chooses `PROJECT_BRANCH`. */
   projectBranchName?: string;
   /** A full `refs/heads/…` ref. */
   upstreamRef?: string;
-  landingCheckCommand?: string | null;
-  landingCheckTimeoutSeconds?: number | null;
-  mergeCheckCommand?: string | null;
-  mergeCheckTimeoutSeconds?: number | null;
   /** This project's escalation window in seconds (§4.6). The column's CHECK bounds it, 300 to a week. */
   exceptionEscalationSeconds?: number;
   /** How finished work reaches the upstream (§10.5 O-L1). Not locked by L4; `AGENT_PUSH` needs `MAIN`. */
@@ -1547,10 +1746,6 @@ async function lockCodebase(
            "integration_ref" AS "integrationRef",
            "integration_ref_source" AS "integrationRefSource",
            "integration_started_at" AS "integrationStartedAt",
-           "landing_check_command" AS "landingCheckCommand",
-           "landing_check_timeout_seconds" AS "landingCheckTimeoutSeconds",
-           "merge_check_command" AS "mergeCheckCommand",
-           "merge_check_timeout_seconds" AS "mergeCheckTimeoutSeconds",
            "delivery_mode" AS "deliveryMode",
            "delivery_mode_chosen_at" AS "deliveryModeChosenAt"
       FROM "project_codebase"
@@ -1586,6 +1781,9 @@ export async function rememberedUpstreamRef(
  * first integration of a project nobody started all bind through here. The binding does not
  * record a choice of its own: it carries one, and `upstream_ref_chosen_at` stays null until the
  * owner names this project's upstream.
+ *
+ * A project started with no line (P-M2, D8) had no binding to hold the merge check its owner set on
+ * the start card, so the start recorded it (`startedWithMergeCheck`) and the binding starts from it.
  */
 async function bind(
   tx: Prisma.TransactionClient,
@@ -1661,7 +1859,11 @@ export async function projectRepository(
  */
 export async function configureProjectIntegration(
   tx: Prisma.TransactionClient,
-  input: { ownerId: string; projectId: string; settings: IntegrationSettings },
+  input: {
+    ownerId: string;
+    projectId: string;
+    settings: IntegrationSettings;
+  },
 ): Promise<ProjectIntegrationSettingsView> {
   const { ownerId, projectId, settings } = input;
   if (Object.values(settings).every((value) => value === undefined)) {
@@ -1682,20 +1884,12 @@ export async function configureProjectIntegration(
       data: { exceptionEscalationSeconds: settings.exceptionEscalationSeconds },
     });
   }
-  // `!== undefined` rather than a falsy test, because `null` is a setting: it clears the merge check.
   const bindingNamed = settings.line !== undefined
     || settings.projectBranchName !== undefined
     || settings.upstreamRef !== undefined
-    || settings.landingCheckCommand !== undefined
-    || settings.landingCheckTimeoutSeconds !== undefined
-    || settings.mergeCheckCommand !== undefined
-    || settings.mergeCheckTimeoutSeconds !== undefined
     || settings.deliveryMode !== undefined;
   if (!bindingNamed) {
-    return projectIntegrationView(
-      await readProjectCodebase(tx, projectId),
-      await escalationWindow(tx, projectId),
-    );
+    return settingsViewOf(tx, projectId, await readProjectCodebase(tx, projectId));
   }
 
   let row = await lockCodebase(tx, projectId);
@@ -1715,7 +1909,8 @@ export async function configureProjectIntegration(
   const upstreamRef = settings.upstreamRef ?? row.upstreamRef;
   const integrationRef = (chosen ?? decided) === 'PROJECT_BRANCH'
     ? settings.projectBranchName
-      ?? (decided === 'PROJECT_BRANCH' ? row.integrationRef : projectBranchRef(projectId))
+      // A line already on a project branch keeps the name it has: never renamed.
+      ?? (decided === 'PROJECT_BRANCH' ? row.integrationRef : await defaultProjectBranchRef(tx, projectId))
     // MAIN, or not decided yet: the line stands on the upstream until the default rule moves it.
     : upstreamRef;
   if ((chosen ?? decided) === 'PROJECT_BRANCH' && integrationRef === upstreamRef) {
@@ -1752,16 +1947,6 @@ export async function configureProjectIntegration(
       ...(settings.upstreamRef !== undefined ? { upstreamRefChosenAt: new Date() } : {}),
       integrationRef,
       ...(chosen ? { integrationRefSource: 'EXPLICIT' } : {}),
-      ...(settings.landingCheckCommand !== undefined
-        ? { landingCheckCommand: settings.landingCheckCommand?.trim() || null } : {}),
-      ...(settings.landingCheckTimeoutSeconds !== undefined
-        ? { landingCheckTimeoutSeconds: settings.landingCheckTimeoutSeconds } : {}),
-      ...(settings.mergeCheckCommand !== undefined
-        ? { mergeCheckCommand: settings.mergeCheckCommand?.trim() || null }
-        : {}),
-      ...(settings.mergeCheckTimeoutSeconds !== undefined
-        ? { mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds }
-        : {}),
       // Recorded like the upstream: named is chosen, even where it is the mode already there.
       ...(settings.deliveryMode !== undefined
         ? { deliveryMode: settings.deliveryMode, deliveryModeChosenAt: new Date() }
@@ -1772,7 +1957,7 @@ export async function configureProjectIntegration(
   if (settings.deliveryMode === 'AGENT_PUSH' && row.deliveryMode !== 'AGENT_PUSH') {
     await deliveryModeTurnedAgentPush(tx, { ownerId, projectId });
   }
-  return projectIntegrationView(written, await escalationWindow(tx, projectId));
+  return settingsViewOf(tx, projectId, written);
 }
 
 /**
@@ -1809,8 +1994,9 @@ function deliveryModeNeedsMainLine(
 
 /**
  * The session that did a code task's work, when the task is one (§1.1 `isCodeTask`): filed under a
- * project, not codeless, and its latest work session ran in a worktree on a branch, in no
- * repository known to differ from the one the project's line is bound to (O-L7).
+ * project, and its latest work session ran in a worktree on a branch, in no repository known to
+ * differ from the one the project's line is bound to (O-L7). `codeless` is not read: since revision
+ * 42 (§12 P-M3) a task flagged codeless that has commits lands like any other.
  */
 async function codeTaskWork(
   db: Pick<Prisma.TransactionClient, 'task'>,
@@ -1821,7 +2007,6 @@ async function codeTaskWork(
     where: { id: taskId, ownerId },
     select: {
       projectId: true,
-      codeless: true,
       project: {
         select: { codebases: { where: { slot: 'primary' }, select: { canonicalRepoUrl: true } } },
       },
@@ -1834,7 +2019,7 @@ async function codeTaskWork(
     },
   });
   const work = task?.sessions[0];
-  if (!task?.projectId || task.codeless || work?.isolationStatus !== 'worktree' || !work.branch) {
+  if (!task?.projectId || work?.isolationStatus !== 'worktree' || !work.branch) {
     return null;
   }
   const repoUrl = work.workspace?.repoUrl ?? null;
@@ -1854,8 +2039,8 @@ export async function projectDefaultLine(
   // two `IN` lists. Large projects can exceed PostgreSQL's bind-parameter limit that way.
   const edge = await db.taskDependency.findFirst({
     where: {
-      task: { projectId, codeless: false, status: { not: TaskStatus.CANCELLED } },
-      dependsOnTask: { projectId, codeless: false, status: { not: TaskStatus.CANCELLED } },
+      task: { projectId, status: { not: TaskStatus.CANCELLED } },
+      dependsOnTask: { projectId, status: { not: TaskStatus.CANCELLED } },
     },
     select: { id: true },
   });
@@ -1864,7 +2049,8 @@ export async function projectDefaultLine(
 
 /** The line half of a start's settings — what `startProjectLine` is asked for and answers with. */
 export interface StartLineSettings {
-  line: IntegrationLine;
+  /** Left out, the start writes nothing about the line or the checks (P-M2). */
+  line?: IntegrationLine;
   /** A full `refs/heads/…` ref, only with `PROJECT_BRANCH`. */
   projectBranchName?: string;
   /**
@@ -1900,33 +2086,31 @@ export async function defaultStartLine(
   tx: Prisma.TransactionClient,
   ownerId: string,
   projectId: string,
-): Promise<StartLineSettings> {
+): Promise<StartLineSettings & { line: IntegrationLine }> {
   const row = await readProjectCodebase(tx, projectId);
-  const mergeCheckCommand = row?.mergeCheckCommand ?? null;
-  const mergeCheckTimeoutSeconds = row?.mergeCheckTimeoutSeconds ?? null;
-  const landingSettings = {
-    ...(row?.landingCheckCommand != null ? { landingCheckCommand: row.landingCheckCommand } : {}),
-    ...(row?.landingCheckTimeoutSeconds != null
-      ? { landingCheckTimeoutSeconds: row.landingCheckTimeoutSeconds } : {}),
-  };
   const decided = row ? decidedLine(row) : null;
   if (row && decided) {
     return decided === 'PROJECT_BRANCH'
-      ? { line: decided, projectBranchName: row.integrationRef, mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings }
-      : { line: decided, mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+      ? { line: decided, projectBranchName: row.integrationRef, mergeCheckCommand: null, mergeCheckTimeoutSeconds: null }
+      : { line: decided, mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
   }
   if (!row && !(await coordinationRepository(tx, ownerId, projectId))) {
-    return { line: 'MAIN', mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+    return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
   }
-  return { line: await projectDefaultLine(tx, projectId), mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+  return { line: await projectDefaultLine(tx, projectId), mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
 }
 
 /**
  * A start's line and merge check, applied under the binding's lock (rank 55) as the owner's choice.
  *
  * A participant, like `configureProjectIntegration`, which does the writing: the caller owns the
- * transaction and holds the project row. Three ways it goes:
+ * transaction and holds the project row. Four ways it goes:
  *
+ *   * NO LINE NAMED (P-M2). Nothing about the line or the landing check is written and no
+ *     repository is needed; the answer carries no line, and the default rule decides it when the
+ *     first task with commits is done. The merge check is kept (D8): written on the binding when the
+ *     project has one, and otherwise only answered, for the start to record — the binding the
+ *     first committing DONE makes starts from that record (`bind`).
  *   * THE LINE HAS STARTED. It is locked (L4), so the start leaves it where it is and writes only the
  *     merge check — its command and the budget that check runs on — and the delivery mode it names,
  *     which L4 does not lock (O-L1), and says so — `locked`, with the line the project is actually
@@ -1947,62 +2131,54 @@ export async function defaultStartLine(
  */
 export async function startProjectLine(
   tx: Prisma.TransactionClient,
-  input: { ownerId: string; projectId: string; settings: StartLineSettings },
+  input: {
+    ownerId: string;
+    projectId: string;
+    settings: StartLineSettings;
+  },
 ): Promise<StartLineSettings & { locked: boolean }> {
   const { ownerId, projectId, settings } = input;
-  const mergeCheckCommand = settings.mergeCheckCommand?.trim() || null;
-  // Only when the start NAMED a budget: absent is a client that does not know the field, and
-  // reading that as "no budget" would clear one its owner never saw (`StartProjectDto`). `null` is
-  // the naming that says "back to the default", and it is written like any other value.
-  const namedLanding = {
-    ...(settings.landingCheckCommand !== undefined ? { landingCheckCommand: settings.landingCheckCommand } : {}),
-    ...(settings.landingCheckTimeoutSeconds !== undefined
-      ? { landingCheckTimeoutSeconds: settings.landingCheckTimeoutSeconds } : {}),
-  };
-  const namedTimeout = settings.mergeCheckTimeoutSeconds !== undefined
-    ? { mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds }
-    : {};
+  // P-M2: a start that names no line writes nothing about the line, and needs no repository.
+  if (settings.line === undefined) {
+    return { mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
+  }
   const row = await lockCodebase(tx, projectId);
   const locked = !!row?.integrationStartedAt;
   if (!row && !(await coordinationRepository(tx, ownerId, projectId))) {
-    if (settings.line === 'PROJECT_BRANCH' || mergeCheckCommand !== null
-      || settings.mergeCheckTimeoutSeconds != null || settings.landingCheckCommand != null
-      || settings.landingCheckTimeoutSeconds != null || settings.upstreamRef !== undefined
+    if (settings.line === 'PROJECT_BRANCH' || settings.upstreamRef !== undefined
       || settings.deliveryMode === 'AGENT_PUSH') {
       throw repositoryUnknown('this project has no repository to integrate into, so it can have '
-        + 'no project branch, main branch, merge check or AGENT_PUSH delivery: its coordination '
+        + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
         + 'workspace has no recorded remote. Wait for the runner to detect origin, or set '
         + 'Repository URL in the workspace settings. A project without a repository can start on '
-        + 'main with no merge check.');
+        + 'main.');
     }
     return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
   }
   const namedDelivery = settings.deliveryMode !== undefined ? { deliveryMode: settings.deliveryMode } : {};
-  await configureProjectIntegration(tx, {
-    ownerId,
-    projectId,
-    settings: locked
-      ? { mergeCheckCommand, ...namedLanding, ...namedTimeout, ...namedDelivery }
-      : {
-        line: settings.line,
-        ...(settings.line === 'PROJECT_BRANCH' && settings.projectBranchName !== undefined
-          ? { projectBranchName: settings.projectBranchName }
-          : {}),
-        ...(settings.upstreamRef !== undefined ? { upstreamRef: settings.upstreamRef } : {}),
-        mergeCheckCommand,
-        ...namedLanding,
-        ...namedTimeout,
-        ...namedDelivery,
-      },
-  });
+  const nextSettings: IntegrationSettings = locked
+    ? { ...namedDelivery }
+    : {
+      line: settings.line,
+      ...(settings.line === 'PROJECT_BRANCH' && settings.projectBranchName !== undefined
+        ? { projectBranchName: settings.projectBranchName }
+        : {}),
+      ...(settings.upstreamRef !== undefined ? { upstreamRef: settings.upstreamRef } : {}),
+      ...namedDelivery,
+    };
+  if (Object.values(nextSettings).some((value) => value !== undefined)) {
+    await configureProjectIntegration(tx, {
+      ownerId,
+      projectId,
+      settings: nextSettings,
+    });
+  }
   const written = (await readProjectCodebase(tx, projectId))!;
   const line = decidedLine(written)!;
   const stands = {
     upstreamRef: written.upstreamRef,
-    landingCheckCommand: written.landingCheckCommand,
-    landingCheckTimeoutSeconds: written.landingCheckTimeoutSeconds,
-    mergeCheckCommand: written.mergeCheckCommand,
-    mergeCheckTimeoutSeconds: written.mergeCheckTimeoutSeconds,
+    mergeCheckCommand: null,
+    mergeCheckTimeoutSeconds: null,
     locked,
   };
   return line === 'PROJECT_BRANCH'
@@ -2073,7 +2249,7 @@ export async function startOnFirstIntegration(
     let integrationRef = row.integrationRef;
     if (row.integrationRefSource !== 'EXPLICIT') {
       integrationRef = await projectDefaultLine(tx, first.projectId) === 'PROJECT_BRANCH'
-        ? projectBranchRef(first.projectId)
+        ? await defaultProjectBranchRef(tx, first.projectId)
         : row.upstreamRef;
     }
     row = await tx.projectCodebase.update({

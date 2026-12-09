@@ -205,11 +205,21 @@ func discardWorktree(req CommitCommand) commitOutcome {
 	discardedRef := "refs/orbit-discarded/" + decodeSessionID(req.SessionID)
 	tree, err := git(wtPath, "write-tree")
 	if err == nil {
+		// Under the user's own git identity: none is invented, and without one nothing is discarded.
+		err = requireGitIdentity(wtPath)
+	}
+	if err == nil {
 		var commit string
 		commit, err = git(wtPath, "commit-tree", tree, "-p", head, "-m", fmt.Sprintf("orbit: discarded work of %s", req.Branch))
+		err = classifyGitIdentity(wtPath, err)
 		if err == nil {
 			_, err = git(wtPath, "update-ref", discardedRef, commit)
 		}
+	}
+	if ie := asGitIdentityError(err); ie != nil {
+		out := identityCommitOutcome(ie)
+		out.Summary = "Git has no name or email for this repository, so the work could not be saved first and nothing was discarded. Add them to continue."
+		return out
 	}
 	if err != nil {
 		return commitOutcome{Status: "error", Message: "could not record the work before discarding it: " + err.Error()}

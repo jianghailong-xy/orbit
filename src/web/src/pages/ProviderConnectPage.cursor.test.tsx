@@ -149,7 +149,7 @@ describe('connecting a Cursor key', { timeout: 30_000 }, () => {
   it('says the key runs Cursor CLI alone, where its models come from, and who gets it', async () => {
     await mount('/settings/providers/new/cursor-api');
     expect(container.querySelector('h1')?.textContent).toBe('Connect Cursor');
-    expect(text()).toContain('Cursor API · models from Cursor CLI on each machine');
+    expect(container.querySelector('.provider-idbar')?.textContent).toContain('Runs on Cursor CLI');
     expect(text()).toContain('Works with— Cursor CLI only; sessions on this key are billed to its Cursor plan');
     expect(text()).toContain('Cursor’s own agent · models from Cursor on each machine');
     // P0c, Linux: the CLI gets the key, the commands its agent runs don't (D4 approach A).

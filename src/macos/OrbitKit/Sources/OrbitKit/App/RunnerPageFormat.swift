@@ -34,7 +34,7 @@ public enum RunnerPageFormat {
 
     /// The name every screen shows a machine by: the owner's alias, else Orbit Cloud for the account's
     /// managed runner (its row's `managed`, else `ManagedRunnerIdentity`, the managed status's runnerId —
-    /// never its stored name `orbit-managed`), else the machine's own name.
+    /// never its stored name, `orbit-managed` on a server before migration 1250), else the machine's own name.
     public static func displayName(_ runner: Runner) -> String {
         displayName(runner, managedRunnerID: ManagedRunnerIdentity.runnerID)
     }
@@ -102,11 +102,14 @@ public enum RunnerPageFormat {
         return Slots(active: runner.activeSessions ?? 0, max: max)
     }
 
-    /// The list line's colour: the most severe item's — red for a signed-out engine or a stuck
-    /// checkout, amber otherwise. Nil when the list shows no attention line.
+    /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
+    /// amber for everything else — a signed-out engine beside one that still runs is not red here
+    /// (docs/mocks/machines-list-quiet-attention). The machine's own page keeps each item's tone. Nil when
+    /// the list shows no attention line.
     public static func listTone(_ items: [RunnerAttentionItem]) -> RunnerAttentionTone? {
-        guard RunnerAttention.listAttentionLine(items) != nil else { return nil }
-        return items.first?.tone
+        guard RunnerAttention.listAttentionLine(items) != nil, let first = items.first else { return nil }
+        if items.contains(where: { $0.kind == .noCliSignedIn }) { return .bad }
+        return first.tone == .bad ? .warn : first.tone
     }
 
     // MARK: the page head
@@ -131,8 +134,8 @@ public enum RunnerPageFormat {
 
     /// `vmi3129740 · v0.1.197` — the list's second line for a machine that is up, whether or not
     /// this one is: a hostname empty or the same as the name shown is left out.
-    /// A managed runner's version is `RunnerAttention.runnerVersionLine`'s: its release or "Kept up to date
-    /// by Orbit", never `managed-<sha>`.
+    /// A managed runner's version is `RunnerAttention.runnerVersionLine`'s: its release or its build line
+    /// (`Build 95884b1 · Nov 16`), never `managed-<sha>`.
     public static func hostLine(_ runner: Runner, managed: Bool? = nil) -> String {
         let orbitCloud = managed ?? isManaged(runner)
         let shown = displayName(runner, managedRunnerID: orbitCloud ? runner.id : nil)
@@ -140,6 +143,19 @@ public enum RunnerPageFormat {
             .flatMap { $0.isEmpty || $0 == shown ? nil : $0 }
         let version = RunnerAttention.runnerVersionLine(runner.version, managed: orbitCloud)
         return [host, version].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+    }
+
+    /// Where a machine's IP is, from the Claude region check's last answer (`runner.region`):
+    /// `📍 Japan`, `📍 Japan (via proxy)`. Nil for a runner no check has decided, or one too old to
+    /// check. The web's `runnerLocationLine`.
+    public static func location(_ runner: Runner) -> String? {
+        guard let region = runner.region else { return nil }
+        let name = region.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let place = name.isEmpty ? (region.country?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : name
+        guard !place.isEmpty else { return nil }
+        return region.viaProxy == true
+            ? RunnerPageCopy.runnerLocationViaProxy(place: place)
+            : RunnerPageCopy.runnerLocation(place: place)
     }
 
     // MARK: Needs Attention
@@ -204,7 +220,7 @@ public enum RunnerPageFormat {
     /// after DeepSeek Harness (board iOS 2 ②), once a runner of the account knows it
     /// (`ProviderEngines.appleShowsEngine`, `fleet` — this runner alone without one). A runner predating
     /// Antigravity, or Cursor CLI, keeps its row too, so the page can explain that it needs an update.
-    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh"]
+    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "grok"]
 
     public static func engines(_ runner: Runner, fleet: [Runner]? = nil) -> [RunnerEngineHealth] {
         var reported = runner.engines ?? []
@@ -356,10 +372,8 @@ public enum RunnerPageFormat {
             return Status(text: label, tone: .warn)
         }
         if health.engine == "antigravity", let runner, health.installed != false, health.auth != "yes" {
-            switch runner.antigravity?.googleLogin {
-            case .unsupportedPlatform: return Status(text: "Not supported yet", tone: .muted)
-            case .available: break
-            default: return Status(text: "Update runner", tone: .muted)
+            if runner.antigravity?.googleLogin != .available {
+                return Status(text: "Update runner", tone: .muted)
             }
         }
         guard health.installed == true else {
@@ -790,6 +804,9 @@ public enum RunnerPageFormat {
         let refused: String?
         switch blocking.count {
         case 0: refused = failed ? state.message : nil
+        // A relayed state naming Default is always a sign-out (docs/default-sign-out-design.md).
+        case let count where account == CodexAccounts.defaultID:
+            refused = signOutInUse(count: count)
         case 1: refused = RunnerAccountCopy.runnerAccountInUseOne(engine: engineName(engine))
         default: refused = RunnerAccountCopy.runnerAccountInUseMany(engine: engineName(engine), count: blocking.count)
         }
@@ -817,6 +834,109 @@ public enum RunnerPageFormat {
     /// machine, so it works with the runner offline; an added account's sign-in is deleted by the
     /// runner, which has to be online for it.
     public static func canRemove(_ line: AccountLine, offline: Bool) -> Bool { line.isDefault || !offline }
+
+    /// What a runner declares when it signs `engine`'s Default out on request (runner-go default_sign_out.go).
+    public static func defaultSignOutCapability(_ engine: String) -> String { "\(engine)-default-sign-out/v1" }
+
+    /// Whether `line`'s menu offers Sign out…: the Default row of an engine, while it is signed in and its
+    /// runner declares it can sign it out — an older runner would read the request as a removal.
+    public static func offersSignOut(_ line: AccountLine, engine: String, runner: Runner) -> Bool {
+        line.isDefault && line.auth == "yes" && !line.envKey
+            && runner.capabilities?.contains(defaultSignOutCapability(engine)) == true
+    }
+
+    /// Whether Sign out… can be pressed: the runner deletes the credential, so it has to be online, and
+    /// one request at a time is in flight.
+    public static func canSignOut(offline: Bool, pending: Bool) -> Bool { !offline && !pending }
+
+    /// Default's login is deleted from the machine; for Claude Code and Codex the CLI in a terminal shares
+    /// it, which the question says too (the web's words).
+    public static func signOutQuestion(_ line: AccountLine, engine: String, runner: Runner) -> RemovalQuestion {
+        let machine = displayName(runner)
+        var message = RunnerAccountCopy.runnerDefaultSignOutDetail(runner: machine)
+        if engine == "claude" || engine == "codex" {
+            message += " " + RunnerAccountCopy.runnerDefaultSignOutTerminal(runner: machine, command: engine)
+        }
+        return RemovalQuestion(title: RunnerAccountCopy.runnerDefaultSignOutTitle(name: line.name), message: message)
+    }
+
+    /// The second question, once the runner named `count` sessions running on Default.
+    public static func signOutAgainQuestion(_ line: AccountLine, count: Int) -> RemovalQuestion {
+        RemovalQuestion(title: signOutInUse(name: line.name, count: count),
+                        message: RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL)
+    }
+
+    private static func signOutInUse(name: String = "Default", count: Int) -> String {
+        count == 1 ? RunnerAccountCopy.runnerDefaultSignOutRunningOne(name: name)
+                   : RunnerAccountCopy.runnerDefaultSignOutRunningMany(count: count, name: name)
+    }
+
+    /// What a runner declares when it can make an added Claude Code account the Default: the swap
+    /// itself, and moving a session into its account's new folder (RunnersService.setDefaultAccount
+    /// asks for both).
+    public static let claudeAccountSwapCapabilities = ["claude-account-swap/v1", "claude-account-move/v1"]
+
+    /// Whether `line`'s menu offers Set as default: an added Claude Code account's only.
+    public static func offersSetDefault(_ line: AccountLine, engine: String) -> Bool {
+        engine == "claude" && !line.isDefault
+    }
+
+    /// The Set as default this runner has in flight or last finished, when it is `account`'s; nil otherwise.
+    public static func swapOf(_ runner: Runner, account: String) -> RunnerClaudeAccountSwapState? {
+        guard let swap = runner.claudeAccountSwap, swap.account == account else { return nil }
+        return swap
+    }
+
+    /// Why Set as default can't be chosen now, said where its hint is; null when it can. `pressing`:
+    /// this page's own request is on its way.
+    public static func setDefaultBlocked(_ runner: Runner, offline: Bool, pressing: Bool) -> String? {
+        if offline { return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE }
+        let caps = Set(runner.capabilities ?? [])
+        if !claudeAccountSwapCapabilities.allSatisfy(caps.contains) {
+            return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UPDATE
+        }
+        if pressing || runner.claudeAccountSwap?.status == "pending" {
+            return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_BUSY
+        }
+        return nil
+    }
+
+    /// The question before `line`'s Set as default: the swap of the two folders, the terminal, the
+    /// sessions and the workspaces. The Default's folder is the one the runner reports, else ~/.claude.
+    public static func setDefaultQuestion(_ line: AccountLine, health: RunnerEngineHealth,
+                                          runner: Runner) -> RemovalQuestion {
+        let accounts = health.accounts ?? []
+        let defaultAccount = accounts.first { $0.id == CodexAccounts.defaultID }
+        let defaultDir = (defaultAccount?.home ?? defaultAccount?.codexHome).map(tildePath) ?? "~/.claude"
+        let defaultName = CodexAccounts.label(CodexAccounts.defaultID, accounts: accounts)
+        let dir = line.home ?? ""
+        return RemovalQuestion(title: RunnerAccountCopy.runnerAccountSetDefaultTitle(name: line.name),
+                               message: RunnerAccountCopy.runnerAccountSetDefaultDetail(
+                                   name: line.name, defaultDir: defaultDir, defaultName: defaultName,
+                                   dir: dir, runner: displayName(runner)))
+    }
+
+    /// Under an account while it is being made the Default: how many sessions' turns the swap waits on,
+    /// and any terminal Claude Code on either folder. Nil unless its swap is pending.
+    public static func settingDefaultLine(_ runner: Runner, line: AccountLine) -> String? {
+        guard let swap = swapOf(runner, account: line.id), swap.status == "pending" else { return nil }
+        let waiting = swap.waitingOn.count
+        let said: String
+        switch waiting {
+        case 0: said = RunnerAccountCopy.runnerAccountSettingDefault(name: line.name)
+        case 1: said = RunnerAccountCopy.runnerAccountSettingDefaultOne(name: line.name)
+        default: said = RunnerAccountCopy.runnerAccountSettingDefaultMany(name: line.name, count: waiting)
+        }
+        if swap.foreignProcesses.isEmpty { return said }
+        return said + " " + RunnerAccountCopy.RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL
+    }
+
+    /// A swap of this account's that failed, which puts both logins back: its `message` is the machine's
+    /// reason. Nil otherwise.
+    public static func failedSwap(_ runner: Runner, line: AccountLine) -> RunnerClaudeAccountSwapState? {
+        guard let swap = swapOf(runner, account: line.id), swap.status == "failed" else { return nil }
+        return swap
+    }
 
     /// The question in front of an account's Remove, and what removing it comes to.
     public struct RemovalQuestion: Equatable, Sendable {
@@ -860,7 +980,7 @@ public enum RunnerPageFormat {
     /// `Default · ~/.codex isn’t used by Orbit`. Nil while Default is in use.
     public static func removedDefaultLine(_ health: RunnerEngineHealth) -> String? {
         guard let removed = health.removedDefault, !(health.accounts ?? []).isEmpty,
-              let name = removedDefaultName(health) else { return nil }
+              removed.auth != "no", let name = removedDefaultName(health) else { return nil }
         return RunnerAccountCopy.runnerDefaultRemovedLine(name: name, dir: tildePath(removed.home))
     }
 
@@ -971,11 +1091,14 @@ public enum RunnerPageFormat {
     /// says which it is; an older one is judged by `runsAsRoot`, as before.
     ///
     /// The account's managed runner (Orbit Cloud) says only that Orbit updates it: its release with that
-    /// note, or "Kept up to date by Orbit" for an image that reports no release — never `managed-<sha>`.
+    /// note, or the build it runs (`Build 95884b1 · Nov 16`) for an image that reports no release — never
+    /// `managed-<sha>`, and "Kept up to date by Orbit" only when no build is known.
     public static func versionValue(_ runner: Runner, latest: String?, managed: Bool? = nil) -> String? {
         if managed ?? isManaged(runner) {
             guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  RunnerAttention.isReleaseVersion(version) else { return RunnerPageCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE }
+                  RunnerAttention.isReleaseVersion(version) else {
+                return RunnerAttention.runnerVersionLine(runner.version, managed: true)
+            }
             return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.MANAGED_RUNNER_UPDATED_BY_ORBIT
         }
         guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else {

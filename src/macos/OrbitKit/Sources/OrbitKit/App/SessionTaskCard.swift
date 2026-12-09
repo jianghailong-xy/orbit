@@ -92,6 +92,8 @@ public struct SessionTaskCard: Equatable, Sendable {
         var done = created?.done ?? 0
         var total = created?.total ?? 0
         for row in elsewhere {
+            // A cancelled task is a row, counted nowhere, as the server counts the created ones.
+            if row.standing?.status == "CANCELLED" { continue }
             total += 1
             if row.standing?.running == true { running += 1 }
             if row.standing?.status == "FAILED" { failed += 1 } else if row.standing?.status == "DONE" { done += 1 }

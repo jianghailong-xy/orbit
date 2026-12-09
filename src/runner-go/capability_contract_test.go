@@ -264,7 +264,8 @@ var capabilityContexts = []struct {
 
 // Every catalogue command is answered for in every context: listed, or in unavailableCapabilities
 // with one of the stable codes — never dropped without a word — and every entry declares the same
-// contract fields whichever list it is in.
+// contract fields whichever list it is in. The one exception is the Orbit Cloud browser's commands in a
+// session spawned with its switch off: off means absent, so they are in neither list (browser_tools.go).
 func TestEveryWithheldCapabilityHasAStableReason(t *testing.T) {
 	known := map[string]bool{}
 	for _, code := range capabilityUnavailableCodes {
@@ -276,6 +277,15 @@ func TestEveryWithheldCapabilityHasAStableReason(t *testing.T) {
 			r := readCapabilities(t)
 			for _, op := range operationCatalog().Ops {
 				if op.CLI == nil {
+					continue
+				}
+				if browserOpAbsent(op) {
+					if _, listed := r.listed[op.Tool]; listed {
+						t.Errorf("%s is listed with the browser switch off", op.Tool)
+					}
+					if _, withheld := r.withheld[op.Tool]; withheld {
+						t.Errorf("%s is in unavailableCapabilities with the browser switch off", op.Tool)
+					}
 					continue
 				}
 				code := r.code(t, op.Tool)
@@ -379,45 +389,48 @@ func TestTheAllowlistIsTheCapabilitySpecInEverySessionShape(t *testing.T) {
 	for _, orchestration := range []bool{false, true} {
 		for _, watches := range []string{"on", "off"} {
 			for _, wiki := range []string{"on", "off"} {
-				catalogFullestCLIContext(t)
-				t.Setenv(envMCPOrchestration, map[bool]string{true: "true", false: "false"}[orchestration])
-				t.Setenv(envWatches, watches)
-				t.Setenv(envWiki, wiki)
-				shape := "orchestration=" + map[bool]string{true: "on", false: "off"}[orchestration] + " watches=" + watches + " wiki=" + wiki
-				r := readCapabilities(t)
-				// The document's own doors: `capabilities --json` itself, and its graded views (`capabilities *`:
-				// --summary, --family, --id), which the instructions send an agent to (operation_discovery.go).
-				want := map[string]bool{"Bash(" + capabilityTestExe + " capabilities --json)": true,
-					"Bash(" + capabilityTestExe + " capabilities *)": true}
-				for _, c := range r.doc.Capabilities {
-					want["Bash("+strings.Join(c.Argv, " ")+" *)"] = true
-				}
-				forbidden := map[string]string{}
-				for _, c := range r.doc.UnavailableCapabilities {
-					rule := "Bash(" + strings.Join(c.Argv, " ") + " *)"
-					switch c.UnavailableCode {
-					case capabilityWatchesOff, capabilityWikiOff:
-						want[rule] = true
-					default:
-						forbidden[rule] = c.UnavailableCode
+				for _, browser := range []bool{true, false} {
+					catalogFullestCLIContext(t)
+					t.Setenv(envMCPOrchestration, map[bool]string{true: "true", false: "false"}[orchestration])
+					t.Setenv(envWatches, watches)
+					t.Setenv(envWiki, wiki)
+					t.Setenv(envBrowser, browserEnv(browser))
+					shape := "orchestration=" + map[bool]string{true: "on", false: "off"}[orchestration] + " watches=" + watches + " wiki=" + wiki + " browser=" + browserEnv(browser)
+					r := readCapabilities(t)
+					// The document's own doors: `capabilities --json` itself, and its graded views (`capabilities *`:
+					// --summary, --family, --id), which the instructions send an agent to (operation_discovery.go).
+					want := map[string]bool{"Bash(" + capabilityTestExe + " capabilities --json)": true,
+						"Bash(" + capabilityTestExe + " capabilities *)": true}
+					for _, c := range r.doc.Capabilities {
+						want["Bash("+strings.Join(c.Argv, " ")+" *)"] = true
 					}
-				}
-				got := map[string]bool{}
-				for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration) {
-					if !strings.HasPrefix(rule, "Bash('") {
-						got[rule] = true
+					forbidden := map[string]string{}
+					for _, c := range r.doc.UnavailableCapabilities {
+						rule := "Bash(" + strings.Join(c.Argv, " ") + " *)"
+						switch c.UnavailableCode {
+						case capabilityWatchesOff, capabilityWikiOff:
+							want[rule] = true
+						default:
+							forbidden[rule] = c.UnavailableCode
+						}
 					}
-				}
-				for rule := range want {
-					if !got[rule] {
-						t.Errorf("%s: no rule for %s", shape, rule)
+					got := map[string]bool{}
+					for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration, browser, sandboxToolsEnabledFromEnv()) {
+						if !strings.HasPrefix(rule, "Bash('") {
+							got[rule] = true
+						}
 					}
-				}
-				for rule := range got {
-					if code, bad := forbidden[rule]; bad {
-						t.Errorf("%s: %s is pre-approved but withheld (%s)", shape, rule, code)
-					} else if !want[rule] {
-						t.Errorf("%s: %s is pre-approved and the document says nothing of it", shape, rule)
+					for rule := range want {
+						if !got[rule] {
+							t.Errorf("%s: no rule for %s", shape, rule)
+						}
+					}
+					for rule := range got {
+						if code, bad := forbidden[rule]; bad {
+							t.Errorf("%s: %s is pre-approved but withheld (%s)", shape, rule, code)
+						} else if !want[rule] {
+							t.Errorf("%s: %s is pre-approved and the document says nothing of it", shape, rule)
+						}
 					}
 				}
 			}
@@ -458,9 +471,13 @@ func orbitTopLevelCommands(t *testing.T) []string {
 
 // Every `orbit` command is pre-approved for an orchestrating session or excluded with a reason: the
 // catalogue's agent commands have their rules; its human-only commands carry their catalogue reason;
-// every other first word is in orbitCLIAllowlistExclusions, and none of those has a rule.
+// every other first word is in orbitCLIAllowlistExclusions, and none of those has a rule. The browser's and the
+// sandboxes' commands are read with their switches on; TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn holds
+// the sandbox switch both ways.
 func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
-	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true), "\n")
+	// On the Orbit Cloud runner, the one place browser_request_sign_in is offered and pre-approved.
+	t.Setenv(envManagedRunnerGeneration, "3")
+	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, true), "\n")
 	catalogWords := map[string]bool{}
 	for _, op := range operationCatalog().Ops {
 		if op.CLI == nil {
@@ -492,6 +509,12 @@ func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 			if !strings.Contains(rules, "Bash("+capabilityTestExe+" capabilities --json)") {
 				t.Error("capabilities --json is not pre-approved")
 			}
+		case word == "documents":
+			// `orbit drive` under its name while Drive was called Drive (drive_cli.go), still served for prompts
+			// that name it: the catalogue and the allowlist carry the commands under their current name only.
+			if !catalogWords["drive"] || strings.Contains(rules, "Bash("+capabilityTestExe+" documents ") {
+				t.Error("`orbit documents` is the unlisted alias of the catalogued `orbit drive`, never pre-approved itself")
+			}
 		case catalogWords[word]:
 			if excluded {
 				t.Errorf("%s carries catalogue commands and is also excluded", word)
@@ -514,6 +537,38 @@ func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	}
 }
 
+// The sandboxes' control commands are pre-approved only while their switch is on,
+// each as its own rule. Nothing ever pre-approves `orbit sandbox exec` or `cp`, or the whole of `orbit sandbox`: they
+// run, or plant, whatever they are given in a sandbox, and a command run in one is answered by the owner on its card
+// or by a SandboxBash rule (§7.3), never by a rule for the CLI that carries it.
+func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
+	var control []string
+	for _, cli := range orbitCLICommands() {
+		if cli.sandbox {
+			control = append(control, cli.words)
+		}
+	}
+	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unmount, sandbox wake" {
+		t.Fatalf("unexpected sandbox control commands: %q", control)
+	}
+	for _, on := range []bool{true, false} {
+		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, on), "\n")
+		for _, words := range control {
+			if !strings.HasPrefix(words, "sandbox ") {
+				t.Errorf("%q is a sandbox command outside `orbit sandbox`", words)
+			}
+			if got := strings.Contains(rules, "Bash("+capabilityTestExe+" "+words+" *)"); got != on {
+				t.Errorf("switch on=%v: `orbit %s` pre-approved=%v", on, words, got)
+			}
+		}
+		for _, never := range []string{" sandbox exec", " sandbox cp", " sandbox *)", " sandbox)"} {
+			if strings.Contains(rules, never) {
+				t.Errorf("switch on=%v: a rule pre-approves%s", on, never)
+			}
+		}
+	}
+}
+
 // A recovery step that tells the caller to run something names a command this process can run: the
 // CLI surface reads only what the document marks available, so a credential the document now
 // refuses (an invalid or expired token) takes its readers out of every recovery with it, and in a
@@ -525,7 +580,7 @@ func TestRecoveryInvokesNameOnlyRunnableCapabilities(t *testing.T) {
 			r := readCapabilities(t)
 			inSession := os.Getenv("ORBIT_SESSION_ID") != ""
 			rules := map[string]bool{}
-			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled()) {
+			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled(), false, sandboxToolsEnabledFromEnv()) {
 				rules[rule] = true
 			}
 			surface := cliRecoverySurface{executable: capabilityTestExe, capabilities: r.doc.Capabilities, replayStdin: true}

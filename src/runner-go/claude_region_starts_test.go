@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -389,8 +390,14 @@ func TestClaudeInstallWaitsOnTheRegionWithALoginToSend(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	runs := filepath.Join(t.TempDir(), "runs")
 	previous := engineSpecs
+	installCmd := "echo \"install ${" + claudeNonessentialTrafficVar + "-unset}\" >> '" + runs + "'"
+	if runtime.GOOS == "windows" {
+		// Installers run under PowerShell there (installerCommand).
+		installCmd = "[IO.File]::AppendAllText('" + runs + "', 'install ' + $(if ($null -ne $env:" + claudeNonessentialTrafficVar +
+			") { $env:" + claudeNonessentialTrafficVar + " } else { 'unset' }) + \"`n\")"
+	}
 	engineSpecs = []engineSpec{{name: "Claude Code", bin: providerClaude, exe: "orbit-test-claude-not-installed",
-		installCmd: "echo \"install ${" + claudeNonessentialTrafficVar + "-unset}\" >> '" + runs + "'"}}
+		installCmd: installCmd}}
 	t.Cleanup(func() { engineSpecs = previous })
 	engineInstall.mu.Lock()
 	allowed, proxies := engineInstall.allowed, engineInstall.proxyVars

@@ -6,6 +6,7 @@ import { CompletionEvidenceProducer } from './completion-evidence.producer';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { CoordinatorDeliveryService } from './coordinator-delivery.service';
+import { CoordinatorFactQueueService } from './coordinator-fact-queue.service';
 import { CoordinatorEvidenceQueueService } from './coordinator-evidence-queue.service';
 import { CoordinatorJudgmentService } from './coordinator-judgment.service';
 import { CoordinatorWakeService } from './coordinator-wake.service';
@@ -15,9 +16,13 @@ import { DependentReadyProducer } from './dependent-ready.producer';
 import { ProjectFuseService } from './project-fuse.service';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { PROJECT_OPEN_ITEM_DELIVERY } from './project-open-item';
+import { ProjectMergedProducer } from './project-merged.producer';
+import { LandingWorkReadyProducer } from './landing-work-ready.producer';
 import { ProjectSettledUnmergedProducer } from './project-settled-unmerged.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
+import { TaskRunIdleService } from './task-run-idle.service';
+import { ProjectLineBlockedService } from './project-line-blocked.service';
 import { TaskRunStoppedProducer } from './task-run-stopped.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
@@ -89,14 +94,19 @@ import { WakeDispositionService } from './wake-disposition.service';
     CoordinatorDeliveryService,
     ProjectTasksSettledProducer,
     ProjectSettledUnmergedProducer,
+    ProjectMergedProducer,
+    LandingWorkReadyProducer,
     TaskExceptionInputProducer,
     CriterionReadyProducer,
     CriterionUnlandedProducer,
     TaskDispatchRefusalProducer,
     DependentReadyProducer,
     TaskRunStoppedProducer,
+    TaskRunIdleService,
+    ProjectLineBlockedService,
     CompletionEvidenceProducer,
     CoordinatorEvidenceQueueService,
+    CoordinatorFactQueueService,
     WakeDispositionService,
   ],
   exports: [
@@ -109,14 +119,19 @@ import { WakeDispositionService } from './wake-disposition.service';
     CoordinatorDeliveryService,
     ProjectTasksSettledProducer,
     ProjectSettledUnmergedProducer,
+    ProjectMergedProducer,
+    LandingWorkReadyProducer,
     TaskExceptionInputProducer,
     CriterionReadyProducer,
     CriterionUnlandedProducer,
     TaskDispatchRefusalProducer,
     DependentReadyProducer,
     TaskRunStoppedProducer,
+    TaskRunIdleService,
+    ProjectLineBlockedService,
     CompletionEvidenceProducer,
     CoordinatorEvidenceQueueService,
+    CoordinatorFactQueueService,
     WakeDispositionService,
   ],
 })

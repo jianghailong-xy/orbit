@@ -1,6 +1,9 @@
 import { Injectable, Logger, MessageEvent } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { GUEST_TURNS_CHANGED_FRAME, RunEventType } from '@orbit/shared';
 import {
+  auditTime,
+  catchError,
   concat,
   concatMap,
   defer,
@@ -14,6 +17,8 @@ import {
   Observable,
   of,
   share,
+  skip,
+  startWith,
   Subject,
   takeUntil,
   tap,
@@ -38,13 +43,11 @@ import { HEAD_FRAME, HEAD_TRIGGERS, type ViewerAudience, viewerFrame } from './v
 /** How long a session's head triggers are gathered before its head is read again (§4: one read per 250 ms). */
 export const HEAD_COALESCE_MS = 250;
 
-/** Who is watching, as the stream needs to know it: the projection, and for a guest how to ask whether the agent
- *  waits on the owner (SessionGuestsService.waitingOnOwner — passed in, as that service sits on top of this module). */
-export type ViewerStreamAudience =
-  | { kind: 'GUEST'; waitingOnOwner: (sessionId: string) => Promise<boolean> }
-  | { kind: 'PUBLIC'; toolOutput: boolean };
-
 type Head = Record<string, unknown>;
+
+/** The live events after which a guest's own messages are read again (ownTurnChanges): the queue changed, or a queued
+ *  message was taken (its `user` echo). Noticed on the raw feed; the projection shows neither as a queue change. */
+const OWN_TURN_TRIGGERS: ReadonlySet<string> = new Set<string>([RunEventType.QUEUED_TURNS_CHANGED, RunEventType.USER]);
 
 /**
  * Whether the viewer may still watch, as the stream rechecks it (docs/session-viewer-stream-design.md §5): `named` says
@@ -87,13 +90,12 @@ export class ViewerStreamService {
 
   stream(
     sessionId: string,
-    audience: ViewerStreamAudience,
+    audience: ViewerAudience,
     access: ViewerAccess,
-    opts: { sinceSeq?: string; maxPayload?: number },
+    opts: { sinceSeq?: string; maxPayload?: number; ownTurns?: () => Promise<unknown> },
   ): Observable<MessageEvent> {
-    const projection: ViewerAudience = audience.kind === 'GUEST' ? { kind: 'GUEST' } : audience;
     const key = `${audience.kind}:${sessionId}`;
-    const readHead = (): Promise<Head> => this.readHead(sessionId, audience);
+    const readHead = (): Promise<Head> => this.sessions.sharedHead(sessionId);
     const poke = () => this.poke(key);
 
     const since = Number(opts.sinceSeq);
@@ -117,16 +119,18 @@ export class ViewerStreamService {
         return from(rows);
       }),
     );
-    // A head trigger is noticed on the raw live feed, before the projection drops it.
+    // A head trigger is noticed on the raw live feed, before the projection drops it; so is a queue change.
+    const queueChanges = new Subject<void>();
     const live$ = this.realtime.streamForRun(sessionId).pipe(
       tap((e) => {
         if (HEAD_TRIGGERS.has(e.type)) poke();
+        if (OWN_TURN_TRIGGERS.has(e.type)) queueChanges.next();
       }),
       coalesceDeltas(),
     );
     const events$ = replayThenLive(history$, live$, () => this.realtime.turnPrefix(sessionId)).pipe(
       mergeMap((e) => {
-        const frame = viewerFrame(projection, cut(e, opts.maxPayload));
+        const frame = viewerFrame(audience, cut(e, opts.maxPayload));
         return frame ? of(toMessage(frame)) : EMPTY;
       }),
     );
@@ -140,6 +144,7 @@ export class ViewerStreamService {
       distinctUntilChanged((a, b) => a.json === b.json),
       map(({ head }) => ({ data: { seq: 0, type: HEAD_FRAME, payload: head } }) as MessageEvent),
     );
+    const ownTurns$ = opts.ownTurns ? this.ownTurnChanges(sessionId, opts.ownTurns, queueChanges) : EMPTY;
     const access$ = this.accessChecks(sessionId, access).pipe(share());
     const pings$ = access$.pipe(
       filter((said) => said === 'ping'),
@@ -150,10 +155,34 @@ export class ViewerStreamService {
       filter((said) => said !== 'ping'),
       tap((said) => (ending = said)),
     );
-    return merge(heads$, events$, renamed$, pings$).pipe(
+    return merge(heads$, events$, renamed$, ownTurns$, pings$).pipe(
       takeUntil(end$),
       (body$) => concat(body$, defer(() => (ending === 'narrowed' ? EMPTY : of({ data: { type: GONE_FRAME } } as MessageEvent)))),
       untilStopping(),
+    );
+  }
+
+  /**
+   * The guest's own messages (@orbit/shared GUEST_TURNS_CHANGED_FRAME): read as the stream opens, then again after
+   * each queue change gathered over HEAD_COALESCE_MS (OWN_TURN_TRIGGERS), and a content-free frame each time the answer
+   * differs from the one before. The queue changes are the session's, anyone's; the comparison is this viewer's own
+   * read, so a stream whose own messages did not change is told nothing. A read that fails says nothing; the next
+   * change reads again.
+   */
+  private ownTurnChanges(sessionId: string, read: () => Promise<unknown>, changes: Observable<void>): Observable<MessageEvent> {
+    return changes.pipe(
+      auditTime(HEAD_COALESCE_MS),
+      startWith(undefined),
+      concatMap(() => defer(read).pipe(
+        map((turns) => JSON.stringify(turns)),
+        catchError((err: unknown) => {
+          this.log.debug(`viewer own turns ${sessionId}: ${(err as Error).message}`);
+          return EMPTY;
+        }),
+      )),
+      distinctUntilChanged(),
+      skip(1),
+      map(() => ({ data: { seq: 0, type: GUEST_TURNS_CHANGED_FRAME, payload: {} } }) as MessageEvent),
     );
   }
 
@@ -205,13 +234,6 @@ export class ViewerStreamService {
         clearTimeout(lapse);
       };
     });
-  }
-
-  /** The head as the `events?after=` answer states it: SessionsService.sharedHead, and a guest's `waitingOnOwner`. */
-  private async readHead(sessionId: string, audience: ViewerStreamAudience): Promise<Head> {
-    if (audience.kind === 'PUBLIC') return this.sessions.sharedHead(sessionId);
-    const [head, waitingOnOwner] = await Promise.all([this.sessions.sharedHead(sessionId), audience.waitingOnOwner(sessionId)]);
-    return { ...head, waitingOnOwner };
   }
 
   /** The heads read for `key`'s gathered triggers, while this stream is open: one read per session and audience

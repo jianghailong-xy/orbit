@@ -108,16 +108,17 @@ final class AgentsStackWiringTests: XCTestCase {
 
     /// One row, two containers. The row view is built once — what differs is who moves the screen:
     /// the three-column `List`'s selection, or the compact row's own destination value. Neither
-    /// shape draws a highlight it cannot open, because both read the same stack.
+    /// shape draws a highlight it cannot open, because both read the same stack. The wrapper is the
+    /// shared shell (`Views/SessionListRow.swift`), which every row kind goes through.
     func testOneRowInTwoContainersAndOnlyTheCompactOnePushes() throws {
-        let agentsSource = try appSource("Views/AgentsView.swift")
-        let row = code(try slice(agentsSource, from: "@ViewBuilder private func sessionRow(",
-                                 to: "private func tagSectionHeader("))
+        let shellSource = try appSource("Views/SessionListRow.swift")
+        let row = code(try slice(shellSource, from: "    @ViewBuilder private var wrapped: some View {",
+                                 to: "    private var label: some View {"))
         let selectionBranch = try XCTUnwrap(row.range(of: "case .selection:"))
         let pushBranch = try XCTUnwrap(row.range(of: "case .push:"), "the compact branch")
-        let tag = try XCTUnwrap(row.range(of: ".tag(s.id)"), "the three-column row stays tag-driven")
+        let tag = try XCTUnwrap(row.range(of: ".tag(subject.id)"), "the three-column row stays tag-driven")
         let pushed = try XCTUnwrap(
-            row.range(of: "Button { app.openSessionRow(s) } label: {"),
+            row.range(of: "app.openSessionRow(subject)"),
             "the compact row carries its destination")
         XCTAssertLessThan(tag.lowerBound, pushBranch.lowerBound,
                           "`.tag` belongs to the selection branch, not the pushing one")
@@ -128,25 +129,19 @@ final class AgentsStackWiringTests: XCTestCase {
                        + "`NavigationLink(value:)` draws cannot be hidden on iOS 17/18, so the row "
                        + "pushes its frame through `AppModel.push` instead")
         XCTAssertLessThan(selectionBranch.lowerBound, pushBranch.lowerBound)
-        XCTAssertEqual(row.components(separatedBy: "AgentSessionRow(session: s").count - 1, 1,
-                       "the row itself is built once and shared by both branches")
+        XCTAssertEqual(row.components(separatedBy: "label").count - 1, 5,
+                       "the row's content is built once and shared by both branches")
 
         // ...and its actions attach to the row, never to what the row is made of. `.swipeActions`
         // and `.contextMenu` are read off the view the `List` hosts as its row; a `Button` does not
         // pass them up from its label, so holding them inside that label — which is where the
         // compact row carried them — leaves a session row that cannot be swiped or long-pressed.
-        // The actions therefore follow the `Button`'s closing brace, at the row's own level.
-        let push = code(String(row[pushBranch.lowerBound...]))
-            .split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        let actions = try XCTUnwrap(push.firstIndex(
-            of: ".sessionRowActions(s, scope: view, onTag: { taggingSession = s }, onShare: { sharingSession = s },"),
-            "the compact row attaches its own actions")
-        XCTAssertEqual(push.dropFirst(actions + 1).first, "onMove: { movingSession = s }, onSessions: onSessions)")
-        XCTAssertGreaterThan(actions, 0)
-        XCTAssertTrue(push[actions - 1].hasSuffix("}"),
-                      "attached to the row from outside the `Button`'s label, not nested inside it")
+        // The shell therefore hands the wrapped row to `swipeable`, which attaches them outside it.
+        XCTAssertTrue(shellSource.contains("swipeable(wrapped)"))
+        let swipeable = code(try slice(shellSource, from: "    private func systemSwipeActions<Row: View>(_ row: Row) -> some View {",
+                                       to: "\n    }"))
+        XCTAssertTrue(swipeable.contains("row\n            .swipeActions(edge: .leading"))
+        XCTAssertTrue(swipeable.contains(".contextMenu { LazyContextMenu(build: menu) }"))
 
         // Who gets which shape: the compact shell asks for the pushing one, and the three-column
         // shell takes the default. `MainView` reaches the column through `SectionContent`, so the
@@ -154,7 +149,7 @@ final class AgentsStackWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift"))
             .contains("AgentContentColumn(rowNavigation: .push)"))
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertFalse(main.contains("rowNavigation:"),
+        XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
         XCTAssertTrue(main.contains("AgentContentColumn()"),
                       "and reaches the column with its default shape")
@@ -202,7 +197,7 @@ final class AgentsStackWiringTests: XCTestCase {
             let fn = code(try slice(app, from: start, to: end))
             XCTAssertTrue(fn.contains(transition), "\(start) navigates by \(transition)")
         }
-        let route = code(try slice(app, from: "private func openSession(_ id: String, inScheduledRuns: Bool) {",
+        let route = code(try slice(app, from: "private func openSession(_ id: String) {",
                                    to: "guard !sessions.contains(where:"))
         XCTAssertTrue(route.contains("show(.console(sessionID: id, origin: .deepLink), agent: agentID(for: id), folder: folder)"),
                       "a deep link / search hit is the same 'select this session' act")
@@ -247,12 +242,13 @@ final class AgentsStackWiringTests: XCTestCase {
         XCTAssertFalse(console.contains("SwipeBackGestureToggle"))
     }
 
-    /// An iPad's detail column is always on screen, so the Agents stack's root needs a page of its own
-    /// there: the new-session draft, as web's right pane composes when nothing is selected. It is the
-    /// detail view's reading of an empty stack, not a `.compose` frame the model pushes — both shells
-    /// share the stack, and a frame pushed for the wide one would open the phone's on a draft instead
-    /// of its list once the window narrows. Drawn unasked it takes no focus (a keyboard raised on every
-    /// launch and workspace switch covers half the screen); ✎ focuses that same view in place.
+    /// Both wide shells (iPad and macOS) keep the detail column beside the session list, so the Agents
+    /// stack's root needs a page of its own there: the new-session draft, as web's right pane composes
+    /// when nothing is selected. It is the detail view's reading of an empty stack, not a `.compose`
+    /// frame the model pushes — both iOS shells share the stack, and a frame pushed for the wide one
+    /// would open the phone's on a draft instead of its list once the window narrows. Drawn unasked it
+    /// takes no focus (a keyboard raised on every launch and workspace switch covers half the screen);
+    /// ✎ / New session focuses that same view in place.
     func testTheWideDetailOpensTheStacksRootOnAnUnfocusedDraft() throws {
         let views = try appSource("Views/AgentsView.swift")
         let shows = code(try slice(views, from: "private var showsDraft: Bool {", to: "\n    }"))
@@ -260,7 +256,17 @@ final class AgentsStackWiringTests: XCTestCase {
         let mac = try slice(shows, from: "#else", to: "#endif")
         XCTAssertTrue(ios.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
                       "on iOS the pane's root is the draft too — an empty stack, or only the column's folder")
-        XCTAssertFalse(mac.contains("sectionAtRoot"), "macOS keeps its placeholder")
+        XCTAssertTrue(mac.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
+                      "on macOS the pane's root and open folder with no session selected show the draft too, matching web")
+        XCTAssertTrue(mac.contains("app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil"),
+                      "on macOS folding a project column with no session open also falls back to the draft")
+
+        let main = code(try appSource("Views/MainView.swift"))
+        let panelDetail = try slice(main, from: "private var showsDetail: Bool {", to: "case .projects:")
+        XCTAssertTrue(panelDetail.contains("let hasWorkspace = model.consoleRegistry != nil"),
+                      "MacPagePanel keeps the detail pane beside the session list whenever a workspace is loaded")
+        XCTAssertTrue(panelDetail.contains("|| hasWorkspace"),
+                      "so no-session-selected renders NewSessionView on the right instead of stretching the list")
 
         let detail = code(try slice(views, from: "struct AgentConsoleDetail: View {",
                                     to: "struct NewSessionView: View {"))
@@ -289,15 +295,19 @@ final class AgentsStackWiringTests: XCTestCase {
 
     /// A wide shell's session column draws a folder as the frame at the bottom of the stack (§3.3), so
     /// a folder open with nothing selected is the pane's root as well. The draft there is the one the
-    /// folder page's ✎ opens — filed in that folder, under the same identity, so ✎ focuses it rather
-    /// than starting over — and the session it creates is selected as a row's is: pushed over the
-    /// folder, which stays the column's page, where replacing the top would have closed it.
+    /// folder page's ✎ / New session opens — filed in that folder, under the same identity, so pressing
+    /// it focuses the draft rather than starting over — and the session it creates is selected as a
+    /// row's is: pushed over the folder, which stays the column's page, where replacing the top would
+    /// have closed it.
     func testAFolderWithNothingOpenIsTheWidePanesRootToo() throws {
         let views = try appSource("Views/AgentsView.swift")
         let folder = code(try slice(views, from: "private var draftFolderID: String? {", to: "\n    }"))
-        let ios = try slice(folder, from: "#if os(iOS)", to: "#endif")
-        XCTAssertTrue(ios.contains("if !app.composingAgentSession { return app.folderPage?.folderID }"),
-                      "the root's draft files in the folder the column shows")
+        XCTAssertTrue(folder.contains("if !app.composingAgentSession {"),
+                      "the root's draft files in the folder the column shows on both iOS and macOS")
+        XCTAssertTrue(folder.contains("return app.folderPage?.folderID ?? app.folderColumn?.folderID"),
+                      "on macOS the frameless draft files in the open folder even after a project column is folded")
+        XCTAssertTrue(folder.contains("return app.folderPage?.folderID"),
+                      "on iOS the frameless draft files in the open folder")
         XCTAssertTrue(folder.contains("return app.composingFolderID"),
                       "a draft with a frame files where its frame says")
 

@@ -12,6 +12,7 @@ import { MachineSettingsPage } from './MachineSettingsPage';
 import { SettingsWorkspacePage } from './WorkspaceSettingsPage';
 import { ToastViewport } from '../ToastViewport';
 import { clearToasts } from '../../lib/toastStore';
+import { hoverTooltip } from '../../test/tooltipHover';
 
 /**
  * A machine's Settings page as board-3 lays it out (docs/mocks/settings-redesign): one column — the
@@ -73,6 +74,8 @@ let scrolledTo: Element[] = [];
 let published: string | null = null;
 /** What GET /runners/:id/resources answers. */
 let resourcesAnswer: RunnerResourcesAnswer | null = null;
+/** What GET /terminals answers: the account's approved terminals, on any machine. */
+let terminalsAnswer: Array<Record<string, unknown>> = [];
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -127,6 +130,7 @@ afterEach(() => {
   scrolledTo = [];
   published = null;
   resourcesAnswer = null;
+  terminalsAnswer = [];
   document.body.innerHTML = '';
 });
 
@@ -149,6 +153,7 @@ async function mount(m: Machine, counts: Array<{ workspaceId: string; running: n
     if (path === '/runners') return [m.runner];
     if (path === `/runners/${RUNNER_ID}/resources`) return resourcesAnswer ?? { at: null, latest: null, samples: [] };
     if (path === '/workspaces') return m.workspaces;
+    if (path === '/terminals') return { terminals: terminalsAnswer };
     if (path === '/sessions/counts') {
       return counts.map((count) => ({ ...count, active: count.running, needsYou: 0 }));
     }
@@ -306,6 +311,44 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(document.body.textContent).not.toContain('Details');
   });
 
+  it('puts this machine’s approved terminals in a Terminals section between Workspaces and About, newest first', async () => {
+    const terminal = (id: string, runnerId: string, approvedAt: string) => ({
+      id, machineName: 'wikova', runnerId, createdAt: approvedAt, approvedAt, lastUsedAt: null, expiresAt: '2026-12-31T00:00:00Z',
+    });
+    terminalsAnswer = [
+      terminal('t-old', RUNNER_ID, '2026-06-01T00:00:00Z'),
+      terminal('t-elsewhere', 'someOtherRunner', '2026-06-20T00:00:00Z'),
+      terminal('t-new', RUNNER_ID, '2026-06-10T00:00:00Z'),
+    ];
+    await mount(machine('real wikova'));
+    expect([...$('.machine-page').children].map((el) => el.className).slice(-4)).toEqual([
+      'settings-section machine-section-workspaces',
+      'settings-section machine-section-terminals',
+      'settings-section machine-section-about',
+      'settings-section machine-section-delete',
+    ]);
+    expect($$('.machine-section-terminals .settings-row').map((row) => row.dataset.settingAnchor)).toEqual([
+      'terminal-t-new',
+      'terminal-t-old',
+    ]);
+    expect(text($('.machine-section-terminals .settings-row-title'))).toBe('Approved Jun 10, 2026');
+    expect(text($('.machine-section-terminals .settings-row button'))).toBe('Revoke');
+  });
+
+  it('puts the country its IP is in first on the header line, with when it was checked on hover', async () => {
+    const checkedAt = new Date(NOW - 3 * 60_000).toISOString();
+    const region = { verdict: 'allowed' as const, country: 'JP', regionCode: null, name: 'Japan', viaProxy: false, checkedAt };
+    await mount(machine('real wikova', { region }));
+    expect(text($('.machine-metaline'))).toBe('📍 Japan · vmi3129740 · v0.1.197 · Last Check-in just now');
+    expect(await hoverTooltip($('[data-testid="machine-location"]'))).toBe('Checked 3m ago · Claude’s connection: Japan (no proxy)');
+  });
+
+  it('says the country is the proxy’s when the check went through one', async () => {
+    const region = { verdict: 'allowed' as const, country: 'JP', regionCode: null, name: 'Japan', viaProxy: true, checkedAt: new Date(NOW).toISOString() };
+    await mount(machine('real wikova', { region }));
+    expect(text($('[data-testid="machine-location"]'))).toBe('📍 Japan (via proxy)');
+  });
+
   it('gives each item a card of its own, with the reset time in front of a quota', async () => {
     await mount(machine('real wikova'));
     const [quota, disk] = cards();
@@ -432,6 +475,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('.machine-meter-value', capacityRow('Max Concurrent')))).toBe('12 of 12 running');
     expect($('.machine-meter-bar', capacityRow('Max Concurrent')).className).toContain('warn');
     expect($<HTMLElement>('.machine-meter-bar > span', capacityRow('Max Concurrent')).style.width).toBe('100%');
+  });
+
+  it('has no Extra sessions on demand row: Keep Free follows Max Concurrent', async () => {
+    await mount(machine('real wikova'));
+    const titles = $$('.machine-section-capacity .settings-row').map((row) => text($('.settings-row-title', row)));
+    expect(titles).not.toContain('Extra sessions on demand');
+    expect(capacityRow('Keep Free').previousElementSibling).toBe(capacityRow('Max Concurrent'));
   });
 
   it('shows a floor set to something else as it is, and Off clears it', async () => {
@@ -614,7 +664,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($$('.rd-attention-card')[1].hasAttribute('data-help-error')).toBe(false);
     // Nothing on it can be updated, re-read or signed in from here while it is away, and the page
     // says why.
-    expect($$('.machine-section-engines button').filter((b) => !(b as HTMLButtonElement).disabled).map(text)).toEqual([]);
+    // The keys footer's Connect a provider is the account's, not the machine's, and stays.
+    expect(
+      $$('.machine-section-engines button')
+        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot'))
+        .map(text),
+    ).toEqual([]);
+    expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');
     expect(text($('.machine-section-engines .rd-hint'))).toBe('Signing in and updating need the runner online.');
     expect(about()[2]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
   });
@@ -695,7 +751,6 @@ describe('the Workspaces section of a machine with none', () => {
 // saved one is edited on its own page, row by row.
 describe('the Add workspace form', () => {
   const field = (label: string) => $<HTMLInputElement>(`input[aria-label="${label}"]`);
-  const submit = (label: string) => button(label) as HTMLButtonElement;
   const type = async (input: HTMLInputElement, value: string) => {
     await act(async () => {
       input.focus();
@@ -704,36 +759,17 @@ describe('the Add workspace form', () => {
     });
     await settle();
   };
-  const pressEnter = async (input: HTMLInputElement) => {
-    await act(async () => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    await settle();
-  };
 
-  it('creates a workspace only once it has a name and a working directory', async () => {
+  // What the card does once it's open is WorkspaceSettingsPage.test.tsx's and MachineSetupCard.test.tsx's.
+  it('opens New workspace on this machine: the setup card, under the page’s own header', async () => {
     const { sent } = await mount(machine('no CLI signed in and no workspace'));
     await click(button('Add workspace'));
-    expect(field('Working directory').placeholder).toBe('/path/to/project on the runner');
-    expect(submit('Create').disabled).toBe(true);
-
-    await type(field('Name'), 'app');
-    expect(submit('Create').disabled).toBe(true);
-    // Enter in the name creates nothing while the folder is missing.
-    await pressEnter(field('Name'));
-    await type(field('Working directory'), '   ');
-    expect(submit('Create').disabled).toBe(true);
+    expect($('.settings-header-description')?.textContent).toContain('Change machine');
+    expect($('.workspace-new .msc')).not.toBeNull();
+    expect(document.querySelector('.msc-head')).toBeNull();
+    expect(field('Folder')).not.toBeNull();
+    expect(document.querySelector('input[aria-label="Working directory"]')).toBeNull();
     expect(sent).toEqual([]);
-
-    await type(field('Working directory'), '~/code/app');
-    expect(submit('Create').disabled).toBe(false);
-    await click(submit('Create'));
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-      method: 'POST',
-      path: '/workspaces',
-      body: { name: 'app', workDir: '~/code/app', runnerId: RUNNER_ID },
-    });
   });
 
   it('a saved workspace’s working directory, emptied on its page, goes back to what is saved and sends nothing', async () => {

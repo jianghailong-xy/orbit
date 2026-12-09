@@ -8,7 +8,7 @@
 [`mocks/model-routing-ios.png`](./mocks/model-routing-ios.png)（iOS / macOS）。界面文案以同目录的 `.html` 源文件为准。
 
 > **用词**：本文的 **Agent** 指线上叫 Agent 的 `workspace` 行（契约 §2 Legacy agent alias），不是契约 §3.1 的 `agent` 表。
-> 这个功能在界面上叫 **Smart model selection**，在代码和契约里叫 **Model Routing（路由）**；**档位**指 S / M / L / XL。
+> 这个功能在界面上叫 **Route by tier**（2026-11-22 前叫 Smart model selection，在 设置 → Providers → Model routing），在代码和契约里叫 **Model Routing（路由）**；**档位**指 S / M / L / XL。
 
 > **Phase 2 design amendment (2026-11-08, pending owner confirmation):** §3.5 and §10.3 define auto-hint and Optimize For for project `34tXXUHZEcGeWeB0hp5YU`. They supersede the phase-1 missing-hint rules in §0, §1 and §3.2 only when the new policy is enabled. Other sections describe the phase-1 baseline. This amendment changes documentation only.
 
@@ -24,6 +24,10 @@
 - **不悄悄换引擎**：默认只在本 Agent 的引擎内选档；跨引擎只能选 owner 在 Agent 上显式勾选的引擎（P5），每次都写理由。
 - 路由器是**纯函数**，派发路径上不发网络请求；结果冻结在 run target 里，接管重放不重算。
 - 分六期 P0–P5（§11）：先影子两周，再在以 EXECUTABLE 为主的 Agent 上开启、对比（§10.2）。
+
+> **自适应档位（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md)，下称「自适应设计」）改了本文的几处：** 一行的档位会按表现升降（§4）；同档内排序会读记录；
+> 一部分首次运行由抽签交给别的行（own-tier exploration、tier trial），是「Agent 自己的引擎优先」唯一的例外（§6）；
+> 决策多了对应的列和理由（§7.3）。
 
 ## 1. 目标与非目标
 
@@ -43,7 +47,6 @@
 - **自动判断档位**：第一版不按任务结构 / 关键词推断，也不调 LLM 分类器，只认 coordinator（或人）给的建议和失败历史（§3.5）。
 - **写回任务**：路由结果不写 `task.model` / `task.provider`，那是人明确指定的值。
 - **契约的 V1 路径**：V1（`task.execution_contract`）尚未落库，路由只接在 LEGACY 链上（契约 §0.3）。
-- **其他引擎**：Kimi、OpenCode 和自带模型空间的配置 provider 不路由（§4.3）。
 
 ## 2. 现状：不路由时怎么选（基线）
 
@@ -52,7 +55,7 @@
 | 维度 | 今天的来源（先到先得） | 代码 |
 |---|---|---|
 | provider | `task.provider` pin → `agentProviderSeed(workspace)`：这个 Agent 上最近一次**人开的**会话用的引擎（任务运行和 agent 派生的子会话不算），从没开过 = `claude` | `workspaces/workspace-provider.ts` |
-| model | `task.model` pin → create 时留空，首次 claim 时物化为目标 runner 上报的运行时默认模型（`runtimeDefaultModels`），没有就取模型目录第一行，再没有用内置默认（`DEFAULT_MODEL_BY_PROVIDER`） | `providers/custom-provider.ts` `resolveProviderExec` |
+| model | `task.model` pin → create 时留空，首次 claim 时物化为目标 runner 上报的运行时默认模型（`runtimeDefaultModels`），没有就取模型目录第一行，再没有用内置默认（`DEFAULT_MODEL_BY_PROVIDER`）。Task runs on Claude Code (2026-11-27, owner rulings R1, R2): a pin without Auto on the assignee's runner is refused (`TASK_MODEL_HAS_NO_AUTO`), and an unpinned run whose default has no Auto is created on the runner's first catalogue model that has it | `providers/custom-provider.ts` `resolveProviderExec`; `tasks/task-run-auto.ts` |
 | effort | `workspace.effort` → 账号默认 `UserPreferences.defaultEffort` → 模型自己的默认 | `sessions.service.ts` `resolveDefaultEffort` |
 | 权限模式 | 账号默认 `UserPreferences.defaultPermissionMode`；所选 Claude 模型不支持 Auto 时，claim 把这次运行派生为 Default | `common/runtime-provider.ts` `normalizeBuiltinPermissionMode` |
 
@@ -60,20 +63,26 @@
 
 - **别名会被当成退役模型**。派发时用 `isRetiredModel(model, 目录里的 value, 运行时默认)` 判断一个 model 还有没有效。
   runner 的 Claude 目录只列精确 id（`claude-opus-5-5`、`claude-sonnet-5-5`……），写 `sonnet` 这样的别名会被判为退役，
-  悄悄换回默认模型（通常是 Opus）。路由器**只输出目录里的精确 id**（§4.4）。
+  悄悄换回默认模型（通常是 Opus）。路由器**只输出目录里的精确 id**（§4）。
 - **Auto 会被悄悄降级**。账号默认是 Auto、而所选 Claude 模型不支持 Auto 时，claim 会把这次运行降成 Default —— 无人值守的
   任务运行就会停在审批卡上没人点。路由器**不选不支持 Auto 的模型**（§5）。
+  Since 2026-11-27 a task run never reaches that claim (owner rulings R1, R2; `tasks/task-run-auto.ts`). A pin to a Claude
+  model without Auto is refused when it is made: on create, batch create, update and batch pin. A stored one is refused when
+  its task starts, before any session exists, and an automatic start stands down and says why on the task once. A run with
+  no model pin is created on the runner's first model with Auto when the runner's default has none.
 
 ## 3. 定档（简易版）
 
 ### 3.1 档位与 coordinator 选档标准
 
-| 档 | 什么样的活 | 例子 | Claude | Codex |
-|---|---|---|---|---|
-| **S** | 机械修改、改文案、升级版本 | 改按钮文案；升级一个依赖的版本；按既定规则批量改名 | Sonnet · low | 默认模型 · low |
-| **M** | 需求清楚的功能或修复 | 加一个接口和它的 spec；修一个复现路径清楚的 bug | Sonnet · medium | 默认模型 · medium |
-| **L** | 根因不明、并发、跨模块、迁移、改派发等核心路径 | 偶发的竞态；同时改 apiserver 和 runner；数据库迁移；`tasks.service.ts` 的派发路径 | Opus · high | 默认模型 · high |
-| **XL** | 架构设计、长时间无人值守、L 档反复失败 | 新子系统的设计；要跑几个小时没人看的大改；L 档已经失败过两次 | Opus · max | 默认模型 · xhigh |
+| 档 | 什么样的活 | 例子 |
+|---|---|---|
+| **S** | 机械修改、改文案、升级版本 | 改按钮文案；升级一个依赖的版本；按既定规则批量改名 |
+| **M** | 需求清楚的功能或修复 | 加一个接口和它的 spec；修一个复现路径清楚的 bug |
+| **L** | 根因不明、并发、跨模块、迁移、改派发等核心路径 | 偶发的竞态；同时改 apiserver 和 runner；数据库迁移；`tasks.service.ts` 的派发路径 |
+| **XL** | 架构设计、长时间无人值守、L 档反复失败 | 新子系统的设计；要跑几个小时没人看的大改；L 档已经失败过两次 |
+
+每一档用哪些模型、什么 effort，来自 **Admin → Model tiers**（§4）。
 
 - coordinator 建任务时给每个任务填 `modelHint` 和一句 `modelHintReason`；看到项目里缺建议的任务也补上。理由写判断依据，
   例如 "one service plus its spec; an acceptance command decides it"，它会显示在任务详情的 Suggested 下面，也会出现在 Why 里。
@@ -90,7 +99,7 @@
 | # | 条件 | 结果 | reason 示例 |
 |---|---|---|---|
 | 1 | `task.model` 有 pin | **不路由**，用 pin | `Model pinned on the task: claude-opus-5-5` |
-| 2 | 执行引擎没有档位表（§4.3） | **不路由** | `No tier table for kimi — keeps the agent's model` |
+| 2 | （已取消：不再按引擎分档位表，见 §4） | — | — |
 | 3 | 上次运行因**非额度**原因失败，且上次档位可知（§3.3） | 档位 = min(XL, max(上次档位 + 1, `modelHint`)) | `Tier L — one above run 1 (M), because run 1 failed its acceptance command` |
 | 4 | 有 `modelHint` | 档位 = `modelHint` | `Tier M: suggested by the coordinator — one service plus its spec` |
 | 5 | 其他 | **不路由**，保持基线 | `No suggestion — keeps the agent's model, as today` |
@@ -119,13 +128,28 @@
   只算一次：`outcome` 先取运行自己的结局（验收失败 / 失败），再取验证 FAIL，最后取退回。
 - **上次运行** = 该任务最近一次工作运行（`starts_task_work` 的会话，按创建时间），**跳过额度失败的运行**。额度失败与这次
   的活无关，不计入：它既不升档，也不打断此前的升档（M 失败 → L 撞额度 → 下一次仍是 L，见 §3.4）。
-- **上次档位** = 上次运行那条决策的 `level`（按 `session_id` 取）。影子决策也算：影子模式模拟的是"如果开了"，升档也按
-  "如果开了"的档位链算。没有决策或 `level` 为空时，按上次**实际用的**模型反查档位表：Opus 系 → L，Sonnet 系 → M，
-  Codex 按 effort（low / medium / high / xhigh → S / M / L / XL）；反查不出就当上次档位未知，落到 §3.2 的第 4 / 5 条。
+- **上次档位 = 上次运行实际跑在的档**（owner，2026-12-03，策略版本 5）：那条决策的 `pick_level`（按 `session_id` 取），
+  也就是选中的那一行自己的档。它和决策的 `level`（**要的**档）不一定相同：要的档里没有能跑的，路由器会从别的贴合度里选
+  （高一档，或低一档，见 §3.6）。以前升档按要的档算，有两种错：
+  - 要 M，M 里没有能跑的，选了 Opus 的 L 行；失败后下一次要 L，还是同一个 Opus、同一个 effort，白跑一次。
+  - 要 L，L 及以上没有能跑的，选了 M 的模型；失败后下一次要 XL，跳过了正经在 L 上试一次。
+
+  现在：新档位 = min(XL, max(实际档 + 1, 这次任务本来会要的档))，后者照 §3.2 / §3.5 从建议、规则、模式下限来。
+  要 M 跑在 L 失败 → XL；要 L 跑在 M 失败 → L；要 M 跑在 M 失败 → L（不变）。
+- **没有 `pick_level` 的运行照旧**：迁移 2194 之前写下的决策、选中无档位默认模型的决策，`pick_level` 为空，按那条决策的
+  `level`（要的档）算。影子决策也算：影子模式模拟的是"如果开了"，升档也按"如果开了"的档位链算。没有决策或 `level` 也为空时，
+  按上次**实际用的**模型反查档位表（§4）：取它那一行的最低档；Codex 上查不到行的按 effort 反查（取第一个各行要的 effort
+  都不低于它的档）；反查不出就当上次档位未知，落到 §3.2 的第 4 / 5 条。
+- **reason 写明实际跑在哪一档**：要的档和跑的档不同时，
+  `[escalate] Tier XL — raised after run 2 (asked M, ran at L on claude-opus-5-5) failed`；相同或没有记录时照旧
+  `[escalate] Tier L — raised after run 1 (M) failed`。`features.lastRun.level` 与 `escalatedFrom` 记的也是实际档。
 - **封顶 XL**：XL 再失败仍是 XL。之后要不要换做法、拆任务，是 coordinator 和人的判断，不是路由器的。
 - 只有**新建运行**会重新定档：自动重跑（`rearmEndedAutoRuns`）、Run Now、`task_start`、各 sweep 都带新的 request token，
   会走到这里；`AutoRetryService` 在同一会话上的重试不会。
 - 不依赖 `TaskAttempt`、`convergenceCounters`、`TaskVerificationFailure`：前两者没有生产写入方，后者自迁移 0272 起不再写入。
+
+- **失败升档的重跑不回到刚失败的那一行**，只要够得着的还有别的候选；理由多一行 `Not <模型> again: run N failed on it`
+  （自适应设计 §6.4）。抽签运行失败时照常升档（tier trial 失败按要的档重跑），升档理由写明它是哪种抽签运行（§6.6、§6.12）。
 
 ### 3.4 例子
 
@@ -138,6 +162,13 @@
 | run 3 | run 2 撞了周额度（不计入，上次运行仍是 run 1） | L ↑ | Opus 5.5 · high |
 | run 4 | run 3 被 owner 退回 | XL ↑ | Opus 5.5 · max |
 | run 5 | run 4 失败 | XL（已是最高档，不再标 ↑） | Opus 5.5 · max |
+
+要的档里没有能跑的（runner 只报了 Opus，`modelHint = M`）：
+
+| 运行 | 发生了什么 | 要的档 | 跑在的档（`pick_level`） | 选出的模型 |
+|---|---|---|---|---|
+| run 1 | 第一次运行；M 里没有能跑的，取最近的高档 | M | L | Opus 5.5 · high |
+| run 2 | run 1 失败：从 L 起升一档，不是从 M | XL ↑ | XL | Opus 5.5 · max |
 
 ### 3.5 Phase 2: auto-hint and Optimize For
 
@@ -171,7 +202,7 @@ Keep `reasons` a string array for existing clients. Prefix source reasons with s
 
 #### 3.5.3 Optimize For: Cost / Balance / Intelligence
 
-Use an owner-editable Agent setting `modelRoutingOptimizeFor` with values `cost`, `balance`, `intelligence`; absent means `cost`. Agent scope is sufficient for this project; no account inheritance is introduced. Settings copy is **Optimize For**, **Cost**, **Balance**, **Intelligence**. Only subsequent CREATE plans read a changed setting; the resolved value is frozen in decision features and the run target. This preference neither enables Smart model selection nor authorizes extra engines.
+**Superseded 2026-11-19 (owner):** Optimize For is one account-wide preference, `preferences.optimizeFor` (`cost`, `balance`, `intelligence`; absent means `balance`), set in Settings → General and read for every Agent (`common/model-routing-switch.ts` `optimizeForOf`); the Agent column `modelRoutingOptimizeFor` is no longer read. The original text: use an owner-editable Agent setting `modelRoutingOptimizeFor` with values `cost`, `balance`, `intelligence`; absent means `cost`. Agent scope is sufficient for this project; no account inheritance is introduced. Settings copy is **Optimize For**, **Cost**, **Balance**, **Intelligence**. Only subsequent CREATE plans read a changed setting; the resolved value is frozen in decision features and the run target. This preference neither enables Smart model selection nor authorizes extra engines.
 
 | Mode | Missing-hint candidate | Failure escalation |
 |---|---|---|
@@ -198,42 +229,66 @@ Future store/read contract, requiring a separate approved implementation:
 
 The current implementation is policy v1; this docs-only task does not change the runtime constant. Introducing rule inference uses the next version (v2 if v1 is still current). Introducing optimize-mode semantics uses another version (v3 if sequential); ship each policy's shadow and applied records under the same version. Every added source, rule/threshold change, source precedence change, mode floor or escalation change, tier mapping or selection-constraint change requires a monotonic bump. Assign concrete versions against the implementation at landing time; never reuse a number for different semantics.
 
+Policy v9 (2026-12-04): a task's first run that would stay on the Agent's own engine goes instead to a subscription whose weekly or monthly quota is at least 20 points behind pace against the 90% ceiling, capped per account at one in two of the hour's eligible first runs (§6.1). The SubAgent router's version does not move: a SubAgent's pick is unchanged.
+
+Policy v6–v8 are the adaptive tiers (`model-tier-adaptive-design.md`): v6, within a tier a task run ranks a cell shown worse after the others, and an escalated run does not go back to the row that just failed (§6.4, §6.10); v7, own-tier exploration (§6.7–§6.9); v8, tier trials on the same draw (§6.1–§6.6).
+
+Policy v5 (2026-12-03): escalation counts the tier the failed run ran at (§3.3), and a run goes at most one tier below the tier asked, else the task waits (§3.6). The SubAgent router's version moved with it (`p9-one-tier-below-1`).
+
 Changing an owner's mode selection or enabled flag selects existing policy behavior and does not bump policyVersion; snapshot the resolved settings for audit. Pure wording or layout edits do not require a bump unless the source-tag contract changes. Never relabel historical rows. Classifier activation, if later approved, gets a fresh version even if storage was introduced earlier.
+
+### 3.6 最多降一档；够不着就等（owner，2026-12-03，策略版本 5）
+
+定出档位后，候选按贴合度选（`docs/subagent-design.md` §4.2，任务 run 借用同一个路由器）：要的那一档 → 更高的档 →
+无档位的默认模型 → **低一档**。以前"更低的档"不限距离，XL 或 L 的任务可能落到只有 S 的模型上，只留一行理由。现在：
+
+- **低档只允许差一档**。比要的档低两档及以上的行不进候选，记为去掉，原因 `More than one tier below the asked tier`。
+  无档位的默认模型位置不变（owner 没有要求动它）。S、M 档不受影响：它们下面最多只有一档。
+- **任务 run 够不着就等，不往更低处跑**。要的档、更高的档、无档位、低一档都没有能跑的，而更低处有（或 Agent 自己的模型
+  比要的档低两档及以上）时，`routeTaskRun` 返回 hold，不选任何模型，也**不再退回 "keeps the agent's model"**。
+  hold 走 `docs/routing-account-health-design.md` §7.5 的同一条路：自动派发 stand down 并释放（`standDownReleasing`），
+  人手动 Start 得到 409；`kind` 是 `MODEL_TIER_UNAVAILABLE`（409 的 `code` 也是它），句子是
+  `Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below.`
+  候选全空、只剩 Agent 自己的模型时是
+  `Waiting for a model in tier L or M: no provider can run it now, and this agent's own model claude-haiku-5-5 is tier S, more than one tier below.`
+- **Agent 自己的模型只在够得着时保留**。候选全空、也没有哪一行是因为太低被去掉的：Agent 自己的模型（基线的 model，
+  没有就是 runner 报的该引擎默认模型）在这个 Provider × 引擎上最高到的档，不低于"要的档 − 1"才照旧保留；
+  查不出档（没人说得出它有多低）也照旧保留。
+- **`until` 怎么取**：hold 的 `until` 是被去掉的候选里**账号健康结束时刻最早的那个**（`blocked_until` / 冷却结束），
+  句尾加 `Next try at …`；没有这样的候选时 `until` 为 null。理由：被去掉的候选里只有账号健康带着时刻，额度到上限、
+  暂停、未登录只有一句话，不带重置时刻；而没有时刻也不需要——stand down 是释放而不是冻结，派发器每一轮
+  （`RECONCILE_INTERVAL_MS`，60 秒）都会重新路由这个任务，够得着的模型一能跑，同一个时刻就把它启动。
+  这种 hold 不列账号（`accounts` 为空）：任务等的是档位，不是某一个账号，行上显示整句 `reason`。
+- **任务详情**上 `accountHold` 照样给出这个 hold；因为它和账号健康无关，单个任务的读取不再以"owner 有被搁置的账号"
+  为前提去算。
+- **列表与项目行**也给出档位等待（上限 50 个）。有账号被 block 时，逐个任务都可能被 hold；没有时只有档位等待可能成立，
+  它要求智能选型开着、任务没 pin 模型、没有正在承载它的 run、要的档是 L 或以上（现在就要，或可能被之前的 run 抬上去）。
+  找出这些行固定四次读取（block 探测、owner、任务、run），与页面大小无关；一个都没有就到此为止。要路由的行里，
+  从没跑过、且在同一 workspace / 项目 / pin 上要同一档的行共用一次路由。
+- **项目的 Needs you 行**：全是档位等待时是 `N tasks wait for a model tier`，不带 Open accounts；两种都有时是
+  `N tasks wait for an account or a model tier`。
+- **自动派发的跳过词**是 `model-tier-unavailable`（账号 hold 仍是 `account-needs-action`），扫描另记一行日志。
+- **SubAgent 直接拒绝**：`NO_SUBAGENT_PROVIDER`（409），写明要的档和最近能跑的档，见 `docs/subagent-design.md` §4.2、§4.3。
+- **点名的模型 / 任务的 model pin 不受影响**：点了名就不路由（§3.2 第 1 条），照 pin 跑。
+- pin 放宽（§7.5 的 `relaxBlockedPins`）在放宽后的候选里同样只降一档。
 
 ## 4. 档位表
 
-### 4.1 Claude
+档位表在数据库里（`model_tier`），由管理员在 **Admin → Model tiers** 维护；代码里没有档位表。表的字段、初始内容、匹配规则和
+接口见 `model-tier-table-design.md`。
 
-| 档 | 模型系 | 前缀 | effort | 今天解析到（示例） |
-|---|---|---|---|---|
-| S | Sonnet | `claude-sonnet-` | low | `claude-sonnet-5-5` |
-| M | Sonnet | `claude-sonnet-` | medium | `claude-sonnet-5-5` |
-| L | Opus | `claude-opus-` | high | `claude-opus-5-5` |
-| XL | Opus | `claude-opus-` | max | `claude-opus-5-5` |
-
-### 4.2 Codex
-
-同一个默认模型，只换 effort：S / M / L / XL = low / medium / high / xhigh。模型取目标 runner 上报的
-`runtimeDefaultModels.codex`，没有就取 Codex 目录第一行 —— 与首次 claim 物化默认模型的顺序相同，所以 Codex 的路由不换模型。
-
-### 4.3 哪些引擎有档位表
-
-按**执行 runtime** 判断，不按 slug：
-
-- 内置 `claude`，以及 Claude 账号池 → Claude 表；
-- 内置 `codex`，以及 Codex 账号池（含共享池）这类 runtime 为 codex 的 provider → Codex 表；
-- `kimi`、`opencode`、自带模型空间的配置 provider（`ModelProvider` 行声明了自己的模型）→ **没有档位表，不路由**。
-
-### 4.4 怎么从模型系得到精确 id
-
-- runner 心跳上报的 Claude 目录（`runner.modelCatalog.claude`）是 runner 让 CLI 把 `opus` / `fable` / `sonnet` / `haiku`
-  四个别名各解析成一个精确 id 得到的（`src/runner-go/claude_models.go`），`priority` 就是这个顺序。
-- 路由器在**目标 runner** 的目录里找 `value` 以该系前缀开头的行，取 `priority` 最小的一行，输出它的 `value`。
-- 永远不输出别名（理由见 §2）；目录里没有这个系，按 §5 第 4 条换系。
-- 同系出了新一代（例如 Sonnet 6），runner 的别名会自动解析到新 id，档位表不用改；只有"哪一档用哪个系、什么 effort"变了
-  才改档位表，并把 `policyVersion` + 1。
+- 一行是一个模型：名字、它的各种 id 写法、它在 S / M / L / XL 哪些档以及每档的 effort、测评日期。行的顺序就是同一档里的优先顺序。
+- 所有引擎共用这一张表。runner 上报的模型目录里，id 命中一行就取那一行的档位；版本更高的后继沿用上一版那一行（标「未测评」）；
+  都不是的没有档位，路由不自动选它。
+- 路由器只输出目录里的精确 id（理由见 §2）；effort 夹到模型自己报的等级（`clampEffort`），Claude 目录不报等级时按行里写的下发。
+- 用户自己给某个模型定的档（Providers 页的 Tier 列）优先于这张表（`subagent-design.md` §4.2）。
+- 改表（加模型、换 effort、调顺序）不改代码，任务上存的档位不用动。
+- 表也会自己改：每天一次的任务按表现给行升降档或 bench，benched 的行路由不自动选（仍可按名字固定）；同一贴合度里，
+  被证明较差（shown worse）的格子对任务 run 排在后面（自适应设计 §4、§6.10、§7）。
 
 ## 5. 约束
+
+> 本节写的是按模型系选模型的第一版。现在选哪个模型由 §4 的表和 SubAgent 路由器决定（§6 的说明；`subagent-design.md` §4.2）。
 
 档位表给出"想要的系 + effort"之后，依次检查：
 
@@ -253,6 +308,99 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
 例如 `Opus weekly quota at 41% — no step-down needed`。
 
 ## 6. 跨引擎（P5）
+
+> **Superseded 2026-11-20 (owner).** The pick no longer uses `chooseEngine` and the per-Agent
+> `modelRoutingProviders` list. Once §3 has set a tier, `routeTaskRun` hands it to the SubAgent router
+> (`routeSubagent`, docs/subagent-design.md §4.2). The pool is the one a SubAgent on the Agent's runner would
+> get: every provider × engine × model the owner has, less the providers blocked in the SubAgents settings.
+> It also drops what the runner cannot sign in to or lacks, and accounts at 90% of a window or paused, all
+> ranked by Optimize For. The Agent's own engine and credential keep the run whenever they can take it at the
+> tier (owner, 2026-11-20); the ranking only decides where it goes when they cannot. On top of that pool: a task's
+> provider or engine pin limits it to that pin; in Auto
+> permission mode, Claude models without Auto are left out; a verification run moves off the engine the
+> verified task last ran on when another candidate can take it. No candidate keeps the Agent's model
+> (`level: null`). The Opus-weekly step-down (§5) and the Codex `reasoningLevels` effort clamp went with the
+> old pick. `modelRoutingProviders` is still stored but no longer read. The account switch is now on unless
+> turned off. With it off, SubAgents are not routed either: a named model is used, anything else runs on
+> the parent's model. The per-Agent switch (`workspace.modelRouting`) and the per-Agent engine list are gone
+> too: the Agent settings page no longer shows them, and the server still accepts and returns both columns
+> but never reads them. While the account switch is on, every task run on every Agent is routed and the
+> decision is applied whenever it set a tier; there is no shadow mode any more. The text below describes the
+> P5 design as it was.
+
+> **「Agent 自己的引擎优先」的唯一例外（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md) §6.9）。** 挑选顺序是 `fresh ?? drawn ?? ownPick ?? 排序第一`：`drawn` 只在
+> 一次合格的首次运行（命令或证据验收、不是验证或 foreman 工作）的抽签落进 tier trial（1/10）或 own-tier exploration（1/5）
+> 的区间时存在。其余运行照旧。有订阅提供该模型时不用 key；探索只在格子不足 20 个样本时花 key，且不用快到上限的账号。
+
+### 6.1 A subscription behind pace takes the run first (owner, 2026-12-04, policy version 9)
+
+**The owner's decisions of 2026-12-04.** (1) A task run spends subscription quota that would otherwise reset unused
+before the Agent's own engine: a second exception to the own-engine rule of 2026-11-20, after the draw's (§6 note
+above, `model-tier-adaptive-design.md` §6.9). (2) The rule is read on **pace across the whole window**, not on the
+last 24 hours: a last-day rule comes too late to spend a week's quota, so a quota already well behind an even spend
+early in its week is spent from then on. Raised after a GPT-6.2 Sol review of the first plan (task 358awHayBsLzNQcszDGvg,
+cancelled), which found the quota data unfit for the rule; the plumbing below is what that review asked for. And on
+the same day: a run sent this way **counts as an adaptive-tier sample like any normal first run**, carrying a marker
+so it can be told apart later (`model-tier-adaptive-design.md` §3.1).
+
+**The reading.** Each candidate of a task run carries the reading of the one weekly or monthly quota its model spends
+on its account (`SubagentFallback.pace`, read with `SubagentRoutingInput.readPace`, which only `taskRunPool` sets):
+its id, the share used, its reset, its length and when the runner read it (`fetchedAt`). It is not the account's
+fullest window (`fullestWindow`), which mixes a 5-hour window's share with a week's reset: a 60%-used 5-hour window
+beside a 4%-used week reads 60%, while the pace reads the week at 4%. `engineState` gives every sign-in its weekly and
+monthly quotas (`longBuckets`, planUsage.ts) of the very account `sessions.create` would spend, named as account
+health names it (`runner:<id>:<engine>:<account>`); `modelLongBuckets` keeps the ones a model spends: on Claude the
+week and a family's own week (Opus, Sonnet, Fable); on Antigravity its Gemini week for a `gemini-` model, the
+third-party week for any other, a model's own group first; on Codex the primary or secondary window when it says it
+is a week or longer; on Kimi Code the week and both months; on Cursor CLI its included usage. Of those, the one least
+behind pace is the reading. `fullestWindow`, `nearLimit` and every gate stay what they were.
+
+**Behind pace.** A candidate is behind pace when it is a subscription on a sign-in (no pool, whose dispatch may spend a
+member other than the one read; no subscription token, which task dispatch does not read), its reading names the
+account dispatch spends, was read within 30 minutes (`PACE_READING_MAX_AGE_MS`), is of a weekly or monthly window
+with a reset ahead, the account is not near its limit and below `ENGINE_QUOTA_LIMIT`, and
+
+```
+deficit = (90 − used) − (time left / window length × 90)  ≥  PACE_MARGIN_POINTS = 20
+```
+
+Pace is measured against the 90% ceiling (`ENGINE_QUOTA_LIMIT`), where routing stops sending runs to an account, not
+against 100. The Agent's own credential is scored the same way; with no readable score it counts 0.
+
+**The diversion** (`paceDiversion` in `routeTaskRun`). `fresh` and the draw are worked out first, exactly as before,
+from the normal pick: a drawn run (trial, control or explore) is never diverted, so a trial's control arm is
+untouched. Then, only where the run would go to `ownPick`, and only on a task's first run (no work run before it: not
+a retry, a reopen, a follow-up turn or a resume, none of which is a CREATE with no history), the run goes to the
+candidate that serves the asked tier exactly, whose row is neither benched nor shown worse there, that is not suspect
+or due its trial, that is behind pace, and whose deficit exceeds the own credential's. Never for a pinned task
+(engine, provider or model), a verification, or a route no dispatch makes (the Suggested picker). Effort is the chosen
+row's at that tier. Among several: the furthest behind, then the soonest reset, then the router's order.
+
+**The cap.** An account takes at most one in two of the owner's **eligible first runs** in a rolling hour, counting
+the run being decided. An eligible first run is one that could have been sent this way, whether it was or stayed on
+the Agent's own engine: a dispatch's first run of a task, not pinned, not a verification, in neither arm of a draw
+(trial, control or explore); its decision carries `features.quotaPaceEligible`. An account may take the run while
+2 × the runs it was sent in the hour ≤ the eligible runs before this one: with one account behind pace the first
+eligible run goes to it, the second stays, the third goes, and so on; with two they take turns, and every eligible run
+leaves. Pinned runs, verifications and drawn runs count neither for nor against. Counted from `task_route_decision`,
+whose row is written when the run is assigned, so a run still running counts as much as one that ended; and, within
+one batch, from the runs the batch's reads have routed, kept or sent (`taskRouteReads().paceRuns`). No state is held
+in memory between dispatches. (Owner's reviewer, 2026-12-04: the share is of the runs that could be sent, not of the
+runs that were; a share of the runs that were would let a lone account take one run an hour.)
+
+**What it records and says.** `task_route_decision.features.quotaPace`: the account, provider, engine and model, the
+quota and its reading (share used, share of the window left, length, reset, when read), the deficit and the own
+credential's; and on every eligible first run, sent or kept, `features.quotaPaceEligible`, which the cap counts. No
+migration. The reason line: `Quota: antigravity Gemini is 25 points behind pace for its week (4% used,
+68% of the week left), so gemini-4-hydrogen runs before claude, this agent's own engine`. Settings → Model routing
+says how many task runs went this way in the period (`quotaPaceRuns` of `GET /tasks/model-routing/report`).
+
+**How it differs from the SubAgents' `wastesSoon`** (`docs/subagent-design.md` §4.2, owner 2026-11-19). `wastesSoon`
+lets another model of a tier take a SubAgent in Balance only when a weekly or monthly quota resets **within the last
+24 hours** (`SUBAGENT_WASTE_WINDOW_MS`) with room left, whatever its share; it reads the account's longest window's
+reset beside its fullest window's share. The pace rule reads one quota's own share and reset across the **whole**
+window, acts on a task's first run only, needs a fresh reading of the one account dispatch spends, and is capped per
+account. The SubAgent router is unchanged.
 
 契约 §7.4 R1–R4 定边界，这里定做法：
 
@@ -310,8 +458,8 @@ P5 实现的口径（`model-routing.ts` 的 `chooseEngine`，读取在 `task-rou
 
 | 列 | 类型 | 说明 |
 |---|---|---|
-| `model_routing`（`modelRouting`） | boolean，默认 false | Smart model selection 开关：true = 生效，false = 影子模式 |
-| `model_routing_providers`（`modelRoutingProviders`） | text[]，默认空数组 | owner 显式授权的其他引擎（P5）；空 = 只在本 Agent 的引擎内选档 |
+| `model_routing`（`modelRouting`） | boolean，默认 false | Former per-Agent switch (true = applied, false = shadow). No longer read since 2026-11-20: the account switch alone decides, and every routed run is applied |
+| `model_routing_providers`（`modelRoutingProviders`） | text[]，默认空数组 | Former per-Agent list of other engines (P5). No longer read since 2026-11-20 (§6) |
 
 两列都**只能通过用户 API 改**（`workspaces/dto.ts` + `workspaces.service.ts`），不进
 `runner-api/runner-agents.controller.ts` 的 `ORCHESTRATOR_WORKSPACE_CREATE_FIELDS` / sanitize：这是影响花费和引擎的开关，
@@ -328,9 +476,10 @@ agent 不能给自己打开（契约 §8.2）。
 | `task_id` | uuid，task 删除时级联 | |
 | `request_token` | text | 这次 run request 的 token：单次派发是租约上的 request token，批量是该项的 `TASK_RUN_TRIGGER.batch(press, task)` |
 | `session_id` | uuid，可空，**无外键** | plan 给出的会话 id。写决策时会话还不存在（与 `desired_session_id` 不带外键同理）；派发随后被拒的，它永远不会存在 |
-| `applied` | boolean | 是否用于派发：`modelRouting` 打开且定出了档位 |
+| `applied` | boolean | 是否用于派发：since 2026-11-20, whenever a tier was decided (the account switch is on, or there is no decision at all) |
 | `policy_version` | int | 档位表与规则的版本，第一版 1 |
-| `level` | text，**可空**，CHECK 只允许 S / M / L / XL | 定出的档位；不路由时为空 |
+| `level` | text，**可空**，CHECK 只允许 S / M / L / XL | 定出的档位（**要的**档）；不路由时为空 |
+| `pick_level` | text，**可空**，CHECK 只允许 S / M / L / XL（迁移 2194） | 选中的那一行自己的档（**跑在的**档）；要的档里没有能跑的时与 `level` 不同。失败升档从它起算（§3.3）。2194 之前的行、选中无档位默认模型、不路由时为空 |
 | `provider` | text | 选出的引擎；不路由时 = 基线 |
 | `model` | text，可空 | 选出的精确 id；不路由且基线没有 model 时为空（= 运行时默认） |
 | `effort` | text，可空 | 选出的 effort；不路由时 = 基线 |
@@ -373,6 +522,10 @@ agent 不能给自己打开（契约 §8.2）。
 - `lastRun.outcome` 取 `FAILED` / `ACCEPTANCE_FAILED` / `VERIFICATION_FAILED` / `SENT_BACK` / `OK` 之一（额度失败的运行被
   跳过，不会出现在这里，只计入 `quotaFailuresSkipped`）。
 - `escalatedFrom` 非空 = 这次因上次失败比上次高了一档（界面上的 ↑），不另设列；XL 封顶、档位没变时为空。
+
+**抽签运行的记录**（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md) §6.6、§6.12）：决策另有 `trial_arm`（`trial` / `control` / `explore`）与 `trial_row_id` 两列，
+`features` 里有 `tierSource`（探索运行另有 `tierExplore`）。`reasons` 里抽中的运行带 `[trial]` 或 `[explore]` 开头的一行；
+对照组不多写。因被证明较差而排后的行，在说明选中者为何排第一处点名（`… is below the other tier L models (…)`）。
 
 **`reasons` 的写法**：英文短句，按"档位从哪来 → 升档时上次的档位从哪来 → 引擎 → 约束"的顺序，一条一句；模型用目录里的
 `label`（Opus 5.5）称呼。页脚 "Policy v1 · decided Oct 3, 10:24 · a failure from a usage limit would not have moved the tier"
@@ -470,9 +623,9 @@ Run Now、`task_start` / `orbit task start`、依赖解锁、自动重跑、定�
 
 | 位置 | 改动 | 效果图 |
 |---|---|---|
-| Agent 设置页 | Worktree isolation 下面加 Smart model selection for tasks 开关（默认关，只有用户 API 能改）；P5 再加 Engines it may use，默认只勾本 Agent 的引擎 | Web §1 · iOS ③ |
-| 任务详情 · Details | 多一行 Suggested（No suggestion / S / M / L / XL，每档显示对应模型、effort 和一句说明），理由用灰字显示在下面；Assignee 开了智能选择时，Model 的占位文字是 ✦ Smart selection；在这里选定一个模型就是 pin，优先于建议 | Web §2 · iOS ① |
-| 任务详情 · Runs | 每行副标题加"模型 · effort · 档位"，档位标签 ✦ M，升档时 ✦ L ↑；点开看 Why（决策里的 `reasons` 加页脚）；Agent 没开启时多一行紫色影子提示 Smart selection would have picked … | Web §3 · iOS ①② |
+| Agent 设置页 | Removed 2026-11-20: no Smart model selection for tasks switch and no Engines it may use list; the Model line follows the account switch (Settings → General) alone | Web §1 · iOS ③ |
+| 任务详情 · Details | 多一行 Suggested（No suggestion / S / M / L / XL，每档显示对应模型、effort 和一句说明），理由用灰字显示在下面；账号开了智能选择时（since 2026-11-20 the account switch alone），Model 的占位文字是 ✦ Smart selection；在这里选定一个模型就是 pin，优先于建议 | Web §2 · iOS ① |
+| 任务详情 · Runs | 每行副标题加"模型 · effort · 档位"，档位标签 ✦ M，升档时 ✦ L ↑；点开看 Why（决策里的 `reasons` 加页脚）；Agent 没开启时多一行紫色影子提示 Smart selection would have picked …（no longer drawn for new runs since 2026-11-20: every routed run is applied） | Web §3 · iOS ①② |
 | 任务会话输入框 | 路由选出的任务会话，模型标签加 ✦ 和浅蓝底；下拉顶部说明为什么是它；在这里换模型只影响这一次运行，想固定去任务上 pin | Web §4 · iOS ④ |
 
 - 自己开的会话、没开启智能选择的任务会话，标签与今天完全一样。
@@ -525,6 +678,11 @@ model 一律取**实际运行**的（会话上首次 claim 之后的值）：生
 不因 `since` / `agentId` 截断而重新编号；第一次运行没有决策的任务只计运行级指标。
 验证 FAIL 用 verifier 的当前 `verdict` 和 `updated_at`，SEND_BACK 用 `decided_at`，归到判定时最近创建的工作运行；
 同一工作运行的多个失败信号只计一次。任务当前状态与完成判据从 task 读取，不把 SUCCEEDED 会话当作 DONE 任务。
+
+**Model tiers 的 Quality 列**（`docs/subagent-design.md` §7.1）也读这套一次通过口径，但不经过本报告接口：
+`taskFirstPassByModel` 按首次运行的 provider × engine × model 分组，只算近 90 天内首次运行的 DONE 任务，分母是完成数；
+额度和满载失败的运行（`limitFailure`，与上表 `averageFailureCount` 排除的是同一批）整条不计，既不算失败也不算一次运行。
+它只用于显示，路由不读。
 
 ### 10.2 开启节奏
 

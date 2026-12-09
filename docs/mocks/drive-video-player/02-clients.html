@@ -1,0 +1,247 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9eaee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:1760px;padding:40px;background:#f4f5f7}
+h1{font-size:30px;margin:0 0 6px}
+.sub{color:#646a73;font-size:16px;margin-bottom:28px;max-width:1320px;line-height:1.5}
+h2{font-size:21px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.n{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#1f2329;color:#fff;font-size:15px;align-items:center;justify-content:center}
+.sec{background:#fff;border-radius:14px;padding:24px;margin-bottom:24px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.row{display:flex;gap:28px;align-items:flex-start}
+.notes{font-size:15px;line-height:1.55;color:#373c43}
+.notes ul{padding-left:18px;margin:0 0 12px}
+.notes li{margin-bottom:8px}
+.notes h4{margin:0 0 6px;font-size:15px}
+.cap{font-size:13px;color:#646a73;margin:10px 2px 0;line-height:1.45;max-width:420px}
+.cap b{color:#1f2329}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #e6e8eb;padding:9px 10px;text-align:left;vertical-align:top;line-height:1.45}
+th{background:#f7f8fa;font-weight:600;color:#4e5359}
+td.p{font-weight:600;white-space:nowrap}
+.rec{background:#e8f7ee;color:#1a7f3c;font-size:12px;font-weight:600;border-radius:5px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.callout{font-size:14px;line-height:1.5;background:#fff8e6;border:1px solid #f5d48a;border-radius:10px;padding:12px 14px;color:#5c4a12}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;border-radius:4px;padding:0 4px}
+.drawn{font-size:12px;color:#8f959e;margin-bottom:10px}
+
+/* phone */
+.phone{width:300px;height:640px;border-radius:44px;background:#111;padding:10px;flex:none;position:relative;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.scr{width:100%;height:100%;border-radius:36px;overflow:hidden;position:relative;font-size:13px}
+.scr.light{background:#f2f2f7;color:#000}
+.scr.dark{background:#000;color:#fff}
+.island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:90px;height:26px;border-radius:14px;background:#000;z-index:3}
+.status{height:44px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:4px 14px 8px;font-size:15px}
+.nav .b{color:#0a84ff}
+.dark .nav .b{color:#fff}
+.boxp{margin:6px 14px;border-radius:12px;background:#fff;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#8e8e93;gap:6px}
+.glyph{width:46px;height:38px;border:3px solid #8e8e93;border-radius:7px;position:relative}
+.glyph:after{content:'';position:absolute;right:-13px;top:8px;border-left:11px solid #8e8e93;border-top:8px solid transparent;border-bottom:8px solid transparent}
+.fname{margin:12px 16px 2px;font-size:19px;font-weight:700}
+.facts{margin:0 16px 10px;color:#8e8e93;font-size:12px}
+.card{margin:0 14px 10px;background:#fff;border-radius:12px;padding:10px 12px;font-size:12px;color:#3a3a3c}
+.btns{display:flex;gap:8px;margin:0 14px}
+.btn{flex:1;text-align:center;padding:9px 0;border-radius:10px;font-size:13px;font-weight:600}
+.btn.o{background:#e5e5ea;color:#0a84ff}
+.btn.p{background:#0a84ff;color:#fff}
+.video{width:100%;display:block}
+.ctrl{position:absolute;left:12px;right:12px;bottom:34px;color:#fff;font-size:11px}
+.bar{height:4px;border-radius:2px;background:rgba(255,255,255,.35);margin:6px 0;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:38%;background:#fff;border-radius:2px}
+.ctrlrow{display:flex;justify-content:space-between;align-items:center}
+.playbig{font-size:26px}
+.unp{position:absolute;left:18px;right:18px;top:40%;transform:translateY(-50%);background:#1c1c1e;border-radius:16px;padding:16px;color:#fff}
+.unp h3{margin:0 0 6px;font-size:15px}
+.unp p{margin:0 0 12px;color:#aeaeb2;font-size:12px;line-height:1.4}
+.unp .btn{display:block;margin-top:8px}
+.pin{position:absolute;width:26px;height:26px;border-radius:50%;background:#f54a45;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 0 0 3px #fff;z-index:5}
+.top{position:absolute;top:50px;left:14px;right:14px;display:flex;justify-content:space-between;color:#fff;font-size:15px;z-index:2}
+
+/* android */
+.and .scr{border-radius:30px}
+.and .nav{font-size:17px}
+.and .btn.o{background:transparent;border:1px solid #79747e;color:#6750a4;border-radius:20px}
+.and .btn.p{background:#6750a4;border-radius:20px}
+.and .unp{background:#2b2930;border-radius:24px}
+.and .unp .btn.p{background:#d0bcff;color:#381e72}
+
+/* mac */
+.mac{width:900px;height:520px;border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.2);overflow:hidden;flex:none;font-size:13px;display:flex;flex-direction:column}
+.mbar{height:38px;background:#ececec;border-bottom:1px solid #d6d6d6;display:flex;align-items:center;padding:0 12px;gap:7px}
+.mbar i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.mbody{flex:1;display:flex}
+.mside{width:150px;background:#f3f3f3;border-right:1px solid #e1e1e1;padding:12px;color:#555;line-height:2}
+.mlist{flex:1;padding:10px 0}
+.mrow{display:flex;padding:6px 16px;gap:10px;align-items:center}
+.mrow.sel{background:#0a64d6;color:#fff}
+.mico{width:16px;height:13px;border:2px solid currentColor;border-radius:3px;opacity:.7}
+.mins{width:330px;border-left:1px solid #e1e1e1;padding:14px;background:#fafafa}
+.mprev{border-radius:8px;overflow:hidden;position:relative;background:#000}
+.mprev .ctrl{bottom:8px;left:8px;right:8px}
+.mname{font-weight:600;font-size:14px;margin:10px 0 2px}
+.mfacts{color:#888;font-size:12px;margin-bottom:10px;line-height:1.6}
+.mbtn{display:inline-block;border:1px solid #c8c8c8;border-radius:6px;padding:3px 10px;margin-right:6px;font-size:12px;background:#fff}
+
+/* browser */
+.web{width:900px;border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.2);overflow:hidden;flex:none}
+.wbar{height:36px;background:#e8e8ea;display:flex;align-items:center;padding:0 12px;gap:10px;font-size:12px;color:#555}
+.wurl{flex:1;background:#fff;border-radius:6px;padding:4px 10px}
+.whead{display:flex;justify-content:space-between;align-items:center;padding:12px 22px;border-bottom:1px solid #eee;font-size:13px}
+.wbody{padding:22px 60px 30px}
+.wbody h3{margin:0;font-size:22px}
+.wbody .sz{color:#888;font-size:13px;margin:4px 0 16px}
+.wvid{position:relative;border-radius:8px;overflow:hidden;background:#000}
+.wbtn{border:1px solid #d0d3d6;border-radius:6px;padding:4px 10px}
+</style></head>
+<body><div class="board">
+<h1>Drive · playing a video on iPhone, Mac, Android and a shared link</h1>
+<div class="sub">The web console plays videos since board 01 (deployed in fe2a39fc55). The other clients don't yet: on iPhone, Mac and Android an episode shows its icon and Download, and a shared link to one offers only Download. The server half is done: any client can ask for a 6-hour play link that streams in ranges with the video's own type. Below: one proposal per client, what each can and can't play, and four decisions. <b>The phone and Mac frames are drawn, not screenshots</b>. Real before and after shots come with the build.</div>
+
+<div class="sec"><h2><span class="n">1</span>What each player can play</h2>
+<div class="row">
+<table style="width:980px;flex:none">
+<tr><th>Client</th><th>Player</th><th>.mp4 .m4v .mov</th><th>.webm</th><th>.mkv</th></tr>
+<tr><td class="p">iPhone, iPad</td><td>AVPlayer (Apple's own)</td><td>plays</td><td>no</td><td>no</td></tr>
+<tr><td class="p">Mac app</td><td>AVPlayer</td><td>plays</td><td>no</td><td>no</td></tr>
+<tr><td class="p">Android</td><td>Media3 ExoPlayer (Google's own library, ~1.5 MB)</td><td>plays</td><td>plays</td><td>plays (H.264, HEVC where the phone decodes it)</td></tr>
+<tr><td class="p">Shared link page</td><td>the visitor's browser, as on the console</td><td>plays</td><td>plays</td><td>Chrome, Edge, Firefox: plays. Safari, iPhone: no</td></tr>
+</table>
+<div class="notes"><ul>
+<li>Measured 12-02 on the Mac: Chrome 158 played H.264, HEVC and FLAC-audio .mkv. Safari 27.2 refused every .mkv. AVPlayer reads no Matroska at all.</li>
+<li>So on Apple's clients most episodes in an .mkv will show the "can't play" card. Q1 asks what that card offers.</li>
+</ul></div>
+</div></div>
+
+<div class="sec"><h2><span class="n">2</span>iPhone and iPad: a video opens full screen and plays<span class="rec">recommended</span></h2>
+<div class="row">
+  <div><div class="drawn">Today (drawn)</div>
+  <div class="phone"><div class="scr light"><div class="island"></div><div class="status"></div>
+    <div class="nav"><span class="b">‹ Video</span><span class="b">⇪ &nbsp;⋯</span></div>
+    <div class="boxp"><div class="glyph"></div></div>
+    <div class="fname">Episode 02.mp4</div><div class="facts">48 MB · Video · You · Nov 24</div>
+    <div class="card">Written by you · Nov 24</div>
+    <div class="btns"><div class="btn o">Download</div><div class="btn p">Share link…</div></div>
+  </div></div>
+  <div class="cap"><b>Today.</b> The video's page has an icon where a preview goes, and Download.</div></div>
+
+  <div><div class="drawn">Proposed (drawn)</div>
+  <div class="phone"><div class="scr dark"><div class="island"></div>
+    <div class="top"><span>✕</span><span>ⓘ &nbsp; ⇪ &nbsp; ⋯</span></div>
+    <div style="position:absolute;top:50%;transform:translateY(-50%);width:100%"><img class="video" src="img/frame.jpg"></div>
+    <div class="ctrl"><div style="font-weight:600;font-size:13px">Episode 02.mp4</div><div class="bar"><i></i></div>
+      <div class="ctrlrow"><span>2:31</span><span class="playbig">⏸</span><span>−4:12</span></div></div>
+    <div class="pin" style="top:120px;right:20px">A</div>
+  </div></div>
+  <div class="cap"><b>Proposed.</b> Like a picture (board 05-ios-picture-viewer): black, full screen, with Apple's own player controls (seek, AirPlay, picture-in-picture, full rotation). ⓘ shows the details as for a picture. Swipe down closes it.</div></div>
+
+  <div><div class="drawn">An .mkv or .webm (drawn)</div>
+  <div class="phone"><div class="scr dark"><div class="island"></div>
+    <div class="top"><span>✕</span><span>ⓘ &nbsp; ⇪ &nbsp; ⋯</span></div>
+    <div class="unp"><h3>iPhone can't play this video</h3><p>It's an .mkv file. Open it in a player app such as VLC or Infuse, or download it.</p>
+      <div class="btn p">Open in…</div><div class="btn o" style="background:#3a3a3c;color:#fff">Download (842 MB)</div></div>
+    <div class="pin" style="top:250px;right:8px">Q1</div>
+  </div></div>
+  <div class="cap"><b>One it can't play.</b> Says why before trying. <b>Open in…</b> is the share sheet, so a player app you have (VLC, Infuse) streams it from the play link without saving it first.</div></div>
+
+  <div class="notes" style="flex:1">
+    <h4>How it works</h4>
+    <ul>
+      <li>The app asks for the play link and hands it to AVPlayer, which streams in ranges. Nothing downloads first.</li>
+      <li>Sound plays with the silent switch on, as for any video app, and stops when you leave the page.</li>
+      <li>On iPad the same, full screen.</li>
+    </ul>
+    <h4>Files touched</h4>
+    <p style="margin:0"><code>OrbitKit/App/DriveLogic.swift</code> (a <code>.video</code> preview kind), <code>DriveModel.swift</code> (the play link), <code>DrivePhoneViews.swift</code> (a video viewer beside the picture viewer), plus OrbitKit tests.</p>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">3</span>Mac app: the inspector plays it, and its full-screen button makes it big<span class="rec">recommended</span></h2>
+<div class="row">
+  <div><div class="drawn">Proposed (drawn)</div>
+  <div class="mac"><div class="mbar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:14px;font-weight:600">Drive › Video</span></div>
+   <div class="mbody"><div class="mside">Drive<br>App Store<br>Books<br>Scratch<br><b>Video</b></div>
+    <div class="mlist">
+      <div class="mrow"><span class="mico"></span>Episode 01.mkv<span style="margin-left:auto;opacity:.6">883 MB</span></div>
+      <div class="mrow sel"><span class="mico"></span>Episode 02.mp4<span style="margin-left:auto;opacity:.8">48 MB</span></div>
+      <div class="mrow"><span class="mico"></span>Episode 03.mkv<span style="margin-left:auto;opacity:.6">901 MB</span></div>
+    </div>
+    <div class="mins"><div class="mprev"><img class="video" src="img/frame.jpg"><div class="ctrl"><div class="bar"><i></i></div><div class="ctrlrow"><span>▶︎ 2:31</span><span>⛶</span></div></div></div>
+      <div class="mname">Episode 02.mp4</div><div class="mfacts">Video · 48 MB<br>Written by you · Nov 24</div>
+      <span class="mbtn">Download</span><span class="mbtn">Share link…</span></div>
+   </div></div>
+   <div class="cap" style="max-width:880px"><b>Proposed.</b> Where the inspector draws a picture today, a video gets AVKit's own player: play, seek, volume, and ⛶ to fill the screen. Space plays and pauses while the list has focus. An .mkv shows the same card as the iPhone, with <b>Open in…</b> offering IINA or VLC if installed.</div></div>
+  <div class="notes" style="flex:1">
+    <h4>Why the inspector, not a window like the web's viewer</h4>
+    <ul>
+      <li>On the Mac a picture also shows in the inspector, not a separate viewer. Keeping videos there follows the Mac's own Drive, and the full-screen button covers watching an episode.</li>
+      <li>Q3 asks if you want a viewer window instead, closer to the web.</li>
+    </ul>
+    <h4>Files touched</h4>
+    <p style="margin:0"><code>DriveViews.swift</code> (<code>DrivePreviewBox</code> gets a video case), shared OrbitKit logic from ②.</p>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">4</span>Android: a video opens full screen and plays, .mkv included<span class="rec">recommended</span></h2>
+<div class="row">
+  <div class="and"><div class="drawn">Today (drawn)</div>
+  <div class="phone"><div class="scr light" style="background:#fef7ff"><div class="status"></div>
+    <div class="nav"><span>←&nbsp; Episode 01.mkv</span><span>⋮</span></div>
+    <div class="boxp" style="background:#f3edf7"><div class="glyph"></div><div style="font-size:12px">No preview for this kind of file.</div></div>
+    <div class="facts" style="margin-top:12px">Video · 842 MB</div>
+    <div class="btns"><div class="btn o">Download</div><div class="btn p">Share link…</div></div>
+  </div></div>
+  <div class="cap"><b>Today.</b> "No preview for this kind of file."</div></div>
+
+  <div class="and"><div class="drawn">Proposed (drawn)</div>
+  <div class="phone"><div class="scr dark"><div class="status"></div>
+    <div class="top" style="top:30px"><span>←&nbsp; Episode 01.mkv</span><span>ⓘ &nbsp;⋮</span></div>
+    <div style="position:absolute;top:50%;transform:translateY(-50%);width:100%"><img class="video" src="img/frame.jpg"></div>
+    <div class="ctrl"><div class="bar"><i></i></div><div class="ctrlrow"><span>2:31 / 23:56</span><span class="playbig">⏸</span><span>⛶</span></div></div>
+    <div class="pin" style="top:300px;right:20px">Q2</div>
+  </div></div>
+  <div class="cap"><b>Proposed.</b> Full screen on black, with Media3's player controls. Turning the phone sideways fills the screen. It reads .mkv itself, so your episodes play here.</div></div>
+
+  <div class="notes" style="flex:1">
+    <ul>
+      <li>Same as the iPhone otherwise: the play link streams, ⓘ shows details, back closes it and stops the sound.</li>
+      <li>A file whose codec the phone can't decode (rare: an old phone and HEVC, say) shows the card with <b>Open with…</b> and Download.</li>
+      <li>Media3 adds about 1.5 MB to the app. Q2's B instead hands every video to another app (the phone's gallery or VLC) and adds nothing, but you leave Orbit to watch.</li>
+    </ul>
+    <h4>Files touched</h4>
+    <p style="margin:0"><code>app/build.gradle.kts</code> and the version catalog (Media3), <code>DriveFilePage.kt</code> (a video page), <code>core/drive/DriveApi.kt</code> and <code>DriveLogic.kt</code> (the play link, a VIDEO preview), plus core tests.</p>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">5</span>A shared link to a video plays on its page<span class="rec">recommended</span></h2>
+<div class="row">
+  <div><div class="drawn">Proposed (drawn over the real page's layout)</div>
+  <div class="web"><div class="wbar"><span>● ● ●</span><span class="wurl">orbitd.io/s/••••••••</span></div>
+    <div class="whead"><span><b>Orbit</b> · Episode 02.mp4</span><span class="wbtn">⤓ Download</span></div>
+    <div class="wbody"><h3>Episode 02.mp4</h3><div class="sz">48 MB</div>
+      <div class="wvid"><img class="video" src="img/frame.jpg"><div class="ctrl" style="bottom:10px"><div class="bar"><i></i></div><div class="ctrlrow"><span>▶ 2:31 / 23:56</span><span>🔊 ⛶</span></div></div></div>
+    </div></div>
+  <div class="cap" style="max-width:880px"><b>Proposed.</b> A visitor with the link sees the video and plays it in their browser, as a picture or a PDF shows today. In a browser that can't play it (an .mkv in Safari) the player is replaced by "This browser can't play this video. Download it to watch it." The bytes are the version the link was made for, streamed in ranges.</div></div>
+  <div class="notes" style="flex:1">
+    <ul>
+      <li>The share link's content route already answers ranges. It only needs to send the video's own type instead of <code>application/octet-stream</code>, and the page needs a video case.</li>
+      <li>Opening the page counts one view of the link, as today. Playing adds none.</li>
+      <li>Same Cloudflare caveat as board 01: a shared episode watched by many people is routine video traffic through orbitd.io.</li>
+    </ul>
+    <h4>Files touched</h4>
+    <p style="margin:0"><code>apiserver/src/shared/shared.controller.ts</code> (video types, a <code>video</code> flag), <code>web/src/pages/SharedDriveFilePage.tsx</code> and <code>.css</code>, plus a pg spec and a page test.</p>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">6</span>For you to decide</h2>
+<table>
+<tr><th style="width:260px">Question</th><th>A</th><th>B</th><th>C</th></tr>
+<tr><td class="p">Q1 · iPhone and Mac, an .mkv or .webm</td><td>The card: "can't play this video", with <b>Open in…</b> (VLC, Infuse, IINA) and Download <span class="rec">recommended</span></td><td>Build a Matroska player into the app (VLCKit): plays .mkv in Orbit, but adds about 40 MB to the app and an LGPL library to ship</td><td>A, plus "Make an MP4 copy" by an agent, as its own task (board 01 Q2 B)</td></tr>
+<tr><td class="p">Q2 · Android's player</td><td>Media3 ExoPlayer in the app, full screen, .mkv included <span class="rec">recommended</span></td><td>Hand every video to another app with the play link (no new library; you leave Orbit to watch)</td><td></td></tr>
+<tr><td class="p">Q3 · Where the Mac plays it</td><td>In the inspector, with the player's full-screen button <span class="rec">recommended</span></td><td>A viewer window like the web's, with ←/→ to the next file</td><td></td></tr>
+<tr><td class="p">Q4 · Shared links to a video</td><td>Play on the link's page <span class="rec">recommended</span></td><td>Download only, as today</td><td></td></tr>
+</table>
+<div class="callout" style="margin-top:16px"><b>Order of work once you choose:</b> the shared link page and the server change first (smallest, web only), then Android, then iPhone and Mac together (they share OrbitKit). Each ships with real before and after screenshots: the Android emulator here, and the iOS Simulator and Mac app on the Mac mini.</div>
+</div>
+
+</div></body></html>

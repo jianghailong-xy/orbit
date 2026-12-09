@@ -3,12 +3,17 @@ package io.orbitd.android
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -24,6 +29,7 @@ import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A05-3 (iOS d2858a5e8): the session page's ⋯ in the bar replaces its Share button — Share… / Copy Link; Rename… /
  * Pin / Move… / Tags…; Open Task or Open Project for a session one of them runs; Complete Session or Move to Open; Move
@@ -32,6 +38,7 @@ import org.robolectric.annotation.Config
  * Android's own Session details showed, and that item is gone. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = NavShellApplication::class, qualifiers = "w411dp-h891dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionMenuTest {
     @get:Rule(order = 0)
@@ -42,7 +49,7 @@ class SessionMenuTest {
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
-    @Before fun start() = NavShell.reset()
+    @Before fun start() { NavShell.reset(); io.orbitd.android.directory.CompleteAsk.dismiss() }
 
     @Test fun aTasksOpenSessionOffersIosItemsInIosOrder() {
         NavShell.ended = setOf(NavShell.SESSION)
@@ -156,6 +163,79 @@ class SessionMenuTest {
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("toast"))).assertExists()
     }
 
+    /** Complete asks first when the session has a question waiting on the owner (web `COMPLETE_WITH_QUESTIONS_COPY`). */
+    private fun ask(kind: String = "DECISION", state: String = "PENDING") {
+        val request = """{"id":"34Question0000000001","kind":"$kind","state":"$state","title":"Which?","askedBySessionId":"${NavShell.PLAIN}",
+            "createdAt":"2026-11-28T00:00:00Z","expiresAt":null}"""
+        NavShell.routes = { api ->
+            if (api.path == listOf("owner-requests")) io.orbitd.android.core.net.ApiResponse(200, """{"requests":[$request]}""".encodeToByteArray()) else null
+        }
+    }
+    /** The Open owner-request list the app keeps read, as Complete counts from it. */
+    private fun askLoaded() {
+        // Complete counts from the store of the handle signed in when it is pressed, and a sign-in can hand over a new handle
+        // after the first: read the current one on every poll, and load its list if nothing has yet. The store reads on the
+        // app's Main scope, so drain the paused main looper while waiting, or the read can sit queued past the wait.
+        var asked: io.orbitd.android.cards.OwnerRequestStore? = null
+        await {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val handle = (app().session.state.value as? AuthState.SignedIn)?.handle ?: return@await false
+            val store = io.orbitd.android.cards.OwnerRequestStore.of(app().session, handle, app().processScope)
+            if (asked !== store) { asked = store; store.load(io.orbitd.android.cards.OwnerRequestStore.OPEN) }
+            store.questionsCompleteEnds(NavShell.PLAIN).isNotEmpty() ||
+                store.state.value.lists.containsKey(io.orbitd.android.cards.OwnerRequestStore.OPEN)
+        }
+    }
+    private fun completeBodies() = NavShell.bodies.filter { it.first == "POST sessions/${NavShell.PLAIN}/complete" }.map { it.second }
+
+    /** [await] for the Complete-asks-first cases, saying on a timeout which wait it was and where Complete stood. */
+    private fun awaitAsk(what: String, condition: () -> Boolean) {
+        try { await(condition) } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+            val handle = (app().session.state.value as? AuthState.SignedIn)?.handle
+            val waiting = handle?.let { io.orbitd.android.cards.OwnerRequestStore.of(app().session, it, app().processScope).questionsCompleteEnds(NavShell.PLAIN).size }
+            throw AssertionError("timed out waiting for $what: dialog=${io.orbitd.android.directory.CompleteAsk.ask.value != null} " +
+                "waiting=$waiting completeBodies=${completeBodies()} lifecycle=${NavShell.lifecycle[NavShell.PLAIN]}", timeout)
+        }
+    }
+
+    @Test fun aWaitingQuestionOpensTheConfirmationInsteadOfCompleting() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("This session has a question waiting on you").assertExists()
+        compose.onNodeWithText("Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.").assertExists()
+        assertTrue(completeBodies().isEmpty())
+    }
+
+    @Test fun completeAndWithdrawSendsTheFlagAndTheSessionLeavesOpen() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Complete and withdraw").performClick()
+        awaitAsk("the Complete request") { completeBodies().isNotEmpty() }
+        assertEquals(listOf("""{"withdrawPendingQuestions":true}"""), completeBodies())
+        awaitAsk("the session page to close") { compose.onAllNodesWithTag("transcript-list").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun keepItOpenSendsNothing() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Keep it open").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isEmpty())
+        assertTrue(completeBodies().isEmpty())
+        assertEquals("OPEN", NavShell.lifecycle[NavShell.PLAIN])
+    }
+
+    @Test fun aScheduleCardIsNotAQuestionAndCompleteSendsTheUnchangedRequest() {
+        ask(kind = "SCHEDULE_FAILED"); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the Complete request") { completeBodies().isNotEmpty() }
+        assertEquals(listOf(""), completeBodies())
+        assertTrue(compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isEmpty())
+    }
+
     /** A05-9 (iOS 62b7009ca `deleteSession` → `dropIfOpen` on the tap): Move to Trash takes the page away on the press, before the
      * server has answered; the toast follows the answer. */
     @Test fun movingToTrashFromTheMenuLeavesThePageOnThePress() {
@@ -170,6 +250,71 @@ class SessionMenuTest {
         answer.complete(Unit)
         await { compose.onAllNodes(hasText("Moved to Trash") and hasAnyAncestor(hasTestTag("toast"))).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("toast"))).assertExists()
+    }
+
+    /** iOS floating menu geometry: 250–280 dp card width and extra vertical spacing across section dividers. */
+    @Test fun sessionMenuMatchesIosCardSizingAndDividersLight() {
+        NavShell.running = setOf(NavShell.SESSION)
+        signIn(); open("orbit-session:${NavShell.SESSION}")
+        menu()
+        val density = compose.activity.resources.displayMetrics.density
+        val menuBounds = compose.onNodeWithTag("session-menu").fetchSemanticsNode().boundsInRoot
+        val widthDp = menuBounds.width / density
+        assertTrue("menu width $widthDp dp should be in 250..280 dp", widthDp in 249.5f..281f)
+
+        val shareBounds = item("Share…").fetchSemanticsNode().boundsInRoot
+        val copyBounds = item("Copy Link").fetchSemanticsNode().boundsInRoot
+        val renameBounds = item("Rename…").fetchSemanticsNode().boundsInRoot
+        val completeBounds = item("Complete Session").fetchSemanticsNode().boundsInRoot
+        val trashBounds = item("Move to Trash").fetchSemanticsNode().boundsInRoot
+        val normalGap = copyBounds.top - shareBounds.bottom
+        val shareToRenameGap = renameBounds.top - copyBounds.bottom
+        val completeToTrashGap = trashBounds.top - completeBounds.bottom
+        assertTrue("expected divider gap ($shareToRenameGap) > normal row gap ($normalGap)", shareToRenameGap > normalGap + 4f)
+        assertTrue("expected destructive divider gap ($completeToTrashGap) > normal row gap ($normalGap)", completeToTrashGap > normalGap + 4f)
+        capture("session-menu-light")
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun sessionMenuMatchesIosCardDark() {
+        NavShell.running = setOf(NavShell.SESSION)
+        signIn(); open("orbit-session:${NavShell.SESSION}")
+        menu()
+        val density = compose.activity.resources.displayMetrics.density
+        val widthDp = compose.onNodeWithTag("session-menu").fetchSemanticsNode().boundsInRoot.width / density
+        assertTrue("menu width $widthDp dp should be in 250..280 dp", widthDp in 249.5f..281f)
+        capture("session-menu-dark")
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        view.draw(canvas)
+        // Composite open popup windows (the DropdownMenu) over the activity window at their screen coordinates.
+        runCatching {
+            val wmg = Class.forName("android.view.WindowManagerGlobal")
+            val inst = wmg.getMethod("getInstance").invoke(null)
+            val views = wmg.getDeclaredField("mViews").apply { isAccessible = true }.get(inst) as List<*>
+            val baseLoc = IntArray(2).also { view.getLocationOnScreen(it) }
+            for (v in views) {
+                val root = v as? View ?: continue
+                if (root === view || root.visibility != View.VISIBLE || root.width <= 0 || root.height <= 0) continue
+                val loc = IntArray(2).also { root.getLocationOnScreen(it) }
+                val lp = root.layoutParams as? WindowManager.LayoutParams
+                val dx = if (loc[0] != 0 || loc[1] != 0) loc[0] - baseLoc[0] else (lp?.x ?: 0)
+                val dy = if (loc[0] != 0 || loc[1] != 0) loc[1] - baseLoc[1] else (lp?.y ?: 0)
+                canvas.save()
+                canvas.translate(dx.toFloat(), dy.toFloat())
+                root.draw(canvas)
+                canvas.restore()
+            }
+        }
+        val out = File(System.getProperty("user.dir"), "build/evidence/session-menu").also { it.mkdirs() }
+        val file = File(out, "$name.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("$name was empty", file.length() > 0)
     }
 
     private fun menu() {

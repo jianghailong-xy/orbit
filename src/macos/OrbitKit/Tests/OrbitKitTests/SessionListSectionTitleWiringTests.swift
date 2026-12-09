@@ -35,13 +35,13 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
     }
 
     /// Every titled section the session list draws goes through `TitledListSection` — the recency
-    /// buckets, the Pinned title that folds, the tag buckets and the search hits'.
+    /// buckets, the Pinned and Needs you titles that fold, the tag buckets and the search hits'.
     func testEverySessionListSectionTitleDrawsThroughTitledSection() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         XCTAssertTrue(agents.contains("} title: {\n                Text(section.title).textCase(nil)"),
                       "a recency bucket's title")
-        XCTAssertTrue(agents.contains("} title: {\n                pinnedSectionHeader(section.title)"),
-                      "the folding Pinned title")
+        XCTAssertTrue(agents.contains("} title: {\n                foldSectionHeader(section.title, folded: folded)"),
+                      "the folding Pinned and Needs you titles")
         XCTAssertTrue(agents.contains("} title: {\n            tagSectionHeader(section.tag)"),
                       "grouped-by-tag headings")
         XCTAssertTrue(agents.contains("} title: {\n            Text(contentSearched"),
@@ -50,10 +50,11 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
                        "no title draws on a pinned band of its own any more")
     }
 
-    /// On iOS the title is the section's first row, not its header, so it scrolls away with its rows
-    /// instead of pinning under the title bar (the owner, 2026-11-16). The row is not selectable and
-    /// draws no separator; the Mac keeps the system header.
-    func testOnIOSTheTitleIsARowThatScrollsAway() throws {
+    /// On both iOS and macOS the title is the section's first row, not a `Section` header, so
+    /// Pinned and date headings scroll away with their rows instead of sticking to the top of the
+    /// plain list (matching web's `SessionListWindow`). The title row is not selectable, draws no
+    /// separator, and keeps heading semantics for VoiceOver.
+    func testTheTitleIsARowThatScrollsAwayOnIOSAndMac() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let start = try XCTUnwrap(agents.range(of: "struct TitledListSection"),
                                   "the titled-section view is gone; these checks follow it")
@@ -62,11 +63,18 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
         let parts = helper.components(separatedBy: "#else")
         XCTAssertEqual(parts.count, 2, "one iOS branch and one Mac branch")
         let ios = parts[0], mac = parts[1]
-        XCTAssertFalse(ios.contains("header:"), "a header pins in a plain list; on iOS the title is a row")
-        XCTAssertTrue(ios.contains(".selectionDisabled()"), "the title row can't be selected")
-        XCTAssertTrue(ios.contains(".listRowSeparator(.hidden)"), "nor draws a separator")
-        XCTAssertTrue(ios.contains(".accessibilityAddTraits(.isHeader)"), "VoiceOver still reads it as a heading")
-        XCTAssertTrue(mac.contains("header:"), "the Mac keeps its section header")
+        for (platform, branch) in [("iOS", ios), ("macOS", mac)] {
+            XCTAssertFalse(branch.contains("header:"),
+                           "a header pins in a plain list; on \(platform) the title must be a row")
+            XCTAssertTrue(branch.contains(".selectionDisabled()"),
+                          "on \(platform) the title row can't be selected")
+            XCTAssertTrue(branch.contains(".listRowSeparator(.hidden)"),
+                          "on \(platform) the title row draws no separator")
+            XCTAssertTrue(branch.contains(".accessibilityAddTraits(.isHeader)"),
+                          "on \(platform) VoiceOver still reads it as a heading")
+        }
+        XCTAssertFalse(mac.contains("Section {"),
+                       "on macOS List(.plain), even a headerless Section emits a floating AppKit group row")
     }
 
     /// A folder's page draws its sections the way the workspace list does: every title through
@@ -76,8 +84,8 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
         XCTAssertFalse(page.contains("} header: {"), "no section on the folder page keeps a pinned header")
         XCTAssertTrue(page.contains("} title: {\n                Text(section.title).textCase(nil)"),
                       "a recency bucket's title")
-        XCTAssertTrue(page.contains("} title: {\n                pinnedSectionHeader(section.title)"),
-                      "the folding Pinned title")
+        XCTAssertTrue(page.contains("} title: {\n                foldSectionHeader(section.title, folded: folded)"),
+                      "the folding Pinned and Needs you titles")
         XCTAssertTrue(page.contains("} title: {\n            Text(contentSearched"), "the search hits' heading")
         XCTAssertTrue(page.contains(".softTopEdgeEffect()"), "and meets the title area on its soft edge")
     }

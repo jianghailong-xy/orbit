@@ -296,6 +296,21 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(place(uuidURL), [pageRef(.task, taskID, uuidURL, uuid: taskUUID)])
     }
 
+    /// The link `orbit register` prints opens the app's approve sheet on its code — this server's only.
+    func testAnEnrollLinkNamesItsCode() {
+        func code(_ url: String) -> String? { OrbitLinkParser.enrollCode(forPageURL: url, host: host) }
+        XCTAssertEqual(code("https://orbitd.io/enroll?code=MY5C2-F8HSW"), "MY5C2-F8HSW")
+        XCTAssertEqual(code("https://orbitd.io/enroll/?code=my5c2f8hsw"), "MY5C2-F8HSW")
+        XCTAssertEqual(code("https://orbitd.io:443/enroll?x=1&code=MY5C2-F8HSW#top"), "MY5C2-F8HSW")
+        XCTAssertNil(code("https://example.com/enroll?code=MY5C2-F8HSW"))
+        XCTAssertNil(code("https://orbitd.io:8443/enroll?code=MY5C2-F8HSW"))
+        XCTAssertNil(code("https://orbitd.io/enroll?code=MY5C2"))
+        XCTAssertNil(code("https://orbitd.io/enroll"))
+        XCTAssertNil(code("https://orbitd.io/x/enroll?code=MY5C2-F8HSW"))
+        // An enroll page is not an object: no card is drawn for it.
+        XCTAssertNil(OrbitLinkParser.target(forPageURL: "https://orbitd.io/enroll?code=MY5C2-F8HSW", host: host))
+    }
+
     func testEveryPagePathThatNamesAnObject() {
         for (path, kind, id, uuid) in [("tasks", OrbitLinkKind.task, taskID, taskUUID),
                                        ("sessions", .session, sessionID, sessionUUID),
@@ -377,13 +392,137 @@ final class OrbitLinkTests: XCTestCase {
                            [.card(OrbitLinkRef(target: target,
                                                source: .reference("orbit-\(kind.rawValue):\(listID)")))])
         }
-        for text in ["[x](orbit-attachment:\(taskID))", "[x](orbit-task:)", "[x](orbit-task:abc-def)",
+        for text in ["[x](orbit-attachment:\(taskID))", "[x](orbit-drive:\(taskID))", "[x](orbit-task:)", "[x](orbit-task:abc-def)",
                      "[x](https://orbitd.io/tasks/\(taskID))"] {
             XCTAssertEqual(place(text), [paragraph(text)], "should have stayed as it was: \(text)")
         }
     }
 
     // MARK: what the four cards say
+
+    /// A task run stored SUCCEEDED is one whose task ended done, which the owner's board words "Finished";
+    /// the other runs keep their words.
+    func testTheTaskCardWordsAFinishedRunFinished() throws {
+        func line(_ state: String) throws -> String {
+            let json = """
+            {"kind":"task","id":"\(taskID)","state":"ok","task":{
+              "title":"T","status":"DONE","running":false,"queued":false,"runs":1,
+              "lastRun":{"status":"\(state)","runState":"\(state)","numTurns":3,"endedAt":null},
+              "updatedAt":null}}
+            """
+            let content = OrbitLinkCardContent.preview(
+                ref(.task, taskUUID, .pageURL("https://orbitd.io/tasks/\(taskID)")),
+                try preview(json), host: host, now: now)
+            return content.lines.last?.text ?? ""
+        }
+        XCTAssertTrue(try line("SUCCEEDED").contains("last Finished, 3 turns"))
+        XCTAssertTrue(try line("FAILED").contains("last Failed, 3 turns"))
+    }
+
+    // MARK: tasks as two-line cards and as one list (docs/mocks/task-link-card/board.png, B)
+
+    private func taskContent(_ title: String, status: String = "DONE", project: String? = "P",
+                             runs: Int = 1, turns: Int = 191, runnable: Bool? = nil,
+                             running: Bool = false) throws -> OrbitLinkCardContent {
+        let projectJSON = project.map { #"{"id":"\#(projectID)","title":"\#($0)"}"# } ?? "null"
+        let lastRun = runs > 0
+            ? #"{"status":"SUCCEEDED","runState":"SUCCEEDED","numTurns":\#(turns),"endedAt":"2026-09-23T12:16:00.000Z"}"#
+            : "null"
+        let json = """
+        {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"\(title)","status":"\(status)",
+          "running":\(running),"queued":false,"project":\(projectJSON),"assignee":{"id":"w","name":"orbit-ws01"},
+          "runs":\(runs),"lastRun":\(lastRun),"updatedAt":"2026-09-23T12:16:00.000Z"\(runnable.map { #","runnable":\#($0)"# } ?? "")}}
+        """
+        return OrbitLinkCardContent.preview(ref(.task, taskUUID, .reference("orbit-task:\(taskID)")),
+                                            try preview(json), host: host, now: now)
+    }
+
+    /// A task that has been read carries its row: the state, the title, and the facts its two lines say.
+    func testATaskCarriesItsRow() throws {
+        let row = try XCTUnwrap(try taskContent("Server: reclaim").taskRow)
+        XCTAssertEqual(row.title, "Server: reclaim")
+        XCTAssertEqual(row.pill, TaskPill(kind: .done, label: "Done"))
+        XCTAssertEqual(row.facts, "orbit-ws01 · 1 run · last Finished, 191 turns")
+        XCTAssertEqual(row.time, "44m ago")
+        XCTAssertEqual(row.cardLine, "P · orbit-ws01 · 1 run · last Finished, 191 turns · 44m ago")
+        XCTAssertEqual(row.rowLine(sharedProject: true), "orbit-ws01 · 1 run · last Finished, 191 turns")
+        XCTAssertEqual(row.rowLine(sharedProject: false), "P · orbit-ws01 · 1 run · last Finished, 191 turns")
+        // No project, and nothing run: the line says only what there is.
+        let bare = try XCTUnwrap(try taskContent("t", status: "OPEN", project: nil, runs: 0).taskRow)
+        XCTAssertEqual(bare.cardLine, "orbit-ws01 · never run · 44m ago")
+        XCTAssertEqual(bare.pill, TaskPill(kind: .open, label: "Open"))
+        // Only a task that has been read has one.
+        XCTAssertNil(OrbitLinkCardContent.loading(ref(.task, taskUUID, .reference("orbit-task:\(taskID)")), host: host).taskRow)
+    }
+
+    /// A task the server would start now offers Run, a failed one Retry; nothing else offers either —
+    /// the Tasks list's row rule, from the server's own `runnable`.
+    func testATaskOffersRunWhereTheServerWouldStartIt() throws {
+        let open = try XCTUnwrap(try taskContent("t", status: "OPEN", runnable: true).taskRow)
+        XCTAssertTrue(open.startable)
+        XCTAssertEqual(open.runLabel, "Run")
+        let failed = try XCTUnwrap(try taskContent("t", status: "FAILED", runnable: true).taskRow)
+        XCTAssertTrue(failed.startable)
+        XCTAssertEqual(failed.runLabel, "Retry")
+        for (status, runnable, running) in [("OPEN", false, false), ("OPEN", true, true), ("DONE", true, false)] {
+            let row = try XCTUnwrap(try taskContent("t", status: status, runnable: runnable, running: running).taskRow)
+            XCTAssertFalse(row.startable, "\(status) runnable=\(runnable) running=\(running)")
+        }
+        // An older server says nothing, and gets no button.
+        XCTAssertFalse(try XCTUnwrap(try taskContent("t", status: "OPEN").taskRow).startable)
+    }
+
+    /// A list says its project once when every row has been read and shares it, and how many rows it has.
+    func testATaskListSaysItsProjectOnceWhenEveryRowSharesIt() throws {
+        let a = try taskContent("a"), b = try taskContent("b", status: "FAILED")
+        XCTAssertEqual(OrbitLinkTaskList.make([a, b]), OrbitLinkTaskList(sharedProject: "P", count: "2 tasks"))
+        let other = try taskContent("c", project: "Q")
+        XCTAssertNil(OrbitLinkTaskList.make([a, other]).sharedProject)
+        let none = try taskContent("d", project: nil)
+        XCTAssertNil(OrbitLinkTaskList.make([none, none]).sharedProject, "no project is not a shared one")
+        let loading = OrbitLinkCardContent.loading(ref(.task, taskUUID, .reference("orbit-task:\(taskID)")), host: host)
+        XCTAssertNil(OrbitLinkTaskList.make([a, loading]).sharedProject, "a row not read yet could be anywhere")
+        XCTAssertEqual(OrbitLinkCopy.taskCount(1), "1 task")
+        XCTAssertEqual(OrbitLinkCopy.taskCount(1_204), "1,204 tasks")
+    }
+
+    /// Two or more task cards in a row are one list; one alone, and every other block, stay as they were.
+    func testTaskCardsInARowAreOneList() {
+        let other = "34TqaiSUMbQfgTGgyTuNK"
+        let text = """
+        Watching:
+
+        [a](orbit-task:\(taskID))
+
+        [b](orbit-task:\(other))
+
+        And alone:
+
+        [c](orbit-task:\(taskID))
+
+        [p](orbit-project:\(projectID))
+        """
+        let blocks = place(text)
+        let runs = OrbitLinkPlacement.taskRuns(blocks) { block -> OrbitLinkRef? in
+            if case .card(let ref) = block, ref.kind == .task { return ref }
+            return nil
+        }
+        let shape: [String] = runs.map {
+            switch $0 {
+            case .tasks(let refs): return "list \(refs.count)"
+            case .item(.card(let ref)): return "card \(ref.kind.rawValue)"
+            case .item: return "markdown"
+            }
+        }
+        XCTAssertEqual(shape, ["markdown", "list 2", "markdown", "card task", "card project"])
+    }
+
+    /// A block that is nothing but a task reference names that task; anything else names none.
+    func testALoneTaskReference() {
+        XCTAssertEqual(OrbitLinkPlacement.loneTaskReference(" [a](orbit-task:\(taskID)) \n")?.id, taskUUID)
+        XCTAssertNil(OrbitLinkPlacement.loneTaskReference("See [a](orbit-task:\(taskID))."))
+        XCTAssertNil(OrbitLinkPlacement.loneTaskReference("[p](orbit-project:\(projectID))"))
+    }
 
     /// A task: its pill, the project it is filed under, and how its newest run came out.
     func testTheTaskCard() throws {
@@ -407,7 +546,7 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(content.lines.count, 2)
         XCTAssertEqual(content.lines[0], OrbitLinkCardContent.Line(
             text: "Codex 多账户：一台机器上登录多个 Codex", glyph: .project))
-        XCTAssertEqual(content.lines[1].text, "orbit · 2 runs · last Succeeded, 93 turns · 44m ago")
+        XCTAssertEqual(content.lines[1].text, "orbit · 2 runs · last Finished, 93 turns · 44m ago")
         XCTAssertEqual(content.lines[1].isWarning, false)
         XCTAssertNil(content.foot)
         XCTAssertEqual(content.path, "orbitd.io/tasks/\(taskID)")
@@ -782,6 +921,21 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(second.count, 2)
         let remembered = await store.cachedPreview(for: OrbitLinkTarget(kind: .task, id: taskUUID))
         XCTAssertEqual(remembered?.id, taskID)
+    }
+
+    /// A forgotten answer is asked for again: what a card does after a Run press changed its task.
+    func testTheStoreAsksAgainForWhatItForgot() async {
+        let stub = StubPreviews()
+        let store = OrbitLinkPreviewStore(client: stub)
+        let task = ref(.task, taskUUID, .reference("orbit-task:\(taskID)"))
+        _ = await store.previews(for: [task])
+        _ = await store.previews(for: [task])
+        let once = await stub.requests
+        XCTAssertEqual(once.count, 1)
+        await store.forget(task.target)
+        _ = await store.previews(for: [task])
+        let twice = await stub.requests
+        XCTAssertEqual(twice.count, 2, "the forgotten task is read again")
     }
 
     func testTheStoreBatchesToTheEndpointLimit() async {

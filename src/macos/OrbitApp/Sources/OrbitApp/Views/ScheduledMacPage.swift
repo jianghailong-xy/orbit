@@ -14,9 +14,13 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
+    /// The schedule a row's right-click asked to delete, and the run it asked to stop, while the question is up.
+    @State private var deleting: ScheduleView?
+    @State private var stopping: ScheduleRunView?
 
     var body: some View {
         Group {
@@ -25,6 +29,10 @@ struct ScheduledMacPage: View {
             }
         }
         .navigationTitle(SC.Page.title)
+        // The chat's button at the toolbar's end (board scheduled-chat 01 ①, 4): a third column beside the panel.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { ScheduledChatButton() }
+        }
     }
 
     private func content(_ scheduled: ScheduledModel) -> some View {
@@ -35,6 +43,14 @@ struct ScheduledMacPage: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header(scheduled)
+                // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
+                // no Waiting on you sheet (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16).
+                ForEach(model.ownerRequests?.conditionItems ?? []) { item in
+                    ConditionWaitingCardView(item: item).padding(.vertical, 6)
+                }
+                ForEach(model.ownerRequests?.scheduleItems ?? []) { item in
+                    ScheduleWaitingCardView(item: item).padding(.vertical, 6)
+                }
                 if empty {
                     // Empty (board ⑤): the lead, the line, and three examples a click puts on the line.
                     Text(SC.Empty.lead)
@@ -57,9 +73,11 @@ struct ScheduledMacPage: View {
                         groupHeader(group)
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
-                            rowView(row, selected: row.scheduleID.map {
-                                PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
-                            } ?? false)
+                            // A clicked past run is the tinted row, not its schedule's row further down.
+                            rowView(row, scheduled, selected: row.runID.map { $0 == scheduled.inspectedRunID }
+                                ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
+                                    PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
+                                } ?? false))
                         }
                     }
                     quickAdd(scheduled).padding(.top, 18)
@@ -68,8 +86,8 @@ struct ScheduledMacPage: View {
                     Text(error).font(.orbitLabel).foregroundStyle(.red).padding(.top, 6)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
+            .padding(.horizontal, 44)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
             .padding(.bottom, 28)
         }
         .task {
@@ -79,6 +97,27 @@ struct ScheduledMacPage: View {
                 for s in scheduled.schedules { await scheduled.loadDetail(s.id) }
             }
         }
+        // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
+        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
+                           isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                           presenting: deleting) { schedule in
+            Button(SC.DeleteConfirm.confirm, role: .destructive) {
+                Task { @MainActor in await scheduled.delete(schedule.id) }
+            }
+            Button(SC.DeleteConfirm.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(SC.DeleteConfirm.body)
+        }
+        .orbitConfirmation({ _ in SC.StopConfirm.title },
+                           isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
+                           presenting: stopping) { run in
+            Button(SC.StopConfirm.confirm, role: .destructive) {
+                Task { @MainActor in await scheduled.stop(runID: run.id, scheduleID: run.scheduleId) }
+            }
+            Button(SC.StopConfirm.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(SC.StopConfirm.body)
+        }
         .accessibilityIdentifier("scheduled-mac-page")
     }
 
@@ -86,43 +125,42 @@ struct ScheduledMacPage: View {
     private func header(_ scheduled: ScheduledModel) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.accentColor)
+                .font(.orbitDisplayTitle)
+                .foregroundStyle(OrbitTokens.Palette.brand)
             Spacer()
             Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
-                .font(.largeTitle.weight(.regular))
-                .foregroundStyle(.secondary)
+                .font(.orbitDisplayTitle)
+                .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
     }
 
-    /// The workspace filter on the left, Show past runs on the right (web board ① ④).
+    /// The workspace filter (web board ① ④).
     private func tools(_ scheduled: ScheduledModel) -> some View {
         @Bindable var scheduled = scheduled
         let label = scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
             ?? SC.Page.allWorkspaces
         return HStack {
-            Menu {
-                Button(SC.Page.allWorkspaces) { scheduled.workspaceFilter = nil }
-                ForEach(scheduled.workspaces, id: \.id) { w in
-                    Button(w.name) { scheduled.workspaceFilter = w.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                OrbitMenuAction(SC.Page.allWorkspaces, selected: scheduled.workspaceFilter == nil) {
+                    scheduled.workspaceFilter = nil
                 }
-            } label: {
-                Text("\(label) ▾").font(.orbitLabel)
+                for w in scheduled.workspaces {
+                    OrbitMenuAction(w.name, selected: scheduled.workspaceFilter == w.id) {
+                        scheduled.workspaceFilter = w.id
+                    }
+                }
+            } label: { isOpen in
+                Text("\(label) ▾")
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                    .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
             .fixedSize()
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
-            Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("scheduled-show-past-runs")
         }
         .padding(.top, 6)
     }
@@ -131,20 +169,32 @@ struct ScheduledMacPage: View {
     private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(group.key == .paused ? Color.secondary : Color.primary)
+                .font(.orbitHeader)
+                .foregroundStyle(group.key == .paused ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
             if let subtitle = group.subtitle {
                 Text(subtitle).font(.orbitSubtext).foregroundStyle(.secondary)
             }
             Spacer()
         }
         .padding(.top, 20).padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 
     /// One row: the state circle, the title with its tag and time at the end, and the long line under it. The row a
     /// panel is open for is tinted, as the web's selected row.
-    private func rowView(_ row: ScheduleRowModel, selected: Bool) -> some View {
-        Button(action: row.open) {
+    private func rowView(_ row: ScheduleRowModel, _ scheduled: ScheduledModel, selected: Bool) -> some View {
+        // The phone's long-press menu on a right-click (ScheduleRowActions); the Mac has no row swipes.
+        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled,
+                                         askRename: { s in
+                                             // The schedule's detail opens, its title already a field.
+                                             scheduled.draftPanel = nil
+                                             scheduled.changeDraft = nil
+                                             scheduled.inspectedID = s.id
+                                             scheduled.renamingID = s.id
+                                         },
+                                         askDelete: { deleting = $0 }, askStop: { stopping = $0 },
+                                         openTask: { id in model.route(to: .task(id)) })
+        return Button(action: row.open) {
             HStack(alignment: .top, spacing: 10) {
                 ScheduleCircleGlyph(view: row.circle, size: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
@@ -169,7 +219,7 @@ struct ScheduledMacPage: View {
                                 .fixedSize()
                                 .accessibilityIdentifier("schedule-row-reading")
                         } else if !row.time.isEmpty {
-                            Text(row.time).font(.orbitLabel).foregroundStyle(.secondary).monospacedDigit()
+                            Text(row.time).font(.orbitListTitle).foregroundStyle(.secondary).monospacedDigit()
                                 .fixedSize()
                         }
                     }
@@ -180,13 +230,18 @@ struct ScheduledMacPage: View {
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // The planned end on its own line, so the 400 pt column never cuts it off.
+                    if let end = row.end {
+                        Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
+                    }
+                    if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
             .padding(.vertical, 7).padding(.horizontal, 8)
-            .background(selected ? Color.accentColor.opacity(0.12) : Color.clear,
+            .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.secondary.opacity(0.18)).frame(height: 0.5)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
                     .padding(.leading, 36).opacity(selected ? 0 : 1)
             }
             .contentShape(Rectangle())
@@ -195,6 +250,7 @@ struct ScheduledMacPage: View {
         .padding(.horizontal, -8)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("schedule-row")
+        .contextMenu { actions.menuContent }
     }
 
     /// The line at the end (web board ③): one sentence and the workspace it goes to, ↵ asks. Not a form: an agent sets
@@ -226,18 +282,21 @@ struct ScheduledMacPage: View {
                 }
                 .accessibilityIdentifier("schedule-quick-add")
             if let workspace {
-                Menu {
-                    ForEach(agents) { agent in
-                        Button(agent.name) { chosenWorkspace = agent.id }
+                OrbitMenu(side: .top, align: .trailing, minWidth: 180) {
+                    for agent in agents {
+                        OrbitMenuAction(agent.name, selected: agent.id == workspace.id) {
+                            chosenWorkspace = agent.id
+                        }
                     }
-                } label: {
-                    Text("\(workspace.name) ▾").font(.orbitLabel)
+                } label: { isOpen in
+                    Text("\(workspace.name) ▾")
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 .accessibilityIdentifier("schedule-quick-add-workspace")
             }
             if !typed.isEmpty {
@@ -251,12 +310,72 @@ struct ScheduledMacPage: View {
     }
 }
 
+/// The detail panel's title while it is renamed (§8.4, board schedule-rename ②): a field in place. Return or
+/// leaving it saves the trimmed text; Esc, an empty field or unchanged text saves nothing.
+struct ScheduleTitleField: View {
+    let title: String
+    let save: (String) -> Void
+    let done: () -> Void
+
+    @State private var draft: String
+    /// The name the field opened with: left as it was, it saves nothing even if renamed elsewhere meanwhile.
+    @State private var opened: String
+    @State private var finished = false
+    @FocusState private var focused: Bool
+
+    init(title: String, save: @escaping (String) -> Void, done: @escaping () -> Void) {
+        self.title = title
+        self.save = save
+        self.done = done
+        _draft = State(initialValue: title)
+        _opened = State(initialValue: title)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(SC.History.fields["title"] ?? "", text: $draft)
+                .textFieldStyle(.plain)
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(Color.scheduleCardFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2))
+                .focused($focused)
+                .onSubmit { finish(saving: true) }
+                .onExitCommand { finish(saving: false) }
+                .onChange(of: draft) { _, text in
+                    if text.count > 200 { draft = String(text.prefix(200)) }
+                }
+                .accessibilityIdentifier("schedule-title-field")
+            Text(SessionFolderCopy.editHint).font(.orbitMeta).foregroundStyle(.secondary)
+        }
+        // On the next turn of the run loop, after a menu that asked for the field has given focus back.
+        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onChange(of: focused) { was, now in
+            if was && !now { finish(saving: true) }
+        }
+        // A click on another row keeps this field focused until the panel goes.
+        .onDisappear { finish(saving: true) }
+    }
+
+    private func finish(saving: Bool) {
+        guard !finished else { return }
+        finished = true
+        if saving, let renamed = ScheduleDisplay.renameTitle(draft, from: opened) { save(renamed) }
+        done()
+    }
+}
+
 /// The detail column beside the timeline shows a schedule's detail or a draft's create card.
 struct ScheduledMacDetail: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let scheduled = model.scheduled, let id = scheduled.inspectedID {
+        if let scheduled = model.scheduled, let draft = scheduled.changeDraft {
+            // The draft change conversation (board 03-change ③): the Mac draws it in this panel, as the web does.
+            ScheduleChangePage(scheduleID: draft.scheduleID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .id(draft.scheduleID)
+        } else if let scheduled = model.scheduled, let id = scheduled.inspectedID {
             ScheduleDetailPanel(scheduleID: id)
                 .id(id)
         } else if let scheduled = model.scheduled, let panel = scheduled.draftPanel {

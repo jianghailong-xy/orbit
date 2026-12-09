@@ -13,48 +13,36 @@ import {
   LANDED_WITHOUT_CONFIRMATION_KIND,
   LANDING_LEASE_EXPIRED_KIND,
   LANDING_UNOBSERVED_KIND,
-  OPEN_ITEM_TURN_PREFIX,
+  openItemInWorkSessionHands,
   openItemOwed,
-  openItemDeliveredAt,
-  openItemCoordinatorCanTake,
 } from './project-open-item';
-import { PROJECT_LIVE_SESSION_STATUS_SQL } from './live-session-status';
 import {
-  EVIDENCE_UNDECIDED_KIND,
-  evidenceUndecidedEnding,
-  openUndecidedEvidenceStatement,
-} from './evidence-undecided';
+  accountLivenessWindowSecondsSql,
+  coordinatorHealthDetailSql,
+  coordinatorHealthEscalatesAtSql,
+  coordinatorHealthReasonSql,
+  type CoordinatorHealthReason,
+} from './coordinator-health';
+import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedEnding } from './evidence-undecided';
 
 /**
- * How often the clock looks. Not how long anything waits: each item carries its own
- * `escalate_at`, frozen from its project's window when it was opened (§4.1, X-E2), so a tick is
- * only the resolution at which a due item is noticed.
+ * How often the G3 Platform Dead-Man's Switch checks open coordinator items (§8.2, R6).
+ * Not how long anything waits: liveness is evaluated against the coordinator's health predicate
+ * and the platform/account liveness window (`coordinatorLivenessWindowSeconds`, default 2 hours).
  */
 const TICK_MS = 60_000;
 
-/**
- * The delivery-key prefix as a SQL literal rather than a bind parameter: a fixed string this module
- * owns, inlined like the live-status list, so `escalatesAt` adds no parameter to the statements that
- * embed it (`project-list-attention.spec.ts` pins theirs).
- */
-const OPEN_ITEM_TURN_PREFIX_SQL = Prisma.raw(`'${OPEN_ITEM_TURN_PREFIX}'`);
-
-/** One item this tick handed over, for whoever tells the owner about it. */
+/** One item this tick handed over, naming the coordinator health reason that triggered it. */
 export interface EscalatedOpenItem {
   itemId: string;
   projectId: string;
   ownerId: string;
+  healthReason: CoordinatorHealthReason;
+  healthDetail: string;
 }
 
 /** One `LANDING_LEASE_EXPIRED` item the tick opened (§4.6 X-E5), for the same reason. */
 export interface OpenedLeaseItem {
-  itemId: string;
-  projectId: string;
-  ownerId: string;
-}
-
-/** One `EVIDENCE_UNDECIDED` item the tick opened (1110), for the same reason. */
-export interface OpenedEvidenceItem {
   itemId: string;
   projectId: string;
   ownerId: string;
@@ -99,11 +87,6 @@ function leaseLimitSeconds(alias: string): Prisma.Sql {
                    AND acceptance_task."acceptance_command" IS NOT NULL
                    AND acceptance_task."acceptance_expected_exit_code" IS NOT NULL
                   THEN COALESCE(acceptance_task."acceptance_timeout_seconds",
-                                ${DEFAULT_CHECK_TIMEOUT_SECONDS})::int
-                  ELSE 0 END
-           + CASE WHEN cb."merge_check_command" IS NOT NULL
-                   AND NOT (${job}."kind" = 'LAND_TASK' AND ${job}."skip_merge_check")
-                  THEN COALESCE(cb."merge_check_timeout_seconds",
                                 ${DEFAULT_CHECK_TIMEOUT_SECONDS})::int
                   ELSE 0 END
     END`;
@@ -173,132 +156,19 @@ export interface ReconciledOpenItem {
 }
 
 /**
- * The moment an item the coordinator holds becomes the owner's, as SQL over the `project_open_item`
- * row aliased `alias` — the one definition the clock acts on and every reader of the item shows.
+ * The moment an item the coordinator holds becomes the owner's under the G3 Platform Dead-Man's
+ * Switch (Agent-First Landing §8.2, R6), as parameter-free SQL over the `project_open_item` row
+ * aliased `alias` — the one definition shared by the sweep and every reader.
  *
- * An item the coordinator has TAKEN UP has no deadline (`NULL`, §4.6 revision 13): the
- * conversation the project is coordinated from answered one of this item's own delivery turns since
- * it last became the coordinator's, and can still act on it. What it cannot settle it asks the owner
- * about (`ask_owner`) or hands over itself (`open_item_hand_over`); the clock does not decide for it
- * that it is taking too long — that card reached an owner on 2026-10-08 about a fix that had landed
- * and been merged into main two hours earlier.
+ * Completely decoupled from per-project `project.exception_escalation_seconds`: evaluates
+ * coordinator session health (`FAILED`/ended/deleted/missing), runner offline >15m, in-flight
+ * concrete fix work, and coordinator turn/tool activity against the platform/account liveness
+ * window (`User.preferences.coordinatorLivenessWindowSeconds`, default 2 hours).
  *
- * Before the ITEM delivery is taken, there is no deadline while the coordinator can still take it
- * (`openItemCoordinatorCanTake`); one that is down with no retry coming gets the window from
- * `waiting_since`, so the item reaches the owner. Once delivered, the frozen window
- * starts at delivered_at and follows concrete progress on this item. An item is opened with `escalate_at`
- * equal to `waiting_since + the project's frozen window` (§4.1, X-E2). The latest progress fact (the
- * answered delivery turn, a task linked as a fix, the linked task's work session, or an integration
- * handling job) moves that deadline by one window. A generic conversation turn is not progress on
- * this item. While a linked task is `IN_PROGRESS`, its task-work session is live, or a coordinator
- * handling job is queued/running, the item has no deadline either: H4's in-flight handling is still
- * progress and cannot be handed to the owner mid-operation. Once that work ends, the latest recorded
- * instant is used and the item can escalate after one quiet window.
- *
- * Progress is read from committed facts: delivery answers, task/session timestamps, and handling
- * job state. No turn, session, wake row, or delivery is written by the clock.
+ * Reads only committed facts; writes no turn, session, wake row, or delivery (G3).
  */
 export function escalatesAt(alias: string): Prisma.Sql {
-  const item = Prisma.raw(`"${alias}"`);
-  return Prisma.sql`CASE
-    -- Undelivered, it waits for its receipt only while the coordinator can still take the turn. One
-    -- that is down with no retry coming never will, so the clock runs from when the item opened.
-    WHEN ${openItemDeliveredAt(alias)} IS NULL AND ${openItemCoordinatorCanTake(alias)} THEN NULL
-    -- A live concrete fix owns the clock. The item remains OPEN, but it is not handed to the owner
-    -- while the task/session or the coordinator's integration retry is still in flight.
-    WHEN EXISTS (
-      SELECT 1
-        FROM "task" fix
-       WHERE fix."fixes_open_item_id" = ${item}."id"
-         AND fix."status" = 'IN_PROGRESS'
-    )
-      OR EXISTS (
-        SELECT 1
-          FROM "task" fix
-          JOIN "session" work ON work."task_id" = fix."id"
-                             AND work."starts_task_work" = true
-         WHERE fix."fixes_open_item_id" = ${item}."id"
-           AND work."deleted_at" IS NULL
-           AND work."completed_at" IS NULL
-           AND work."archived_at" IS NULL
-           AND work."cancel_requested_at" IS NULL
-           AND work."status" IN (${Prisma.raw(PROJECT_LIVE_SESSION_STATUS_SQL)})
-           AND (work."status" <> 'INTERRUPTED' OR work."end_reason" IS NULL)
-      )
-      OR EXISTS (
-        SELECT 1
-          FROM "project_integration_job" handling
-         WHERE handling."id" = ${item}."handling_job_id"
-           AND handling."state" IN ('QUEUED', 'RUNNING')
-      )
-    THEN NULL
-    -- Taken up (revision 13): the project's coordinator answered one of this item's own delivery
-    -- turns since the item last became its own ("Ask the coordinator again" moves waiting_since), and
-    -- that conversation can still act on it — switched on, not filed, trashed or asked to end, and
-    -- not down. It keeps the item until it closes it, asks the owner or hands it over.
-    WHEN EXISTS (
-      SELECT 1
-        FROM "project" owning
-        JOIN "session" coordinator ON coordinator."id" = owning."coordinator_session_id"
-        JOIN "conversation_turn" answered ON answered."session_id" = coordinator."id"
-       WHERE owning."id" = ${item}."project_id"
-         AND owning."coordinator_enabled" = true
-         AND coordinator."deleted_at" IS NULL
-         AND coordinator."completed_at" IS NULL
-         AND coordinator."archived_at" IS NULL
-         AND coordinator."cancel_requested_at" IS NULL
-         AND coordinator."status" IN (${Prisma.raw(PROJECT_LIVE_SESSION_STATUS_SQL)})
-         AND (coordinator."status" <> 'INTERRUPTED' OR coordinator."end_reason" IS NULL)
-         AND starts_with(answered."client_turn_id", ${OPEN_ITEM_TURN_PREFIX_SQL} || ${item}."id"::text || ':')
-         AND answered."kind" = 'message'
-         AND answered."answered_at" >= ${item}."waiting_since"
-    )
-    THEN NULL
-    ELSE GREATEST(
-      COALESCE(${openItemDeliveredAt(alias)} + (${item}."escalate_at" - ${item}."waiting_since"),
-               ${item}."escalate_at"),
-      COALESCE((
-        SELECT max(progress."at") + (${item}."escalate_at" - ${item}."waiting_since")
-          FROM (
-            -- Only the turn this item was delivered on counts. Generic chat turns are intentionally
-            -- absent: they are conversation activity, not progress on this exception.
-            SELECT turn."answered_at" AS "at"
-              FROM "project_open_item_delivery" delivery
-              JOIN "conversation_turn" turn
-                ON turn."session_id" = delivery."session_id"
-               AND turn."client_turn_id" = delivery."client_turn_id"
-             WHERE delivery."item_id" = ${item}."id"
-               AND delivery."purpose" = 'ITEM'
-               AND turn."kind" = 'message'
-               AND turn."answered_at" IS NOT NULL
-            UNION ALL
-            -- updated_at is the durable write instant for both filing a new fix and attaching an
-            -- existing task through task_update.
-            SELECT fix."updated_at" AS "at"
-              FROM "task" fix
-             WHERE fix."fixes_open_item_id" = ${item}."id"
-            UNION ALL
-            SELECT GREATEST(
-                     COALESCE(work."last_turn_at", work."created_at"),
-                     COALESCE(work."finished_at", work."completed_at", work."archived_at", work."deleted_at")
-                   ) AS "at"
-              FROM "task" fix
-              JOIN "session" work
-                ON work."task_id" = fix."id"
-               AND work."starts_task_work" = true
-             WHERE fix."fixes_open_item_id" = ${item}."id"
-            UNION ALL
-            SELECT ${item}."handling_started_at" AS "at"
-             WHERE ${item}."handling_started_at" IS NOT NULL
-            UNION ALL
-            SELECT handling."finished_at" AS "at"
-              FROM "project_integration_job" handling
-             WHERE handling."id" = ${item}."handling_job_id"
-               AND handling."finished_at" IS NOT NULL
-          ) progress
-      ), ${item}."escalate_at")
-    )
-  END`;
+  return coordinatorHealthEscalatesAtSql(alias);
 }
 
 /**
@@ -307,7 +177,7 @@ export function escalatesAt(alias: string): Prisma.Sql {
  * WHAT IT IS FOR. An exception item has an assignee, and the project's coordinator conversation can
    * be one of them. Once that conversation has taken the item up it keeps it, and asks the owner
    * itself when it needs them (§4.6 revision 13). The clock is for the coordinator that cannot ask —
-   * one that never answered the item, or is down, ended, replaced or switched off. For those, a
+   * one that never took the item, or is down, ended or replaced. For those, a
    * concrete fix or handling job is evidence that somebody is acting on the item, so an in-flight
    * operation keeps it with that actor; once the operation ends, the item moves to the owner only
    * after a full frozen window with no item-specific progress. Generic chat is intentionally not a
@@ -355,36 +225,37 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => {
-      // Three writes, each with its own failure: the backstop first, so what the sweep then hands
-      // over is only what somebody still owes (and a backstop that failed does not cost the sweep,
-      // which asks `openItemOwed` itself); then the sweep, a statement like the backstop; then
-      // X-E5's lease alarm, one statement in a transaction of its own under a lock timeout, which a
-      // sweep that threw must not skip — a silent runner's card is the only warning there is. An
-      // alarm that was not granted a lock in time does not throw: it opens nothing, logs that it
-      // left this tick's alarm to the next one, and returns no item.
-      void this.reconcile()
-        .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
-        .then(() => this.sweep())
-        .then((escalated) => {
-          // Told to the person it just became the problem of, and to nobody else: the sweep itself
-          // stays a write of one column, which is what makes it safe to run on every replica.
-          for (const item of escalated) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`sweep failed: ${(e as Error).message}`))
-        .then(() => this.openLeaseExpiredItems())
-        .then((opened) => {
-          for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`lease-expired items failed: ${(e as Error).message}`))
-        // 1110: evidence its coordinator has not decided within the project's window.
-        .then(() => this.openUndecidedEvidenceItems())
-        .then((opened) => {
-          for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`undecided-evidence items failed: ${(e as Error).message}`));
-    }, TICK_MS);
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
+  }
+
+  /**
+   * One tick. Three writes, each with its own failure: the backstop first, so what the sweep then
+   * hands over is only what somebody still owes (and a backstop that failed does not cost the sweep,
+   * which asks `openItemOwed` itself); then the sweep, a statement like the backstop; then X-E5's
+   * lease alarm, one statement in a transaction of its own under a lock timeout, which a sweep that
+   * threw must not skip — a silent runner's card is the only warning there is. An alarm that was not
+   * granted a lock in time does not throw: it opens nothing, logs that it left this tick's alarm to
+   * the next one, and returns no item. Never rejects.
+   *
+   * Nothing here opens an `EVIDENCE_UNDECIDED` item (the tick's fourth write until 2026-12-03,
+   * `evidence-undecided.ts`): the backstop closes the ones that are open.
+   */
+  async tick(): Promise<void> {
+    await this.reconcile()
+      .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
+      .then(() => this.sweep())
+      .then((escalated) => {
+        // Told to the person it just became the problem of, and to nobody else: the sweep itself
+        // stays a write of one column, which is what makes it safe to run on every replica.
+        for (const item of escalated) void this.push?.notifyOwnerItem(item.itemId);
+      })
+      .catch((e) => this.logger.error(`sweep failed: ${(e as Error).message}`))
+      .then(() => this.openLeaseExpiredItems())
+      .then((opened) => {
+        for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
+      })
+      .catch((e) => this.logger.error(`lease-expired items failed: ${(e as Error).message}`));
   }
 
   onModuleDestroy(): void {
@@ -392,34 +263,63 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * Hand over every item that has waited out its window, and say which ones those were.
+   * G3 Platform Dead-Man's Switch sweep (Agent-First Landing §8.2, R6): evaluate every open, owed
+   * `COORDINATOR` exception item (landing and non-landing `TASK_FAILED` / `DELIVERY_REVIEW` alike,
+   * excluding items currently in their task's own work session's hands) against the exact G3
+   * coordinator health predicate:
+   *   - Coordinator session missing / `FAILED` / ended / deleted,
+   *   - Coordinator runner offline >15m, or
+   *   - Item OPEN with zero Coordinator turns/tool activity past the platform/account liveness
+   *     window (`User.preferences.coordinatorLivenessWindowSeconds`, default 2 hours; never
+   *     per-project `exception_escalation_seconds`).
    *
-   * Returns the rows rather than announcing them, because who tells the owner is not this service's
-   * question: the escalation is the durable fact, and a notification is one reader of it. A caller
-   * that has none still leaves the owner with the item in front of them, which is what `needsYou`
-   * on `GET /projects/:id/open-items` reads.
-   *
-   * `assigned_at` moves with the assignee on purpose: a delivery's turn key names the assignment it
-   * was made under (§4.4 X-D2), so an item that later comes back to a coordinator is delivered
-   * afresh instead of replaying the turn the previous assignee never read.
-   *
-   * Due is `escalatesAt`, not the column. The column is the half of it that costs nothing and is
-   * asked first, so a conversation's turns are read only for items that have outlived the window
-   * they were opened with.
-   *
-   * And owed (`openItemOwed`): an item about a candidate or a task that has moved on is nobody's to
-   * act on, so it is not handed to the owner and nobody is told about it — whether or not
-   * `reconcile` has closed it yet.
+   * Single compare-and-set UPDATE: moves triggered items to `OWNER` / `ESCALATED` and records the
+   * exact health reason in `payload.deadMansSwitch`. Writes zero turns, sessions, wakes, or
+   * deliveries (G3). Returns the escalated rows so `tick()` notifies the owner via push.
    */
   async sweep(): Promise<EscalatedOpenItem[]> {
     return this.prisma.$queryRaw<EscalatedOpenItem[]>(Prisma.sql`
       UPDATE "project_open_item" item
-         SET "assignee" = 'OWNER', "assignee_reason" = 'ESCALATED', "assigned_at" = now(),
-             "escalated_at" = now(), "updated_at" = now()
-       WHERE item."state" = 'OPEN' AND item."assignee" = 'COORDINATOR' AND item."escalate_at" <= now()
-         AND ${escalatesAt('item')} <= now()
-         AND ${openItemOwed('item')}
-      RETURNING item."id" AS "itemId", item."project_id" AS "projectId", item."owner_id" AS "ownerId"`);
+         SET "assignee" = 'OWNER',
+             "assignee_reason" = 'ESCALATED',
+             "assigned_at" = now(),
+             "escalated_at" = now(),
+             "updated_at" = now(),
+             "payload" = COALESCE(item."payload", '{}'::jsonb) || jsonb_build_object(
+               'deadMansSwitch',
+               jsonb_build_object(
+                 'reason', dms."reason",
+                 'detail', dms."detail",
+                 'livenessWindowSeconds', dms."livenessWindowSeconds",
+                 'triggeredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+               )
+             )
+        FROM (
+          SELECT candidate."id",
+                 eval."reason",
+                 eval."livenessWindowSeconds",
+                 ${coordinatorHealthDetailSql(Prisma.raw('eval."reason"'), Prisma.raw('eval."livenessWindowSeconds"'))} AS "detail"
+            FROM "project_open_item" candidate
+            CROSS JOIN LATERAL (
+              SELECT ${coordinatorHealthReasonSql('candidate')} AS "reason",
+                     (SELECT ${accountLivenessWindowSecondsSql('dms_owner')}
+                        FROM "user" dms_owner
+                       WHERE dms_owner."id" = candidate."owner_id") AS "livenessWindowSeconds"
+            ) eval
+           WHERE candidate."state" = 'OPEN'
+             AND candidate."assignee" = 'COORDINATOR'
+             AND NOT ${openItemInWorkSessionHands('candidate')}
+             AND ${openItemOwed('candidate')}
+             AND eval."reason" IS NOT NULL
+        ) dms
+       WHERE item."id" = dms."id"
+         AND item."state" = 'OPEN'
+         AND item."assignee" = 'COORDINATOR'
+      RETURNING item."id" AS "itemId",
+                item."project_id" AS "projectId",
+                item."owner_id" AS "ownerId",
+                dms."reason" AS "healthReason",
+                dms."detail" AS "healthDetail"`);
   }
 
   /**
@@ -551,6 +451,9 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
              'No word from the runner: ' || CASE j."kind"
                WHEN 'CHECK_PROMOTION' THEN 'Merge check'
                WHEN 'LAND_PROMOTION' THEN 'Merge to main'
+               WHEN 'PREPARE_CANDIDATE' THEN 'Prepare candidate'
+               WHEN 'LANDING_STEP_SHELL' THEN 'Verification step'
+               WHEN 'LAND_CANDIDATE' THEN 'Land to main'
                ELSE COALESCE(live_task."title", 'a task') END,
              jsonb_build_object(
                'jobId', j."id"::text,
@@ -625,34 +528,6 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * 1110: open one owner item per task whose latest evidence revision has waited longer than its
-   * project's window for a decision its coordinator has not made (`evidence-undecided.ts` says the
-   * rule), and say which ones were opened. The coordinator was asked first, through the evidence
-   * delivery, and nothing about that changes. One statement, its own compare-and-set, in a transaction
-   * of its own under X-E5's lock timeout: a wait that outlives it opens nothing and is the next tick's.
-   */
-  async openUndecidedEvidenceItems(): Promise<OpenedEvidenceItem[]> {
-    const lockTimeout = `${this.leaseAlarmLockTimeoutMs}ms`;
-    let opened: OpenedEvidenceItem[];
-    try {
-      opened = await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('lock_timeout', ${lockTimeout}, true)`;
-        return tx.$queryRaw<OpenedEvidenceItem[]>(openUndecidedEvidenceStatement());
-      });
-    } catch (error) {
-      if (!isLockNotAvailable(error)) throw error;
-      this.logger.warn(`${EVIDENCE_UNDECIDED_KIND} items left to the next tick: a lock it waited for `
-        + `was not granted within ${this.leaseAlarmLockTimeoutMs} ms, so it opened nothing`);
-      return [];
-    }
-    for (const item of opened) {
-      this.logger.warn(`opened ${EVIDENCE_UNDECIDED_KIND} ${item.itemId} of project `
-        + `${item.projectId}: evidence waited out the window with no decision`);
-    }
-    return opened;
-  }
-
-  /**
    * The backstop (§4.2): close every OPEN item nobody owes any more, and say which ones those were.
    *
    * An item is closed by the transaction that moves what it is about, one edge per fact, and this
@@ -667,8 +542,11 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
    * `job <id>@<state>`. Revision 29's two (§10.7) are `resolveByFact`'s fourth and fifth statements:
    * a `LANDING_UNOBSERVED` whose task was replaced, cancelled, declared codeless, sent back or whose
    * work landed (`SUCCESSOR_FILED` / `TASK_CLOSED` / `CODELESS` / `RETRIED` / `LANDED`), and a
-   * `LANDED_WITHOUT_CONFIRMATION` whose task was replaced or cancelled. All by the PLATFORM, with a
-   * `resolution_note` that
+   * `LANDED_WITHOUT_CONFIRMATION` whose task was replaced or cancelled. An `EVIDENCE_UNDECIDED` item is
+   * never owed (the owner is no longer asked about undecided evidence, `evidence-undecided.ts`), so
+   * every OPEN one ends `RETIRED`, RESOLVED, on the first tick that sees it: the ones open when the
+   * change shipped, and any a replica not yet upgraded opens during a rolling deploy. All by the
+   * PLATFORM, with a `resolution_note` that
    * starts `backstop:` and names the fact as it stands — the one thing here an edge never writes — so
    * an item closed here can be told apart from one its edge closed and a missing edge is something a
    * query can count. Each one is also a warning in the log, which is where somebody learns an edge is
@@ -686,8 +564,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
     const closed = await this.prisma.$queryRaw<ReconciledOpenItem[]>(Prisma.sql`
       UPDATE "project_open_item" item
          SET "state" = CASE WHEN stale."kind" = ${LANDING_LEASE_EXPIRED_KIND} THEN 'RESOLVED'
-                            WHEN stale."kind" = ${EVIDENCE_UNDECIDED_KIND}
-                              THEN CASE WHEN stale."resolution" = 'REVISED' THEN 'SUPERSEDED' ELSE 'RESOLVED' END
+                            WHEN stale."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN 'RESOLVED'
                             WHEN stale."promotionState" = 'SUPERSEDED' THEN 'SUPERSEDED'
                             ELSE 'RESOLVED' END,
              "resolution" = stale."resolution",
@@ -710,7 +587,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                  -- item is about one claim, and every edge that moves that claim writes
                  -- JOB_MOVED_ON — the same ending here, whatever state the job is in now.
                  CASE WHEN stale_item."kind" = ${LANDING_LEASE_EXPIRED_KIND} THEN 'JOB_MOVED_ON'
-                      WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN ${evidenceUndecidedEnding('stale_item')}
+                      WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN ${evidenceUndecidedEnding()}
                       WHEN stale_item."kind" = ${LANDING_UNOBSERVED_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
                              WHEN task."status" = 'CANCELLED' THEN 'TASK_CLOSED'
@@ -740,7 +617,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                  CASE WHEN stale_item."kind" = ${LANDING_LEASE_EXPIRED_KIND}
                         THEN ' is no longer the claim that stopped reporting'
                       WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND}
-                        THEN ' is no longer the undecided latest revision of a waiting task'
+                        THEN ' is no longer put to the owner (undecided evidence stays with the coordinator)'
                       WHEN stale_item."kind" = ${LANDING_UNOBSERVED_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL
                                THEN ' was superseded by task ' || task."superseded_by_task_id"::text

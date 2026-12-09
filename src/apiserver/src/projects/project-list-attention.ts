@@ -8,7 +8,7 @@ import {
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { escalatesAt } from './open-item-escalation.service';
-import { openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
+import { openItemInWorkSessionHands, openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
 import { DONE_REQUEST_KIND } from './project-done-request';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -236,7 +236,8 @@ async function readBlockers(
  * A start request counts only while its project has not been started: the start answers it in the
  * same transaction, and a request somehow left open beside a start asks nobody anything. Any item
  * counts only while it is owed (`openItemOwed`), for the same reason: one about a candidate or a
- * task that has moved on asks nobody anything either, whether or not anything has closed it yet.
+ * task that has moved on asks nobody anything either, whether or not anything has closed it yet. And
+ * an item in its task's own work session's hands (revision 42) counts for nobody until it is handed back.
  */
 async function readOpenItems(
   prisma: PrismaService,
@@ -244,6 +245,11 @@ async function readOpenItems(
   narrowed: Prisma.Sql,
 ): Promise<OpenItemRow[]> {
   return prisma.$queryRaw<OpenItemRow[]>(Prisma.sql`
+    WITH scoped AS (
+      SELECT proj.id, proj.started_at, proj."status"
+        FROM project proj
+       WHERE proj.owner_id = ${ownerId}::uuid ${narrowed}
+    )
     SELECT item.project_id AS "projectId",
            item.kind::text AS "kind",
            item.assignee::text AS "assignee",
@@ -252,12 +258,29 @@ async function readOpenItems(
            min(item.waiting_since) AS "oldestWaitingSince",
            min(${escalatesAt('item')}) AS "nextEscalationAt"
       FROM project_open_item item
-      JOIN project proj ON proj.id = item.project_id
-                       AND proj.owner_id = ${ownerId}::uuid
-     WHERE item.state = 'OPEN' ${narrowed}
+      JOIN scoped proj ON proj.id = item.project_id
+     WHERE item.state = 'OPEN'
        AND (item.kind <> 'START_REQUEST' OR proj.started_at IS NULL)
        AND ${openItemOwed('item')}
        AND ${openItemVisible('item')}
+       -- Revision 42 (§12.7): an item in its task's own work session's hands waits on nobody — not the owner, and
+       -- not the coordinator until it is handed back — so it is no one's attention, whether or not the coordinator
+       -- could take it.
+       AND NOT ${openItemInWorkSessionHands('item')}
        AND (item.kind <> 'DONE_REQUEST' OR proj."status" = 'OPEN')
-     GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason`);
+     GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason
+    UNION ALL
+    -- Agent-First Landing §7.2, §12 Phase 1: candidates awaiting owner merge approval surface in
+    -- ownerItems alongside legacy PROMOTION_APPROVAL items without adding a third round-trip.
+    SELECT plc.project_id AS "projectId",
+           'PROMOTION_APPROVAL'::text AS "kind",
+           'OWNER'::text AS "assignee",
+           'DEFAULT'::text AS "assigneeReason",
+           (count(*))::int AS "count",
+           min(plc.created_at) AS "oldestWaitingSince",
+           NULL::timestamptz AS "nextEscalationAt"
+      FROM project_landing_candidate plc
+      JOIN scoped proj ON proj.id = plc.project_id
+     WHERE plc.state = 'AWAITING_OWNER'
+     GROUP BY plc.project_id`);
 }

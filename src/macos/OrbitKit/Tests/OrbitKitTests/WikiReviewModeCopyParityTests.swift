@@ -796,7 +796,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         // A row's Toggle and Add workspace's menu both say which workspace, and whether it is to be in the wiki.
         let members = try slice(nativePage, from: "private func workspaceRow(", to: "private func fallbackBanner(")
         assertOrder(members, ["actions.setWorkspace(row.id, $0)", "Text(WikiModeCopy.workspaceLeftOut)",
-                              "Section(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
+                              "OrbitMenuSection(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
                     "the native section writes each row and each addition")
         assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.spotCheck)",
                            "Text(WikiModeCopy.spotCheckNote)", ".disabled(mode != .automatic)", "Text(WikiModeCopy.floorsLead)",
@@ -892,7 +892,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertSays(bar, "let verification = detail.verification", in: "WikiView.swift")
         let answers = try slice(page, from: "private var answers: some View {", to: "private func markBar(")
         assertOrder(answers, ["WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust)", "WikiModeCopy.confirm",
-                              "Section(WikiModeCopy.rejectOnRecord)", "ForEach(WikiRejectReason.allCases, id: \\.self)",
+                              "OrbitMenuSection(WikiModeCopy.rejectOnRecord)", "for reason in WikiRejectReason.allCases",
                               "Text(WikiCopy.reject)"], "the native answers")
         assertSays(answers, ".buttonStyle(.borderedProminent)", in: "WikiView.swift")
         let used = try slice(page, from: "@ViewBuilder private var whereUsed: some View {", to: "private func exposureRow(")

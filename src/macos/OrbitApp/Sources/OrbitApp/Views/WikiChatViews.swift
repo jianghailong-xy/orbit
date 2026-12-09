@@ -40,6 +40,8 @@ extension EnvironmentValues {
 struct WikiChatFab: View {
     let look: WikiChatLogic.FabLook
     let diameter: CGFloat
+    /// The page's name for it: the Wiki's, or Drive's (`drive-chat-fab`).
+    var identifier = "wiki-chat-fab"
     let action: () -> Void
 
     @State private var turning = false
@@ -70,7 +72,7 @@ struct WikiChatFab: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(look.label)
-        .accessibilityIdentifier("wiki-chat-fab")
+        .accessibilityIdentifier(identifier)
         .help(look.label)
     }
 
@@ -120,6 +122,17 @@ struct WikiChatHost: ViewModifier {
         return hSize == .compact
         #else
         return false
+        #endif
+    }
+
+    /// Whether the panel stays folded until the button opens it: a phone, and on a Mac a window narrower than the web's
+    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button. The window is the
+    /// page's width plus the rail and the panel's gap.
+    private var foldedUntilOpened: Bool {
+        #if os(macOS)
+        return available + OrbitTokens.Sidebar.width + OrbitTokens.Space.panelGap < 1200
+        #else
+        return compact
         #endif
     }
 
@@ -173,7 +186,7 @@ struct WikiChatHost: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in model.syncConsoleFocus() }
             .onAppear { model.syncConsoleFocus() }
             .onDisappear { model.syncConsoleFocus() }
-            .onChange(of: compact, initial: true) { _, sheet in
+            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)
@@ -217,7 +230,7 @@ struct WikiChatHost: ViewModifier {
     /// `presentationBackgroundInteraction`, design §9), the trailing column beside the page elsewhere.
     @ViewBuilder
     private func presented<Page: View>(_ content: Page, chat: WikiChatModel, space: WikiSpace) -> some View {
-        let panel = WikiChatPanel(chat: chat, space: space, compact: compact)
+        let panel = WikiChatPanel(chat: chat, scope: space.id, compact: compact)
         #if os(iOS)
         if compact {
             content
@@ -304,7 +317,8 @@ struct WikiChatUpdatedPill: View {
 struct WikiChatPanel: View {
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
-    let space: WikiSpace
+    /// The space whose chats it shows, or Drive's one scope (`DriveChatLogic.scope`).
+    let scope: String
     /// A phone's sheet: the board's head and no line under it.
     let compact: Bool
 
@@ -313,13 +327,17 @@ struct WikiChatPanel: View {
             head
             Divider()
             if chat.history != nil {
-                WikiChatHistoryList(chat: chat, space: space)
+                WikiChatHistoryList(chat: chat)
             } else if let asking = chat.asking {
                 WikiChatAskSheet(request: asking, chat: chat)
             } else if chat.chat == WikiChatLogic.newChat {
-                WikiChatNewBody(chat: chat, space: space)
+                if chat.origin == .drive {
+                    DriveChatNewBody(chat: chat, scope: scope)
+                } else {
+                    WikiChatNewBody(chat: chat, scope: scope)
+                }
             } else {
-                WikiChatRunningBody(chat: chat, space: space, sessionID: chat.chat)
+                WikiChatRunningBody(chat: chat, sessionID: chat.chat)
                     .id(chat.chat)
             }
         }
@@ -335,7 +353,9 @@ struct WikiChatPanel: View {
 
     private var title: String {
         if chat.history != nil { return WikiChatCopy.historyTitle }
-        guard chat.chat != WikiChatLogic.newChat else { return WikiChatCopy.newChat }
+        guard chat.chat != WikiChatLogic.newChat else {
+            return chat.origin == .scheduled ? ScheduledChatCopy.title : WikiChatCopy.newChat
+        }
         let row = chat.openChatRow?.title
         let session = model.session(id: chat.chat)?.title
         return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat
@@ -348,15 +368,18 @@ struct WikiChatPanel: View {
             if !compact {
                 headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
             }
-            headButton("arrow.right", WikiChatCopy.openSession,
-                       disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
-                // The full session page, where #-references, model switching and slash commands are (design §4.1).
-                let session = chat.chat
-                let folded = chat.foldForSheet()
-                if !folded { chat.close() }
-                Task { @MainActor in
-                    if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
-                    model.route(to: .session(session))
+            // Drive's panel has no ↗ (board drive-chat 03 ②): its history row's menu opens a chat as a full session.
+            if chat.origin != .drive {
+                headButton("arrow.right", WikiChatCopy.openSession,
+                           disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
+                    // The full session page, where #-references, model switching and slash commands are (design §4.1).
+                    let session = chat.chat
+                    let folded = chat.foldForSheet()
+                    if !folded { chat.close() }
+                    Task { @MainActor in
+                        if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
+                        model.route(to: .session(session))
+                    }
                 }
             }
             // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
@@ -386,32 +409,34 @@ struct WikiChatPanel: View {
         .buttonStyle(.plain)
         .keyboardShortcut(chat.history != nil ? .cancelAction : nil)
         .accessibilityLabel(title)
-        .accessibilityHint(WikiChatCopy.history)
+        .accessibilityHint(chat.copy.history)
     }
 
     /// A phone's sheet keeps the title's menu of chats.
     private var historyMenu: some View {
-            Menu {
-                Button {
-                    chat.newChat()
-                } label: {
-                    Label(WikiChatCopy.newChat, systemImage: "plus")
-                }
-                let rows = chat.list(space.id)?.chats ?? []
-                Section(WikiChatCopy.history) {
-                    if rows.isEmpty {
-                        Text(WikiChatCopy.noHistory)
+            OrbitMenu(align: .leading, minWidth: 240) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.newChat, systemImage: "plus") {
+                        chat.newChat()
                     }
-                    ForEach(rows) { row in
-                        Button {
-                            chat.pick(chat: row.sessionId)
-                        } label: {
-                            Text(row.needsYou > 0 ? "\(row.title.isEmpty ? WikiChatCopy.newChat : row.title)  ·  \(row.needsYou)"
-                                                  : (row.title.isEmpty ? WikiChatCopy.newChat : row.title))
+                }
+                let rows = chat.list(scope)?.chats ?? []
+                OrbitMenuSection(chat.copy.history) {
+                    if rows.isEmpty {
+                        OrbitMenuAction(chat.copy.noHistory, disabled: true) {}
+                    } else {
+                        for row in rows {
+                            let label = row.title.isEmpty ? WikiChatCopy.newChat : row.title
+                            OrbitMenuAction(
+                                label,
+                                trailing: row.needsYou > 0 ? .text("\(row.needsYou)", tone: .warning) : nil
+                            ) {
+                                chat.pick(chat: row.sessionId)
+                            }
                         }
                     }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(title)
                         .font(.headline)
@@ -427,7 +452,7 @@ struct WikiChatPanel: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .accessibilityLabel(title)
-            .accessibilityHint(WikiChatCopy.history)
+            .accessibilityHint(chat.copy.history)
     }
 
     private func headButton(_ symbol: String, _ label: String, disabled: Bool = false,
@@ -454,12 +479,12 @@ struct WikiChatPanel: View {
 struct WikiChatHistoryList: View {
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
-    let space: WikiSpace
 
     @State private var words = ""
     @State private var completedOpen = false
     @State private var renaming: WikiChatRow?
     @State private var newTitle = ""
+    @State private var completionConfirmation: SessionCompletionConfirmation?
 
     var body: some View {
         let read = chat.history ?? WikiChatHistory()
@@ -483,7 +508,7 @@ struct WikiChatHistoryList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if read.loaded && read.rows.isEmpty {
-                        Text(searching ? WikiChatCopy.noMatch : WikiChatCopy.noHistory)
+                        Text(searching ? WikiChatCopy.noMatch : chat.copy.noHistory)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .padding(8)
@@ -542,6 +567,7 @@ struct WikiChatHistoryList: View {
                 renaming = nil
             }
         }
+        .sessionCompletionConfirmation($completionConfirmation)
     }
 
     private func groupHeader(_ name: String, count: Int) -> some View {
@@ -584,17 +610,39 @@ struct WikiChatHistoryList: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(current ? .isSelected : [])
-            Menu {
-                actions(row)
-            } label: {
+            OrbitMenu(align: .trailing, minWidth: 190) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.rename, systemImage: "pencil") {
+                        newTitle = row.title
+                        renaming = row
+                    }
+                    OrbitMenuAction(WikiChatCopy.openSession, systemImage: "arrow.up.right") {
+                        chat.close()
+                        model.route(to: .session(row.sessionId))
+                    }
+                    if !row.completed {
+                        OrbitMenuAction(WikiChatCopy.complete, systemImage: "checkmark.circle") {
+                            complete(row)
+                        }
+                    }
+                }
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.moveToTrash, systemImage: "trash", role: .destructive) {
+                        trash(row)
+                    }
+                }
+            } label: { isOpen in
+                #if os(macOS)
+                MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 6,
+                                   font: .orbitBarGlyph, foreground: OrbitTokens.Palette.text3)
+                #else
                 Image(systemName: "ellipsis")
                     .font(.orbitBarGlyph)
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
+                #endif
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel("\(WikiChatCopy.rowActions): \(name)")
         }
         .padding(.leading, 8)
@@ -630,10 +678,16 @@ struct WikiChatHistoryList: View {
     }
 
     private func complete(_ row: WikiChatRow) {
-        Task { @MainActor in
-            if let error = await chat.completeChat(row.sessionId) { failed(error); return }
-            model.showToast("Session completed", sessionID: row.sessionId, sessionTitle: row.title,
-                            undo: { restore(row) })
+        completionConfirmation = model.prepareSessionCompletion(row.sessionId) { withdraw in
+            Task { @MainActor in
+                if let error = await chat.completeChat(row.sessionId, withdrawPendingQuestions: withdraw) {
+                    failed(error)
+                    return
+                }
+                model.showToast("Session completed", sessionID: row.sessionId, sessionTitle: row.title,
+                                undo: { restore(row) })
+                if withdraw { await model.ownerRequests?.load() }
+            }
         }
     }
 
@@ -661,10 +715,10 @@ struct WikiChatHistoryList: View {
 /// first message makes the chat.
 private struct WikiChatNewBody: View {
     let chat: WikiChatModel
-    let space: WikiSpace
+    let scope: String
 
     var body: some View {
-        let runsIn = chat.runsIn(space.id)
+        let runsIn = chat.runsIn(scope)
         VStack(spacing: 0) {
             switch runsIn {
             case .chosen(let workspace, _, let choices)?:
@@ -679,16 +733,29 @@ private struct WikiChatNewBody: View {
                 VStack(spacing: 16) {
                     switch runsIn {
                     case .noWorktree?:
-                        Text(WikiChatCopy.noWorktree)
+                        Text(chat.copy.noWorkspace)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                     case .choose(let choices, _)?:
                         choose(choices)
                     case .chosen?, nil:
-                        (Text(WikiChatCopy.emptyHint) + Text("\n") + Text(WikiChatCopy.emptyNote))
+                        (Text(chat.copy.emptyHint ?? "") + Text("\n") + Text(chat.copy.emptyNote ?? ""))
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("wiki-chat-empty")
+                        // Examples while the box is empty: a press fills it and sends nothing (the Scheduled chat's
+                        // opening, §4.1; Drive's stand over its own composer, DriveChatNewBody).
+                        if case .chosen? = runsIn, !chat.copy.examples.isEmpty,
+                           chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            examples
+                        }
+                        // The Scheduled chat's opening ends with what applies at once and what needs Allow (§4.1).
+                        if !chat.copy.closing.isEmpty {
+                            Text(chat.copy.closing)
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("scheduled-chat-closing")
+                        }
                     }
                 }
                 .font(.orbitSubtext)
@@ -698,7 +765,7 @@ private struct WikiChatNewBody: View {
                 .frame(maxWidth: .infinity)
             }
             if case .chosen(let workspace, _, _)? = runsIn {
-                WikiChatNewComposer(chat: chat, spaceID: space.id, workspaceID: workspace.id)
+                WikiChatNewComposer(chat: chat, spaceID: scope, workspaceID: workspace.id)
                     .id(workspace.id)
             }
         }
@@ -709,11 +776,13 @@ private struct WikiChatNewBody: View {
         HStack(spacing: 8) {
             Text(WikiChatCopy.runsIn)
                 .foregroundStyle(.secondary)
-            Menu {
-                ForEach(choices) { choice in
-                    Button(WikiChatLogic.workspaceName(choice)) { chat.pickedWorkspace = choice.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                for choice in choices {
+                    OrbitMenuAction(WikiChatLogic.workspaceName(choice), selected: choice.id == workspace.id) {
+                        chat.pickedWorkspace = choice.id
+                    }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(WikiChatLogic.workspaceName(workspace))
                         .foregroundStyle(Color.primary)
@@ -723,8 +792,6 @@ private struct WikiChatNewBody: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel(WikiChatCopy.workspace)
             Spacer(minLength: 0)
         }
@@ -735,7 +802,7 @@ private struct WikiChatNewBody: View {
 
     private func choose(_ choices: [WikiChatWorkspace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(WikiChatCopy.chooseWorkspace)
+            Text(chat.copy.chooseWorkspace)
                 .font(.orbitSubtext.weight(.semibold))
             ForEach(choices) { choice in
                 Button {
@@ -757,6 +824,29 @@ private struct WikiChatNewBody: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The origin's examples, one outlined line each, centred (board drive-chat 02 ① ⑥).
+    private var examples: some View {
+        VStack(spacing: 8) {
+            ForEach(chat.copy.examples, id: \.self) { example in
+                Button {
+                    chat.fillDraft(example)
+                } label: {
+                    Text(example)
+                        .font(.orbitLabel)
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat-example")
+            }
+        }
+        .padding(.top, 2)
+    }
+
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.orbitLabel)
@@ -772,13 +862,12 @@ private struct WikiChatNewBody: View {
 private struct WikiChatRunningBody: View {
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
-    let space: WikiSpace
     let sessionID: String
 
     var body: some View {
         let console = model.consoleRegistry?.peek(sessionID)
         VStack(spacing: 0) {
-            if let machine = offlineMachine {
+            if !waking, let machine = offlineMachine {
                 Text(WikiChatCopy.offline(machine))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
@@ -788,6 +877,26 @@ private struct WikiChatRunningBody: View {
             }
             if let console {
                 WikiChatConversation(console: console, registry: model.consoleRegistry)
+                    // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
+                    // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
+                    .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
+                    // Drive's change cards and overwrite questions, each after its turn (board drive-chat 02 ② ③).
+                    .environment(\.transcriptChatCards, chat.origin == .drive ? driveCards : nil)
+                if waking {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(DriveChatCopy.waking).fontWeight(.semibold)
+                        }
+                        Text(DriveChatCopy.queued).foregroundStyle(.secondary)
+                    }
+                    .font(.orbitSubtext)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
                 if let ended = endedLine(console) {
                     WikiChatEndedLine(text: ended) { chat.newChat() }
                 } else {
@@ -805,6 +914,24 @@ private struct WikiChatRunningBody: View {
     }
 
     private var session: Session? { model.session(id: sessionID) }
+
+    /// The Run now cards of a Scheduled page chat (the session's own `chatOrigin`), each for a listed schedule that
+    /// has not ended and titled by the list (`ScheduledChatLogic.runNowCards`).
+    private func runNowCards(_ console: ConsoleModel) -> [ScheduledChatLogic.RunNowCard] {
+        ScheduledChatLogic.runNowCards(console.state.items, chatOrigin: session?.chatOrigin,
+                                       schedules: model.scheduled?.schedules ?? [])
+    }
+
+    private var waking: Bool {
+        chat.origin == .drive && DriveChatLogic.isWaking(chat.driveRead, sessionID: sessionID)
+    }
+
+    private var driveCards: TranscriptChatCards {
+        let chat = chat
+        return TranscriptChatCards(
+            cards: chat.driveCards(sessionID).map { TranscriptChatCard(id: $0.id, turnId: $0.turnId) },
+            render: { id in AnyView(DriveChatCardSlot(chat: chat, id: id)) })
+    }
 
     /// Why the chat takes no more messages, once it does not (C8 review): in Trash, or ended and not about to be
     /// retried. Nil until its record is read.
@@ -867,10 +994,11 @@ private struct WikiChatConversation: View {
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
                 .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, { target in approvalReview = target })
+                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)
+                        .environment(registry.attachments)
                 }
         }
     }
@@ -887,7 +1015,7 @@ struct WikiChatComposer: View {
     let chat: WikiChatModel
     let console: ConsoleModel
     /// A new chat's: the space and the workspace its first message makes the chat in (contract `chat.create`).
-    var creates: (spaceID: String, workspaceID: String)? = nil
+    var creates: (spaceID: String, workspaceID: String?)? = nil
 
     var body: some View {
         let shown = WikiChatLogic.shown(chat.attachments)
@@ -901,10 +1029,24 @@ struct WikiChatComposer: View {
                 }
                 .padding(.bottom, .composerBandGap)
             }
+            // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
+            // box (board drive-chat 03 ② ④, the web's `quiet`).
+            let drive = chat.origin == .drive
             ComposerView(console: console,
-                         emptyPlaceholder: creates == nil ? chat.placeholder : WikiChatCopy.placeholder,
-                         leadingAttachments: shown.page == nil && shown.quote == nil
+                         emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
+                         leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
                              ? nil : AnyView(WikiChatChips(chat: chat)))
+            if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
+                Label(scope, systemImage: "folder")
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("drive-chat-scope")
+            }
         }
         .onAppear { console.wikiChat = composing }
         .onDisappear { console.wikiChat = nil }
@@ -912,7 +1054,9 @@ struct WikiChatComposer: View {
 
     private var composing: WikiChatComposing {
         let chat = chat
-        var composing = WikiChatComposing(context: { chat.context }, accepted: { chat.sent() })
+        var composing = WikiChatComposing(context: { chat.context }, driveContext: { chat.driveContext },
+                                          accepted: { chat.sent() })
+        composing.scheduleContext = { chat.scheduleContext }
         if let creates {
             composing.create = { first in
                 await chat.create(spaceID: creates.spaceID, workspaceID: creates.workspaceID, first)
@@ -924,15 +1068,16 @@ struct WikiChatComposer: View {
 
 /// A new chat's composer: a draft console for the workspace Runs in names, made once it is known, holding the words
 /// typed so far (`WikiChatModel.draftText`) across the panel folding away.
-private struct WikiChatNewComposer: View {
+struct WikiChatNewComposer: View {
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
     let spaceID: String
-    let workspaceID: String
+    let workspaceID: String?
     @State private var draft: ConsoleModel?
 
     private var agent: Agent? {
-        model.agents?.items.first { PublicID.storageKey($0.id) == PublicID.storageKey(workspaceID) }
+        guard let workspaceID else { return nil }
+        return model.agents?.items.first { PublicID.storageKey($0.id) == PublicID.storageKey(workspaceID) }
     }
 
     var body: some View {
@@ -944,21 +1089,33 @@ private struct WikiChatNewComposer: View {
                 Color.clear.frame(height: 1)
             }
         }
-        .task(id: agent?.id) {
-            guard draft == nil, let agent, let registry = model.consoleRegistry, let agents = model.agents else { return }
-            let made = registry.draftModel(
-                for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                configuredProviders: agents.configuredProviders,
-                configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                modelCatalog: agents.modelCatalog(for: agent.runnerId),
-                accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+        .task(id: chat.origin == .drive ? chat.driveRead?.cloud?.runnerId : agent?.id) {
+            guard draft == nil, let registry = model.consoleRegistry else { return }
+            let made: ConsoleModel
+            if chat.origin == .drive {
+                guard let cloud = chat.driveRead?.cloud, let seed = DriveChatLogic.composerSeed(cloud) else { return }
+                made = registry.driveDraftModel(seed: seed, runnerID: cloud.runnerId, agents: model.agents,
+                                                accountDefaultEffort: model.user?.preferences?.defaultEffort)
+            } else {
+                guard let agent, let agents = model.agents else { return }
+                made = registry.draftModel(
+                    for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
+                    configuredProviders: agents.configuredProviders,
+                    configuredProvidersLoaded: agents.configuredProvidersLoaded,
+                    providerPools: agents.providerPools, sharedPools: agents.sharedPools,
+                    modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                    accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+            }
             made.composerText = chat.draftText
             draft = made
             await made.prepareDraft()
         }
         .onChange(of: draft?.composerText) { _, text in
             if let text { chat.draftText = text }
+        }
+        // An example pressed fills the box.
+        .onChange(of: chat.draftText) { _, text in
+            if let draft, draft.composerText != text { draft.composerText = text }
         }
     }
 }
@@ -986,13 +1143,28 @@ private struct WikiChatChips: View {
         HStack(spacing: 8) {
             if let page = shown.page { pageChip(page) }
             if let quote = shown.quote { quoteChip(quote) }
+            if let files = WikiChatLogic.shownFiles(chat.attachments) { scheduleRowChip(files) }
         }
+    }
+
+    /// Scheduled: the row selected in the list, as the composer's chip — its title, as the web's
+    /// `Nightly dependency audit ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
+    private func scheduleRowChip(_ files: WikiChatLogic.Files) -> some View {
+        let label = files.names.first ?? ""
+        return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar").font(.orbitMeta)
+                Text(label).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .help(files.names.joined(separator: "\n"))
+        .accessibilityIdentifier("drive-chat-files-chip")
     }
 
     private func pageChip(_ page: WikiChatLogic.Page) -> some View {
         chip(remove: WikiChatCopy.remove(page.label), cross: { chat.crossPage() }) {
             HStack(spacing: 4) {
-                Image(systemName: "book")
+                Image(systemName: { if case .folder = page { return "folder" } else { return "book" } }())
                     .font(.orbitMeta)
                 Text(page.label)
                     .lineLimit(1)

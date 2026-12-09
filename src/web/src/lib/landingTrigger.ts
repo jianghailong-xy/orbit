@@ -12,8 +12,9 @@ export const LANDING_TRIGGER_COPY = {
   FROM_COORDINATOR_RERUN: 'From the coordinator · Rerun',
   FROM_YOU_RERUN: 'From you · Rerun',
   FROM_ORBIT_RERUN: 'From Orbit · Rerun',
+  /** Revision 42 (W7): the task's own session fixed its failed landing, and this attempt lands the fix. */
+  FROM_TASK_SESSION_FIX: 'From the task’s session · Fix',
   FROM_ORBIT: 'From Orbit',
-  FROM_AUTOMATIC: 'From Automatic',
   FROM_YOU: 'From you',
   LAND: 'Land',
   MERGE: 'Merge',
@@ -39,7 +40,7 @@ const strong = (text: string): SentencePart => ({ text, strong: true });
 const code = (text: string): SentencePart => ({ text, code: true });
 
 /** The message for one attempt's trigger. `task` is the task's name (or the round's title); `tasks` a merge round's
- *  task count; `main` the line a merge goes into; `attempt` Automatic's Nth try, where the timeline says so. */
+ *  task count; `main` the line a merge goes into; `attempt` the platform's Nth try, where the timeline says so. */
 export function triggerMessage(trigger: IntegrationTimelineTrigger, context: {
   task: string;
   tasks?: number | null;
@@ -58,6 +59,7 @@ export function triggerMessage(trigger: IntegrationTimelineTrigger, context: {
     case 'DONE':
       return { from: C.FROM_TASK_DONE, parts: land() };
     case 'RETRY': {
+      if (trigger.by === 'TASK') return { from: C.FROM_TASK_SESSION_FIX, parts: land() };
       const from = trigger.by === 'COORDINATOR' ? C.FROM_COORDINATOR_RERUN
         : trigger.by === 'OWNER' ? C.FROM_YOU_RERUN : C.FROM_ORBIT_RERUN;
       return { from, parts: trigger.reason ? [plain(trigger.reason)] : land() };
@@ -79,7 +81,7 @@ export function triggerMessage(trigger: IntegrationTimelineTrigger, context: {
         : [plain(`${C.MERGE} ${C.INTO} ${main}`)];
       const attempt = context.attempt && trigger.by === 'AUTOMATIC'
         ? [plain(` · ${C.ATTEMPT} ${context.attempt.attempt} ${C.OF} ${context.attempt.limit}`)] : [];
-      return { from: trigger.by === 'AUTOMATIC' ? C.FROM_AUTOMATIC : C.FROM_YOU, parts: [...what, ...handed(), ...attempt] };
+      return { from: trigger.by === 'AUTOMATIC' ? C.FROM_ORBIT : C.FROM_YOU, parts: [...what, ...handed(), ...attempt] };
     }
     case 'OBSERVE':
       return { from: C.FROM_ORBIT, parts: [plain(`${C.LOOK_FOR_WORK_ON} `), code(branch)] };

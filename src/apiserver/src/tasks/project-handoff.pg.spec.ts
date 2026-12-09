@@ -119,8 +119,8 @@ test('unit L4: a crossing is declared, answered and spent exactly once', { skip,
     );
     for (const id of [w.projectA, w.projectB, w.projectC]) {
       await admin.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,true,now())`,
+        `INSERT INTO "project" ("id","owner_id","title","updated_at")
+         VALUES ($1,$2,$3,now())`,
         [id, w.ownerId, `${label}-${id.slice(0, 4)}`],
       );
       await admin.query(
@@ -132,8 +132,8 @@ test('unit L4: a crossing is declared, answered and spent exactly once', { skip,
     for (const id of [w.sessionA, w.sessionC, w.successorSessionId]) {
       await admin.query(
         `INSERT INTO "session" ("id","owner_id","workspace_id","title","prompt","creator_id",
-           "provider","status","dispatch_origin","updated_at")
-         VALUES ($1,$2,$3,$4,'fixture',$2,'claude','RUNNING'::"run_status",
+           "provider","turn_state","dispatch_origin","updated_at")
+         VALUES ($1,$2,$3,$4,'fixture',$2,'claude','IN_FLIGHT',
            'USER'::"session_dispatch_origin",now())`,
         [id, w.ownerId, w.workspaceId, `${label}-session`],
       );

@@ -1,5 +1,21 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import {
+  FEISHU_ACCESS_MODES,
   FEISHU_APP_ID_MAX_LENGTH,
   FEISHU_CHAT_ALLOWED_MAX,
   FEISHU_CHAT_MAX_CONCURRENT_LIMIT,
@@ -7,6 +23,9 @@ import {
   FEISHU_APP_SECRET_MAX_LENGTH,
   FEISHU_MESSAGE_DETAILS,
   FEISHU_PLATFORMS,
+  FEISHU_SDK_APP_ID_RE,
+  type FeishuAccessChange,
+  type FeishuAccessMode,
   type FeishuAdminChange,
   type FeishuAppChange,
   type FeishuAppConnect,
@@ -14,6 +33,8 @@ import {
   type FeishuChatConfirm,
   type FeishuMessageDetail,
   type FeishuPlatform,
+  type FeishuSetupApproveRequest,
+  type FeishuSetupStartRequest,
   PermissionMode,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
@@ -45,11 +66,61 @@ export class ChangeFeishuAppDto implements FeishuAppChange {
   @IsOptional()
   @IsBoolean()
   approvalsInFeishu?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showOrbit?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  alertsInFeishu?: boolean;
   /** Where the owner's new direct messages open a session (§7.3); null clears it. */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsPublicId()
   defaultWorkspaceId?: string | null;
+}
+
+/**
+ * `PUT /integrations/feishu/access` (owner channel, docs/feishu-bot-design.md §14.1): who can use the bot, and what the
+ * sessions other people start run with. The limits take the bounds a connected group's do.
+ */
+export class SaveFeishuAccessDto implements FeishuAccessChange {
+  @IsIn(FEISHU_ACCESS_MODES)
+  mode!: FeishuAccessMode;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsPublicId()
+  workspaceId?: string | null;
+
+  @IsOptional()
+  @IsEnum(PermissionMode)
+  permissionMode?: PermissionMode;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(FEISHU_CHAT_MAX_CONCURRENT_LIMIT)
+  maxRunningPerPerson?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)
+  sessionsPerDayPerPerson?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(FEISHU_CHAT_MAX_CONCURRENT_LIMIT)
+  maxRunningTotal?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)
+  sessionsPerDayTotal?: number;
 }
 
 /** `PUT /admin/integrations/feishu`: "Allow accounts to connect Feishu bots". */
@@ -116,4 +187,34 @@ export class ChangeFeishuChatDto implements FeishuChatChange {
   @Min(1)
   @Max(FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)
   sessionsPerDay?: number;
+}
+
+/** `POST /integrations/feishu/setup-sessions`: secret-free staging by an agent (docs/design/feishu-agent-setup.md). */
+export class StartFeishuSetupDto implements FeishuSetupStartRequest {
+  @IsIn(FEISHU_PLATFORMS)
+  platform!: FeishuPlatform;
+
+  @IsString()
+  @Matches(FEISHU_SDK_APP_ID_RE, { message: 'App ID must match cli_ followed by 16 hex digits' })
+  appId!: string;
+}
+
+/** `POST /integrations/feishu/setup-sessions/poll`: scoped read-only status poll. */
+export class PollFeishuSetupDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  pollToken!: string;
+}
+
+/** `POST /integrations/feishu/setup-sessions/:userCode/approve`: owner enters App Secret and approves. */
+export class ApproveFeishuSetupDto implements FeishuSetupApproveRequest {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(FEISHU_APP_SECRET_MAX_LENGTH)
+  appSecret!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmReplace?: boolean;
 }

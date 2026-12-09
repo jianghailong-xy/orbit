@@ -19,7 +19,7 @@ internal data class ReadingBookmark(val seq: Long = 0, val offset: Int = 0, val 
 internal data class ReadingState(val window: ReadingWindow = ReadingWindow(), val session: SessionState? = null,
     val ready: Boolean = false, val loading: Boolean = false, val error: String? = null,
     val targetSeq: Long? = null, val targetOffset: Int = 0, val targetTick: Long = 0,
-    val denied: Boolean = false, val firstSeed: ReadingSource? = null)
+    val highlightSeq: Long? = null, val denied: Boolean = false, val firstSeed: ReadingSource? = null)
 
 /** Where a reading window's first content came from, kept once it is seeded (D09 P02 `source`): the device's saved copies — the
  * reader's bookmark, or the store's transcript as RealtimeCache held it — or a read from the server. */
@@ -42,6 +42,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     private var bookmark = ReadingBookmark()
     private var pageJob: Job? = null
     private var saveJob: Job? = null
+    private var highlightJob: Job? = null
     private var generation = 0L
     private val canonicalId = ObjectId.canonical(id) ?: id
     private val cacheKey = "reader-$canonicalId" + (record?.let { "-${ObjectId.canonical(it) ?: it}" } ?: "")
@@ -59,10 +60,14 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             if (restoreSaved) {
                 bookmark = saved; following = saved.following
                 restored = RestoredPosition(saved.seq, saved.offset, saved.following)
-                mutable.value = ReadingState(window = saved.window, ready = true,
+                // Repair bookmarks persisted with hasOlder=false mid-history (mirroring OrbitKit `reopenUnsettledOlderEdge`).
+                val restoredWindow = saved.window.let { w ->
+                    if (!w.hasOlder && (w.events.firstOrNull()?.seq ?: 0L) > 1L) w.copy(hasOlder = true) else w
+                }
+                mutable.value = ReadingState(window = restoredWindow, ready = true,
                     targetSeq = saved.seq.takeIf { !saved.following }, targetOffset = saved.offset, targetTick = 1,
-                    firstSeed = ReadingSource.CACHE.takeIf { saved.window.seeded })
-                if (!saved.following && !saved.window.seeded) restore(saved.seq, saved.offset)
+                    firstSeed = ReadingSource.CACHE.takeIf { restoredWindow.seeded })
+                if (!saved.following && !restoredWindow.seeded) restore(saved.seq, saved.offset)
             } else mutable.value = ReadingState(ready = true, denied = access.denied)
             if (record != null && !restoreSaved && !access.denied) openRecord(record)
             var previousEvents: List<RunEvent>? = null
@@ -98,6 +103,14 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         saveJob?.cancel()
         saveJob = owner.launch { delay(300); save() }
     }
+    /** The reader rests where no transcript row is in view (on the cards): whether they follow still decides if a resync reseeds under them. */
+    fun reading(follow: Boolean) {
+        if (following == follow) return
+        following = follow
+        bookmark = bookmark.copy(following = follow)
+        saveJob?.cancel()
+        saveJob = owner.launch { delay(300); save() }
+    }
     private suspend fun save() {
         if (mutable.value.denied) return
         val window = mutable.value.window
@@ -129,19 +142,45 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         val before = window.events.firstOrNull()?.seq ?: return
         page { old ->
             val loaded = read { api.page("before" to "$before") }
-            old.copy(window = old.window.older(loaded), targetSeq = bookmark.seq.takeIf { it > 0 },
-                targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
+            val next = old.window.older(loaded)
+            val grew = next.events.firstOrNull()?.seq != before
+            val anchorSeq = if (following || !grew) null else bookmark.seq.takeIf { it > 0 } ?: before
+            val anchorOffset = if (anchorSeq != null && bookmark.seq > 0) bookmark.offset else 0
+            old.copy(window = next, targetSeq = anchorSeq, targetOffset = anchorOffset,
+                targetTick = if (grew || following) old.targetTick + 1 else old.targetTick)
         }
     }
     fun newer() {
         val after = mutable.value.window.newerAfter ?: return
         page { old ->
             val loaded = read { api.page("after" to "$after") }
-            old.copy(window = old.window.newer(loaded), targetSeq = bookmark.seq.takeIf { it > 0 },
-                targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
+            val prevFirst = old.window.events.firstOrNull()?.seq
+            val next = old.window.newer(loaded)
+            val trimmedHead = prevFirst != null && next.events.firstOrNull()?.seq != prevFirst
+            val anchorSeq = if (trimmedHead) bookmark.seq.takeIf { it > 0 } ?: after else null
+            val anchorOffset = if (anchorSeq != null && bookmark.seq > 0) bookmark.offset else 0
+            old.copy(
+                window = next,
+                targetSeq = anchorSeq,
+                targetOffset = anchorOffset,
+                targetTick = if (trimmedHead) old.targetTick + 1 else old.targetTick,
+            )
         }
     }
-    fun show(seq: Long) { following = false; mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1) } }
+    fun show(seq: Long, highlight: Boolean = true) {
+        following = false
+        val mark = seq.takeIf { highlight }
+        mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1, highlightSeq = mark) }
+        scheduleHighlightClear(mark)
+    }
+    private fun scheduleHighlightClear(seq: Long?) {
+        highlightJob?.cancel()
+        if (seq == null) return
+        highlightJob = owner.launch {
+            delay(HIGHLIGHT_DURATION_MS)
+            mutable.update { if (it.highlightSeq == seq) it.copy(highlightSeq = null) else it }
+        }
+    }
     override suspend fun full(seq: Long): RunEvent {
         val version = generation
         val event = read(recordScoped = true) { api.full(seq) }
@@ -154,7 +193,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             try {
                 val page = read(recordScoped = true) { api.page("around" to record) }
                 val anchor = page.anchor ?: error("Missing anchor")
-                old.copy(window = ReadingWindow().seed(page), targetSeq = anchor.seq, targetOffset = 0, targetTick = old.targetTick + 1)
+                old.copy(window = ReadingWindow().seed(page), targetSeq = anchor.seq, targetOffset = 0, targetTick = old.targetTick + 1, highlightSeq = anchor.seq)
             } catch (error: ApiError) {
                 if (error.status == 404) old.copy(error = "That message is not in this session") else throw error
             }
@@ -163,7 +202,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     fun latest() {
         following = true
         page(replace = true) { old -> old.copy(window = ReadingWindow().seed(read { api.page("tail" to "200") }),
-            targetSeq = null, targetTick = old.targetTick + 1) }
+            targetSeq = null, targetTick = old.targetTick + 1, highlightSeq = null) }
     }
     private fun restore(seq: Long, offset: Int) {
         page(replace = true) { old ->
@@ -188,10 +227,13 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 val old = mutable.value
                 val loaded = load(old)
                 ensureActive()
-                if (version == generation) mutable.update {
-                    val window = it.session?.transcript?.let { tail -> loaded.window.live(tail, following) } ?: loaded.window
-                    loaded.copy(session = it.session, loading = false, window = window,
-                        firstSeed = it.firstSeed ?: ReadingSource.NETWORK.takeIf { window.seeded })
+                if (version == generation) {
+                    mutable.update {
+                        val window = it.session?.transcript?.let { tail -> loaded.window.live(tail, following) } ?: loaded.window
+                        loaded.copy(session = it.session, loading = false, window = window,
+                            firstSeed = it.firstSeed ?: ReadingSource.NETWORK.takeIf { window.seeded })
+                    }
+                    if (replace) scheduleHighlightClear(loaded.highlightSeq)
                 }
                 save()
             } catch (cancel: CancellationException) { throw cancel }
@@ -201,7 +243,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         }
     }
     private suspend fun withdraw(session: SessionState?) {
-        generation++; pageJob?.cancel(); saveJob?.cancel()
+        generation++; pageJob?.cancel(); saveJob?.cancel(); highlightJob?.cancel()
         mutable.value = ReadingState(session = session, ready = true, denied = true)
         bookmark = ReadingBookmark()
         // Finishing a denial must survive removal of the row/route that initiated the request.
@@ -224,5 +266,9 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         }
     }
     override fun close() { generation++; owner.cancel(); scope.launch { save() } }
-    companion object { private const val CACHE_LIMIT = 1024 * 1024 }
+    companion object {
+        private const val CACHE_LIMIT = 1024 * 1024
+        /** How long a jumped-to record stays tinted before clearing (iOS `ConsoleModel.recordRequestFollowed`, web `.record-flash`). */
+        internal const val HIGHLIGHT_DURATION_MS = 2_400L
+    }
 }

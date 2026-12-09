@@ -1,15 +1,21 @@
 package io.orbitd.android.cards
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -25,7 +31,7 @@ import kotlinx.serialization.json.*
 /** [recorded]: drawn in a review as the record this window's press made of it — what the press made past is left out. */
 @Composable
 internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: OwnerForm? = null, reopen: (() -> Unit)? = null,
-    recorded: Boolean = false) {
+    recorded: Boolean = false, asked: InteractionCard = card) {
     val row = card.source
     // The owner-confirmation card draws its question, its receipt and a reviewer's return itself (A08-1).
     if (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") != null) { OwnerCardBody(card, open, owner, reopen, recorded); return }
@@ -97,7 +103,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         }
         CardFamily.EVIDENCE -> {
             Text(row.text("title") ?: "", style = MaterialTheme.typography.titleSmall)
-            Text("Evidence revision ${row.text("evidenceRevision") ?: ""}", style = MaterialTheme.typography.labelMedium)
+            Text(EvidenceDecisionLine.revisionLine(row), style = MaterialTheme.typography.labelMedium)
             Field("Criterion", row.obj("criterion")?.get("text"), open)
             // What the evidence is, right under what it is measured against, and only when this version cites a file (§2.6).
             EvidenceFilesArea(card)
@@ -158,7 +164,12 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         }
         CardFamily.START -> Unit // Drawn whole by the start card (projects/StartProjectCard.kt `CoordinatorStartCard`).
         CardFamily.OWNER_QUESTION -> {
-            Field("Question", row.obj("question")?.get("question"), open)
+            // A linked file is a link first (the web card's `linkQuestionFiles`): a bare id, or one a translation flattened
+            // into prose, draws as the file it names — tappable — rather than as an id nobody can open.
+            row.obj("question")?.text("question")?.let { text ->
+                val original = asked.source.obj("question")?.text("question") ?: text
+                Field("Question", JsonPrimitive(CoordinatorQuestions.linkFiles(original, text)), open)
+            }
             CardFields(row, listOf("detailLine", "waitingSince"), open)
             row.obj("question")?.let { CardFields(it, listOf("blocksTaskIds", "ifUnanswered"), open) }
         }
@@ -312,7 +323,12 @@ internal fun fieldLabel(key: String) = key.replace(Regex("([a-z])([A-Z])"), "$1 
 @Composable
 internal fun DetailFold(label: String, body: @Composable () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide $label" else "Show $label") }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(if (expanded) "Hide $label" else "Show $label", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = secondary)
+        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(if (expanded) 180f else 0f).clearAndSetSemantics {}, tint = secondary)
+    }
     if (expanded) body()
 }
 
@@ -327,11 +343,10 @@ private fun IntegrationCheckBody(input: JsonObject) {
         listOf("landing", "merge").forEach { layer ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (layer == "landing") LandingCheckCopy.label else "Merge check", style = MaterialTheme.typography.titleSmall)
-                Text(if (layer == "landing") LandingCheckCopy.hint else "Runs before merging into main.")
                 listOf(false, true).forEach { after ->
                     Text(if (after) "after" else "now", style = MaterialTheme.typography.labelMedium)
                     CodeText(IntegrationCheckProposal.command(input, layer, after), "sh")
-                    Text("${LandingCheckCopy.timeout}: ${IntegrationCheckProposal.timeout(input, layer, after)}")
+                    IntegrationCheckProposal.timeout(input, layer, after)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }

@@ -16,13 +16,16 @@ import {
 import { PublicShell } from '../components/PublicShell';
 import {
   ArtifactResolverContext,
+  AttachmentFolderContext,
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
   type PublicLinkResolver,
   StreamingDraftsCtx,
+  TaskActivityCtx,
   Transcript,
 } from '../components/Transcript';
+import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { memoizeEventFull } from '../lib/eventFull';
 import { routeId } from '../lib/idCodec';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
@@ -30,12 +33,15 @@ import {
   isSessionLive,
   isSessionWorking,
   sessionActivityOf,
+  sessionLifecycleLabel,
   sessionLifecycleStateOf,
   sessionRunStateOf,
   sessionStateWord,
   type SessionRunState,
   type SessionStateSource,
 } from '../lib/sessionState';
+import { sessionDisplayState, sessionMarks } from '../lib/sessionDisplay';
+import { SessionMarkChips, SessionStateGlyph } from '../components/SessionStateDisplay';
 import { shortDate } from '../lib/shareLinks';
 import { supersedesLiveDrafts } from '../lib/steerDelivery';
 import { streamAnchorAfter } from '../lib/streamAnchor';
@@ -43,6 +49,7 @@ import { settleThinking } from '../lib/thinkingDraft';
 import { openViewerStream, reconnectDelay, type ViewerFrame } from '../lib/viewerStream';
 import { NEAR_BOTTOM, sampleTail } from '../lib/tailPinning';
 import { titleFirstLine } from '../lib/title';
+import type { SessionReach } from '../lib/sessionReach';
 
 // Tail-first, like the app's own transcript (WorkspaceView): the page opens on the newest page and
 // pulls in the one before it when the reader scrolls within LOAD_OLDER_AT px of the top.
@@ -72,7 +79,8 @@ export function followDelay(state: SessionStateSource, moved: boolean): number |
  */
 export const sharedRootQuery = (token: string, preview = false) => ({
   queryKey: ['shared', token] as QueryKey,
-  meta: { entities: ['session'] },
+  // The share pages are drawn outside the control-plane stream (App.tsx `/s/` routes): no event reaches them.
+  meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
   queryFn: () => getSharedSession(token, { limit: TAIL_PAGE, preview }),
   enabled: !!token,
   retry: false,
@@ -131,6 +139,10 @@ export const RUN_TONE: Record<SessionRunState, string> = {
  * reader; and an idle one whose reader cannot reply (`canReply: false`, a public link) is grey.
  */
 export function sharedStateTone(head: SessionStateSource, canReply: boolean): string {
+  // With the facts, the pill's colour is the state (`phase`) alone (lib/sessionDisplay): the spinner while it runs,
+  // the queued pill while it waits for a slot, grey when idle. What follows is an older control plane's.
+  const shown = sessionDisplayState(head);
+  if (shown) return shown.phase === 'RUNNING' ? 'running' : shown.phase === 'PENDING' ? 'queued' : 'todo';
   if (sessionLifecycleStateOf(head) === 'COMPLETED') return 'done';
   const activity = sessionActivityOf(head);
   if (activity === 'TURN') return 'running';
@@ -138,6 +150,33 @@ export function sharedStateTone(head: SessionStateSource, canReply: boolean): st
   const state = sessionRunStateOf(head);
   if (state === 'AWAITING_INPUT' && !canReply) return 'todo';
   return RUN_TONE[state];
+}
+
+/**
+ * A shared or guest page's status: the pill with the state word, then, from a server that sends the facts, the state's
+ * icon in the pill (the list row's), the marks and, for a filed session, Completed after the state rather than instead
+ * of it (lib/sessionDisplay).
+ */
+export function SharedSessionStatus({ head, canReply }: { head: SessionStateSource; canReply: boolean }) {
+  const tone = sharedStateTone(head, canReply);
+  const shown = sessionDisplayState(head);
+  const legacyIcon = tone === 'running' ? <LoadingOutlined spin /> : <span className="status-dot" />;
+  const pill = (
+    <span className={`status-pill ${tone}`}>
+      {shown ? <SessionStateGlyph state={shown} size={12} /> : legacyIcon}
+      {sessionStateWord(head, canReply ? {} : { canReply: false })}
+    </span>
+  );
+  if (!shown) return pill;
+  return (
+    <>
+      {pill}
+      <SessionMarkChips marks={sessionMarks(head)} />
+      {sessionLifecycleStateOf(head) === 'COMPLETED' && (
+        <span className="share-badge">{sessionLifecycleLabel('COMPLETED')}</span>
+      )}
+    </>
+  );
 }
 
 /**
@@ -167,7 +206,7 @@ function SharedConversation() {
     sessionId
       ? {
           queryKey: ['shared', token, 'c', sessionId] as QueryKey,
-          meta: { entities: ['session'] },
+          meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
           queryFn: () => getSharedSession(token, { limit: TAIL_PAGE, sessionId }),
           enabled: !!token,
           retry: false,
@@ -232,6 +271,10 @@ function SharedConversation() {
   const events = useMemo(() => [...older, ...(data?.events ?? []), ...newer], [older, data, newer]);
   // The header as it stands now.
   const head = now ?? data;
+  // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
+  // owner's page reads it.
+  const sessionLive = !!head && isSessionLive(head);
+  const taskActivity = useMemo(() => transcriptTaskActivity(events, sessionLive), [events, sessionLive]);
 
   const loadOlder = useCallback(() => {
     const cursor =
@@ -546,8 +589,7 @@ function SharedConversation() {
 
   if (isLoading) return <SharedLoading />;
   if (isError || gone || !head) return <SharedUnavailable />;
-  // A public link's reader cannot reply, so an idle session is not waiting on them.
-  const tone = sharedStateTone(head, false);
+  // A public link's reader cannot reply, so an idle session is not waiting on them (SharedSessionStatus).
   return (
     <PublicShell
       crumbs={
@@ -572,12 +614,7 @@ function SharedConversation() {
               ]
             : [{ label: titleFirstLine(head.title) }]
       }
-      status={
-        <span className={`status-pill ${tone}`}>
-          {tone === 'running' ? <LoadingOutlined spin /> : <span className="status-dot" />}
-          {sessionStateWord(head, { canReply: false })}
-        </span>
-      }
+      status={<SharedSessionStatus head={head} canReply={false} />}
       scrollRef={scrollRef}
       onScroll={(e) => {
         if (e.currentTarget.scrollTop < LOAD_OLDER_AT) loadOlder();
@@ -590,13 +627,17 @@ function SharedConversation() {
       )}
       <PublicLinkResolverCtx.Provider value={scope}>
         <AttachmentResolverContext.Provider value={resolve}>
-          <ArtifactResolverContext.Provider value={resolveArtifact}>
-            <EventFullCtx.Provider value={fetchFull}>
-              <StreamingDraftsCtx.Provider value={drafts}>
-                <Transcript events={events} streamingAfterSeq={draftsAfter} />
-              </StreamingDraftsCtx.Provider>
-            </EventFullCtx.Provider>
-          </ArtifactResolverContext.Provider>
+          <AttachmentFolderContext.Provider value={null}>
+            <ArtifactResolverContext.Provider value={resolveArtifact}>
+              <EventFullCtx.Provider value={fetchFull}>
+                <StreamingDraftsCtx.Provider value={drafts}>
+                  <TaskActivityCtx.Provider value={taskActivity}>
+                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                  </TaskActivityCtx.Provider>
+                </StreamingDraftsCtx.Provider>
+              </EventFullCtx.Provider>
+            </ArtifactResolverContext.Provider>
+          </AttachmentFolderContext.Provider>
         </AttachmentResolverContext.Provider>
       </PublicLinkResolverCtx.Provider>
     </PublicShell>

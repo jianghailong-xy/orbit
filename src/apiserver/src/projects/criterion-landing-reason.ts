@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
   LANDING_SERVING_WORK_SELECT,
-  NEWEST_WORK_REPOSITORY,
+  WORK_SESSIONS_NEWEST_FIRST,
   readLandingJobsByTask,
   taskHasNothingToLand,
   taskLanding,
@@ -12,6 +12,7 @@ import {
   type LandingBranches,
   type LandingServingTask,
 } from './project-criterion-landing';
+import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 
 /**
  * WHY a criterion is not on the upstream by a receipt of its own — one word per criterion, so a card
@@ -62,26 +63,37 @@ export const CRITERION_LANDING_REASONS = [
   'CODELESS',
 ] as const satisfies readonly CriterionLandingReason[];
 
-/** The integration jobs that move work towards the upstream, and the two states they move in. */
-export const LANDING_JOB_KINDS = ['LAND_TASK', 'CHECK_PROMOTION', 'LAND_PROMOTION'] as const;
-export const IN_FLIGHT_JOB_STATES = ['QUEUED', 'RUNNING'] as const;
+/** The integration jobs that move work towards the upstream, and the states they move in. */
+export const LANDING_JOB_KINDS = [
+  'LAND_TASK',
+  'STAGE_TASK',
+  'CHECK_PROMOTION',
+  'LAND_PROMOTION',
+  'PREPARE_CANDIDATE',
+  'LANDING_STEP_SHELL',
+  'LAND_CANDIDATE',
+] as const;
+export { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES };
 
 /** One landing or merge into the upstream that is queued or running, as the queue holds it. */
 export interface InFlightLandingJob {
   kind: string;
-  /** The task a `LAND_TASK` lands. A promotion names none: it merges a whole branch. */
+  /** The task a `LAND_TASK` lands. A promotion or landing candidate names none here. */
   taskId: string | null;
+  /** Task IDs carried by a live `ProjectLandingCandidate` (Agent-First Landing §12 Phase 1). */
+  sourceTaskIds?: readonly string[];
 }
 
 /** One serving task as this reading needs it: the landing lane's facts, its id, and its newest work
  *  session — §1.1 `isCodeTask`'s second half, which the landing fold deliberately does not read. */
 export interface LandingReasonServingTask extends LandingServingTask {
   id: string;
-  /** At most one: the newest session that started this task's work, with the repository its
-   *  workspace names (the fold's O-L7 reading). */
+  /** The sessions that started this task's work, newest first — the first with the repository its
+   *  workspace names (the fold's O-L7 reading), every one with what it reported (§12.15 P-M1). */
   sessions: ReadonlyArray<{
     isolationStatus: string | null;
     branch: string | null;
+    changedFiles?: Prisma.JsonValue | null;
     workspace?: { repoUrl: string | null } | null;
   }>;
 }
@@ -118,11 +130,14 @@ function heldTaskReason(
   branches: LandingBranches,
   inFlight: ReadonlyArray<InFlightLandingJob>,
 ): CriterionLandingReason {
-  if (inFlight.some((job) => job.kind === 'LAND_TASK' && job.taskId === task.id)) return 'IN_FLIGHT';
+  if (inFlight.some((job) => ((job.kind === 'LAND_TASK' || job.kind === 'STAGE_TASK') && job.taskId === task.id)
+    || (job.sourceTaskIds?.includes(task.id) ?? false))) {
+    return 'IN_FLIGHT';
+  }
   const where = taskLanding(task.mergeReceipts, branches);
   // A merge of the project branch into the upstream carries everything on the line, a receipt the
   // line wrote for a branch with no commits included.
-  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK')) {
+  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK' && job.kind !== 'STAGE_TASK')) {
     return 'IN_FLIGHT';
   }
   if (madeNoCommits(task)) return 'NOTHING_TO_LAND';
@@ -139,8 +154,7 @@ function heldTaskReason(
  * One criterion's reason, or null when it is on the upstream by work of its own.
  *
  * A criterion that is LANDED has a reason only when nothing of its work had to land: CODELESS when
- * every serving task declares it or did its work in another repository (O-L7), NOTHING_TO_LAND
- * otherwise. One that is not LANDED is held by the
+ * every serving task did its work in another repository (O-L7), NOTHING_TO_LAND otherwise. One that is not LANDED is held by the
  * serving tasks that have something to land and are not on the upstream — the same tasks the
  * landing fold is held by — and takes the first of their reasons in `PRECEDENCE`. A criterion
  * nothing is filed under has no receipt to stand on: NO_RECEIPT.
@@ -154,9 +168,9 @@ export function criterionLandingReason(
   const delivery = criterion.servingTasks.filter((task) => !taskHasNothingToLand(task));
   if (criterion.landing === 'LANDED') {
     if (delivery.length > 0) return null;
-    // Work in another repository is out of the conjunction exactly as codeless work is (O-L7), and
-    // reads the same reason.
-    return criterion.servingTasks.every((task) => task.codeless || workInAnotherRepository(task))
+    // Work in another repository is out of the conjunction (O-L7) and reads CODELESS: nothing of it
+    // lands here. The task's `codeless` flag is not read (§12.15 P-M3).
+    return criterion.servingTasks.every((task) => workInAnotherRepository(task))
       ? 'CODELESS'
       : 'NOTHING_TO_LAND';
   }
@@ -166,11 +180,9 @@ export function criterionLandingReason(
   return PRECEDENCE.find((reason) => reasons.has(reason)) ?? 'NO_RECEIPT';
 }
 
-/** The newest session that started a task's work, the one §1.1 `isCodeTask` reads. */
-const NEWEST_WORK_SESSION = {
-  ...NEWEST_WORK_REPOSITORY,
-  select: { ...NEWEST_WORK_REPOSITORY.select, isolationStatus: true, branch: true },
-} satisfies Prisma.Task$sessionsArgs;
+/** The sessions that started a task's work, newest first: the first is the one §1.1 `isCodeTask`
+ *  reads, and all of them are what §12.15 P-M1 reads. */
+const NEWEST_WORK_SESSION = WORK_SESSIONS_NEWEST_FIRST;
 
 /** What the reading needs about one serving task, as a Prisma `select`: the landing lane's own
  *  select, spread so that whatever it reads this reads too, plus the task's id and newest work
@@ -212,17 +224,36 @@ export async function readCriterionLandingReasonFacts(
   }));
 }
 
-/** The project's landings and merges into the upstream that are queued or running. One statement. */
+/** The project's landings, merges, and live landing candidates that are in flight. */
 export async function readInFlightLandingJobs(
-  prisma: Pick<PrismaService, 'projectIntegrationJob'>,
+  prisma: Pick<PrismaService, 'projectIntegrationJob'> & Partial<Pick<PrismaService, 'projectLandingCandidate'>>,
   projectId: string,
 ): Promise<InFlightLandingJob[]> {
-  return prisma.projectIntegrationJob.findMany({
-    where: {
-      projectId,
-      kind: { in: [...LANDING_JOB_KINDS] },
-      state: { in: [...IN_FLIGHT_JOB_STATES] },
-    },
-    select: { kind: true, taskId: true },
-  });
+  const [jobs, candidates] = await Promise.all([
+    prisma.projectIntegrationJob.findMany({
+      where: {
+        projectId,
+        kind: { in: [...LANDING_JOB_KINDS] },
+        state: { in: [...IN_FLIGHT_JOB_STATES] },
+      },
+      select: { kind: true, taskId: true },
+    }),
+    prisma.projectLandingCandidate
+      ? prisma.projectLandingCandidate.findMany({
+          where: {
+            projectId,
+            state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
+          },
+          select: { sourceTaskIds: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  return [
+    ...jobs,
+    ...candidates.map((candidate) => ({
+      kind: 'LAND_CANDIDATE',
+      taskId: null,
+      sourceTaskIds: candidate.sourceTaskIds,
+    })),
+  ];
 }

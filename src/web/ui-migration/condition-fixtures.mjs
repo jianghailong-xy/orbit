@@ -100,8 +100,8 @@ function schedule(over) {
   const { ws: _ws, ...rest } = over;
   return {
     intent: '', prompt: '', ruleText: '', timezone: 'UTC', workspaceId: ws.id, workspaceName: ws.name,
-    agentId: null, agentName: null, engine: 'claude', accessLevel: access, may: '', runLimitMinutes: 30, runsPerWeek,
-    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek, runLimitMinutes: 30 },
+    agentId: null, agentName: null, engine: 'claude', accessLevel: access, may: '', runsPerWeek,
+    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek },
     state: 'ACTIVE', heldReason: null, endedReason: null, note: null, revision: 1, startAt: '2026-11-17T09:20:00.000Z',
     endAt: null, nextDueAt: null, consecutiveFailures: 0, createdFromSessionId: null, createdAt: '2026-11-17T09:20:00.000Z',
     endedAt: null, condition: null, lastRun: null, pausedAt: null,
@@ -231,7 +231,7 @@ function envelopeLines(ws, access, runs) {
   return {
     runsIn: { workspaceId: ws.id, workspaceName: ws.name, engine: 'claude', text: `${ws.name} · Claude agent` },
     may: { accessLevel: access, text: access },
-    costs: { runsPerWeek: runs, runLimitMinutes: 30, text: '' },
+    costs: { runsPerWeek: runs, text: '' },
   };
 }
 
@@ -281,6 +281,30 @@ export const COMMAND_WIDEN_CARD = {
     asked: { ...envelopeLines(HPC, 'CHECK_ONLY', 3) },
   },
 };
+
+/** The create card whose WHEN rule carries diagnostic commands (§7): its own line under the probe command. */
+export const DIAGNOSTICS_CREATE_CARD = {
+  ...WHEN_CREATE_CARD, id: 'req-ceph-create-diag',
+  when: {
+    ...WHEN_CREATE_CARD.when,
+    condition: scheduleWhenLines(rule(CEPH_CONDITION, 3).condition, HPC.runner, false, ['ceph -s', 'ceph osd df']),
+  },
+};
+
+/** A session adds a diagnostic command: the widen card (§7). The schedule's approved list is read from its envelope. */
+export const DIAGNOSTICS_WIDEN_CARD = {
+  ...cardBase('req-ceph-diagnostics', ago(1)), kind: 'UPDATE', scheduleId: IDS.ceph,
+  title: 'Ceph capacity guard', readBack: null, intent: null, when: null, runsIn: null, may: null, costs: null, today: null, notice: null,
+  proposed: { rule: { ...rule(CEPH_CONDITION, 3), diagnosticCommands: ['ceph -s', 'ceph osd df'] } },
+  envelope: {
+    widens: ['DIAGNOSTIC_COMMANDS'],
+    now: { ...envelopeLines(HPC, 'CHECK_ONLY', 3) },
+    asked: { ...envelopeLines(HPC, 'CHECK_ONLY', 3) },
+  },
+};
+
+/** A condition run whose door refused two commands (§7). */
+export const REFUSED_RUN = { ...CEPH_RUN, id: 'run-ceph-refused', refusedCommands: ['ceph osd purge 3', 'rm -rf /var/lib/ceph'] };
 
 // ── Waiting on you ────────────────────────────────────────────────────────────────────────────
 

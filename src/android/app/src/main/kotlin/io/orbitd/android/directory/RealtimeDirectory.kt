@@ -47,5 +47,6 @@ private fun directoryState(live: RealtimeState, rows: DirectoryData): DirectoryD
     waitingForConnection = live.directory == null && live.directoryRestored && !live.directoryRefreshing && live.controlConnection == ConnectionState.STOPPED && live.directoryError == null,
     offline = live.directoryRestored && live.controlConnection == ConnectionState.STOPPED,
     fresh = live.directoryFresh, refreshing = live.directoryRefreshing, cached = live.directoryCached,
+    openListStatus = live.openListStatus,
     // iOS `AgentsModel.friendly`.
     error = live.directoryError?.let { if (it.httpStatus == 401) SessionListCopy.SESSION_EXPIRED else SessionListCopy.REQUEST_FAILED })

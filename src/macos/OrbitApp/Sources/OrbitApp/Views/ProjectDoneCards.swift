@@ -46,7 +46,9 @@ struct ProjectDoneCard: View {
     var onReopen: (() async -> Void)? = nil
     /// Open, Change, Move to a follow-up… and Confirm… (`ProjectDoneFollowUps.swift`).
     var followUps = ProjectDoneFollowUpActions()
-    /// Settings › Translation: "Translated · Show original" under the coordinator's call, and its press.
+    /// Settings › Translation: "Translated · Show original" under the coordinator's call — under the
+    /// meta line on a card nobody asked for — and its press, which flips the project's words
+    /// (`subject` is given as drawn, `ProjectDoneSubject.shown`) and the request together.
     var translationFoot: [SessionTranslation.FootPart] = []
     var onFlipTranslation: () -> Void = {}
     /// The last Not yet… note could not be translated and was not sent: the line to draw — why ("…, so
@@ -127,6 +129,9 @@ struct ProjectDoneCard: View {
             .font(.orbitLabel).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+        if request == nil {
+            TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
+        }
         if let request {
             DoneSectionHead(title: ProjectDone.coordinatorCall)
             DonePanel {
@@ -136,9 +141,6 @@ struct ProjectDoneCard: View {
                     .doneRow()
             }
             TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
-        }
-        if subject.nonCode {
-            NonCodeBanner(mark: subject.nonCodeMark, onChange: followUps.openDelivers)
         }
         doneWhen
         if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps) }
@@ -223,7 +225,7 @@ struct ProjectDoneCard: View {
     /// by confirmation.
     private func criterionRow(_ criterion: ProjectDoneCriterion, index: Int) -> some View {
         let item = subject.criterion(criterion.definitionId)
-        let state = ProjectDone.criterionRowState(criterion, nonCode: subject.nonCode, main: subject.main)
+        let state = ProjectDone.criterionRowState(criterion, main: subject.main)
         let confirmed = criterion.satisfiedBy == .confirmation && criterion.satisfied
             ? ProjectDone.confirmationLine(criterion.confirmation?.current) : nil
         let canConfirm = criterion.satisfiedBy == .confirmation && !criterion.satisfied
@@ -467,6 +469,10 @@ struct ProjectDoneReceiptCard: View {
 /// answer (`ProjectDone.WhyNotDone`); nothing here decides what landed.
 struct ProjectNotDoneCard: View {
     let subject: ProjectDoneSubject
+    /// Settings › Translation: the language the criteria are drawn in (`OwnerCardTranslations
+    /// .ownerLanguage`), nil for as written.
+    var owner: TranslationLanguage? = nil
+    @State private var showOriginal = false
     var confirmedAt: String? = nil
     var onReopen: (() async -> String?)? = nil
     @State private var reopening = false
@@ -516,6 +522,9 @@ struct ProjectNotDoneCard: View {
                           aside: askedAt.map { ProjectDone.askedAside(waiting: ProjectDone.requestWaiting($0)) })
                 }
                 tally
+                TranslationFootView(parts: subject.whyNotDoneFoot(why, owner: owner, showOriginal: showOriginal)) { _ in
+                    showOriginal.toggle()
+                }
                 actions(why)
             }
         }
@@ -546,7 +555,8 @@ struct ProjectNotDoneCard: View {
             DonePanel {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, criterion in
                     if index > 0 { Divider() }
-                    let item = subject.criterion(criterion.definitionId)
+                    let item = subject.shown(owner: owner, showOriginal: showOriginal)
+                        .criterion(criterion.definitionId)
                     HStack(alignment: .top, spacing: 8) {
                         DoneOrdinal(text: item.map { "\($0.ordinal)" } ?? "•")
                         VStack(alignment: .leading, spacing: 3) {
@@ -713,6 +723,8 @@ private struct DoneSectionHead: View {
 
 /// The white grouped panel the done cards' sections sit in, rows divided by hairlines — the start
 /// card's own panel.
+private let donePanelSurface = Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18))
+
 private struct DonePanel<Content: View>: View {
     private let content: () -> Content
 
@@ -721,7 +733,7 @@ private struct DonePanel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18)),
+            .background(donePanelSurface,
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.05))
@@ -731,13 +743,14 @@ private struct DonePanel<Content: View>: View {
 
 /// A criterion's number, in the dark disc the browser's cards number their rows with.
 private struct DoneOrdinal: View {
+    private static let ink = Color(light: .white, dark: .black)
     let text: String
 
     var body: some View {
         Text(text)
             .font(.orbitMeta.weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(Color(light: .white, dark: .black))
+            .foregroundStyle(Self.ink)
             .frame(minWidth: 18, minHeight: 18)
             .background(Color.primary, in: Circle())
     }

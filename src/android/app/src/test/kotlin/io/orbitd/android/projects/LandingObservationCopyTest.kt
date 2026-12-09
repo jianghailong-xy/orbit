@@ -53,9 +53,8 @@ class LandingObservationCopyTest {
         assertTemplate(start, RunSettings.deliveryNeedsMainLine(b), b to main)
         assertTemplate(start, RunSettings.lineMainHintAgentPush(b), b to main)
         assertTemplate(start, RunSettings.automaticHintAgentPush(b), b to main)
-        // docs/mocks/agent-push-delivery: the merge check the agent runs, the question asked before it takes over while a merge is
+        // docs/mocks/agent-push-delivery: the question asked before it takes over while a merge is
         // live, the Automatic sentence with no Delivery row to point at, and why the merge card asks.
-        assertTemplate(start, RunSettings.mergeCheckHintAgentPush(b), b to main)
         assertTemplate(start, RunSettings.agentPushConfirmTitle(b), b to main)
         assertTemplate(start, RunSettings.agentPushConfirmBody(b), b to main)
         assertDeclares(start, "RUN_AGENT_PUSH_CONFIRM", RunSettings.agentPushConfirm)
@@ -63,11 +62,11 @@ class LandingObservationCopyTest {
         val card = web("components/ProjectPromotionCard.tsx")
         assertTemplate(card, PromotionCards.askReason(b), b to main)
         assertDeclares(card, "LET_THE_AGENT_PUSH_INSTEAD", PromotionCards.letAgentPushInstead)
-        val who = "\${automatic ? 'The coordinator decides' : 'You decide'}"
-        assertTemplate(start, RunSettings.automaticSaysAgentPush(true, b), "The coordinator decides" to who, b to main)
-        assertTemplate(start, RunSettings.automaticSaysAgentPush(false, b), "You decide" to who, b to main)
+        // Every project is Automatic: the web says only the coordinator's half; "You decide" is this end's until its switch goes.
+        assertTemplate(start, RunSettings.automaticSaysAgentPush(b), b to main)
         // Comes to you drops the merge into main where the agent pushes, as the browser's `startComesToYou` does.
-        assertTrue(start.contains("? input.deliveryMode === 'AGENT_PUSH' ? [] : [{ text: startEachMergeInto(input.main), detail: null }]"))
+        assertTrue(start.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
+        assertTrue(start.contains("? [{ text: startEachMergeInto(input.main), detail: null }]"))
     }
 
     /** §10.8's two doors on a card, what each says it does, Observe again's reason, and what a refusal of each says. */
@@ -114,7 +113,7 @@ class LandingObservationCopyTest {
         assertTemplate(page, ProjectPage.waitingToBeSeenOn(b, null), b to "\${branch}")
         assertTrue(page.contains("return deliveredSha ? `\${words} · \${deliveredSha.slice(0, 7)}` : words;"))
         assertEquals("${ProjectPage.waitingToBeSeenOn(b, null)} · 9f1c2ab", ProjectPage.waitingToBeSeenOn(b, "9f1c2ab7e4d0b5a6c3f8e1d2a7b4c9e0f1a2b3c4"))
-        assertTrue(page.contains("'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',"))
+        assertTrue(page.contains("'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'FIXING', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',"))
     }
 
     /** The fifth owner item (owner 2026-10-28): its kind word on the session row and the bar, its chip on the project list and where a

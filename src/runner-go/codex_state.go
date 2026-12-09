@@ -51,7 +51,7 @@ func ensurePrivateDir(dir string) error {
 		return fmt.Errorf("%s is not a private directory", dir)
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != machineHomePerm {
-		if err := os.Chmod(dir, machineHomePerm); err != nil {
+		if err := chmodPrivate(dir, machineHomePerm); err != nil {
 			return err
 		}
 	}
@@ -155,7 +155,7 @@ func existingLegacyCodexStateDir(scratch string) (string, error) {
 		return "", fmt.Errorf("legacy codex state is missing its state database")
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != machineHomePerm {
-		if err := os.Chmod(dir, machineHomePerm); err != nil {
+		if err := chmodPrivate(dir, machineHomePerm); err != nil {
 			return "", err
 		}
 	}

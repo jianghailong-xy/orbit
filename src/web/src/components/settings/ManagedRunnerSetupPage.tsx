@@ -13,7 +13,7 @@ import { SettingsHeader } from './SettingsBlocks';
  * (docs/managed-runner-existing-account-entry-design.md, board 2). The existing notice and one sentence;
  * Set up asks first on an account that already has a runner or a workspace, and its answer replaces this
  * address with the runner's own machine page, so Back does not return to Set up. With nothing to set up —
- * the feature off, nothing offered — it is Register a machine; with a mapping, the runner's page.
+ * the feature off, nothing offered — it is Add a machine; with a mapping, the runner's page.
  */
 export function ManagedRunnerSetupPage() {
   const navigate = useNavigate();

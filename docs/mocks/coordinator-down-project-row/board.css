@@ -1,0 +1,89 @@
+/* /_fonts is served by capture/render.mjs from a directory outside the repo; without it the local fonts stand in. */
+@font-face { font-family: 'B Inter'; src: url('/_fonts/Inter.ttf'), local('Inter'); font-weight: 100 900; }
+@font-face { font-family: 'B Roboto'; src: url('/_fonts/Roboto-Regular.ttf'), local('Roboto'); font-weight: 400; }
+@font-face { font-family: 'B Roboto'; src: url('/_fonts/Roboto-Medium.ttf'), local('Roboto Medium'); font-weight: 500; }
+@font-face { font-family: 'B Roboto'; src: url('/_fonts/Roboto-Bold.ttf'), local('Roboto Bold'); font-weight: 600 700; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #eaeaee; color: #1d1d1f; font: 14px/1.55 'B Inter', sans-serif; }
+.b-part { width: 1380px; padding: 28px 36px 32px; background: #eaeaee; }
+h1 { font-size: 23px; margin-bottom: 8px; }
+h2 { font-size: 20px; margin-bottom: 8px; }
+code { font-family: 'JetBrains Mono', monospace; font-size: 0.86em; background: #dcdce2; border-radius: 4px; padding: 0 4px; }
+.b-lead { max-width: 1180px; color: #45454b; margin-bottom: 14px; }
+.b-key { margin: 0 0 16px 18px; color: #333338; }
+.b-shots { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 18px; }
+figure img { display: block; border: 1px solid #c9c9d0; border-radius: 10px; }
+figcaption { font-size: 12.5px; color: #55555c; margin-bottom: 6px; }
+figcaption em { font-style: normal; font-size: 11px; font-weight: 600; color: #14652f; background: #d7f2df; border-radius: 99px; padding: 1px 8px; margin-left: 4px; }
+.b-pick img { border: 2px solid #2f9e57; }
+.b-tab { border-collapse: collapse; width: 100%; background: #fff; margin-bottom: 14px; }
+.b-tab th, .b-tab td { border: 1px solid #d3d3da; padding: 8px 11px; text-align: left; vertical-align: top; }
+.b-tab th { background: #f4f4f7; font-size: 12.5px; }
+.b-tab td:first-child { white-space: nowrap; font-weight: 600; }
+.b-tab td:nth-child(2) { width: 230px; }
+.b-tab td:nth-child(3) { width: 270px; }
+
+/* Platform frames */
+.b-phones { display: flex; gap: 22px; align-items: flex-start; margin-bottom: 22px; }
+.p-tagcol { width: 150px; }
+.p-tagcol div { display: flex; align-items: center; justify-content: flex-end; text-align: right; font-size: 12.5px; font-weight: 600; color: #55555c; }
+.p-frame { border: 1px solid #c4c4cc; border-radius: 18px; overflow: hidden; }
+.p-tagcol { padding-top: 1px; }
+.p-row { display: flex; align-items: center; gap: 8px; position: relative; }
+.p-row + .p-row::before { content: ''; position: absolute; top: 0; right: 0; height: 1px; background: var(--sep); }
+.p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p-1, .p-2 { display: flex; align-items: center; min-width: 0; }
+.p-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-time { color: var(--sub); white-space: nowrap; }
+.p-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.p-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 600; font-size: 11px; line-height: 14px; color: var(--sub); background: var(--chip); border-radius: 5px; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+.p-bar { display: flex; width: 26px; height: 4px; border-radius: 9px; overflow: hidden; background: var(--track); }
+.p-bar i { display: block; height: 100%; }
+.p-done { background: var(--green); } .p-run { background: var(--blue); } .p-grey { background: var(--sub); }
+.p-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.p-live { display: flex; color: var(--sub); }
+.p-pg { display: flex; flex: none; margin-right: -3px; }
+.g-mark { flex: none; } .g-failed { color: var(--red); } .g-retrying { color: var(--sub); }
+.g-spin { display: block; }
+.t-preview { color: var(--sub); } .t-running { color: var(--blue); } .t-approval, .t-warning { color: var(--amber); } .t-failed { color: var(--red); }
+
+/* iOS: the compact row, 393 pt */
+.ios { width: 393px; }
+.ios.light { --bg: #fff; --fg: #000; --sub: #8a8a8e; --sep: #dcdce0; --chip: rgba(120,120,128,.14); --track: rgba(120,120,128,.3); --green: #34c759; --blue: #007aff; --amber: #ff9500; --red: #ff3b30; }
+.ios.dark { --bg: #000; --fg: #fff; --sub: #8e8e93; --sep: #38383a; --chip: rgba(120,120,128,.24); --track: rgba(120,120,128,.45); --green: #30d158; --blue: #0a84ff; --amber: #ff9f0a; --red: #ff453a; }
+.p-frame.ios, .p-frame.mac, .p-frame.droid { background: var(--bg); color: var(--fg); }
+.ios .p-row, .p-tagcol.ios div { height: 69px; }
+.ios .p-row { padding: 0 16px; }
+.ios .p-row + .p-row::before { left: 16px; }
+.ios .p-main { gap: 4px; }
+.ios .p-1 { gap: 8px; font-size: 17px; line-height: 22px; letter-spacing: -0.3px; }
+.ios .p-time { font-size: 11px; letter-spacing: 0; }
+.ios .p-2 { gap: 7px; font-size: 15px; line-height: 20px; letter-spacing: -0.2px; }
+.ios .p-chip { letter-spacing: 0; }
+
+/* macOS: the sidebar list, 340 pt */
+.mac { width: 340px; border-radius: 10px; }
+.mac.light { --bg: #fff; --fg: #1f2329; --sub: #7d8087; --sep: #e6e6e9; --chip: rgba(120,120,128,.13); --track: rgba(120,120,128,.3); --green: #28a745; --blue: #007aff; --amber: #e8870a; --red: #e0352b; }
+.mac.dark { --bg: #1e1e20; --fg: #e4e4e7; --sub: #98989f; --sep: #333336; --chip: rgba(120,120,128,.24); --track: rgba(120,120,128,.45); --green: #30d158; --blue: #0a84ff; --amber: #ff9f0a; --red: #ff453a; }
+.mac .p-row, .p-tagcol.mac div { height: 56px; }
+.mac .p-row { padding: 0 16px; }
+.mac .p-row + .p-row::before { left: 44px; }
+.mac .p-main { gap: 2px; }
+.mac .p-1 { gap: 6px; font-size: 14px; line-height: 18px; }
+.mac .p-time { font-size: 12px; }
+.mac .p-2 { gap: 7px; font-size: 13px; line-height: 17px; }
+.p-glyph { position: relative; width: 20px; height: 20px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--sub); }
+.p-glyph b { position: absolute; right: -1px; bottom: -1px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+
+/* Android: 411 dp */
+.droid { width: 411px; font-family: 'B Roboto', 'B Inter', sans-serif; }
+.droid.light { --bg: #fdfdfe; --fg: #1c1c1e; --sub: #555861; --sep: transparent; --chip: rgba(85,88,97,.14); --track: rgba(85,88,97,.3); --green: #247344; --blue: #0066be; --amber: #985900; --red: #b3261e; }
+.droid.dark { --bg: #000; --fg: #f1f1f4; --sub: #bfc2ca; --sep: transparent; --chip: rgba(191,194,202,.14); --track: rgba(191,194,202,.3); --green: #83dda0; --blue: #8ac6ff; --amber: #ffc66d; --red: #ffb4ab; }
+.droid .p-row, .p-tagcol.droid div { height: 70px; }
+.droid .p-row { padding: 0 16px; }
+.droid .p-main { gap: 3px; }
+.droid .p-1 { gap: 8px; font-size: 17px; line-height: 24px; }
+.droid .p-time { font-size: 13px; font-weight: 500; }
+.droid .p-2 { gap: 7px; font-size: 15px; line-height: 21px; }
+.droid .p-pg { margin-right: -3px; }
+.p-plain { background-image: linear-gradient(rgba(127,127,140,.07), rgba(127,127,140,.07)); }

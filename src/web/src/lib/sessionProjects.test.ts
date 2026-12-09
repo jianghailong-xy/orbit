@@ -12,6 +12,9 @@ import {
   landingsWindow,
   landingsWindowGroups,
   listShowsProjects,
+  PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
+  projectStateAction,
   SESSION_PROJECT_COPY,
   SESSION_PROJECT_COORDINATOR_COPY,
   sessionProjectListing,
@@ -32,6 +35,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
   title: id,
   createdAt: ago(60),
   lastTurnAt: ago(20),
+  listedAt: ago(20),
   line: { text: 'Last reply', tone: 'preview' },
   ...over,
 });
@@ -111,29 +115,34 @@ describe('sessionProjectListing', () => {
   });
 
   it('uses coordinator pinning and the latest member activity for recency and row ordering', () => {
-    const pinnedMember = member('pinnedMember', { pinnedAt: ago(30), lastTurnAt: ago(1) });
-    const out = listing([coordinator({ lastTurnAt: ago(10_000) }), pinnedMember, row('ordinary', { lastTurnAt: ago(5) })]);
-    expect(out.projects[0]).toMatchObject({ pinnedAt: null, lastTurnAt: ago(1) });
+    const pinnedMember = member('pinnedMember', { pinnedAt: ago(30), listedAt: ago(1) });
+    const out = listing([coordinator({ listedAt: ago(10_000) }), pinnedMember, row('ordinary', { listedAt: ago(5) })]);
+    expect(out.projects[0]).toMatchObject({ pinnedAt: null, listedAt: ago(1) });
     expect(out.entries.map((entry) => entry.id)).toEqual(['p1', 'ordinary']);
     expect(sessionTimeSections(out.entries, { now: new Date(NOW) }).map((section) => section.title)).toEqual(['Today']);
-    const pinned = listing([coordinator({ pinnedAt: ago(40), lastTurnAt: ago(10_000) }), member('worker', { lastTurnAt: ago(10_000) })]);
+    const pinned = listing([coordinator({ pinnedAt: ago(40), listedAt: ago(10_000) }), member('worker', { listedAt: ago(10_000) })]);
     expect(sessionTimeSections(pinned.entries, { now: new Date(NOW) })[0].title).toBe('Pinned');
     expect(sessionTimeSections(pinned.entries, { pinnedFirst: false, now: new Date(NOW) })[0].title).toBe('2–7 days ago');
   });
 
   it('uses createdAt when a member has no turn yet, ignoring global project activity', () => {
-    const out = listing([coordinator(), member('new', { createdAt: ago(2), lastTurnAt: null })]);
+    const out = listing([coordinator(), member('new', { createdAt: ago(2), lastTurnAt: null, listedAt: null })]);
     expect(out.projects[0].lastTurnAt).toBe(ago(2));
   });
 
-  it('puts all members in the coordinator folder for folder counts and activity', () => {
+  it('places and dates the row by the member listed last, carrying the one that spoke last as lastTurnAt', () => {
+    const out = listing([coordinator({ listedAt: ago(30), lastTurnAt: ago(3) }), member('worker', { listedAt: ago(10), lastTurnAt: ago(10) })]);
+    expect(out.projects[0]).toMatchObject({ listedAt: ago(10), lastTurnAt: ago(3) });
+  });
+
+  it('puts all members in the coordinator folder, counting the project there as one row', () => {
     const folders = [folder('f1', 'Release'), folder('f2', 'Tasks'), folder('empty', 'Empty')];
     const sessions = [coordinator({ folderId: 'f1' }), member('worker', { folderId: 'f2', motion: 'spinner' }), member('waiting', { line: { text: 'Waiting', tone: 'approval' } }), row('ordinary')];
     const out = listing(sessions, {}, [project()], folders);
     expect(out.projects).toEqual([]);
     expect(out.sessions.map((session) => session.id)).toEqual(['ordinary']);
     expect(out.folders.map((entry) => [entry.folder.id, entry.sessionCount, entry.needsYou, entry.running])).toEqual([
-      ['empty', 0, 0, false], ['f1', 3, 1, true], ['f2', 0, 0, false],
+      ['empty', 0, 0, false], ['f1', 1, 1, true], ['f2', 0, 0, false],
     ]);
     const inside = listing(sessions, { folderId: 'f1' }, [project()], folders);
     expect(inside.folders).toEqual([]);
@@ -178,10 +187,10 @@ describe('a project outside its coordinator’s workspace', () => {
   it('gives the project no row and marks each member there, beside a project that does have one', () => {
     const p2 = (role: SessionProjectMembership['role']) => ({ ...membership(role, 'p2'), projectTitle: 'Project two' });
     const sessions = [
-      member('check', { ...here, lastTurnAt: ago(22) }),
-      row('cert', { ...here, lastTurnAt: ago(15) }),
-      member('deploy', { ...here, lastTurnAt: ago(41) }),
-      row('coordinator-2', { ...here, lastTurnAt: ago(30), projectMembership: p2('COORDINATOR') }),
+      member('check', { ...here, listedAt: ago(22) }),
+      row('cert', { ...here, listedAt: ago(15) }),
+      member('deploy', { ...here, listedAt: ago(41) }),
+      row('coordinator-2', { ...here, listedAt: ago(30), projectMembership: p2('COORDINATOR') }),
     ];
     const out = listing(sessions, { workspaceId: 'w1', coordinators: [remote()] });
     expect(out.projects.map((entry) => entry.projectId)).toEqual(['p2']);
@@ -235,14 +244,14 @@ describe('a project outside its coordinator’s workspace', () => {
     expect(inside.entries).toEqual([{ ...sessions[0], kind: 'session', projectMark: mark }]);
     // Where the coordinator runs, its folder still holds every member, whatever folder each is filed in.
     const home = listing([coordinator({ ...here, folderId: 'f2' }), ...sessions], { workspaceId: 'w1' }, [project()], folders);
-    expect(home.folders.map((entry) => [entry.folder.id, entry.sessionCount])).toEqual([['f1', 0], ['f2', 3]]);
+    expect(home.folders.map((entry) => [entry.folder.id, entry.sessionCount])).toEqual([['f1', 0], ['f2', 1]]);
     expect(home.entries.map((entry) => entry.id)).toEqual(['ordinary']);
   });
 
   it('puts a member there in Pinned by its own pin, and in its own time section', () => {
-    const pinned = member('pinned', { ...here, pinnedAt: ago(5), lastTurnAt: ago(10_000) });
-    const out = listing([pinned, member('older', { ...here, lastTurnAt: ago(1_440) }), row('ordinary', here)],
-      { workspaceId: 'w1', coordinators: [remote({ pinnedAt: null, lastTurnAt: ago(1) })] });
+    const pinned = member('pinned', { ...here, pinnedAt: ago(5), listedAt: ago(10_000) });
+    const out = listing([pinned, member('older', { ...here, listedAt: ago(1_440) }), row('ordinary', here)],
+      { workspaceId: 'w1', coordinators: [remote({ pinnedAt: null, listedAt: ago(1) })] });
     const sections = sessionTimeSections(out.entries, { now: new Date(NOW) });
     expect(sections.map((section) => [section.title, section.sessions.map((entry) => entry.id)])).toEqual([
       ['Pinned', ['pinned']], ['Today', ['ordinary']], ['Yesterday', ['older']],
@@ -372,19 +381,19 @@ describe('project second line and target', () => {
 });
 
 describe('project status indicator', () => {
-  it('prioritizes a waiting member, then running work, then background jobs', () => {
+  it('prioritizes a waiting member, then running work, a background job in flight included', () => {
     const background = member('background', { motion: 'pulse' });
     const running = member('running', { motion: 'spinner' });
     const waiting = member('waiting', { line: { text: 'Waiting for your confirmation', tone: 'approval' } });
     expect(listing([coordinator(), background, running, waiting]).projects[0].indicator).toBe('needs-you');
     expect(listing([coordinator(), background, running]).projects[0].indicator).toBe('running');
-    expect(listing([coordinator(), background]).projects[0].indicator).toBe('jobs');
+    expect(listing([coordinator(), background]).projects[0].indicator).toBe('running');
     expect(listing([coordinator()]).projects[0].indicator).toBeNull();
   });
 
   it('does not infer local motion from sidebar running counts, and suppresses motion offline', () => {
     expect(listing([coordinator()]).projects[0]).toMatchObject({ runningCount: 2, indicator: null });
-    expect(listing([coordinator(), member('running', { motion: 'spinner' }), member('background', { motion: 'pulse' })], { runnerOffline: true }).projects[0]).toMatchObject({ running: false, jobs: false, indicator: null });
+    expect(listing([coordinator(), member('running', { motion: 'spinner' }), member('background', { motion: 'pulse' })], { runnerOffline: true }).projects[0]).toMatchObject({ running: false, indicator: null });
   });
 
   it('shows Ready to start without adding a folder needs-you count', () => {
@@ -404,20 +413,21 @@ describe('session project copy', () => {
   });
 
   it('says what a start request suggests directly into the main branch it names, main as before', () => {
-    const direct = { line: 'MAIN' as const, automatic: false, maxConcurrentTasks: 1 };
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · Automatic off · 1 at a time');
+    const direct = { line: 'MAIN' as const, maxConcurrentTasks: 1 };
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, upstreamRef: 'refs/heads/master' }))
-      .toBe('Directly into master · Automatic off · 1 at a time');
+      .toBe('Directly into master · 1 at a time');
     // The branch the start card opens with, when the page holds the read that says it.
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · Automatic off · 1 at a time');
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, line: 'PROJECT_BRANCH', upstreamRef: 'refs/heads/master' }))
-      .toBe('Project branch · Automatic off · 1 at a time');
+      .toBe('Project branch · 1 at a time');
   });
 
   it('keeps the progress and navigation words in the cross-client contract', () => {
     expect(SESSION_PROJECT_COPY.progress(3, 8)).toBe('3/8');
     expect(SESSION_PROJECT_COPY.progressHint(9, 2)).toBe('9 sessions · 2 running');
-    expect(SESSION_PROJECT_COPY.markHint('Project one')).toBe('Part of Project one · open its sessions');
+    expect(SESSION_PROJECT_COPY.markHint('Project one')).toBe('Project one · open its sessions');
+    expect(SESSION_PROJECT_COPY.markProgressHint('Project one', 57, 85)).toBe('Project one · 57/85 done · open its sessions');
     expect(SESSION_PROJECT_COPY.pageSubtitle(9)).toBe('Project · 9 sessions');
     expect(SESSION_PROJECT_COPY.pageProgress(3, 8, 2)).toBe('3/8 done · 2 running');
     expect([SESSION_PROJECT_COPY.openSession, SESSION_PROJECT_COPY.openCoordinator, SESSION_PROJECT_COPY.sessions, SESSION_PROJECT_COPY.openProject, SESSION_PROJECT_COPY.pin, SESSION_PROJECT_COPY.unpin, SESSION_PROJECT_COPY.move]).toEqual(['Open Session', 'Open Coordinator', 'Sessions', 'Open Project', 'Pin', 'Unpin', 'Move…']);
@@ -703,5 +713,171 @@ describe('projectSessionsButtonActive', () => {
     for (const state of ['READY', 'BLOCKED', 'MERGED']) {
       expect(projectSessionsButtonActive([], still, null, { state })).toBe(false);
     }
+  });
+});
+
+describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
+  const rowOf = (over: Partial<SidebarProject>, rows: Row[] = [coordinator()]) =>
+    listing(rows, {}, [project(over)]).projects[0];
+  const started = ago(600);
+  const fuse = (paused: boolean) => ({ paused, episodeId: paused ? 'ep1' : null, observed: paused ? 6 : null, limit: paused ? 6 : null });
+
+  it('names the one state action per project state, and Pin stays the second slot', () => {
+    expect(projectStateAction(rowOf({ startedAt: null }), 'open')).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started }), 'open')).toBe('pause');
+    expect(projectStateAction(rowOf({ startedAt: started, pausedAt: ago(120), pausedReason: 'OWNER' }), 'open')).toBe('resume');
+    expect(projectStateAction(rowOf({ startedAt: started, fuse: fuse(true) }), 'open')).toBe('resume');
+    expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'open')).toBe('complete');
+    expect(projectStateAction(rowOf({ startedAt: started, status: 'CANCELLED' }), 'open')).toBe('complete');
+    expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
+  });
+
+  it('in All, completes a finished project while its coordinator is still Open', () => {
+    const done = { startedAt: started, status: 'DONE' as const };
+    expect(projectStateAction(rowOf(done), 'all')).toBe('complete');
+    const closed = coordinator({ completedAt: ago(60), lifecycleState: 'COMPLETED' } as Partial<Row>);
+    expect(projectStateAction({ ...rowOf(done), coordinator: closed }, 'all')).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started }), 'all')).toBe('pause');
+  });
+
+  it('resumes the daily limit first when both pauses hold', () => {
+    expect(rowOf({ startedAt: started, pausedAt: ago(5), fuse: fuse(true) }).pause).toEqual({ kind: 'fuse', episodeId: 'ep1' });
+    expect(rowOf({ startedAt: started, pausedAt: ago(5) }).pause).toEqual({ kind: 'owner' });
+    expect(rowOf({ startedAt: started }).pause).toBeNull();
+  });
+
+  it('never fires anything on a full swipe of a project row', () => {
+    expect(PROJECT_ROW_FULL_SWIPE).toBe(false);
+  });
+
+  it('says 2a amber for the limit and 2b grey for the owner, 2a winning', () => {
+    const limit = rowOf({ startedAt: started, pausedAt: ago(5), fuse: fuse(true) });
+    expect(limit.line).toEqual({ text: 'Paused at the daily limit · 6/6 today', tone: 'warning', glyph: 'pause' });
+    expect(rowOf({ startedAt: started, pausedAt: ago(120) }).line).toEqual({ text: 'Paused · 2 runs finishing', tone: 'paused', glyph: 'pause' });
+    expect(rowOf({ startedAt: started, pausedAt: ago(120), buckets: { running: 1 } }).line.text).toBe('Paused · 1 run finishing');
+    expect(rowOf({ startedAt: started, pausedAt: ago(120), buckets: { running: 0 } }).line.text).toBe('Paused · 2h');
+  });
+
+  it('keeps the line order: a waiting question beats 2a, 2a/2b beat the coordinator exceptions and running', () => {
+    const paused = { startedAt: started, pausedAt: ago(120) };
+    const waiting = coordinator({ line: { text: 'Approve merge to main', tone: 'approval' } });
+    expect(rowOf(paused, [waiting]).line.text).toBe('Approve merge to main');
+    const worker = member('worker', { line: { text: 'Waiting for your confirmation', tone: 'approval' } });
+    expect(rowOf(paused, [coordinator(), worker]).line.text).toBe('Waiting for your confirmation · worker');
+    const held = { attention: { ownerItems: [], startRequest: null, coordinatorItems: { leadKind: 'INTEGRATION_CONFLICT' as const, oldestWaitingSince: ago(18), count: 1 } } } as Partial<SidebarProject>;
+    expect(rowOf({ ...paused, ...held }).line.text).toBe('Paused · 2 runs finishing');
+    const running = coordinator({ motion: 'spinner', line: { text: 'Running coordinator', tone: 'running' } });
+    expect(rowOf(paused, [running]).line.text).toBe('Paused · 2 runs finishing');
+  });
+
+  it('reads refusals in words, never as a code', () => {
+    expect(SESSION_PROJECT_COPY.refusedReason('pause', 403, undefined, 'x')).toBe("Only the project's owner can pause it");
+    expect(SESSION_PROJECT_COPY.refusedReason('resume', 403, undefined, 'x')).toBe("Only the project's owner can resume it");
+    expect(SESSION_PROJECT_COPY.refusedReason('pause', 409, 'PROJECT_NOT_STARTED', 'x')).toBe("The project hasn't started yet");
+    expect(SESSION_PROJECT_COPY.refusedReason('pause', 500, undefined, 'Server said')).toBe('Server said');
+    expect(SESSION_PROJECT_COPY.pausedStill(0)).toBe('Nothing new starts or merges');
+    expect(SESSION_PROJECT_COPY.pausedStill(1)).toBe('1 run still going · nothing new starts or merges');
+  });
+});
+
+// The same cases as OrbitKit's SessionProjectAbbreviationTests and Android's ProjectAbbreviationTest.
+describe('projectAbbreviation', () => {
+  it.each([
+    ['Whiteboard fleet gate', 'WFG'],
+    ['Runner link v1', 'RLV'],
+    ['The list freshness project', 'LFP'],
+    ['Orbit files: drive, sync and share for the web', 'OFDS'],
+    ['launch', 'L'],
+    ['The', 'T'],
+    ['機隊作業目錄', '機隊'],
+    ['白板選門：純測試腳本', '白板'],
+    ['「白板」機組', '白板'],
+    ['機', '機'],
+    ['CDD14 NRSA 起步', 'CN起'],
+    ['  --- ', ''],
+    ['', ''],
+  ])('%j → %j', (title, abbreviation) => {
+    expect(projectAbbreviation(title)).toBe(abbreviation);
+  });
+});
+
+describe('a project row whose coordinator is down, retrying, or ended (docs/mocks/coordinator-down-project-row)', () => {
+  const released = (over: Partial<Row> = {}) => coordinator({
+    phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null, ...over,
+  });
+  const rowOf = (lead: Row, over: Partial<SidebarProject> = {}, others: Row[] = [member('worker')]) =>
+    listing([lead, ...others], {}, [project(over)]).projects[0];
+  const retryAt = new Date(NOW + 4 * 60_000).toISOString();
+  const endedPause = { startedAt: ago(500), pausedAt: ago(120), pausedReason: 'COORDINATOR_ENDED' as const };
+  const ended = () => coordinator({ phase: 'IDLE', released: true, lastTurnOutcome: 'SUCCEEDED', endReason: 'completed' });
+  const held = { attention: { ownerItems: [], startRequest: null, coordinatorItems: {
+    count: 1, leadKind: 'TASK_FAILED' as const, oldestWaitingSince: ago(18), nextEscalationAt: ago(-60),
+  } } };
+
+  it('words the three states and leaves a healthy row alone', () => {
+    const failed = rowOf(released());
+    expect(failed.coordinatorDown).toBe('failed');
+    expect(failed.line).toEqual({ text: 'Coordinator failed', tone: 'failed' });
+    expect(failed.target).toEqual({ kind: 'session', id: 'coordinator' });
+    const retrying = rowOf(released({ retryAt }));
+    expect(retrying.coordinatorDown).toBe('retrying');
+    expect(retrying.line).toEqual({ text: 'Coordinator retrying', tone: 'preview' });
+    const paused = rowOf(ended(), endedPause);
+    expect(paused.coordinatorDown).toBeNull();
+    expect(paused.line).toEqual({ text: 'Coordinator ended', tone: 'warning', glyph: 'pause' });
+    expect(paused.pause).toEqual({ kind: 'owner' });
+    const healthy = rowOf(coordinator({ phase: 'IDLE', released: false, lastTurnOutcome: 'SUCCEEDED' }));
+    expect(healthy.coordinatorDown).toBeNull();
+    expect(healthy.line).toEqual({ text: 'Last reply', tone: 'preview' });
+  });
+
+  it('reads failed off retryAt alone, a scheduled wake-up notwithstanding', () => {
+    expect(rowOf(released({ phase: 'PENDING', waitingOn: 'WAKE' } as Partial<Row>)).coordinatorDown).toBe('failed');
+  });
+
+  it('marks nothing short of a release by failure, nor from a server without the facts', () => {
+    for (const lead of [
+      released({ released: false, retryAt }),
+      released({ endReason: 'user' }),
+      released({ lastTurnOutcome: 'SUCCEEDED' }),
+      coordinator({ status: 'FAILED', retryAt }),
+    ]) {
+      expect(rowOf(lead).coordinatorDown).toBeNull();
+      expect(rowOf(lead).line.text).toBe('Last reply');
+    }
+  });
+
+  it('stays where it was: no needs-you of its own', () => {
+    expect(rowOf(released())).toMatchObject({ needsYou: false, indicator: null });
+  });
+
+  it('is outranked by a question and by a pause, which keep the mark on the title line', () => {
+    const question = { text: 'Waiting for your confirmation', tone: 'approval' as const };
+    expect(rowOf(released({ line: question })).line).toEqual(question);
+    const waiting = rowOf(released(), {}, [member('worker', { line: question })]);
+    expect(waiting.line.text).toBe('Waiting for your confirmation · worker');
+    expect(waiting.coordinatorDown).toBe('failed');
+    const paused = rowOf(released(), { startedAt: ago(500), pausedAt: ago(120), pausedReason: 'OWNER', buckets: { running: 0 } });
+    expect(paused.line.text).toBe('Paused · 2h');
+    expect(paused.coordinatorDown).toBe('failed');
+  });
+
+  it('outranks the coordinator’s items and a landing', () => {
+    const landing = { activeJobCount: 2 } as SidebarProject['integration'];
+    expect(rowOf(released(), { ...held, integration: landing }).line.text).toBe('Coordinator failed');
+    expect(rowOf(released({ retryAt }), { ...held, integration: landing }).line.text).toBe('Coordinator retrying');
+  });
+
+  it('says Coordinator ended over runs finishing and without a coordinator row, under the daily limit', () => {
+    expect(rowOf(ended(), { ...endedPause, ...held }).line.text).toBe('Coordinator ended');
+    expect(listing([member('worker')], {}, [project(endedPause)]).projects[0].line.text).toBe('Coordinator ended');
+    const fuse = { paused: true, episodeId: 'ep1', observed: 6, limit: 6 };
+    expect(rowOf(ended(), { ...endedPause, fuse }).line.text).toBe('Paused at the daily limit · 6/6 today');
+  });
+
+  it('draws no mark once the owner resumed with the coordinator still ended', () => {
+    const resumed = rowOf(ended(), { startedAt: ago(500), pausedAt: null, pausedReason: null });
+    expect(resumed.coordinatorDown).toBeNull();
+    expect(resumed.line).toEqual({ text: 'Last reply', tone: 'preview' });
   });
 });

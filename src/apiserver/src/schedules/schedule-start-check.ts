@@ -6,7 +6,9 @@
  *   * the agent, when the schedule names one, exists, is the owner's and is enabled;
  *   * the schedule is inside its envelope;
  *   * its access level has a mode on the engine the run will use (schedule-access.ts), and that mode is no wider
- *     than the account's default mode;
+ *     than the account's default mode; a run its condition started on Codex or DeepSeek Harness also needs a runner
+ *     that holds it to its diagnostic commands (CONDITION_RUN_HELD_CAPABILITY), else it is ACCESS_NOT_ENFORCEABLE too,
+ *     and one on DeepSeek Harness at OPEN_PR or LAND always is (conditionRunUnenforceable);
  *   * for OPEN_PR, the workspace still has a repository.
  *
  * The first that fails is the reason the run and its schedule are HELD with. Resuming a HELD schedule runs the same
@@ -17,9 +19,15 @@ import type { Prisma, Schedule } from '@prisma/client';
 
 import { isWiderThanStarter, resolvePermissionMode } from '../common/permission-mode';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
-import { scheduleRunMode, scheduleRunPermissionMode } from './schedule-access';
+import {
+  CONDITION_RUN_HELD_CAPABILITY,
+  CONDITION_RUN_RUNNER_HELD_ENGINES,
+  conditionRunUnenforceable,
+  scheduleRunMode,
+  scheduleRunPermissionMode,
+} from './schedule-access';
 import { widenedParts, type AccessLevel, type Envelope } from './schedule-envelope';
-import { instantOfLocal, offsetAt, parseRule, ruleCommandHash, runsPerWeek } from './schedule-time';
+import { instantOfLocal, offsetAt, parseRule, ruleCommandHash, ruleDiagnosticCommands, runsPerWeek } from './schedule-time';
 
 export type ScheduleHeldReason =
   | 'WORKSPACE_NOT_OWNED'
@@ -67,10 +75,10 @@ async function engineOf(db: Db, schedule: Schedule): Promise<{ engine: string | 
   return { engine: null, provider: null, judged: seed.engine ?? null };
 }
 
-export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<StartCheck> {
+export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: string | null): Promise<StartCheck> {
   const workspace = await db.workspace.findUnique({
     where: { id: schedule.workspaceId },
-    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true },
+    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true, runnerId: true },
   });
   if (!workspace || workspace.ownerId !== schedule.ownerId) return { ok: false, reason: 'WORKSPACE_NOT_OWNED' };
   if (workspace.deletedAt) return { ok: false, reason: 'WORKSPACE_DELETED' };
@@ -89,22 +97,35 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
     workspaceId: schedule.envelopeWorkspaceId,
     accessLevel: schedule.envelopeAccessLevel,
     runsPerWeek: schedule.envelopeRunsPerWeek,
-    runLimitMinutes: schedule.envelopeRunLimitMinutes,
     commandHash: schedule.envelopeCommandHash,
+    diagnosticCommands: schedule.envelopeDiagnosticCommands,
   };
   const rule = parseRule(schedule.rule);
   const need: Envelope = {
     workspaceId: schedule.workspaceId,
     accessLevel: schedule.accessLevel,
     runsPerWeek: runsPerWeek(rule),
-    runLimitMinutes: schedule.runLimitMinutes,
     commandHash: ruleCommandHash(rule),
+    diagnosticCommands: ruleDiagnosticCommands(rule),
   };
   if (widenedParts(envelope, need).length > 0) return { ok: false, reason: 'OUTSIDE_ENVELOPE' };
 
   const { engine, provider, judged } = await engineOf(db, schedule);
   const mode = scheduleRunMode(schedule.accessLevel as AccessLevel, judged);
   if (!mode) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  // DeepSeek Harness cannot enforce OPEN_PR's and LAND's deny list, so a condition run there is held here rather than
+  // failing at its runner each time the condition fires (conditionRunUnenforceable).
+  if (trigger === 'CONDITION' && conditionRunUnenforceable(schedule.accessLevel as AccessLevel, judged)) {
+    return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  }
+  // A condition run on Codex or DeepSeek Harness is held to its diagnostic commands only by a runner that closes what
+  // only it can (CONDITION_RUN_HELD_CAPABILITY); on an older one a command would run without the approval door.
+  if (trigger === 'CONDITION' && judged && CONDITION_RUN_RUNNER_HELD_ENGINES.includes(judged)) {
+    const runner = workspace.runnerId
+      ? await db.runner.findUnique({ where: { id: workspace.runnerId }, select: { capabilities: true } })
+      : null;
+    if (!runner?.capabilities.includes(CONDITION_RUN_HELD_CAPABILITY)) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  }
 
   const owner = await db.user.findUnique({ where: { id: schedule.ownerId }, select: { preferences: true } });
   const accountMode = resolvePermissionMode(null, owner);
@@ -118,7 +139,8 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
   if (schedule.accessLevel === 'LAND' && !workspace.enableWorktree) {
     return { ok: false, reason: 'WORKTREE_DISABLED' };
   }
-  const runMode = scheduleRunPermissionMode(mode, schedule.accessLevel as AccessLevel, judged);
+  // The mode the run's session is created with: the one its claim hands the runner (a condition's run Default).
+  const runMode = scheduleRunPermissionMode(mode, schedule.accessLevel as AccessLevel, judged, trigger);
   return { ok: true, plan: { mode: runMode, engine, provider } };
 }
 
@@ -136,34 +158,84 @@ export function scheduleBudgetWindowStart(plannedAt: Date, timezone: string): Da
 }
 
 /**
- * Whether a slot planned at `plannedAt` is over the envelope's runs per week (§4): the runs that actually started (a
- * session was opened) whose own planned slot lies in the 7 days before it, of every trigger, against
- * `envelopeRunsPerWeek`. Windowed on planned slots, not start times, so a start's latency (the worker's pass, a runner
- * back after an outage) never moves a run into or out of the window: the slots of a rule inside its envelope are never
- * closer than the envelope allows, and a rule moved to "a few minutes from now" still gives each run its own slot. A
- * MANUAL run's slot is when it was asked for. A retry of a start that never reached its engine is the same row with
- * `startedAt` cleared (§7.2), so its attempts are one start. Read under the schedule lock the start takes.
+ * Whether an automatic slot planned at `plannedAt` is over the envelope's runs per week (§4): the automatic runs (every
+ * trigger but MANUAL, SCHEDULE_RUN_AUTOMATIC) that actually started (a session was opened) and were delivered to their
+ * engine or are still live (SCHEDULE_RUN_COUNTS_TOWARD_BUDGET), whose own planned slot lies in the 7 days before it,
+ * against `envelopeRunsPerWeek`. A Run now never takes an automatic slot's place: the rhythm the owner approved always
+ * runs. Windowed on planned slots, not start times, so a start's latency (the worker's pass, a runner back after an
+ * outage) never moves a run into or out of the window: the slots of a rule inside its envelope are never closer than
+ * the envelope allows, and a rule moved to "a few minutes from now" still gives each run its own slot. A retry of a
+ * start that never reached its engine is the same row with `startedAt` cleared (§7.2), so its attempts are one start.
+ * Read under the schedule lock the start takes.
  */
 export async function scheduleOverBudget(db: Db, schedule: Schedule, plannedAt: Date): Promise<boolean> {
   return (await scheduleBudgetStarts(db, schedule, plannedAt)) >= schedule.envelopeRunsPerWeek;
 }
 
-/** The runs that count against the budget for a slot planned at `plannedAt`, as scheduleOverBudget reads them. */
+/** The automatic runs that count against the budget for a slot planned at `plannedAt`, as scheduleOverBudget reads them. */
 export async function scheduleBudgetStarts(db: Db, schedule: Schedule, plannedAt: Date): Promise<number> {
+  return scheduleBudgetCount(db, schedule, plannedAt, SCHEDULE_RUN_AUTOMATIC);
+}
+
+/**
+ * The Run now presses of sessions and personal access tokens that count against their own budget at `at` (§8.4): the
+ * same window and the same delivered-or-live rule, against the same `envelopeRunsPerWeek`, kept apart from the
+ * automatic runs. The owner's own presses count toward neither.
+ */
+export async function scheduleAgentPressStarts(db: Db, schedule: Schedule, at: Date): Promise<number> {
+  return scheduleBudgetCount(db, schedule, at, SCHEDULE_RUN_AGENT_PRESS);
+}
+
+function scheduleBudgetCount(db: Db, schedule: Schedule, plannedAt: Date, which: Prisma.ScheduleRunWhereInput): Promise<number> {
   return db.scheduleRun.count({
     where: {
       scheduleId: schedule.id,
-      startedAt: { not: null },
+      ...which,
+      ...SCHEDULE_RUN_COUNTS_TOWARD_BUDGET,
       plannedAt: { gt: scheduleBudgetWindowStart(plannedAt, schedule.timezone) },
     },
   });
 }
 
+/** A run the rule started: a slot, a catch-up or a condition's firing, never a Run now. */
+const SCHEDULE_RUN_AUTOMATIC = { trigger: { not: 'MANUAL' } } as const satisfies Prisma.ScheduleRunWhereInput;
+
+/** A Run now that a session or a personal access token pressed, not the owner. */
+const SCHEDULE_RUN_AGENT_PRESS = { trigger: 'MANUAL', byOwner: false } as const satisfies Prisma.ScheduleRunWhereInput;
+
 /**
- * The SCHEDULE_OVER_BUDGET refusal of a Run now that is not the owner's own press (§8.4): the runs actually started in
- * the window, then the number the owner allowed.
+ * A run that costs budget (§4): it started (a session was opened) and either still holds its place (QUEUED, RUNNING
+ * or AWAITING_APPROVAL with a start, so two quick starts cannot overshoot) or its first turn reached the engine
+ * (`delivered_at`). A run that ended without ever being delivered (MISSED, CANCELLED or FAILED with
+ * RUNNER_UNAVAILABLE, QUOTA or ENGINE_CRASHED_BEFORE_START) did nothing and counts 0.
+ */
+export const SCHEDULE_RUN_COUNTS_TOWARD_BUDGET = {
+  startedAt: { not: null },
+  OR: [
+    { state: { in: ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL'] } },
+    { sessions: { some: { turns: { some: { deliveredAt: { not: null } } } } } },
+  ],
+} as const satisfies Prisma.ScheduleRunWhereInput;
+
+/**
+ * A run that started, as the budget counts starts: a session was opened for it, and a retry of a start that never
+ * reached its engine cleared `startedAt` again, so its attempts are one start.
+ */
+export const SCHEDULE_RUN_STARTED = { startedAt: { not: null } } as const satisfies Prisma.ScheduleRunWhereInput;
+
+/**
+ * The runs a schedule has started in all (§8.5), counted as the budget counts them, over the schedule's whole life:
+ * what a planned end by count (`maxRuns`) is measured against. Read under the schedule lock where it decides a start.
+ */
+export function scheduleRunsStarted(db: Db, scheduleId: string): Promise<number> {
+  return db.scheduleRun.count({ where: { scheduleId, ...SCHEDULE_RUN_STARTED } });
+}
+
+/**
+ * The SCHEDULE_OVER_BUDGET refusal of a Run now that is not the owner's own press (§8.4): the presses of sessions and
+ * tokens that count in the window (scheduleAgentPressStarts), then the number the owner allowed.
  */
 export function scheduleOverBudgetMessage(started: number, allowed: number): string {
-  return `This schedule has started ${started} ${started === 1 ? 'run' : 'runs'} in the past 7 days; ` +
+  return `Run now by a session or a token has started ${started} ${started === 1 ? 'run' : 'runs'} of this schedule in the past 7 days; ` +
     `its owner allowed ${allowed} a week. Only the owner can run it now.`;
 }

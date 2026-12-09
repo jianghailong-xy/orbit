@@ -18,6 +18,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -28,7 +29,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -60,9 +60,10 @@ type cursorArtifact struct {
 }
 
 // cursorArtifacts are the platforms the pinned build was measured on, by GOOS/GOARCH: Linux x64 (P0a) and
-// macOS on Apple silicon (P0b, §18.1). Linux arm64 and Intel Macs wait for measurements of their own
-// (contract §17.1, item 11), so a runner on either is told its platform is unsupported rather than handed a
-// download nobody checked. Tests replace it with a tarball of their own.
+// macOS on Apple silicon (P0b, §18.1), and Intel Macs (2026-12-02: the darwin/x64 tarball of the same build,
+// fetched beside the darwin/arm64 one, which still matched its pin, and run under Rosetta on the Mac mini).
+// and Linux arm64 (2026-12-02: the linux/arm64 tarball of the same build, beside a linux/x64 one that still
+// matched its pin). Any other platform is told it is unsupported rather than handed a download nobody checked. Tests replace it with a tarball of their own.
 var cursorArtifacts = map[string]cursorArtifact{
 	"linux/amd64": {
 		path:   "linux/x64",
@@ -73,6 +74,28 @@ var cursorArtifacts = map[string]cursorArtifact{
 		path:   "darwin/arm64",
 		sha256: "c6d9e2eaa1b1e24221517e0b4206b1f1593792e6f0d8a52e9b507bbe7ab0cc77",
 		size:   178006204,
+	},
+	"linux/arm64": {
+		path:   "linux/arm64",
+		sha256: "cbba40d90d7f699874e133a5c15bf3854cee006565bd3bb00a6c79b49d62b0d0",
+		size:   181758368,
+	},
+	"darwin/amd64": {
+		path:   "darwin/x64",
+		sha256: "10fbd5d213ab7edfc7377dd00d32e856d8a99c2ec42c3b4d265338c9e533f723",
+		size:   185427841,
+	},
+	// Windows: the same build's zip, as Cursor's install.ps1 fetches it (windows/<arch>/agent-cli-package.zip),
+	// measured 2026-12-02. It carries its own node.exe and a cursor-agent.cmd that starts it through PowerShell.
+	"windows/amd64": {
+		path:   "windows/x64",
+		sha256: "d61e1a977fee1c951488aae6f5728e84adce44a63b7d5329c9ecd67a9f405011",
+		size:   78240565,
+	},
+	"windows/arm64": {
+		path:   "windows/arm64",
+		sha256: "c88cfdd63a13e5091028985e9c6457934a42b90995bae368c33b9b8933879c41",
+		size:   76128555,
 	},
 }
 
@@ -93,7 +116,25 @@ func cursorVersionsDir() string { return filepath.Join(engineStore(), "cursor", 
 func cursorVersionDir() string  { return filepath.Join(cursorVersionsDir(), cursorSupportedVersion) }
 
 func cursorTarballURL(a cursorArtifact) string {
-	return cursorDownloadBase + "/" + cursorSupportedVersion + "/" + a.path + "/agent-cli-package.tar.gz"
+	return cursorDownloadBase + "/" + cursorSupportedVersion + "/" + a.path + "/" + cursorPackageFile(a)
+}
+
+// cursorPackageFile is the package's file name: a zip for Windows, a gzipped tarball for the others.
+func cursorPackageFile(a cursorArtifact) string {
+	if cursorArtifactIsZip(a) {
+		return "agent-cli-package.zip"
+	}
+	return "agent-cli-package.tar.gz"
+}
+
+func cursorArtifactIsZip(a cursorArtifact) bool { return strings.HasPrefix(a.path, "windows/") }
+
+// cursorEntryFile is the package's launcher as a file: cursor-agent, and on Windows cursor-agent.cmd.
+func cursorEntryFile() string {
+	if runtime.GOOS == "windows" {
+		return cursorEntryPoint + ".cmd"
+	}
+	return cursorEntryPoint
 }
 
 // cursorArtifactFor is the pinned build for goos/arch, or why this platform has none.
@@ -126,12 +167,13 @@ func cursorExecutableIn(dir string) (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("CURSOR_INSTALL_FAILED: Cursor CLI's version directory %s is not a directory Orbit published", dir)
 	}
-	entry := filepath.Join(dir, cursorEntryPoint)
+	entry := filepath.Join(dir, cursorEntryFile())
 	stat, err := os.Lstat(entry)
 	if err != nil {
-		return "", fmt.Errorf("CURSOR_INSTALL_FAILED: Cursor CLI's version directory %s has no %s", dir, cursorEntryPoint)
+		return "", fmt.Errorf("CURSOR_INSTALL_FAILED: Cursor CLI's version directory %s has no %s", dir, cursorEntryFile())
 	}
-	if !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 {
+	// Windows keeps no executable bit: a .cmd is run for its name.
+	if !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 && runtime.GOOS != "windows" {
 		return "", fmt.Errorf("CURSOR_INSTALL_FAILED: %s is not an executable file", entry)
 	}
 	return filepath.Abs(entry)
@@ -148,7 +190,7 @@ func cursorProbeVersion(exe string) (string, error) {
 	defer os.RemoveAll(root)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "--version")
+	cmd := engineCommandContext(ctx, exe, "--version")
 	cmd.Dir = root
 	cmd.Env = cursorProbeEnv(root)
 	configureEngineCommandTree(cmd)
@@ -266,12 +308,16 @@ func publishCursor(ctx context.Context, proxyVars []envVar, replace bool) (err e
 		return err
 	}
 	defer os.RemoveAll(stage)
-	tarball := filepath.Join(stage, "agent-cli-package.tar.gz")
+	tarball := filepath.Join(stage, cursorPackageFile(artifact))
 	if err := downloadCursorTarball(ctx, artifact, tarball, proxyVars); err != nil {
 		return err
 	}
 	unpacked := filepath.Join(stage, "package")
-	if err := unpackCursorTarball(tarball, unpacked); err != nil {
+	unpack := unpackCursorTarball
+	if cursorArtifactIsZip(artifact) {
+		unpack = unpackCursorZip
+	}
+	if err := unpack(tarball, unpacked); err != nil {
 		return err
 	}
 	exe, err := cursorExecutableIn(unpacked)
@@ -299,6 +345,65 @@ func publishCursor(ctx context.Context, proxyVars []envVar, replace bool) (err e
 		return err
 	}
 	return nil
+}
+
+// unpackCursorZip is unpackCursorTarball for the Windows package, a zip with the same one root directory: every
+// entry must be inside it, and only directories and regular files are written.
+func unpackCursorZip(archive, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return fmt.Errorf("CURSOR_INSTALL_FAILED: the Cursor CLI zip cannot be read: %w", err)
+	}
+	defer zr.Close()
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range zr.File {
+		name := path.Clean(strings.ReplaceAll(entry.Name, `\`, "/"))
+		if name == cursorPackageRoot {
+			continue
+		}
+		rel, inside := strings.CutPrefix(name, cursorPackageRoot+"/")
+		if !inside || rel == "" || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, ":") {
+			return fmt.Errorf("CURSOR_INSTALL_FAILED: the Cursor CLI zip holds %q outside %s/", entry.Name, cursorPackageRoot)
+		}
+		target := filepath.Join(dir, filepath.FromSlash(rel))
+		mode := entry.Mode()
+		switch {
+		case mode.IsDir():
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case mode.IsRegular():
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := writeCursorZipEntry(entry, target); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("CURSOR_INSTALL_FAILED: the Cursor CLI zip holds %q, which is neither a file nor a directory", entry.Name)
+		}
+	}
+	return nil
+}
+
+func writeCursorZipEntry(entry *zip.File, target string) error {
+	in, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
 
 // removeStaleCursorStages deletes what an install interrupted long ago left in the versions directory:
@@ -514,7 +619,7 @@ func cursorBaseEnv() []string {
 	keys := []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR", "ORBIT_HOME",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 		"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
-	env := []string{"PATH=" + serviceLoginPath(), envRunnerChild + "=1"}
+	env := append([]string{"PATH=" + serviceLoginPath(), envRunnerChild + "=1"}, windowsProcessEnv()...)
 	proxied := false
 	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {
@@ -533,7 +638,14 @@ func cursorBaseEnv() []string {
 // credentials kept in memory, so nothing lands in the runner user's ~/.cursor, ~/.config/cursor or
 // ~/.cache.
 func cursorProbeEnv(root string) []string {
-	return append(cursorBaseEnv(),
+	env := cursorBaseEnv()
+	if runtime.GOOS == "windows" {
+		// Node's home on Windows is USERPROFILE, and the CLI's data and caches go under the AppData directories.
+		home := filepath.Join(root, "home")
+		env = append(env, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData", "Roaming"),
+			"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
+	}
+	return append(env,
 		"HOME="+filepath.Join(root, "home"),
 		"CURSOR_CONFIG_DIR="+filepath.Join(root, "config"),
 		"CURSOR_DATA_DIR="+filepath.Join(root, "data"),

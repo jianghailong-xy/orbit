@@ -45,6 +45,8 @@ type agentToolsReport struct {
 	Skill          agentToolsSkill         `json:"skill"`
 	// scheduleRun is a scheduled run's session, the only one whose `orbit mcp` lists schedule_run_report.
 	scheduleRun bool
+	// sessionRole is POLICY_GATE or LANDING_VERIFIER when the session runs under a restricted landing allowlist.
+	sessionRole string
 }
 
 type agentToolsVersions struct {
@@ -78,6 +80,8 @@ type agentToolsSwitches struct {
 	Orchestration bool `json:"orchestration"`
 	Watches       bool `json:"watches"`
 	Wiki          bool `json:"wiki"`
+	DocumentsOff  bool `json:"documentsOff,omitempty"`
+	Browser       bool `json:"browser"`
 }
 
 // agentToolsInstructions is how Orbit's runtime instructions reached the model: the carrier (Claude Code's
@@ -136,8 +140,9 @@ func newAgentToolsReport(job *ClaimedSession, engine, carrier string) *agentTool
 		MCP: agentToolsMCP{Status: "starting"},
 	}
 	if job != nil {
-		r.Switches = agentToolsSwitches{Orchestration: job.AllowOrchestration, Watches: job.watchesOn(), Wiki: !job.WikiDisabled}
+		r.Switches = agentToolsSwitches{Orchestration: job.AllowOrchestration, Watches: job.watchesOn(), Wiki: !job.WikiDisabled, DocumentsOff: job.DocumentsDisabled, Browser: job.BrowserEnabled}
 		r.scheduleRun = job.ScheduleRun
+		r.sessionRole = job.OpenedBy
 		r.PermissionMode = job.Agent.PermissionMode
 		workspace := strings.TrimSpace(job.Agent.AppendSystemPrompt)
 		r.Instructions = agentToolsInstructions{
@@ -164,6 +169,9 @@ func agentToolsWithheldBy(op *operation, sw agentToolsSwitches) string {
 	if wikiToolNames[op.Tool] && !sw.Wiki {
 		return "wiki"
 	}
+	if driveToolNames[op.Tool] && sw.DocumentsOff {
+		return "documents"
+	}
 	return ""
 }
 
@@ -183,8 +191,15 @@ func (r *agentToolsReport) countFamilies(listed map[string]bool) {
 		if family == "" {
 			continue
 		}
+		// Off means absent: a session spawned with the browser off has no browser family at all (browser_tools.go).
+		if op.Object == objectBrowser && !r.Switches.Browser {
+			continue
+		}
 		// No session but a scheduled run's has schedule_run_report, whatever the switches (schedule_tools.go).
 		if op.Tool == scheduleRunReportTool && !r.scheduleRun {
+			continue
+		}
+		if !landingRoleAllowsTool(r.sessionRole, op.Tool) {
 			continue
 		}
 		c := counts[family]
@@ -209,6 +224,9 @@ func (r *agentToolsReport) countFamilies(listed map[string]bool) {
 	r.Families = r.Families[:0]
 	for _, def := range agentToolsFamilyDefs {
 		c := counts[def.ID]
+		if def.ID == "browser" && !r.Switches.Browser {
+			continue
+		}
 		c.Reason = mostFrequent(reasons[def.ID])
 		r.Families = append(r.Families, *c)
 	}
@@ -243,7 +261,9 @@ func (r *agentToolsReport) payload() map[string]interface{} {
 type agentToolsReporter struct {
 	mu   sync.Mutex
 	last string
-	now  func() time.Time
+	// lastReport is the report last sent, which sendMode restates.
+	lastReport *agentToolsReport
+	now        func() time.Time
 }
 
 // send emits r unless it says what the last one sent said; the time it was built is not part of what it says.
@@ -258,6 +278,8 @@ func (rep *agentToolsReporter) send(r *agentToolsReport, emit emitFn) {
 	same := string(blob) == rep.last
 	if !same {
 		rep.last = string(blob)
+		kept := *r
+		rep.lastReport = &kept
 	}
 	rep.mu.Unlock()
 	if same {
@@ -270,6 +292,22 @@ func (rep *agentToolsReporter) send(r *agentToolsReport, emit emitFn) {
 	}
 	r.At = now().UTC().Format(time.RFC3339)
 	emit(evSystem, r.payload())
+}
+
+// sendMode restates the last report with the permission mode the engine now names: Claude Code names its
+// mode in status frames as well as in its init frame, and a status frame carries nothing else the report
+// says (claude_mode_correction.go). Before any report was sent there is nothing to restate, and the init
+// frame that opens the first one names the mode itself.
+func (rep *agentToolsReporter) sendMode(mode string, emit emitFn) {
+	rep.mu.Lock()
+	if rep.lastReport == nil {
+		rep.mu.Unlock()
+		return
+	}
+	r := *rep.lastReport
+	rep.mu.Unlock()
+	r.PermissionMode = mode
+	rep.send(&r, emit)
 }
 
 // ── Claude Code ──────────────────────────────────────────────────────────────────────────────────
@@ -327,7 +365,8 @@ func claudeAgentToolsReport(job *ClaimedSession, msg map[string]interface{}) *ag
 	prefix := claudeToolName("")
 	for _, name := range stringsFromJSON(msg["tools"]) {
 		if strings.HasPrefix(name, prefix) {
-			listed[strings.TrimPrefix(name, prefix)] = true
+			// An engine started while Drive was called Documents lists documents_*: the same tools (drive_tools.go).
+			listed[canonicalToolName(strings.TrimPrefix(name, prefix))] = true
 		}
 	}
 	r.countFamilies(listed)

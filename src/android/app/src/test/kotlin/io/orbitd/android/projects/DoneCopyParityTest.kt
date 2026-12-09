@@ -23,13 +23,13 @@ class DoneCopyParityTest {
         assertTrue("DoneCopy words that are not the web's constant of the same name: $missing", missing.isEmpty())
     }
 
-    /** Every constant the web's follow-up block names is here too, except the web's own anchor and its drag-and-drop line. */
+    /** Every constant the web's follow-up block names is here too, except its drag-and-drop line. */
     @Test fun noFollowUpWordIsLeftOut() {
         val block = File(root, "src/web/src/lib/projectDone.ts").readText().let {
-            it.substring(it.indexOf("// The non-code mark (decided board"), it.indexOf("/** The authenticated owner status door"))
+            it.substring(it.indexOf("// The follow-up details (boards"), it.indexOf("/** The authenticated owner status door"))
         }
         val named = Regex("""export const (\w+) = '""").findAll(block).map { it.groupValues[1] }.toSet()
-        val webOnly = setOf("NON_CODE_ANCHOR", "CONFIRM_SHEET_DROP")
+        val webOnly = setOf("CONFIRM_SHEET_DROP")
         assertEquals(emptySet<String>(), named - webOnly - words.keys)
     }
 

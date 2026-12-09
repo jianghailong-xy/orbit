@@ -12,6 +12,9 @@ public enum Route: Equatable, Sendable {
     case runner(String)
     /// A watch's detail on the Following page — where a watch's notification lands.
     case watch(String)
+    /// A terminal asking to be approved: Machines & models' Needs you section, its card lit
+    /// (docs/mocks/waiting-on-you-removal/02 ④, `orbit://terminal-login/<id>`).
+    case terminalLogin(String)
 }
 
 /// `orbit://` URL scheme. `orbit://session/<id>`, `orbit://task/<id>`, `orbit://runner/<id>`,
@@ -30,6 +33,7 @@ public enum DeepLink {
         case "list":    return id.map(Route.list)
         case "runner":  return id.map(Route.runner)
         case "watch":   return id.map(Route.watch)
+        case "terminal-login": return id.map(Route.terminalLogin)
         case "active", "": return .active
         default:        return nil
         }
@@ -43,6 +47,7 @@ public enum DeepLink {
         case .list(let id):      return URL(string: "\(scheme)://list/\(encode(id))")!
         case .runner(let id):    return URL(string: "\(scheme)://runner/\(encode(id))")!
         case .watch(let id):     return URL(string: "\(scheme)://watch/\(encode(id))")!
+        case .terminalLogin(let id): return URL(string: "\(scheme)://terminal-login/\(encode(id))")!
         }
     }
 
@@ -137,6 +142,8 @@ public enum ReferenceLink {
         // A list is named by its public id everywhere the Tasks page knows it (`TaskListSummary.id`),
         // so a link that spelled it as a UUID still lands on the row that is showing.
         case "list":    return .list(PublicID.toPublic(ref.id))
+        // A machine an `@` named (docs/mocks/at-workspace-machine) opens its page in Machines & models.
+        case "machine": return .runner(PublicID.toPublic(ref.id))
         default:        return nil
         }
     }
@@ -149,13 +156,14 @@ public enum ReferenceLink {
     /// (`AppModel.openOrbitLink`). Only an id that doesn't parse has nowhere to go.
     public static func isInert(_ url: URL) -> Bool {
         guard let ref = parse(url) else { return false }
-        return PublicID.toUUID(ref.id) == nil
+        // A workspace an `@` named has no page of its own in this app: its name reads as prose.
+        return ref.kind == "workspace" || PublicID.toUUID(ref.id) == nil
     }
 
     private static func parse(_ url: URL) -> (kind: String, id: String)? {
         guard let scheme = url.scheme?.lowercased(), scheme.hasPrefix("orbit-") else { return nil }
         let kind = String(scheme.dropFirst("orbit-".count))
-        guard ["task", "session", "project", "list"].contains(kind) else { return nil }
+        guard ["task", "session", "project", "list", "workspace", "machine"].contains(kind) else { return nil }
         return (kind, String(url.absoluteString.dropFirst(scheme.count + 1)))
     }
 }

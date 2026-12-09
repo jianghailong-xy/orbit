@@ -96,6 +96,8 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
 - [Architecture overview](architecture.md) — components, data flow, execution model, and trust boundaries.
 - [Managed runner deployment and data contract](managed-runner-design.md) — default disabled Kubernetes runners,
   per-user Ceph RBD storage, lifecycle, fencing, client status, and isolated test prerequisites.
+- [Orbit Cloud sandboxes](sandbox-design.md) — a gVisor Pod on its own Ceph RBD volume that an agent on any of the account's runners asks
+  for, reaches with `orbit sandbox exec`, runs its checks in, and can wake again for 30 days after it stops.
 - [Interactive runner sessions](interactive-claude-runner-design.md) — the original long-lived session design.
 - [Runner link protocol v1](runner-link-design.md) — one WebSocket per runner to its cell's gateway, protobuf
   frames, five traffic classes, presence, and the shadow-then-cutover plan that replaces the HTTP long polls.

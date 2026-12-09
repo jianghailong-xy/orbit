@@ -84,8 +84,15 @@ export function isApiErrorText(text: string | null | undefined): boolean {
  */
 export const EDGE_BLOCK_MARKERS = ['attention required', 'cloudflare'];
 export const CONNECTION_DROPPED_MARKERS = ['econnreset'];
+/**
+ * A provider's gateway that timed out reaching its own upstream and passed the Go transport error on
+ * as the body, under a status that says nothing: "API Error: 406 Post "https://dashscope-intl.aliyuncs.com/
+ * apps/anthropic/v1/messages": read tcp [fdbd:…]:38248->[64:ff9b::…]:443: read: connection timed out"
+ * (Qwen on DashScope, 2026-11-13). `read: ` is the syscall Go names, so only a transport error says it.
+ */
+export const CONNECTION_TIMED_OUT_MARKERS = ['read: connection timed out'];
 
-const CONNECTION_FAILURE_MARKERS = [EDGE_BLOCK_MARKERS, CONNECTION_DROPPED_MARKERS];
+const CONNECTION_FAILURE_MARKERS = [EDGE_BLOCK_MARKERS, CONNECTION_DROPPED_MARKERS, CONNECTION_TIMED_OUT_MARKERS];
 
 export function isConnectionFailureText(text: string | null | undefined): boolean {
   if (!text) return false;
@@ -170,6 +177,22 @@ export const RETRYABLE_API_ERROR_MARKERS = [
 export const RATE_LIMIT_ENGINE_ERROR_PREFIX =
   'exceeded retry limit, last status: 429 too many requests';
 
+/**
+ * Antigravity's (agy's) wrapper around a model request its HTTP client could not complete: the connection
+ * to Google broke before any answer came back. Seen on production on 2026-12-04, from a runner behind a
+ * fake-IP proxy, after six minutes of uploading a 387k-token conversation:
+ *
+ *   agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa
+ *   .googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp …: write: broken pipe
+ *
+ * The request never reached the model, so nothing ran and a re-send is safe. Google's own refusals come
+ * back with a status instead ("… generating and executing: Error 429, Message: …") and are not this.
+ * The card words it as the dropped connection it is (`isDroppedConnectionErrorText`). Spelled out again in
+ * the list below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
+ */
+export const DROPPED_CONNECTION_ERROR_PREFIX =
+  'agent executor error: generating and executing: request failed: ';
+
 export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // Codex's `serverOverloaded`: "Selected model is at capacity. Please try a different model."
   // OpenAI shedding load on one model. Codex does not retry it, but the same model answers again
@@ -181,7 +204,18 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // the pool gateway's own wait reaches codex as this. Spelled out rather than referenced, for the
   // reason RATE_LIMIT_ENGINE_ERROR_PREFIX above gives.
   'exceeded retry limit, last status: 429 too many requests',
+  // Antigravity losing the connection to Google before the model answered: DROPPED_CONNECTION_ERROR_PREFIX.
+  'agent executor error: generating and executing: request failed: ',
 ];
+
+/**
+ * Is this a request the runner's own connection dropped before the provider answered? Retryable like the
+ * rest of the list; the auto-retry card says so in those words rather than blaming the provider's API.
+ */
+export function isDroppedConnectionErrorText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return text.trimStart().toLowerCase().startsWith(DROPPED_CONNECTION_ERROR_PREFIX);
+}
 
 /**
  * Is this the rate-limit kind of transient failure? Such a failure is the one kind a pool can be asked
@@ -265,7 +299,36 @@ export const USAGE_LIMIT_ERROR_MARKERS = [
   // Claude Code, 7-day window: "You've hit your weekly limit · resets 1pm (Europe/Berlin)".
   // The date is present only when the reset is not today ("resets Aug 3, 1pm (…)").
   'hit your weekly limit',
+  // Claude Code, one model's own allowance: "You've hit your Fable limit · resets Dec 9, 6am
+  // (Asia/Shanghai). Switch to another model, or manage usage credits at …". The name in it is the
+  // model's and changes with every model, so the marker is the part that doesn't: the limit and its
+  // reset. It covers the session, 5-hour and weekly sentences too, which keep their own entries for
+  // runtimes that word those differently.
+  'limit · resets',
+  // Antigravity CLI (agy), Google-account individual quota (production 2026-12-07):
+  // "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+  'individual quota reached',
+  // Antigravity CLI (agy), Gemini API-key quota 429 (testdata/antigravity/error-quota-429):
+  // "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"
+  'agent executor error: generating and executing: error 429, message: you exceeded your current quota',
 ];
+
+/** The windows Claude Code names by length rather than by model (quotaLimitModel). */
+const QUOTA_WINDOW_NAMES = ['usage', 'session', '5-hour', 'weekly'];
+
+/**
+ * The model a usage limit is about, in the runtime's own spelling ("Fable"), or null when it is about
+ * the account as a whole (session, 5-hour, weekly, Codex's usage limit) or not a usage limit at all.
+ * A model's own limit leaves every other model of the account running, so it is answered by switching
+ * model rather than by waiting: nothing is armed for its reset (retryPlanFor), and the quota card
+ * offers the switch.
+ */
+export function quotaLimitModel(text: string | null | undefined): string | null {
+  if (!isUsageLimitErrorText(text)) return null;
+  const name = /hit your (.{1,30}?) limit · resets/i.exec(text!)?.[1]?.trim();
+  if (!name || QUOTA_WINDOW_NAMES.includes(name.toLowerCase())) return null;
+  return name;
+}
 
 /**
  * How far into a reply the quota sentence may begin. Every phrasing above leads with
@@ -392,6 +455,45 @@ export function delegateLaunchReceipt(content: unknown): { runId: string } | nul
   if (!parsed || typeof parsed !== 'object') return null;
   const { runId, status } = parsed as { runId?: unknown; status?: unknown };
   return typeof runId === 'string' && runId && status === 'running' ? { runId } : null;
+}
+
+/**
+ * How a foreground `mcp__orbit__delegate` call's SubAgent ended, as its answer says: `{ "runId": "…", "status": "DONE"
+ * | "FAILED" | "STOPPED" | "INTERRUPTED", "result": … }` (runner-go subagent.go `delegateResult`). Only FAILED marks the
+ * answer an error, so its end is read here rather than off the call. Null for anything else, a launch receipt among them.
+ */
+export function delegateEndReceipt(content: unknown): { runId: string; status: 'DONE' | 'FAILED' | 'STOPPED' | 'INTERRUPTED' } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(toolResultText(content).trim());
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const { runId, status } = parsed as { runId?: unknown; status?: unknown };
+  if (typeof runId !== 'string' || !runId) return null;
+  return status === 'DONE' || status === 'FAILED' || status === 'STOPPED' || status === 'INTERRUPTED' ? { runId, status } : null;
+}
+
+/** The tool name of Orbit's own workflow (docs/subagent-workflow-design.md), as engines report it. */
+export const ORBIT_WORKFLOW_TOOL = 'mcp__orbit__workflow';
+
+/**
+ * The receipt `mcp__orbit__workflow` returns the instant a workflow starts: `{ "workflowRunId": "…", "status":
+ * "running" }`. A workflow always runs in the background: this is its only top-level tool_result, and its end is
+ * reported later by a terminal background_task carrying the workflow call's tool_use id, as a background delegate's
+ * is. The server reads the same receipt (runner-api workflow-run.ts). Null for anything else.
+ */
+export function orbitWorkflowLaunchReceipt(content: unknown): { workflowRunId: string } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(toolResultText(content).trim());
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const { workflowRunId, status } = parsed as { workflowRunId?: unknown; status?: unknown };
+  return typeof workflowRunId === 'string' && workflowRunId && status === 'running' ? { workflowRunId } : null;
 }
 
 /**

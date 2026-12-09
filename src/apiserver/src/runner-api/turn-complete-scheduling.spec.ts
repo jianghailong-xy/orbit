@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunStatus as SharedRunStatus } from '@orbit/shared';
 import { buildCoordinatorDeliveryContextKey } from '../projects/coordinator-opening';
 import { currentWorkTerminalizationDouble, noSessionRequests } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { wordOfWrite } from '../test-support/session-word';
 
 const PROJECT_ID = '33333333-3333-4333-8333-333333333333';
 const LEASE_GENERATION = '44444444-4444-4444-8444-444444444444';
@@ -15,7 +17,6 @@ function makeController(
   coordinatorContextKey: string | null = null,
   turnLeaseGeneration = LEASE_GENERATION,
   coordinatorContextEpoch = 0,
-  coordinatorEnabled = false,
 ) {
   const sessionId = '11111111-1111-4111-8111-111111111111';
   const runnerId = '22222222-2222-4222-8222-222222222222';
@@ -55,6 +56,8 @@ function makeController(
     // (`sessions/abandoned-approvals.ts`). These fixtures raise no approvals, so it collects none.
     approval: { updateMany: async () => ({ count: 0 }), findMany: async () => [] },
     sessionRequest: noSessionRequests(),
+    // Not an Orbit Cloud runner: an INTERRUPTED turn is not the owner's Update Now's (managed-runner-update-cut.ts).
+    managedRunner: { findUnique: async () => null },
     // No confirmation request was put to this session for review (owner-confirmation-review.ts T5).
     taskOwnerConfirmationReview: { findMany: async () => [] },
     conversationTurn: {
@@ -76,16 +79,20 @@ function makeController(
     session: {
       findUniqueOrThrow: async () => ({
         status: session.status,
+        turnState: turnStateOfWord(session.status),
+        finishedAt: null,
         taskId: session.taskId,
         inboxLeaseGeneration: LEASE_GENERATION,
         coordinatorContextEpoch,
-        coordinatorForProject: coordinatorContextKey ? { id: PROJECT_ID, coordinatorEnabled } : null,
+        coordinatorForProject: coordinatorContextKey ? { id: PROJECT_ID } : null,
       }),
-      findUnique: async () => ({ status: session.status }),
-      updateMany: async ({ data }: { data: { status: RunStatus } }) => {
-        statusWrites.push(data.status);
+      findUnique: async () => ({ status: session.status, turnState: turnStateOfWord(session.status), finishedAt: null }),
+      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+        // The writer writes the facts; the word they leave is the projector's (deploy D3).
+        const word = wordOfWrite(data) as RunStatus;
+        statusWrites.push(word);
         sessionWrites.push(data);
-        session.status = data.status;
+        session.status = word;
         return { count: 1 };
       },
       count: async () => 0,
@@ -178,7 +185,7 @@ test('turn completion persists a healed base with the clean snapshot omitted by 
 });
 
 test('a successful stamped turn acknowledges coordinator context in the existing park write', async () => {
-  const contextKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0, false);
+  const contextKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0);
   const h = makeController(0, null, contextKey);
 
   await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
@@ -191,7 +198,7 @@ test('a successful stamped turn acknowledges coordinator context in the existing
 });
 
 test('a stale generation cannot acknowledge coordinator context', async () => {
-  const currentKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0, false);
+  const currentKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0);
   const staleGeneration = '55555555-5555-4555-8555-555555555555';
   const h = makeController(0, null, currentKey, staleGeneration);
 
@@ -210,7 +217,6 @@ test('a pre-compaction turn cannot acknowledge the current coordinator context e
     PROJECT_ID,
     LEASE_GENERATION,
     staleEpoch,
-    false,
   );
   const h = makeController(0, null, staleKey, LEASE_GENERATION, currentEpoch);
 
@@ -222,34 +228,9 @@ test('a pre-compaction turn cannot acknowledge the current coordinator context e
   assert.equal('coordinatorContextAckKey' in h.sessionWrites[0], false);
 });
 
-// The dequeue stamped the text for the setting it read; completion recomputes the key from the
-// setting the project has now. A flip in between leaves the context unacknowledged, so the next
-// turn carries the instructions for the new setting.
-for (const [stampedUnder, projectNow] of [[false, true], [true, false], [true, true]] as const) {
-  const flipped = stampedUnder !== projectNow;
-  test(`a turn stamped with Automatic ${stampedUnder ? 'on' : 'off'} ${
-    flipped ? 'cannot acknowledge' : 'acknowledges'
-  } the context with it ${projectNow ? 'on' : 'off'}`, async () => {
-    const stamped = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0, stampedUnder);
-    const h = makeController(0, null, stamped, LEASE_GENERATION, 0, projectNow);
-
-    await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
-      turnId: 'turn-1',
-      status: SharedRunStatus.SUCCEEDED,
-    });
-
-    assert.equal(h.sessionWrites.length, 1);
-    if (flipped) {
-      assert.equal('coordinatorContextAckKey' in h.sessionWrites[0], false);
-    } else {
-      assert.equal(h.sessionWrites[0].coordinatorContextAckKey, stamped);
-    }
-  });
-}
-
 for (const status of [SharedRunStatus.FAILED, SharedRunStatus.INTERRUPTED] as const) {
   test(`${status} does not acknowledge coordinator context`, async () => {
-    const contextKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0, false);
+    const contextKey = buildCoordinatorDeliveryContextKey(PROJECT_ID, LEASE_GENERATION, 0);
     const h = makeController(0, null, contextKey);
 
     await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
@@ -304,4 +285,41 @@ test('a failed task turn retires its inbox generation in the terminal transactio
   assert.equal(h.inboxWakes(), 0);
   assert.deepEqual(h.sessionUpdates, [h.sessionId]);
   assert.deepEqual(h.taskChanges, ['33333333-3333-4333-8333-333333333333']);
+});
+
+/**
+ * The failure's kind on the session, written with the error by the same terminal write (routing-account-health-design
+ * §5.1, §10 Mixed versions): a runner that classifies sends `failure` and `admission`; an older one sends neither.
+ */
+test('a failed turn from a new runner stores its failure kind beside the error', async () => {
+  const h = makeController(0);
+
+  await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
+    turnId: 'turn-1',
+    status: SharedRunStatus.FAILED,
+    error: 'Cursor said: "Add a payment method to continue." The Cursor account needs this before the session can go on.',
+    failure: { kind: 'ACCOUNT_ACTION_REQUIRED' as never, said: 'Add a payment method to continue' },
+    admission: true,
+  });
+
+  assert.deepEqual(h.statusWrites, [RunStatus.FAILED]);
+  assert.equal(h.sessionWrites[0].failureKind, 'ACCOUNT_ACTION_REQUIRED');
+  assert.equal(h.sessionWrites[0].failureSaid, 'Add a payment method to continue');
+  assert.equal(h.sessionWrites[0].failureScope, null);
+  assert.equal(h.sessionWrites[0].admissionFailure, true);
+});
+
+test('a failed turn from an old runner stores no kind and fails as it did', async () => {
+  const h = makeController(0);
+
+  const result = await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
+    turnId: 'turn-1',
+    status: SharedRunStatus.FAILED,
+    result: 'provider failed',
+  });
+
+  assert.deepEqual(result, { ok: true, status: RunStatus.FAILED });
+  assert.equal(h.sessionWrites[0].error, 'provider failed');
+  assert.equal(h.sessionWrites[0].failureKind, null);
+  assert.equal(h.sessionWrites[0].admissionFailure, null);
 });

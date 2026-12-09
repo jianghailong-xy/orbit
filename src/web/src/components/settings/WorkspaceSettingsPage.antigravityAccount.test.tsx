@@ -29,7 +29,7 @@ const WORK: RunnerEngineAccount = {
   auth: 'yes',
 };
 
-/** agy's buckets for Default and Work, on the engine's own health: what is left of each. */
+/** agy's buckets for Default and Work, on the engine's own health: what is left of each, shown as the share used. */
 const antigravity = (accounts: RunnerEngineAccount[], over: Partial<RunnerEngineHealth> = {}): RunnerEngineHealth => ({
   engine: 'antigravity',
   installed: true,
@@ -180,15 +180,15 @@ async function options() {
 }
 
 describe('which Antigravity account a workspace runs on', () => {
-  it('offers each Google account with what is left of its emptiest bucket, and saves the id picked', async () => {
+  it('offers each Google account with the share used of its fullest bucket, and saves the id picked', async () => {
     const { patches } = mount(runner(antigravity([DEFAULT, WORK])), workspace(null));
     await openAdvanced();
     expect(picker()?.textContent).toContain('Automatic');
     const offered = await options();
     expect(offered.map((o) => o.text)).toEqual([
       ['Automatic', 'each new session starts on the account whose quota resets soonest'],
-      ['Default (~/.orbit/antigravity/google)', 'gemini-weekly 72% left · signed in'],
-      ['Work', 'gemini-5h 4% left · signed in'],
+      ['Default (~/.orbit/antigravity/google)', 'gemini-weekly 28% · signed in'],
+      ['Work', 'gemini-5h 96% · signed in'],
     ]);
     await press(offered[2].el);
     // Saved on the pick: one PATCH, carrying only this field.

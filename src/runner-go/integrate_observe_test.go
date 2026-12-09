@@ -634,7 +634,7 @@ func TestObserveLandingFollowsTheStopProtocol(t *testing.T) {
 		fastIntegrationResultRetry(t)
 		r := newIntegrationRepo(t)
 		job := v2Observe(r, "main")
-		root, err := git(r.work, "rev-parse", "--show-toplevel")
+		root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 		if err != nil {
 			t.Fatalf("rev-parse: %v", err)
 		}
@@ -675,7 +675,7 @@ func TestObserveLandingDoesNotQueueBehindALanding(t *testing.T) {
 	r := newIntegrationRepo(t)
 	base := r.rev("main")
 	job := v2Observe(r, "main", IntegrationObserveTask{TaskID: "t", DeliveredSha: base, BaseSha: base})
-	root, err := git(r.work, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 	if err != nil {
 		t.Fatalf("rev-parse: %v", err)
 	}

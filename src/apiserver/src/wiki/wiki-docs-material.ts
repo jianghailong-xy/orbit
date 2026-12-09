@@ -9,9 +9,11 @@ import {
   type WikiEntryKind,
   type WikiSourceKind,
 } from '@orbit/shared';
+import { soleToolUseSessionSql } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import type { PrismaService } from '../prisma/prisma.service';
 import { findQuote } from './wiki-docs';
+import { spaceProjectIds } from './wiki-maintenance';
 import { wikiPlanProjectIds } from './wiki-plan';
 import { isOwnerTurn, type WikiPrincipal, type WikiService } from './wiki.service';
 
@@ -35,7 +37,11 @@ import { isOwnerTurn, type WikiPrincipal, type WikiService } from './wiki.servic
  * is the range a footnote on it names, and a quote copied from the text is found by the check.
  */
 
-type Reader = Pick<PrismaService, '$queryRaw' | 'wikiSource' | 'wikiNote' | 'project' | 'session' | 'task' | 'toolCall' | 'taskComment'>;
+type Reader = Pick<
+  PrismaService,
+  '$queryRaw' | 'wikiSource' | 'wikiNote' | 'project' | 'session' | 'task' | 'taskComment'
+  | 'wikiSpace' | 'wikiSpaceWorkspace' | 'workspace' | 'projectCodebase'
+>;
 
 /**
  * A section's session condition as the material reads it: its projects as ids. It comes in two shapes: a
@@ -183,7 +189,7 @@ export async function entryProjects(db: Pick<Reader, '$queryRaw'>, ownerId: stri
   if (entryIds.length === 0) return out;
   const rows = await db.$queryRaw<Array<{ entryId: string; projectId: string }>>(Prisma.sql`
     WITH "src" AS (
-      SELECT e."id" AS "entryId", s."kind" AS "kind",
+      SELECT e."id" AS "entryId", s."kind" AS "kind", s."ref" AS "ref",
              CASE WHEN s."ref" ~ ${UUID_TEXT} THEN s."ref"::uuid END AS "rid"
         FROM "wiki_entry" e
         JOIN "wiki_entry_revision" r ON r."entry_id" = e."id" AND r."owner_id" = e."owner_id" AND r."revision" = e."current_revision"
@@ -193,7 +199,8 @@ export async function entryProjects(db: Pick<Reader, '$queryRaw'>, ownerId: stri
       SELECT src."entryId", t."session_id" AS "sessionId" FROM "src" JOIN "conversation_turn" t ON t."id" = src."rid" WHERE src."kind" = 'turn'
       UNION SELECT src."entryId", x."id" FROM "src" JOIN "session" x ON x."id" = src."rid" WHERE src."kind" = 'turn'
       UNION SELECT src."entryId", v."session_id" FROM "src" JOIN "run_event" v ON v."id" = src."rid" WHERE src."kind" = 'event'
-      UNION SELECT src."entryId", c."session_id" FROM "src" JOIN "tool_call" c ON c."id" = src."rid" WHERE src."kind" = 'tool_call'
+      -- A tool_call source names its call by tool_use id: the one session of the owner's that made it.
+      UNION SELECT src."entryId", ${soleToolUseSessionSql(Prisma.sql`src."ref"`, Prisma.sql`${ownerId}::uuid`)} FROM "src" WHERE src."kind" = 'tool_call'
     )
     SELECT DISTINCT z."entryId"::text AS "entryId", z."projectId"::text AS "projectId" FROM (
       SELECT sess."entryId", k."project_id" AS "projectId"
@@ -231,8 +238,11 @@ export async function entriesOfProjects(
        WHERE s."owner_id" = ${ownerId}::uuid AND k."owner_id" = ${ownerId}::uuid AND k."project_id" = ANY(${[...input.projects]}::uuid[])
     ), "pt" AS (
       SELECT k."id" FROM "task" k WHERE k."owner_id" = ${ownerId}::uuid AND k."project_id" = ANY(${[...input.projects]}::uuid[])
-    ), "src" AS (
-      SELECT e."id" AS "entryId", s."kind" AS "kind", CASE WHEN s."ref" ~ ${UUID_TEXT} THEN s."ref"::uuid END AS "rid"
+    -- MATERIALIZED: each revision's sources are read by revision_id once. Inlined, the planner pushed the five kinds
+    -- below into the source scan as an OR of wiki_source_ref_idx lookups, re-read for every revision (production,
+    -- 2026-12-03: 14M buffers, 104 s for five projects, against 1.6 s).
+    ), "src" AS MATERIALIZED (
+      SELECT e."id" AS "entryId", s."kind" AS "kind", s."ref" AS "ref", CASE WHEN s."ref" ~ ${UUID_TEXT} THEN s."ref"::uuid END AS "rid"
         FROM "wiki_entry" e
         JOIN "wiki_entry_revision" r ON r."entry_id" = e."id" AND r."owner_id" = e."owner_id" AND r."revision" = e."current_revision"
         JOIN "wiki_source" s ON s."revision_id" = r."id" AND s."owner_id" = r."owner_id" AND s."state" = 'live'
@@ -244,7 +254,7 @@ export async function entriesOfProjects(
      WHERE (src."kind" = 'turn' AND (src."rid" IN (SELECT "id" FROM "ps")
               OR EXISTS (SELECT 1 FROM "conversation_turn" t WHERE t."id" = src."rid" AND t."session_id" IN (SELECT "id" FROM "ps"))))
         OR (src."kind" = 'event' AND EXISTS (SELECT 1 FROM "run_event" v WHERE v."id" = src."rid" AND v."session_id" IN (SELECT "id" FROM "ps")))
-        OR (src."kind" = 'tool_call' AND EXISTS (SELECT 1 FROM "tool_call" c WHERE c."id" = src."rid" AND c."session_id" IN (SELECT "id" FROM "ps")))
+        OR (src."kind" = 'tool_call' AND ${soleToolUseSessionSql(Prisma.sql`src."ref"`, Prisma.sql`${ownerId}::uuid`)} IN (SELECT "id" FROM "ps"))
         OR (src."kind" = 'task' AND src."rid" IN (SELECT "id" FROM "pt"))
         OR (src."kind" = 'task_comment' AND EXISTS (SELECT 1 FROM "task_comment" c WHERE c."id" = src."rid" AND c."task_id" IN (SELECT "id" FROM "pt")))`);
   return rows.map((row) => row.id);
@@ -311,13 +321,19 @@ async function pickEntries(db: Reader, ownerId: string, spaceId: string, conditi
 }
 
 /**
- * The owner's own words and their tasks' comments in the condition's projects and window that carry a
- * keyword (contract `docs.material.search`): the most keywords first, the newest among equal.
+ * The owner's own words and their tasks' comments in the condition's projects (narrowed to the space's
+ * projects, `spaceProjectIds`) and window that carry a keyword (contract `docs.material.search`): the
+ * most keywords first, the newest among equal. Projects that do not belong to the space are dropped
+ * before reading `conversation_turn` or `task_comment`, so a plan confirmed before space scoping cannot
+ * pull foreign records; a section whose projects all fall away gets no records and still builds.
  */
-async function searchRecords(db: Reader, ownerId: string, condition: StoredSessionCondition): Promise<Found[]> {
+async function searchRecords(db: Reader, ownerId: string, spaceId: string, condition: StoredSessionCondition): Promise<Found[]> {
   const keywords = conditionKeywords(condition);
-  const projects = [...new Set(condition.projects ?? [])];
-  if (keywords.length === 0 || projects.length === 0) return [];
+  const wanted = [...new Set(condition.projects ?? [])];
+  if (keywords.length === 0 || wanted.length === 0) return [];
+  const allowed = new Set((await spaceProjectIds(db, ownerId, spaceId)).map((id) => id.toLowerCase()));
+  const projects = wanted.filter((id) => allowed.has(id.toLowerCase()));
+  if (projects.length === 0) return [];
   const likes = keywords.map(containsPattern);
   const { from, to } = windowOf(condition);
   const turns = await db.$queryRaw<Array<{ id: string; kind: string; sendIntent: string | null; clientTurnId: string; content: string; createdAt: Date }>>(Prisma.sql`
@@ -331,6 +347,8 @@ async function searchRecords(db: Reader, ownerId: string, condition: StoredSessi
              SELECT s."id" FROM "session" s JOIN "task" k ON k."id" = s."task_id"
               WHERE s."owner_id" = ${ownerId}::uuid AND k."owner_id" = ${ownerId}::uuid AND k."project_id" = ANY(${projects}::uuid[]))
        AND t."kind" IN ('message', 'steer') AND t."created_at" >= ${from} AND t."created_at" < ${to}
+       -- A wiki chat's words reach a section only through a card the owner pressed (contract docs.follow.material, D11).
+       AND NOT EXISTS (SELECT 1 FROM "session" c WHERE c."id" = t."session_id" AND c."wiki_chat_space_id" IS NOT NULL)
        AND char_length(t."content") BETWEEN 2 AND 4000 AND t."content" ILIKE ANY(${likes}::text[])
      ORDER BY t."created_at" DESC
      LIMIT 200`);
@@ -378,7 +396,7 @@ function weightOf(kind: WikiDocRecordKind, found: { ownerWords: boolean; text: s
     case 'tool_call':
       return found.isError ? 'error' : 'output';
     case 'event':
-      if (found.eventType === 'error' || found.text.startsWith('The tool reported an error:')) return 'error';
+      if (found.eventType === 'error' || found.isError || found.text.startsWith('The tool reported an error:')) return 'error';
       if (found.eventType === 'tool_result' || found.eventType === 'background_task') return 'output';
       return 'other';
     default:
@@ -401,7 +419,7 @@ export async function gatherDocMaterial(
 
   const picked = await pickEntries(db, ownerId, spaceId, condition);
   const found = await entrySources(db, ownerId, picked);
-  found.push(...(await searchRecords(db, ownerId, condition)));
+  found.push(...(await searchRecords(db, ownerId, spaceId, condition)));
   const { records, unresolved } = await placeRecords(db, wiki, { ownerId, keywords, literals, found });
   const entries: WikiDocMaterialEntry[] = picked.map((entry) => ({
     id: entry.id,
@@ -493,21 +511,29 @@ async function placeRecords(
   const { ownerId, keywords, literals, found } = input;
   const unresolved: Array<{ kind: string; ref: string; entryId: string }> = [];
   // Every record read through the one reader, redacted as a footnote's check reads it; a record met twice, once.
-  const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null };
+  const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null };
   const seen = new Set<string>();
-  const read: Array<{ found: Found; ref: string; text: string; points: string[]; ownerWords: boolean; sessionId: string | null; eventType?: string }> = [];
+  const read: Array<{
+    found: Found; ref: string; text: string; points: string[]; ownerWords: boolean; sessionId: string | null; eventType?: string;
+    call?: { name: string; isError: boolean; startedAt: Date | null };
+  }> = [];
   for (const item of found) {
     const record = await wiki.sourceText(db as unknown as Prisma.TransactionClient, reader, { kind: item.kind as WikiSourceKind, ref: item.ref }).catch(() => null);
     if (!record || record.text === null) {
       if (item.via) unresolved.push({ kind: item.kind, ref: item.ref, entryId: item.via.entryId });
       continue;
     }
+    // A call that reads the wiki holds the wiki's own words: no material for a document to be written from.
+    if (record.readsWiki) continue;
     const key = `${item.kind}:${record.ref}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const text = redactSecrets(record.text, { literals }).text.normalize('NFC');
     if (text.trim() === '') continue;
-    read.push({ found: item, ref: record.ref, text, points: Array.from(text), ownerWords: record.ownerWords, sessionId: record.sessionId, eventType: record.eventType });
+    read.push({
+      found: item, ref: record.ref, text, points: Array.from(text), ownerWords: record.ownerWords, sessionId: record.sessionId, eventType: record.eventType,
+      call: record.call,
+    });
   }
 
   // What each record is in, for the model's header and the page's link: its session, task and project.
@@ -520,11 +546,6 @@ async function placeRecords(
   const comments = commentIds.length === 0 ? [] : await db.taskComment.findMany({
     where: { id: { in: commentIds }, task: { ownerId } },
     select: { id: true, taskId: true, authorType: true, createdAt: true },
-  });
-  const callIds = read.filter((item) => item.found.kind === 'tool_call').map((item) => item.ref);
-  const calls = callIds.length === 0 ? [] : await db.toolCall.findMany({
-    where: { id: { in: callIds }, session: { ownerId } },
-    select: { id: true, name: true, isError: true, startedAt: true },
   });
   const noteIds = read.filter((item) => item.found.kind === 'note').map((item) => item.ref);
   const notes = noteIds.length === 0 ? [] : await db.wikiNote.findMany({ where: { ownerId, id: { in: noteIds } }, select: { id: true, path: true, createdAt: true } });
@@ -539,7 +560,6 @@ async function placeRecords(
   const projects = projectIds.length === 0 ? [] : await db.project.findMany({ where: { ownerId, id: { in: projectIds } }, select: { id: true, title: true } });
   const sessionOf = new Map(sessions.map((session) => [session.id, session]));
   const commentOf = new Map(comments.map((comment) => [comment.id, comment]));
-  const callOf = new Map(calls.map((call) => [call.id, call]));
   const taskOf = new Map(tasks.map((task) => [task.id, task]));
   const projectOf = new Map(projects.map((project) => [project.id, project]));
   const turnMeta = read.some((item) => item.found.kind === 'turn' || item.found.kind === 'event')
@@ -570,7 +590,9 @@ async function placeRecords(
     const range = excerptAround(points, at);
     const session = item.sessionId ? sessionOf.get(item.sessionId) : undefined;
     const comment = how.kind === 'task_comment' ? commentOf.get(item.ref) : undefined;
-    const call = how.kind === 'tool_call' ? callOf.get(item.ref) : undefined;
+    // A tool call's tool, error and start come with its words, from the one reader (`sourceText`): a tool_call's, and a
+    // result event's, which is read with its call.
+    const call = item.call;
     const taskId = comment?.taskId ?? session?.taskId ?? (how.kind === 'task' ? item.ref : null) ?? null;
     const task = taskId ? taskOf.get(taskId) : undefined;
     const project = task?.projectId ? projectOf.get(task.projectId) : undefined;

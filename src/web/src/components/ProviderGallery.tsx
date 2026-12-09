@@ -66,8 +66,8 @@ export function ProviderTile({
         height: size,
         borderRadius: radius,
         background: `linear-gradient(135deg, ${brand.from}, ${brand.to})`,
-        // A near-black tile keeps an edge against a dark page (Antigravity's, and Cursor's cube).
-        border: glyphKey === 'antigravity' || glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
+        // A near-black tile keeps an edge against a dark page (Cursor's cube, xAI).
+        border: glyphKey === 'cursor-api' || glyphKey === 'xai' ? '1px solid rgba(255,255,255,0.16)' : undefined,
       }}
     >
       {glyph ? (
@@ -86,7 +86,7 @@ export function ProviderTile({
   );
 }
 
-/** An engine's mark, as its row on a machine card draws it: its vendor's, Antigravity's own, OpenCode's
+/** An engine's mark, as its row on a machine card draws it: its vendor's (Google Gemini's for Antigravity), OpenCode's
  *  monogram — and DeepSeek's for DeepSeek Harness, DeepSeek's own agent. */
 export function EngineTile({ engine, size }: { engine: AgentProvider; size: number }) {
   const slug = engine === AgentProvider.DSH ? 'deepseek' : (ENGINE_PRESET[engine] ?? engine);
@@ -110,7 +110,11 @@ const VENDOR_NAMES: Record<string, string> = {
 /** The vendor a key is counted and grouped under: the preset it was made from — a row from the retired
  *  DeepSeek Harness preset is a DeepSeek key like any other — or `custom` for an endpoint of its own. */
 export const vendorOf = (presetSlug: string | null | undefined): string =>
-  !presetSlug ? 'custom' : presetSlug === DSH_PRESET_SLUG ? 'deepseek' : presetSlug;
+  !presetSlug
+    ? 'custom'
+    : presetSlug === DSH_PRESET_SLUG
+      ? 'deepseek'
+      : (PROVIDER_PRESETS.find((p) => p.slug === presetSlug)?.planOf ?? presetSlug);
 
 export const vendorName = (vendor: string): string =>
   VENDOR_NAMES[vendor] ?? PROVIDER_PRESETS.find((p) => p.slug === vendor)?.label ?? vendor;
@@ -128,11 +132,12 @@ export const newKeyEngines = (key: { runtime?: string | null; presetSlug: string
     subscriptionToken: false,
   });
 
-/** The vendors offered to connect: every preset but the retired DeepSeek Harness one, less any whose keys
+/** The vendors offered to connect: every preset but the retired DeepSeek Harness one and a vendor's coding
+ *  plan (offered on that vendor's own connect page), less any whose keys
  *  run on no engine this page draws — Cursor's run on Cursor CLI alone, which the web draws once a runner
  *  of the account knows it (webShowsEngine). */
 const offeredPresets = (runners: readonly SignedInRunner[]) =>
-  PROVIDER_PRESETS.filter((p) => p.slug !== DSH_PRESET_SLUG
+  PROVIDER_PRESETS.filter((p) => p.slug !== DSH_PRESET_SLUG && !p.planOf
     && newKeyEngines({ runtime: p.runtime, presetSlug: p.slug, baseUrl: p.baseUrl })
       .some((engine) => webShowsEngine(engine, runners)));
 
@@ -166,7 +171,7 @@ export function ProviderGallery() {
   const runners = useQuery(runnersQuery());
   const machineNameOf = useMachineName();
   const connected = connectedCounts(providers.data ?? []);
-  // Three of these vendors are also engines the user may already be signed into on a machine of
+  // Four of these vendors are also engines the user may already be signed into on a machine of
   // their own. Say so on the card: buying a key for a subscription you already pay for is the one
   // mistake this gallery can lead someone into. It stays a link — a key alongside a sign-in is a
   // supported thing to want — it just no longer looks like the only way in.
@@ -175,6 +180,8 @@ export function ProviderGallery() {
     for (const engine of runner.engines ?? []) {
       const preset = ENGINE_PRESET[engine.engine];
       if (!preset || signedInOn.has(preset)) continue;
+      // A runner running agy on its own GEMINI_API_KEY answers signed in too, but that is no sign-in.
+      if (engine.engine === AgentProvider.ANTIGRAVITY && engine.authSource !== 'google') continue;
       if (engine.installed && engine.auth === 'yes') {
         signedInOn.set(preset, machineNameOf(runner));
       }

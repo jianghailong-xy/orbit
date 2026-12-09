@@ -6,6 +6,9 @@ import {
   KubeUnreachableError,
   type ConfigMap,
   type JsonPatchOperation,
+  type KubeEvent,
+  type KubeExec,
+  type KubeExecOptions,
   type KubeObject,
   type KubePods,
   type KubeResource,
@@ -14,10 +17,12 @@ import {
   type PersistentVolume,
   type PersistentVolumeClaim,
   type Pod,
+  type SandboxKubeClient,
   type Secret,
   type VolumeAttachment,
 } from '../managed-runners/kube-client';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
+import { quantityUnits } from '../managed-runners/managed-runner-capacity';
 import { podTerminated } from '../managed-runners/managed-runner-resources';
 import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
 
@@ -39,9 +44,17 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  * Pod using it is gone unless `autoDetach` is off), and faults — a create that commits and then
  * times out, one that times out without committing, a server error, or an API server that cannot be
  * reached — consumed in order by the matching call.
+ *
+ * `sandboxClient()` is the sandbox manager's client of the same cluster, with `pods/exec`: each exec
+ * is kept in `execs`, and the test plays the command's side (`onExec`). For a stuck or unschedulable
+ * Pod (docs/sandbox-design.md §16.11, §16.12) a test also scripts the scheduler (`scheduler`: a new
+ * Pod is left Pending and unplaced with a `PodScheduled` condition of its reason, message and time,
+ * until `place`), a placed Pod's containers left waiting (`holdContainers`), and the namespace's
+ * events (`addEvent`), which the client lists by field selector, or is refused 403 (`eventsRefused`).
  */
 
-type Kind = 'persistentvolumeclaims' | 'secrets' | 'pods' | 'configmaps';
+/** `drivesecrets`: the Secrets of the files namespace, where the manager writes mount credentials (`driveSecrets`). */
+type Kind = 'persistentvolumeclaims' | 'secrets' | 'drivesecrets' | 'pods' | 'configmaps';
 export type FakeKubeOp =
   | 'get'
   | 'create'
@@ -51,10 +64,49 @@ export type FakeKubeOp =
   | 'list'
   | 'watch'
   | 'getPersistentVolume'
-  | 'listVolumeAttachments';
+  | 'listVolumeAttachments'
+  | 'getClusterClass'
+  | 'exec'
+  | 'listEvents';
+
+/** One exec the fake opened: what the client sent, and the command's side of the stream for the test to play. */
+export interface FakeExec {
+  pod: string;
+  command: string[];
+  tty: boolean;
+  stdin: Buffer[];
+  stdinClosed: boolean;
+  resizes: Array<{ columns: number; rows: number }>;
+  /** The client dropped the connection. */
+  closed: boolean;
+  stdout(data: string | Buffer): void;
+  stderr(data: string | Buffer): void;
+  exit(exitCode: number): void;
+  /** The connection is lost with no status. */
+  lose(): void;
+}
 
 /** The installed admission webhook: refused, it says why. Throwing is the webhook failing. */
 export type FakeAdmissionWebhook = (request: PodAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
+
+
+/** The sizes a ResourceQuota bounds here: CPU and memory requests over Pods, storage requests over claims. */
+type QuotaSize = 'requests.cpu' | 'requests.memory' | 'requests.storage';
+const QUOTA_SIZES: Partial<Record<Kind, QuotaSize[]>> = { pods: ['requests.cpu', 'requests.memory'], persistentvolumeclaims: ['requests.storage'] };
+
+/** A quantity in the units the quota counts a size in: thousandths of a core, or bytes. */
+function quotaUnits(size: QuotaSize, quantity: string | undefined): number {
+  return quantity ? (quantityUnits(quantity, size === 'requests.cpu' ? 'milli' : 'unit') ?? 0) : 0;
+}
+
+/** What one object asks of a size: a claim's storage; a Pod's containers together, or its largest init container. */
+function quotaSizeOf(size: QuotaSize, object: KubeObject): number {
+  if (size === 'requests.storage') return quotaUnits(size, (object as unknown as PersistentVolumeClaim).spec?.resources?.requests?.storage);
+  const resource = size === 'requests.cpu' ? 'cpu' : 'memory';
+  const spec = (object as unknown as { spec?: Record<'containers' | 'initContainers', Array<{ resources?: { requests?: Record<string, string> } }> | undefined> }).spec;
+  const asked = (list: 'containers' | 'initContainers') => (spec?.[list] ?? []).map((c) => quotaUnits(size, c.resources?.requests?.[resource]));
+  return Math.max(asked('containers').reduce((sum, n) => sum + n, 0), ...asked('initContainers'));
+}
 
 /** The name the fake API server gives the webhook in its refusals, as a ValidatingWebhookConfiguration would. */
 export const FAKE_ADMISSION_WEBHOOK_NAME = 'pods.managed-runner.orbit.dev';
@@ -78,6 +130,8 @@ export interface FakeKubeCall {
   op: FakeKubeOp;
   kind?: Kind;
   name?: string;
+  /** A delete's grace, when it gave one. */
+  gracePeriodSeconds?: number;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -95,6 +149,17 @@ export class FakeKubeCluster {
   /** The node a new Pod is scheduled on. */
   podNode = 'node-a';
   /**
+   * The scheduler. Null: a new Pod is placed on `podNode` at once. Set: a new Pod is stored Pending and placed on no
+   * node, its `PodScheduled` condition `False` with this reason and message since `since()` (the Pod made then too),
+   * until `place` places it, as a scheduler with no room for it leaves it. `pods`, if given, says which new Pods it
+   * leaves so (by name); the others are placed.
+   */
+  scheduler: { reason: string; message: string; since: () => Date; pods?: (name: string) => boolean } | null = null;
+  /** The namespace's events, as `events: list` reads them (`addEvent`). */
+  readonly events: KubeEvent[] = [];
+  /** `events: list` is refused 403, as under a Role without it. */
+  eventsRefused = false;
+  /**
    * The kubelet of a deleted Pod stops its containers at once and reports them stopped (exit 0, as a
    * runner that drained on SIGTERM ends). Off, it never does, as on a node that cannot answer.
    */
@@ -102,15 +167,27 @@ export class FakeKubeCluster {
   /** The validating admission webhook Pod creates and updates pass through; none until installed. */
   admission?: FakeAdmissionWebhook;
   /**
-   * A ResourceQuota in the namespace: object counts, enforced on every create (dry runs included) after
-   * the webhook, as the API server orders its admission. A create that would pass a count is refused 403
-   * "exceeded quota", nothing stored. Pods in a terminal phase do not count, as Kubernetes does not
-   * count them. None until set.
+   * A ResourceQuota in the namespace: object counts, and sizes as quantities (`requests.cpu` and
+   * `requests.memory` over Pods, `requests.storage` over claims), enforced on every create (dry runs
+   * included) after the webhook, as the API server orders its admission. A create that would pass a
+   * count or a size is refused 403 "exceeded quota", nothing stored. Pods in a terminal phase do not
+   * count, as Kubernetes does not count them. None until set.
    */
-  resourceQuota?: { name: string; hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> };
+  resourceQuota?: {
+    name: string;
+    hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> & Partial<Record<QuotaSize, string>>;
+  };
+  /** The cluster's RuntimeClasses and StorageClasses by name, which `sandboxClient()` reads (§3's readiness). */
+  readonly runtimeClasses = new Set<string>(['gvisor']);
+  readonly storageClasses = new Set<string>(['sandbox-data-xfs']);
+  /** Every exec opened through `sandboxClient()`, in order. */
+  readonly execs: FakeExec[] = [];
+  /** Plays the command of each new exec; without it an exec stays open until the test ends it. */
+  onExec?: (exec: FakeExec) => void;
   private readonly stores: Record<Kind, Map<string, KubeObject>> = {
     persistentvolumeclaims: new Map(),
     secrets: new Map(),
+    drivesecrets: new Map(),
     pods: new Map(),
     configmaps: new Map(),
   };
@@ -118,7 +195,8 @@ export class FakeKubeCluster {
   private version = 1;
   private readonly watchers: Array<{ kind: Kind; selector?: string; onEvent: (event: KubeWatchEvent<KubeObject>) => void }> = [];
 
-  constructor(readonly namespace = 'orbit-managed-test') {}
+  /** The files namespace, where a profile with the drive writes mount Secrets; none unless given. */
+  constructor(readonly namespace = 'orbit-cloud-test', readonly filesNamespace?: string) {}
 
   /**
    * A client of this cluster, as one manager replica holds it. `delayMs` interleaves concurrent
@@ -134,6 +212,7 @@ export class FakeKubeCluster {
       namespace: this.namespace,
       persistentVolumeClaims: this.resource<PersistentVolumeClaim>('persistentvolumeclaims', pause, username),
       secrets: this.resource<Secret>('secrets', pause, username),
+      ...(this.filesNamespace ? { driveSecrets: this.resource<Secret>('drivesecrets', pause, username) } : {}),
       pods: this.pods(pause, username),
       configMaps: { get: configMaps.get },
       getPersistentVolume: async (name) => {
@@ -149,6 +228,141 @@ export class FakeKubeCluster {
         this.fault('listVolumeAttachments');
         return [...this.volumeAttachments.values()].map((va) => clone(va));
       },
+    };
+  }
+
+  /** The sandbox manager's client of this cluster (construct the cluster with the sandbox namespace). */
+  sandboxClient(options: { delayMs?: number; username?: string } = {}): SandboxKubeClient {
+    const base = this.client(options);
+    return {
+      namespace: this.namespace,
+      persistentVolumeClaims: base.persistentVolumeClaims,
+      pods: base.pods,
+      exec: async (pod, execOptions) => this.exec(pod, execOptions),
+      listVolumeAttachments: base.listVolumeAttachments,
+      getNode: async () => null,
+      runtimeClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.runtimeClasses.has(name);
+      },
+      storageClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.storageClasses.has(name);
+      },
+      listEvents: async (fieldSelector) => {
+        this.calls.push({ op: 'listEvents' });
+        this.fault('listEvents');
+        if (this.eventsRefused) {
+          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
+        }
+        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
+        const field = (event: KubeEvent, path: string): string | undefined =>
+          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
+        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
+      },
+    };
+  }
+
+  /**
+   * The scheduler places a Pod it had left unplaced (`scheduler`): on `podNode`, in `podPhase`, its `PodScheduled`
+   * condition `True`, and its volume attached there.
+   */
+  place(name: string): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      pod.spec.nodeName = this.podNode;
+      const conditions = (pod.status?.conditions ?? []).filter((c) => c.type !== 'PodScheduled');
+      pod.status = { ...pod.status, phase: this.podPhase, conditions: [...conditions, { type: 'PodScheduled', status: 'True', lastTransitionTime: new Date().toISOString() }] };
+      this.attach(pod);
+    });
+  }
+
+  /**
+   * The kubelet leaves a placed Pod's containers waiting with `reason` and `message`: its init containers when `init`,
+   * else its containers, e.g. `ContainerCreating` while a volume will not attach, or `ErrImagePull`.
+   */
+  holdContainers(name: string, waiting: { reason: string; message?: string; init?: boolean }): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      const list = waiting.init ? 'initContainers' : 'containers';
+      const statuses = (Array.isArray(pod.spec[list]) ? (pod.spec[list] as Array<{ name: string }>) : []).map((c) => ({
+        name: c.name,
+        state: { waiting: { reason: waiting.reason, ...(waiting.message !== undefined ? { message: waiting.message } : {}) } },
+      }));
+      pod.status = { ...pod.status, phase: 'Pending', [waiting.init ? 'initContainerStatuses' : 'containerStatuses']: statuses };
+    });
+  }
+
+  /**
+   * An event about the stored Pod `podName`, as the scheduler, the kubelet or the attach/detach controller records it:
+   * `type` Normal or Warning, at `at`. `host` is the reporting node, `series` the time a repeated event was last seen.
+   */
+  addEvent(podName: string, event: { type: 'Normal' | 'Warning'; reason: string; message: string; at: Date; host?: string; series?: Date; eventTime?: boolean }): KubeEvent {
+    const pod = this.stores.pods.get(podName) as Pod | undefined;
+    if (!pod) throw new Error(`no pod ${podName}`);
+    const made: KubeEvent = {
+      apiVersion: 'v1',
+      kind: 'Event',
+      metadata: { name: `${podName}.${randomUUID().slice(0, 8)}`, namespace: this.namespace, uid: randomUUID() },
+      involvedObject: { kind: 'Pod', name: podName, uid: pod.metadata.uid },
+      type: event.type,
+      reason: event.reason,
+      message: event.message,
+      ...(event.host ? { source: { component: 'kubelet', host: event.host } } : {}),
+      ...(event.eventTime ? { eventTime: event.at.toISOString() } : { firstTimestamp: event.at.toISOString(), lastTimestamp: event.at.toISOString() }),
+      ...(event.series ? { series: { count: 2, lastObservedTime: event.series.toISOString() } } : {}),
+    };
+    this.events.push(made);
+    return clone(made);
+  }
+
+  private exec(name: string, options: KubeExecOptions): KubeExec {
+    this.calls.push({ op: 'exec', kind: 'pods', name });
+    this.fault('exec', 'pods');
+    const pod = this.stores.pods.get(name) as Pod | undefined;
+    if (!pod) throw new KubeApiError(404, 'NotFound', `pods "${name}" not found`);
+    if (pod.status?.phase !== 'Running') throw new KubeApiError(400, 'BadRequest', `cannot exec into a container in pod ${name}, which is not running`);
+    let resolve!: (status: { exitCode: number }) => void;
+    let reject!: (error: Error) => void;
+    const done = new Promise<{ exitCode: number }>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    done.catch(() => undefined);
+    const exec: FakeExec = {
+      pod: name,
+      command: [...options.command],
+      tty: options.tty === true,
+      stdin: [],
+      stdinClosed: false,
+      resizes: [],
+      closed: false,
+      stdout: (data) => options.onStdout?.(Buffer.from(data)),
+      stderr: (data) => options.onStderr?.(Buffer.from(data)),
+      exit: (exitCode) => resolve({ exitCode }),
+      lose: () => reject(new KubeAmbiguousError(`EXEC pods ${name}: the stream ended with no status`)),
+    };
+    this.execs.push(exec);
+    // After the caller has the stream in hand, as a real command's first output comes after the upgrade.
+    setImmediate(() => this.onExec?.(exec));
+    return {
+      write: async (data) => {
+        if (exec.closed) throw new KubeAmbiguousError(`EXEC pods ${name}: the stream is closed`);
+        exec.stdin.push(Buffer.from(data));
+      },
+      closeStdin: () => {
+        exec.stdinClosed = true;
+      },
+      resize: (columns, rows) => {
+        exec.resizes.push({ columns, rows });
+      },
+      pause: () => undefined,
+      resume: () => undefined,
+      close: () => {
+        exec.closed = true;
+        exec.lose();
+      },
+      done,
     };
   }
 
@@ -176,6 +390,18 @@ export class FakeKubeCluster {
   /** The kubelet reports every container of a stored Pod stopped: a terminal phase it vouches for (`reason` the runner's, e.g. OOMKilled). */
   stopPod(name: string, exitCode = 0, reason = exitCode ? 'Error' : 'Completed'): void {
     this.mutate<Pod>('pods', name, (pod) => reportStopped(pod, exitCode, reason));
+    this.settleDeletion(name);
+  }
+
+  /**
+   * The kubelet evicts a stored Pod: its containers killed (137) and the Pod Failed with reason Evicted and the
+   * kubelet's sentence, e.g. "Usage of EmptyDir volume \"tmp\" exceeds the limit \"1Gi\"." for a full /tmp.
+   */
+  evictPod(name: string, message: string): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      reportStopped(pod, 137, 'Error');
+      pod.status = { ...pod.status, phase: 'Failed', reason: 'Evicted', message };
+    });
     this.settleDeletion(name);
   }
 
@@ -295,32 +521,55 @@ export class FakeKubeCluster {
   }
 
   /** The ResourceQuota's admission of one more object of `kind`, in the words the API server refuses with. */
-  private enforceQuota(kind: Kind, name: string): void {
+  private enforceQuota(kind: Kind, object: KubeObject): void {
     const quota = this.resourceQuota;
-    const hard = quota && kind !== 'configmaps' ? quota.hard[kind] : undefined;
-    if (hard === undefined) return;
-    const counted = [...this.stores[kind].values()].filter((object) => {
-      const phase = kind === 'pods' ? (object as unknown as Pod).status?.phase : undefined;
+    if (!quota || kind === 'configmaps' || kind === 'drivesecrets') return;
+    const name = object.metadata.name;
+    const counted = [...this.stores[kind].values()].filter((stored) => {
+      const phase = kind === 'pods' ? (stored as unknown as Pod).status?.phase : undefined;
       return phase !== 'Succeeded' && phase !== 'Failed';
     });
-    if (counted.length + 1 <= hard) return;
-    throw new KubeApiError(
-      403,
-      'Forbidden',
-      `${kind} "${name}" is forbidden: exceeded quota: ${quota!.name}, requested: ${kind}=1, used: ${kind}=${counted.length}, limited: ${kind}=${hard}`,
-    );
+    const refuse = (what: string, requested: string | number, used: string | number, limited: string | number): never => {
+      throw new KubeApiError(
+        403,
+        'Forbidden',
+        `${kind} "${name}" is forbidden: exceeded quota: ${quota.name}, requested: ${what}=${requested}, used: ${what}=${used}, limited: ${what}=${limited}`,
+      );
+    };
+    const hard = quota.hard[kind];
+    if (hard !== undefined && counted.length + 1 > hard) refuse(kind, 1, counted.length, hard);
+    for (const size of QUOTA_SIZES[kind] ?? []) {
+      const limit = quota.hard[size];
+      if (limit === undefined) continue;
+      const used = counted.reduce((sum, stored) => sum + quotaSizeOf(size, stored), 0);
+      const requested = quotaSizeOf(size, object);
+      if (used + requested > quotaUnits(size, limit)) refuse(size, requested, used, quotaUnits(size, limit));
+    }
   }
 
   private store<T extends KubeObject>(kind: Kind, object: T): T {
     object.metadata.uid ??= randomUUID();
-    object.metadata.namespace ??= this.namespace;
+    if (kind === 'drivesecrets' && object.metadata.namespace !== undefined && object.metadata.namespace !== this.filesNamespace) {
+      throw new KubeApiError(400, 'BadRequest', 'the namespace of the provided object does not match the namespace sent on the request');
+    }
+    object.metadata.namespace ??= kind === 'drivesecrets' ? this.filesNamespace : this.namespace;
     object.metadata.resourceVersion = String(this.version++);
     object.metadata.creationTimestamp ??= new Date().toISOString();
     if (kind === 'pods') {
       const pod = object as unknown as Pod;
-      pod.spec.nodeName ??= this.podNode;
-      pod.status ??= { phase: this.podPhase };
-      this.attach(pod);
+      if (this.scheduler && (!this.scheduler.pods || this.scheduler.pods(pod.metadata.name)) && !pod.spec.nodeName && !pod.status) {
+        // No node has room: Pending, unplaced, and nothing attached (§16.11).
+        const since = this.scheduler.since().toISOString();
+        object.metadata.creationTimestamp = since;
+        pod.status = {
+          phase: 'Pending',
+          conditions: [{ type: 'PodScheduled', status: 'False', reason: this.scheduler.reason, message: this.scheduler.message, lastTransitionTime: since }],
+        };
+      } else {
+        pod.spec.nodeName ??= this.podNode;
+        pod.status ??= { phase: this.podPhase };
+        this.attach(pod);
+      }
     }
     if (kind === 'persistentvolumeclaims') {
       (object as unknown as PersistentVolumeClaim).status ??= { phase: 'Pending' };
@@ -385,7 +634,8 @@ export class FakeKubeCluster {
         const found = objects.get(name) as Pod | undefined;
         if (!found || (found.metadata.finalizers ?? []).length === 0) return base.delete(name, options);
         await pause();
-        this.calls.push({ op: 'delete', kind: 'pods', name });
+        const grace = options?.gracePeriodSeconds;
+        this.calls.push({ op: 'delete', kind: 'pods', name, ...(grace !== undefined ? { gracePeriodSeconds: grace } : {}) });
         this.fault('delete', 'pods');
         if (options?.uid && found.metadata.uid !== options.uid) {
           throw new KubeApiError(409, 'Conflict', `Precondition failed: UID in precondition: ${options.uid}, UID in object meta: ${found.metadata.uid}`);
@@ -461,14 +711,14 @@ export class FakeKubeCluster {
           // Admission runs and answers; nothing is stored, and no fault meant for a create applies.
           this.calls.push({ op: 'dryRunCreate', kind, name: object.metadata.name });
           if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, true);
-          this.enforceQuota(kind, object.metadata.name);
+          this.enforceQuota(kind, object);
           return clone(object);
         }
         this.calls.push({ op: 'create', kind, name: object.metadata.name });
         const fault = this.fault('create', kind);
         if (fault?.mode === 'timeout') throw new KubeAmbiguousError(`injected timeout before ${kind} ${object.metadata.name} committed`);
         if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, false);
-        this.enforceQuota(kind, object.metadata.name);
+        this.enforceQuota(kind, object);
         if (objects.has(object.metadata.name)) {
           throw new KubeApiError(409, 'AlreadyExists', `${kind} "${object.metadata.name}" already exists`);
         }
@@ -478,7 +728,8 @@ export class FakeKubeCluster {
       },
       delete: async (name, options) => {
         await pause();
-        this.calls.push({ op: 'delete', kind, name });
+        const grace = options?.gracePeriodSeconds;
+        this.calls.push({ op: 'delete', kind, name, ...(grace !== undefined ? { gracePeriodSeconds: grace } : {}) });
         this.fault('delete', kind);
         const found = objects.get(name);
         if (!found) return;
@@ -521,8 +772,10 @@ function reportStopped(pod: Pod, exitCode: number, reason: string): void {
       name: c.name,
       state: { terminated: key === 'initContainers' ? { exitCode: 0, reason: 'Completed', finishedAt } : { exitCode, reason, finishedAt } },
     }));
+  // A stop is no eviction: an earlier one's reason and sentence (evictPod) are not carried over.
+  const { reason: _reason, message: _message, ...status } = pod.status ?? {};
   pod.status = {
-    ...pod.status,
+    ...status,
     phase: exitCode ? 'Failed' : 'Succeeded',
     initContainerStatuses: statuses('initContainers'),
     containerStatuses: statuses('containers'),

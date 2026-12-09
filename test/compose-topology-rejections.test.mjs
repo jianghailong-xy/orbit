@@ -16,6 +16,16 @@ const natsConf = readFileSync(path.join(repo, NATS_CONF), 'utf8');
 // The backup sidecar's script, one round of which the suite runs (case (r)); a counterexample may replace it instead.
 const BACKUP_SCRIPT = 'scripts/pg-backup.sh';
 const backupScript = readFileSync(path.join(repo, BACKUP_SCRIPT), 'utf8');
+// What else the suite reads from the working tree, copied into the fixture as it is.
+const ALSO_READ = [
+  'gateway/nginx.conf',
+  'src/web/nginx.conf',
+  'deploy/monitoring/loki.yml',
+  'deploy/monitoring/prometheus.yml',
+  'deploy/monitoring/alloy/log-targets.sh',
+  'deploy/db-proxy.yml',
+  'deploy/db-proxy/haproxy.cfg',
+];
 
 function replace(before, after) {
   assert.ok(source.includes(before), `counterexample target missing: ${before}`);
@@ -129,12 +139,12 @@ const cases = [
   ['a privileged Docker channel', 'the Docker channel is exactly the service the owner allowed',
     replace('    network_mode: none\n', '    network_mode: none\n    privileged: true\n')],
   ['the Docker socket given to the apiserver', 'is given to the Docker channel and to no other service',
-    replace('      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-managed-runners:ro"',
-      '      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-managed-runners:ro"\n      - /var/run/docker.sock:/var/run/docker.sock')],
+    replace('      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-cloud-runners:ro"',
+      '      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-cloud-runners:ro"\n      - /var/run/docker.sock:/var/run/docker.sock')],
   ['managed runners on by default', 'nothing beyond the approved configuration was added',
     replace('${ORBIT_MANAGED_RUNNERS_ENABLED:-false}', '${ORBIT_MANAGED_RUNNERS_ENABLED:-true}')],
   ['a writable managed runners directory in the apiserver', 'nothing beyond the approved configuration was added',
-    replace('/var/lib/orbit-managed-runners:ro"', '/var/lib/orbit-managed-runners"')],
+    replace('/var/lib/orbit-cloud-runners:ro"', '/var/lib/orbit-cloud-runners"')],
   ['a Kubernetes template mounted by the Docker channel', 'Compose names nothing of Kubernetes',
     replace('      - /var/run/docker.sock:/var/run/docker.sock\n',
       '      - /var/run/docker.sock:/var/run/docker.sock\n      - ./deploy/managed-runner/storage:/templates:ro\n')],
@@ -198,22 +208,22 @@ const cases = [
   ['JetStream in the NATS configuration', "the runner link's NATS configuration is exactly the one task B4 added",
     replaceConf('http_port: 8222\n', 'http_port: 8222\njetstream: enabled\n')],
   ['a gateway allowed to publish hints', "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('publish: { allow: ["ses.*.live"] }', 'publish: { allow: ["ses.*.live", "rnr.>"] }')],
+    replaceConf('publish: { allow: ["ses.*.live", "vnc.>", "lfx.*"] }', 'publish: { allow: ["ses.*.live", "vnc.>", "lfx.*", "rnr.>"] }')],
   ['an apiserver allowed to publish live streams', "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('publish: { allow: ["rnr.>", "api.>"] }', 'publish: { allow: ["rnr.>", "api.>", "ses.*.live"] }')],
+    replaceConf('publish: { allow: ["rnr.>", "api.>", "vnc.*.down"] }', 'publish: { allow: ["rnr.>", "api.>", "vnc.*.down", "ses.*.live"] }')],
   // Several apiservers behind the link, 2026-10-28: what their processes hand each other on api.>, in replies to their
   // inboxes, is theirs alone, and nothing NATS logs prints it.
   ["a gateway allowed to read what the apiservers hand each other", "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('subscribe: { allow: ["rnr.>"] }', 'subscribe: { allow: ["rnr.>", "api.>"] }')],
+    replaceConf('subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>"] }', 'subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>", "api.>"] }')],
   ["a gateway allowed to read the apiservers' inboxes", "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('subscribe: { allow: ["rnr.>"] }', 'subscribe: { allow: ["rnr.>", "_INBOX.>"] }')],
+    replaceConf('subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>"] }', 'subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>", "_INBOX.>"] }')],
   ['trace logging in the NATS configuration', "the runner link's NATS configuration is exactly the one task B4 added",
     replaceConf('http_port: 8222\n', 'http_port: 8222\ntrace: true\n')],
   ['NATS run with trace logging', "the runner link's NATS is exactly the service",
     replace('    command: ["--config", "/etc/orbit-nats/nats.conf"]\n', '    command: ["--config", "/etc/orbit-nats/nats.conf", "-V"]\n')],
   ['NATS on another listener', "the runner link's NATS configuration is exactly the one task B4 added",
     replaceConf('port: 4222\n', 'port: 4222\nwebsocket { port: 8080, no_tls: true }\n')],
-  // Orbit Files' off-host copy of 2026-11-02 (task T10): the sidecar may read the files directory and nothing more, and
+  // Drive' off-host copy of 2026-11-02 (task T10): the sidecar may read the files directory and nothing more, and
   // its copy stays out of the archive mirror's --delete, keeps every byte, and costs the rest of the loop nothing.
   ['a writable files directory in pgbackup', 'nothing beyond the approved configuration was added',
     replace('./data/files:/var/lib/orbit/files:ro', './data/files:/var/lib/orbit/files')],
@@ -228,21 +238,22 @@ const cases = [
   ['a files copy that carries tmp/', 'the sidecar copies the files after the archive, beside its target',
     replaceScript(" --exclude '/tmp/' \\\n", ' \\\n')],
   ['the files copied before the archive', 'the sidecar copies the files after the archive, beside its target',
-    replaceScript('    sync_archive || true\n    sync_files || true\n', '    sync_files || true\n    sync_archive || true\n')],
+    replaceScript('    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n', '    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n')],
   ['a files copy that ends the loop when it fails', 'a failed off-host copy is logged',
-    replaceScript('    sync_files || true\n', '    sync_files\n')],
+    replaceScript('    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n', '    sync_files\n')],
   ['an archive failure that skips the files copy', 'a failed off-host copy is logged',
-    replaceScript('    sync_archive || true\n    sync_files || true\n', '    sync_archive && sync_files || true\n')],
+    replaceScript('    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n',
+      '    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive && sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n')],
   ['a files copy attempted with nothing to copy', 'a files directory with nothing but tmp/ has nothing to copy',
     replaceScript('  if [ -d "$FILES_DIR" ] && [ -z "$(ls -A "$FILES_DIR" | grep -vx tmp)" ]; then\n    return 0\n  fi\n', '')],
   ['a missing files directory taken for an empty one', 'a files directory that is not there is still tried',
     replaceScript('if [ -d "$FILES_DIR" ] && [ -z', 'if [ -z')],
-  // Orbit Files' quota and grace period of 2026-11-03 (task T9): pgbackup's two retention values with pgbackup's own
+  // Drive' quota and grace period of 2026-11-03 (task T9): pgbackup's two retention values with pgbackup's own
   // defaults, so that the grace period and the backups read one number, and no other line beside them.
   ['the grace period reading another default than pgbackup', 'nothing beyond the approved configuration was added',
     replace('      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-2}"\n      # Optional: managed runners', '      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-1}"\n      # Optional: managed runners')],
   ['a quota set for every deployment', 'nothing beyond the approved configuration was added',
-    replace('ORBIT_FILES_QUOTA_BYTES: "${ORBIT_FILES_QUOTA_BYTES:-}"', 'ORBIT_FILES_QUOTA_BYTES: "${ORBIT_FILES_QUOTA_BYTES:-1073741824}"')],
+    replace('ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: "${ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES:-}"', 'ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: "${ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES:-1073741824}"')],
   // Claude Code on an OpenAI key of 2026-11-11 (project 34vZPMzFs7c8OTMPJYYHn): both flags off and no upstream host
   // listed, unless the host's .env says otherwise.
   ['Claude Code on OpenAI keys on by default', 'nothing beyond the approved configuration was added',
@@ -271,6 +282,10 @@ test('the topology checks accept the control and reject deployment counterexampl
       path.join(fixture, 'test/compose-topology.test.mjs'));
     mkdirSync(path.join(fixture, path.dirname(NATS_CONF)), { recursive: true });
     mkdirSync(path.join(fixture, path.dirname(BACKUP_SCRIPT)));
+    for (const file of ALSO_READ) {
+      mkdirSync(path.join(fixture, path.dirname(file)), { recursive: true });
+      copyFileSync(path.join(repo, file), path.join(fixture, file));
+    }
     // A child suite must start its own runner rather than inherit node:test's recursion marker.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;

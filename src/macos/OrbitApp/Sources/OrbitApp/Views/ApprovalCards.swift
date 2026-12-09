@@ -110,7 +110,13 @@ struct ApprovalHeader: View {
     let title: String
     let tone: Color
     var badge: String? = nil
-    /// A title that is a sentence the board draws whole ("Create task that starts on a condition?") wraps.
+    /// A small word drawn straight after the title, in the tone's own chip language — the exception
+    /// card's "Fixing" tag while a repair task is live (board card-ui-polish ①).
+    var inlineTag: String? = nil
+    /// The tag's colour, where it is not the header's: the Handling tag's blue, which the board's
+    /// Fixing tag shares, on a card whose own tone is the exception's amber.
+    var inlineTagTint: Color? = nil
+    /// The title that is a sentence the board draws whole ("Create task that starts on a condition?") wraps.
     var titleLines: Int = 1
 
     var body: some View {
@@ -126,6 +132,17 @@ struct ApprovalHeader: View {
                 .lineLimit(titleLines)
                 .fixedSize(horizontal: false, vertical: titleLines > 1)
                 .layoutPriority(1)      // a long MCP tool name truncates; the ask never does
+            if let inlineTag {
+                Text(inlineTag)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(inlineTagTint ?? tone)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background((inlineTagTint ?? tone).opacity(0.16), in: Capsule())
+                    .overlay(Capsule().strokeBorder((inlineTagTint ?? tone).opacity(0.35),
+                                                    lineWidth: 1))
+            }
             Spacer(minLength: 4)
             if let badge {
                 Text(badge)
@@ -252,12 +269,13 @@ struct ToolApprovalCard: View {
     /// plain card drew no body at all — a yes to a command nobody could see.
     private func checkLayer(_ preview: MergeCheckChangePreview, layer: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(layer == "landing" ? LandingCheckCopy.label : RunSettings.mergeCheck).font(.orbitSubtext)
-            Text(layer == "landing" ? LandingCheckCopy.hint : "Runs before merging into main.").font(.orbitLabel)
+            Text(layer == "landing" ? LandingCheckCopy.label : "Merge check").font(.orbitSubtext)
             ForEach([false, true], id: \.self) { after in
                 Text(after ? "after" : "now").font(.orbitLabel).foregroundStyle(.secondary)
                 workspaceWriteBlock(preview.commandLine(layer, after: after))
-                Text(LandingCheckCopy.timeout + ": " + preview.budgetLine(layer, after: after)).font(.orbitLabel)
+                if let budget = preview.budgetLine(layer, after: after) {
+                    Text(budget).font(.orbitLabel)
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1076,9 +1094,7 @@ private struct EvidenceDecisionCard: View {
                            title: EvidenceDecisions.heading(standing), tone: .blue)
             // The ruler card's mark, for its reason: this card is Orbit's rather than the agent's
             // typing, and a press goes to the door rather than into the conversation.
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            provenance(standing)
             facts(standing)
 
             ApprovalActions {
@@ -1098,9 +1114,7 @@ private struct EvidenceDecisionCard: View {
         ApprovalReviewLayout(title: EvidenceDecisions.heading(standing),
                              symbol: "checkmark.seal.fill", tone: .blue,
                              summary: EvidenceDecisions.heading(standing)) {
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            provenance(standing)
             facts(standing)
             if case .sent(let sent) = standing.state {
                 SentToCoordinatorLine(sent: sent)
@@ -1118,6 +1132,20 @@ private struct EvidenceDecisionCard: View {
 
     /// The card's body: the row, or — once the read no longer publishes one — its address and why
     /// it can no longer be answered.
+    /// The mark, and when the version was submitted at the line's other end (board
+    /// evidence-waits-for-coordinator: `FROM ORBIT … submitted 7:59 PM`).
+    private func provenance(_ standing: EvidenceDecisionStanding) -> some View {
+        HStack(spacing: 8) {
+            Text(CriteriaDecisions.provenanceLabel)
+            Spacer(minLength: 0)
+            if let submitted = EvidenceDecisions.submittedLine(standing) {
+                Text(submitted).lineLimit(1)
+            }
+        }
+        .font(.orbitLabel).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder private func facts(_ standing: EvidenceDecisionStanding) -> some View {
         if let row = standing.row {
             EvidenceDecisionFacts(console: console, row: row)
@@ -2485,8 +2513,7 @@ struct DeliveredDecisionCardView: View {
             case .criteriaChange:
                 CriteriaChangeCardView(console: console)
             case .acceptanceConfirmationReceipt(let confirmed):
-                AcceptanceConfirmationReceiptCard(confirmed: confirmed,
-                                                  changed: console.confirmedChanges(confirmed))
+                AcceptanceConfirmationReceiptCard(confirmed: confirmed)
             case .evidenceDecision(let taskID, let evidenceRevision):
                 EvidenceDecisionCard(console: console, taskID: taskID,
                                      evidenceRevision: evidenceRevision)
@@ -2518,8 +2545,18 @@ struct DeliveredDecisionCardView: View {
                                  onChat: { console.startOwnerRequestReply($0) })
             case .crossingBatch(let batchID):
                 CrossingDecisionCard(console: console, batchID: batchID)
-            case .scheduleCard, .scheduleRecord, .scheduleRunStrip, .scheduleRunReport:
+            case .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport:
                 ScheduleConsoleCard(console: console, kind: card.kind)
+            case .permissionModeChange(let change):
+                Label(change.line, systemImage: "shield")
+                    .font(.orbitLabel)
+                    .foregroundStyle(console.modeChangeShowsGap(change) ? Color.orange : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .permissionModeRefusal(let refusal):
+                Label(refusal.line, systemImage: "shield")
+                    .font(.orbitLabel)
+                    .foregroundStyle(console.modeRefusalShowsGap(refusal) ? Color.orange : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .environment(\.approvalReviewTarget, .delivered(card))
@@ -2528,6 +2565,8 @@ struct DeliveredDecisionCardView: View {
         // answered in a browser while a phone is asleep, and the phone has to find that out by
         // asking rather than by being told.
         .task {
+            if case .permissionModeChange = card.kind { return }
+            if case .permissionModeRefusal = card.kind { return }
             // Both reads, and each is a no-op where it does not apply: the project's questions
             // belong to a coordinator conversation, the confirmation to a task's run — and a
             // receipt of one of these cards is on screen in the same conversation as the card was.
@@ -2898,22 +2937,37 @@ private struct CriteriaDecisionCard: View {
 
 /// The record of an answer to a held proposal, where the decision was made.
 ///
-/// Green and ticked, with no actions and no badge: this is not a question any more, and the only
-/// thing it has to do is say which way it went and when. It is drawn from the committed answer the
-/// read publishes rather than kept by the window that pressed the button, so it is here after a
-/// relaunch, on a device that never saw the card, and it is what the browser's receipt says, word
-/// for word (`CriteriaDecisions.recordedHeading` / `receiptLine`).
+/// Orange like the question it answers — web's `.criteria-decision`, frame and head in the warning
+/// tone, because what was answered is a ruler getting looser (decision D1 A) — with the verdict and
+/// its check mark green, and no actions. It is drawn from the committed answer the read publishes
+/// rather than kept by the window that pressed the button, so it is here after a relaunch, on a
+/// device that never saw the card, and it says what the browser's receipt says, word for word
+/// (`CriteriaDecisions.recordedHeading` / `receiptLine`). Under the line, folded, what the answer
+/// was about: web's "What this approved · …" (`CriteriaDecisions.settledFold`).
 private struct CriteriaDecisionReceiptCard: View {
     let settled: SettledCriteriaDecision
+    @State private var foldOpen = false
+    @State private var unchangedOpen = false
+
+    private static func color(_ tone: CriteriaDecisions.ReceiptTone) -> Color {
+        switch tone {
+        case .warning: return .orange
+        case .success: return .green
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             ApprovalHeader(symbol: "checkmark.circle.fill",
                            title: CriteriaDecisions.recordedHeading,
-                           tone: .green)
+                           tone: Self.color(CriteriaDecisions.receiptTone))
             Text(CriteriaDecisions.receiptLine(settled))
-                .font(.orbitProse)
+                .font(.orbitProse.weight(.semibold))
+                .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let fold = CriteriaDecisions.settledFold(settled) {
+                foldView(fold)
+            }
             // Who is speaking, on the line that is standing in for the card's meta row: the browser
             // puts the same mark on its receipt, and a record of a decision the owner made is no
             // more the agent's writing than the question was.
@@ -2921,7 +2975,76 @@ private struct CriteriaDecisionReceiptCard: View {
                 .font(.orbitMonoFine).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .approvalChrome(.green)
+        .approvalChrome(Self.color(CriteriaDecisions.receiptTone))
+    }
+
+    /// Closed by default, like the Project started card's "What the coordinator was told": the
+    /// receipt's job is to say the decision was recorded; what it was about is asked second.
+    private func foldView(_ fold: CriteriaDecisions.SettledFold) -> some View {
+        DisclosureGroup(isExpanded: $foldOpen) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let legend = fold.legend {
+                    Text(legend)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(fold.rows) { row in
+                    rowView(row)
+                }
+                if let line = fold.unchangedLine {
+                    DisclosureToggle(open: unchangedOpen, label: line) {
+                        unchangedOpen.toggle()
+                    }
+                    if unchangedOpen {
+                        ForEach(fold.unchanged) { row in
+                            Text("\(row.ordinal.map { "\($0). " } ?? "")\(row.text)")
+                                .font(.orbitLabel).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                if let note = fold.note {
+                    Text(note)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.top, 4)
+        } label: {
+            Text(fold.summary)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// One moved criterion, as the live card draws its rows: the server's ordinal (none on a
+    /// dropped one), the words — a stored rewrite struck through and underlined in place — and the
+    /// badge in the warning tone.
+    private func rowView(_ row: CriteriaDecisions.SettledFold.Row) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            (Text(row.ordinal.map { "\($0). " } ?? "• ").foregroundStyle(.secondary)
+                + rewritten(row.words))
+                .font(.orbitProse)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(row.badge)
+                .font(.orbitLabel).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let method = row.method {
+                (Text("\(CriteriaDecisions.methodLabel): ") + rewritten(method))
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func rewritten(_ runs: [CriterionSegment]) -> Text {
+        runs.reduce(Text("")) { line, run in
+            switch run.side {
+            case .kept: return line + Text(run.text)
+            case .removed: return line + Text(run.text).strikethrough().foregroundStyle(.secondary)
+            case .added: return line + Text(run.text).underline()
+            }
+        }
     }
 }
 
@@ -3147,17 +3270,21 @@ private struct AcceptanceConfirmationCard: View {
 /// it and `OwnerDecisionReceiptView` below, and for their reason: a question leaves the conversation
 /// when it is answered, so a record kept by the window that pressed it is a record the next open
 /// takes away. Drawn from the door's own read (`AcceptanceConfirmations.receipt`), it names what was
-/// signed — the count, and the seal of the version standing when it was signed, which is not always
-/// the version standing now — by whom, and when.
+/// signed — the count, and what it changed — by whom, and when.
+///
+/// WHAT THE CONFIRMATION WAS ABOUT rides in a fold under the record, closed by default
+/// (docs/mocks/acceptance-receipt-fold): pressing the button used to be the moment the criteria
+/// became unreadable — the card had them, and the receipt that replaced it had a count and a seal
+/// (the account owner, 2026-11-19). Opened, it shows what changed in the change card's own rows,
+/// the confirmed set in the words that were confirmed, a note when some of it has moved or its
+/// words were never kept, and the seal the press locked.
 ///
 /// Blue, like the card it replaces — the same question, answered — with a green tick and no actions,
 /// and the provenance mark the other receipts carry: a record of a decision the owner made is no
-/// more the agent's writing than the question was.
+/// more the agent's writing than the question was. The fold's toggle is a reading control, not an
+/// action: it writes nothing and is never disabled, as on the web receipt.
 private struct AcceptanceConfirmationReceiptCard: View {
     let confirmed: RecordedStandardSetConfirmation
-    /// What a re-confirmation pressed in this console changed — "1 new, 1 stricter" — when it knows
-    /// (`ConsoleModel.confirmedChanges`); the read says only the seal.
-    var changed: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
@@ -3166,7 +3293,7 @@ private struct AcceptanceConfirmationReceiptCard: View {
                            tone: .blue)
             // A start says it started the project; any other confirmation says it confirmed the
             // criteria (`AcceptanceConfirmations.receiptLine`, off the record's own `startedWith`).
-            Text(AcceptanceConfirmations.receiptLine(confirmed, changed: changed))
+            Text(AcceptanceConfirmations.receiptLine(confirmed))
                 .font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // …and a start's record says what the project was started WITH: the settings the owner
@@ -3181,11 +3308,122 @@ private struct AcceptanceConfirmationReceiptCard: View {
                     OwnerConfirmations.receiptTime(confirmed.confirmedAt)))
                 .font(.orbitMonoFine).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            AcceptanceReceiptFold(confirmed: confirmed)
             Text(CriteriaDecisions.provenanceLabel)
                 .font(.orbitMonoFine).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .approvalChrome(.blue)
+    }
+}
+
+/// WHAT THE CONFIRMATION WAS ABOUT, folded under its record (docs/mocks/acceptance-receipt-fold).
+/// Closed by default — the record's job is to say the answer was recorded, and what it was about
+/// is the question a reader asks second. Nothing is drawn for a record that keeps no criteria: a
+/// server older than the wording has nothing to fold out.
+///
+/// In order, as on the web receipt (`AcceptanceReceiptFold`): what this confirmation changed, in
+/// the change card's own rows; the set, numbered, in the words that were confirmed, with a tag on
+/// what has moved since; a note when some of it has moved or its words were never kept; and the
+/// seal.
+private struct AcceptanceReceiptFold: View {
+    let confirmed: RecordedStandardSetConfirmation
+    @State private var open = false
+
+    private var criteria: [ConfirmedCriterionReading] { confirmed.criteria }
+    /// The keys this confirmation added, for the `new` tag after a criterion's words.
+    private var added: Set<String> { Set((confirmed.changes?.added ?? []).map(\.key)) }
+
+    var body: some View {
+        if !criteria.isEmpty {
+            // The same kind of reading control as the question card's "Read all N in full":
+            // brand-coloured text, not an action button, and never disabled.
+            Button {
+                PlatformHaptics.tap()
+                open.toggle()
+            } label: {
+                Text(open ? AcceptanceConfirmations.receiptCloseLabel
+                          : AcceptanceConfirmations.receiptOpenLabel(
+                                count: confirmed.criteriaMaterial.count))
+                    .font(.orbitLabel)
+                    .foregroundStyle(Color.blue)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if open {
+                changesPanel
+                ForEach(criteria) { item in
+                    criterionRow(item)
+                }
+                if let note = AcceptanceConfirmations.receiptNote(confirmed) {
+                    Text(note)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(AcceptanceConfirmations.receiptSeal(confirmed))
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// What this confirmation changed since the one before it — the SAME rows the "Confirm the new
+    /// criteria?" card draws, so the question and its record read the same. Only when the record
+    /// kept the changes and any criterion was added, made stricter or changed.
+    @ViewBuilder private var changesPanel: some View {
+        if let changes = confirmed.changes {
+            let rows = CriteriaChanges.rows(changes)
+            if !rows.isEmpty {
+                StartPanel {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { Divider() }
+                        CriteriaChangeRowView(row: row)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(CriteriaChanges.whatChanged)
+            }
+        }
+    }
+
+    /// One confirmed criterion: its number in the set that was confirmed (left off once it has
+    /// none), its words — or, for a record older than keeping them about a criterion that changed
+    /// since, that they are not on record — and a tag when it was new here or has moved since.
+    private func criterionRow(_ item: ConfirmedCriterionReading) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if let ordinal = item.ordinal {
+                Text("\(ordinal)")
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(minWidth: 14, alignment: .trailing)
+            }
+            if let text = item.text {
+                Text(text).font(.orbitProse)
+            } else {
+                Text(AcceptanceConfirmations.receiptWordsGone)
+                    .font(.orbitProse).italic().foregroundStyle(.secondary)
+            }
+            if added.contains(item.key) {
+                tag(AcceptanceConfirmations.receiptTagNew, tone: .green)
+            }
+            if item.since == .edited {
+                tag(AcceptanceConfirmations.receiptTagEdited, tone: .orange)
+            }
+            if item.since == .removed {
+                tag(AcceptanceConfirmations.receiptTagRemoved, tone: .orange)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A small tag after a criterion's words: success for `new`, warning for what moved since.
+    private func tag(_ text: String, tone: Color) -> some View {
+        Text(text)
+            .font(.orbitMonoFine)
+            .foregroundStyle(tone)
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .background(tone.opacity(0.14), in: Capsule())
     }
 }
 
@@ -3274,7 +3512,8 @@ private struct StartProjectCardView: View {
 private struct ProjectDoneCardView: View {
     let console: ConsoleModel
     @Environment(AppModel.self) private var model
-    /// Settings › Translation: the coordinator's judgment and gaps flip back to its own words.
+    /// Settings › Translation: the project's title and criteria, and the coordinator's judgment and
+    /// gaps, flip back to the words they were written in.
     @State private var showOriginal = false
     @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var doneCheck: ProjectDoneCheck?
@@ -3285,7 +3524,6 @@ private struct ProjectDoneCardView: View {
     private var followUps: ProjectDoneFollowUpActions {
         ProjectDoneFollowUpActions(
             openTask: { model.openFromConversation(.task($0), overConsole: overConsole) },
-            openDelivers: console.projectID.map { id in { model.openProjectFromConversation(id, overConsole: overConsole) } },
             move: { key, body in
                 let refused = await console.moveCriterion(key, body)
                 await rereadCheck()
@@ -3310,8 +3548,8 @@ private struct ProjectDoneCardView: View {
             let row = console.doneRequestRow
             let owner = OwnerCardTranslations.ownerLanguage(model.user)
             ProjectDoneCard(
-                subject: subject,
                 // Drawn translated; Record as done sends the console's own request, as written.
+                subject: subject.shown(owner: owner, showOriginal: showOriginal),
                 request: row?.shownDoneRequest(owner: owner, showOriginal: showOriginal),
                 askedAt: row?.waitingSince,
                 confirmedAt: console.acceptanceConfirmation?.confirmation?.confirmedAt,
@@ -3326,7 +3564,8 @@ private struct ProjectDoneCardView: View {
                 onNotYet: row == nil ? nil : { await console.declineDoneRequest(note: $0) },
                 onReopen: { await console.reopenProject() },
                 followUps: followUps,
-                translationFoot: row?.translationFoot(owner: owner, showOriginal: showOriginal) ?? [],
+                translationFoot: OwnerCardTranslations.doneCardFoot(subject: subject, request: row, owner: owner,
+                                                                    showOriginal: showOriginal),
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: console.doneDeclineRefusedUntranslated,
                 onNotYetAsWritten: row == nil ? nil : { await console.declineDoneRequest(note: $0, sendAsWritten: true) })
@@ -3343,11 +3582,13 @@ private struct ProjectDoneCardView: View {
 /// hands the card's facts to the coordinator this conversation is with.
 private struct ProjectNotDoneCardView: View {
     let console: ConsoleModel
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         if let subject = console.projectDone {
             ProjectNotDoneCard(
                 subject: subject,
+                owner: OwnerCardTranslations.ownerLanguage(model.user),
                 withCoordinator: console.openItems?.withCoordinator.count ?? 0,
                 askedAt: nil,
                 onAskCoordinator: { Task { await console.askCoordinatorAboutDone() } })
@@ -3415,55 +3656,268 @@ struct StartProjectCard: View {
     var onFlipTranslation: () -> Void = {}
     @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.reviewRecord) private var record
+    @Environment(\.inApprovalReview) private var inReview
+    @Environment(\.approvalReviewTarget) private var target
+    @Environment(\.openApprovalReview) private var openReview
     @State private var starting = false
     @State private var criteriaOpen = false
     @State private var whyOpen = false
-    @State private var mergeCheckOpen = false
     /// Whether the clamps hide anything: More and Read all are drawn only while they do (or once
     /// opened), since a toggle for words already in full would open nothing.
     @State private var whyCut = false
     @State private var cutCriteria: Set<String> = []
+    /// The review surface's own width, which picks its layout (`StartProject.reviewLayout`).
+    @State private var surfaceWidth: CGFloat = 0
     @State private var planWidth: CGFloat = 0
     @State private var graphOpen = false
     @State private var graphExpanded: Set<String> = []
-    @State private var mainBranchPickerOpen = false
+    /// The one setting whose editor is open in place; opening another closes it.
+    @State private var openSetting: StartSettingRow.Key?
+    /// What the reader typed in the Main branch editor, filtering the branches it offers.
+    @State private var branchQuery = ""
 
     /// Whether a coordinator asked for this card.
     private var asked: Bool { askedAt != nil }
-    /// A start that turns Automatic on for a project nobody coordinates opens its first coordinator.
-    private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }
+    /// A start for a project nobody coordinates opens its first coordinator.
+    private var opensCoordinator: Bool { !hasCoordinator }
+    private var reviewLayout: StartReviewLayout { StartProject.reviewLayout(width: Double(surfaceWidth)) }
+    private var compact: Bool { reviewLayout == .compact }
 
+    /// In the conversation, the preview; everywhere else — the review sheet the preview opens, and
+    /// the project page's sheets — the one review surface (docs/design/start-card-system.md, 1.2).
     var body: some View {
-        ApprovalReviewLayout(title: StartProject.title, symbol: "play.fill", tone: .blue,
-                             summary: "\(projectTitle) · \(criteria.count) criteria · \(plan.count) tasks",
-                             dimmed: !StartProject.isOpen(standing)) {
-            content
-        } actions: {
-            ApprovalActions {
-                startButton
-                if let onChatAbout { chatButton(onChatAbout) }
-            }
-            Text(StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: plan.startsNow,
-                                         criteria: criteria.count,
-                                         seal: CriteriaDecisions.shortSeal(request.criteriaDigest)))
-                .font(.orbitMeta).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+        if !inReview, let target {
+            preview(target)
+        } else {
+            review
         }
     }
 
+    // MARK: the conversation's preview
+
+    /// Heading, the project and its tally, and the press that opens the review — accented while it
+    /// asks; once its request no longer stands, the reason under the tally and the same press, muted,
+    /// only to look (docs/design/start-card-system.md, 1.1).
+    private func preview(_ target: ApprovalReviewTarget) -> some View {
+        let stale = record == nil ? StartProject.staleExplanation(standing) : nil
+        return Button { openReview(target) } label: {
+            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                ApprovalHeader(symbol: "play.fill", title: StartProject.title, tone: .blue)
+                Text(StartProject.previewSummary(projectTitle, criteria: criteria.count, tasks: plan.count))
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let stale {
+                    Text(stale)
+                        .font(.orbitLabel).foregroundStyle(Color.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider()
+                HStack {
+                    Text(stale == nil ? StartProject.viewDetailsAndAct : StartProject.viewDetails)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                }
+                .font(.orbitLabel.weight(.semibold))
+                .foregroundStyle(stale == nil ? Color.accentColor : Color.secondary)
+            }
+            .approvalChrome(.blue, dimmed: !StartProject.isOpen(standing))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: the review surface
+
+    /// One heading with its badge, zone A pinned under it, zones B and C scrolling, and the footer
+    /// pinned to the bottom — never a framed card inside the sheet.
+    private var review: some View {
+        reviewBody
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                titleBar
+                header
+                    .padding(.horizontal).padding(.top, 10).padding(.bottom, 8)
+                // Wide: zone A across the top, its bottom divider over the two columns.
+                if reviewLayout == .wide { Divider() }
+            }
+            .background(Color.orbitSurface)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.size.width, initial: true) { _, width in surfaceWidth = width }
+            }
+        }
+        .navigationTitle(record?.title ?? StartProject.title)
+        #if os(iOS)
+        // The heading is drawn by the surface itself, beside its badge and the phone's Close.
+        .toolbar(.hidden, for: .navigationBar)
+        #else
+        // The same on a desktop sheet: the card's header carries the title and the Close, so no
+        // second title here.
+        .toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)
+        #endif
+        #if os(iOS)
+        .fullScreenCover(isPresented: $graphOpen) { graphFullScreen }
+        #else
+        .sheet(isPresented: $graphOpen) { graphFullScreen.frame(minWidth: 720, minHeight: 520) }
+        #endif
+    }
+
+    /// Under zone A: one column, B then C, scrolling as one in compact and regular; in wide (the
+    /// surface `StartProject.reviewWideFrom` or wider, as its own measured width says), C on the left
+    /// `StartProject.reviewPlanColumn` wide and B on the right, a divider between, each column
+    /// scrolling on its own (docs/design/start-card-system.md, section 3).
+    @ViewBuilder
+    private var reviewBody: some View {
+        if reviewLayout == .wide {
+            HStack(alignment: .top, spacing: 0) {
+                planColumn
+                    .frame(width: CGFloat(StartProject.reviewPlanColumn))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                        decision
+                        failure
+                    }
+                    .opacity(record?.dimsContent == true ? 0.6 : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                    content
+                }
+                .opacity(record?.dimsContent == true ? 0.6 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal).padding(.bottom)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    /// The wide layout's left column: a plan that pans fills it, its own drag and pinch being the
+    /// column's only movement; any other plan scrolls in it.
+    @ViewBuilder
+    private var planColumn: some View {
+        if planPans {
+            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                planSection
+            }
+            .opacity(record?.dimsContent == true ? 0.6 : 1)
+            .padding()
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                    planSection
+                }
+                .opacity(record?.dimsContent == true ? 0.6 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+        }
+    }
+
+    /// Whether the plan is the wide layout's pannable graph (`StartProject.planOutcome`).
+    private var planPans: Bool {
+        if case .pannable = StartProject.planOutcome(graph, planWidth: Double(planWidth), layout: reviewLayout) {
+            return true
+        }
+        return false
+    }
+
+    /// The surface's own heading: `Start this project?` with `FROM ORBIT` beside it, and on a phone
+    /// `Close` at the right (a desktop dialog keeps the sheet's ✕).
+    private var titleBar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(record?.title ?? StartProject.title)
+                    .font(.orbitProse.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if record == nil {
+                    Text(StartProject.provenance)
+                        .font(.orbitMeta.weight(.bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.blue)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.blue.opacity(0.5)))
+                }
+                Spacer(minLength: 8)
+                #if os(iOS)
+                Button("Close") { dismissReview() }
+                #else
+                // The one header holds the Close, so the sheet's own bar is hidden (`review`); Esc
+                // closes the sheet as before.
+                if inReview {
+                    Button("Close", systemImage: "xmark") { dismissReview() }
+                        .labelStyle(.iconOnly)
+                        .keyboardShortcut(.cancelAction)
+                }
+                #endif
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+            Divider()
+        }
+    }
+
+    /// The footer: the stale reason, the two buttons — Chat about this left, Start the project
+    /// rightmost, equal width on a phone — and the line saying what pressing Start does.
+    private var footer: some View {
+        VStack(spacing: 8) {
+            Divider()
+            Group {
+                if let record {
+                    // Answered here: where the buttons were, who answered and when.
+                    ReviewRecordFooterView(footer: record.footer)
+                } else {
+                    if let stale = StartProject.staleExplanation(standing) {
+                        Text(stale)
+                            .font(.orbitLabel).foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(spacing: 10) {
+                        if !compact { Spacer(minLength: 0) }
+                        if let onChatAbout { chatButton(onChatAbout) }
+                        startButton
+                    }
+                    Text(StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: plan.startsNow,
+                                                 criteria: criteria.count,
+                                                 seal: CriteriaDecisions.shortSeal(request.criteriaDigest),
+                                                 sealsPolicy: draft.usesLandingPolicy))
+                        .font(.orbitMeta).foregroundStyle(.secondary)
+                        .multilineTextAlignment(compact ? .center : .trailing)
+                        .frame(maxWidth: .infinity, alignment: compact ? .center : .trailing)
+                }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, 8)
+        .background(.bar)
+    }
+
+    /// One column: zone B, then zone C, then what a press the door did not take said.
     @ViewBuilder
     private var content: some View {
+        decision
+        planSection
+        failure
+    }
+
+    /// Zone B: the coordinator's words, what done means, and how it runs.
+    @ViewBuilder
+    private var decision: some View {
         let editable = standing == .live && !starting && record == nil
-        header
-        if record == nil, let stale = StartProject.staleExplanation(standing) {
-            Text(stale)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.blue.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
-        }
+        if asked, !request.why.isEmpty { coordinatorQuote }
 
         StartSectionHead(title: StartProject.doneWhenHead(criteria.count))
         criteriaList
@@ -3483,7 +3937,10 @@ struct StartProjectCard: View {
         } else {
             howItRunsSection(editable: editable)
         }
-        planSection
+    }
+
+    @ViewBuilder
+    private var failure: some View {
         if record == nil, let error {
             Text(error)
                 .font(.orbitLabel).foregroundStyle(Color.red)
@@ -3491,8 +3948,7 @@ struct StartProjectCard: View {
         }
     }
 
-    /// Who is asking, and in their own words: the card is the coordinator asking to begin.
-    @ViewBuilder
+    /// Zone A: the project, and who asked and when — or that nobody did.
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(projectTitle).font(.orbitProse.weight(.semibold))
@@ -3501,27 +3957,29 @@ struct StartProjectCard: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if asked, !request.why.isEmpty {
-            StartPanel {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(StartProject.coordinator, systemImage: "bubble.left.fill")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                    ClampedText(text: request.why, font: .orbitSubtext, lineLimit: whyOpen ? nil : 3) { whyCut = $0 }
-                    TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
-                    if whyOpen || whyCut {
-                        Button {
-                            PlatformHaptics.tap()
-                            whyOpen.toggle()
-                        } label: {
-                            Text(whyOpen ? StartProject.less : StartProject.more)
-                                .font(.orbitLabel).foregroundStyle(Color.blue)
-                        }
-                        .buttonStyle(.plain)
-                    }
+    }
+
+    /// The coordinator, in its own words, clamped until More.
+    @ViewBuilder
+    private var coordinatorQuote: some View {
+        StartSectionHead(title: StartProject.coordinator)
+        VStack(alignment: .leading, spacing: 4) {
+            ClampedText(text: request.why, font: .orbitSubtext, lineLimit: whyOpen ? nil : 3) { whyCut = $0 }
+            TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
+            if whyOpen || whyCut {
+                Button {
+                    PlatformHaptics.tap()
+                    whyOpen.toggle()
+                } label: {
+                    Text(whyOpen ? StartProject.less : StartProject.more)
+                        .font(.orbitLabel).foregroundStyle(Color.blue)
                 }
-                .startRow()
+                .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
     }
 
     /// The criteria, open, each clamped to two lines, the toggle taking the clamp off while the clamp
@@ -3556,57 +4014,33 @@ struct StartProjectCard: View {
         }
     }
 
-    // MARK: How it runs — Automatic and what still comes to the owner, then the rest
+    // MARK: How it runs — what the coordinator does and what still comes to the owner, then one row per setting
 
-    /// Automatic first, with what it leaves the owner listed under it — the switch's consequence,
-    /// not a description of it — then the three settings that can change later, one row each, and
-    /// whose settings these are.
+    /// What the coordinator does first, with what still comes to the owner listed under it, then one
+    /// row per setting (`StartProject.settingRows`), each opening its editor in place, and
+    /// whose settings these are (docs/design/start-card-system.md, section 5).
     @ViewBuilder
     private func howItRunsSection(editable: Bool) -> some View {
         StartSectionHead(title: StartProject.howItRuns)
         StartPanel {
-            automaticRow(editable: editable)
-            Divider()
-            lineRow(editable: editable)
-            // How the work reaches main (§10.5 O-L1, A-Q21), directly under the line it depends on
-            // (owner decision 2026-11-10). A read that does not say — a server that predates it —
-            // offers no choice, and no row.
-            if draft.deliveryMode != nil {
+            coordinatorRow
+            if draft.linePending {
+                // A request that named no line (P-M2, board D1, D8): one sentence where the line, its
+                // main branch, its delivery and its landing check were, and the merge check kept.
                 Divider()
-                deliveryRow(editable: editable)
+                Text(StartProject.landsWhenCommits)
+                    .font(.orbitProse)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .startRow()
+                    .background(Color.accentColor.opacity(0.08))
+                    .accessibilityIdentifier("start-lands-when-commits")
             }
-            // A project with no repository has no branch to name, and no row.
-            if let upstream = draft.upstream {
+            ForEach(StartProject.settingRows(draft)) { row in
                 Divider()
-                mainBranchRow(upstream, editable: editable)
+                settingRow(row, editable: editable)
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text(LandingCheckCopy.label).font(.orbitProse)
-                if draft.line == .main {
-                    Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
-                } else {
-                    TextField(LandingCheckCopy.commandPlaceholder, text: Binding(
-                        get: { draft.landingCheckCommand }, set: { value in update { $0.landingCheckCommand = value } }), axis: .vertical)
-                        .font(.orbitMono).disabled(!editable)
-                    Text(LandingCheckCopy.hint).font(.orbitLabel).foregroundStyle(.secondary)
-                    if draft.landingCheckCommand.isEmpty {
-                        Text(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.isEmpty ? nil : draft.mergeCheckCommand)).font(.orbitLabel)
-                    }
-                    TextField(LandingCheckCopy.timeoutPlaceholder, value: Binding(
-                        get: { draft.landingCheckTimeoutSeconds }, set: { value in update { $0.landingCheckTimeoutSeconds = value } }), format: .number)
-                        .accessibilityLabel(LandingCheckCopy.timeout).disabled(!editable)
-                    Text(LandingCheckCopy.timeoutHint).font(.orbitLabel)
-                    if draft.landingCheckTimeoutSeconds == nil {
-                        Text(LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds)).font(.orbitLabel)
-                    }
-                }
-            }.startRow()
-            mergeCheckRow(editable: editable)
-            Divider()
-            atMostRow(editable: editable)
         }
-        Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))
+        Text(StartProject.howItRunsNote(asked: asked))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3617,26 +4051,14 @@ struct StartProjectCard: View {
         onDraft(next)
     }
 
-    /// Automatic, the sentence for the line, merge check and delivery chosen, the coordinator a start
-    /// opens when the project has none, and the list of what still comes to the owner.
-    private func automaticRow(editable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The label is its own Text and the switch trails it, on both platforms: macOS draws a
-            // bare Toggle as a checkbox in front of its label.
-            HStack(spacing: 8) {
-                Text(RunSettings.automatic).font(.orbitProse)
-                Spacer(minLength: 8)
-                Toggle(RunSettings.automatic,
-                       isOn: Binding(get: { draft.automatic },
-                                     set: { on in update { $0.automatic = on } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(!editable)
-            }
-            // Under the agent's delivery no merge into main asks anybody (§10.5 O-L2): the draft's
-            // sentence says which.
+    /// What the coordinator does, the coordinator a start opens when the project has none, and the
+    /// list of what still comes to the owner. Every project is Automatic, so the row opens with the
+    /// coordinator's sentence and has no switch (docs/mocks/all-projects-automatic ③).
+    private var coordinatorRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(draft.automaticSays)
                 .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if opensCoordinator {
                 Label(StartProject.opensCoordinator, systemImage: "sparkle")
@@ -3650,22 +4072,30 @@ struct StartProjectCard: View {
 
     /// What still comes to the owner once the project starts with these settings.
     private var comesToYou: some View {
-        let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,
+        let items = StartProject.comesToYou(line: draft.line,
                                             ownerConfirmed: plan.ownerConfirmed,
-                                            evidenceJudged: plan.evidenceJudged,
                                             escalationSeconds: escalationSeconds, main: draft.main,
-                                            deliveryMode: draft.agentPushes ? .agentPush : .platform)
+                                            deliveryMode: draft.agentPushes ? .agentPush : .platform,
+                                            linePending: draft.linePending)
         return VStack(alignment: .leading, spacing: 5) {
             Text(StartProject.comesToYou)
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.blue)
                 .textCase(.uppercase)
-            ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
-                    (Text(item.text)
-                        + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-                        .font(.orbitSubtext)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            if draft.usesLandingPolicy {
+                Text(StartPolicyCopy.comesToYouBody)
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("start-comes-to-you-policy")
+            } else {
+                ForEach(items) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
+                        (Text(item.text)
+                            + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+                            .font(.orbitSubtext)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
@@ -3674,273 +4104,321 @@ struct StartProjectCard: View {
         .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
     }
 
-    /// Where finished tasks land, picked from the platform's own menu: each option with the sentence
-    /// that says what choosing it means, and the one chosen ticked. The branch's own name is in the
-    /// menu, under its option.
-    private func lineRow(editable: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(RunSettings.tasksLandOn).font(.orbitProse)
-            Spacer(minLength: 8)
-            Menu {
-                // A Toggle rather than a Button: a menu item's second Text is its subtitle only in
-                // this shape, and the tick is drawn for the one that is on.
-                Toggle(isOn: lineBinding(.projectBranch, draft)) {
-                    Text(RunSettings.lineProjectBranch)
-                    Text("\(StartProject.branch(request, projectID: projectID)) — \(RunSettings.lineProjectBranchHint)")
-                }
-                Toggle(isOn: lineBinding(.main, draft)) {
-                    Text(RunSettings.lineMain(draft.main))
-                    Text(RunSettings.lineMainHint(draft.main))
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(draft.line == .main ? RunSettings.lineMain(draft.main) : RunSettings.lineProjectBranch)
-                        .lineLimit(1)
-                    // macOS draws its own disclosure mark beside a borderless menu's title.
-                    #if os(iOS)
-                    Image(systemName: "chevron.up.chevron.down").font(.orbitMeta)
-                    #endif
-                }
-                .font(.orbitProse)
-                .foregroundStyle(Color.blue)
-            }
-            .borderlessMenuStyle()
-            // Held to its label's size on macOS, as the window probe drew it; on iOS the row lays it
-            // out beside the Spacer.
-            #if os(macOS)
-            .fixedSize()
-            #endif
-            .disabled(!editable)
-        }
-        .startRow()
-    }
-
-    /// Which branch "main" is for this project: where its tasks start from and its work ends up.
-    /// Under the line, because the two are one decision and lock together. Picked on a sheet — the
-    /// Merge into picker's shape — and, while it shows the branch the owner chose last for this
-    /// repository, said where it came from.
-    private func mainBranchRow(_ upstream: String, editable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// One setting: its name, its value and `›`; a press opens its editor in place, under the row,
+    /// and closes whichever other one was open. Nothing is written under a closed row.
+    private func settingRow(_ row: StartSettingRow, editable: Bool) -> some View {
+        let open = openSetting == row.key
+        return VStack(alignment: .leading, spacing: 8) {
             Button {
                 PlatformHaptics.tap()
-                mainBranchPickerOpen = true
+                withAnimation(.easeInOut(duration: 0.15)) { openSetting = open ? nil : row.key }
             } label: {
                 HStack(spacing: 8) {
-                    Text(RunSettings.mainBranch).font(.orbitProse).foregroundStyle(.primary)
+                    Text(row.name).font(.orbitProse).foregroundStyle(.primary)
                     Spacer(minLength: 8)
-                    Text(upstream)
-                        .font(.orbitProse.monospaced())
-                        .foregroundStyle(editable ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                    Text(row.value)
+                        .font(row.key == .mainBranch ? Font.orbitProse.monospaced() : Font.orbitProse)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(row.value)
+            if open {
+                editor(row.key, editable: editable)
+            }
+        }
+        .startRow()
+        .background(open ? Color.secondary.opacity(0.06) : Color.clear)
+    }
+
+    /// The open row's editor, then its hint.
+    @ViewBuilder
+    private func editor(_ key: StartSettingRow.Key, editable: Bool) -> some View {
+        switch key {
+        case .line:
+            choice(RunSettings.lineProjectBranch,
+                   hint: "\(StartProject.branch(request, projectID: projectID)) — \(RunSettings.lineProjectBranchHint)",
+                   chosen: draft.line == .projectBranch, editable: editable) { chooseLine(.projectBranch) }
+            choice(RunSettings.lineMain(draft.main), hint: RunSettings.lineMainHint(draft.main),
+                   chosen: draft.line == .main, editable: editable) { chooseLine(.main) }
+        case .delivery:
+            // How the work reaches main (§10.5 O-L1, A-Q21): a row only on a main line.
+            choice(RunSettings.deliveryPlatform, hint: nil, chosen: !draft.agentPushes, editable: editable) {
+                update { $0.deliveryMode = .platform }
+            }
+            choice(RunSettings.deliveryAgentPush, hint: nil, chosen: draft.agentPushes, editable: editable) {
+                update { $0.deliveryMode = .agentPush }
+            }
+            editorHint(draft.deliveryHint)
+        case .mainBranch:
+            mainBranchEditor(editable: editable)
+        case .intoMain:
+            choice(StartPolicyCopy.automaticWhenPolicyPasses, hint: LandingSettingsCopy.authorityAutomaticHint,
+                   chosen: draft.landingAuthority == .automatic, editable: editable) {
+                update { $0.landingAuthority = .automatic }
+            }
+            choice(StartPolicyCopy.askMeBeforeMerging, hint: LandingSettingsCopy.authorityAskMeHint,
+                   chosen: draft.landingAuthority == .askOwner, editable: editable) {
+                update { $0.landingAuthority = .askOwner }
+            }
+        case .landingPolicy:
+            // Verified Repo Wiki badge lives strictly inside the expanded in-place editor
+            // (docs/design/start-card-system.md §5; agent-first-landing.md §11.2).
+            if draft.verifiedWikiCount > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkle")
+                        .font(.orbitMeta.weight(.semibold))
+                    Text(StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount))
+                        .font(.orbitMeta.weight(.semibold))
+                }
+                .foregroundStyle(Color.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.purple.opacity(0.10), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.purple.opacity(0.25), lineWidth: 1))
+                .accessibilityIdentifier("start-landing-policy-wiki-badge")
+            }
+            TextEditor(text: Binding(
+                get: { draft.landingPolicyText },
+                set: { value in update { $0.landingPolicyText = value } }))
+                .font(.orbitSubtext)
+                .frame(minHeight: 96)
+                .padding(6)
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+                .disabled(!editable)
+                .accessibilityIdentifier("start-landing-policy-editor")
+            editorHint(draft.landingPolicyIsCustom ? StartPolicyCopy.customHint : StartPolicyCopy.proposedHint)
+        case .atMost:
+            // How many tasks may be in flight at once, within the door's own bounds.
+            Stepper(value: Binding(get: { draft.maxConcurrentTasks },
+                                   set: { count in update { $0.maxConcurrentTasks = count } }),
+                    in: 1...StartProject.maxConcurrentTasks) {
+                Text("\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))")
+                    .font(.orbitProse)
+            }
+            .disabled(!editable)
+        }
+    }
+
+    /// Off a main line the agent cannot push, so the delivery goes back to Orbit's.
+    private func chooseLine(_ line: IntegrationLine) {
+        update { $0.chooseLine(line) }
+    }
+
+    /// One option of an open editor: its words, what choosing it means, and a tick on the one chosen.
+    private func choice(_ title: String, hint: String?, chosen: Bool, editable: Bool,
+                        pick: @escaping () -> Void) -> some View {
+        Button {
+            guard !chosen else { return }
+            PlatformHaptics.tap()
+            pick()
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.orbitProse).foregroundStyle(.primary)
+                    if let hint {
+                        Text(hint).font(.orbitLabel).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if chosen {
+                    Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!editable)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// Which branch "main" is for this project, picked in place: the branches the runner reported,
+    /// filtered by what is typed, the last choice tagged and the current one ticked — and, while it
+    /// shows the branch the owner chose last for this repository, where it came from.
+    @ViewBuilder
+    private func mainBranchEditor(editable: Bool) -> some View {
+        let upstream = draft.upstream ?? ""
+        TextField(RunSettings.typeABranch, text: $branchQuery)
+            .font(.orbitProse.monospaced())
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .editorField()
+            .disabled(!editable)
+        ForEach(RunSettings.branchChoices(branches: branches, remembered: lastMainBranch?.branch,
+                                          current: upstream, query: branchQuery)) { option in
+            Button {
+                guard !option.current else { return }
+                PlatformHaptics.tap()
+                let name = option.name
+                update { $0.upstream = name }
+                branchQuery = ""
+            } label: {
+                HStack(spacing: 8) {
+                    Text(option.label)
+                        .font(option.typed ? Font.orbitProse : Font.orbitProse.monospaced())
+                        .lineLimit(1).truncationMode(.middle)
+                    if option.lastChosen {
+                        Text(RunSettings.lastChosen).font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if option.current {
+                        Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!editable)
-            if let note = RunSettings.lastChoiceNote(upstream: upstream, lastMainBranch: lastMainBranch) {
-                Text(note)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
-        .startRow()
-        .sheet(isPresented: $mainBranchPickerOpen) {
-            MainBranchPicker(current: upstream, branches: branches,
-                             remembered: lastMainBranch?.branch) { name in
-                update { $0.upstream = name }
-            }
+        editorHint(RunSettings.mainBranchHint)
+        if let note = RunSettings.lastChoiceNote(upstream: upstream, lastMainBranch: lastMainBranch) {
+            editorHint(note)
         }
     }
 
-    private func lineBinding(_ line: IntegrationLine, _ draft: StartSettingsDraft) -> Binding<Bool> {
-        Binding(get: { draft.line == line },
-                set: { on in
-                    guard on else { return }
-                    PlatformHaptics.tap()
-                    // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
-                    update { $0.chooseLine(line) }
-                })
+    private func editorHint(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitLabel).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// How the work reaches main (§10.5 O-L1, A-Q21), picked from the platform's own menu as Tasks
-    /// land on is: each way with what it means, the one chosen ticked. Only a main line offers the
-    /// agent's way — on a project branch the menu stays on Orbit's, and the line under it says why.
-    private func deliveryRow(editable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(RunSettings.delivery).font(.orbitProse)
-                Spacer(minLength: 8)
-                Menu {
-                    Toggle(isOn: deliveryBinding(.platform, draft)) {
-                        Text(RunSettings.deliveryPlatform)
-                        Text(RunSettings.deliveryPlatformHint(draft.main))
-                    }
-                    Toggle(isOn: deliveryBinding(.agentPush, draft)) {
-                        Text(RunSettings.deliveryAgentPush)
-                        Text(RunSettings.deliveryAgentPushHint(draft.main))
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(RunSettings.deliveryLabel(draft.agentPushes ? .agentPush : .platform))
-                            .lineLimit(1)
-                        #if os(iOS)
-                        Image(systemName: "chevron.up.chevron.down").font(.orbitMeta)
-                        #endif
-                    }
-                    .font(.orbitProse)
-                    .foregroundStyle(Color.blue)
-                }
-                .borderlessMenuStyle()
-                #if os(macOS)
-                .fixedSize()
-                #endif
-                .disabled(!editable || draft.line != .main)
-            }
-            Text(draft.deliveryHint)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .startRow()
-    }
+    // MARK: the plan (docs/design/start-card-system.md, section 4)
 
-    private func deliveryBinding(_ mode: DeliveryMode, _ draft: StartSettingsDraft) -> Binding<Bool> {
-        Binding(get: { (draft.agentPushes ? DeliveryMode.agentPush : .platform) == mode },
-                set: { on in
-                    guard on else { return }
-                    PlatformHaptics.tap()
-                    update { $0.deliveryMode = mode }
-                })
-    }
-
-    /// The check run on the combined tree before anything lands, folded to its value — Set, or None
-    /// with what that means — and opened to its command. An empty one is a setting like any other.
-    private func mergeCheckRow(editable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                PlatformHaptics.tap()
-                mergeCheckOpen.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Text(RunSettings.mergeCheck).font(.orbitProse).foregroundStyle(.primary)
-                    Spacer(minLength: 8)
-                    Text(draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone)
-                        .font(.orbitProse).foregroundStyle(.secondary)
-                    Image(systemName: mergeCheckOpen ? "chevron.up" : "chevron.right")
-                        .font(.orbitMeta).foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if mergeCheckOpen {
-                TextField(RunSettings.mergeCheckPlaceholder,
-                          text: Binding(get: { draft.mergeCheckCommand },
-                                        set: { command in update { $0.mergeCheckCommand = command } }),
-                          axis: .vertical)
-                    .font(.orbitMono)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .disabled(!editable)
-                Text(draft.mergeCheckHint)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if !draft.hasMergeCheck {
-                Text(RunSettings.mergeCheckNoneSays)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .startRow()
-    }
-
-    /// How many tasks may be in flight at once, within the door's own bounds.
-    private func atMostRow(editable: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(RunSettings.atMost).font(.orbitProse)
-            Spacer(minLength: 8)
-            Text("\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))")
-                .font(.orbitProse).foregroundStyle(.secondary)
-                .lineLimit(1)
-            Stepper(RunSettings.atMost,
-                    value: Binding(get: { draft.maxConcurrentTasks },
-                                   set: { count in update { $0.maxConcurrentTasks = count } }),
-                    in: 1...StartProject.maxConcurrentTasks)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(!editable)
-        }
-        .startRow()
-    }
-
-    // MARK: the plan, as the task graph or by level
-
-    /// The plan: the project page's task graph while the whole of it fits the card at
-    /// `StartProject.planGraphMinFit` or better — what waits on what, task by task — and otherwise
-    /// by level (what starts now, what runs side by side, the task that needs the owner, the
-    /// batch-create review's rule) with the graph a press away. A drawn graph's rows are its
-    /// layout's, so its head counts tasks only (docs/mocks/start-card-web-width, board 02).
+    /// The plan by OrbitKit's rule: the whole task graph while it fits the plan area at
+    /// `StartProject.planGraphMinFit` or better; otherwise, in the wide layout's column, the graph
+    /// panned and zoomed in place, and in one column a fixed-height preview opened at the frontier
+    /// that a press anywhere on opens full screen; and the level list only when there is no graph
+    /// to draw.
     @ViewBuilder
     private var planSection: some View {
-        let drawn = StartProject.planGraph(graph, availableWidth: Double(planWidth))
-        StartSectionHead(title: StartProject.planHead(plan.count, levels: drawn == nil ? (plan.levels?.count ?? 1) : 1))
-        StartPanel {
-            VStack(alignment: .leading, spacing: 8) {
-                if let drawn {
-                    let scale = CGFloat(drawn.scale)
-                    ProjectGraphCanvas(layout: drawn.layout, edges: drawn.edges) { mark in
-                        if mark.kind == .task { openTask(mark.taskId ?? mark.id) }
-                    }
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: CGFloat(drawn.layout.width) * scale, height: CGFloat(drawn.layout.height) * scale,
-                           alignment: .topLeading)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                } else if let levels = plan.levels {
+        let outcome = StartProject.planOutcome(graph, planWidth: Double(planWidth), layout: reviewLayout)
+        StartSectionHead(title: StartProject.planHead(plan.count, levels: outcome == .list ? (plan.levels?.count ?? 1) : 1))
+        VStack(alignment: .leading, spacing: 8) {
+            switch outcome {
+            case .fitted(let drawing):
+                planArea(drawing, height: CGFloat(drawing.layout.height * drawing.scale), interactive: true)
+                    .overlay(alignment: .topTrailing) { fullScreenControl }
+            case .pannable(let drawing):
+                StartPannablePlan(drawing: drawing,
+                                  summary: ProjectGraph.summary(taskCount: plan.count,
+                                                                marks: drawing.layout.placements.map(\.mark)),
+                                  onOpenTask: openTask,
+                                  onFullScreen: { graphOpen = true })
+                    .frame(maxHeight: .infinity)
+            case .preview(let drawing):
+                Button {
+                    PlatformHaptics.tap()
+                    graphOpen = true
+                } label: {
+                    planArea(drawing, height: CGFloat(StartProject.planPreviewHeight), interactive: false)
+                        .overlay(alignment: .topTrailing) { fullScreenMark }
+                        .overlay(alignment: .bottom) { tapToOpen }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(StartProject.openWholeGraph)
+            case .list:
+                if let levels = plan.levels {
                     ForEach(Array(levels.enumerated()), id: \.offset) { at, level in
                         planLevel(at + 1, level)
                     }
                 }
-                HStack(spacing: 14) {
+            }
+            HStack(spacing: 14) {
+                Button {
+                    PlatformHaptics.tap()
+                    dismissReview()
+                    onViewTasks()
+                } label: {
+                    Text(StartProject.viewTasks).font(.orbitSubtext).foregroundStyle(Color.blue)
+                }
+                .buttonStyle(.plain)
+                if graph != nil, outcome == .list {
                     Button {
                         PlatformHaptics.tap()
-                        dismissReview()
-                        onViewTasks()
+                        graphOpen = true
                     } label: {
-                        Text(StartProject.viewTasks).font(.orbitSubtext).foregroundStyle(Color.blue)
+                        Label(StartProject.taskGraph, systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.orbitSubtext).foregroundStyle(Color.blue)
                     }
                     .buttonStyle(.plain)
-                    if graph != nil, drawn == nil {
-                        Button {
-                            PlatformHaptics.tap()
-                            graphOpen = true
-                        } label: {
-                            Label(StartProject.taskGraph, systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(.orbitSubtext).foregroundStyle(Color.blue)
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                GeometryReader { geo in
-                    Color.clear.onChange(of: geo.size.width, initial: true) { _, width in planWidth = width }
-                }
-            }
-            .startRow()
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $graphOpen) { graphFullScreen }
-        #else
-        .sheet(isPresented: $graphOpen) { graphFullScreen.frame(minWidth: 720, minHeight: 520) }
-        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.size.width, initial: true) { _, width in planWidth = width }
+            }
+        }
     }
 
-    /// The project page's task graph full screen, for a plan the card lists by level.
+    /// The graph in its grey area, `height` tall: drawn at the outcome's scale from its origin, and
+    /// clipped to the area — an overlay, so a plan wider than the area never widens the sheet.
+    private func planArea(_ drawing: StartPlanDrawing, height: CGFloat, interactive: Bool) -> some View {
+        let scale = CGFloat(drawing.scale)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Color.secondary.opacity(0.07)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay(alignment: .topLeading) {
+                ProjectGraphCanvas(layout: drawing.layout, edges: drawing.edges) { mark in
+                    if mark.kind == .task { openTask(mark.taskId ?? mark.id) }
+                }
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: CGFloat(drawing.layout.width) * scale, height: CGFloat(drawing.layout.height) * scale,
+                       alignment: .topLeading)
+                .offset(x: CGFloat(drawing.origin.x), y: CGFloat(drawing.origin.y))
+                .allowsHitTesting(interactive)
+            }
+            .clipShape(shape)
+    }
+
+    /// `⤢` at the plan's top right: the whole graph, full screen.
+    private var fullScreenControl: some View {
+        Button {
+            PlatformHaptics.tap()
+            graphOpen = true
+        } label: {
+            fullScreenMark
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(StartProject.taskGraph)
+    }
+
+    private var fullScreenMark: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.orbitMeta.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 26, height: 26)
+            .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+            .padding(8)
+    }
+
+    /// The preview's foot: the graph fades out under `Open the whole graph ⤢`.
+    private var tapToOpen: some View {
+        Text(StartProject.openWholeGraph)
+        .font(.orbitSubtext.weight(.semibold))
+        .foregroundStyle(Color.accentColor)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 28).padding(.bottom, 10)
+        .background(LinearGradient(colors: [Color.orbitSurface.opacity(0), Color.orbitSurface.opacity(0.95)],
+                                   startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6)))
+    }
+
+    /// The project page's task graph full screen.
     @ViewBuilder private var graphFullScreen: some View {
         if let graph {
             ProjectGraphFullScreen(graph: graph, expanded: $graphExpanded, onOpenTask: openTask)
@@ -3980,7 +4458,7 @@ struct StartProjectCard: View {
 
     /// One press, one write: the criteria confirmed by the seal the card names, and every setting as
     /// the card shows it (`StartProject.body`). Live only while the request stands and the draft is
-    /// one the door would take.
+    /// one the door would take. Return presses it while the review is open.
     private var startButton: some View {
         Button {
             guard standing == .live, draft.complete, !starting else { return }
@@ -3991,9 +4469,16 @@ struct StartProjectCard: View {
                 starting = false
             }
         } label: {
-            Text(StartProject.action).approvalActionLabel()
+            HStack(spacing: 6) {
+                Text(StartProject.action)
+                // The key hint is drawn on wider surfaces; a phone has no Return to point at.
+                if !compact { Image(systemName: "return").font(.orbitMeta) }
+            }
+            .frame(maxWidth: compact ? .infinity : nil)
         }
         .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .keyboardShortcut(.defaultAction)
         .disabled(starting || standing != .live || !draft.complete)
     }
 
@@ -4004,10 +4489,134 @@ struct StartProjectCard: View {
             dismissReview()
             chat()
         } label: {
-            Text(Approvals.chatAction).approvalActionLabel()
+            Text(Approvals.chatAction).frame(maxWidth: compact ? .infinity : nil)
         }
         .buttonStyle(.bordered)
+        .controlSize(.large)
         .disabled(criteria.isEmpty)
+    }
+}
+
+/// The wide layout's plan when it does not fit its column (docs/design/start-card-system.md, section
+/// 4, rule 2): the graph at `StartProject.planGraphReadableScale`, opened with its frontier near the
+/// top and across the middle (the drawing's own origin), filling the column's height; dragged to pan,
+/// pinched or pressed `+` `−` to zoom, and fit to see the whole of it — never above natural size. Its
+/// chip says what it holds and, until it is zoomed out, how to see it whole; `⤢` opens it full screen.
+private struct StartPannablePlan: View {
+    let drawing: StartPlanDrawing
+    let summary: String
+    let onOpenTask: (String) -> Void
+    let onFullScreen: () -> Void
+
+    /// The zoom the reader chose; nil until they choose one, which is the drawing's own scale.
+    @State private var zoom: CGFloat?
+    @GestureState private var pinch: CGFloat = 1
+
+    /// Room above the drawing for the chip, so the frontier opens under it rather than behind it.
+    private static let chipRoom: CGFloat = 36
+    private static let minZoom: CGFloat = 0.2
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = clamp((zoom ?? CGFloat(drawing.scale)) * pinch)
+            let width = CGFloat(drawing.layout.width) * scale
+            let height = CGFloat(drawing.layout.height) * scale
+            ScrollView([.horizontal, .vertical]) {
+                ProjectGraphCanvas(layout: drawing.layout, edges: drawing.edges) { mark in
+                    if mark.kind == .task { onOpenTask(mark.taskId ?? mark.id) }
+                }
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: width, height: height, alignment: .topLeading)
+                .padding(.top, Self.chipRoom)
+                // At least the area itself, the drawing at its top: a scroll view centres content
+                // smaller than itself, which would open a short plan's frontier mid-column.
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .top)
+            }
+            .defaultScrollAnchor(opening(in: geo.size, width: width, height: height + Self.chipRoom))
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .updating($pinch) { value, state, _ in state = value.magnification }
+                    .onEnded { value in zoom = clamp((zoom ?? CGFloat(drawing.scale)) * value.magnification) }
+            )
+            .overlay(alignment: .topLeading) { chip(scale) }
+            .overlay(alignment: .topTrailing) { fullScreen }
+            .overlay(alignment: .bottomTrailing) { controls(scale, fit: fit(geo.size)) }
+        }
+        .background(Color.secondary.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(Self.minZoom, value)) }
+
+    /// Where the scroll view opens: the offset the drawing's origin asks for, as a share of how far
+    /// the content can scroll each way.
+    private func opening(in area: CGSize, width: CGFloat, height: CGFloat) -> UnitPoint {
+        func share(_ offset: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? min(1, max(0, offset / room)) : 0 }
+        return UnitPoint(x: share(-CGFloat(drawing.origin.x), width - area.width),
+                         y: share(-CGFloat(drawing.origin.y), height - area.height))
+    }
+
+    /// The scale at which the whole plan fits the area.
+    private func fit(_ area: CGSize) -> CGFloat {
+        guard drawing.layout.width > 0, drawing.layout.height > 0 else { return 1 }
+        return clamp(min(area.width / CGFloat(drawing.layout.width),
+                         (area.height - Self.chipRoom) / CGFloat(drawing.layout.height)))
+    }
+
+    private func chip(_ scale: CGFloat) -> some View {
+        Text(StartProject.pannableChip(summary, zoom: Double(scale)))
+            .font(.orbitMeta).foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Color.orbitSurface.opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
+            .padding(8)
+            .padding(.trailing, 36)
+    }
+
+    private var fullScreen: some View {
+        Button {
+            PlatformHaptics.tap()
+            onFullScreen()
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+                .padding(8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(StartProject.taskGraph)
+    }
+
+    /// `+`, `−` and fit.
+    private func controls(_ scale: CGFloat, fit: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            control("plus", "Zoom in") { zoom = clamp(scale * 1.25) }
+            Divider().frame(height: 18)
+            control("minus", "Zoom out") { zoom = clamp(scale / 1.25) }
+            Divider().frame(height: 18)
+            control("arrow.down.right.and.arrow.up.left", "Fit the whole plan") { zoom = fit }
+        }
+        .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+        .padding(8)
+    }
+
+    private func control(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button {
+            PlatformHaptics.tap()
+            withAnimation(.easeInOut(duration: 0.15)) { action() }
+        } label: {
+            Image(systemName: symbol)
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
@@ -4141,7 +4750,7 @@ private struct CriteriaChangeCardView: View {
             StartPanel {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Divider() }
-                    changeRow(row)
+                    CriteriaChangeRowView(row: row)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -4181,30 +4790,6 @@ private struct CriteriaChangeCardView: View {
         }
     }
 
-    /// One change: its mark, which criterion and what happened to it, the words it has now, and —
-    /// for a stricter check — the check it replaced.
-    private func changeRow(_ row: CriteriaChanges.Row) -> some View {
-        let tone: Color = row.mark == .new ? .green : (row.mark == .stricter ? .blue : .orange)
-        return HStack(alignment: .top, spacing: 10) {
-            Text(row.mark.rawValue)
-                .font(.orbitProse.weight(.bold))
-                .foregroundStyle(tone)
-                .frame(width: 24, height: 24)
-                .background(tone.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.kind).font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
-                Text(row.text).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let was = row.was {
-                    Text(was).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-        .startRow()
-    }
-
     /// Confirm the version standing now. The project was running the whole time; this press lets it
     /// be marked done against these criteria, and leaves a receipt that says it confirmed them.
     private func confirmButton(_ standing: StandardSetConfirmationStanding?) -> some View {
@@ -4235,6 +4820,36 @@ private struct CriteriaChangeCardView: View {
         }
         .buttonStyle(.bordered)
         .disabled(standing == nil)
+    }
+}
+
+/// One change row of the "Confirm the new criteria?" card: its mark, which criterion and what
+/// happened to it, the words it has now, and — for a stricter check — the check it replaced. The
+/// confirmation receipt's fold draws the same rows (`AcceptanceReceiptFold`), so the question and
+/// its record read the same (web's `CriteriaChangeList`).
+private struct CriteriaChangeRowView: View {
+    let row: CriteriaChanges.Row
+
+    var body: some View {
+        let tone: Color = row.mark == .new ? .green : (row.mark == .stricter ? .blue : .orange)
+        HStack(alignment: .top, spacing: 10) {
+            Text(row.mark.rawValue)
+                .font(.orbitProse.weight(.bold))
+                .foregroundStyle(tone)
+                .frame(width: 24, height: 24)
+                .background(tone.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.kind).font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
+                Text(row.text).font(.orbitProse)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let was = row.was {
+                    Text(was).font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .startRow()
     }
 }
 
@@ -4279,6 +4894,14 @@ private extension View {
     func startRow() -> some View {
         padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A text box inside an open setting's editor: plain, on its own bordered field.
+    func editorField() -> some View {
+        textFieldStyle(.plain)
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.18)))
     }
 }
 
@@ -4348,11 +4971,12 @@ private struct CoordinatorQuestionCardView: View {
 
     private var questionCard: some View {
         let standing = self.standing
-        // Orange while it waits on the owner, the colour of the `open question below` capsule
-        // that points at it; blue once it is no longer a question.
+        // The brand tone while it waits on the owner — the product's "somebody is being asked"
+        // colour, the same reason its icon and mark are blue — with the heavier edge carrying the
+        // emphasis. The answered card is the grey record (`CoordinatorQuestionRecordView`).
         let open = CoordinatorQuestions.isOpen(standing)
         return ApprovalReviewLayout(title: CoordinatorQuestions.heading,
-                             symbol: "questionmark.bubble.fill", tone: open ? .orange : .blue,
+                             symbol: "questionmark.bubble.fill", tone: .blue,
                              summary: previewSummary,
                              dimmed: !open, emphasized: open) {
             Text(CoordinatorQuestions.provenance)
@@ -4409,8 +5033,11 @@ private struct CoordinatorQuestionCardView: View {
     private func asked(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // The question as the coordinator wrote it — Markdown, as the browser's card renders
-            // it (`CoordinatorQuestionCard`), so bullets and emphasis do not arrive raw.
-            MarkdownView(source: question.question).font(.orbitProse)
+            // it (`CoordinatorQuestionCard`), so bullets and emphasis do not arrive raw. A linked
+            // file is a link first (`linkingFiles`): a bare id, or one a translation flattened into
+            // prose, draws as the file card it names rather than as an id nobody can open.
+            MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: row.question?.question ?? question.question,
+                                                                   shown: question.question)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Translated · Show original (board 04 frame 2, mark A): one switch for the whole card.
             TranslationFootView(parts: row.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
@@ -4546,16 +5173,17 @@ private struct CoordinatorQuestionCardView: View {
 /// `handover`.
 struct CoordinatorQuestionRecordView: View {
     @Environment(\.inApprovalReview) private var inReview
-    @Environment(\.approvalReviewTarget) private var target
-    @Environment(\.openApprovalReview) private var openReview
     let source: ProjectClosedQuestion
     /// The turn handing the answer over still waits on the queue behind the coordinator's turn.
     var queued = false
     /// What to say when that turn's delivery went unconfirmed.
     var notice: String? = nil
-    /// The words that turn told the coordinator, for the sheet.
+    /// The words that turn told the coordinator, folded at the foot of the unfolded record.
     var told: OwnerAnswerTold? = nil
     @State private var toldOpen = false
+    /// Whether the record is unfolded under the card. Tapping the card toggles it in place (board
+    /// card-ui-polish ③); no sheet opens here.
+    @State private var open = false
     @Environment(AppModel.self) private var app: AppModel?
     /// Settings › Translation: the record flips back to the coordinator's words.
     @State private var showOriginal = false
@@ -4563,11 +5191,14 @@ struct CoordinatorQuestionRecordView: View {
     /// The record as drawn: the question in the owner's language where it was translated.
     private var record: ProjectClosedQuestion { source.shown(owner: owner, showOriginal: showOriginal) }
 
-    init(record: ProjectClosedQuestion, queued: Bool = false, notice: String? = nil, told: OwnerAnswerTold? = nil) {
+    init(record: ProjectClosedQuestion, queued: Bool = false, notice: String? = nil,
+         told: OwnerAnswerTold? = nil, initiallyOpen: Bool = false) {
         self.source = record
         self.queued = queued
         self.notice = notice
         self.told = told
+        // The evidence probe draws the record already unfolded; the conversation opens it folded.
+        _open = State(initialValue: initiallyOpen)
     }
 
     var body: some View {
@@ -4579,9 +5210,6 @@ struct CoordinatorQuestionRecordView: View {
             } actions: {
                 footer
             }
-        } else if let target {
-            Button { openReview(target) } label: { card }
-                .buttonStyle(.plain)
         } else {
             card
         }
@@ -4591,34 +5219,63 @@ struct CoordinatorQuestionRecordView: View {
     /// owner's own words; the note beside the option; an answer no coordinator has had yet, or one
     /// still on the queue; or who withdrew it and why. Its chip is grey, answered or withdrawn: the
     /// question has ended.
+    ///
+    /// Tapping it unfolds the full record in place — the question, every option with the chosen one
+    /// ticked, the owner's note and the footer — and the last row says `Hide details` while open.
     private var card: some View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-            HStack(spacing: 8) {
-                Image(systemName: "questionmark.bubble.fill")
-                    .font(.orbitMeta)
-                    .foregroundStyle(Color.gray)
-                    .frame(width: 22, height: 22)
-                    .background(Color.gray.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
-                Text(CoordinatorQuestions.recordHeading(record))
-                    .font(.orbitProse.bold())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let time = CoordinatorQuestions.time(record) {
-                    Text(time).font(.orbitLabel).foregroundStyle(.secondary)
+            Button { open.toggle() } label: {
+                VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                    head
+                    cardLines
+                    if !open {
+                        Divider()
+                        HStack {
+                            Text(CoordinatorQuestions.viewDetails)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            cardLines
-            Divider()
-            HStack {
-                Text(CoordinatorQuestions.viewDetails)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
+            .buttonStyle(.plain)
+            if open {
+                details
+                footer
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Text(CoordinatorQuestions.hideDetails)
+                        Image(systemName: "chevron.up")
+                    }
+                    .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
             }
-            .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
         }
         .approvalChrome(.gray, dashed: queued)
         .contentShape(Rectangle())
+    }
+
+    /// The card's identity row: what this record is, and when the answer ended.
+    private var head: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "questionmark.bubble.fill")
+                .font(.orbitMeta)
+                .foregroundStyle(Color.gray)
+                .frame(width: 22, height: 22)
+                .background(Color.gray.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+            Text(CoordinatorQuestions.recordHeading(record))
+                .font(.orbitProse.bold())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let time = CoordinatorQuestions.time(record) {
+                Text(time).font(.orbitLabel).foregroundStyle(.secondary)
+            }
+        }
     }
 
     /// The card's lines under its heading: the question's opening, cut at two lines, then how it
@@ -4690,7 +5347,8 @@ struct CoordinatorQuestionRecordView: View {
                     Text(asked).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
-            MarkdownView(source: record.question.question).font(.orbitProse)
+            MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: source.question.question,
+                                                                   shown: record.question.question)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             TranslationFootView(parts: source.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                 showOriginal.toggle()
@@ -4877,6 +5535,10 @@ private struct OwnerItemCardView: View {
     var body: some View {
         let standing = self.standing
         let whoFixes = whoFixesRow(standing)
+        let shownRow: ProjectOpenItemRow? = {
+            if case .open(let row) = standing { return row }
+            return nil
+        }()
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             #if os(iOS)
             if let whoFixes {
@@ -4895,10 +5557,10 @@ private struct OwnerItemCardView: View {
                         .lineLimit(1)
                 }
             } else {
-                header(whoFixes)
+                header(whoFixes, row: shownRow)
             }
             #else
-            header(whoFixes)
+            header(whoFixes, row: shownRow)
             #endif
             if whoFixes == nil {
                 Text(ExceptionCards.provenance)
@@ -4936,6 +5598,9 @@ private struct OwnerItemCardView: View {
                 nextBlock(row)
                 factBlock(row)
                 handlingBlock(row)
+                // A repair task is live on it: every door is a quiet link in one row with the chat,
+                // under the facts (board card-ui-polish ①, D1 = A).
+                if ExceptionCards.fixing(row) { quietRow(row) }
                 if askingToHandle { markHandledPanel() }
                 if observing {
                     ObserveAgainPanel(console: console, sending: $sending) { observing = false }
@@ -4959,8 +5624,11 @@ private struct OwnerItemCardView: View {
         }
     }
 
-    /// The card's header row: its kind, and the "Who fixes it?" card's one clock.
-    @ViewBuilder private func header(_ whoFixes: ProjectOpenItemRow?) -> some View {
+    /// The card's header row: its kind, the "Fixing" tag beside that kind while a repair task is
+    /// live on it (board card-ui-polish ①, in the Handling tag's blue), and the "Who fixes it?"
+    /// card's one clock.
+    @ViewBuilder private func header(_ whoFixes: ProjectOpenItemRow?,
+                                     row: ProjectOpenItemRow? = nil) -> some View {
         HStack(alignment: .center, spacing: 8) {
             // Work that reached main without the owner's confirmation is no escalation: it wears
             // its own kind word, the banner's, and the merge's mark (§10.7, as Android draws it).
@@ -4968,7 +5636,9 @@ private struct OwnerItemCardView: View {
                                : shownKind == .landedWithoutConfirmation ? "arrow.triangle.merge"
                                : "exclamationmark.triangle.fill",
                            title: ExceptionCards.title(shownKind, isPause: isPause),
-                           tone: .orange)
+                           tone: .orange,
+                           inlineTag: row.flatMap { ExceptionCards.fixing($0) ? ExceptionCards.fixingTag : nil },
+                           inlineTagTint: .accentColor)
             // D3 = A: the "Who fixes it?" card's one clock — the total wait, top right — in
             // place of the footer.
             if let whoFixes {
@@ -4984,75 +5654,168 @@ private struct OwnerItemCardView: View {
     /// pressing it does. The browser draws the same three in one washed panel at the top of its
     /// body (`project-open-item-next`), and reading order is the whole point of it: the reader knows
     /// what is being asked before they are shown what happened.
+    ///
+    /// While a repair task is live, that sentence and the handled-by line say the same thing twice
+    /// (board card-ui-polish ①): the block becomes the one line naming the task, and the doors wait
+    /// under the facts as quiet links (`quietRow`).
     @ViewBuilder private func nextBlock(_ row: ProjectOpenItemRow) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(ExceptionCards.requiredAction(row))
-                #if os(iOS)
-                // Never a large bold block on a phone (board owner-card-ios-text, rule 2): the doors
-                // under it say the same thing.
-                .font(.subheadline)
-                #else
-                .font(.orbitProse.weight(.semibold))
-                #endif
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let fixing = ExceptionCards.handledByLine(row) {
-                Text(fixing)
-                    .font(.orbitLabel)
-                    .foregroundStyle(.tint)
+        if ExceptionCards.fixing(row) {
+            fixingBlock(row)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(ExceptionCards.requiredAction(row))
+                    #if os(iOS)
+                    // Never a large bold block on a phone (board owner-card-ios-text, rule 2): the doors
+                    // under it say the same thing.
+                    .font(.subheadline)
+                    #else
+                    .font(.orbitProse.weight(.semibold))
+                    #endif
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ApprovalActions(stacked: true) {
-                // The card's own presses, in the three weights of mock 7 方案 B and the order the
-                // browser draws the same doors in — from the console's own read, which is what says
-                // whether the merge card a `Review` points at is on screen. A pause is a card of its
-                // own on both clients: one press, and not one of these weights.
-                if isPause {
-                    if pressable(row) {
-                        doorRow(ExceptionCards.actionConsequence(row, .resume)) {
-                            Button { press(row) } label: {
-                                Text(ExceptionCards.resume).approvalActionLabel()
+                if let fixing = ExceptionCards.handledByLine(row) {
+                    Text(fixing)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.tint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ApprovalActions(stacked: true) {
+                    // The card's own presses, in the three weights of mock 7 方案 B and the order the
+                    // browser draws the same doors in — from the console's own read, which is what says
+                    // whether the merge card a `Review` points at is on screen. A pause is a card of its
+                    // own on both clients: one press, and not one of these weights.
+                    if isPause {
+                        if pressable(row) {
+                            doorRow(ExceptionCards.actionConsequence(row, .resume)) {
+                                Button { press(row) } label: {
+                                    Text(ExceptionCards.resume).approvalActionLabel()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(sending)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(sending)
+                        }
+                    } else {
+                        ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID),
+                                id: \.action) { cardPress in
+                            cardPressDoor(cardPress, row: row)
                         }
                     }
-                } else {
-                    ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID),
-                            id: \.action) { cardPress in
-                        cardPressDoor(cardPress, row: row)
+                    // And the other way out, which is a sentence rather than a press: the card hands the
+                    // item to the composer, and the coordinator is told what to do about it. The same
+                    // control — and the same word — as the four other cards that do this
+                    // (`Approvals.chatAction`).
+                    Button {
+                        PlatformHaptics.tap()
+                        console.startOwnerItemReply(row, isPause: isPause)
+                    } label: {
+                        Text(Approvals.chatAction).approvalActionLabel()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(sending)
+                    // The owner's own ending, drawn last and quietest (方案 B): it is for an exception
+                    // nobody has to act on any more, offered to the one reader who knows — and it is a
+                    // door like every other one here, so it wears its own line saying what it ends
+                    // (the browser draws it inside `CardActions` with the same consequence).
+                    if !isPause && ExceptionCards.markable(row) {
+                        doorRow(ExceptionCards.markHandledConsequence) {
+                            markHandledButton()
+                        }
                     }
                 }
-                // And the other way out, which is a sentence rather than a press: the card hands the
-                // item to the composer, and the coordinator is told what to do about it. The same
-                // control — and the same word — as the four other cards that do this
-                // (`Approvals.chatAction`).
-                Button {
-                    PlatformHaptics.tap()
-                    console.startOwnerItemReply(row, isPause: isPause)
-                } label: {
-                    Text(Approvals.chatAction).approvalActionLabel()
-                }
-                .buttonStyle(.bordered)
-                .disabled(sending)
-                // The owner's own ending, drawn last and quietest (方案 B): it is for an exception
-                // nobody has to act on any more, offered to the one reader who knows — and it is a
-                // door like every other one here, so it wears its own line saying what it ends
-                // (the browser draws it inside `CardActions` with the same consequence).
-                if !isPause && ExceptionCards.markable(row) {
-                    doorRow(ExceptionCards.markHandledConsequence) {
-                        markHandledButton()
-                    }
-                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.22))
+            }
+        }
+    }
+
+    /// The one line a live repair is drawn as: "Being fixed in <task ↗>", each title a link to the
+    /// task, and under it what it asks of the reader — nothing unless it fails.
+    private func fixingBlock(_ row: ProjectOpenItemRow) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ProgressView().controlSize(.small).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                // One attributed line rather than a row of buttons: the title wraps inside the card
+                // (a flow of independent views measured it at its full single-line width and stretched
+                // the whole card past the phone's edge), and the link is the text itself.
+                Text(fixingLine(row))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(ExceptionCards.fixingNothingForYou)
+                    .font(.orbitMeta).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.22))
+            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.35))
         }
+    }
+
+    /// "Being fixed in <title ↗> · <title ↗>": the first task's title is the link, and the rest
+    /// follow after a middot. A task whose id names no task is drawn as plain words rather than as a
+    /// link that could only do nothing.
+    private func fixingLine(_ row: ProjectOpenItemRow) -> AttributedString {
+        var line = AttributedString("\(ExceptionCards.beingFixedIn) ")
+        for (index, task) in ExceptionCards.liveRepairs(row).enumerated() {
+            if index > 0 { line += AttributedString(" · ") }
+            var title = AttributedString("\(task.title) ↗")
+            if let url = ExceptionCards.repairLink(task) {
+                title.link = url
+                title.foregroundColor = .accentColor
+                title.font = .orbitLabel.weight(.semibold)
+            }
+            line += title
+        }
+        return line
+    }
+
+    /// Every door as a quiet link, in one row with Chat about this, while a repair task is live:
+    /// nothing here is the reader's next step, so nothing carries a consequence line (board
+    /// card-ui-polish ①, D1 = A; web `project-open-item-quiet-row`).
+    @ViewBuilder private func quietRow(_ row: ProjectOpenItemRow) -> some View {
+        FlowLayout(spacing: 14) {
+            if !isPause {
+                ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID,
+                                               quiet: true), id: \.action) { cardPress in
+                    if let make = makePress(cardPress, row: row) {
+                        Button(action: make) {
+                            Text(cardPress.label)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.tint)
+                        .disabled(sending)
+                    }
+                }
+            } else if pressable(row) {
+                Button { press(row) } label: { Text(ExceptionCards.resume) }
+                    .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
+                    .disabled(sending)
+            }
+            Button {
+                PlatformHaptics.tap()
+                console.startOwnerItemReply(row, isPause: isPause)
+            } label: {
+                Text(Approvals.chatAction)
+            }
+            .buttonStyle(.plain)
+            .font(.orbitLabel)
+            .foregroundStyle(.tint)
+            .disabled(sending)
+            if !isPause && ExceptionCards.markable(row) {
+                markHandledButton()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One door and the line that says what pressing it does. On a phone the line goes UNDER the
@@ -5499,20 +6262,20 @@ struct PromotionReceiptTarget: Identifiable {
 }
 
 private struct OpenPromotionReviewKey: EnvironmentKey {
-    static let defaultValue: (String) -> Void = { _ in }
+    static let defaultValue = EquatableAction<String>(id: "default") { _ in }
 }
 
 private struct OpenPromotionReceiptKey: EnvironmentKey {
-    static let defaultValue: (ProjectPromotionView) -> Void = { _ in }
+    static let defaultValue = EquatableAction<ProjectPromotionView>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
-    var openPromotionReview: (String) -> Void {
+    var openPromotionReview: EquatableAction<String> {
         get { self[OpenPromotionReviewKey.self] }
         set { self[OpenPromotionReviewKey.self] = newValue }
     }
 
-    var openPromotionReceipt: (ProjectPromotionView) -> Void {
+    var openPromotionReceipt: EquatableAction<ProjectPromotionView> {
         get { self[OpenPromotionReceiptKey.self] }
         set { self[OpenPromotionReceiptKey.self] = newValue }
     }
@@ -5715,7 +6478,7 @@ struct PromotionReviewSheet: View {
         }
     }
 
-    /// C: the receipt — and, for a merge the Automatic setting made, how to take it back.
+    /// C: the receipt — and, for a merge Orbit made by itself, how to take it back.
     private func merged(_ view: ProjectPromotionView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CardRow(label: "Commit", value: PromotionCards.mergedLine(view))

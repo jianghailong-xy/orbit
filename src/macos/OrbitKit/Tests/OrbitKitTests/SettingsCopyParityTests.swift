@@ -20,6 +20,8 @@ import XCTest
 final class SettingsCopyParityTests: XCTestCase {
 
     private static let general = "src/web/src/pages/settings/GeneralPage.tsx"
+    /// Since Model routing (Providers), Route by tier and Optimize For are on the web's Model routing page.
+    private static let modelRouting = "src/web/src/pages/settings/ModelRoutingPage.tsx"
     private static let notifications = "src/web/src/pages/settings/NotificationsPage.tsx"
     private static let appearance = "src/web/src/pages/settings/AppearancePage.tsx"
     private static let profile = "src/web/src/pages/ProfilePage.tsx"
@@ -31,9 +33,12 @@ final class SettingsCopyParityTests: XCTestCase {
     private static let accessTokenTable = "src/web/src/components/AccessTokenTable.tsx"
     private static let accessTokenWords = "src/web/src/lib/accessTokens.ts"
     private static let settingsNav = "src/web/src/components/settings/SettingsLayout.tsx"
-    /// Since Settings search (s6), the Personal pages' nav labels and every row's title and description
-    /// live here; the pages and the nav draw them from it (`S.<anchor>.title`, `PERSONAL_PAGES`).
+    /// Since Settings search (s6), the Personal pages' nav labels live here; the nav draws them from it
+    /// (`PERSONAL_PAGES`).
     private static let settingsIndex = "src/web/src/pages/settings/settingsIndex.ts"
+    /// Every row's title and description (`PERSONAL_SETTINGS`), which the pages draw (`S.<anchor>.title`). Moved to
+    /// shared so the server can name a row too (docs/settings-from-conversation-design.md §6).
+    private static let settingsRows = "src/shared/src/settingsIndex.ts"
     private static let keyCards = "src/web/src/components/ProviderKeyCards.tsx"
     private static let pools = "src/web/src/components/AccountPools.tsx"
     private static let engineNames = "src/shared/src/providerEngines.ts"
@@ -81,14 +86,19 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(try web(Self.appearance), "<SettingsHeader title=\"\(SettingsHome.title(.appearance))\"",
                    in: Self.appearance)
         XCTAssertEqual(SessionSettings.title(.orchestration), "Session orchestration")
-        // The nav draws the Personal rows from PERSONAL_PAGES, which names them.
-        assertSays(try web(Self.settingsNav), "{PERSONAL_PAGES.map((page) => (", in: Self.settingsNav)
+        // The nav draws the Personal rows from PERSONAL_PAGES, which names them. A filter may sit in
+        // front of the map (Storage shows only with Drive), so pin the source and the map, not the filter.
+        let nav = try web(Self.settingsNav)
+        assertSays(nav, "{PERSONAL_PAGES", in: Self.settingsNav)
+        assertSays(nav, ".map((page) => (", in: Self.settingsNav)
         let index = try web(Self.settingsIndex)
         assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))' },",
                    in: Self.settingsIndex)
         assertSays(index, "{ path: '/settings/access-tokens', label: '\(SettingsHome.title(.accessTokens))' },",
                    in: Self.settingsIndex)
-        for row in [SettingsHome.Row.general, .profile, .terminals] {
+        // Terminals has no row on the web or the Apple clients: an approved terminal lives on its
+        // machine's page (docs/mocks/terminals-on-machine-page).
+        for row in [SettingsHome.Row.general, .storage, .sandboxes, .profile] {
             assertSays(index, "label: '\(SettingsHome.title(row))' },", in: Self.settingsIndex)
         }
         // Profile's Change password opens a dialog whose title is the page's name.
@@ -104,11 +114,11 @@ final class SettingsCopyParityTests: XCTestCase {
         for anchor in ["notifySessionFinished", "notifyAgentMessage"] {
             assertSays(page, "title={S.\(anchor).title} description={S.\(anchor).description}", in: Self.notifications)
         }
-        let index = try web(Self.settingsIndex)
+        let index = try web(Self.settingsRows)
         assertSays(index, "'notifySessionFinished', '/settings/notifications', '\(SettingsCopy.sessionFinished)', '\(SettingsCopy.sessionFinishedHint)',",
-                   in: Self.settingsIndex)
+                   in: Self.settingsRows)
         assertSays(index, "'notifyAgentMessage', '/settings/notifications', '\(SettingsCopy.agentMessage)', '\(SettingsCopy.agentMessageHint)',",
-                   in: Self.settingsIndex)
+                   in: Self.settingsRows)
     }
 
     /// Default permission: the web General page's mode, whose full hint (the row's tooltip there; the
@@ -122,20 +132,19 @@ final class SettingsCopyParityTests: XCTestCase {
         let page = try web(Self.general)
         // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
         assertSays(page, "title={S.enableOrchestration.title}", in: Self.general)
-        assertSays(try web(Self.settingsIndex), "'enableOrchestration', '/settings/general', '\(SettingsCopy.letSessionsOrchestrate)',", in: Self.settingsIndex)
+        assertSays(try web(Self.settingsRows), "'enableOrchestration', '/settings/general', '\(SettingsCopy.letSessionsOrchestrate)',", in: Self.settingsRows)
         assertSays(page, "full: '\(SettingsCopy.letSessionsOrchestrateHint)',", in: Self.general)
     }
 
-    /// Smart model selection: the web General page's switch, with its title and full hint.
+    /// Route by tier: the web Model routing page's switch, with its title and full hint.
     func testSmartModelSelectionSaysWhatTheWebPageSays() throws {
-        let page = try web(Self.general)
+        let page = try web(Self.modelRouting)
         // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.modelRouting.title}", in: Self.general)
-        assertSays(try web(Self.settingsIndex), "'modelRouting', '/settings/general', '\(SettingsCopy.smartModelSelection)',", in: Self.settingsIndex)
-        assertSays(page, "full: \"\(SettingsCopy.smartModelSelectionHint)\",", in: Self.general)
-        assertSays(page, "checked={prefs.modelRouting === true}", in: Self.general)
-        assertSays(page, "save.mutate({ modelRouting: v })", in: Self.general)
-        XCTAssertEqual(SessionSettings.title(.modelRouting), SettingsCopy.smartModelSelection)
+        assertSays(page, "title={S.modelRouting.title}", in: Self.modelRouting)
+        assertSays(try web(Self.settingsRows), "'modelRouting', '/settings/providers/routing', '\(SettingsCopy.smartModelSelection)',", in: Self.settingsRows)
+        assertSays(page, "full: \"\(SettingsCopy.smartModelSelectionHint)\",", in: Self.modelRouting)
+        assertSays(page, "checked={prefs.modelRouting !== false}", in: Self.modelRouting)
+        assertSays(page, "save.mutate({ modelRouting: v })", in: Self.modelRouting)
     }
 
     /// Session recaps (0418): the web General page's switch, with its title and full hint — the same
@@ -144,7 +153,7 @@ final class SettingsCopyParityTests: XCTestCase {
         let page = try web(Self.general)
         // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
         assertSays(page, "title={S.recaps.title}", in: Self.general)
-        assertSays(try web(Self.settingsIndex), "'recaps', '/settings/general', '\(SettingsCopy.sessionRecaps)',", in: Self.settingsIndex)
+        assertSays(try web(Self.settingsRows), "'recaps', '/settings/general', '\(SettingsCopy.sessionRecaps)',", in: Self.settingsRows)
         assertSays(page, "full: '\(SettingsCopy.sessionRecapsHint)',", in: Self.general)
         assertSays(page, "checked={prefs.recaps ?? true}", in: Self.general)
         assertSays(page, "save.mutate({ recaps: v })", in: Self.general)
@@ -155,8 +164,8 @@ final class SettingsCopyParityTests: XCTestCase {
     func testTheNameFieldSaysWhatTheProfilePageSays() throws {
         // The row's title is settingsIndex.ts's; its caption stays NAME_CAPTION on the Profile page.
         assertSays(try web(Self.profile), "title={S.name.title} description={NAME_CAPTION}", in: Self.profile)
-        assertSays(try web(Self.settingsIndex), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)'),",
-                   in: Self.settingsIndex)
+        assertSays(try web(Self.settingsRows), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)'),",
+                   in: Self.settingsRows)
     }
 
     /// The photo's two actions and the line under the name read the same on the web Profile page.
@@ -252,7 +261,15 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.allScopes))';", in: Self.accessTokenWords)
         assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.readScopes))';", in: Self.accessTokenWords)
         assertSays(words, "[`${group.resource}: read & write`]", in: Self.accessTokenWords)
-        assertSays(words, "}).join(' · ');", in: Self.accessTokenWords)
+        // Files and Notifications (b2cd7e7ee5, 50efbb7f28) are held to the web's words too: the Files group, the
+        // Notifications part after the resources, and both inside Read & write.
+        assertSays(words, "export const FILES_SCOPE = '\(AccessTokensList.filesScope)';", in: Self.accessTokenWords)
+        assertSays(words, "export const NOTIFY_SCOPE = '\(AccessTokensList.notifyScope)';", in: Self.accessTokenWords)
+        assertSays(words, "const FILES_GROUP = { resource: '\(AccessTokensList.filesGroup.resource)', read: FILES_SCOPE, write: FILES_SCOPE };",
+                   in: Self.accessTokenWords)
+        assertSays(words, "}).concat(scopes.includes(NOTIFY_SCOPE) ? ['\(AccessTokensList.scopeSummary([AccessTokensList.notifyScope]))'] : []).join(' · ');",
+                   in: Self.accessTokenWords)
+        XCTAssertEqual(AccessTokensList.scopeSummary(["tasks:read", "drive", "notify"]), "Tasks: read · Drive: read & write · Notifications: send")
         assertSays(words, "export const NEVER_EXPIRES = '\(AccessTokensList.neverExpires)';", in: Self.accessTokenWords)
         assertSays(words, "return 'in less than an hour';", in: Self.accessTokenWords)
         assertSays(words, "hours === 1 ? 'in 1 hour' : `in ${hours} hours`", in: Self.accessTokenWords)
@@ -276,8 +293,8 @@ final class SettingsCopyParityTests: XCTestCase {
     func testMachinesAndModelssSectionsSayWhatTheWebPageSays() throws {
         XCTAssertEqual(MachinesAndModels.subtitle, "Where your agents run, and whose model quota they spend.")
         assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(MachinesAndModels.machines)\"", in: Self.settingsNav)
-        // iOS Settings' Machines and Providers rows are the web nav's two groups, by name.
-        XCTAssertEqual(SettingsHome.title(.machines), MachinesAndModels.machines)
+        // iOS Settings' Machines group and Providers row are the web nav's two groups, by name.
+        XCTAssertEqual(SettingsHome.header(.machines), MachinesAndModels.machines)
         assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(SettingsHome.title(.providers))\"", in: Self.settingsNav)
         XCTAssertEqual(MachinesAndModels.machinesDetail,
                        "Subscriptions signed in here are spent only by sessions on that machine.")
@@ -330,12 +347,13 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(shared, ProviderEngines.names.map { "[AgentProvider.\($0.engine.uppercased())]: '\($0.name)'," }
                        .joined(separator: " "),
                    in: Self.engineNames)
-        // A machine's sign-in names the engines it signs in as the web's sign-in does — Cursor CLI by the
-        // shared table's name, which the web reads from it rather than writing it out.
-        let names = LoginEngine.allCases.filter { $0 != .cursor }.map { "\($0.rawValue): '\($0.displayName)'" }
-            .joined(separator: ", ") + ", cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],"
+        // A machine's sign-in names the engines it signs in as the web's sign-in does — Cursor CLI and Grok Build
+        // by the shared table's name, which the web reads from it rather than writing it out.
+        let names = LoginEngine.allCases.filter { $0 != .cursor && $0 != .grok }.map { "\($0.rawValue): '\($0.displayName)'" }
+            .joined(separator: ", ") + ", cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR], grok: ENGINE_CLI_NAMES[AgentProvider.GROK],"
         assertSays(try web("src/web/src/components/RunnerSignIn.tsx"), names, in: "src/web/src/components/RunnerSignIn.tsx")
         XCTAssertEqual(LoginEngine.cursor.displayName, ProviderEngines.cliName("cursor"))
+        XCTAssertEqual(LoginEngine.grok.displayName, ProviderEngines.cliName("grok"))
         // A key keeps the name its owner gave it, a Gemini key's too.
         XCTAssertEqual(MachinesAndModels.keyLabel("Gemini", presetSlug: "gemini"), "Gemini")
     }

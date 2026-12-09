@@ -3,6 +3,7 @@ import type {
   ProjectIntegrationView,
   ProjectOpenItemRow,
   ProjectOpenItemsView,
+  ProjectStartRequest,
   ProjectStartSettingKey,
   ProjectStartSettings,
   StartProjectRequestBody,
@@ -34,11 +35,23 @@ export const NOT_STARTED = 'Not started';
 export const START_DONE_WHEN = 'Done when';
 export const START_PLAN = 'Plan';
 export const START_HOW_IT_RUNS = 'How it runs';
+
+/** The one line a start request with no line draws in place of the line and the landing check (ruling D1). */
+export const START_NO_LINE = 'Lands on the project’s branch when a task commits';
 /** The link under the plan, to the tasks it names. */
 export const START_VIEW_TASKS = 'View tasks ›';
 /** Beside it, while the plan is drawn as levels: the project page's task graph, full screen. */
 export const START_TASK_GRAPH = 'Task graph';
+/** Along the foot of the one-column preview of a plan too big to draw whole, which is one press. */
+export const START_OPEN_WHOLE_GRAPH = 'Open the whole graph ⤢';
 export const START_PROJECT_ACTION = 'Start the project';
+/** The conversation's preview of the card, in iOS's words (`ApprovalReviewLayout`): the project
+ *  and its tally, and the press that opens the whole card — only to look, once Start is dead. */
+export function startPreviewSummary(title: string, criteria: number, tasks: number): string {
+  return `${title} · ${criteria} criteria · ${tasks} tasks`;
+}
+export const START_VIEW_DETAILS_AND_ACT = 'View details & act';
+export const START_VIEW_DETAILS = 'View details';
 /** What the armed composer asks for, once "Chat about this" has handed the reply to it. */
 export const START_CHAT_PLACEHOLDER = 'What should change before it starts?';
 /** The card's header when nobody asked — the owner's own Start… — and, after it, when the project
@@ -115,8 +128,7 @@ export function startBarCaption(input: {
 /**
  * Whether the project has been started — its `started_at`, off the project read — or null for a
  * read that does not say. Started is the one fact the three settlement cards turn on: an unstarted
- * project is asked by the start card, a started one by the confirmation cards. Automatic
- * (`coordinatorEnabled`) no longer says it: it is how a started project runs, not whether it does.
+ * project is asked by the start card, a started one by the confirmation cards.
  */
 export function projectStarted(project: { startedAt?: string | null }): boolean | null {
   return project.startedAt === undefined ? null : project.startedAt !== null;
@@ -151,7 +163,6 @@ export type SettlementQuestion = 'START' | 'CRITERIA_CHANGE' | 'CONFIRMATION';
 
 export const RUN_TASKS_LAND_ON = 'Tasks land on';
 export const RUN_EXECUTION = 'Execution';
-export const RUN_INTEGRATION = 'Integration';
 export const RUN_LINE_PROJECT_BRANCH = 'A project branch';
 export const RUN_LINE_PROJECT_BRANCH_HINT =
   'Recommended when tasks depend on each other: they land here first and are checked together.';
@@ -266,8 +277,12 @@ export function runDeliveryNeedsMainLine(main: string = DEFAULT_MAIN_BRANCH): st
 export function runLineMainHintAgentPush(main: string = DEFAULT_MAIN_BRANCH): string {
   return `For a single task or an urgent fix. The agent pushes each task’s work to ${main} itself.`;
 }
-export const RUN_AUTOMATIC = 'Automatic';
-/** What Automatic means, on a project branch: the coordinator runs the project, merges included. */
+/** How it runs' row for the coordinator: every project is Automatic, so the row has no switch, only
+ *  the sentence under it — the one place the page says what the coordinator does. */
+export const RUN_COORDINATOR = 'Coordinator';
+/** How it runs' summary headline for a project with no repository: its work lands nowhere. */
+export const RUN_NOT_CODE = 'Not code';
+/** What the coordinator does, on a project branch: it runs the project, merges included. */
 export const RUN_AUTOMATIC_HINT_PROJECT_BRANCH =
   'The coordinator runs it for you: it decides when each task is done, handles conflicts and '
   + 'failed checks, and merges the branch into main once the merge check passes — with a receipt '
@@ -278,41 +293,9 @@ export const RUN_AUTOMATIC_HINT_MAIN =
   'The coordinator runs it for you: it decides when each task is done and handles conflicts and '
   + 'failed checks. Merging into main always asks you — to skip that card, choose “The agent pushes '
   + 'it” under Delivery. The criteria and anything irreversible stay yours.';
-export const RUN_SWITCH_ON = 'On';
-export const RUN_SWITCH_OFF = 'Off';
 export const RUN_AT_MOST = 'At most';
-export const RUN_MERGE_CHECK = 'Merge check';
-export const RUN_MERGE_CHECK_HINT =
-  'Runs before merging into main.';
-export function runMergeCheckHint(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Runs before merging into ${main}.`;
-}
-/** The merge check while the agent pushes its own work: Orbit runs nothing, the agent runs it. */
-export function runMergeCheckHintAgentPush(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Run by the agent before it pushes, on its work rebased onto ${main}. Orbit doesn’t run it.`;
-}
-export const RUN_MERGE_CHECK_PLACEHOLDER = 'No check — work lands once it rebases cleanly';
-/** The check's budget, under the command: the seconds it may run before the landing is stopped. An
- *  empty box is the one-hour default the platform runs a check with no budget on. */
-export const RUN_MERGE_CHECK_TIMEOUT = 'Times out after';
-export const RUN_MERGE_CHECK_TIMEOUT_UNIT = 'seconds';
-export const RUN_MERGE_CHECK_TIMEOUT_HINT =
-  'How long the check may run on the combined tree before the landing is stopped. '
-  + 'One hour unless set — leave the box empty for that.';
-/** The merge check's row on the start card, folded to its value, and what an empty one means. */
-export const RUN_MERGE_CHECK_SET = 'Set';
-export const RUN_MERGE_CHECK_NONE = 'None';
-export const RUN_MERGE_CHECK_NONE_SAYS = 'Work lands once it rebases cleanly.';
-/** Said under an empty merge check while Automatic would merge the branch into main unchecked. */
-export const RUN_NO_MERGE_CHECK_WARNING =
-  'No merge check: with Automatic on, the branch merges into main with nothing run on the '
-  + 'combined tree.';
-export function runNoMergeCheckWarning(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `No merge check: with Automatic on, the branch merges into ${main} with nothing run on the `
-    + 'combined tree.';
-}
 
-/** The Automatic sentence for the line chosen: the merge half follows the line, and names the
+/** The coordinator's sentence for the line chosen: the merge half follows the line, and names the
  *  project's main branch — the two constants above, for a project on main. */
 export function runAutomaticHint(
   line: ProjectStartSettings['line'],
@@ -338,8 +321,8 @@ export function runAutomaticHintMainNoDelivery(main: string = DEFAULT_MAIN_BRANC
     + 'never merges by itself. The criteria and anything irreversible stay yours.';
 }
 
-/** The start card's one sentence under the switch: who decides what, for the line and merge check
- *  chosen. What still comes to the owner is the list beneath it (`startComesToYou`). */
+/** The start card's sentence its How it runs opens with: who decides what, for the line and merge
+ *  check chosen. What still comes to the owner is the list beneath it (`startComesToYou`). */
 export const RUN_AUTOMATIC_ON_CHECKED =
   'The coordinator decides when each task is done and merges into main once the merge check '
   + 'passes — with a receipt you can revert.';
@@ -348,21 +331,17 @@ export const RUN_AUTOMATIC_ON_UNCHECKED =
   + 'you can revert.';
 export const RUN_AUTOMATIC_ON_MAIN =
   'The coordinator decides when each task is done. Each merge into main still asks you.';
-export const RUN_AUTOMATIC_OFF = 'You decide when each task is done and when the branch goes into main.';
-export const RUN_AUTOMATIC_OFF_MAIN = 'You decide when each task is done, and each merge into main asks you.';
+/** …and for a request that named no line, which decides nothing about where work lands. */
+export const RUN_AUTOMATIC_ON_NO_LINE = 'The coordinator decides when each task is done.';
 
-/** The five above, said of the project's main branch. */
+/** The four above, said of the project's main branch. */
 export function runAutomaticSays(
-  automatic: boolean,
-  line: ProjectStartSettings['line'],
+  /** `null`: the request named no line, so nothing is decided about where work lands and no sentence names a branch. */
+  line: ProjectStartSettings['line'] | null,
   hasMergeCheck: boolean,
   main: string = DEFAULT_MAIN_BRANCH,
 ): string {
-  if (!automatic) {
-    return line === 'MAIN'
-      ? `You decide when each task is done, and each merge into ${main} asks you.`
-      : `You decide when each task is done and when the branch goes into ${main}.`;
-  }
+  if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;
   if (line === 'MAIN') return `The coordinator decides when each task is done. Each merge into ${main} still asks you.`;
   return hasMergeCheck
     ? `The coordinator decides when each task is done and merges into ${main} once the merge check `
@@ -371,21 +350,20 @@ export function runAutomaticSays(
       + 'you can revert.';
 }
 
-/** The start card's sentence under the switch for a project whose agent pushes its own work (§10.5
- *  O-L2): no merge into main asks anybody, because Orbit merges nothing there. */
-export function runAutomaticSaysAgentPush(automatic: boolean, main: string = DEFAULT_MAIN_BRANCH): string {
-  return `${automatic ? 'The coordinator decides' : 'You decide'} when each task is done. The agent `
-    + `pushes each task’s work to ${main} itself.`;
+/** The start card's sentence for a project whose agent pushes its own work (§10.5 O-L2): no merge
+ *  into main asks anybody, because Orbit merges nothing there. */
+export function runAutomaticSaysAgentPush(main: string = DEFAULT_MAIN_BRANCH): string {
+  return `The coordinator decides when each task is done. The agent pushes each task’s work to ${main} itself.`;
 }
 
-/** How it runs' Automatic sentence for the same project: the merging half is the agent's. */
+/** How it runs' Coordinator sentence for the same project: the merging half is the agent's. */
 export function runAutomaticHintAgentPush(main: string = DEFAULT_MAIN_BRANCH): string {
   return 'The coordinator runs it for you: it decides when each task is done and handles failed tasks '
     + `and work not seen on ${main}. The agent pushes each task’s work to ${main} itself. The criteria `
     + 'and anything irreversible stay yours.';
 }
 
-/** Said under the switch when Automatic is on and the project has no coordinator to run it yet:
+/** Said under the start card's opening sentence when the project has no coordinator to run it yet:
  *  the start opens one (`POST /projects/:id/start`). */
 export const START_OPENS_COORDINATOR =
   'This project has no coordinator yet. Orbit opens one where its tasks run when it starts.';
@@ -393,33 +371,21 @@ export const START_OPENS_COORDINATOR =
 // ── The words: what still comes to the owner ─────────────────────────────────────────────────
 
 export const START_COMES_TO_YOU = 'Comes to you';
-export const START_DECIDE_DONE = 'Whether each task is done';
 export const START_YOU_CONFIRM = 'you confirm it';
-export const START_PROBLEMS = 'Problems along the way';
-export const START_PROBLEMS_DETAIL = 'conflicts, failed checks';
-export const START_MERGING_INTO_MAIN = 'Merging the branch into main';
 export const START_EACH_MERGE_INTO_MAIN = 'Each merge into main';
-/** The two above, said of the project's main branch. */
-export function startMergingInto(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Merging the branch into ${main}`;
-}
+/** The one above, said of the project's main branch. */
 export function startEachMergeInto(main: string = DEFAULT_MAIN_BRANCH): string {
   return `Each merge into ${main}`;
 }
 export const START_CRITERIA_CHANGES = 'Any change to the criteria';
-
-/** "11 reviews": the evidence the owner decides on when Automatic is off. */
-export function startReviews(count: number): string {
-  return `${count} ${count === 1 ? 'review' : 'reviews'}`;
-}
 
 /** More tasks the owner confirms than one list should name. */
 export function startTasksYouConfirm(count: number): string {
   return `${count} tasks you confirm`;
 }
 
-/** "Problems it can’t resolve within 2 h": what reaches the owner of an Automatic project, after the
- *  project's escalation window. */
+/** "Problems it can’t resolve within 2 h": what reaches the owner, after the project's escalation
+ *  window. */
 export function startProblemsUnresolved(within: string): string {
   return `Problems it can’t resolve within ${within}`;
 }
@@ -436,23 +402,18 @@ export interface StartComesToYouItem {
 }
 
 /**
- * What still comes to the owner once the project starts with these settings — the consequence of
- * the Automatic switch, listed rather than described, so flipping it shows what it costs.
+ * What still comes to the owner once the project starts with these settings, listed rather than
+ * described.
  *
  * Read off the settings and the plan's own tasks, by the rules the server runs: an OWNER_CONFIRMED
- * task is always the owner's to confirm; with Automatic off every EVIDENCE_JUDGMENT task's evidence
- * comes to them, and so does every problem (nothing is handed to the coordinator); a branch merges
- * into main on the owner's word unless Automatic is on, and a project that lands directly on main
- * never merges by itself; with Automatic on, a problem reaches the owner only after the project's
- * escalation window. Criteria are always the owner's.
+ * task is always the owner's to confirm; a project that lands directly on main never merges by
+ * itself; a problem reaches the owner only after the project's escalation window. Criteria are
+ * always the owner's.
  */
 export function startComesToYou(input: {
-  automatic: boolean;
-  line: ProjectStartSettings['line'];
+  line: ProjectStartSettings['line'] | null;
   /** The plan's OWNER_CONFIRMED tasks, by the order line's label and their title. */
   ownerConfirmed: ReadonlyArray<{ label: string; title: string }>;
-  /** How many of its tasks are settled by a judgment of their evidence. */
-  evidenceJudged: number;
   escalationSeconds: number;
   /** The project's main branch, as the list names it. */
   main?: string;
@@ -462,56 +423,33 @@ export function startComesToYou(input: {
   const confirms: StartComesToYouItem[] = input.ownerConfirmed.length > 3
     ? [{ text: startTasksYouConfirm(input.ownerConfirmed.length), detail: null }]
     : input.ownerConfirmed.map((task) => ({ text: `${task.label} · ${task.title}`, detail: START_YOU_CONFIRM }));
-  // An agent that pushes its own work to main asks nobody to merge it (O-L2): no merge comes to the
-  // owner on that line.
-  const merges: StartComesToYouItem[] = input.line === 'MAIN'
-    ? input.deliveryMode === 'AGENT_PUSH' ? [] : [{ text: startEachMergeInto(input.main), detail: null }]
-    : input.automatic ? [] : [{ text: startMergingInto(input.main), detail: null }];
-  const criteria = { text: START_CRITERIA_CHANGES, detail: null };
-  if (input.automatic) {
-    return [
-      ...confirms,
-      ...merges,
-      criteria,
-      { text: startProblemsUnresolved(startWithin(input.escalationSeconds)), detail: null },
-    ];
-  }
+  // Only a main line's merges ask the owner. An agent that pushes its own work to main asks nobody
+  // to merge it (O-L2), and a request with no line decides nothing about merging.
+  const merges: StartComesToYouItem[] = input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'
+    ? [{ text: startEachMergeInto(input.main), detail: null }]
+    : [];
   return [
-    { text: START_DECIDE_DONE, detail: input.evidenceJudged > 0 ? startReviews(input.evidenceJudged) : null },
     ...confirms,
-    { text: START_PROBLEMS, detail: START_PROBLEMS_DETAIL },
     ...merges,
-    criteria,
+    { text: START_CRITERIA_CHANGES, detail: null },
+    { text: startProblemsUnresolved(startWithin(input.escalationSeconds)), detail: null },
   ];
 }
 
 // ── The words: the footnote under How it runs ────────────────────────────────────────────────
 
-export const START_AUTOMATIC_BY_DEFAULT = 'Automatic is on by default';
-export const START_COORDINATOR_SUGGESTED_OFF = 'the coordinator suggested off';
-export const START_REST_SUGGESTED = 'The rest is the coordinator’s suggestion.';
+export const START_SETTINGS_SUGGESTED = 'These settings are the coordinator’s suggestion.';
+export const START_CHANGE_THEM_LATER = 'You can change any of them later on the project page.';
 export const START_CHANGE_LATER = 'You can change any of these later on the project page.';
 
-/** Whose settings these are, and that they can change: Automatic is the owner's default whatever a
- *  coordinator suggested, and the rest is the coordinator's suggestion when one asked. */
-export function startHowItRunsNote(asked: boolean, suggestedOff: boolean): string {
-  const automatic = suggestedOff
-    ? `${START_AUTOMATIC_BY_DEFAULT} (${START_COORDINATOR_SUGGESTED_OFF}).`
-    : `${START_AUTOMATIC_BY_DEFAULT}.`;
-  return [automatic, ...(asked ? [START_REST_SUGGESTED] : []), START_CHANGE_LATER].join(' ');
+/** Whose settings these are, and that they can change: the coordinator's suggestion when one asked. */
+export function startHowItRunsNote(asked: boolean): string {
+  return asked ? `${START_SETTINGS_SUGGESTED} ${START_CHANGE_THEM_LATER}` : START_CHANGE_LATER;
 }
 
 /** The words after the number box: "At most [3] tasks at a time". */
 export function runTasksAtATime(count: number | null): string {
   return `${count === 1 ? 'task' : 'tasks'} at a time`;
-}
-
-/** Whether the merge check row is the amber one: Automatic on a project branch with nothing to run
- *  on the combined tree before the branch merges into main — the ready check's own warning. */
-export function runMergeCheckMissing(
-  settings: Pick<ProjectStartSettings, 'line' | 'automatic' | 'mergeCheckCommand'>,
-): boolean {
-  return settings.automatic && settings.line === 'PROJECT_BRANCH' && !settings.mergeCheckCommand?.trim();
 }
 
 // ── The words: the project page ──────────────────────────────────────────────────────────────
@@ -530,26 +468,27 @@ export const START_ROW_NOT_ASKED = 'not asked yet';
  *  find the start card, which the conversation scrolls to once it is drawn. */
 export const START_PROJECT_INTENT = 'start-project';
 
-/** A line as a sentence names it, mid-sentence: "a project branch", "directly into main". */
+/** A line as a sentence names it, mid-sentence: "a project branch", "directly into main". It takes a
+ *  line that was named: a request with none names none (`START_NO_LINE`), never "a project branch". */
 export function runLineInSentence(
-  line: ProjectStartSettings['line'],
+  line: NonNullable<ProjectStartSettings['line']>,
   main: string = DEFAULT_MAIN_BRANCH,
 ): string {
   return line === 'MAIN' ? `directly into ${main}` : 'a project branch';
 }
 
 /** The request's row under its title: who asked, and what it suggests — "The coordinator asked · a
- *  project branch · Automatic on · at most 3 at a time". Directly into the main branch the start
+ *  project branch · at most 3 at a time". Directly into the main branch the start
  *  opens with (`startMainBranch`), which a page holding no integration read takes from the
- *  suggestion alone. */
+ *  suggestion alone. A request that names no line says so in the start card's own sentence:
+ *  "The coordinator asked · Lands on the project’s branch when a task commits · …". */
 export function startRequestSummary(
   settings: ProjectStartSettings,
   main: string = mainBranchName(settings.upstreamRef),
 ): string {
   return [
     START_ROW_ASKED,
-    runLineInSentence(settings.line, main),
-    `${RUN_AUTOMATIC} ${settings.automatic ? 'on' : 'off'}`,
+    settings.line ? runLineInSentence(settings.line, main) : START_NO_LINE,
     `at most ${settings.maxConcurrentTasks} at a time`,
   ].join(' · ');
 }
@@ -561,8 +500,6 @@ export const RUN_LINE_SUGGESTED = 'the coordinator suggests';
 
 /** "How it runs", once the project is started: the settings the start card set, in one block. */
 export const RUN_APPLIES_FROM_NEXT_TASK = 'applies from the next task';
-export const RUN_ESCALATE_AFTER = 'Escalate after';
-export const RUN_ESCALATE_HINT = 'Items the coordinator hasn’t handled by then come to you.';
 export const RUN_SAVE = 'Save';
 /** What a Save the doors did not take says, over the door's own message. */
 export const RUN_NOT_SAVED = 'These settings were not saved';
@@ -601,12 +538,27 @@ export const RUN_SUMMARY_NO_MERGE_CHECK = 'no merge check';
 /** What a setting that is not what the coordinator suggested says when it is pointed at. */
 export const RUN_SETTING_DIFFERS = 'Not what the coordinator suggested';
 
-/** A project branch as a line names it: without `refs/heads/`, and `project/<id>` down to the first
- *  five characters of the id, which is how a reader tells two of them apart. */
+/** A project branch as a line names it: without `refs/heads/`. A readable name
+ *  (`project/<title slug>-<8 characters>`) is shown whole; only the old bare-id form,
+ *  `project/<public id>`, is cut down to the first five characters of the id, which is how a reader
+ *  tells two of those apart. */
 export function shortBranch(ref: string): string {
   const name = ref.replace(/^refs\/heads\//u, '');
-  const project = /^project\/(.{6,})$/u.exec(name);
+  const project = /^project\/([0-9A-Za-z]{20,})$/u.exec(name);
   return project ? `project/${project[1]!.slice(0, 5)}…` : name;
+}
+
+/** The project branch a start card names, without `refs/heads/`: the one the request names, else
+ *  the server's default for the project (`defaultProjectBranchName`), else — from a server that
+ *  predates that field — `project/<project id>`, the name such a server gave it. */
+export function startCardBranch(
+  request: Pick<ProjectStartRequest, 'settings' | 'defaultProjectBranchName'>,
+  projectId: string,
+): string {
+  const ref = request.settings.projectBranchName
+    ?? request.defaultProjectBranchName
+    ?? `refs/heads/project/${projectId}`;
+  return ref.replace(/^refs\/heads\//u, '');
 }
 
 /** One setting of the one-line summary, and whether it is not what the start was asked for. */
@@ -616,9 +568,10 @@ export interface RunSettingsPart {
   differs: boolean;
 }
 
-/** The settings a start left the project with, in card order: the line, Automatic, concurrency and
- *  the merge check — "project/34Wvw… · Automatic on · 3 tasks at a time · merge check set". Directly
- *  into the main branch the start recorded, main when it recorded none. */
+/** The settings a start left the project with, in card order: the line, concurrency and the merge
+ *  check — "project/34Wvw… · 3 tasks at a time · merge check set". Directly into the main branch the
+ *  start recorded, main when it recorded none. A record from before every project was Automatic may
+ *  still say `automatic`; it is not drawn. */
 export function runSettingsParts(
   settings: ProjectStartSettings,
   differs: readonly ProjectStartSettingKey[] = [],
@@ -633,7 +586,6 @@ export function runSettingsParts(
           ? shortBranch(settings.projectBranchName)
           : RUN_LINE_PROJECT_BRANCH,
     },
-    { key: 'automatic', text: `${RUN_AUTOMATIC} ${settings.automatic ? 'on' : 'off'}` },
     { key: 'maxConcurrentTasks', text: `${tasks} ${runTasksAtATime(tasks)}` },
     {
       key: 'mergeCheckCommand',
@@ -819,20 +771,6 @@ export function criteriaChangeSummary(changes: {
   ].filter(Boolean).join(', ');
 }
 
-/**
- * Where a press on the change card leaves what it confirmed — "1 new, 1 stricter" — for the receipt
- * of that confirmation, under the seal it signed. Kept by this window only: once a set is confirmed
- * nothing is left changed, so the confirmation read cannot say it afterwards, and a receipt drawn
- * on another device or after a reload says the seal and the count without it.
- */
-export const confirmedChangesKey = (projectId: string, digest: string) =>
-  ['project', projectId, 'confirmed-changes', digest] as const;
-
-/** The current window's receipt summary, kept on the project so the transcript reader can observe
- * it while the confirmation digest changes from the old seal to the one just confirmed. */
-export const confirmedChangesProjectKey = (projectId: string) =>
-  ['project', projectId, 'confirmed-changes'] as const;
-
 // ── The write ────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -848,3 +786,8 @@ export const startProject = (
     method: 'POST',
     body,
   });
+
+/** A task set to start by hand (`autoRunWhenReady: false`), as its project-page row says it: the
+ *  Project started card's words for the same tasks ("1 task is set to start by hand, …",
+ *  ProjectStartedCard `projectStartedHeldLead`). */
+export const PROJECT_TASK_STARTS_BY_HAND = 'set to start by hand';

@@ -377,14 +377,15 @@ final class LandingObservationTests: XCTestCase {
         assertSays(web, "return deliveredSha ? `${words} · ${deliveredSha.slice(0, 7)}` : words;", "and its commit")
         assertSays(web, "return { text: waitingToBeSeenOn(branches.upstreamRef ?? 'main', integration.deliveredSha), "
                        + "color: 'default' };", "on the project's main branch, in the plain tone")
-        assertSays(web, "'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',",
+        // FIXING (revision 42) is in Pending landing at both ends (`ProjectPage.integratingStates`).
+        assertSays(web, "'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'FIXING', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',",
                    "in Pending landing")
     }
 
     // MARK: - Delivery (§10.5 O-L1/O-L2)
 
     private func settings(_ line: IntegrationLine) -> ProjectStartSettings {
-        ProjectStartSettings(line: line, projectBranchName: nil, upstreamRef: "refs/heads/main", automatic: true,
+        ProjectStartSettings(line: line, projectBranchName: nil, upstreamRef: "refs/heads/main",
                              maxConcurrentTasks: 2, mergeCheckCommand: nil)
     }
 
@@ -412,8 +413,7 @@ final class LandingObservationTests: XCTestCase {
     func testTheAgentsWayChangesWhatTheStartCardSays() {
         var draft = StartSettingsDraft(settings(.main), standing: standing(.platform))
         XCTAssertFalse(draft.agentPushes)
-        XCTAssertEqual(draft.automaticSays, RunSettings.automaticSays(automatic: true, line: .main,
-                                                                     hasMergeCheck: false, main: "main"))
+        XCTAssertEqual(draft.automaticSays, RunSettings.automaticSays(line: .main, hasMergeCheck: false, main: "main"))
         XCTAssertEqual(draft.deliveryHint,
                        "The agent doesn’t push to main: Orbit lands its branch once the work is accepted.")
 
@@ -421,19 +421,10 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertTrue(draft.agentPushes)
         XCTAssertEqual(draft.automaticSays,
                        "The coordinator decides when each task is done. The agent pushes each task’s work to main itself.")
-        draft.automatic = false
-        XCTAssertEqual(draft.automaticSays,
-                       "You decide when each task is done. The agent pushes each task’s work to main itself.")
         XCTAssertEqual(draft.deliveryHint, "No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.")
-        // The merge check is the agent's to run while it pushes (owner decision 2026-11-10).
-        XCTAssertEqual(draft.mergeCheckHint,
-                       "Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.")
-        draft.deliveryMode = .platform
-        XCTAssertEqual(draft.mergeCheckHint, RunSettings.mergeCheckHint("main"))
-        draft.deliveryMode = .agentPush
 
         let merges = { (mode: DeliveryMode) in
-            StartProject.comesToYou(automatic: true, line: .main, ownerConfirmed: [], evidenceJudged: 0,
+            StartProject.comesToYou(line: .main, ownerConfirmed: [],
                                     escalationSeconds: 7_200, main: "main", deliveryMode: mode).map(\.text)
         }
         XCTAssertTrue(merges(.platform).contains("Each merge into main"))
@@ -529,13 +520,6 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(RunSettings.automaticHint(standing(nil, line: .projectBranch), main: "main"),
                        RunSettings.automaticHint(.projectBranch))
 
-        // The merge check's hint follows the delivery.
-        XCTAssertEqual(RunSettings.mergeCheckHint(pushing, main: "main"),
-                       "Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.")
-        XCTAssertEqual(RunSettings.mergeCheckHint(standing(.platform), main: "main"), RunSettings.mergeCheckHint("main"))
-        XCTAssertEqual(RunSettings.mergeCheckHint(standing(.agentPush, line: .projectBranch), main: "main"),
-                       RunSettings.mergeCheckHint("main"), "off main the agent does not push")
-
         let encoded = try JSONEncoder().encode(UpdateProjectIntegrationRequest(line: .projectBranch, deliveryMode: .platform))
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: String])
         XCTAssertEqual(sent, ["line": "PROJECT_BRANCH", "deliveryMode": "PLATFORM"])
@@ -584,20 +568,17 @@ final class LandingObservationTests: XCTestCase {
     }
 
     /// The asking card says why it asks only when every fact is read and true: READY, a main line,
-    /// Orbit's way, Automatic on.
+    /// Orbit's way. Every project is Automatic, so no switch is read.
     func testTheAskingCardSaysWhyOnlyWhenEveryFactSaysSo() {
         let ready = candidate(.ready)
-        XCTAssertEqual(PromotionCards.askReason(ready, line: .main, deliveryMode: .platform, automatic: true),
-                       "Asks you because this project lands directly on feature/v1.1.1, where Automatic never merges by itself.")
-        XCTAssertNil(PromotionCards.askReason(candidate(.checking), line: .main, deliveryMode: .platform, automatic: true))
-        XCTAssertNil(PromotionCards.askReason(ready, line: .projectBranch, deliveryMode: .platform, automatic: true))
-        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: .agentPush, automatic: true))
-        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: .platform, automatic: false))
-        XCTAssertNil(PromotionCards.askReason(ready, line: nil, deliveryMode: .platform, automatic: true), "line not read")
-        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: nil, automatic: true), "delivery not read")
-        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: .platform, automatic: nil),
-                     "Automatic not read")
-        XCTAssertNil(PromotionCards.askReason(nil, line: .main, deliveryMode: .platform, automatic: true))
+        XCTAssertEqual(PromotionCards.askReason(ready, line: .main, deliveryMode: .platform),
+                       "Asks you because this project lands directly on feature/v1.1.1, where no merge happens by itself.")
+        XCTAssertNil(PromotionCards.askReason(candidate(.checking), line: .main, deliveryMode: .platform))
+        XCTAssertNil(PromotionCards.askReason(ready, line: .projectBranch, deliveryMode: .platform))
+        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: .agentPush))
+        XCTAssertNil(PromotionCards.askReason(ready, line: nil, deliveryMode: .platform), "line not read")
+        XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: nil), "delivery not read")
+        XCTAssertNil(PromotionCards.askReason(nil, line: .main, deliveryMode: .platform))
         XCTAssertEqual(PromotionCards.letAgentPushInstead, "Let the agent push instead…")
     }
 
@@ -611,9 +592,8 @@ final class LandingObservationTests: XCTestCase {
         assertSays(web, "return `\(RunSettings.deliveryAgentPushHint(Self.main))`;", "what the agent's way means")
         assertSays(web, RunSettings.deliveryNeedsMainLine(Self.main), "why the agent's way is not offered")
         assertSays(web, "return `\(RunSettings.lineMainHintAgentPush(Self.main))`;", "Directly into main's hint")
-        assertSays(web, RunSettings.automaticHintAgentPush(Self.main), "How it runs' Automatic sentence")
-        assertSays(web, RunSettings.automaticHintMainNoDelivery(Self.main), "Automatic's sentence with no Delivery row")
-        assertSays(web, "return `\(RunSettings.mergeCheckHintAgentPush(Self.main))`;", "the merge check while the agent pushes")
+        assertSays(web, RunSettings.automaticHintAgentPush(Self.main), "How it runs' Coordinator sentence")
+        assertSays(web, RunSettings.automaticHintMainNoDelivery(Self.main), "the Coordinator sentence with no Delivery row")
         assertSays(web, "return `\(RunSettings.agentPushConfirmTitle(Self.main))`;", "the switch's question")
         assertSays(web, "return `\(RunSettings.agentPushConfirmBody(Self.main))`;", "what the switch leaves standing")
         assertSays(web, "export const RUN_AGENT_PUSH_CONFIRM = '\(RunSettings.agentPushConfirm)';", "the switch's press")
@@ -622,12 +602,11 @@ final class LandingObservationTests: XCTestCase {
         assertSays(card, "return `\(PromotionCards.askReason(Self.main))`;", "why the merge card asks")
         assertSays(card, "export const LET_THE_AGENT_PUSH_INSTEAD = '\(PromotionCards.letAgentPushInstead)';",
                    "the press under it")
-        let says = RunSettings.automaticSaysAgentPush(automatic: true, main: Self.main)
-        let tail = String(says.dropFirst("The coordinator decides".count))
-        assertSays(web, "`${automatic ? 'The coordinator decides' : 'You decide'}\(tail)`;", "the start card's sentence")
-        XCTAssertEqual(RunSettings.automaticSaysAgentPush(automatic: false, main: Self.main), "You decide\(tail)")
-        assertSays(web, "? input.deliveryMode === 'AGENT_PUSH' ? [] : [{ text: startEachMergeInto(input.main), detail: null }]",
+        // Every project is Automatic: both ends say only the coordinator's half.
+        assertSays(web, "return `\(RunSettings.automaticSaysAgentPush(main: Self.main))`;", "the start card's sentence")
+        assertSays(web, "input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'",
                    "no merge comes to the owner while the agent pushes")
+        assertSays(web, "? [{ text: startEachMergeInto(input.main), detail: null }]", "a main line's merges do")
         let settings = try self.web(Self.runSettings)
         assertSays(settings, "return draft.line === 'MAIN' ? draft.deliveryMode : 'PLATFORM';",
                    "the agent pushes only on a main line")

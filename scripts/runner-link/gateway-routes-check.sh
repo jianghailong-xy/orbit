@@ -9,6 +9,9 @@
 #   1. gateway/nginx.conf loads on --image (nginx:alpine) and on --old-image (nginx:1.25-alpine), an nginx older than
 #      the 1.27.3 the routes need: a deployment keeps the nginx:alpine it first pulled. With the directory mounted it
 #      loads on --image, and --old-image refuses it (which is why docs/self-hosting.md asks for the version).
+#      With gateway/internal-listener/ and a throwaway self-signed certificate mounted instead, both images load it, and
+#      the same server answers on 443 with TLS, over HTTP/1.1. With the runner link's server rendered beside it, both
+#      load it, and only the link's name reaches the link's route.
 #   2. Without the directory, every request reaches the first apiserver, as with one apiserver: the viewer streams too.
 #   3. With it, N apiservers (3 unless --apiservers): each session's stream, each session's guest stream and each public
 #      link's streams reach the same apiserver every time; the sessions and links spread over all of them; link tokens
@@ -45,7 +48,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$n" =~ ^[2-9]$ ]] || { echo "--apiservers is 2 to 9" >&2; exit 2; }
 [[ "$hold" =~ ^[0-9]+$ ]] || { echo "--hold is a number of seconds" >&2; exit 2; }
-for tool in docker curl; do command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }; done
+for tool in docker curl openssl; do command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }; done
 
 project="orbit-link-routes-check-$$"
 work="$(mktemp -d)"
@@ -59,6 +62,8 @@ cleanup() {
     echo "kept: docker compose -p $project --project-directory $work -f $work/compose.yml down"
   else
     dc down -v --remove-orphans >/dev/null 2>&1 || true
+    docker rm -f "$project-tls" >/dev/null 2>&1 || true
+    docker network rm "$project-tls" >/dev/null 2>&1 || true
     rm -rf "$work"
   fi
 }
@@ -85,6 +90,64 @@ if out="$(loads "$old_image" "${spread_mount[@]}")"; then
   fail "$old_image loads gateway/several-apiservers/, which needs 1.27.3"
 else
   ok "$old_image refuses gateway/several-apiservers/: $(grep -m1 emerg <<<"$out")"
+fi
+
+# The internal TLS listener (gateway/internal-listener/README.md): a deployment mounts the directory and its certificate.
+mkdir "$work/tls"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=orbit.test \
+  -keyout "$work/tls/privkey.pem" -out "$work/tls/fullchain.pem" 2>/dev/null
+internal_mount=(-v "$repo/gateway/internal-listener:/etc/nginx/internal-listener:ro" -v "$work/tls:/etc/nginx/internal-tls:ro")
+for img in "$image" "$old_image"; do
+  if out="$(loads "$img" "${internal_mount[@]}")"; then
+    ok "$img loads it with gateway/internal-listener/"
+  else
+    fail "$img refuses it with gateway/internal-listener/: $out"
+  fi
+done
+tls_gateway="$project-tls"
+docker run -d --name "$tls_gateway" -p 127.0.0.1::443 -v "$repo/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+  "${internal_mount[@]}" "$image" >/dev/null
+tls_port="$(docker port "$tls_gateway" 443/tcp | sed 's/.*://')"
+answer="$(curl -sk --retry 10 --retry-delay 1 --retry-all-errors --max-time 5 -w '%{http_version}' "https://127.0.0.1:$tls_port/healthz" || true)"
+docker rm -f "$tls_gateway" >/dev/null
+if [ "$answer" = "ok
+1.1" ]; then
+  ok "the server answers /healthz on the internal listener, over HTTP/1.1"
+else
+  fail "the internal listener answered /healthz with: $answer"
+fi
+
+# The runner link's server beside it (http/link.conf.example, rendered as a deployment renders it): both images load
+# it; the web name, and a name nobody configured, still reach the web server, and the link's name reaches the link
+# gateway's route, which answers 502 here, where no link gateway runs.
+mkdir -p "$work/internal-listener"
+cp -r "$repo/gateway/internal-listener/server" "$work/internal-listener/"
+mkdir "$work/internal-listener/http"
+sed 's/__LINK_HOST__/link.orbit.test/g' "$repo/gateway/internal-listener/http/link.conf.example" > "$work/internal-listener/http/link.conf"
+link_mount=(-v "$work/internal-listener:/etc/nginx/internal-listener:ro" -v "$work/tls:/etc/nginx/internal-tls:ro")
+for img in "$image" "$old_image"; do
+  if out="$(loads "$img" "${link_mount[@]}")"; then
+    ok "$img loads it with the runner link's server on the internal listener"
+  else
+    fail "$img refuses the runner link's server on the internal listener: $out"
+  fi
+done
+# On a network of its own, so Docker's DNS answers the gateway's resolver (that no link-gateway runs) at once.
+docker network create "$tls_gateway" >/dev/null
+docker run -d --name "$tls_gateway" --network "$tls_gateway" -p 127.0.0.1::443 \
+  -v "$repo/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro" "${link_mount[@]}" "$image" >/dev/null
+tls_port="$(docker port "$tls_gateway" 443/tcp | sed 's/.*://')"
+by_name() {
+  curl -sk --retry 10 --retry-delay 1 --retry-all-errors --max-time 5 -o /dev/null -w '%{http_code}' \
+    --resolve "$1:$tls_port:127.0.0.1" "https://$1:$tls_port/healthz" || true
+}
+web="$(by_name orbit.test)" other="$(by_name other.orbit.test)" link="$(by_name link.orbit.test)"
+docker rm -f "$tls_gateway" >/dev/null
+docker network rm "$tls_gateway" >/dev/null
+if [ "$web $other $link" = "200 200 502" ]; then
+  ok "by name on the internal listener: the web name and any other reach the web server, the link's name the link gateway"
+else
+  fail "by name on the internal listener, web/other/link answered $web $other $link (want 200 200 502)"
 fi
 
 # --- The stand-ins. ---------------------------------------------------------------------------------------------------

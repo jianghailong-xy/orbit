@@ -1,0 +1,8 @@
+2026-12-05T23:56:23Z
+sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run
+2606:4700:3036::ac43:8a9d orbitd.io
+2606:4700:3033::6815:83e orbitd.io
+dns ok in .054132378s
+https://orbitd.io -> HTTP 200 in 0.134151s
+https://github.com -> HTTP 200 in 0.054104s
+blocked 10.66.0.2:22 not connected (as the sandbox policy requires)

@@ -23,8 +23,8 @@ extension View {
 }
 
 /// Settings' own stack: the list at its root, and each page it opens as a frame of
-/// `NavState.settingsPath` — the `SettingsPage`s; from Machines a machine's record and its engine
-/// and name pages, and from Providers a pool's page. A form row pushes with its
+/// `NavState.settingsPath` — the `SettingsPage`s; from the Machines group a machine's record and its
+/// engine and name pages, and from Providers a pool's page. A form row pushes with its
 /// `NavigationLink` value; a list row inside a page pushes through `AppModel.push`, which lands here
 /// while the sheet is up.
 struct SettingsSheet: View {
@@ -49,6 +49,8 @@ struct SettingsSheet: View {
                         case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
                         case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+                        // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
+                        case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
                         default:                          EmptyView()
                         }
                     }
@@ -77,15 +79,18 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
+        // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
+        case .storage:        DriveStoragePage()
+        case .sandboxes:      SandboxesSettingsPage()
         case .profile:        ProfileSettingsPage()
         case .github:         GithubSettingsPage()
         case .sharedLinks:    SharedLinksSettingsPage()
         case .accessTokens:   AccessTokensSettingsPage()
-        case .terminals:      TerminalsSettingsPage()
-        // The Machines & models page in its two halves, as the web's Settings nav has Machines and Providers.
-        case .machines:       RunnersListView(rowNavigation: .push, part: .machines)
+        // The Machines & models page's pools half, as the web's Settings nav has Providers; the machines
+        // are the list's own Machines group.
         case .providers:      RunnersListView(rowNavigation: .push, part: .providers)
         case .changePassword: ChangePasswordPage()
+        case .modelRouting:   ModelRoutingPage()
         }
     }
 }
@@ -102,6 +107,10 @@ struct SettingsHomeView: View {
     /// This device's own answer to "may Orbit alert you" — nil until asked.
     @State private var alertsAllowed: Bool?
     @State private var confirmingSignOut = false
+    /// Delete Account: asked first, then the request under way, then why it failed if it did.
+    @State private var confirmingDelete = false
+    @State private var deletingAccount = false
+    @State private var deleteFailure: String?
     /// The avatar and name are the page's title while they are on screen; the bar names the page
     /// once they have scrolled under it.
     @State private var headerScrolledAway = false
@@ -113,15 +122,25 @@ struct SettingsHomeView: View {
             header
             if alertsAllowed == false { alertsOffCard }
             ForEach(SettingsHome.Group.allCases, id: \.self) { group in
-                Section {
-                    ForEach(SettingsHome.rows(group), id: \.self) { row in
-                        self.row(row)
+                if group == .machines {
+                    SettingsMachinesSection()
+                } else {
+                    Section {
+                        // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
+                        ForEach(SettingsHome.rows(group).filter { row in
+                            if row == .storage { return model.drive?.shown == true }
+                            if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                            return true
+                        }, id: \.self) { row in
+                            self.row(row)
+                        }
+                    } header: {
+                        if let header = SettingsHome.header(group) { SettingsHeader(header) }
                     }
-                } header: {
-                    if let header = SettingsHome.header(group) { SettingsHeader(header) }
                 }
             }
             signOutSection
+            deleteAccountSection
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -136,6 +155,19 @@ struct SettingsHomeView: View {
             Button(SettingsCopy.signOut, role: .destructive) { model.logout() }
             Button(SharePanelCopy.cancel, role: .cancel) {}
         }
+        // Deleting the account (App Store Review Guideline 5.1.1(v)) says what it does before it is done.
+        .orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {
+            Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }
+            Button(SharePanelCopy.cancel, role: .cancel) {}
+        } message: {
+            Text(SettingsCopy.deleteAccountMessage)
+        }
+        .alert(SettingsCopy.deleteAccountFailed, isPresented: Binding(
+            get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteFailure ?? "")
+        }
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
         }
@@ -146,21 +178,26 @@ struct SettingsHomeView: View {
             Task { await model.savePreferences(UpdatePreferencesRequest(theme: value)) }
         }
         .onAppear(perform: seed)
-        // Each row's value is its own read, so they are asked for side by side. Machines' and Providers'
-        // are what their pages' Needs you holds: the machines, and the pools — a Codex one of the
+        // Each row's value is its own read, so they are asked for side by side. The Machines group's count
+        // and Providers' value are what Needs you holds: the machines, and the pools — a Codex one of the
         // account's own with its people and keys, which say whether it can run.
         .task { alertsAllowed = await model.notifications.alertsAllowed() }
         .task { await model.runners?.load() }
         .task { await model.agents?.reloadPools() }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.sharedPools?.load() }
+        .task { await model.drive?.loadUsage() }
+        .task(id: model.user?.sandboxesAvailable) {
+            if model.user?.sandboxesAvailable == true { await model.sandboxes?.load() }
+        }
         .task(id: MachinesAndModelsLists.codexPoolIDs(model)) {
             for id in MachinesAndModelsLists.codexPoolIDs(model) { await model.sharedPools?.loadAccess(id) }
         }
         .task { await model.sharedLinks?.load() }
         .task { await model.accessTokens?.load() }
-        .task { await model.terminals?.load() }
         .task { await model.loadGithub() }
+        // The terminals asking to be approved count toward Machines & models' row too.
+        .task { await model.ownerRequests?.loadTerminalRequests() }
         // Back from the system's Settings, where the card sends you: say what it is now.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -231,31 +268,32 @@ struct SettingsHomeView: View {
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
             } label: { label }
-        case .machines, .providers:
-            NavigationLink(value: NavNode.settingsPage(row == .machines ? .machines : .providers)) {
+        case .providers:
+            NavigationLink(value: NavNode.settingsPage(.providers)) {
                 LabeledContent {
-                    if let value = row == .machines ? machinesValue : providersValue {
+                    if let value = providersValue {
                         // What needs a person is said in amber, as the mock's row says it.
                         Text(value.text)
                             .foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)
                     }
                 } label: { label }
             }
-        case .general, .notifications, .profile, .sharedLinks, .accessTokens, .terminals, .github:
+        case .sandboxes:
+            NavigationLink(value: NavNode.settingsPage(.sandboxes)) {
+                LabeledContent {
+                    if let value = sandboxesValue {
+                        Text(value.text)
+                            .foregroundStyle(value.active ? RunnerInk.green : Color.secondary)
+                    }
+                } label: { label }
+            }
+        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
                 NavigationLink(value: NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
                 }
             }
         }
-    }
-
-    /// Only an answer the server gave — never the empty list a model starts with: how many of the
-    /// machines' lines the page's Needs you holds, or with none how many machines are online.
-    private var machinesValue: (text: String, needsYou: Bool)? {
-        guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
-        let needsYou = MachinesAndModelsLists(model).attention.filter(\.isMachine).count
-        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
     }
 
     /// How many pools the Providers page's Needs you holds, once every list has answered; nothing else.
@@ -266,6 +304,12 @@ struct SettingsHomeView: View {
         return (text, true)
     }
 
+    /// Settings → Sandboxes row value: "Off" when disabled, active running/queued count in green, else nil.
+    private var sandboxesValue: (text: String, active: Bool)? {
+        AccountSandboxes.homeRowValue(enabled: model.user?.preferences?.sandboxesOn ?? true,
+                                      rows: model.sandboxes?.loadedSandboxes)
+    }
+
     private func value(of row: SettingsHome.Row) -> String? {
         switch row {
         case .notifications:
@@ -274,12 +318,39 @@ struct SettingsHomeView: View {
             return model.sharedLinks?.activeCount.map(SettingsHome.sharedLinksValue)
         case .accessTokens:
             return model.accessTokens?.activeCount.map(SettingsHome.accessTokensValue)
-        case .terminals:
-            return model.terminals?.count.map { Terminals.settingsValue(count: $0) }
         case .github:
             return SettingsHome.githubValue(model.github)
+        case .storage:
+            return model.drive?.usage.map { DriveLogic.storageSize($0.totalBytes) }
         default:
             return nil
+        }
+    }
+
+    /// Delete Account, last and apart from Sign out: the account and everything in it, for good.
+    private var deleteAccountSection: some View {
+        Section {
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label {
+                    Text(deletingAccount ? SettingsCopy.deletingAccount : SettingsCopy.deleteAccount)
+                } icon: {
+                    if deletingAccount {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "person.crop.circle.badge.xmark").foregroundStyle(Color.red)
+                    }
+                }
+            }
+            .disabled(deletingAccount)
+        }
+    }
+
+    private func deleteAccount() {
+        deletingAccount = true
+        Task {
+            let failure = await model.deleteAccount()
+            deletingAccount = false
+            deleteFailure = failure
         }
     }
 
@@ -314,6 +385,81 @@ private struct EditBadge: View {
             .frame(width: 30, height: 30)
             .background(Color(uiColor: .systemGray5), in: Circle())
             .overlay(Circle().strokeBorder(Color(uiColor: .systemGroupedBackground), lineWidth: 2))
+    }
+}
+
+/// Settings' Machines group (owner, 2026-11-25): every machine, in the Machines & models page's order
+/// and drawn as its rows are, each opening its own record on Settings' stack — one tap from the list,
+/// where a Machines row and its page made it two — then Add machine. The header says what the old
+/// row did: how many of the machines' lines need a person, or with none how many are online. The
+/// managed runner's setup card leads the group while the server offers it, as it leads the page.
+/// Terminals waiting on approval sit in a Needs you section just above it — where the Settings-only
+/// Machines page had them, and where a terminal's push opens Settings (`AppModel.openTerminalRequests`).
+private struct SettingsMachinesSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var addingRunner = false
+    @State private var terminalNow = Date()
+
+    var body: some View {
+        let runners = model.runners
+        let status = model.managedRunner?.status
+        let managedID = model.managedRunner?.display == nil ? nil : status?.runnerId
+        let onboarding = runners?.loadState.hasLoaded == true
+            ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0)
+            : nil
+        let terminals = Terminals.liveRequests(MachinesAndModelsLists(model).terminalRequests, now: terminalNow)
+        if !terminals.isEmpty {
+            MachinesAndModelsNeedsYouSection(items: [], terminals: terminals, ownerRequests: model.ownerRequests,
+                                             lit: model.terminalRequestToLight, onSaid: { model.showToast($0) },
+                                             open: { _ in })
+        }
+        Section {
+            if let onboarding {
+                ManagedRunnerBanner(display: onboarding, runnerID: status?.runnerId,
+                                    confirmsSetup: ManagedRunnerLogic.confirmsSetup(
+                                        runnerCount: runners?.runners.count ?? 0,
+                                        workspaceCount: model.agents?.items.count ?? 0)) { id in
+                    Task { await model.runners?.load() }
+                    model.push(.runnerDetail(runnerID: id))
+                }
+            }
+            ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
+                let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status)
+                NavigationLink(value: NavNode.runnerDetail(runnerID: r.id)) {
+                    RunnerRow(runner: r, workspaces: runners?.agents(forRunner: r.id) ?? [],
+                              latestVersion: runners?.latestVersion, managed: managed,
+                              isManaged: RunnerPageFormat.isManaged(r, managedRunnerID: managedID),
+                              updateAvailable: managed != nil && ManagedRunnerUpdateLogic.showsDot(status))
+                }
+            }
+            Button { addingRunner = true } label: {
+                Label(MachinesAndModels.addMachine, systemImage: "plus")
+            }
+            .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
+        } header: {
+            HStack(alignment: .firstTextBaseline) {
+                SettingsHeader(MachinesAndModels.machines)
+                Spacer(minLength: 8)
+                if let value = machinesValue {
+                    // What needs a person is said in amber, as the old row said it.
+                    Text(value.text)
+                        .font(.subheadline)
+                        .foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)
+                        .textCase(nil)
+                }
+            }
+        }
+        .modifier(TerminalRequestsCurrent(now: $terminalNow))
+    }
+
+    /// Only an answer the server gave — never the empty list a model starts with: how many of the
+    /// machines' lines the page's Needs you holds, or with none how many machines are online.
+    private var machinesValue: (text: String, needsYou: Bool)? {
+        guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
+        // A machine's own lines and the terminals waiting on its approval; a pool's lines are Providers'.
+        let lists = MachinesAndModelsLists(model)
+        let needsYou = lists.attention.filter(\.isMachine).count + Terminals.liveRequests(lists.terminalRequests).count
+        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
     }
 }
 
@@ -713,7 +859,7 @@ private struct AvatarCropView: View {
 
 // MARK: - Sessions
 
-/// The account's five session settings, which the list's Sessions row opens (`SessionSettings`): each
+/// The account's session settings, which the list's Sessions row opens (`SessionSettings`): each
 /// in a section of its own with the web's hint as its footer, as the Notifications page below draws
 /// its switches. Each is written the moment it changes, guarded against the value the account
 /// already has, so seeding them never writes.
@@ -723,8 +869,6 @@ private struct SessionSettingsPage: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
-    /// The account's switch for smart model selection. Absent on the server means off.
-    @State private var modelRouting = false
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -743,7 +887,8 @@ private struct SessionSettingsPage: View {
                 switch group {
                 case .row(let row):
                     Section {
-                        control(row)
+                        control(row).settingRow(Self.key(row))
+                        SettingChangedLineView(key: Self.key(row))
                     } footer: {
                         Text(SessionSettings.footer(row))
                     }
@@ -754,6 +899,7 @@ private struct SessionSettingsPage: View {
                 }
             }
         }
+        .settingsAnchorScroll()
         .navigationTitle(SettingsPage.general.title)
         .onAppear(perform: seed)
         .onChange(of: permMode) { _, value in
@@ -765,10 +911,6 @@ private struct SessionSettingsPage: View {
         .onChange(of: orchestration) { _, value in
             guard (model.user?.preferences?.enableOrchestration ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: value)) }
-        }
-        .onChange(of: modelRouting) { _, value in
-            guard (model.user?.preferences?.smartModelSelection ?? false) != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(modelRouting: value)) }
         }
         .onChange(of: promptSuggestions) { _, value in
             guard (model.user?.preferences?.suggestedReplies ?? true) != value else { return }
@@ -796,7 +938,17 @@ private struct SessionSettingsPage: View {
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
     }
 
-    /// A row's own control: the mode is a menu on the row, as the list's Appearance is; the other four
+    /// The preference key a General row writes.
+    private static func key(_ row: SessionSettings.Row) -> String {
+        switch row {
+        case .defaultPermission: return "defaultPermissionMode"
+        case .orchestration:     return "enableOrchestration"
+        case .promptSuggestions: return "promptSuggestions"
+        case .recaps:            return "recaps"
+        }
+    }
+
+    /// A row's own control: the mode is a menu on the row, as the list's Appearance is; the other three
     /// are the account's switches.
     @ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {
         let title = SessionSettings.title(row)
@@ -808,7 +960,6 @@ private struct SessionSettingsPage: View {
                 }
             }
         case .orchestration:     Toggle(title, isOn: $orchestration)
-        case .modelRouting:      Toggle(title, isOn: $modelRouting)
         case .promptSuggestions: Toggle(title, isOn: $promptSuggestions)
         case .recaps:            Toggle(title, isOn: $recaps)
         }
@@ -823,6 +974,8 @@ private struct SessionSettingsPage: View {
         Section {
             Toggle(TranslationCopy.translateConversations, isOn: $translation)
                 .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
+                .settingRow("translationEnabled")
+            SettingChangedLineView(key: "translationEnabled")
             if unavailable {
                 Text(TranslationCopy.unavailable)
                     .font(.orbitLabel)
@@ -833,15 +986,21 @@ private struct SessionSettingsPage: View {
             } label: {
                 LabeledContent(TranslationCopy.yourLanguage, value: SessionTranslation.language(prefs).name)
             }
+            .settingRow("translationLanguage")
+            SettingChangedLineView(key: "translationLanguage")
             NavigationLink {
                 TranslationLanguagePicker(side: .agent)
             } label: {
                 LabeledContent(TranslationCopy.agentsWorkIn, value: SessionTranslation.agentLanguage(prefs).name)
             }
+            .settingRow("translationAgentLanguage")
+            SettingChangedLineView(key: "translationAgentLanguage")
             // Only while translation is on (mark A).
             if translation {
                 Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)
                     .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
+                    .settingRow("translationBilingual")
+                SettingChangedLineView(key: "translationBilingual")
             }
         } header: {
             SettingsHeader(TranslationCopy.title)
@@ -859,6 +1018,8 @@ private struct SessionSettingsPage: View {
         Section {
             Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)
             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
+            .settingRow("promptOptimizer")
+            SettingChangedLineView(key: "promptOptimizer")
             if unavailable {
                 Text(PromptOptimizerCopy.unavailable)
                     .font(.orbitLabel)
@@ -878,7 +1039,6 @@ private struct SessionSettingsPage: View {
         // a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "") ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
-        modelRouting = p?.smartModelSelection ?? false
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true
@@ -962,7 +1122,8 @@ private struct NotificationSettingsPage: View {
             }
 
             Section {
-                Toggle(SettingsCopy.sessionFinished, isOn: $sessionFinished)
+                Toggle(SettingsCopy.sessionFinished, isOn: $sessionFinished).settingRow("notifySessionFinished")
+                SettingChangedLineView(key: "notifySessionFinished")
             } header: {
                 SettingsHeader(SettingsCopy.accountHeader)
             } footer: {
@@ -970,7 +1131,8 @@ private struct NotificationSettingsPage: View {
             }
 
             Section {
-                Toggle(SettingsCopy.agentMessage, isOn: $agentMessage)
+                Toggle(SettingsCopy.agentMessage, isOn: $agentMessage).settingRow("notifyAgentMessage")
+                SettingChangedLineView(key: "notifyAgentMessage")
             } footer: {
                 Text(SettingsCopy.agentMessageHint)
             }
@@ -985,6 +1147,7 @@ private struct NotificationSettingsPage: View {
                 Text(SettingsCopy.alwaysFooter)
             }
         }
+        .settingsAnchorScroll()
         .navigationTitle(SettingsPage.notifications.title)
         .onAppear {
             guard !seeded else { return }
@@ -1121,8 +1284,10 @@ struct AccountPoolSettingsPage: View {
                         let failure = await agents.pausePoolMember(pool, member: member, durationMinutes: minutes)
                         if failure == nil { await model.sharedPools?.loadAccess(pool.id) }
                         return failure
-                    })
+                    },
+                    health: health)
                     .task { await model.sharedPools?.loadAccess(pool.id) }
+                    .task { await model.runners?.loadHealth() }
                     .task(id: page.pool.members.map(\.pausedUntil)) {
                         await refreshAfterPauses(page.pool) {
                             await agents.reloadPools()
@@ -1132,7 +1297,8 @@ struct AccountPoolSettingsPage: View {
             } else {
                 AccountPoolPageView(pool: pool, pause: { member, minutes in
                     await agents.pausePoolMember(pool, member: member, durationMinutes: minutes)
-                })
+                }, health: health)
+                .task { await model.runners?.loadHealth() }
                 .task(id: pool.members.map(\.pausedUntil)) {
                     await refreshAfterPauses(pool) { await agents.reloadPools() }
                 }
@@ -1141,6 +1307,9 @@ struct AccountPoolSettingsPage: View {
             ContentUnavailableView(ProvidersOverview.poolGone, systemImage: "person.3")
         }
     }
+
+    /// The blocked accounts, as the runners model last read them.
+    private var health: AccountHealthRows { model.runners.map(AccountHealthRows.init) ?? AccountHealthRows() }
 
     /// What its people's and keys' presses do, once they are read.
     private func accessActions(_ page: CodexPoolPage) -> PoolAccessActions? {
@@ -1156,11 +1325,12 @@ struct AccountPoolSettingsPage: View {
     }
 }
 
-/// A DeepSeek key's page, read-only: the key as the account's own list last read it, and the balance of
-/// its DeepSeek account — read with the list, and asked of DeepSeek again by Refresh or Retry. Pushed from
-/// Machines & models' API keys, on Settings' stack or the Machines & models section's own.
+/// A DeepSeek key's page: the key as the account's own list last read it, and the balance of its DeepSeek
+/// account — read with the list, and asked of DeepSeek again by Refresh or Retry — with Edit key and Delete
+/// key. Pushed from Machines & models' API keys, on Settings' stack or the Machines & models section's own.
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let providerID: String
 
     var body: some View {
@@ -1174,7 +1344,13 @@ struct ProviderDetailSettingsPage: View {
                                   checkAgain: { await agents.recheckCursorKey(providerID) })
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
-                                    refresh: { await agents.refreshDeepSeekBalance(providerID) })
+                                    refresh: { await agents.refreshDeepSeekBalance(providerID) },
+                                    save: { await agents.updateKey(providerID, $0) },
+                                    delete: {
+                                        if let failure = await agents.deleteKey(providerID) { return failure }
+                                        dismiss()
+                                        return nil
+                                    })
             }
         } else {
             ContentUnavailableView(ProvidersOverview.keyGone, systemImage: "key")
@@ -1198,7 +1374,9 @@ struct SharedPoolSettingsPage: View {
                               exit: { await close(pools, pool, delete: page.mine) },
                               pause: { member, minutes in
                                   await pools.pauseMember(pool, member: member, durationMinutes: minutes)
-                              })
+                              },
+                              health: model.runners.map(AccountHealthRows.init) ?? AccountHealthRows())
+                .task { await model.runners?.loadHealth() }
                 .task(id: page.pool.members.map(\.pausedUntil)) {
                     await refreshAfterPauses(page.pool) { await pools.load() }
                 }
@@ -1547,111 +1725,6 @@ private struct AccessTokensSettingsPage: View {
             show(AccessTokensList.notRevoked(reason))
         } else {
             show(AccessTokensList.revoked)
-        }
-    }
-
-    /// A line over the list's foot for a moment — the app's toast lives under this sheet.
-    private func show(_ text: String) {
-        notice = text
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            if notice == text { notice = nil }
-        }
-    }
-}
-// MARK: - Terminals
-
-/// Settings → Terminals (docs/terminal-session-design.md, "The terminal credential"): every live terminal — its
-/// machine, when it was approved, last used and when it expires — each with Revoke, which asks first. A revoked
-/// terminal leaves the list. Web parity: `TerminalsPage.tsx`; the words are OrbitKit's `Terminals`.
-private struct TerminalsSettingsPage: View {
-    @Environment(AppModel.self) private var model
-
-    @State private var pendingRevoke: Terminal?
-    @State private var notice: String?
-
-    var body: some View {
-        let terminals = model.terminals?.terminals ?? []
-        List {
-            Section {
-                switch LoadFailureLogic.presentation(model.terminals?.loadState ?? ListLoadState(),
-                                                     isEmpty: terminals.isEmpty) {
-                case .loading:
-                    HStack { Spacer(); ProgressView(); Spacer() }
-                case .failed:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(model.terminals?.errorText ?? Terminals.couldNotLoad)
-                            .foregroundStyle(.secondary)
-                        Button(SharePanelCopy.retry) { Task { await model.terminals?.load() } }
-                    }
-                case .empty, .content:
-                    if terminals.isEmpty {
-                        Text(Terminals.empty).foregroundStyle(.secondary)
-                    }
-                    ForEach(terminals) { terminal in
-                        row(terminal)
-                    }
-                }
-            } footer: {
-                Text(Terminals.hint)
-            }
-        }
-        .navigationTitle(Terminals.title)
-        .task { await model.terminals?.load() }
-        .refreshable { await model.terminals?.load() }
-        .orbitConfirmation(Terminals.revokeTitle, isPresented: revokeAsked,
-                           presenting: pendingRevoke) { terminal in
-            Button(Terminals.revoke, role: .destructive) { Task { await revoke(terminal) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
-        } message: { _ in
-            Text(Terminals.revokeDetail)
-        }
-        .overlay(alignment: .bottom) {
-            if let notice {
-                Text(notice)
-                    .font(.orbitListSubtitle.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 24)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.default, value: notice)
-    }
-
-    private var revokeAsked: Binding<Bool> {
-        Binding(get: { pendingRevoke != nil }, set: { if !$0 { pendingRevoke = nil } })
-    }
-
-    private func row(_ terminal: Terminal) -> some View {
-        let now = Date()
-        return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(terminal.machineName)
-                ForEach([Terminals.approvedLine(terminal), Terminals.lastUsedLine(terminal, now: now),
-                         Terminals.expiresLine(terminal, now: now)], id: \.self) { line in
-                    Text(line).font(.orbitListSubtitle).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            Button(Terminals.revoke, role: .destructive) { pendingRevoke = terminal }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(model.terminals?.revokingID == terminal.id)
-                .accessibilityIdentifier("terminal-revoke-\(terminal.id)")
-        }
-        .padding(.vertical, 2)
-        .opacity(model.terminals?.revokingID == terminal.id ? 0.5 : 1)
-    }
-
-    private func revoke(_ terminal: Terminal) async {
-        guard let terminals = model.terminals else { return }
-        if let reason = await terminals.revoke(terminal) {
-            show(Terminals.notRevoked(reason))
-        } else {
-            show(Terminals.revoked)
         }
     }
 

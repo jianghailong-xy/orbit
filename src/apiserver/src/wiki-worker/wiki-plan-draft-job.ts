@@ -70,11 +70,13 @@ import {
   waitForWikiRepoOp,
   wikiRepoFileText,
   wikiRepoStepsCanRun,
+  WikiRepoFolderMoved,
   WikiRepoOpRefused,
   WikiRepoOpWaitTimedOut,
   type WikiRepoOps,
   type WikiRepoOpWake,
   type WikiRepoSnapshotRead,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -135,7 +137,20 @@ export interface WikiPlanFrame {
   materials: WikiPlanMaterials;
   /** What the job read at the sha that the snapshot does not carry: the overview's documents and schema.prisma. */
   texts: Record<string, string>;
+  /**
+   * The folder this frame's snapshot is of changed under the draft, and a read at its tree hash could not be answered
+   * (`WikiRepoFolderMoved`): the frame is never drafted from again, and the next attempt starts over at a new snapshot.
+   */
+  moved?: boolean;
+  /** How many times the draft started over because the folder moved under it. */
+  restarts?: number;
 }
+
+/**
+ * How many times a draft starts over at a new snapshot because the folder moved under it. A folder that moves under the
+ * draft again is being edited faster than a draft is written: the draft ends saying so, rather than being tried again.
+ */
+const WIKI_PLAN_FOLDER_RESTARTS_MAX = 1;
 
 /** The job's report on its wiki_job row (contract `jobs.kindRuns.plan_draft`): the plan job's, and which it is. */
 export interface WikiPlanServerJobReport extends Record<string, unknown> {
@@ -224,6 +239,8 @@ class WikiPlanDraftRun implements WikiPlanRunState {
   private snapshot: WikiPlanSnapshotIndex | null = null;
   /** Whether the space's runner read whole files (`wiki-repo-op-read/v1`), as the last readiness read said. */
   private wholeFile = false;
+  /** The frame the job drafts from, once it is kept on the plan job. */
+  private kept: WikiPlanFrame | null = null;
   private startedAt = new Date();
 
   constructor(private readonly context: WikiJobContext, private readonly deps: WikiPlanDraftJobDeps) {
@@ -431,8 +448,10 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     const { prisma } = this.deps;
     const stored = frameOf(planJob.materials);
     let snapshot = await readWikiRepoSnapshot(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
-    let frame = stored && snapshot && snapshot.sha === stored.sha ? stored : null;
-    if (stored && !frame) {
+    let frame = stored && !stored.moved && snapshot && snapshot.sha === stored.sha ? stored : null;
+    if (stored?.moved) {
+      this.say(`the folder changed under the draft at ${shortWikiHash(stored.sha)}: the draft starts over at a new snapshot`);
+    } else if (stored && !frame) {
       this.say(`the space's snapshot moved from ${shortWikiHash(stored.sha)} to ${snapshot ? shortWikiHash(snapshot.sha) : 'none'}: the draft starts over at it`);
     }
     if (!frame) {
@@ -443,22 +462,31 @@ class WikiPlanDraftRun implements WikiPlanRunState {
         throw new WikiJobInfraError(`the space has no snapshot of its repository yet, and its runner could not take one (${readiness.look}): the draft waits for it`);
       }
       this.snapshot = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex;
+      this.snapshot.defaultBranch = snapshot.defaultBranch;
       this.repo = new WikiPlanRepo(this.snapshot);
       await this.progress({ step: 'materials' });
       const materials = await wikiPlanMaterials(prisma, job.ownerId, job.spaceId, new Date());
       const reads = [...this.repo.overviewFiles(), ...this.repo.schemaFiles()];
       const texts = Object.fromEntries(await this.readTexts(snapshot.sha, reads));
       frame = { sha: snapshot.sha, date: materials.asOf.slice(0, 10), materials, texts };
+      const restarts = (stored?.restarts ?? 0) + (stored?.moved ? 1 : 0);
+      if (restarts > 0) frame.restarts = restarts;
       await saveWikiPlanJobMaterials(prisma, { planJobId: this.planJobId, wikiJobId: job.id, materials: frame as unknown as Record<string, unknown> });
     } else {
       this.snapshot = JSON.parse(snapshot!.index) as WikiPlanSnapshotIndex;
+      this.snapshot.defaultBranch = snapshot!.defaultBranch;
+      // A replay takes no fresh snapshot (freshSnapshot), so how the runner reads is asked here: a whole-file runner
+      // is still asked for whole files.
+      const readiness = await readWikiRepoReadiness(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+      this.wholeFile = readiness.runner?.wholeFile === true;
     }
+    this.kept = frame;
     this.repo = new WikiPlanRepo(this.snapshot!).withTexts(frame.texts);
     this.materials = frame.materials;
     this.spaceTitle = frame.materials.title;
     this.date = frame.date;
     this.sessionsText = await wikiPlanSessionsText(frame.materials, this.deps.sliceMs);
-    this.say(`origin/main ${shortWikiHash(frame.sha)}: ${this.repo.files.length} files, ${this.repo.docFiles().length} documents; `
+    this.say(`origin/${this.repo.defaultBranch} ${shortWikiHash(frame.sha)}: ${this.repo.files.length} files, ${this.repo.docFiles().length} documents; `
       + `materials: ${frame.materials.projects.length} projects, ${frame.materials.sessions.items.length} of ${frame.materials.sessions.total} sessions, ${frame.materials.topics.length} topics.`);
   }
 
@@ -478,7 +506,8 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     const opId = wikiPlanOpId(`wiki-plan-snapshot:${job.id}:${job.attempts}`);
     try {
       if (!(await readWikiRepoOp(prisma, { id: opId, ownerId: job.ownerId }))) {
-        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha: held?.sha ?? null } });
+        const skipSha = await wikiRepoSnapshotSkipSha(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha } });
       }
       const settled = await waitForWikiRepoOp(prisma, {
         id: opId,
@@ -523,6 +552,7 @@ class WikiPlanDraftRun implements WikiPlanRunState {
       });
       for (const path of paths) out.set(path, wikiRepoFileText(files.get(path)));
     } catch (error) {
+      if (error instanceof WikiRepoFolderMoved) await this.folderMoved(sha, error);
       if (error instanceof WikiRepoOpWaitTimedOut) {
         throw new WikiJobInfraError(`a read of the repository at ${shortWikiHash(sha)} did not come back in time: the space's runner is away`);
       }
@@ -532,6 +562,32 @@ class WikiPlanDraftRun implements WikiPlanRunState {
       throw error;
     }
     return out;
+  }
+
+  /**
+   * A read at the frame's tree hash the folder is no longer at (`WikiRepoFolderMoved`): asked again, it fails again, on
+   * this attempt and every later one. So the frame is marked moved and the attempt ends as the platform's, and the next
+   * attempt starts over at a new snapshot — once (WIKI_PLAN_FOLDER_RESTARTS_MAX). A folder that moves under the draft
+   * again ends it, saying why. A read before the frame is kept is at a snapshot just taken: the next attempt takes
+   * another one anyway.
+   */
+  private async folderMoved(sha: string, error: WikiRepoFolderMoved): Promise<never> {
+    const frame = this.kept;
+    if (frame && frame.sha === sha) {
+      if ((frame.restarts ?? 0) >= WIKI_PLAN_FOLDER_RESTARTS_MAX) {
+        this.say(`the folder changed under the draft again, at ${shortWikiHash(sha)}: ${error.message}`
+          + (error.storeError ? `; the runner's store did not keep that snapshot: ${error.storeError}` : ''));
+        throw new WikiPlanStop(error.storeError ? WIKI_PLAN_NO_DRAFT.folderNotKept : WIKI_PLAN_NO_DRAFT.folderMoved);
+      }
+      const { job } = this.context;
+      await saveWikiPlanJobMaterials(this.deps.prisma, {
+        planJobId: this.planJobId,
+        wikiJobId: job.id,
+        materials: { ...frame, moved: true } as unknown as Record<string, unknown>,
+      });
+    }
+    throw new WikiJobInfraError(`the folder changed after the draft's snapshot at ${shortWikiHash(sha)}, so the draft starts over at a new one: ${error.message}`
+      + (error.storeError ? `; the runner's store did not keep that snapshot: ${error.storeError}` : ''));
   }
 
   /** The texts the gate reads to settle a symbol the index does not name: read at the sha before a round is gated. */
@@ -968,7 +1024,10 @@ function frameOf(raw: unknown): WikiPlanFrame | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const frame = raw as Partial<WikiPlanFrame>;
   if (typeof frame.sha !== 'string' || typeof frame.date !== 'string' || !frame.materials || typeof frame.materials !== 'object') return null;
-  return { sha: frame.sha, date: frame.date, materials: frame.materials, texts: (frame.texts ?? {}) as Record<string, string> };
+  const out: WikiPlanFrame = { sha: frame.sha, date: frame.date, materials: frame.materials, texts: (frame.texts ?? {}) as Record<string, string> };
+  if (frame.moved === true) out.moved = true;
+  if (typeof frame.restarts === 'number' && frame.restarts > 0) out.restarts = frame.restarts;
+  return out;
 }
 
 function sameSources(a: readonly string[], b: readonly string[]): boolean {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 import { AgentProvider, PermissionMode, SESSION_SOURCE_PIN_V1 } from '@orbit/shared';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
@@ -15,6 +16,7 @@ import {
   CURSOR_RUNNER_UPGRADE_ERROR,
   DSH_NOT_INSTALLED_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
+  GROK_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
 } from './runner-provider-support';
@@ -75,6 +77,8 @@ function sessions(runnerFacts: { capabilities: string[]; capabilitiesReportedAt:
     permissionMode: engine === AgentProvider.CURSOR ? PermissionMode.ACCEPT_EDITS : PermissionMode.DEFAULT,
     usesRuntimeDefaultModel: true, runtimeSessionId: '55555555-5555-4555-8555-555555555555', numTurns: 3,
     startedAt: new Date(), status: options.status ?? RunStatus.FAILED,
+    // A terminal row carries its release column (session_release_fact_chk).
+    ...(isReleasedStatus(options.status ?? RunStatus.FAILED) ? { finishedAt: new Date() } : {}),
     assignedRunnerId: runner.id, assignedRunner: runner, owner: { preferences: {} },
     workspace: null, cancelRequestedAt: null, completedAt: null, archivedAt: null,
     deletedAt: null, mergeStatus: null, commitStatus: null,
@@ -226,7 +230,7 @@ test('Rollback messages: a queued Cursor CLI session waits with the install noti
   for (const [snapshot, message] of [[NEW_WITHOUT_CLI, CURSOR_NOT_INSTALLED_ERROR], [OLD, CURSOR_RUNNER_UPGRADE_ERROR]] as const) {
     const marks: Array<{ ids: string[]; error: string }> = [];
     const waiting = {
-      id: 'cursor-queued', provider: 'cursor', providerBuiltin: true, engine: 'cursor', ownerId, status: 'PENDING',
+      id: 'cursor-queued', provider: 'cursor', providerBuiltin: true, engine: 'cursor', ownerId, turnState: 'QUEUED', status: 'PENDING',
       model: 'default[]', usesRuntimeDefaultModel: true, runtimeSessionId: 'runtime-cursor', workspace: null,
       assignedRunner: null, cancelRequestedAt: null, error: null, permissionMode: 'acceptEdits', inboxLeaseOwner: null,
       sourceState: 'UNBOUND', allowedTools: [], disallowedTools: [],
@@ -253,7 +257,12 @@ test('Rollback messages: a claim clears the install notice once a runner takes t
   let sql: { values: readonly unknown[] } | undefined;
   const tx = {
     $executeRaw: async () => 0,
-    $queryRaw: async (...args: unknown[]) => { sql = renderRawQuery(args); return []; },
+    $queryRaw: async (...args: unknown[]) => {
+      // Only the claim statement: Run now's pass check (an EXISTS) follows a claim that took nothing.
+      const rendered = renderRawQuery(args);
+      if (rendered.text.includes('UPDATE "session" SET')) sql = rendered;
+      return [];
+    },
   };
   const prisma = {
     session: { findMany: async () => [] },
@@ -274,11 +283,14 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
   assert.equal(OPENCODE_RUNNER_UPGRADE_ERROR, 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first');
   assert.equal(DSH_NOT_INSTALLED_ERROR,
     'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner, or the runner has not reported it yet; install it from the Machines & models page, then try again');
+  assert.equal(GROK_RUNNER_UPGRADE_ERROR, 'Grok Build requires a newer Orbit runner with Grok support');
   assert.equal(CURSOR_RUNNER_UPGRADE_ERROR, 'Cursor CLI requires a newer Orbit runner with Cursor CLI support; update this runner first');
   assert.deepEqual(ADVERTISED_RUNTIMES.map(({ provider, upgradeError }) => [provider, upgradeError]), [
     [AgentProvider.OPENCODE, OPENCODE_RUNNER_UPGRADE_ERROR],
     [AgentProvider.ANTIGRAVITY, ANTIGRAVITY_RUNNER_UPGRADE_ERROR],
     [AgentProvider.DSH, DSH_RUNNER_UPGRADE_ERROR],
+    // 2227's Grok Build, gated the same way.
+    [AgentProvider.GROK, GROK_RUNNER_UPGRADE_ERROR],
     [AgentProvider.CURSOR, CURSOR_RUNNER_UPGRADE_ERROR],
   ]);
 
@@ -289,6 +301,7 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
     'opencode-1': OPENCODE_RUNNER_UPGRADE_ERROR,
     'antigravity-1': ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
     'dsh-1': DSH_RUNNER_UPGRADE_ERROR,
+    'grok-1': GROK_RUNNER_UPGRADE_ERROR,
     'cursor-1': CURSOR_NOT_INSTALLED_ERROR,
   });
 

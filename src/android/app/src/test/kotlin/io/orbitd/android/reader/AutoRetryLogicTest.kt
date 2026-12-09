@@ -57,6 +57,23 @@ class AutoRetryLogicTest {
         assertEquals("Retry now", s.retryNowTitle)
     }
 
+    /** Antigravity's dropped connection (production, 2026-12-04): the card names the runner and its network, says nothing ran,
+     * and words the press-anyway note as the connection (web and OrbitKit parity). */
+    @Test fun aDroppedConnectionNamesTheRunnerAndItsNetwork() {
+        val dropped = AutoRetryNotice("agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe", false, false, false)
+        val armed = state(dropped, retryAt = now + 30_000)
+        assertEquals("Connection dropped", armed.title)
+        assertEquals("The connection from “wikova” to Google broke before the model answered — nothing about your message caused it, " +
+            "and nothing ran. If this keeps happening, check that machine’s proxy or VPN.", armed.body)
+        assertTrue(armed.showsMessage)
+        assertEquals("The connection may still drop — this could fail again.", armed.retryNowNote)
+        val gaveUp = state(dropped, attempts = 3)
+        assertEquals("Auto-retry gave up", gaveUp.title)
+        assertEquals("Tried 3 times — the connection to Google still drops. Check “wikova”’s network, then retry.", gaveUp.body)
+        // Any other provider error keeps the provider's wording.
+        assertEquals("Provider unavailable", state(notice(false), retryAt = now + 30_000).title)
+    }
+
     @Test fun switchedOffCanBePutBack() {
         val s = state(notice(true), attempts = 1)
         assertFalse(s.armed); assertTrue(s.needsYou); assertTrue(s.canArm); assertTrue(s.showsAutoRow)
@@ -143,6 +160,17 @@ class AutoRetryLogicTest {
         assertEquals("Usage limit reached", AutoRetryLogic.quotaWindow("You've hit your usage limit.").first)
     }
 
+    /** A limit on one model, verbatim from a Claude Code session on 2026-12-04 (web `quotaLimitModel`). */
+    @Test fun aModelsOwnLimitIsNamedByTheModel() {
+        val fable = "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, " +
+            "or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."
+        assertTrue(EngineErrors.isUsageLimitErrorText(fable))
+        assertEquals("Fable", EngineErrors.quotaLimitModel(fable))
+        assertNull(EngineErrors.quotaLimitModel("You've hit your weekly limit · resets 1pm (UTC)"))
+        assertEquals("Fable limit reached" to "The Fable quota", AutoRetryLogic.quotaWindow(fable))
+        assertEquals("Fable limit reached", EngineErrors.autoRetryTitle(true, fable))
+    }
+
     @Test fun theProviderErrorLadderThenGivesUp() {
         assertEquals(now + 30_000, EngineErrors.apiErrorRetryAt(0, now) { 0.0 })
         assertEquals(now + 120_000, EngineErrors.apiErrorRetryAt(1, now) { 0.0 })
@@ -164,5 +192,10 @@ class AutoRetryLogicTest {
             "more credits or try again at Aug 9th, 2026 1:26 PM.", berlin(2026, 8, 12, 14, 0)))
         assertNull(EngineErrors.parseQuotaResetAt("resets 6:20pm (Mars/Olympus)", now))
         assertNull(EngineErrors.parseQuotaResetAt(null, now))
+        assertEquals(now + (40 * 60 + 27) * 1000L,
+            EngineErrors.parseQuotaResetAt("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.", now))
+        assertEquals(now + 40_000L,
+            EngineErrors.parseQuotaResetAt("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Details: [retryDelay:40s]", now))
+        assertNull(EngineErrors.parseQuotaResetAt("Individual quota reached. Resets in 500ms.", now))
     }
 }

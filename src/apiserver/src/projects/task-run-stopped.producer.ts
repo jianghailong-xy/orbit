@@ -1,29 +1,34 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, RunStatus, TaskStatus } from '@prisma/client';
+import { Prisma, TaskStatus } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { sessionWakeSourceSql } from '../sessions/task-work-carrier';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { CoordinatorDeliveryService, type CoordinatorDeliveryOutcome } from './coordinator-delivery.service';
-import { type WakeFact, taskRunStoppedFact } from './coordinator-wake';
+import { type WakeFact, taskRunIdleFact, taskRunStoppedFact } from './coordinator-wake';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
 import { isDerivedUuid } from './project-dispatch-identity';
 import { SESSION_ENDING_SELECT, sessionHasEnded } from './project-open-item';
+import { runLastWords } from './run-last-words';
+import { findIdleRuns } from './task-run-idle';
 
 /** The project disappeared between the committed read and the wake's authorization. */
 export const RUN_STOPPED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
-
-/** The same refusal, about the same column, its siblings spell this way. */
-export const RUN_STOPPED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
-/** How much of what the run said last is copied into the message. */
-const LAST_WORDS_LIMIT = 1_200;
 
 /**
  * What ended, which is what names one stop: a turn somebody delivered, as `/turn-complete` reports
  * it, or a turn the engine started itself, which never gets there and is known by its `TURN_END`.
  */
 export type RunStop = { turnId: string } | { engineTurnEndSeq: number };
+
+/**
+ * ORBIT_RUN_STOPPED_WAKE=off stops this producer on the replica: no TASK_RUN_STOPPED fact is written or delivered.
+ * Anything else, unset included, is on. Read per stop, so a restart is all it takes either way.
+ */
+export function runStoppedWakeOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ORBIT_RUN_STOPPED_WAKE?.trim().toLowerCase() !== 'off';
+}
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,10 +78,12 @@ export function turnTypedByOwner(turn: { clientTurnId: string; senderSessionId: 
  * WHY IT GOES TO THE STANDING CONVERSATION
  * ========================================
  * `DEPENDENT_READY`'s reason: no exception to handle and no terminal to record, only a fact one
- * conversation can act on and nothing re-derives. `queue` rather than `deliver`, because a coordinator
+ * conversation can act on and no later task edge necessarily re-derives. `queue` rather than
+ * `deliver`, because a coordinator
  * still holding an unread message is no reason to lose this one. It is refused like every delivery on
  * that carrier when there is no conversation to tell, and the run stays where it is, saying what it
- * said, on the owner's page.
+ * said, on the owner's page. A paused conversation keeps the wake as a queued fact;
+ * `CoordinatorFactQueueService` re-derives it on recovery without waiting for another stop.
  *
  * Post-commit, like every producer here: the fact is read from what the turn's completion committed.
  */
@@ -88,18 +95,26 @@ export class TaskRunStoppedProducer {
     private readonly deliveries: CoordinatorDeliveryService,
   ) {}
 
-  /** Null when this stop justifies no fact, which is the ordinary answer. */
+  /** Null when this stop justifies no fact, which is the ordinary answer, or when the deployment switched it off. */
   async afterStop(sessionId: string, stop: RunStop): Promise<CoordinatorDeliveryOutcome | null> {
+    if (!runStoppedWakeOn()) return null;
     const fact = await this.factFor(sessionId, stop);
-    return fact ? this.deliveries.queue(fact, this.authorize) : null;
+    return fact ? this.deliveries.queue(fact, this.authorize, { holdWhilePaused: true }) : null;
   }
 
-  private async factFor(sessionId: string, stop: RunStop): Promise<WakeFact | null> {
+  /** The idle fact of this session's run as of `now`, or null when it is not idle (`task-run-idle.ts`). */
+  async idleFactFor(sessionId: string, now: Date): Promise<WakeFact | null> {
+    const [idle] = await findIdleRuns(this.prisma, now, { sessionId });
+    return idle ? taskRunIdleFact(idle) : null;
+  }
+
+  async factFor(sessionId: string, stop: RunStop): Promise<WakeFact | null> {
     const run = await this.prisma.session.findFirst({
       where: {
         id: sessionId,
         startsTaskWork: true,
-        status: RunStatus.AWAITING_INPUT,
+        // Parked (plan §2.1: A).
+        ...turnStateFilter([null]),
         task: {
           projectId: { not: null },
           completionCriterion: 'EVIDENCE_JUDGMENT',
@@ -144,31 +159,27 @@ export class TaskRunStoppedProducer {
       if (!turn || turnTypedByOwner(turn)) return null;
     }
 
-    const words = run.lastAssistantText?.trim() ?? '';
     return taskRunStoppedFact({
       projectId: run.task.projectId,
       taskId: run.task.id,
       taskTitle: run.task.title,
       sessionId,
       stopKey: 'turnId' in stop ? stop.turnId : `engine:${stop.engineTurnEndSeq}`,
-      lastWords: words.length > LAST_WORDS_LIMIT ? `${words.slice(0, LAST_WORDS_LIMIT)}…` : words || null,
+      lastWords: runLastWords(run.lastAssistantText),
     });
   }
 
   /**
-   * Its siblings' shape: the switch, then `convergence.authorizeWake` last, because it records the
+   * Its siblings' shape: the project, then `convergence.authorizeWake` last, because it records the
    * fact's audit row and no refusal may follow it. A property rather than a method, because handed
    * across bare a method loses its `this`.
    */
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: RUN_STOPPED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: RUN_STOPPED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

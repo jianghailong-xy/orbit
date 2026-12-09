@@ -30,6 +30,13 @@ class AuthMessagesTest {
             "GOOGLE_ACCOUNT_MISMATCH" to AuthMessage.GOOGLE_ACCOUNT_MISMATCH,
             "GOOGLE_EMAIL_NOT_AUTHORITATIVE" to AuthMessage.GOOGLE_EMAIL_NOT_AUTHORITATIVE,
             "GOOGLE_ACCOUNT_NOT_FOUND" to AuthMessage.GOOGLE_ACCOUNT_NOT_FOUND,
+            "APPLE_NOT_CONFIGURED" to AuthMessage.APPLE_NOT_CONFIGURED,
+            "APPLE_SIGN_IN_FAILED" to AuthMessage.APPLE_SIGN_IN_FAILED,
+            "APPLE_EMAIL_MISSING" to AuthMessage.APPLE_EMAIL_MISSING,
+            "APPLE_EMAIL_AMBIGUOUS" to AuthMessage.APPLE_EMAIL_AMBIGUOUS,
+            "APPLE_ACCOUNT_MISMATCH" to AuthMessage.APPLE_ACCOUNT_MISMATCH,
+            "APPLE_EMAIL_NOT_AUTHORITATIVE" to AuthMessage.APPLE_EMAIL_NOT_AUTHORITATIVE,
+            "APPLE_ACCOUNT_NOT_FOUND" to AuthMessage.APPLE_ACCOUNT_NOT_FOUND,
         )
         codes.forEach { (code, message) -> assertEquals(code, message, refusalMessage(code)) }
         assertEquals(codes.size, codes.values.toSet().size)

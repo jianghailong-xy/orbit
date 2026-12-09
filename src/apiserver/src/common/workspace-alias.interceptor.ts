@@ -1,6 +1,8 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
+import { MACHINE_PROTOCOL } from './machine-protocol';
 
 /**
  * Serve `workspace*` and `agent*` as the same field, in both directions, on every JSON response.
@@ -48,9 +50,20 @@ function mirror(value: unknown, depth = 0): unknown {
   return obj;
 }
 
+/**
+ * Not on the machine protocol (`@MachineProtocol()`: claim, reclaim, leases, events). Its payloads name `agent*`
+ * themselves, every field a runner reads there is set by its handler, and no client but the runner calls it. Mirrored,
+ * a reclaim row carried its whole exec config a second time as `workspace`: half of the 8.4 MB snapshot the link could
+ * not relay on 2026-11-29. The agent-facing half of `/api/runner/*`, which `orbit mcp` and the `orbit` CLI hand on as
+ * they read it, is not marked and keeps both names; the test is per-controller for the reason `machine-protocol.ts`
+ * gives.
+ */
 @Injectable()
 export class WorkspaceAliasInterceptor implements NestInterceptor {
-  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
+  private readonly reflector = new Reflector();
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (this.reflector.get<boolean>(MACHINE_PROTOCOL, context.getClass())) return next.handle();
     return next.handle().pipe(map((body) => mirror(body)));
   }
 }

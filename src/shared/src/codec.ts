@@ -65,6 +65,20 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
+  // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
+  'trialRowId',
+  // `model_tier.adjustment_event_id`, `model_tier_event.row_id` (`tierRowId`) and `undone_by_id` (2198): the newest
+  // applied change of a model tier table row, the row a history entry is about, and the administrator who undid it
+  // (docs/model-tier-adaptive-design.md §7.2). Addresses, never fences.
+  'adjustmentEventId',
+  'tierRowId',
+  'undoneById',
+  // `account_health.last_session_id`, `account_health.trial_session_id` (1494): the session whose failure last wrote an
+  // account's health, and the one run testing it now (docs/routing-account-health-design.md §6.2). Addresses the
+  // owner surface links to, never fences.
+  'lastSessionId',
+  'trialSessionId',
   'consumedByPromotionId',
   'promotionRequestId',
   // `condition_sample.condition_id`, `condition_event.condition_id` (1030): the condition a sample or an event belongs
@@ -77,6 +91,15 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'codebaseId',
   // `project_criterion_confirmation.check_task_id` — the task an Agent check of a criterion ran as (0545).
   'checkTaskId',
+  // `owner_request_secret.saved_secret_id` (1400): the saved secret "Use saved" made a grant from, the id the owner's
+  // card already sends in a submit body. An address, not a fence.
+  'savedSecretId',
+  // Orbit Cloud sandboxes (2020): the sandbox a command row belongs to, the session that made a sandbox and the one it
+  // runs for, and the runner whose call made it. Addresses a caller follows and hands back, none a fence.
+  'sandboxId',
+  'createdBySessionId',
+  'runsForSessionId',
+  'createdByRunnerId',
   'id',
   'ownerId',
   'userId',
@@ -95,6 +118,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'lastSeenRunId',
   'envelopeWorkspaceId',
   'createdFromSessionId',
+  // The schedule a change conversation changes (migration 1447).
+  'changeScheduleId',
   // A scheduled task's Waiting on you item (migration 0840): the change request its Allow or Decline answers.
   'scheduleChangeRequestId',
   'authorSessionId',
@@ -128,6 +153,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'handlingJobId',
   'handlingSessionId',
   'handlingUserId',
+  // The task's own work session a landing failure was handed to first (migration 1501, §12.4 W5): an
+  // address a reader follows to that session. History with no foreign key, never a fence.
+  'workSessionId',
   'resolvedByJobId',
   // Who caused a landing-timeline fact (migration 0438): the coordinator conversation or the owner
   // a line is signed with — the same two addresses a rerun and a handling row carry. A reader
@@ -151,6 +179,18 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // the attempt to the session and its record. Not a fence — a job's own claim is fenced by
   // `claimGeneration` and `claimLeaseOwner`.
   'landingId',
+  // Agent-First Landing Phase 1 (migration 2230): addresses across project_landing_candidate,
+  // project_landing_plan, and project_landing_plan_step, all encoded as public ids on the wire.
+  'candidateId',
+  'sourceTaskIds',
+  'catchUpFromId',
+  'policySessionId',
+  'verifierSessionId',
+  'reusedStepId',
+  'evidenceFileIds',
+  // The pull request a landing or a session's Merge waits on or landed through (migration 1527).
+  'pullRequestId',
+  'mergePullRequestId',
   // The session a task's delivery identity was read from (migration 0453, contract §10.4): an
   // address a reader follows from the task to the work session. A history reference with no foreign
   // key, so it may 404 — never a fence: nothing echoes it back to be compared.
@@ -167,8 +207,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // beside the event and names the user row exactly as ownerId/userId do.
   'signedById',
   'coordinatorSessionId',
-  // The coordinator conversation that last wrote a project's non-code mark (migration 0535): an address.
-  'nonCodeSetBySessionId',
+  // The coordinator conversation that wrote a recorded landing-check change (migration 1390): an address.
+  'writtenBySessionId',
+  // The change an owner's revert put back (migration 1390): the id the history lists it under.
+  'revertsChangeId',
   'workspaceId',
   // The workspaces a personal access token is confined to (migration 0383): addresses its owner
   // picks when issuing it and reads back in the token list — never a fence.
@@ -181,9 +223,15 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // A managed runner's default workspace (migration 0399): the workspace a reader opens — an
   // address, never a fence.
   'defaultWorkspaceId',
+  // Where the sessions other people start through a Feishu app open (migration 1140,
+  // docs/feishu-bot-design.md §14.1): an address the owner picks, never a fence.
+  'openWorkspaceId',
   'runnerId',
   'assignedRunnerId',
   'targetRunnerId',
+  // A BROWSER_SIGN_IN owner request's Orbit Cloud runner (migration 1393): the card's Open browser
+  // opens /runners/:id/browser with it, so it is an address the client hands back.
+  'browserRunnerId',
   'taskId',
   // A concrete repair task's exception item (migration 0379), an address the task/open-item
   // readers hand back to the task or project routes.
@@ -246,6 +294,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'runId',
   // The SubAgent run a card asked from (`approval.subagent_run_id`, 0528): the run the subagents door hands out.
   'subagentRunId',
+  'workflowRunId',
   // The SubAgent run a remote claim continues (RemoteSubagentClaim.resumeOf): spelled as `runId` is, so the target
   // runner finds the directory it keeps under that run's id.
   'resumeOf',
@@ -350,6 +399,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The recorded answer itself, named in the refusal a declared crossing gets: the caller polls it
   // and a person opens it, so it is an address like every other id in an error body.
   'handoffId',
+  // The waiting crossings of one task-move group on a session row (`SessionTaskMoveGroup`).
+  'handoffIds',
   'parentTaskId',
   'batchId',
   'listId',
@@ -364,6 +415,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // A CURRENT_WORK receipt names the exact executable it was aimed at. That is a row address
   // (not a delivery fence), so it must use the same public spelling as turnId.
   'targetTurnId',
+  // Run now's pass (Session.overCapacityTurnId): the queued turn it covers, handed to the runner beside overCapacity.
+  'overCapacityTurnId',
   // The turn the newest runner link inbox fetch handed out (`session.inbox_request_turn_id`, 0448),
   // which the same fetch sent again is answered with. The server looks the turn up by it; no runner
   // echoes it, and the request id beside it is what a resend is matched by. A turn's address.
@@ -376,6 +429,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The wiki space a public link is rooted at (`share_link.wiki_space_id`, 0403): the space's own id,
   // the one `/wiki/spaces/:id/share` takes. An address, never a fence.
   'wikiSpaceId',
+  // The drive file a public link is rooted at (`share_link.drive_entry_id`, 1340): the entry's own id,
+  // the one `POST /share-links` takes with kind DRIVE_FILE. An address, never a fence.
+  'driveEntryId',
+  // The version of that file the link is pinned to (`share_link.drive_version_id`): an address read back out of the
+  // link's own row, never a fence.
+  'driveVersionId',
   // Owner Ratification's durable decision, reusable authority and two-phase action ledgers. These
   // all name rows a caller can inspect or hand back; whether the named authority is still valid is
   // decided by the database from its immutable scope, not by preserving UUID spelling.
@@ -479,16 +538,26 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // switched the runner dispatch pause (`dispatch_pause`, migration 0442) or the runner link's cut-over
   // switch (`runner_link_switch`, migration 0446): a user, named the way `createdById` names one.
   'updatedById',
+  // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
+  'addedById',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',
-  // The admin an Ask was sent to (`help_ask_admin_request`, migration 0890).
+  // The admin an Ask was sent to (`help_ask_admin_request`, migration 0890; `help_ask_conversation`, 1668).
   'adminId',
+  // The admin's task an Ask was sent as (`help_ask_conversation`, migration 1668).
+  'adminTaskId',
   'mentions',
   // Wire-only aggregates: no column of their own, but they carry the same ids in request and
   // response bodies, so they follow the same rule (see the `@IsPublicId({ each: true })` DTOs).
   'tagIds',
   'taskIds',
+  // `task.changed`'s `creatorSessionIds` and `rowProjectIds`, and `schedule_cards.changed`'s `cardSessionIds`
+  // (control-plane stream): the sessions that created the changed tasks and the projects they are in, and the sessions
+  // whose schedule cards moved.
+  'creatorSessionIds',
+  'rowProjectIds',
+  'cardSessionIds',
   // `owner_request.blocks_task_ids` (0503): the tasks an owner request blocks — task addresses like `taskIds`.
   'blocksTaskIds',
   'dependsOnTaskIds',
@@ -665,9 +734,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // and this column is that same address on the fragment rows. Never a fence: the stop-the-old-
   // claim comparison is on (`lease_owner`, `claim_generation`), not on this.
   'opId',
-  // The folder bundle an attachment belongs to (migration 0462, docs/orbit-files-design.md §2.2): the
+  // The folder bundle an attachment belongs to (migration 0462, docs/drive-design.md §2.2): the
   // bundle a reader opens to browse the upload it came with. An address, never a fence. Named for
-  // Orbit Files because `bundleId` on the wire is a push device's app bundle (`io.orbitd.app`).
+  // Drive because `bundleId` on the wire is a push device's app bundle (`io.orbitd.app`).
   'fileBundleId',
   // The versions a section keeps (migration 0475, contract `docs.versions`): a version's id as the document read,
   // Activity's Docs rows and a write's answer name it (`versionId`), the version a restore put back
@@ -690,6 +759,44 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // reference with no foreign key). Addresses a reader follows — never a fence: a press is decided on the card's row.
   'draftId',
   'replacesId',
+  // The open card of the same chat a rewrite card waits on (migration 1574, contract `chat.drafts.auto`): a history
+  // reference with no foreign key, an address like `replacesId` — never a fence: a release is decided on the card's row.
+  'heldById',
+  // An drive write not committed yet (migration 1283, docs/drive-technical-design.md §1.1): the
+  // upload or handle a chunk row belongs to, which the upload and door routes address. Never a fence.
+  'stagingId',
+  // The drive's name layer (migration 1327, docs/drive-technical-design.md §1.1): an entry's current version,
+  // the Trash group holding an entry or a version, and who last wrote an entry, made a version or deleted into a group
+  // (the session and the runner, §3.6). Addresses the owner's routes answer and accept. Never a fence.
+  'currentVersionId',
+  'trashGroupId',
+  'lastWriterSessionId',
+  'lastWriterRunnerId',
+  'writerSessionId',
+  'writerRunnerId',
+  'actorRunnerId',
+  // An agent's directory sync (migration 1560): the Drive folder it copies into, an address the tray opens; a
+  // history column with no foreign key, so it may 404.
+  'destEntryId',
+  // The session a failed sync's failures were handed to (migration 1790): an address the activity view opens; a history
+  // column with no foreign key, like the sync's own sessionId.
+  'fixSessionId',
+  // A file a rename onto an existing file removed (migration 1438, §3.2): the entry its handle's first later commit made
+  // in Trash (`drive_removed_entry.successor_id`), read by id and checked. An entry's address like `entryId`, with no
+  // foreign key on purpose, so it may name a file since purged. Never a fence.
+  'successorId',
+  // A Drive chat's changes (migration 1700, apiserver drive/drive-chat-changes.ts): a change's or a held write's group,
+  // the folders an entry was in before and after a change, the version an edit replaced, and an overwrite question's
+  // own id and its two files and destination folder. Addresses the owner's Drive-chat routes answer and accept, read by
+  // id and checked. Never a fence.
+  'groupId',
+  'beforeParentId',
+  'afterParentId',
+  'replacedVersionId',
+  'questionId',
+  'sourceEntryId',
+  'targetEntryId',
+  'destParentId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner
@@ -697,6 +804,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
  *  server interpolates them into raw SQL as `::uuid`. Translating one breaks the fence silently,
  *  so neither direction may touch them — they are not addresses, they are equality tokens. */
 export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `managed_sandbox.account_id` (2020): the account a sandbox belongs to, always the caller's own and never named by
+  // a request. Elsewhere `accountId` carries the provider pools' account ids, which payloads send as they are, so the
+  // name is never translated, as it was not before.
+  'accountId',
   // An open-item handover records the coordinator session that made the decision.  It is
   // provenance for the audit trail, not a caller-addressable session reference.
   'handedOverBySessionId',
@@ -715,6 +826,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // id of a session assigned to that runner. The column appears in no response (runners.service.ts drops it; the page
   // lists the matched sessions' own ids), and a decode on the way in could only refuse the report over one id.
   'codexAccountRemoveSessions',
+  // The sessions a pending Set as default swap waits on (runner.claude_account_swap_waiting, migration 1000): the same
+  // kind of raw UUIDs, kept only where they equal a session assigned to the reporting runner, and in no response.
+  'claudeAccountSwapWaiting',
   'generation',
   'leaseGeneration',
   'leaseOwner',

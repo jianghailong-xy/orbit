@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
-import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.QueuedTurn
@@ -37,7 +36,6 @@ import io.orbitd.android.reader.UnreadSteer
 import io.orbitd.android.reader.personWords
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.translation.TranslationShown
-import java.io.ByteArrayInputStream
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -242,11 +240,15 @@ private fun TrayRow(row: PendingTrayRow, enabled: Boolean, steer: () -> Unit, wi
 @Composable
 private fun TrayThumb(id: String) {
     val resources = LocalReaderResources.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null, id, resources) {
-        value = try {
-            val bytes = resources?.bytes("orbit-attachment:$id") ?: return@produceState
-            withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(bytes) }, maxDimension = 160) }
-        } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+    val source = "orbit-attachment:$id"
+    var bitmap by remember(id, resources) { mutableStateOf(resources?.cachedBitmap(source)) }
+    LaunchedEffect(id, resources) {
+        if (bitmap != null) return@LaunchedEffect
+        withContext(Dispatchers.Main.immediate) {
+            bitmap = try {
+                resources?.loadBitmap(source)
+            } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+        }
     }
     val shape = RoundedCornerShape(6.dp)
     Box(Modifier.size(28.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)

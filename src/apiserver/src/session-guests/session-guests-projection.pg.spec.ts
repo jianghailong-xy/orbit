@@ -20,7 +20,12 @@
  *       (test-support/viewer-door-checks.ts) against each door's paged read: no field and no event type the read does
  *       not carry, deltas on every stream, tool output only where the read shows it, and head frames that say what the
  *       `events?after=` header says. The guest's stream refuses a stranger and a link that does not open the session
- *       with a 404 status before anything is read.
+ *       with a 404 status before anything is read;
+ *   (6) the guest's own held message (@orbit/shared GuestQueuedTurn): `GET /guest-sessions/:id/turns` gives it to the
+ *       guest who sent it, with its translation state, and to no one else — a second guest reads none, a link has no
+ *       such read — and when it changes the sender's stream alone says so, with an empty `guest_turns_changed`:
+ *       not the second guest's stream, not either link's, and not the sender's own on a queue change that left their
+ *       messages as they were.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/session-guests/session-guests-projection.pg.spec.ts
  *
@@ -31,10 +36,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { ControlEventType, uuidToBase62 } from '@orbit/shared';
+import { ControlEventType, toUuid, uuidToBase62 } from '@orbit/shared';
 import {
-  CreatorType, type PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin, TaskCompletionCriterion,
+  CreatorType,
+  type PrismaClient,
+  RunnerStatus,
+  SessionDispatchOrigin,
+  TaskCompletionCriterion,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { filter, firstValueFrom, timeout } from 'rxjs';
 
@@ -124,7 +134,7 @@ test('session guests: the guest door shows only what the public link may, and th
       provider: 'claude', providerBuiltin: true, model: SECRET.model, permissionMode: 'acceptEdits',
       claudeAccount: SECRET.account, branch: SECRET.branch, baseSha: SECRET.sha, worktreeBranch: SECRET.worktreeBranch,
       costUsd: 1.25, contextTokens: 4321,
-      dispatchOrigin: SessionDispatchOrigin.USER, status: RunStatus.AWAITING_INPUT, numTurns: 1, engineTurnActive: false,
+      dispatchOrigin: SessionDispatchOrigin.USER, turnState: null, numTurns: 1, engineTurnActive: false,
       runtimeSessionId: SECRET.runtime, startedAt: new Date(),
     },
   });
@@ -224,7 +234,7 @@ test('session guests: the guest door shows only what the public link may, and th
     await sql.query('BEGIN');
     await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
     await sql.query(
-      `UPDATE "session" SET "status" = 'RUNNING', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+      `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
               "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now())
         WHERE "id" = $1::uuid`, [sessionId, runnerId, lease.owner, lease.generation]);
     await sql.query('COMMIT');
@@ -322,12 +332,11 @@ test('session guests: the guest door shows only what the public link may, and th
     assert.deepEqual(echo?.payload?.externalSender, ORBIT_GUEST, 'the guest page names the guest on the echo');
     const [, shared] = guestAnswers[0]!;
     assert.deepEqual(shared.json.sessions.map((x: Json) => x.ownerName), [OWNER_NAME]);
-    // The guest door's page is the public link's page, field for field, plus who shared it and whether the agent
-    // waits on them — a bare boolean, since what the waiting card asks is the owner's alone.
+    // The guest door's page is the public link's page, field for field, plus who shared it.
     const [, publicRoot] = publicAnswers[0]!;
     const fieldsOf = (json: Json) => Object.keys(json).sort();
-    const { ownerName: _ownerName, waitingOnOwner, ...guestPage } = page.json;
-    assert.equal(typeof waitingOnOwner, 'boolean', 'the guest page says only whether the agent waits on the owner');
+    const { ownerName: _ownerName, ...guestPage } = page.json;
+    assert.equal(typeof page.json.waitingOnOwner, 'boolean', 'the guest page says only whether the agent waits on the owner');
     assert.deepEqual(
       fieldsOf(guestPage).filter((f) => !fieldsOf(publicRoot.json).includes(f)),
       [],
@@ -388,10 +397,10 @@ test('session guests: the guest door shows only what the public link may, and th
     await stored('task_progress', { toolUseId: 'toolu_stored', description: OWNER_ONLY.legacyLive });
 
     // ── the doors ─────────────────────────────────────────────────────────────────────────────
-    const doors: Array<{ name: string; toolOutput: boolean; guest: boolean; streamPath: string; readPath: string; bearer?: string }> = [
-      { name: 'guest', toolOutput: true, guest: true, streamPath: `/guest-sessions/${s}/stream?access_token=${guestLogin}`, readPath: `/guest-sessions/${s}/events`, bearer: guestLogin },
-      { name: 'session link (Tool output on)', toolOutput: true, guest: false, streamPath: `/shared/${shareToken}/stream`, readPath: `/shared/${shareToken}/events` },
-      { name: 'task link conversation (Tool output off)', toolOutput: false, guest: false, streamPath: `/shared/${taskToken}/sessions/${s}/stream`, readPath: `/shared/${taskToken}/sessions/${s}/events` },
+    const doors: Array<{ name: string; toolOutput: boolean; streamPath: string; readPath: string; bearer?: string }> = [
+      { name: 'guest', toolOutput: true, streamPath: `/guest-sessions/${s}/stream?access_token=${guestLogin}`, readPath: `/guest-sessions/${s}/events`, bearer: guestLogin },
+      { name: 'session link (Tool output on)', toolOutput: true, streamPath: `/shared/${shareToken}/stream`, readPath: `/shared/${shareToken}/events` },
+      { name: 'task link conversation (Tool output off)', toolOutput: false, streamPath: `/shared/${taskToken}/sessions/${s}/stream`, readPath: `/shared/${taskToken}/sessions/${s}/events` },
     ];
     const streams: HeldStream[] = [];
     st.after(() => streams.forEach((held) => held.close()));
@@ -402,6 +411,16 @@ test('session guests: the guest door shows only what the public link may, and th
       assert.match(String(held.headers['content-type']), /^text\/event-stream/, door.name);
       await held.until((f) => f.type === 'head', `${door.name}: the opening head`);
     }
+    // A second guest of the same session, watching too: what (6) holds is that it is told nothing of the first's.
+    const bobId = randomUUID();
+    const bobEmail = `bob.${RUN}@secret-mail.invalid`;
+    await db.user.create({ data: { id: bobId, email: bobEmail, name: `Bob Guest ${RUN}`, passwordHash: 'x' } });
+    ok(await api('POST', `/sessions/${s}/guests`, ownerLogin, { email: bobEmail }), 'inviting a second guest');
+    const bobLogin = await jwt.signAsync({ sub: bobId, email: bobEmail });
+    const bob = await openStream(`${base}/guest-sessions/${s}/stream?access_token=${bobLogin}`);
+    streams.push(bob);
+    assert.equal(bob.status, 200, `the second guest: ${bob.status}`);
+    await bob.until((f) => f.type === 'head', 'the second guest: the opening head');
     // A guest stream resumed from a cursor replays exactly the gap after it.
     const resumed = await openStream(`${base}/guest-sessions/${s}/stream?sinceSeq=${cursor}&access_token=${guestLogin}`);
     streams.push(resumed);
@@ -434,7 +453,7 @@ test('session guests: the guest door shows only what the public link may, and th
     const durable = async (type: string, payload: unknown) => live(type, payload, await stored(type, payload));
     const NEW_TITLE = `Renamed while watched ${RUN}`;
     const approvalId = randomUUID();
-    await db.session.update({ where: { id: sessionId }, data: { title: NEW_TITLE, status: RunStatus.AWAITING_INPUT } });
+    await db.session.update({ where: { id: sessionId }, data: { title: NEW_TITLE, turnState: null } });
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: OWNER_ONLY.approval } } });
     await live('text_delta', { text: 'Hel' });
     await live('thinking_delta', { text: 'hmm' });
@@ -461,13 +480,70 @@ test('session guests: the guest door shows only what the public link may, and th
       await held.until((f) => f.seq === lastSeq, `${door.name}: the last reply`);
       await held.until(
         (f) => f.type === 'head' && f.payload.title === NEW_TITLE && f.payload.runState === 'AWAITING_INPUT'
-          && (!door.guest || f.payload.waitingOnOwner === true),
+          && f.payload.waitingOnOwner === true,
         `${door.name}: the head after the rename, the status and the card`,
       );
     }
     await resumed.until((f) => f.seq === lastSeq, 'the resumed stream: the last reply');
     // Let anything late (a second head read) arrive before the frames are judged.
     await new Promise((r) => setTimeout(r, 600));
+    // The queued_turns_changed above came while no guest's own messages had changed: no stream was told anything.
+    const ownSignals = (held: HeldStream) => held.frames.filter((f) => f.type === 'guest_turns_changed');
+    for (const [what, held] of [['the guest', streams[0]!], ['the second guest', bob], ['the resumed guest stream', resumed]] as const) {
+      assert.deepEqual(ownSignals(held), [], `${what}: told of a change to nothing of theirs`);
+    }
+
+    // ── (6) the guest's own held message ─────────────────────────────────────────────────────────
+    // Held as a send under the owner's translation writes it when the translator fails (turn-translation.ts), then
+    // announced as every change to a held message is: queued_turns_changed, published as another apiserver would.
+    const HELD_WORDS = `把测试也检查一下 ${RUN}`;
+    const heldSeq = 1 + ((await db.conversationTurn.aggregate({ where: { sessionId }, _max: { seq: true } }))._max.seq ?? 0);
+    const heldTurn = await db.conversationTurn.create({
+      data: {
+        sessionId, seq: heldSeq, clientTurnId: randomUUID(), kind: 'message', content: HELD_WORDS, status: 'HELD',
+        displayPrompt: HELD_WORDS, translationState: 'FAILED', translationLang: 'zh-Hans',
+        translationFailureReason: 'HTTP', translationHttpStatus: 503,
+        externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, externalSenderName: GUEST_NAME,
+      },
+      select: { id: true },
+    });
+    await live('queued_turns_changed', {});
+    await streams[0]!.until((f) => f.type === 'guest_turns_changed', 'the guest: told its own message changed');
+    await resumed.until((f) => f.type === 'guest_turns_changed', 'the resumed guest stream: told its own message changed');
+    await new Promise((r) => setTimeout(r, 600));
+
+    const own = ok(await api('GET', `/guest-sessions/${s}/turns`, guestLogin), "the guest's own turns");
+    assert.deepEqual(
+      (own.json as Json[]).map((t) => ({ turnId: toUuid(t.turnId), kind: t.kind, content: t.content, translation: t.translation })),
+      [{
+        turnId: heldTurn.id, kind: 'message', content: HELD_WORDS,
+        translation: { state: 'FAILED', from: 'zh-Hans', original: HELD_WORDS, failureReason: 'HTTP', httpStatus: 503 },
+      }],
+      `the guest reads its own held message and its state: ${own.text.slice(0, 500)}`,
+    );
+    const ownCrossed = redLineCrossings({ text: own.text, json: { turns: own.json } }, neverShown);
+    assert.deepEqual(ownCrossed, { values: [], fields: [] }, "the guest's own turns cross the red line");
+    const bobs = ok(await api('GET', `/guest-sessions/${s}/turns`, bobLogin), "the second guest's turns");
+    assert.deepEqual(bobs.json, [], `the second guest reads another guest's message: ${bobs.text.slice(0, 300)}`);
+    assert.equal(bobs.text.includes(HELD_WORDS), false);
+    for (const path of [`/shared/${shareToken}/turns`, `/shared/${taskToken}/sessions/${s}/turns`]) {
+      const linkRead = await api('GET', path, undefined);
+      assert.equal(linkRead.status, 404, `a link reads turns at ${path}: ${linkRead.status} ${linkRead.text.slice(0, 200)}`);
+      assert.equal(linkRead.text.includes(HELD_WORDS), false);
+    }
+    // The same message, read by the owner's queue, is there: the guest's read is a narrowing of it, not a copy.
+    const ownerQueue = ok(await api('GET', `/sessions/${s}/turns`, ownerLogin), "the owner's queue");
+    assert.ok((ownerQueue.json as Json[]).some((t) => toUuid(t.turnId) === heldTurn.id), "the owner's queue has the guest's held message");
+
+    assert.equal(ownSignals(streams[0]!).length, 1, 'the guest: one signal for one change');
+    assert.deepEqual(ownSignals(bob), [], 'the second guest is told of the first guest\'s message');
+    for (const [i, door] of doors.entries()) {
+      if (i === 0) continue;
+      assert.deepEqual(ownSignals(streams[i]!), [], `${door.name}: told of a guest's message`);
+    }
+    for (const held of streams) {
+      assert.equal(held.texts.some((text) => text.includes(HELD_WORDS)), false, 'a stream carries the held message');
+    }
 
     // ── one set of assertions, both doors ──────────────────────────────────────────────────────
     for (const [i, door] of doors.entries()) {
@@ -478,7 +554,10 @@ test('session guests: the guest door shows only what the public link may, and th
       const readCrossed = redLineCrossings(page, neverShown);
       assert.deepEqual(readCrossed, { values: [], fields: [] }, `${door.name}: the read crosses the red line`);
       assert.deepEqual(
-        viewerStreamCrossings({ readEvents, readHeader, toolOutput: door.toolOutput, frames: held.frames, texts: held.texts, neverShown }),
+        viewerStreamCrossings({
+          readEvents, readHeader, toolOutput: door.toolOutput, frames: held.frames, texts: held.texts, neverShown,
+          guest: door.name === 'guest',
+        }),
         [],
         `${door.name}: the stream carries what its read does not`,
       );
@@ -505,8 +584,7 @@ test('session guests: the guest door shows only what the public link may, and th
       }
       // The triggers (a rename, two statuses, a card) came within one 250 ms window: one read, not four.
       assert.ok(heads.length <= 3, `${door.name}: ${heads.length} heads for one burst of triggers`);
-      if (door.guest) assert.equal(readHeader.waitingOnOwner, true, 'the guest read says the agent waits on the owner');
-      else assert.equal('waitingOnOwner' in readHeader, false, `${door.name}: a public header says whom the agent waits on`);
+      assert.equal(readHeader.waitingOnOwner, true, `${door.name}: the read says the agent waits on the owner`);
     }
     // The resumed guest stream replayed only what came after its cursor, then went live.
     const resumedSeqs = resumed.frames.filter((f) => f.seq > 0 && f.type !== 'head').map((f) => f.seq);

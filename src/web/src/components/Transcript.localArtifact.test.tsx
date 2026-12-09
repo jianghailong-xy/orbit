@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchAttachmentObjectUrl, fetchSessionArtifactObjectUrl } from '../api';
 import { type RunEvent, Transcript } from './Transcript';
+import { hoverTooltip } from '../test/tooltipHover';
 
 /**
  * A reply that links a file by the path it wrote it to — the mock an agent drew, most of the time.
@@ -36,6 +37,7 @@ const CHECKOUT_IMAGE = `/root/.orbit/worktrees/${SESSION}/docs/mocks/card-surfac
 const CHECKOUT_SOURCE = `/root/.orbit/worktrees/${SESSION}/src/web/src/components/ProjectBlockers.tsx:106`;
 const CHECKOUT_SOURCE_PATH = `/root/.orbit/worktrees/${SESSION}/src/web/src/components/ProjectBlockers.tsx`;
 const SCRATCH_FILE = `/root/.orbit/uploads/${SESSION}/drill/out.json`;
+const SCRATCH_ARCHIVE = `/root/.orbit/uploads/${SESSION}/drill/bundle.zip`;
 
 const resolve = vi.mocked(fetchSessionArtifactObjectUrl);
 const resolveAttachment = vi.mocked(fetchAttachmentObjectUrl);
@@ -126,19 +128,27 @@ describe('a path in the session’s own directories', () => {
     expect(container.querySelector('button.chat-file')).toBeNull();
   });
 
-  it('leaves anything that is not an image as the chip that downloads it', async () => {
+  it('opens a previewable non-image file in a preview chip without fetching until clicked', async () => {
     await renderReply(`[运行记录](${SCRATCH_FILE})\n`);
     expect(resolve).not.toHaveBeenCalled(); // nothing is fetched until it is clicked
     const button = container.querySelector('button.chat-file');
     expect(button).not.toBeNull();
-    expect(button?.getAttribute('title')).toBe('Download out.json');
+    expect(button?.getAttribute('aria-label')).toBe('Preview out.json');
+  });
+
+  it('leaves an unpreviewable archive as the chip that downloads it', async () => {
+    await renderReply(`[归档](${SCRATCH_ARCHIVE})\n`);
+    expect(resolve).not.toHaveBeenCalled();
+    const button = container.querySelector('button.chat-file');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('Download bundle.zip');
   });
 
   it('removes a source line suffix before requesting a local file', async () => {
     resolve.mockResolvedValue('blob:mock-file');
     await renderReply(`[Automatic blocker 通知](${CHECKOUT_SOURCE})\n`);
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
-    expect(button?.getAttribute('title')).toBe('Download ProjectBlockers.tsx');
+    expect(button?.getAttribute('aria-label')).toBe('Preview ProjectBlockers.tsx');
 
     await act(async () => {
       button?.click();
@@ -157,7 +167,7 @@ describe('a path in the session’s own directories', () => {
 
   it('shows a retry state when a file download fails instead of swallowing the click', async () => {
     resolve.mockRejectedValue(new Error('artifact not found'));
-    await renderReply(`[migration.sql](${SCRATCH_FILE})\n`);
+    await renderReply(`[bundle.zip](${SCRATCH_ARCHIVE})\n`);
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(button?.dataset.downloadState).toBe('idle');
 
@@ -169,12 +179,12 @@ describe('a path in the session’s own directories', () => {
     const failed = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(failed?.dataset.downloadState).toBe('error');
     expect(failed?.classList.contains('is-error')).toBe(true);
-    expect(failed?.getAttribute('title')).toBe('Retry download out.json');
+    expect(failed?.getAttribute('aria-label')).toBe('Retry download bundle.zip');
   });
 
   it('shows the same retry state for a sent attachment', async () => {
     resolveAttachment.mockRejectedValue(new Error('attachment not found'));
-    await renderReply('[migration.sql](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "migration.sql")\n');
+    await renderReply('[bundle.zip](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "bundle.zip")\n');
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(button?.dataset.downloadState).toBe('idle');
 
@@ -207,6 +217,122 @@ describe('a path in the session’s own directories', () => {
     expect(container.querySelector('a')).toBeNull();
     const chip = container.querySelector('.md-image-unavailable');
     expect(chip?.textContent).toContain('contact-sheet.png');
-    expect(chip?.getAttribute('title')).toBe(path);
+    expect(await hoverTooltip(chip!)).toBe(path);
   });
+});
+
+/**
+ * An HTML file a reply links is an agent's mock board, made to be looked at. A relative link to one
+ * (`docs/mocks/x/board.html`, a reply whose upload was lost) used to be an ordinary link that opened
+ * a page of the app that does not exist; an attached one downloaded. Both open a preview whose scripts run.
+ */
+describe('an HTML file', () => {
+  const PAGE = '<!doctype html><h1>Task link card</h1>';
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(PAGE)));
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function openPreview(): Promise<HTMLIFrameElement | null> {
+    const chip = container.querySelector<HTMLButtonElement>('button.chat-file');
+    expect(chip?.getAttribute('aria-label')).toBe('Preview board.html');
+    await act(async () => {
+      chip?.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    return document.querySelector<HTMLIFrameElement>('iframe.chat-html-preview-page');
+  }
+
+  /** The page the frame is sent once it says it is ready, and not before. */
+  function pageSentTo(frame: HTMLIFrameElement): unknown[] {
+    const win = frame.contentWindow!;
+    const send = vi.spyOn(win, 'postMessage').mockImplementation(() => undefined);
+    expect(send).not.toHaveBeenCalled();
+    // A ready from any other window is not this frame's.
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'orbit-html-preview-ready' }, source: window }));
+    expect(send).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'orbit-html-preview-ready' }, source: win }));
+    return send.mock.calls[0] ?? [];
+  }
+
+  it('named relative to the checkout opens in a sandboxed preview, not a link into the app', async () => {
+    resolve.mockResolvedValue('blob:board');
+    await renderReply('The HTML source is [board.html](docs/mocks/task-link-card/board.html).\n');
+    expect(container.querySelector('a')).toBeNull();
+    expect(resolve).not.toHaveBeenCalled(); // read when opened
+    const frame = await openPreview();
+    expect(resolve).toHaveBeenCalledWith(SESSION, 'docs/mocks/task-link-card/board.html');
+    // Its own scripts run, in the frame page whose policy gives it an origin of its own (nginx.conf).
+    expect(frame?.getAttribute('src')).toBe('/html-frame.html');
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame?.hasAttribute('srcdoc')).toBe(false);
+    expect(pageSentTo(frame!)).toEqual([{ type: 'orbit-html-preview', html: PAGE }, '*']);
+  });
+
+  it('attached to the reply opens in the same preview instead of downloading', async () => {
+    resolveAttachment.mockResolvedValue('blob:board');
+    await renderReply('[board.html](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "board.html")\n');
+    const frame = await openPreview();
+    expect(resolveAttachment).toHaveBeenCalledWith('01a0c992-61c0-727a-bbbb-d985dd45d0e0');
+    expect(pageSentTo(frame!)).toEqual([{ type: 'orbit-html-preview', html: PAGE }, '*']);
+  });
+});
+
+/**
+ * Any other file a reply links relative to the checkout was an ordinary link too, and opened a page of
+ * the app that does not exist. It is the file now: a picture drawn, anything else the chip that
+ * downloads it. What cannot be a checkout file stays the link it was.
+ */
+describe('a file named relative to the checkout', () => {
+  it('becomes a preview chip for previewable files', async () => {
+    resolve.mockResolvedValue('blob:notes');
+    await renderReply('Notes are in [the README](docs/mocks/task-link-card/README.md).\n');
+    expect(container.querySelector('a')).toBeNull();
+    const chip = container.querySelector<HTMLButtonElement>('button.chat-file');
+    expect(chip?.getAttribute('aria-label')).toBe('Preview README.md');
+    expect(chip?.textContent).toBe('the README');
+    await act(async () => {
+      chip?.click();
+      await Promise.resolve();
+    });
+    expect(resolve).toHaveBeenCalledWith(SESSION, 'docs/mocks/task-link-card/README.md');
+  });
+
+  it.each([
+    ['src/web/src/App.tsx:42', 'src/web/src/App.tsx'],
+    ['./scripts/run.sh', 'scripts/run.sh'],
+    ['package.json', 'package.json'],
+  ])('asks for %s as %s', async (href, path) => {
+    resolve.mockResolvedValue('blob:file');
+    await renderReply(`See [this](${href}).\n`);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button.chat-file')?.click();
+      await Promise.resolve();
+    });
+    expect(resolve).toHaveBeenCalledWith(SESSION, path);
+  });
+
+  it('draws a picture an ordinary link names', async () => {
+    resolve.mockResolvedValue('blob:mock-image');
+    await renderReply('[the board](docs/mocks/task-link-card/board.png)\n');
+    expect(resolve).toHaveBeenCalledWith(SESSION, 'docs/mocks/task-link-card/board.png');
+    expect(container.querySelector('img.md-image')?.getAttribute('alt')).toBe('the board');
+  });
+
+  it.each(['../other/notes.md', 'docs/guide', '#setup', 'https://example.com/a.md', '/settings/profile.json'])(
+    'leaves %s the link it was',
+    async (href) => {
+      await renderReply(`See [this](${href}).\n`);
+      expect(container.querySelector('button.chat-file')).toBeNull();
+      expect(container.querySelector('a')).not.toBeNull();
+      expect(resolve).not.toHaveBeenCalled();
+    },
+  );
 });

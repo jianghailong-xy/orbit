@@ -226,6 +226,7 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
   - 会话所在 workspace「没有 wiki」（没有行，或行指向回收站里的 wiki；且没有 `repo_url`，或同仓库没有在用的 space）时（`binding.unbound`，设计 §3.3）：
     `GET search` 回 `200`，`{ q, semantic: false, hits: [], unavailable }`，`unavailable` 是闭集 `searchUnavailable`：`no_wiki`，或仓库的 wiki（没有仓库时是行指向的那个）在回收站里时 `wiki_in_trash`，不记曝光；
     `GET entries/:id` 回 `404 WIKI_SPACE_UNBOUND`，`This workspace has no wiki.`；`POST changesets`、`drafts`、`notes` 回 `409 WIKI_SPACE_UNBOUND`，原话是 `No wiki for this repository yet, so nothing was recorded. Only the owner can start one: if they asked for a wiki here, file request_owner_action with kind WIKI_CREATE; otherwise carry on without it.`，仓库的 wiki 在回收站里时换成 `The wiki for this repository is in Trash: the owner restores it from Trash.`。
+    带会话的调用只读写它 workspace 所在的 space，请求里写什么 `spaceId` 都一样：没有 wiki 的 workspace 点名 owner 的另一个 space 照样被拒。`spaceId` 只对没有会话的 headless propose 生效（它没有 workspace 可推）。
     被留在外面的 workspace 照旧在每个工具上返回 `WIKI_SPACE_UNBOUND`，并说明这一点。项目通过其 codebase 的仓库地址找到 space，没有单独的表。
   - Wiki 设置的 Workspaces 卡（web、macOS/iOS、Android，在 Review mode 和 Maintenance 之间，效果图 38）读 `GET /api/wiki/spaces/:id/workspaces`：`{ workspaces, addable }`，每行 `{ id, name, runner, inWiki }`。`workspaces` 是这个仓库上、或这个 space 的行点名的活 workspace，按名字排（不分大小写），切开关时行不跳，被留在外面的留在列表里，`inWiki` 为 false。`addable` 是 `Add workspace…` 能加的：没有仓库、也不在任何 wiki 里（被别的 space 留在外面的算不在）。
 - **回收站**（`space.trash`，迁移 0486，效果图 `docs/mocks/wiki-trash`，owner 2026-11-07 定）：删除 wiki 改为移进回收站，保留 365 天，期间可以恢复；到期或 owner 永久删除后，在后台分批删掉。
@@ -368,7 +369,7 @@ JSON 的 `kinds.<kind>.fields` 与 TS 的 `KIND_SPECS[kind].fields` 用同一套
   merge_receipt、note），`ref` 两种写法都解不出 id 的，在 schema 这一步就拒 `WIKI_SCHEMA`，`errors[]` 按 path
   （`ops[i].sources[j].ref`）点名，消息里说这种 kind 该填什么。任何 ref 都不会原样拿去比 uuid 列：10-04 线上把 tool_use_id
   填进出处，值原样进了 uuid 列，Prisma 报 P2007，整个请求 500，dryRun 也一样。
-- **`tool_call` 的 tool_use_id**（契约 `sourceInput.toolUseId`）：先当行 id 找；本 owner 没有这个 id 的行，再当 tool_use_id 找。
+- **`tool_call` 的 tool_use_id**（契约 `sourceInput.toolUseId`）：按 tool_use_id 在 `run_event` 的 `tool_use` 事件里找（`tool_call` 表已于迁移 2011 删除，不再按行 id 找）。
   先找调用方会话自己的调用；没有，再找本 owner 的其他会话，恰好一个会话带它才算数。同一会话里同一次调用被重复入库
   （线上有 324 个 tool_use_id 各存了 2–19 行，内容逐字节相同），算一次调用，取最早那一行；两个及以上会话都带它，或者谁都
   没带（下一条的待核实除外），就是 `WIKI_SOURCE_UNRESOLVED`。存进 `wiki_source.ref` 的是行 id。决定（decide）和核实时，
@@ -424,6 +425,8 @@ JSON 的 `kinds.<kind>.fields` 与 TS 的 `KIND_SPECS[kind].fields` 用同一套
   由服务端的 verify 作业替调用命令的会话核实（`reviewModes.verification.who.server`，§24.7）。安全底线照常：principle 拒
   `WIKI_KIND_OWNER_ONLY`，tainted 待审，熔断，每个变更集至多 30 个 op。变更集上记的是跑 `orbit wiki import` 的那个会话：等核实的 op
   按它的核实，每轮、每会话的待审配额按它算。登记 note 的路由要带 `X-Orbit-Session-Id`（无会话 400），别的 owner 的 space 是 404。
+  导入的每条路由只让会话进它 workspace 绑定的那个 space：workspace 不在任何 wiki 里是 `WIKI_SPACE_UNBOUND`（409），绑在别的 space 是
+  `WIKI_SPACE_MISMATCH`（409），什么都不读不写；同一 space 里后来的会话照样能领走前一个会话留下的作业。
 - **`orbit wiki import --from <dir|file> --space <id> [--max-ops N] [--concurrency N] [--state FILE] [--json]`**（runner-go `wiki_import.go`、
   `wiki_import_server.go`）：在 runner 上逐文件登记还不是 note 的文件 → 交给服务端的一个导入作业（见下）：System model 从每条 note
   的脱敏正文里抽至多 6 条 → 整批 dryRun 自检 → 提议；命令等作业结束、打印它的报告。每次运行至多 30 个 op；因内容被拒的 op 丢弃并计数，
@@ -549,6 +552,8 @@ Confirm 时，模式对它生效过、还没人答的 op 变 `accepted`（§7.5�
   记 `edited`。没点名 challenge 的 amend 不关任何 challenge。
 - `wiki.ts` 的 `WIKI_EFFECT_POLICY` 是这张表的数据形态，`wikiOpEffect()` 给出单个 op 的结论。
 - **决定**：`POST /api/wiki/changesets/:id/decide`，逐个 op 给 `accept` / `edit` / `reject`；只在 owner 通道（§11）。
+- 这张表管条目。wiki 聊天里「从 main 重写」的卡（方案 A，§28.5）不是条目的 op：在写死的边界内起草即排服务端的重写，字由服务端的作业写，agent 仍然
+  没有接受、确认、覆写页面的工具（`agentSurface.notTools`：agent 能让服务端按 main 重写它点名的节，不能决定写什么字）。
 
 ### 7.3 审阅模式（判据 7）
 
@@ -817,9 +822,10 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 | --- | --- | --- | --- |
 | `WIKI_DISABLED` | 404 | 请求 | 这个账号的 wiki 关着（`ORBIT_WIKI` 灰度） |
 | `WIKI_SPACE_UNBOUND` | 409 | 请求 | 调用会话的 workspace 不在任何 space 里、也没能自动绑上，或者被 owner 留在了外面 |
+| `WIKI_SPACE_MISMATCH` | 409 | 请求 | 会话的 `orbit wiki import` 点名了它 workspace 所绑定之外的、本 owner 的另一个 space |
 | `WIKI_SCHEMA` | 400 | op | 形状不对：字段、限制、阶段 3 的 kind、amend 一条 decision、该带或不该带 baseRevision、该是行 id 的出处 ref 解不出 id（`sourceInput.rowIdKinds`）；`errors[]` 列出每个出错字段 |
 | `WIKI_KIND_OWNER_ONLY` | 403 | op | 非 owner 对只有 owner 能写的类型 add / amend / supersede |
-| `WIKI_SOURCE_UNRESOLVED` | 422 | op | 出处在本 owner 内解析不到（`errors[]` 按 path 点名那条）、引用了 wiki 条目或视图，或该带出处却没带 |
+| `WIKI_SOURCE_UNRESOLVED` | 422 | op | 出处在本 owner 内解析不到（`errors[]` 按 path 点名那条）、引用了 wiki 条目或视图、引用了读 wiki 的调用（§5、§22.8），或该带出处却没带 |
 | `WIKI_QUOTE_NOT_FOUND` | 422 | op | 引文空白归一化后不是原文子串 |
 | `WIKI_REVISION_CONFLICT` | 409 | op | baseRevision 不是当前版；回答里带当前版和 diff |
 | `WIKI_QUOTA` | 429 | op | 超过每个变更集 30 个；或这个 op 要等 owner、且超过每轮或每会话的待审配额；或审阅模式会直接应用它、但变更集会越过熔断线 |
@@ -839,7 +845,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 
 ---
 
-## 11. agentSurface：五个工具、两道门
+## 11. agentSurface：六个工具、两道门
 
 - **工具**（按风险拆，不按实体拆）：
 
@@ -915,8 +921,12 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
     `plan.` 起；`change` 不是对象、带了 docs、categories（或 doc、category）以外的键、同一篇写了两次、开了没有一篇归进去的大类，都是这道闸的 schema 错；
     没有确认过的 plan 拒 `WIKI_PLAN_UNCONFIRMED`；有一版 plan 草稿在等 owner 时拒 `WIKI_PLAN_STALE`（按下会连它一起确认，而 owner 没看过它，
     先在 Plan 页确认或重拟）。卡上存过闸后的每一篇（各节的 key 按按下时会给的 key 补上，项目一律存 id）、要开的大类和起草时依据的版本，plan 一个字不写。
-    它不接受、不确认、不决定、不覆写页面，`notTools` 一字不改。工具说明一字不差写在 `agentSurface.chat.draft.description`。
-  - **`agentSurface.tools` 是五个**（C6）：runner-go 的 `TestWikiAgentSurfaceIsTheContracts` 要求它与 binary 实际提供的工具相等，`wiki_draft` 随 runner
+    它不接受、不确认、不决定、不覆写页面；方案 A 之后，边界内的 rewrite 卡起草即排服务端按 main 的重写（§28.5），字仍是服务端的，`notTools` 照此改了措辞
+    （agent 能让服务端按 main 重写它点名的节，不能决定写什么字）。回答 `{ status: draft, draftId, kind, rewrites, state, held }`：`state` 是 `rewritten`（起草即排上）
+    或 `draft`，`held` 是边界内却留给按的原因或 null；`status` 仍是 `draft`，留给读它的 runner。工具说明一字不差写在 `agentSurface.chat.draft.description`，
+    这一步不改：它随 runner 发版改（D8，T7）。T7 改了：说明里多了一句边界内的重写卡起草即写、卡上写 Rewritten from main、owner 可以撤销，
+    其余的草稿照旧要 owner 按下才写（`wikiDraftDescription` 与它一字不差，`TestWikiDraftDescriptionIsTheContracts`）。
+  - **`agentSurface.tools` 是六个**（C6 加 `wiki_draft`，T7 加 `wiki_read`）：runner-go 的 `TestWikiAgentSurfaceIsTheContracts` 要求它与 binary 实际提供的工具相等，`wiki_draft` 随 runner
     提供它的那次发版（C6，要 owner 发 runner 版）进了 `tools`、`toolSpecs`、`cli`，同时登记了 cli/mcp 对照（`sections` 在命令行是可重复的
     `--section doc/key`）、help 覆盖与 agent_instructions 三张 family 表；`replaces` 随之进了 `toolSpecs.wiki_propose.params` 与
     `toolSpecs.wiki_note.params`，别的会话带它不读。比这次发版旧的 runner 不提供 `wiki_draft`，聊天里照样只能用 `wiki_propose` 起草条目卡。
@@ -929,6 +939,38 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
       要立的标记撤掉（`recomputeFlags` 只把 pending 的 challenge 算作开着）。reinforce 追加出处、trust 不变（§8 的 op 表）。add、supersede、amend
       记 confirmed（amend 照 decide：改的是机器写的条目才升到 confirmed），原则类记 owner。
     - Apply 一张 `changed` 的卡拒 `WIKI_REVISION_CONFLICT`，什么都不写；它的动作只有 Redo 和 Discard。
+  - **老 runner 的聊天（决定 D2，T7）**：比这次发版旧的 runner 没有 `wiki_read`，而聊天提示词随服务端走、服务端不知道每场聊天的 runner 版本。
+    所以用条件措辞：`chat.notes.chat.text` 的最后一句是「If you have a wiki_read tool, read the wiki with it …  If you do not have it, work from the
+    Wiki contents note and wiki_search」。没有这个工具的聊天读到的是「如果你有」，从没被告知去用它没有的工具；runner 在聊天中途升级也不用重送提示词。
+    不做服务端按 runner 版本的闸：它要在每场聊天上记 runner 版本，升级后还要再送一次，换来的只是同一句话少说一半。
+  - **读 wiki 的路由 `GET /api/runner/wiki/read`**（JSON 的 `chat.read`，设计 §4.2，决定 D10，2026-11-24）：工具 `wiki_read` 与
+    `orbit wiki read` 随 runner 的这次发版（T7）提供，已进 `agentSurface.tools`、`toolSpecs`、`cli`（`TestWikiAgentSurfaceIsTheContracts`
+    要求 `tools` 与 binary 实际提供的相等），说明一字不差写在 `agentSurface.chat.read.description`；`readOnlyHint` 为真，带 `outputSchema`；
+    比它旧的服务端没有这条路由，工具回一句「this Orbit server is too old for wiki_read」，不是笼统的 404。只读，只对聊天会话开放，和 `wiki_draft` 一样：没有会话头 400，
+    不是本 runner 托管的会话 403，不是聊天的会话拒 `WIKI_SESSION_EXCLUDED`（消息写明它只在 wiki 聊天里用），验证、foreman、判断会话照旧拒，
+    聊天的 workspace 已不在它的 space 里是 `WIKI_SPACE_UNBOUND`。参数至多一个 `q`、`doc`、`draft`（多给是 `WIKI_SCHEMA`，空值当没给）：
+    - 不带参数：目录，同 `<orbit_wiki_contents>` 的列法，总是全量（由下面的截断限长，不用附注的 30,000 字压缩）；没有已确认的 plan 就说还没有文档。
+    - `q`：标题、`covers` 与句子合起来含有每个词的节，按 plan 的顺序，带 `covers` 和含任一个词的句子（连脚注）。
+    - `doc`：这一篇在已确认 plan 里的完整定义（plan 卡 `change.docs` 要的形状，含 `covers`，同 plan 页附注）、plan 卡怎样改它，以及每节写成的句子与脚注；
+      slug 不在 plan 里是 `WIKI_SCHEMA`（path `doc`），没有已确认的 plan 是 `WIKI_PLAN_UNCONFIRMED`。再带 `section` 只取一节：定义里只留这一节，
+      句子也只这一节；key 不在这一篇是 `WIKI_SCHEMA`，只带 `section` 不带 `doc` 也是。
+    - `draft`：这场聊天的一张卡，照读卡接口（`chat.drafts.read`）给状态、要写的节、写的进展与结果，再逐节给重写前（留下的版本）和现在的句子；
+      别的聊天的卡或没有这张卡是 `WIKI_SCHEMA`（path `draft`）。
+    - 回答 `{ view, planVersion, planDraft, writerJobs, text, more }`：`planDraft` 是在等 owner 的 plan 草稿的版本（有它时 `wiki_draft` 的 plan 卡拒
+      `WIKI_PLAN_STALE`），`writerJobs` 是这个 space 排着、等着或在跑的写文档作业（`docs.follow` 的 writers）。`text` 开头是一句一字不差的
+      「这是视图，不是出处」（`chat.read.header`，`WIKI_CHAT_READ.header`），接着三行：plan 的版本、有没有待确认的草稿、写文档的作业。
+    - **截断**：`text` 连开头至多 `chat.rules.readMaxChars` = 60,000 字。超出的按行截断（超过 10,000 字的一行先拆开），最后一行写明还剩几行和 `more`；
+      每一段都重复开头和三行状态。
+    - **D10 的四个决定**（`chat.read.decisions`）：
+      1. **`more` 的形状**：文本 `<planVersion>:<line>`——已确认 plan 的版本（没有就是 0）和下一段从回答正文的第几行开始（拆过长行之后数）。同样的参数
+         生成同样的正文，所以下一段接着上一段；plan 换了版本就从头给并说明，行号超出说没有了，其余形状是 `WIKI_SCHEMA`（path `more`）。服务端不存状态。
+      2. **`q` 怎样匹配**：按空白拆成词、转小写；一节的标题、`covers` 与能给的句子连起来，每个词都是其中的子串才算命中——不做词干、不排序，不看脚注、
+         key 和 slug；节下列出含任一个词的句子。被下一条扣下的句子不参与匹配，搜索也就透露不出它说了什么。
+      3. **只靠未经担保、带污染标记的条目写成的句子**：一句的每个脚注都经由（`via entry`）一条 tainted、没人担保（trust 不是 owner / confirmed）、
+         仍是 active 的条目——也就是 `wiki_get` 不会返回的条目——这一句在所有视图里都不给，只留一行说这里扣下了一句，不带它的字；重写前后一样。
+         有一个脚注不是经由这样的条目，或者没有脚注，就给。这是条目读的规则，用在句子所依据的条目上。
+      4. **读文档记什么 `wiki_exposure`**：每一段回答，为给出的句子的脚注经由的每条条目记一行，channel 用 `get`，记条目当时的版本，共用一个 `at`。
+         这样撤下一条条目时，读过由它写成的句子的聊天也找得到。不加 channel，不用迁移：文档不是条目，句子没经由条目的一段什么都不记。
   - 不是聊天的会话：`wiki_propose`、`wiki_note`、它们的说明和回答一点不变。
 - **用户门** `/api/wiki`（JwtAuthGuard，owner 本人）：spaces 列表（待审数、plan 等你数、绑定的 workspace、文档数，§2）、建 space、改设置（含审阅模式）、读 / 加入 / 留在外面 workspace、首页、条目列表、主题、
   时间线、owner 的变更集（立即生效，带 CAS）、条目详情、pin / unpin、逐条 Reject 与 Confirm、`GET /api/wiki/search`（⌘K 的独立端点）、Review、
@@ -936,7 +978,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
   （§28.3、§28.6），节的版本列表、恢复旧版与 Activity 的 Docs 行（§30）。
 - **runner 门** `/api/runner/wiki`（RunnerAuthGuard，外加照 `runner-watches.controller.ts` 校验调用会话）：search（只返回 active 条目，
   外加本会话自己的待审提议；tainted 且没人担保——trust 不是 owner / confirmed——的 active 条目不返回，get 同样 404）、条目、提议、`wiki_note`、推送块预览、
-  聊天会话的 `wiki_draft`（`POST /api/runner/wiki/drafts`，C6 实现）；
+  聊天会话的 `wiki_draft`（`POST /api/runner/wiki/drafts`，C6 实现）与读 wiki 的 `GET /api/runner/wiki/read`（`chat.read`，上面）；
   核实的两条路由 `GET /api/runner/wiki/spaces/:id/verifications` 与 `POST …/verifications/request`（§7.4，只对提交这批 op 的会话）；
   导入的 `POST …/notes`、`GET …/import`、`POST …/import-jobs` 与 `GET …/import-jobs/:jobId`（§5.1）。阶段 2 的维护专用路由（dossiers、anchors、
   anchor-checks、cursor，以及 `…/maintenance/*`、plan、文档与文章的那些）和维护运行接手核实的 `…/maintenance/verifications` 都在 P11 删除；
@@ -949,7 +991,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
   workspace 之间共享**已确认**的条目，把某个 workspace 留在外面就是收回。待审提议只有提出它的会话看得见。
 - **读取记录**（`exposureRules.reads`）：runner 门的 search 和读条目拿到答案之后写 `wiki_exposure`，channel 分别是 `search`、`get`，返回一条写一行，记条目当时的版本和调用会话。
   一次读取写出的行共用一个 `at`，首页用量的 `searches` 按 (session_id, at) 去重，一次搜索返回多条只算一次；每条条目的 `searched` 仍各记一次。
-  写失败只记日志，答案照常返回。owner 门的读不写。
+  写失败只记日志，答案照常返回。owner 门的读不写。聊天的 `wiki_read` 也记 `get`：每段回答为给出的句子经由的每条条目记一行（`chat.read.decisions.exposure`）。
 - **灰度**：`ORBIT_WIKI=off|canary|on`，默认 `on`；`canary` 只给 `ORBIT_WIKI_CANARY_OWNERS` 列出的账号（逗号分隔的 id），其余账号同 `off`。
   对没开 wiki 的账号：两道门的所有路由都回 404 `WIKI_DISABLED`，claim 下发 `wikiDisabled`，runner 不挂这组工具，不推送
   `<orbit_wiki_context>`，`orbit-wiki:` 链接卡读作 unavailable；web 收到 `WIKI_DISABLED` 就藏起侧栏入口和 ⌘K 的 Wiki 分区。
@@ -1011,8 +1053,8 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
   5% 线、材料不变不重写、Reject / 退役 / 锚点失效撤句并标待重写、不进推送也不能当出处、跨租户 404；Swift 的 `WikiDocsContractTests` 钉住闭集、
   读取形状，以及会话记录脚注拼出 `SessionRecordLink` 深链。Go 的 `TestWikiDoc*`（钉住 runner 门写入请求的字段与路由）随 runner 的文档代码在 P11 删除。
 - **wiki 聊天、跟进与留版**（§28–§30）：`wikiChatContract.spec.ts` 钉住 `chat`、`docs.follow`、`docs.versions` 的闭集、限额（20 句、5 节、
-  每天 40 节、每节 5 版，并从设计原文里读出这几个数）、全部英文文案（与 `WIKI_CHAT_COPY` 相等，设计表格与效果图 42 里的句子逐字在场，没有一个中文字）、
-  `<orbit_wiki_chat>` 的原文、路由都在用户门（`wiki_draft` 的在 runner 门）、`tools` 是五个而 `wiki_draft` 的规格与 `chat.draft` 一致、`notTools` 一字不改、
+  每天 40 节、每节 5 版、每天 20 节不按就写，并从设计原文里读出这几个数）、全部英文文案（与 `WIKI_CHAT_COPY` 相等，设计表格与效果图 42 里的句子逐字在场，没有一个中文字）、
+  `<orbit_wiki_chat>` 的原文、路由都在用户门（`wiki_draft` 的在 runner 门）、`tools` 是六个而 `wiki_draft`、`wiki_read` 的规格与 `chat.draft` 一致、`notTools` 是方案 A 之后的那句、
   `jobs.onePerSpace` 的两条部分唯一索引与任意两种作业能否并行，并把 `wiki-chat.fixture.json` 的每条向量跑过 `wikiChat.ts` 的函数：
   卡的状态与按钮、卡下那一行、圆按钮的三个数与四种样子、「等你」、跟进作业等待的原因、Rewrites、逐句对照、附注标签、`wikiContext` 的校验、
   Activity 的 Docs 行。OrbitKit 的镜像（C11）读同一份向量；服务端的行为（建聊天、按压、跟进、留版）由 C3–C6 的 pg spec 逐条断言——草稿与按压在
@@ -1100,6 +1142,14 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
 - `settings.maintenance = { enabled, workspaceId, provider, dailyRunLimit, lookbackDays, listId }`，默认
   `{ false, null, 'local-vllm', 8, 14, null }`。只能经用户门 `PATCH /api/wiki/spaces/:id` 改，带会话头一律 `WIKI_OWNER_CHANNEL_ONLY`；
   runner 门没有改设置的路由。只写 `maintenance` 这一个键，在 SQL 里合并，其他设置的并发写不会互相覆盖。
+- `platformKnowledge`（可选，只有 `'off_topic'` 一个取值，不在 `default` 里）：这个 space 不是 Orbit 自己的，Orbit 平台本身的规则
+  （工具、hook、落地、证据）不算它仓库的知识。没有这个键就保留，所以上线时没有任何已有 space 变化，Orbit 的 space 永远不被代码标记，
+  代码里也没有写死任何仓库地址。标了之后：抽取提示多一段「不要抽取 Orbit 平台本身的规则」；条目的标题、摘要和字段同时带「锚词」
+  （词 orbit、`mcp__orbit__` 工具、Orbit 工具名）和「话题词」（hook、tool、landing、evidence 等，见 `wikiMaintain.ts` 的锚词表和话题词表，不调模型）就丢弃，计入运行报告的 `entries.platform`（大于 0 才出现），与 `dropped`、`foreign` 分开。
+  `POST /api/wiki/spaces` 建出的 space 写入这个标记（`createSpaceRow`）；属主的维护设置写入保留已存的值；没有请求能设它，客户端也不显示。
+  只有命令 `wiki-platform-knowledge.cli.ts`（`ops:wiki-platform-knowledge`）能改：`list [--space <id>]` 只读，列出生效条目里读起来像平台规则的
+  （id、标题、kind、为什么命中，JSON 加 Markdown 表）；`mark --space <id>` / `--all-except <id>` 默认只演练、打印前后的值，`--apply`
+  （要 `--reason`）才写，只写这一个键。两者都不改任何条目。
 - `lookbackDays`：打开维护时游标从多少天前起读，整数 0–365（`bounds.lookbackDays`），默认 14；0 只读打开之后的事实，
   `null` 是「全部历史」，从最早的事实读起。`null` 是一个取值，不是没传：请求里不带这个键才是不改。存着的值越界或不是整数，
   读出来是默认的 14。怎么写起点见 16.2。
@@ -1154,8 +1204,8 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
   owner 的消息和 steer、打断；AskUserQuestion 问答、ExitPlanMode、带理由的 DENIED；agent 的回复、thinking 里命中信号的句子、
   压缩的工具时间线（命令首行 + 结果首尾行，连续的读 / 改折成一行）；已结算任务最新 3 条 agent 评论和 owner 评论；merge receipt 的 sha；
   owner 解决 blocker 时写的说明。读写记忆文件的工具调用连同结果剔除，指向记忆库的句子剔除：案卷里没有 memory 说的话，抽取既不读它也不知道它。读 wiki 的调用也连同结果剔除，否则 wiki 的内容可以绕一圈
-  回来当证据：各引擎的 `wiki_search`、`wiki_get`（`mcp__orbit__wiki_get`、`orbit__wiki_get`、不带前缀的 `wiki_get`），以及命令里跑 `orbit wiki search`、
-  `orbit wiki get` 的工具调用和后台任务（`wikiCallReadsWiki()`）。记 note 的调用同样连同结果剔除（`maintenance.dossier.noteCalls`，`wikiCallWritesNote()`）：各引擎的 `wiki_note`，以及命令里跑 `orbit wiki note` 的工具调用和后台任务。
+  回来当证据：各引擎的 `wiki_search`、`wiki_get`、`wiki_read`（`mcp__orbit__wiki_get`、`orbit__wiki_get`、不带前缀的 `wiki_get`），以及命令里跑 `orbit wiki search`、
+  `orbit wiki get`、`orbit wiki read` 的工具调用和后台任务（`wikiCallReadsWiki()`）。记 note 的调用同样连同结果剔除（`maintenance.dossier.noteCalls`，`wikiCallWritesNote()`）：各引擎的 `wiki_note`，以及命令里跑 `orbit wiki note` 的工具调用和后台任务。
   否则 note 的原话会变成它自己的出处。这种调用也不算 `observed`。记 note 不产生案卷行，所以会话有 note 时，案卷的 hash 也算上这些 note 的 id：多一条 note 就是案卷有变化。
 - 打分与装箱照演示的打包器 v2；每行以 `L12` 开头，`sources` 把每个行名对到一手记录（turn / event / tool_call / task_comment /
   approval / merge_receipt / owner_decision），维护作业提议条目时引用这些记录，不引用案卷。服务端的出处解析因此补了
@@ -1187,7 +1237,7 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
   同一 hash 已在游标推进过的页上发过时，`unchanged = true`，作业可以跳过。
 - **批量项目只给聚合统计**：任务标题把数字读成 `#` 之后，同一项目（没有项目时同一清单）里有 20 个以上同模板的任务，就是批量项目，
   它的会话不出案卷，只出一条聚合：任务按状态计数、本页会话数、最常见的报错签名（FineWeb 的 11 万个任务只有 7 个模板）。
-- **报错簇**：`tool_call.is_error` 按（工具, 归一化首行——数字、hex、路径、引号内文本换成占位符）分组，统计 space 近 14 天停下来的会话，
+- **报错簇**：`run_event` 的 `tool_result.isError` 按（工具, 归一化首行——数字、hex、路径、引号内文本换成占位符）分组，统计 space 近 14 天停下来的会话，
   3 个以上会话共有的才算簇，页上只给本页会话所在的簇。
 
 ### 16.4 游标推进
@@ -1331,10 +1381,13 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 
 ### 18.1 主题与大类
 
-- `wiki_topic` 的 `title` 就是显示名，新增 `category`：六类闭集（CHECK），顺序照演示：`platform` 平台核心、`runner` Runner 与引擎、
-  `clients` 客户端与界面、`data` 数据与后端、`engineering` 工程流程、`collaboration` 协作。界面上用英文名（`categories[].title`）。
-- space 还没有任何主题时，写作者第一次要它的计划（`WikiArticles.plan`；P11 之前也可以是 runner 门的 `POST …/article-plan`）就写入 `articles.defaultTopics`：演示的 22 个主题，各带显示名、
-  大类、描述和路径前缀。已有主题的 space 不动。演示里「`src/apiserver` 一律算会话」的兜底规则去掉了。
+- `wiki_topic` 的 `title` 就是显示名，`category` 是大类的 key，`category_title`（迁移 2232）是大类的显示名：大类是每个 space 自己的，
+  不再是闭集。2232 去掉了 0317 的六类 CHECK（`wiki_topic_category_chk`），并按 key 给旧行补上原来的英文名（Platform core、Runner & engines、
+  Clients & UI、Data & backend、Engineering workflow、Collaboration）。目录列出本 space 的主题所归的大类，按显示名 A→Z。
+- 主题从条目推导（`articles.derivation`，空间隔离 D2a）：`articles` 作业在计划之前，为条目自报而本 space 还没有的每个 slug 推导一个主题——
+  System model 看 slug、条目数和几条标题，给出显示名、描述、大类 key 和大类名；服务端逐项检查后写入，`derived = true`，没有路径模式。
+  每个作业都推导，所以条目里后来出现的新 slug 会在下一个作业变成主题；推导只增不改、不删，而且只在「每个主题都是推导写的」space 里做：
+  有任何非推导主题的 space（2232 之前旧的种子行）完全不动。不再有默认主题：`articles.defaultTopics` 和种子都删了。
 - `GET /api/wiki/spaces/:id/topics/:slug` 从此读得到这一行的显示名（§15 第 9 条说的「阶段 2 写下 wiki_topic 行之后」）。
 
 ### 18.2 条目归哪个主题（先路径，后文本）
@@ -1345,8 +1398,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
      各投一票给「匹配最长」的那个主题；票多者得，平票看匹配更长，再平看主题顺序。路径先去掉 `./` 和 checkout 的绝对前缀
      （`/root/orbit/`、`…/.orbit/worktrees/<id>/`）。`path_prefixes` 里既有前缀也有后缀：前缀按字符数计，以 `/` 结尾的也匹配
      目录本身（锚点写成 `src/web` 等同 `src/web/`）；`*` 开头的是后缀（`*.swift` 匹配裸文件名 `ConsoleModel.swift`），按 `*` 之后的
-     字符数计，所以目录前缀总是压过后缀。默认主题表照演示的路径规则写：runner-go 里除引擎、MCP / CLI、worktree 与 git、wiki
-     之外都归 Runner，另补演示原有的后缀规则（`*.swift`、`*.sql`、`*_test.go`、`*.spec.ts` 等）。
+     字符数计，所以目录前缀总是压过后缀。路径模式只来自本 space 自己的主题行；推导出的主题没有模式。
   2. **自报**：否则取条目 `topics[]` 里第一个是本 space 主题的 slug。
   3. **文本**：否则按标题、摘要、别名的 tf-idf（英文词 + 中文二字组）余弦，找最近的主题；主题的向量是它自己的名称和描述，
      加上前两步归给它的条目。一个都不近就不归任何主题。
@@ -1394,7 +1446,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 - **写**：只有服务端自己的文章作业（principal 为 `origin: 'maintenance'`、无会话、无用户，修订署名 `system`，§18.8），以及 API 服务器容器里的
   一次性导入（principal 为 `origin: 'import'`、无会话、无用户，给预览 space 用）。哪道门都不写文章，user 门也没有写文章的路由：别的调用方
   是服务端自己代码的错误（`WikiArticles.assertWriter`）。
-- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；空 space 先写默认主题）、`GET …/articles/:slug/input`
+- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；P11 时空 space 先写默认主题，2232 起不再有）、`GET …/articles/:slug/input`
   （主题的条目，按出处数、时间排好，带归组用的路径和指纹）、`POST …/articles/:slug`（写入）——在 P11 随维护会话删除；作业在进程里调
   同样的 `WikiArticles.plan`、`input`、`write`。
 - **读**：owner 经 user 门：`GET /api/wiki/spaces/:id/articles`（大类 → 主题 → 文章与子主题）、`GET …/articles/:slug`、
@@ -1423,15 +1475,17 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
   排队中的作业运行时才读计划，挂起等快照的作业重放时会重读，所以都能覆盖之后结束的运行；已经在跑的
   作业可能读过计划了，下一次运行结束就在它后面再排一个。排作业失败只记日志，不影响运行本身的结束。
 - **作业做什么**：
-  1. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划；空间没有主题时照常先写默认主题；只取指纹变了的主题，一个都没有就直接成功、
-     不调模型。
-  2. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
+  1. **推导主题**（`articles.derivation`，§18.1）：为条目自报而空间还没有的 slug 推导主题，每 40 个 slug 一次调用，unit 是
+     `topics@<这批 slug 的 sha256 前 12 位>`；没有这样的 slug，或空间有非推导的主题，就不调模型。模型没给出可用答案的 slug 不写，留给下一个作业。
+  2. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划（只读本空间自己的主题）；只取指纹变了的主题，一个都没有就直接成功、
+     不再调模型。
+  3. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
      （`waiting_for = 'repo'`，最多 `articles.job.snapshotWaitSeconds` = 900 秒），快照落地后作业回到队列、从头重放。请求过却没拿到（操作失败，
      或没在时限内完成），或者空间没有可读的 checkout，就不带 ref 写，报告里写明原因——文章是从条目写的，不读仓库原文。
-  3. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
+  4. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
      （设计 §4.5）；按组依次起名、每次告诉模型已用的名字；子主题文章和总览（或小主题的一篇文章）每次 4 个并行；保留字数不到 400 的稿子、
      素材够 8 条时再要一次（字数用服务端自己的校验来数）。
-  4. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
+  5. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
      `model` 是 System model 的名字。
 - **提示词**：与 P11 之前 runner 的写作器逐字相同（系统提示、文章/子主题/总览提示、条目行、起名提示、再要一次的后缀）。
   `src/shared/src/wiki-article-writer.fixture.json` 存着一个答案——同一个主题的每一次调用、大主题的每一组——由 runner 的 Go 写作器在 P11 之前
@@ -1439,11 +1493,11 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
 - **调用即断点**：每次调用是队列里的一条请求，step `articles`，unit 是 `<slug>@<指纹前 12 位>/name-<n>`、`/part-<n>` 或 `/part-<n>/again`；
   作业被重放时答过的调用直接复用，主题条目在两次尝试之间变了就重新问。5xx、429、断连由队列退避重试；401 让整个队列停下（§25.6）。
   `max_tokens`：文章、总览、子主题 4096，起名 512（`articles.job`）。
-- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（seeded、ref 与 refWhy、各主题的结果、written / unchanged /
+- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（derived——推导出的主题 slug、ref 与 refWhy、各主题的结果、written / unchanged /
   failed、调用数、token、校验统计）。有主题没写成（调用以作业自己的原因结束，或写入被拒，包括 `WIKI_ARTICLE_STALE`）：其余主题照常写完，
   然后作业以 content 失败结束，报告留在作业行上，下一个作业按当时的条目重写。平台的失败（请求等待超限、数据库）
   按 infra 处理；worker 停机不算失败，作业交还、不计次（§24.3）。两种情况重放时都从计划重新开始；报告仍是整个作业的：交还前写成的
-  主题、种下的默认主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
+  主题、推导出的主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
 - **runner 门**：没有（P11 删除，§18.6、§18.7）。
 
 ## 19. 维护作业：由事实建任务、`orbit wiki maintain` 与 `orbit wiki check`（判据 3）
@@ -1926,7 +1980,7 @@ JSON 里是 `plan.jobs.server`；迁移 `0404_wiki_plan_server_draft`；实现�
 - **材料上限**（字符，沿用 runner 流水线的数）：出目录读概览 14,000、模块结构 32,000、docs 标题树 45,000；按大类补细节读 10,000 / 26,000 /
   30,000；逐篇出大纲读概览 8,000，代码符号摘录 16,000 字节。会话标题照旧按 TF-IDF k-means 聚类，每算 20 毫秒让出一次事件循环。
 - **仓库**：都在作业那个 sha 的快照索引上读：文件和大小（模块结构、`hasPath`）、每篇文档的标题（标题树、
-  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
+  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`；什么算源文件、列它的什么见 §26.10，八种语言）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
   找这个词——原文在这一轮过闸之前按该 sha 读，读的是**整个文件**（`repoOps.read`，owner 2026-10-08）。索引只记对象的键：JSON 是数组或空对象的
   契约读作「非 JSON」（P11 之前这是和 runner 在 checkout 里读的仅剩的一处可能不同）；原文本身不再有窗口。空间的 runner 只声明了 `wiki-repo-op/v1` 时仍是旧窗口，
   写明的缺失会说明这一点（§26.5）。
@@ -2230,7 +2284,13 @@ P11（2026-10-19）起这条 runner 门路由没有了：写入是 `WikiDocs.wri
 - 不进 `<orbit_wiki_context>`：推送只读 `wiki_entry`。
 - 不能当出处：没有任何出处种类指向文档、节、句子或脚注，引用它们一律 `WIKI_SOURCE_UNRESOLVED`；脚注的种类（`design_doc` 等）本身
   也不是出处种类，写进条目的出处是 `WIKI_SCHEMA`。
-- agent 的 `wiki_search` / `wiki_get` 只返回条目。没有读写文档的 MCP 工具。
+- 读 wiki 的调用也不能当出处，也不进材料（`sourceRules.wikiReads`，`docs.material.wikiReads`）：`wiki_search`、`wiki_get`、`wiki_read`、命令里的 `orbit wiki search|get|read`，
+  无论引的是 tool_call，还是这个调用的 tool_use / tool_result 事件，或命令是它们的 `background_task` 事件（决定：覆盖 background_task，案卷本来就跳过它），一律 `WIKI_SOURCE_UNRESOLVED`。
+  所有会话一样，不只聊天；待结算的 op 若已引了它，结算时同样被拒，不留旧账；runner 还没送达的调用只能在结算时拒。已记下的条目的出处不变。
+  构建一节材料时，这样的记录直接丢掉（不进 `unresolved`）。
+- agent 的 `wiki_search` / `wiki_get` 只返回条目。没有写文档的 MCP 工具。读文档的只有聊天会话的 `wiki_read`（`chat.read`，§11）：只读，别的会话拒
+  `WIKI_SESSION_EXCLUDED`；每次回答开头都写明「这是视图，不是出处：要引就引它脚注指向的代码和记录」，引它或这次调用一律 `WIKI_SOURCE_UNRESOLVED`
+  （上一条）；只靠未经担保、带污染标记的条目写成的句子不给（§11 的 D10 第 3 条）。
 
 ### 22.9 处置留痕：每条材料最后怎样了（迁移 0337）
 
@@ -2282,7 +2342,7 @@ P11（2026-10-19）删除了这条命令（`orbit wiki docs build --space <id> [
 
 1. **读**：已确认的 plan 与已写的状态（`docs.reads.writerState`）；仓库读 space 快照指向的 origin/main 提交（`repoSha`，22.13 的「仓库」）。
 2. **取材**（`docs.build.repository`）：设计文档章节——从匹配的标题行到下一个同级或更高级标题；代码符号——定义连同上面的注释，到花括号合上
-   为止（Go 方法按接收者、TS 方法按所在类找）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
+   为止（Go 方法按接收者、TS 方法按所在类找；Java、Kotlin、Scala、Python、SQL 照索引的写法找，见 §26.10）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
    ——整个文件。都在行边界上截到限额，带文件、行号。文件在那个提交上整个读回（runner 的 `read` 仓库操作）：路径里有未转义的 `*`、`?` 或 `[`、
    又不是该提交里的文件或目录时，读作一个空文件，和 `git show` 把它当成 pathspec、退出 0、什么都不打印时一样（22.13）。有会话条件的节再取
    22.10 的服务端材料。
@@ -2752,7 +2812,7 @@ P11（2026-10-19）删除：没有执行器开关（24.5），也就没有「不
   报告。同一次尝试里并行写成的几节，写入一个接一个（`wikiJobCarryWriter`），后写的不会被先写的覆盖；流水线等写入落库才往下走，所以
   停机打断时没有写到一半的。成功、content 失败时报告覆盖它；重试上限结束时清空——这种结束以前就没有报告（P11 删掉的回退清扫取消作业时也清空）。
 - **各种作业带什么**（`jobs.carry.kinds`）：
-  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、种下的默认主题数、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
+  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、推导出的主题、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
     尝试又拿起的主题以本次为准；本次没有要写的主题时，ref 用之前的。没写成的主题不带：它仍是 changed，重放会再拿起。
   - `verify`：服务端记下的结论，按结论计数——这些 op 不在重放读的列表里了。`looked`、`verified` 和各结论数加上带过来的；没有结论的 op
     不带，重放会再问。
@@ -2883,6 +2943,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 `wiki_plan_repo.go` 的索引和 `wiki_anchors.go` 的锚点检查）；共享常量在 `src/shared/src/wikiRepoOps.ts`。
 仓库分档（`docs/wiki-repo-tiers-design.md`，2026-11-11）加了失败的原因（26.7）、文件夹快照（26.8）和探测（26.9），runner 侧在
 `wiki_repo_folder.go` 与 `wiki_repo_probe.go`，迁移 `0521_wiki_repo_snapshot_source` 与 `0530_wiki_repo_probe`。
+什么算源文件、索引里记它的什么（八种语言，2026-12-04）在 26.10。
 
 ### 26.1 表与状态
 
@@ -3027,7 +3088,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 ### 26.8 文件夹快照（`repoOps.folder`，设计 §2.3、§4、§5）
 
 - **走目录**：从工作目录往下走，不跟随符号链接（指向文件的、指向目录的、目录里的、目录外的都不跟），不出工作目录；只记普通文件和目录。
-- **排除**：先用内置排除表 `exclude`（`.git/`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、
+- **排除**：先用内置排除表 `exclude`（`.git`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、
   `.netrc`、`node_modules/`、`.venv/`、`venv/`、`__pycache__/`、`target/`、`dist/`、`build/`、`.next/`、`.gradle/`、`DerivedData/`），按名字在任意深度匹配，
   以 `/` 结尾的只匹配目录；它在任何 `.gitignore` 之前生效，`.gitignore` 不能把它排除的东西加回来。再按 git 的规则读目录里每一层的 `.gitignore`（没有 `.git` 也读）。
 - **文件**：前 8 KB 里有 NUL 的是二进制：只记路径、大小和 hash，不读文本。单个文件的文本仍以 `repoOps.read.wholeFileBytes`（2 MB）为上限。
@@ -3070,6 +3131,95 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 - **打开维护**：把维护打开、或维护开着时换 workspace 的 `PATCH /api/wiki/spaces/:id`，先问同一个探测；`canTurnOn` 为 false 时以 409
   `WIKI_MAINTENANCE_WRONG_REPOSITORY` 拒绝，消息就是探测的那一句，什么都不写。`POST /api/wiki/spaces` 不问：要问的 space 还不存在，
   而且它的表单只列这个仓库的 workspace。
+
+### 26.10 什么算源文件，索引里记它的什么（`repoOps.source`，`docs/wiki-space-isolation-design.md` 计划第 5 步）
+
+索引里关于代码的东西，是源文件和它们的声明。原来只读 Go、TypeScript、Swift：plan 在 Java 文件里点名的符号全被检查闸拒绝，而且列不出这个文件
+声明了什么。现在读八种语言。读声明的是 runner（`src/runner-go/wiki_plan_repo.go` 的 `wikiPlanLanguageTable`），列文件、核引用的是服务端
+（`src/apiserver/src/wiki-worker/wiki-plan-repo.ts`）；「什么算源文件」两边按同一张表回答，表在契约里，shared 的 `WIKI_REPO_SOURCE` 照抄。
+
+- **一张表，按扩展名**（`languages`）：
+
+  | 语言 | 扩展名 | 自己的测试（`tests`） | 主源码集（`main`） |
+  |---|---|---|---|
+  | Go | `.go` | — | — |
+  | TypeScript | `.ts`、`.tsx` | — | — |
+  | Swift | `.swift` | — | — |
+  | Java | `.java` | 测试源码集；`*Test.java`、`*Tests.java`、`*TestCase.java`、`*ITCase.java`、`*IT.java` | `src/main/`、`src/*Main/` |
+  | Kotlin | `.kt`、`.kts` | 测试源码集；`*Test.kt`、`*Tests.kt` | 同上 |
+  | Scala | `.scala` | 测试源码集；`*Spec.scala`、`*Test.scala`、`*Tests.scala`、`*Suite.scala` | 同上 |
+  | Python | `.py` | `tests/` 目录；`test_*.py`、`*_test.py`、`conftest.py`、`tests.py` | — |
+  | SQL | `.sql` | 测试源码集；`test/`、`tests/` 目录 | — |
+
+  测试源码集是构建工具的写法：`src/test/`、`src/it/`、`src/testFixtures/` 这样的 `src/test*/`，和 `src/androidTest/`、`src/jvmTest/` 这样的
+  `src/*Test*/`。`testFile`、`tests`、`main`、`vendored` 都是对仓库根起的路径的正则，Go 的 regexp 和 JavaScript 的 RegExp（`u`）读法相同。
+- **规则**（`rule`）：扩展名属于某种语言、不是测试、也不是构建写出来的，才是源文件。对每种语言都问：路径里没有 `node_modules/`，不匹配
+  `testFile`（`.spec.ts`、`_test.go`、`.fixture.json`、`/Tests/`、`/testdata/` 等，原有的）。给自己的测试起了名字的五种语言再问三件：
+  1. 匹配 `tests` 的是测试——除非同时匹配 `main`：主源码集里的文件叫什么都是源文件（JUnit 自己的 `Test.java`、Spark 的 `WindowSpec.scala`）。
+  2. 匹配 `vendored` 的不是源文件：`.gradle/`、`__pycache__/`、`.venv/`、`venv/`，任意深度。
+  3. 在 `buildOutput` 列的目录之下、而且这个目录旁边有它的构建文件的，是构建写出来的（`buildOutputRule`）：`target/` 旁边有 `pom.xml` 或
+     `build.sbt`，`build/` 旁边有 `build.gradle`、`build.gradle.kts`、`setup.py` 或 `pyproject.toml`。只按名字排除不行——包也会叫 build 或
+     target（`com/google/devtools/build`），那是源文件。这一件要看整棵树才答得了，所以两边都拿快照自己的文件清单来问
+     （runner 的 `wikiPlanBuilt`，服务端的 `WikiPlanRepo.isSource`）。文件夹档的走目录在提问之前就按名字把这些目录在任意深度排除了（26.8 的
+     `exclude`），所以文件夹里叫 `target` 的包不进索引。
+
+  Go、TypeScript、Swift 没有自己的测试规则：照加入另外五种之前原样读，这三件一件也不问它们——它们原有的索引逐字节不变
+  （`wiki-plan.fixture.json` 没有改动）。
+- **入口**：模块结构里算作入口（`entry points and wiring`）的文件名加了 `pom.xml`、`build.gradle`、`build.gradle.kts`、`build.sbt`、`pyproject.toml`、`setup.py`。
+- **模块结构放得进上限**（`wiki-plan-repo.ts` 的 `layoutText`；上限是 21.10 的材料上限，32,000 / 26,000 字符）：源文件清单按包、按路径顺序
+  一个目录一行地列，原来超出上限就从末尾截。SQL 和 Python 算作源文件以后，一次迁移一个目录的仓库（Prisma：几百个
+  `migrations/<名字>/migration.sql`）加上 `docs/` 下成堆的脚本，在 `src/` 的第一个包之前就把上限用完了——plan 拿到的结构里一个程序都没有。
+  现在两条：
+  1. 同一个父目录下超过 40 个兄弟目录放着同名的一组文件，合成一行：`- <父目录>/*/ (N directories): <文件名>`。照别的行那样「目录加文件名」
+     拼出来的路径（`…/migrations/*/migration.sql`）是这棵树上的 glob，检查闸认。40 个以内照旧一个目录一行。父目录下有了这样一串以后，
+     它其余的子目录里彼此放着同名文件的（比如那十几个多带一个 `down.sql` 的迁移），哪怕只有两个也各合成一行：它们是同一类东西，一个一行地列
+     会把这个包分到的字符占掉。文件独一份的子目录，和没有这样一串的父目录下的子目录，照旧一个一行。
+  2. 整篇超出上限时，让的是各包的清单：顶层目录、包与入口、数据模型照写，余下的字符各包的清单平分，短清单用不完的让给长的；截短的清单只留
+     开头的若干整行，末尾注明 `… (rest of <包> omitted)`。于是每个包都在结构里。只有当一份连包的标题和这一行都放不下时（上限远小于 plan
+     用的数，或者包有几百个），才照旧从末尾截。
+
+  放得进上限的结构一个字不变（`wiki-plan.fixture.json` 的三段 `layout/*` 没有改动）。测试是 `wiki-plan-layout.spec.ts`。
+- **符号怎么写**（`symbols.spelling`）：照 plan 引用它、检查闸比较它的写法——类型写裸名，成员写 `Type.member`，不属于任何类型的函数写
+  `name()`，常量写裸名。正则级、一次一行：声明在格式化工具放它的地方才认——顶层，或直接缩进在某个类型里面；文件私有或类型私有的不列。
+  Java、Kotlin、Scala、Python 按缩进读嵌套，注释里的、跨行字符串里的和只有括号的行不算声明。
+
+  | 语言 | 列什么 |
+  |---|---|
+  | Go | 类型、函数 `name()`、方法 `Type.name`、顶层的 const 与 var（原有） |
+  | TypeScript | 导出的类及其公开方法 `Class.name`（Nest 路由写在处理方法旁边：`Class.name [GET /api/…]`）、导出的函数 `name()`、导出的常量、接口、类型、枚举（原有） |
+  | Swift | struct、class、enum、protocol、actor，扩展写 `ext Name`，非 private 的函数 `name()`（原有） |
+  | Java | 类、接口、枚举、record、注解类型，嵌套的也算；每个类型的方法和常量（大写命名并赋了值的字段）写 `Type.name`。不列构造器，不列 private |
+  | Kotlin | 类、接口、object、类型别名，嵌套的也算；类型的函数和 `const val` 写 `Type.name`，伴生对象的成员记在类型自己名下；扩展写 `Receiver.name`；顶层函数 `name()`，顶层的 `val` 写名字。不列 private |
+  | Scala | 类、trait、object、枚举、类型别名，嵌套的也算；类型的方法写 `Type.name`，它的常量（大写开头的 `val`）同样；顶层方法 `name()`，顶层的 `val` 写名字。只对自己私有的不列，`private[pkg]` 列 |
+  | Python | 类及其方法 `Class.name`，模块级函数 `name()`，常量——模块级赋值的全大写名字，类里的写 `Class.NAME`。下划线开头的不列 |
+  | SQL | `CREATE` 语句点名的东西：表、视图（物化视图也算）、索引写名字，函数和存储过程写 `name()`；写了 schema 的带上，引号去掉 |
+- **单个源文件的大小上限**（`maxFileBytes`、`maxFileRule`，2 MB = 2,097,152 字节）：超过它的源文件不读声明。取这个数，是因为单个文件的读取
+  本来就停在这里（26.5 的 `read.wholeFileBytes`），索引里不会列出一个之后谁也读不到的文件；本仓库最大的手写源文件约 1 MB，而数据仓库的
+  `.sql` 转储和生成代码能到几百 MB。runner 在向 git 要 blob 之前按 `git ls-tree -l` 给的大小决定（`wikiPlanSourceFileBytes`），超限的 blob
+  一个字节也不读；恰好等于上限的照读。文件夹档的扫描本来就不留超过这个数的原文。超限的文件照旧在快照的文件清单里（带大小），在模块结构里算
+  源文件，索引不列它的任何声明。在它里面点名的符号**被拒绝**：服务端不为它走下面的原文兜底，不要它的原文（`wiki-plan-repo.ts` 的
+  `hasText`）。更老的 runner 做的快照仍可能列出这种文件的声明，索引列了的照样接受。文档和契约不受这个上限约束。
+- **检查闸没有改**：`wiki-plan-gate.ts` 照旧——索引列了的符号接受；索引没列的，读该 sha 上的文件原文，名字的每一段都是原文里的一个词才接受；
+  否则拒绝，并列出这个文件声明了什么。变的只是索引现在装着什么。
+- **版本错位**（`skew`）：比某种语言更老的 runner 做的快照不列这种语言的符号。服务端照样把这些文件算作源文件（它只看路径，不看索引），所以模块
+  结构里有它们；在里面点名的符号照上面「索引没列」的办法定。服务端已经有的 sha 不重做快照（`input.skipSha`），符号随升级后的 runner 索引的
+  下一个提交到来。
+- **跟进作业也读得到它们**：合并改到的文件要是文本，才另给一节当材料（§29.3；`wiki-docs-follow-job.ts` 的 `WIKI_DOCS_FOLLOW_TEXT_FILE`）。
+  这张扩展名清单是在索引读 Scala 之前写的，漏了 `.scala`：改了 Scala 文件的合并，到不了没点名这个文件的节。现在补上，而且表里每种语言的
+  扩展名都得在这张清单里（`wiki-docs-follow-job.spec.ts`）。
+- **文档写作者找符号所在的行**（`writer`；`wiki-docs-writer.ts` 的 `wikiDocSymbolLine`，22.11 第 2 步）：这五种语言照上面的写法找。
+  `Type.member` 从声明这个类型的那一行找起：先看这一行本身（record 的分量、case class 的参数、data class 的属性），再往下，函数先于同名的值；
+  Kotlin 的扩展按接收者找；只有名字的，哪里声明就在哪里，写成 `name()` 的先找函数。SQL 找点名它的 `CREATE` 语句：先按符号写的全名，再只按
+  最后一段（索引带着文件里写的 schema，plan 不一定带）。Go、Swift、TypeScript 的找法没有动。
+  runner 自己的写作者在 P11 就删了，那时还不读这五种语言：冻结的 `src/shared/src/wiki-docs-build.fixture.json` 里没有它们，这次也没有改它。
+  这五种换一个办法由 runner 钉住——写 `wiki-plan-languages.fixture.json` 的那个 Go 测试，把索引里每个符号声明在文件的第几行也写进去
+  （`lines`，`wikiPlanDeclaringLines`），服务端的 `wiki-docs-writer.spec.ts` 要在同一行找到每一个。
+- **钉住它的测试**：契约 ↔ shared 的 `WIKI_REPO_SOURCE`（`wikiContract.spec.ts`）↔ runner 的表（`TestWikiPlanLanguagesAreTheContracts`）。
+  `src/shared/src/wiki-plan-languages.fixture.json` 是八种语言的一棵树：`files` 手写；`sources`、`index`、`lines` 由 runner 写
+  （在 `src/runner-go` 里 `ORBIT_UPDATE_WIKI_LANGUAGES_FIXTURE=1 go test -run TestWikiPlanLanguagesFixtureIsTheRunnersSnapshot .`），`paths` 和
+  `built` 是 runner 自己的路径用例（`wiki_plan_repo_lang_test.go`）。平时那个测试拿 runner 的快照和它逐字节比；服务端的
+  `wiki-plan-golden.spec.ts`（源文件、模块结构、检查闸在五种语言上各接受一个声明了的符号、拒绝一个没声明的）、`wiki-plan-wholefile.spec.ts`
+  （老 runner 的快照）和 `wiki-docs-writer.spec.ts` 读的是同一份。
 
 ## 27. 服务端执行的维护运行：`maintain` 作业（服务端执行 P8）
 
@@ -3346,10 +3496,11 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 
 | 块 | 何时 | 内容 | 那一行 |
 | --- | --- | --- | --- |
-| `<orbit_wiki_chat>` | 只有第一条消息 | 给 agent 的规则，原文一字不差写在 JSON 的 `chat.notes.chat.text`：你在 wiki 页旁边聊天，页面和选中的句子作为附件送到；文档由服务端从代码和记录写，不要改文档的字，也不要拿文档或其中的句子当出处；先判断该落在哪一层——知识用 `wiki_propose` 写条目，落后于 main 的节和文档的组织、写法用 `wiki_draft`，系统本身改代码或它引用的设计文档；在这里提议和起草的都只是草稿，owner 按下才变，别说成已生效，改稿时带上旧卡的 `replaces` | `Wiki chat` |
+| `<orbit_wiki_chat>` | 第一条消息，以及这段文字改了之后的第一条消息：聊天记下上次送达的文字的摘要（sha-256，`session.wiki_chat_prompt_digest`，迁移 1561），现在文字的摘要不同就再送一次，所以部署前开的聊天只新收一次新规则 | 给 agent 的规则，原文一字不差写在 JSON 的 `chat.notes.chat.text`：你在 wiki 页旁边聊天，页面和选中的句子作为附件送到；文档由服务端从代码和记录写，不要改文档的字，也不要拿文档或其中的句子当出处；先判断该落在哪一层——知识用 `wiki_propose` 写条目，落后于 main 的节和文档的组织、写法用 `wiki_draft`，系统本身改代码或它引用的设计文档；在这里提议和起草的都只是草稿，owner 按下才变，别说成已生效，改稿时带上旧卡的 `replaces`；还说明：当前页只是提示，wiki 的结构在 Wiki contents 里，不要请 owner 去打开某一页，只问 owner 才能回答的问题并带上建议，回答里不引用读 wiki 的调用；最后一句（D1、D2）：「如果你有 `wiki_read`，用它读 wiki，别请 owner 去开页面；它给的是视图不是出处；没有它就从 Wiki contents 和 `wiki_search` 查」，条件措辞是为比这次发版旧的 runner | `Wiki chat` |
+| `<orbit_wiki_contents>` | 第一条消息，不论停在哪一页；之后只在已确认 plan 的版本与这个聊天上次收到的（`session.wiki_chat_contents_version`，迁移 1561）不同时再送。两个标记都和 `told_at` 一样写在投递的事务里，claim 回滚就重送 | wiki 的结构，一份视图而不是出处（头一句这样写）：已确认 plan 的版本；每篇的编号、slug、标题、大类；每节的序号、key、标题、写成没有、写成时的 `repoSha`（前 12 位）。没有 covers，没有句子。由已确认 plan 加一次只读 key 与 `repoSha` 的查询得出（不用读全部句子的 `writtenSections`）。上限：正文至多 30000 个字符（`WIKI_CHAT_CONTENTS_MAX_CHARS`），超出就只列节号、key 与写没写；量得：35 篇（`rules.docsMax`）每篇 8 节的 plan 完整形式 25942 个字符 | `Wiki contents` |
 | `<orbit_wiki_page>` | `wikiContext` 带了当前页 | 文档的节：标题、现在的句子与脚注、这一节的 `repoSha`；条目：同 `wiki_get` 的回答；plan 的篇：已确认 plan 里这一篇的完整定义，形状就是 plan 卡 `change.docs` 里的一篇（每节的 covers、sources 都在），页面停在某一节时点名那一节，并写明一张卡怎样改几篇、怎样把这一篇拆开（C17），以及写法要求放在节的 covers 上（会话读不了 plan，页面替它带过去，`plan.who`；C12）。这段话是服务端的，不等 runner 发版就到 agent | `Wiki page · 3.1 §3` / `Wiki entry · <标题>` / `Wiki plan · 3.1`（停在一节时 `Wiki plan · 3.1 §2`） |
 | `<orbit_wiki_selection>` | `wikiContext` 带了选区 | 选中的句子按阅读顺序、在各自的节标题下，每句带脚注：仓库原文 `path@sha#L起-止`、记录 `<种类> <记录 id> in session <会话 id>`、经由的条目 `via entry <id>`。服务端投递时按 id 读（句子、文档读给的脚注、同样脱敏），从不收客户端的文字 | `Wiki selection · 3.1 §3 · 1 sentence · 2 sources`（跨节写 `3.1 §3–§4`） |
-| `<orbit_wiki_drafts>` | owner 按过之后的下一条消息 | 自 agent 上一轮以来按过的每张卡一行：id、标签、结果（applied / edited / discarded / undone），已 Apply 的写了哪些条目、什么 trust，以及重写此刻怎样 | `Wiki drafts · 1 applied, 1 discarded` |
+| `<orbit_wiki_drafts>` | owner 按过、有卡起草即写、或告诉过的卡的重写之后结束了，之后的下一条消息 | 自 agent 上一轮以来每张有变化的卡一行：id、标签、结果（applied / edited / discarded / undone；rewritten：没按就排上的重写卡；settled：告诉过、重写此后才结束的卡），已 Apply 的写了哪些条目、什么 trust，以及重写此刻怎样；标签依次带 `applied`、`edited`、`discarded`、`undone`、`rewritten`、`settled` 六个数 | `Wiki drafts · 1 applied, 1 discarded`、`Wiki drafts · 1 rewritten, 1 finished` |
 
 - **`wikiContext`**：`{ page?, selection? }`。`page` 是 `{ kind: "doc", docSlug, sectionKey }`、`{ kind: "entry", entryId }`、`{ kind: "plan", docSlug, sectionKey? }` 之一（plan 页停在某一节时带它的 `sectionKey`，C12）；
   `selection` 是 `{ docSlug, sectionKey, sentenceIds }`：`sectionKey` 是选区起点所在的节，`sentenceIds` 是这一篇的 1 到 20 个句子 id（`chat.rules.selectionSentencesMax`）、
@@ -3362,10 +3513,11 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 - **一张卡是自己表里的一行**（`wiki_chat_draft`），不是变更集（设计 §7.1）：不占 `pendingOpsPerSpace`，不留 `proposed` 的条目，不进 Review、不走核实，
   不算 `opsPerTurn` / `opsPerSession`（它不等审阅），至多 `opsPerChangeset` 个 op。存 id、owner、space、聊天会话、种类、agent 的理由；entry 卡的 op（照请求、
   逐条校验过）与 add / supersede 旁的 `similar[]`；rewrite 卡的节与理由；plan 卡的改动；Rewrites；`tainted`（起草时这场聊天读过网页）；`replaces`；
-  按压（决定、时间、记下的变更集）；`undone_at`；`seen_at`。
+  按压（决定、时间、记下的变更集）；`undone_at`；`seen_at`；以及 rewrite 卡的 `auto_queued_at`（没按就排上的时间）、`held`（边界内却留给按的原因：
+  `web`、`budget`、`draft`）和 `held_by_id`（`draft` 时它等的那张卡），迁移 1574。
 - **三种**：`entry`（`wiki_propose` 的 op，或 `wiki_note` 的 `corrects` 起草的 challenge；标签 `Add <kind>`、`Amend entry`、`Supersede entry`、`Retire entry`、
-  `Reinforce entry`、`Challenge entry`，多个 op 写 `N changes`）；`rewrite`（`wiki_draft`：这几节从 main 重写，设计 §6 第二行；按下只排重写，不写条目；标签
-  `Rewrite from main`，按钮 `Rewrite`）；`plan`（`wiki_draft`：一篇或几篇改成什么样，设计 §6 第三行；按下一次完成编辑、确认、重建；标签 `Plan change`，按钮
+  `Reinforce entry`、`Challenge entry`，多个 op 写 `N changes`）；`rewrite`（`wiki_draft`：这几节从 main 重写，设计 §6 第二行；不写条目；在方案 A 的边界内起草即写、
+  不按，读 `rewritten`；边界外是草稿，按下只排重写；标签 `Rewrite from main`，按钮 `Apply`（D7，不再是 `Rewrite`）；`plan`（`wiki_draft`：一篇或几篇改成什么样，设计 §6 第三行；按下一次完成编辑、确认、重建；标签 `Plan change`，按钮
   `Apply & rebuild`、`Open in Plan`；C12，一张卡改多篇 C17）。plan 卡的 sections（也就是它的 Rewrites）是改动在各篇里新增、改了定义或移进来的节，
   按改后 plan 的篇序、篇内的节序：重建要写的就是这些，多少节都算——plan 卡不排强制节，所以不受 `rules.rewritesMax` 限制，行里存在 `sections`，
   `rewrites` 列留空。卡面是 `wikiChatPlanFace(change)`（图 42 ③）：标题是改动的各篇（`3.1 Sessions runtime · 3.5 Delivery and heartbeats`，
@@ -3377,17 +3529,29 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
   完整会话页、手机上画的都是同一张卡；不认识这个回答的客户端按普通工具调用画（设计 §9）。
 - **替换**：新卡用 `replaces` 指同一场聊天里还开着的卡，被指的卡从此读 `Replaced`，只有一串里最新的能按。指的卡不开着或不是这场聊天的：拒 `WIKI_SCHEMA`
   （`replaces`），什么都不建。
+- **方案 A：起草即写的边界**（`chat.drafts.auto`，设计 §7.2，owner 11-22 定）。全部成立时，rewrite 卡不按就写：卡是 `kind: rewrite`（不带条目 op、
+  不带 plan 改动）；节至多 `rules.rewritesMax`，都是已确认 plan 里写过的节（`wiki_draft` 照旧拒别的）；这场聊天起草时没读过网页（`tainted`）；
+  这个 space 今天（UTC）不按就写的节加上这张卡的不超过 `chat.rules.chatAutoSectionsPerDay` = 20。今天的数是这个 space 今天起草的、没按就排上
+  或在等另一张卡的 rewrite 卡的节数，在 space 的事务级 advisory 锁（`pg_advisory_xact_lock`，在任何文档锁之前取）下读，所以同时起草的两张卡
+  不会一起越过；Undo 不退还（D5）。成立时，在起草调用的同一个事务里把节标 stale、并进 space 的跟进作业（优先级 1，事实标 `auto`，§29.1），
+  写 `auto_queued_at`；`decision` 仍是 null——owner 什么都没按（D4）。缺一条就仍是草稿，存下原因（`held`）：`web` → 卡上写
+  `Apply to write: this chat read web content`；`budget` → `Apply to write: today's automatic rewrites are used up`（之后读不回来，所以要存）。
+  另一种等待（D6）：这场聊天里还有一张开着的卡（草稿，没被替换、没 changed）会重写同一节时，这张卡 `held = draft`、`held_by_id` 指那张卡，
+  节在起草时就计入今天的数；那张卡 Apply 时这张卡在同一事务里一起排上、并进同一个作业，Discard 时这张卡排上；那张卡以别的方式结束（被替换、
+  changed、聊天结束）时，这张卡就是普通草稿，没有那一行，按 Apply 才写。owner 随时可以自己按 Apply，那是一次普通的按压。等待时卡上写
+  `Written once you apply or discard the draft that rewrites the same section`。三行都由 `wikiChatHeldLine` 给出。
 - **状态**读时推导，不另存（设计 §3，同落地会话「活性读时推导」）：`wikiChatDraftState` 依次取第一个成立的。
 
 | 状态 | 显示 | 条件 | 动作 |
 | --- | --- | --- | --- |
 | `applied` | `Applied · Confirmed by you`；卡里有 challenge、它在按压所记变更集里的决定还是 pending 时写 `Applied · In Review` · `Keep, amend or retire the entry in Review.`，链到那条条目的 Review（`wikiChatAppliedInReview`：按下立起的标记要你在 Review 里答，没有确认任何东西）；plan 卡在 plan 之后又动过、Undo 不可用时写 `The plan has changed since, so this can no longer be undone.`（`wikiChatPlanMovedNote`，C17） | 按过 Apply 或 Edit | Undo（可撤时）· Open entry（entry 卡）· Open in Plan（plan 卡，C17）；重写的动作见 28.8 |
-| `undone` | `Undone` | 按过 Apply，又按了 Undo | — |
+| `rewritten` | `Rewritten from main`（不写 `Confirmed by you`：owner 没确认过） | 方案 A 的边界内没按就排上（`auto_queued_at`） | Undo · 重写的动作见 28.8（写完后 See changes） |
+| `undone` | `Undone` | 按过 Apply，或没按就写了，又按了 Undo | — |
 | `discarded` | `Discarded` | 按过 Discard | — |
 | `replaced` | `Replaced` · `A newer draft took over.` | 这场聊天里有新卡替换了它 | — |
 | `not_applied` | `Not applied` | 聊天结束（不在 `OPEN_SESSION_STATUSES` 里）或进了 Trash，卡没处理 | — |
 | `changed` | `Changed since this draft` | 它改的条目离开了 `baseRevision`（或不再 active），或它要重写的节在起草之后被写过，或（plan 卡）plan 离开了它起草时依据的版本：之后存过新的一版，草稿或确认版都算 | Redo（替 owner 发一句话，agent 重起草）· Discard |
-| `draft` | `Draft · <标签>` | 刚起草 | entry：Apply · Edit · Discard；rewrite：Rewrite · Discard；plan：Apply & rebuild · Open in Plan · Discard |
+| `draft` | `Draft · <标签>`；留给按的 rewrite 卡下一行写 `wikiChatHeldLine(held)` | 刚起草 | entry：Apply · Edit · Discard；rewrite：Apply · Discard；plan：Apply & rebuild · Open in Plan · Discard |
 
 - `tainted` 是标签不是状态：任何状态上都写 `Based on web content` · `Read before you apply.`（污染标记照旧）。恢复出来或 resume 的聊天，没按过的卡读回原来的样子
   （状态跟着会话走，同 10-09 设计 §6）。
@@ -3395,7 +3559,8 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
   附件里的节（新的在前）→ 有句子的脚注经由这张卡所改条目（`via_entry_id`）的节，按 plan 顺序 → 新条目按 `docs.affected.fit` 合得上的节，分数高的在前、同分按
   plan 顺序；去重，只取已确认 plan 里写过的节，至多 5 节（`chat.rules.rewritesMax`）。rewrite 卡的就是 `wiki_draft` 给的节。一节都没有的卡，Apply 只写条目。
 - **读**：`GET /api/wiki/chat-drafts/:id` 与 `GET /api/wiki/chats/:id/drafts`（一场聊天的全部卡，旧的在前）回
-  `{ id, sessionId, kind, state, label, rationale, ops, sections, rewrites, similar, tainted, replaces, replacedBy, decision, decidedAt, undoneAt, undoable, changesetId, rewrite, change, createdAt }`；
+  `{ id, sessionId, kind, state, label, rationale, ops, sections, rewrites, similar, tainted, replaces, replacedBy, decision, decidedAt, autoQueuedAt, held, undoneAt, undoable, changesetId, rewrite, change, createdAt }`；
+  `autoQueuedAt` 是没按就排上的时间或 null，`held` 是草稿留给按的原因（`draft` 只在它等的卡仍是开着的草稿时）或 null；
   `ops` 带各自条目现在的样子，`rewrites` 带篇号、节号和标题，`rewrite` 是 `{ jobId, result, reason, sha, sections: [{ doc, key, where, result, changed, versionId }], seen, settledAt }` 或 null；
   `change` 只有 plan 卡有（别的卡是 null；C17）：`{ baseVersion, version, docs: [{ slug, title, number, added, category: { key, title, opens }, fields, sections: [{ key, title, number, edit, fields, covers }] }], moves: [{ title, from: { doc, number, key, section }, to: { doc, number, key, section }, fields, covers }] }`——
   起草时依据的确认版和按下造出的版本（没按时 null）；放进去的每一篇，按改后 plan 的篇序：`number` 是依据版里的篇号，新篇（`added`）是改动放它的位置，
@@ -3413,12 +3578,14 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 | --- | --- |
 | `apply` | entry 卡：一个事务里重新校验（出处；CAS：底版变了拒 `WIKI_REVISION_CONFLICT`，什么都不写，卡读 changed），记成 origin `agent`、会话是这场聊天的变更集，并由 owner 当场接受（op `pending → accepted`，效果见 §7.7）：trust `confirmed`，原则类 `owner`，不走核实；同一事务里把卡的 Rewrites 作为强制节排进 `docs_follow`（§29）。rewrite 卡：只排这几节，什么都不写。plan 卡（C12）：一个事务里，先锁卡，再锁 space 行（FOR NO KEY UPDATE，同 plan 的每个写入；只锁在用的 wiki：锁卡之后 wiki 进了回收站，就回 404，什么都不写，`space.trash`）；plan 必须还停在卡起草时依据的版本，之后存过别的版本拒 `WIKI_REVISION_CONFLICT`、卡读 changed；把卡的改动——每一篇，连同要开的大类（C17）——依次套到那一版上，对改完的整份 plan 照接受修改建议那样再过一遍闸（`plan.proposals.accept`：plan 的闸，保护和篇数都算，引用重新读）；结果存成 origin `owner` 的新版本，同 owner 的编辑（`plan.routes.edit`），并确认它（`plan.routes.confirm`），在用的那版被取代；按压连同它造出的版本号记在卡上。提交之后，照确认那样请求这一版的构建（`plan.jobs.request`），卡记下这次构建。过不了闸是 `WIKI_PLAN_GATE` 带全部错误（每一篇的），什么都不写——没有版本、没有确认、没有构建、没有按压——卡在按钮下列出原因和每一条错，仍是草稿 |
 | `edit` | 同 Review 的 Edit（`effectPolicy.decide.edit`）：`{ ops: [{ seq, changes }] }` 把 owner 的版本按 amend 的 changes 叠在卡的 op 上，记 `edited`，修订作者是 owner（`trust.edited`），其余同 apply。只对 entry 卡 |
-| `discard` | 只标记这张卡，别的什么都不写：不记 Not true，不写原因，不留反例——它从来不是条目 |
-| `undo` | 一个事务里：entry 卡经 `reviewModes.revert` 自己的写法和幂等键（`revert:<变更集 id>`）撤回 Apply 记下的变更集（add 的条目退役，amend 的条目回到 Apply 之前那一版和它当时的 trust），尽管 owner 接受过这些 op；再把卡的重写写过的每一节恢复成那次重写留下的版本（§30.5），之后又被写过的节不动、在回答里点名（同 revert 点名之后变过的条目）。重写还没开始就把卡的节从排队的作业里拿掉（作业空了就取消）；正在跑的不再写卡上还没写的节，已写的恢复。卡上每个 op 都是 add 或 amend 才可撤——revert 能撤的就这两种：supersede、retire 结束了一条 lineage，什么都带不回来，reinforce、challenge 照常回答（challenge 在 Review 里 Re-confirm）——rewrite 卡按下后可撤。plan 卡（C17，owner 11-07 定）：一个事务里，先锁卡，再锁 space 行（FOR NO KEY UPDATE，同 plan 的每个写入；只锁在用的 wiki：锁卡之后 wiki 进了回收站，就回 404，什么都不写，`space.trash`）；plan 必须还停在这张卡按出的版本——最新、而且是确认版——之后存过别的版本（草稿或确认版都算）拒 `WIKI_REVISION_CONFLICT`，什么都不写；把卡起草时依据的那一版原样再存一次——大类、各篇、各节和它们的 key、新字段、目标篇数、闸的报告和仓库核对——作为 origin `owner` 的新版本（`plan.routes.edit` 的 storeIn）并确认它（`plan.routes.confirm` 的 confirmIn）；再把这张卡那一版的构建替换或拿掉的每一节（§30.1：原因 build、那一版）恢复到这些构建留下的第一版，经 §30.5 的恢复，不问模型：句子、脚注、`repoSha` 与 `materialSha256` 都回去，这节按原指纹算；恢复替换掉的文字也留一版（原因 `restore`）；之后被别的写过的节不动、在回答里点名。只有卡的那一版才有的节（拆出来的新篇）不在 Undo 确认的版本里，谁也不读。提交之后，照确认那样请求这一版的构建（`plan.jobs.request`）：恢复过的节都按指纹不变，不再写。卡那一版还在跑的构建不再写任何东西（它的版本已不在用，写入在文档之前 FOR SHARE 锁住所写的版本，§30.6），还没造出的构建造的是在用的那一版。plan 卡在已 Apply、plan 还停在它按出的版本时可撤；之后存过别的版本就不可撤，卡上写明（28.5），留 Open in Plan。卡读 `Undone` |
-| `retry` | `Try again`：已 Apply、重写失败的卡，把它的节再作为强制节排一次，同 apply 的排法；plan 卡则在它按下确认的那一版仍在用时，照 Plan 页的重建再请求一次那一版的构建（`plan.jobs.rebuild`），卡改记这次构建、结果重新算未看。别的卡回 409 |
+| `discard` | 只标记这张卡，别的什么都不写：不记 Not true，不写原因，不留反例——它从来不是条目。唯一带出的事：这场聊天里在等它的 rewrite 卡（它弃之前还是开着的草稿时）在同一事务里排上（28.5，D6） |
+| `undo` | 一个事务里：entry 卡经 `reviewModes.revert` 自己的写法和幂等键（`revert:<变更集 id>`）撤回 Apply 记下的变更集（add 的条目退役，amend 的条目回到 Apply 之前那一版和它当时的 trust），尽管 owner 接受过这些 op；再把卡的重写写过的每一节恢复成那次重写留下的版本（§30.5），之后又被写过的节不动、在回答里点名（同 revert 点名之后变过的条目）。重写还没开始就把卡的节从排队的作业里拿掉（作业空了就取消）；正在跑的不再写卡上还没写的节，已写的恢复。卡上每个 op 都是 add 或 amend 才可撤——revert 能撤的就这两种：supersede、retire 结束了一条 lineage，什么都带不回来，reinforce、challenge 照常回答（challenge 在 Review 里 Re-confirm）——rewrite 卡按下后、或没按就写了之后可撤：没按就写的卡照已 Apply 的 rewrite 卡撤，节恢复、事实从还没开始的作业里拿掉，它的节仍计入当天的数。plan 卡（C17，owner 11-07 定）：一个事务里，先锁卡，再锁 space 行（FOR NO KEY UPDATE，同 plan 的每个写入；只锁在用的 wiki：锁卡之后 wiki 进了回收站，就回 404，什么都不写，`space.trash`）；plan 必须还停在这张卡按出的版本——最新、而且是确认版——之后存过别的版本（草稿或确认版都算）拒 `WIKI_REVISION_CONFLICT`，什么都不写；把卡起草时依据的那一版原样再存一次——大类、各篇、各节和它们的 key、新字段、目标篇数、闸的报告和仓库核对——作为 origin `owner` 的新版本（`plan.routes.edit` 的 storeIn）并确认它（`plan.routes.confirm` 的 confirmIn）；再把这张卡那一版的构建替换或拿掉的每一节（§30.1：原因 build、那一版）恢复到这些构建留下的第一版，经 §30.5 的恢复，不问模型：句子、脚注、`repoSha` 与 `materialSha256` 都回去，这节按原指纹算；恢复替换掉的文字也留一版（原因 `restore`）；之后被别的写过的节不动、在回答里点名。只有卡的那一版才有的节（拆出来的新篇）不在 Undo 确认的版本里，谁也不读。提交之后，照确认那样请求这一版的构建（`plan.jobs.request`）：恢复过的节都按指纹不变，不再写。卡那一版还在跑的构建不再写任何东西（它的版本已不在用，写入在文档之前 FOR SHARE 锁住所写的版本，§30.6），还没造出的构建造的是在用的那一版。plan 卡在已 Apply、plan 还停在它按出的版本时可撤；之后存过别的版本就不可撤，卡上写明（28.5），留 Open in Plan。卡读 `Undone` |
+| `retry` | `Try again`：已 Apply 或没按就写了、重写失败的卡（没按就写的再排时事实仍标 `auto`），把它的节再作为强制节排一次，同 apply 的排法；plan 卡则在它按下确认的那一版仍在用时，照 Plan 页的重建再请求一次那一版的构建（`plan.jobs.rebuild`），卡改记这次构建、结果重新算未看。别的卡回 409 |
 | `seen` | owner 打开了这张卡已经出了结果的重写（面板显示了它、圆按钮滚到它、或 See changes 打开它）：记一次 `seen_at`；读起来一样或失败的重写从此不再等 owner（28.7）。别的都不写；还没结果的卡不写 |
 
-- Applied、Edited、Discarded、Undone 随 owner 的下一条消息作为 `<orbit_wiki_drafts>` 送达，不单独开回合。
+- Apply（entry、rewrite 卡）也把这场聊天里在等它的 rewrite 卡在同一事务里排上，并进同一个跟进作业（28.5，D6）。
+- Applied、Edited、Discarded、Undone、没按就写的 Rewritten，以及告诉过 agent 之后才结束的重写（settled），随 owner 的下一条消息作为
+  `<orbit_wiki_drafts>` 送达，不单独开回合：卡的 `told_at` 早于重写作业结束时，它再被告诉一次，所以 agent 能知道它听说「还在写」的那次重写的结果。
 - 安全底线不动：`decide` 仍只在 owner 门上，agent 没有接受、确认的工具（`agentSurface.notTools`）；一张卡本身从来不是确认（设计 §11）。
 
 ### 28.7 圆按钮与「等你」
@@ -3441,7 +3608,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
   之后 owner 在 Plan 页对同一版的重建不是这张卡的。按卡的节读，每节读它所在那篇的报告（一张卡可重建几篇，C17）：构建排队、已建且作业在跑或没被挡 → `rewriting`；构建被挂起（维护没指定 workspace）
   → `waiting · no_workspace`，作业被挡 → `waiting` 加 §29.6 的原因；结束后按作业报告逐节读：写了且句子变了（或第一次写）→ `updated`，写了读起来一样或没动
   → `same`，失败或没写到 → `failed`，已确认 plan 里没有了 → `gone`。从没请求到构建的 plan 卡读 `failed`，Try again 去请求。
-- 已 Apply 的卡的重写，是带着它这次按压的最新一个 `docs_follow` 作业（§29）：排队且没被挡、或在跑 → `rewriting`；被挡 → `waiting` 加原因（§29.6）；作业结束后各节按
+- 已 Apply 的卡、和没按就写的卡（`rewritten`）的重写，是带着它这次按压（或标 `auto` 的事实）的最新一个 `docs_follow` 作业（§29）：排队且没被挡、或在跑 → `rewriting`；被挡 → `waiting` 加原因（§29.6）；作业结束后各节按
   §29.7 读：`updated`（句子变了）、`same`（写了、读起来一样）、`failed`（没写成）、`gone`（已确认 plan 里没有这一节了），卡的结果取依次第一个出现的 failed、same、
   updated、gone。没有 Rewrites 的卡没有重写。
 - 那一行是 `wikiChatResultLine`：`Rewriting 3.1 §3 and 7.1 §2…`（作业拿到提交后写 `… from main@7f3e2a1…`）、`Rewrite waiting · Maintenance is running`、`Rewrite failed`，
@@ -3509,13 +3676,15 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 
 | 触发 | 事实 | 优先级 |
 | --- | --- | --- |
-| 聊天按压 | 有 Rewrites 的卡被 Apply 或 Edit，以及它的 Try again：卡上列的节，强制 | 1，在按压自己的事务里建 |
+| 聊天按压 | 有 Rewrites 的卡被 Apply 或 Edit，以及它的 Try again：卡上列的节，强制。方案 A 边界内没按就写的 rewrite 卡是同一种事实、标 `auto`（§28.5） | 1，在按压自己的事务里建；`auto` 的在起草调用、或它等的那张卡的 Apply / Discard 的事务里建 |
 | 会话合并 | 会话合并到 main 的回执（`session_merge_receipt`：落地的结果，目标是仓库的 main） | 这场会话是聊天时 1，否则 0；回执提交后建 |
 | 落地线进 main | MAIN 线任务的落地、项目晋升记为 MERGED 的回执（`docs/project-integration-line-contract.md`） | 0；回执提交后建 |
 
 - 别的都不排：没有时钟、没有定时、没有扫（硬约束 5），没有事实就没有作业。Orbit 之外直接推到 main 的提交没有事实，下一次跟进或维护比到当时的 main 时一并带上；
   合进别的分支的，等落地线把它带进 main 才算。
-- 哪些 space：回执所属 owner、仓库与回执相同的 space（会话的 workspace、或项目 codebase 的仓库，按 `repo_url_norm` 规范化）；没有已确认 plan 的 space 不写文档，不排。
+- 哪些 space：回执所属 owner、仓库与回执相同的 space——回执的仓库是它的提交所在的那个，按 `repo_url_norm` 规范化。先看会话 workspace 的仓库；只有 workspace 没有仓库时才看回执项目的
+  codebase，而且只看这段提交可能在的那个：落地作业（integration job）落进的 codebase，否则会话取源的 codebase，否则项目各 codebase 只指一个仓库时的那个仓库。说不清是哪个时这条回执不算事实：
+  项目可以跨仓库，一个仓库的提交从不排给另一个仓库的 wiki。没有已确认 plan 的 space 不写文档，不排。
 - **每个 space 最多排一个**：排队中再来的事实在一次写里并进去——强制节和它们的按压、合并都追加，优先级取所带最高——运行中再来的等它结束后再排一个。
   并入在 space 行锁（`wiki_space FOR NO KEY UPDATE`，space 的 plan 与维护写入方取的同一把锁）下做，同时来的两个事实只建一个作业；同一次 main 的改动
   ——重复送达的回执，或一次晋升为它的每个任务各写的回执，都是同一段提交——只带一次。
@@ -3533,7 +3702,10 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 
 - 每节的材料同生成（§22.10、§22.13）。强制的节多给两样（设计 §8.2），否则 `entriesPerSection` 可能挤掉 owner 刚 Apply 的条目、写回原样：这张卡写下的条目
   （Apply 之后的样子，各带 live 出处，至多 `sourcesPerEntry` 条），和这场聊天里 owner 的原话——作为写作者可以引的记录：turn 是一手出处，文档和其中的句子从来不是（§22.8）。
-- 合并的节另给这些提交改到的文件，按 §22.13 切一节来源的办法切，在作业的快照上读。
+- 标 `auto` 的事实不给这场聊天的原话（设计 §7.2）：没经按压就发布 owner 的话不对，它能被引成脚注、在开了 Footnotes 的分享链接上被访客读到。
+  只由 `auto` 事实要求的节没有聊天的 turn；同一节也有 owner 的按压时，给到最新那次按压为止的原话。另外（D11）：生成自己的记录搜索
+  （§22.10 `docs.material.search`）对任何节都不取 wiki 聊天的 turn——聊天里的话只经按压进入一节。
+- 合并的节另给这些提交改到的文件，按 §22.13 切一节来源的办法切，在作业的快照上读。只给文本文件；索引读的八种语言的文件都算（§26.10）。
 - 句子照旧逐句引一手原文、逐字核对。
 
 ### 29.4 追赶与每日上限
@@ -3542,6 +3714,7 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 - 合并与落地要写的节（按压的不算）每个 space 每天（UTC）至多 40 节（`docs.follow.rules.sectionsPerDay`，设计里的 `followSectionsPerDay`），按这个 space 的跟进作业
   自零点起为合并与落地写下的节数（指纹没变、没写的不算）。会超过时按 plan 顺序写到剩余为止，其余原样留着——它们仍落后于 main，下一次维护运行会写（§27）——报告记下留了
   几节（`left`），Activity 写 `N sections left for the next maintenance run`（§30.4）。按压的节不计数，也从不留下。
+- 没按就写的节（`auto`）也是按压的节：不计 `sectionsPerDay`，起草时计入 `chat.rules.chatAutoSectionsPerDay`（§28.5）。
 - 这个上限是契约常量，不是设置：10-09 的设计说可以在 Wiki 设置里改，聊天设计只给了这个数。
 
 ### 29.5 怎么跑、和谁互斥

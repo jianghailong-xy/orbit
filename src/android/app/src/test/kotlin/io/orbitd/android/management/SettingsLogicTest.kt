@@ -19,17 +19,32 @@ class SettingsLogicTest {
         assertEquals("Sign out?", SETTINGS_SIGN_OUT_TITLE)
         assertEquals(listOf("Default", "Accept Edits", "Plan", "Auto", "Don't Ask", "Bypass"), personalPermissions.map { it.second })
         assertEquals("Share task", settingsTitle("share", "TASK:abc"))
+        // Providers → Model routing, where Route by tier and Optimize For are.
+        assertEquals("Model routing", settingsTitle("model-routing"))
     }
 
-    /** UserPreferences.smartModelSelection: on only for an explicit true; absent, or anything but a boolean, is off. */
-    @Test fun smartModelSelectionIsOnOnlyForAnExplicitTrue() {
+    /** UserPreferences.smartModelSelection: off only for an explicit false; absent, or anything but a boolean, is on. */
+    @Test fun smartModelSelectionIsOffOnlyForAnExplicitFalse() {
         fun prefs(json: String) = Json.parseToJsonElement(json).jsonObject
         assertTrue(smartModelSelection(prefs("""{"modelRouting":true}""")))
         assertFalse(smartModelSelection(prefs("""{"modelRouting":false}""")))
-        assertFalse(smartModelSelection(prefs("""{"theme":"dark"}""")))
-        assertFalse(smartModelSelection(prefs("""{"modelRouting":"true"}""")))
-        assertFalse(smartModelSelection(prefs("""{"modelRouting":1}""")))
-        assertFalse(smartModelSelection(null))
+        assertTrue(smartModelSelection(prefs("""{"theme":"dark"}""")))
+        assertTrue(smartModelSelection(prefs("""{"modelRouting":"false"}""")))
+        assertTrue(smartModelSelection(prefs("""{"modelRouting":0}""")))
+        assertTrue(smartModelSelection(null))
+    }
+
+    /** UserPreferences.optimizeFor: each of the three values parses; absent, or anything else, reads as balance. */
+    @Test fun optimizeForIsBalanceUnlessTheAccountPickedAnother() {
+        fun prefs(json: String) = Json.parseToJsonElement(json).jsonObject
+        assertEquals("balance", optimizeFor(null))
+        assertEquals("balance", optimizeFor(prefs("""{"theme":"dark"}""")))
+        assertEquals("cost", optimizeFor(prefs("""{"optimizeFor":"cost"}""")))
+        assertEquals("balance", optimizeFor(prefs("""{"optimizeFor":"balance"}""")))
+        assertEquals("intelligence", optimizeFor(prefs("""{"optimizeFor":"intelligence"}""")))
+        assertEquals("balance", optimizeFor(prefs("""{"optimizeFor":"cheap"}""")))
+        assertEquals("balance", optimizeFor(prefs("""{"optimizeFor":1}""")))
+        assertEquals(listOf("cost", "balance", "intelligence"), OPTIMIZE_FOR_VALUES)
     }
 
     @Test fun profileSavesThePhotoFirstThenTheNameOnlyWhenEitherChanged() {
@@ -151,5 +166,8 @@ class SettingsLogicTest {
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.",
             KeyEngines.footer(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code.", KeyEngines.footer(listOf("Claude Code")))
+        assertEquals("Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.",
+            KeyEngines.turnOffNote(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
+        assertNull(KeyEngines.turnOffNote(emptyList()))
     }
 }

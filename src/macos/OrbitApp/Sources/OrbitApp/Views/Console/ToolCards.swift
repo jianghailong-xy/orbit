@@ -209,6 +209,9 @@ struct ToolCardView: View {
     /// Settings › Translation: the question cards' owner-language text, by call (ConsoleModel).
     @Environment(\.questionTranslations) private var questionTranslations
     @Environment(\.translationActions) private var translationActions
+    /// A SubAgent's end turns, joined to their cards by run id (`SubagentCardEnd`).
+    @Environment(\.subagentWakes) private var subagentWakes
+    @Environment(\.subagentQueuedWakes) private var subagentQueuedWakes
 
     init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true) {
         self.card = card
@@ -235,7 +238,9 @@ struct ToolCardView: View {
     }
     private var hasResult: Bool { card.result?.isEmpty == false || !card.resultImages.isEmpty || card.resultHasImage }
     private var hasDetail: Bool {
-        if isDelegate { return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil }
+        if isDelegate {
+            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil
+        }
         return d.hasBody || hasResult || !nestedItems.isEmpty || taskProgress != nil
     }
 
@@ -252,6 +257,15 @@ struct ToolCardView: View {
         return SubagentBlock.describe(input: card.input, run: subagentRun, status: card.status,
                                       parentEngine: taskActivity?.parentEngine,
                                       result: SubagentResult.text(callResult: result, run: subagentRun))
+    }
+    /// A background SubAgent that has ended: its card draws the end (`SubagentCardEnd`), joined to its end
+    /// turn by the run its call's receipt names.
+    private var endedRun: SubagentRunView? { isDelegate ? SubagentCardEnd.ended(subagentRun) : nil }
+    private var subagentRunId: String? { isDelegate ? SubagentFinishedText.delegateRunId(result) : nil }
+    /// Its end turn still on the queue: the agent has not read it, and the reader can keep it back.
+    private var dontSend: (@MainActor () -> Void)? {
+        guard endedRun != nil, let runId = subagentRunId else { return nil }
+        return subagentQueuedWakes?.dontSend[runId]
     }
     private var taskProgress: TaskProgress? { isBackgroundTask ? taskActivity?.progress(card.id) : nil }
     /// The call returned the moment its work started, so its own ✓ would sit on work just begun.
@@ -298,7 +312,12 @@ struct ToolCardView: View {
     private var liveActivity: String? {
         guard (isBackgroundTask || isDelegate), !isOpen else { return nil }
         guard taskRunning || card.status == .running else { return nil }
-        for item in nestedItems.reversed() {
+        return Self.liveActivity(in: nestedItems)
+    }
+    /// The last thing a sub-agent's transcript relayed, as one line; the Agents sheet's running row
+    /// says the same.
+    static func liveActivity(in items: [TranscriptItem]) -> String? {
+        for item in items.reversed() {
             switch item {
             case .toolCall(let child):
                 let last = ToolDisplay.describe(name: child.name, input: child.input, status: child.status, id: child.id)
@@ -387,8 +406,13 @@ struct ToolCardView: View {
         guard card.status == .ok else { return nil }
         return WikiChatLogic.draftID(toolName: card.name, command: card.input["command"]?.stringValue, result: result)
     }
+    private var landingCandidateCall: LandingCandidateCall? {
+        guard LandingCandidateCall.isToolName(card.name) else { return nil }
+        return LandingCandidateCall.parse(name: card.name, input: card.input, result: result)
+    }
     private var needsWholeResult: Bool {
         card.name == "mcp__orbit__session_create"
+            || LandingCandidateCall.isToolName(card.name)
             || WikiChatLogic.isDraftingCall(card.name, command: card.input["command"]?.stringValue)
     }
     private var resolutionKey: ToolPayloadResolutionKey {
@@ -399,13 +423,17 @@ struct ToolCardView: View {
     var body: some View {
         Group {
             if let payload = sessionCreate {
-                SessionCreateCardView(payload: payload)
+                SessionCreateCardView(payload: payload).orbitCardWidth()
+            } else if let landingCall = landingCandidateCall {
+                InlineLandingCandidateCardView(call: landingCall)
             } else if let draft = wikiDraftID {
                 WikiDraftCardSlot(draftID: draft)
             } else if card.resultTruncated, needsWholeResult, fullResult == nil {
                 EmptyView()   // nothing to show until the untrimmed JSON lands
             } else if showsHeader {
-                defaultBody
+                // An answered question is a card (its record), so it ends where the cards end;
+                // every other tool call is tool output and keeps the column.
+                if questions.isEmpty { defaultBody } else { defaultBody.orbitCardWidth() }
             } else {
                 detail
             }
@@ -453,8 +481,14 @@ struct ToolCardView: View {
                 // An Agent's second and third lines (board docs/mocks/subagent-ios-highlight ①): who did
                 // the work and where, then what came of it — or, while it runs, what it is on.
                 AgentBlockLines(block: subagent, live: liveActivity,
-                                steps: SubagentBlock.steps(taskActivity?.subagentItems(card.id) ?? []))
+                                steps: SubagentBlock.steps(taskActivity?.subagentItems(card.id) ?? []),
+                                endsOnCard: endedRun != nil)
                     .padding(.leading, 42)
+                // Ended: the ending, where the live line was, until the card is opened on its end block.
+                if let endedRun, !isOpen {
+                    SubagentFoldedEnd(run: endedRun) { manualOpen = true }
+                        .padding(.leading, 42)
+                }
             } else if let liveActivity {
                 // Indented to the row's label; folded BackgroundTaskViews draw this same line.
                 Text(liveActivity)
@@ -470,6 +504,10 @@ struct ToolCardView: View {
                 QuestionFoldedLines(questions: shownQuestions, outcome: questionOutcome)
                     .contentShape(Rectangle())
                     .onTapGesture { manualOpen = !expanded }
+            }
+            // Folded and opened alike, until a runner takes the end turn.
+            if let dontSend {
+                SubagentWakeQueuedLine(onDontSend: dontSend).padding(.leading, 42)
             }
         }
         .padding(.leading, 11)
@@ -556,25 +594,84 @@ struct ToolCardView: View {
             .font(.orbitMono)
         } else if let s = summaryText, !s.isEmpty {
             Text(s)
-                .font(d.summaryMono ? .orbitMono : .orbitLabel)
+                .font(summaryFont)
                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
         }
+    }
+
+    private var summaryFont: Font {
+        #if os(macOS)
+        d.summaryMono ? .orbitMonoCompact : .orbitNote
+        #else
+        d.summaryMono ? .orbitMono : .orbitLabel
+        #endif
     }
 
     @ViewBuilder private var status: some View {
         if case .replied? = questionOutcome {
             // The engine files "Chat about this" as the call's error; it is the person's reply.
             Image(systemName: "bubble.left.fill").font(.orbitLabel).foregroundStyle(.secondary)
+        } else if isDelegate, let run = subagentRun, !run.isRunning {
+            // A SubAgent's end is its run's, not its call's: a background call's receipt is ✓ the moment it
+            // starts. ✓ alone for DONE; the mark and a word for every other end, grey for a stop.
+            SubagentEndStatus(status: run.status)
         } else {
             ToolStatusGlyph(status: taskRunning ? .running : card.status)
         }
     }
 
     private var detail: some View {
-        // Decoded once here rather than inside each thumbnail: the same images back the full-screen
-        // pager below, and a screenshot is expensive enough that decoding it twice a body pass shows.
-        let previews = previewImages
-        return VStack(alignment: .leading, spacing: 8) {
+        ToolCardDetailView(
+            card: card,
+            d: d,
+            subagent: subagent,
+            taskProgress: taskProgress,
+            isDelegate: isDelegate,
+            questions: questions,
+            shownQuestions: shownQuestions,
+            questionOutcome: questionOutcome,
+            nestedItems: nestedItems,
+            endedRun: endedRun,
+            subagentRunId: subagentRunId,
+            displayResult: displayResult,
+            isLaunchReceipt: isLaunchReceipt,
+            previews: previewImages,
+            fullPayload: fullPayload,
+            whyExpanded: $whyExpanded,
+            scriptExpanded: $scriptExpanded,
+            previewTarget: $previewTarget,
+            previewNS: previewNS
+        )
+    }
+}
+
+/// Extracted from `ToolCardView` so the expanded detail subtree is a single concrete leaf type in
+/// SwiftUI's type graph instead of being duplicated into every folded `ToolCardView`'s generic body.
+private struct ToolCardDetailView: View {
+    let card: ToolCard
+    let d: ToolDisplay
+    let subagent: SubagentBlock?
+    let taskProgress: TaskProgress?
+    let isDelegate: Bool
+    let questions: [AskQuestion]
+    let shownQuestions: [AskQuestion]
+    let questionOutcome: QuestionOutcome?
+    let nestedItems: [TranscriptItem]
+    let endedRun: SubagentRunView?
+    let subagentRunId: String?
+    let displayResult: String?
+    let isLaunchReceipt: Bool
+    let previews: [PreviewImage]
+    let fullPayload: (@MainActor (Int) async -> JSONValue?)?
+    @Binding var whyExpanded: Bool
+    @Binding var scriptExpanded: Bool
+    @Binding var previewTarget: ImagePreviewTarget?
+    let previewNS: Namespace.ID
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.subagentWakes) private var subagentWakes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
@@ -613,7 +710,8 @@ struct ToolCardView: View {
                 ToolBodyView(kind: d.body)
             }
             if !nestedItems.isEmpty { SubagentTranscriptView(items: nestedItems, fullPayload: fullPayload) }
-            if let files = subagent?.changedFiles, !files.isEmpty { AgentChangedFiles(paths: files) }
+            // An ended background run lists the files it left in its end block instead.
+            if endedRun == nil, let files = subagent?.changedFiles, !files.isEmpty { AgentChangedFiles(paths: files) }
             if card.name != "Workflow", let taskProgress { TaskProgressView(progress: taskProgress) }
             // Inline tool-result images (Read on a .png, an MCP screenshot) — above any text output,
             // mirroring web's `ToolResult`, which renders images before the monospace panel.
@@ -641,9 +739,10 @@ struct ToolCardView: View {
             // the work, and always for an agent's ack. A workflow before any progress keeps it. A
             // question's result, once read, is only the replay above said again. A SubAgent's own
             // receipt is a receipt too; `displayResult` already resolved it to the run's result.
+            // An interrupted run's result is only the runner saying it was interrupted: its end says that, once.
             if let result = displayResult, !result.isEmpty,
                !(isLaunchReceipt && (taskProgress != nil || card.name != "Workflow")),
-               questionOutcome == nil {
+               endedRun?.status != "INTERRUPTED", questionOutcome == nil {
                 let isErr = card.status == .error
                 // Mirrors web `.chat-result`: a tinted panel (red on error, neutral otherwise) with a
                 // small uppercase label. The output text itself stays muted even on error (only the
@@ -658,6 +757,11 @@ struct ToolCardView: View {
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(isErr ? Color.red.opacity(0.10) : Color.secondary.opacity(0.08),
                             in: RoundedRectangle(cornerRadius: 6))
+            }
+            // A background SubAgent's end closes the opened card: how it ended, the files it left, what
+            // the agent read, the run.
+            if let endedRun {
+                SubagentEndBlock(run: endedRun, runId: subagentRunId, wake: subagentRunId.flatMap { subagentWakes[$0] })
             }
         }
         // Outside the console only (in it, the session's viewer opens instead): hosted on the detail
@@ -820,7 +924,8 @@ private struct ToolResultImagePlaceholder: View {
     }
 }
 
-private extension ToolTone {
+/// A tool row's tone, as its rail and icon draw it; the Job card (`JobCardView`) draws the shell's.
+extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
@@ -1006,23 +1111,37 @@ struct ToolStatusGlyph: View {
 /// moment that call lands — the condition is transient — and a line snapping from N rows back to
 /// one, at the live edge, is the transcript jumping under the reader's eyes. A failure doesn't open
 /// it either: the line says how many failed, in red, and a tap says which.
-struct StepsRowView: View {
+struct StepsRowView: View, Equatable {
     let items: [TranscriptItem]
+    let live: Bool
+    /// Identity of the owning console so `Equatable` can ignore the `fullPayload` closure while
+    /// still invalidating if the row moves to another console.
+    let consoleID: ObjectIdentifier?
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
-    private let summary: StepsSummary
+    /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
+    @State private var hovering = false
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
     /// the line as in flight (`StepsSummary.make`).
-    init(items: [TranscriptItem], live: Bool = true, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
+    init(items: [TranscriptItem], live: Bool = true, consoleID: ObjectIdentifier? = nil,
+         fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
         self.items = items
+        self.live = live
+        self.consoleID = consoleID
         self.fullPayload = fullPayload
-        self.summary = StepsSummary.make(items, live: live)
+    }
+
+    static func == (lhs: StepsRowView, rhs: StepsRowView) -> Bool {
+        lhs.live == rhs.live && lhs.consoleID == rhs.consoleID && lhs.items == rhs.items
     }
 
     var body: some View {
+        // Compute in `body` (gated by `.equatable()`) rather than `init` so unchanged folded runs
+        // skip `StepsSummary.make` completely during transcript list diffs.
+        let summary = StepsSummary.make(items, live: live)
         VStack(alignment: .leading, spacing: 6) {
-            if !summary.line.isEmpty { line }
+            if !summary.line.isEmpty { line(summary) }
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
@@ -1046,22 +1165,37 @@ struct StepsRowView: View {
     }
 
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
-    /// the line opens.
-    private var line: some View {
+    /// the line opens. The Mac draws the web's line (board docs/mocks/macos-web-alignment, session row "Tool and
+    /// card rows"): 13 in `--text-3`, `--text-2` under the pointer, its caret shown only then or while open.
+    private func line(_ summary: StepsSummary) -> some View {
         HStack(spacing: 6) {
-            (Text(summary.line).foregroundColor(.secondary)
+            (Text(summary.line).foregroundColor(lineInk)
                 + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))
-                .font(.orbitLabel)
+                .font(lineFont)
                 .lineLimit(2)
             // Turned, not swapped — see ToolCardView: the two chevron symbols are different sizes.
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
+                .opacity(caretShown ? 1 : 0)
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { expanded.toggle() }
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
     }
+
+    #if os(macOS)
+    private var lineInk: Color { hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3 }
+    private var lineFont: Font { .orbitListSubtitle }
+    private var caretShown: Bool { hovering || expanded }
+    #else
+    private var lineInk: Color { .secondary }
+    private var lineFont: Font { .orbitLabel }
+    private var caretShown: Bool { true }
+    #endif
 
     /// `● Show prisma datasource config`, then `⎿ $ grep …` for a shell call that said what it does.
     private func liveLine(_ call: StepsSummary.Live) -> some View {
@@ -1069,16 +1203,24 @@ struct StepsRowView: View {
             HStack(spacing: 8) {
                 Circle().fill(Color.secondary).frame(width: 7, height: 7)
                 Text(call.text)
-                    .font(call.mono ? Font.orbitMono : Font.orbitLabel)
+                    .font(liveTitleFont(mono: call.mono))
                     .foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
             }
             if let command = call.command {
                 Text("⎿ $ \(command)")
-                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .font(liveCommandFont).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 4)
             }
         }
     }
+
+    #if os(macOS)
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitStepLiveMono : .orbitStepLive }
+    private var liveCommandFont: Font { .orbitMonoCompact }
+    #else
+    private func liveTitleFont(mono: Bool) -> Font { mono ? .orbitMono : .orbitLabel }
+    private var liveCommandFont: Font { .orbitMonoFine }
+    #endif
 }

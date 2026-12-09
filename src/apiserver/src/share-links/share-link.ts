@@ -1,5 +1,4 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { RunEventType } from '@orbit/shared';
 
 /**
  * What a public link is, independent of how it is stored or served: its root kinds, its layers and
@@ -7,10 +6,10 @@ import { RunEventType } from '@orbit/shared';
  * off" removes from a transcript. docs/share-links-design.md §1, §3 and §4 are the contract.
  */
 
-export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
+export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI' | 'DRIVE_FILE';
 
 /** Every kind, in the order the contract lists them. */
-export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
+export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI', 'DRIVE_FILE'];
 
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';
 
@@ -28,6 +27,8 @@ export const LAYER_DEFAULTS: Readonly<Record<ShareRootKind, Readonly<ShareInclud
   TASK: { commentsAndFiles: false, conversations: false, toolOutput: true },
   PROJECT: { taskPages: true, commentsAndFiles: false, conversations: false, toolOutput: true },
   WIKI: { footnotes: false },
+  // One file has no layers: the link serves the version it was pinned to and nothing else.
+  DRIVE_FILE: {},
 };
 
 /** The kind's layers with what is stored laid over their defaults. A stored key the kind does not
@@ -103,42 +104,5 @@ export function linkNotFound(): NotFoundException {
   return new NotFoundException(LINK_NOT_FOUND);
 }
 
-/** The fields of a `background_task` event that say what happened to the process rather than what
- *  it ran or printed. Everything else — the command, its output and output path, the summary line
- *  Claude writes about it — is tool output. */
-const BACKGROUND_TASK_KEPT = ['shellId', 'toolUseId', 'status', 'kind', 'tool', 'exitCode'] as const;
-
-/**
- * An event as a link with Tool output off shows it (contract §1: "only messages and tool names").
- * A `tool_use` keeps its name and the ids that pair it with its result and its parent; its input
- * goes. A `tool_result` keeps whether it failed and those ids; its content goes. A `background_task`
- * keeps its lifecycle fields (BACKGROUND_TASK_KEPT). Every field is chosen, not removed, so a field
- * an engine adds later stays hidden until somebody decides it is not tool output. Other events pass
- * unchanged. `truncated` goes with the body it described: there is nothing left to expand.
- */
-export function withoutToolOutput<E extends { type: string; payload: unknown; truncated?: true }>(event: E): E {
-  const payload = event.payload && typeof event.payload === 'object'
-    ? (event.payload as Record<string, unknown>)
-    : {};
-  const keep = (fields: readonly string[]) => {
-    const kept: Record<string, unknown> = {};
-    for (const field of fields) if (field in payload) kept[field] = payload[field];
-    return kept;
-  };
-  let redacted: Record<string, unknown>;
-  switch (event.type) {
-    case RunEventType.TOOL_USE:
-      redacted = keep(['id', 'name', 'parentToolUseId']);
-      break;
-    case RunEventType.TOOL_RESULT:
-      redacted = keep(['toolUseId', 'isError', 'parentToolUseId']);
-      break;
-    case RunEventType.BACKGROUND_TASK:
-      redacted = keep(BACKGROUND_TASK_KEPT);
-      break;
-    default:
-      return event;
-  }
-  const { truncated: _described, ...rest } = event;
-  return { ...rest, payload: redacted } as E;
-}
+/** What a link with Tool output off shows of an event: in @orbit/shared, so the web's tests run the same cut. */
+export { withoutToolOutput } from '@orbit/shared';

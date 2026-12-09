@@ -83,15 +83,16 @@ final class SessionDeleteWiringTests: XCTestCase {
     func testCompleteTakesTheRowOutOnTheTap() throws {
         let app = code(try appSource("AppModel.swift"))
         let cases: [(start: String, toast: String?)] = [
-            ("func completeSession(_ id: String) {", "showToast(\"Session completed\""),
-            ("private func performCurrentSessionCompletion(_ id: String) {", nil),
+            ("private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {", "showToast(\"Session completed\""),
+            ("private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {", nil),
         ]
         for (start, toast) in cases {
             let complete = try slice(app, from: start, to: "\n    }\n")
             let refused = try slice(complete, from: "catch {", to: "return\n")
             let done = String(complete[try XCTUnwrap(complete.range(of: refused)).upperBound...])
 
-            let tap = try positions(["hideTrashedSession(id)", "dropIfOpen(id)", "try await api.completeSession(id)"], in: complete)
+            let tap = try positions(["hideTrashedSession(id)", "dropIfOpen(id)",
+                                     "try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)"], in: complete)
             XCTAssertEqual(tap, tap.sorted(), "\(start): the row goes before the request")
             let undo = try positions(["revealTrashedSession(id)", "await reload"], in: refused)
             XCTAssertEqual(undo, undo.sorted(), "\(start): a refusal lets the row back before the read that brings it")

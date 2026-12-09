@@ -953,7 +953,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
   //        ingestion transaction maintains it, and the session payload and the counts endpoint
   //        decide freshness against it when they read.
   //   0290 dropped `project_dispatch_authority_fanout` — the 0122 AFTER trigger on `project` that
-  //        rewrote `dispatch_authority` on every task of a project whose `coordinator_enabled` had
+  //        rewrote `dispatch_authority` on every task of a project whose Automatic switch had
   //        just flipped, in the caller's transaction. Read against every claim above: it is two
   //        `DROP`s, one trigger and one function, and it carries no DML at all — so no task row is
   //        read, locked or written by it, and the 0177 pair, `task_executable_acceptance_pair`,
@@ -2625,7 +2625,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // or dropped, so it is not another writer of the DONE fence. No INSERT, UPDATE or DELETE: every stored runner reads
       // NULL in both.
       '0461_runner_region',
-      // Orbit Files' storage layer (0462, docs/orbit-files-design.md §2.1; files/files.service.ts): a new table
+      // Drive' storage layer (0462, docs/drive-design.md §2.1; files/files.service.ts): a new table
       // `file_blob` (sha256 primary key, size_bytes, storage, last_referenced_at, with three CHECKs) holds one row per
       // stored content; `attachment` gains seven nullable columns (sha256 with a foreign key to file_blob ON DELETE
       // RESTRICT and an index, retention, expires_at, expired_at, pinned_at, file_bundle_id, evidence_id), `data` drops
@@ -2640,16 +2640,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // trigger, type, index or constraint is created, replaced or dropped, so it is not another writer of the DONE
       // fence. No INSERT, UPDATE or DELETE: every binding stays in its space.
       '0463_wiki_workspace_left_out',
-      // Orbit Files' label (0464, docs/orbit-files-design.md §2.3): one nullable column on `attachment`, which is not a
+      // Drive' label (0464, docs/drive-design.md §2.3): one nullable column on `attachment`, which is not a
       // preserved relation. No `task`, `session`, `project` or `project_acceptance_*` object nor any of the six preserved
       // triggers/functions is named, so it is not another writer of the DONE fence. No INSERT, UPDATE or DELETE.
       '0464_attachment_label',
-      // Orbit Files' test report summary (0465, docs/orbit-files-design.md §2.5): one nullable JSONB column on
+      // Drive' test report summary (0465, docs/drive-design.md §2.5): one nullable JSONB column on
       // `attachment`, which is not a preserved relation. No `task`, `session`, `project` or `project_acceptance_*` object
       // nor any of the six preserved triggers/functions is named, so it is not another writer of the DONE fence. No
       // INSERT, UPDATE or DELETE.
       '0465_attachment_test_report_summary',
-      // 0466 is Orbit Files' retention (docs/orbit-files-design.md §2.8): three nullable columns on `file_blob`, two
+      // 0466 is Drive' retention (docs/drive-design.md §2.8): three nullable columns on `file_blob`, two
       // partial indexes on `attachment`, and one UPDATE that gives the rows `file_upload` wrote before it, cited by a version
       // already let go of, the `expires_at` they would have had, reading the ledger's revisions and decisions and writing
       // neither. No ledger table is written,
@@ -2893,14 +2893,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '0509_project_promotion_request',
       // 0510 adds nullable owner_request client metadata only; no preserved rows, triggers or DONE fence change.
       '0510_owner_request_resolved_client',
-      // 0511 only replaces 0487's `open_list_bump_owner`, so that an UPDATE of `project_integration_job` that changes
+      // 0511 adds nullable project JSON only; no preserved rows, triggers or DONE fence change.
+      '0511_project_done_task_epochs',
+      // 0512 only replaces 0487's `open_list_bump_owner`, so that an UPDATE of `project_integration_job` that changes
       // nothing but a lease renewal's columns bumps no Open-list counter. No table, column, constraint or trigger is
       // created, altered or dropped; the function writes `open_list_epoch` alone, and none of the six preserved
       // triggers/functions is named or replaced, so it is not another writer of the DONE fence. No INSERT, UPDATE or
       // DELETE runs at apply time.
-      '0511_open_list_renewal_not_a_change',
-      // 0512 adds nullable project JSON only; no preserved rows, triggers or DONE fence change.
-      '0512_project_done_task_epochs',
+      '0512_open_list_renewal_not_a_change',
       // 0513 adds attribution and admits its explicit retry; no preserved row or fence changes.
       '0513_integration_baseline_red',
       // 0514 adds two nullable wiki_maintenance_run columns and their CHECK only; no preserved rows, triggers or DONE fence change.
@@ -2928,9 +2928,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '0528_approval_subagent_run',
       // 0530 swaps two CHECKs and lets a probe's wiki_repo_op name no job; no preserved rows, triggers or DONE fence change.
       '0530_wiki_repo_probe',
-      // 0531 adds two nullable owner_request columns (repo_url_norm, workspace_id), swaps owner_request's kind CHECK
-      // for one that admits WIKI_CREATE, adds one CHECK and one partial unique index; `owner_request` is none of the
-      // preserved relations, no trigger, function or DONE fence changes, and no row is written.
+      // 0531 adds WIKI_CREATE owner requests, two nullable columns, two CHECKs and a partial unique index;
+      // no preserved rows, triggers or DONE fence change, and no row is written.
       '0531_owner_request_wiki_create',
       // 0532 adds three nullable conversation_turn columns and their CHECK only; no preserved rows, triggers or DONE
       // fence change.
@@ -2965,6 +2964,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 0590 adds one nullable TIMESTAMP(3) `self_update_now_requested_at` on `runner` (no default, catalog-only); no
       // preserved rows, triggers or DONE fence change, and no row is written.
       '0590_runner_self_update_now',
+      // 0591 adds statement triggers on owner_request and project_handoff_approval that call 0511's
+      // `open_list_bump_owner`, so the Open list's version moves when an owner request or a task move
+      // changes; they write `open_list_epoch` alone. No preserved rows, preserved triggers or DONE fence change.
+      '0591_open_list_owner_requests_and_moves',
+      // 0592 adds one partial index on owner_request (PENDING rows by asking session); no preserved rows,
+      // triggers or DONE fence change.
+      '0592_pending_owner_question_indexes',
       // 0595 adds one nullable TIMESTAMP(3) `drain_waiting_pushed_at` on `runner` (no default, catalog-only); no
       // preserved rows, triggers or DONE fence change, and no row is written.
       '0595_runner_drain_waiting_push',
@@ -3111,6 +3117,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '0990_runner_keep_free_default',
       // 0990 adds LAND and nullable schedule_run landing status/SHA; no preserved relations or fences change.
       '0990_schedule_land',
+      // 1000 adds the Claude account swap relay's columns to runner (nullable, and one UUID[] with a constant
+      // default); runner is not one of the preserved relations, and no trigger, function or DONE fence changes.
+      '1000_claude_account_swap',
       // 1030 adds the condition, condition_sample and condition_event tables with their enum types, a nullable
       // owner_request.condition_id with a partial index, and widens owner_request_kind_chk by CONDITION_UNKNOWN;
       // `owner_request` is none of the preserved relations, no trigger, function or DONE fence changes, and no row is
@@ -3151,12 +3160,774 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // DECIDED and REVISED; catalog-only, no row is written, and no preserved relation, trigger, function or DONE
       // fence changes.
       '1110_evidence_undecided_item',
+      // 1120 adds nullable translated_note and translation_lang TEXT columns to task_evidence_decision
+      // so queued send-backs retain their translated text. No constraints or defaults are added,
+      // no existing rows are written, and no preserved relation, trigger, function or DONE fence changes.
+      '1120_evidence_send_back_translation',
       // 1130 adds three partial indexes, one on `task` and two on `session`; no row is written, and no preserved
       // relation, trigger, function or DONE fence changes.
       '1130_rare_predicate_indexes',
-      // 1150 adds two columns to `session_guest` (a guest's daily ✦ Optimize count); no preserved relation,
+      // 1140 opens the Feishu bot to the app's availability (docs/feishu-bot-design.md §14): `feishu_app` gains
+      // access_mode, open_workspace_id (foreign key to `workspace`, ON DELETE SET NULL, with its index),
+      // open_permission_mode and four limits, all NOT NULL with constant defaults but the workspace; `feishu_chat_route`
+      // gains source (NOT NULL, constant default) and three nullable first-use columns, and its enabled CHECK is widened
+      // for OPEN_ACCESS rows; `feishu_thread` gains a nullable open_access_open_id with a partial index. Every CHECK and
+      // the foreign key are added NOT VALID and validated. None is a preserved relation, no `task`, `session`, `project`
+      // or `project_acceptance_*` object nor any of the six preserved triggers/functions is named, and no function,
+      // trigger or type is created, replaced or dropped, so it is not another writer of the DONE fence. No INSERT,
+      // UPDATE or DELETE: a constant default is a catalog change.
+      '1140_feishu_open_access',
+      // 1150 adds feishu_app.show_orbit, BOOLEAN NOT NULL with a constant default (catalog-only, no rewrite), for
+      // Show Orbit in Feishu (docs/feishu-bot-design.md §15.2). feishu_app is no preserved relation; no `task`,
+      // `session`, `project` or `project_acceptance_*` object, trigger, function or type is named, created or replaced,
+      // so it is not another writer of the DONE fence. No INSERT, UPDATE or DELETE.
+      '1150_feishu_show_orbit',
+      // 1170 adds one partial index on `session`; no row is written, and no preserved relation, trigger, function or
+      // DONE fence changes.
+      '1170_session_open_list_owner_idx',
+      // 1180 adds workflow runs, links SubAgent calls to them, and raises the default workspace SubAgent limit.
+      // Its update touches only workspace rows; no preserved relation, trigger, function or DONE fence changes.
+      '1180_subagent_workflow',
+      // 1200 adds two nullable JSONB columns with no default (criteria_wording, criteria_changes) and a CHECK
+      // each that NULL passes to project_standard_set_confirmation, which is not a preserved relation; no row is
+      // written, and no trigger, function or DONE fence changes.
+      '1200_standard_set_confirmation_wording',
+      // 1201 adds nullable conversation_turn.outcome and error and session.last_turn_outcome, with CHECKs every
+      // stored row passes (all NULL); 1202 validates them and writes session.last_turn_outcome only. Neither is a
+      // preserved relation, and no trigger, function or DONE fence changes.
+      '1201_turn_outcome',
+      '1202_turn_outcome_backfill',
+      // 1210 adds nullable managed_runner.image_outdated_since and current_image_sha (no default); `managed_runner`
+      // is none of the preserved relations, no row is written, and no trigger, function or DONE fence changes.
+      '1210_managed_runner_image_outdated',
+      // 1213 adds a nullable session.branch_commits (JSONB, no default); no row is written, and no preserved
+      // relation, trigger, function or DONE fence changes.
+      '1213_session_branch_commits',
+      // 1220 sets fastupdate = off on run_event's trigram index and merges its pending list; no row is written, and
+      // no preserved relation, trigger, function or DONE fence changes.
+      '1220_run_event_text_trgm_fastupdate_off',
+      // 1237 adds two nullable columns with no default (browser_open_requested_at, browser_open_request) to `runner`,
+      // which is not a preserved relation; no row is written, and no trigger, function or DONE fence changes.
+      '1237_runner_browser_open_request',
+      // 1240 adds a plain index on project_coordinator_wake (idempotency_key); no row is written, and no preserved
+      // relation, trigger, function or DONE fence changes.
+      '1240_project_coordinator_wake_key_idx',
+      // 1250 renames each account's managed runner from orbit-managed to Orbit Cloud: an UPDATE of runner.name joined to
+      // managed_runner; runner is not a preserved relation, and no trigger, function or DONE fence changes.
+      '1250_managed_runner_name_orbit_cloud',
+      // 1260 adds two nullable columns on runner, bg_job_cpus and bg_job_memory_mb (no default); no row is written,
+      // and no preserved relation, trigger, function or DONE fence changes.
+      '1260_runner_bg_job_limits',
+      // 1261 adds nullable session.release_cause with a CHECK every stored row passes (all NULL); 1262 validates it and
+      // writes session.finished_at and release_cause on terminal rows only. Session is not a preserved relation, and no
       // trigger, function or DONE fence changes.
-      '1150_session_guest_optimizer_uses'],
+      '1261_session_release_cause',
+      '1262_session_release_backfill',
+      // 1267 adds nullable session.executing_event_at, written by the events path only; no row is written, and no
+      // preserved relation, trigger, function or DONE fence changes.
+      '1267_session_executing_event_at',
+      // 1270 adds two plain indexes, session_merge_receipt (source_sha) and task (owner_id, updated_at); no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1270_receipt_source_sha_task_updated_idx',
+      // 1271 adds workspace.workflows_enabled, BOOLEAN NOT NULL with a constant default (catalog-only, no rewrite), for
+      // the Agent's Workflows switch. workspace is not a preserved relation; no `task`, `session`, `project` or
+      // `project_acceptance_*` object, trigger, function or type is named, created or replaced, so it is not another
+      // writer of the DONE fence. No INSERT, UPDATE or DELETE.
+      '1271_workspace_workflows_enabled',
+      // 1273 widens owner_request's kind check for SETTINGS_CHANGE, adds a nullable JSONB payload with a CHECK every
+      // stored row passes and a partial unique index; no row is written, and no preserved relation, trigger, function
+      // or DONE fence changes.
+      '1273_owner_request_settings_change',
+      // 1283 creates drive_staging, drive_staging_chunk and drive_version_chunk (drive); no existing row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1283_drive_chunk_store',
+      // 1290 adds nullable managed_runner.update_requested_at, update_requested_by and update_completed_at (no
+      // default); `managed_runner` is none of the preserved relations, no row is written, and no trigger, function or
+      // DONE fence changes.
+      '1290_managed_runner_update_now',
+      // 1304 adds two nullable columns on schedule, max_runs (with a CHECK that NULL passes) and planned_end_told_at,
+      // marks every ENDED schedule told (an UPDATE of schedule rows only), and adds two partial indexes; schedule and
+      // schedule_run are not preserved relations, and no trigger, function or DONE fence changes.
+      '1304_schedule_max_runs',
+      // 1310 adds four columns and two CHECKs on project_codebase (landing_check_none, landing_check_set_by and the
+      // session and time of the last write), and marks OWNER the bindings whose landing check was already
+      // set; project_codebase is not a preserved relation, and no trigger, function or DONE fence changes.
+      '1310_project_landing_check_set_by',
+      // 1327 creates drive_entry, drive_version, drive_trash_group, drive_commit and drive_change (drive name
+      // layer) and adds foreign keys from 1283's drive tables to them; no existing row is written, and no preserved
+      // relation, trigger, function or DONE fence changes.
+      '1327_drive_name_layer',
+      // 1339 creates drive_mount_credential (drive, the mount daemon's credential); no existing row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1339_drive_mount_credential',
+      // 1340 adds drive_entry_id and drive_version_id to share_link, replaces its one-root CHECK and adds two foreign keys
+      // and a partial index (one-file share links); no existing row is written, and no preserved relation, trigger,
+      // function or DONE fence changes.
+      '1340_share_link_drive_file',
+      // 1350 adds three columns and two CHECKs on task (landing_check_exempt, its reason and the coordinator session
+      // that wrote it, §12.14 P-C2); every existing row satisfies both CHECKs with the defaults, no row is written,
+      // and no trigger, function or DONE fence changes.
+      '1350_task_landing_check_exempt',
+      // 1390 adds the project_setting_change table (the coordinator's cardless landing-check changes, §12.15 P-R1)
+      // and task.landing_check_exempt_owner_set_at; neither table is a preserved relation, and no trigger,
+      // function or DONE fence changes.
+      '1390_project_setting_change',
+      // 1393 restates owner_request's kind CHECK to admit BROWSER_SIGN_IN beside 1273's SETTINGS_CHANGE and adds two
+      // nullable columns with a CHECK that every existing row passes; no row is written, and no preserved relation,
+      // trigger, function or DONE fence changes.
+      '1393_owner_request_browser_sign_in',
+      // 1400 adds three nullable columns, a foreign key and a partial index on owner_request_secret and account_secret;
+      // no row is written, and no preserved relation, trigger, function or DONE fence changes.
+      '1400_owner_secret_saved_links',
+      // 1401 adds session_release_fact_chk NOT VALID (the status is terminal exactly when finished_at is set); 1402
+      // writes session.finished_at on the rows that break it (1262's value on terminal rows, cleared on open rows), then
+      // validates it. Session is not a preserved relation, and no trigger, function or DONE fence changes.
+      '1401_session_release_fact_chk',
+      '1402_session_release_fact_validate',
+      // 1403 widens session_release_cause_chk with engine_failed and end_not_honored (NOT VALID) and 1404 validates it;
+      // no row is written. Session is not a preserved relation, and no trigger, function or DONE fence changes.
+      '1403_session_release_failure_causes',
+      '1404_session_release_failure_causes_validate',
+      // 1405 to 1407 (a failure-cause backfill and its CHECK) were removed on 2026-11-21, never deployed: the session
+      // keeps no failure fact (design §12 decision D9, removal step R1). Their numbers stay unused.
+      // 1410 adds session.bg_job_stop_requests, a NOT NULL TEXT[] with a constant default (catalog-only, no rewrite),
+      // for the owner's bg-job stop requests; no row is written. Session is not a preserved relation, and no trigger,
+      // function or DONE fence changes.
+      '1410_session_bg_job_stop_requests',
+      // 1411 (renumbered from a second 1410) adds three nullable columns on coordinator_handoff (what a handoff's
+      // successor runs on); no row is written, and coordinator_handoff is not a preserved relation — no trigger,
+      // function or DONE fence changes.
+      '1411_coordinator_handoff_successor',
+      // 1420 (on main) replaces the bodies of the Open-list version functions for session and conversation_turn so a write that changes
+      // no column an Open list draws no longer bumps the list's version; no row is written, and neither table is a
+      // preserved relation — no DONE fence changes.
+      '1420_open_list_undrawn_writes',
+      // 1421 to 1425 replace the bodies of the session-dispatch guards and re-create three ended-triggers so they
+      // read session.finished_at instead of the terminal status set (plan step 4.4), and add finished_at to five
+      // trigger column lists on session; every guard answers what it did for every row session_release_fact_chk
+      // admits. 1425 was restated in place before it was deployed (removal step R4): its three WHEN clauses ask the
+      // release module's failure question (finished_at, end_reason, last_turn_outcome, the status bridge) and list
+      // last_turn_outcome. No row is written, no preserved relation is read or dropped, and the DONE fence is unchanged.
+      // Written as 1411 to 1416 on the project line, the six were renumbered after main took 1411.
+      '1421_supersession_capacity_guards_read_release',
+      '1422_admission_aggregate_guards_read_release',
+      '1423_project_move_guard_reads_release',
+      '1424_acquisition_revive_reads_release',
+      '1425_ended_triggers_read_release',
+      // 1426 builds the partial unique index session_task_execution_claim_idx_finished_at on session(task_id) CONCURRENTLY
+      // beside 0130's claim index (plan step 4.5, release A), dropping a leftover INVALID one first. Session is not a
+      // preserved relation, and no function, trigger, type, constraint or DONE fence changes. No INSERT, UPDATE or DELETE.
+      '1426_session_task_execution_claim_finished_at_idx',
+      // 1427 is one UPDATE of session: it clears retry_at and retry_claimed_at on completed or trashed sessions, arms
+      // the auto-retry sweep can never fire. Session is not a preserved relation; it creates, alters or drops nothing,
+      // and names none of the preserved triggers or functions.
+      '1427_clear_dormant_session_retry_arms',
+      // 1428 replaces 0512's `open_list_bump_owner` so that a workspace UPDATE changing only heartbeat-probe columns
+      // bumps no Open-list counter. It creates, alters or drops no table, column, constraint or trigger, and it names
+      // or replaces none of the preserved triggers or functions. No INSERT, UPDATE or DELETE runs at apply time.
+      // Written as 1423 and then 1427 on the project line, it was renumbered after main took 1427.
+      '1428_open_list_workspace_probes',
+      // 1429 adds six nullable rating columns, a check on rating_score and an (owner_id, created_at) index on
+      // subagent_run; no row is written, and no preserved relation, trigger, function or DONE fence changes.
+      // Written as 1420 on its task branch, it was renumbered after main took 1420 to 1428.
+      '1429_subagent_run_rating',
+      // 1430 adds one nullable column, capacity_held_at, to schedule_run; no row is written, and no preserved
+      // relation, trigger, function or DONE fence changes.
+      '1430_schedule_run_capacity_held_at',
+      // 1431 adds managed_runner.update_interrupt_turns, BOOLEAN NOT NULL with a constant default (catalog-only, no
+      // rewrite), for an owner's Update Now of a busy runner; `managed_runner` is none of the preserved relations, no
+      // row is written, and no trigger, function or DONE fence changes.
+      // Written as 1430 on the project line, it was renumbered after main took 1430.
+      '1431_managed_runner_update_interrupt',
+      // 1432 creates model_identity (which model ids name one model, for display); 1433 seeds it with INSERTs. Neither
+      // touches a preserved relation, and no trigger, function or DONE fence changes.
+      '1432_model_identity',
+      // 1433 seeds model_identity with production's model ids, INSERT ... ON CONFLICT (rule_key) DO NOTHING into that
+      // new table only; no preserved relation, trigger, function or DONE fence is touched.
+      '1433_model_identity_seed',
+      // 1434 rewrites runner.repos_root from /var/lib/orbit/home to /home/orbit for managed runners only (6a7106f95b): an
+      // UPDATE of runner rows, none of the preserved relations, and no trigger, function or DONE fence changes.
+      '1434_managed_runner_repos_root_home_orbit',
+      // 1438 creates drive_removed_entry (drive: the file a replacing rename removed, §3.2) and its index; no
+      // existing row is written, and no preserved relation, trigger, function or DONE fence changes. Numbered past every
+      // migration on main and the project and task branches (1437 the highest) when it was written.
+      '1438_drive_removed_entry',
+      // 1439 creates the partial trigram index drive_entry_name_trgm on drive_entry(name) for drive search, IF NOT EXISTS,
+      // and the pg_trgm extension if it is missing; no row is written, and no preserved relation, trigger, function or
+      // DONE fence changes. Written as 1427 on the project line, it was renumbered after main took 1427.
+      '1439_drive_entry_name_trgm',
+      // 1440 adds the drive Trash marking flag and its partial index; it changes no preserved relation or fence.
+      '1440_drive_trash_group_marking',
+      // 1441 to 1443, deploy 3 of design §12.6 (removal steps R6 to R8; written as 1428, 1429 and 1431, then 1433 to 1435,
+      // renumbered above what main and the other lines took). 1441 writes session.last_turn_outcome (FAILED on a release
+      // the status alone records as a failure, CANCELLED on the residual A2 shape) and conversation_turn.outcome and error
+      // on the carrying turn; 1442 re-creates 1425's three ended-triggers without the status bridge; 1443 drops
+      // session_release_cause_chk and session.release_cause after checking pg_depend. Session and conversation_turn are
+      // not preserved relations: no preserved relation is read, written or dropped, and the DONE fence is unchanged.
+      '1441_session_turn_outcome_backfill',
+      '1442_ended_triggers_drop_status_bridge',
+      '1443_session_release_cause_drop',
+      // 1444 drops 0130's claim index session_task_execution_claim_idx CONCURRENTLY (plan step 4.5, release B); 1426's
+      // index goes on enforcing one live run per task. Session is not a preserved relation, and no function, trigger,
+      // type, constraint or DONE fence changes. No INSERT, UPDATE or DELETE.
+      '1444_drop_session_task_execution_claim_idx',
+      // 1447 adds SCHEDULE_CHANGE to session_run_source, two nullable session columns (change_schedule_id, with its
+      // foreign key to schedule ON DELETE SET NULL and a partial index, and schedule_change_opening), and a nullable
+      // asked_text to schedule_revision and schedule_change_request; no row is written, and none of the preserved
+      // relations, their triggers, functions or the DONE fence changes.
+      '1447_schedule_change_conversation',
+      // 1448 indexes drive and share-link foreign keys for bounded permanent deletion. It writes no existing rows
+      // and changes no preserved relation, trigger, function or DONE fence.
+      '1448_drive_purge_fk_indexes',
+      // 1449 replaces 0152's session_merge_projection_checkpoint_authority body so an update that clears a session's
+      // merge state is not read as a landing claim (a NULL `claimed` used to raise; revision 42, §12.5 W6). It
+      // creates, alters or drops no table, column, constraint or trigger, names none of the preserved triggers or
+      // functions, and writes no row.
+      '1449_merge_projection_authority_null_safe',
+      // 1450 adds session.codex_sandbox_unavailable with a constant false default and no table rewrite.
+      // It changes no preserved rows, triggers, functions or DONE fence.
+      '1450_session_codex_sandbox_unavailable',
+      // 1455 adds managed_runner.sleep_requested_at, a nullable TIMESTAMPTZ with no default (catalog-only, no rewrite),
+      // so an owner's sleep drains only on a report sent after it; `managed_runner` is none of the preserved relations,
+      // no row is written, and no trigger, function or DONE fence changes.
+      '1455_managed_runner_sleep_requested_at',
+      // 1462 adds one nullable column, login_browser, to runner; no row is written, and no preserved relation,
+      // trigger, function or DONE fence changes.
+      '1462_runner_login_browser',
+      // 1463 re-keys three model_identity rows (qwen3-7, qwen3-8, qwen4 to their -max ids): UPDATEs of that table only,
+      // none of the preserved relations, and no trigger, function or DONE fence changes.
+      '1463_model_identity_max_is_a_name',
+      // 1464 replaces the Open-list counter functions `open_list_bump_session` and `open_list_bump_via_session` (1420),
+      // `open_list_bump_owner` (1428) and `open_list_bump_watch` (0641) so the per-session and per-workspace sources
+      // bump keys naming their workspace, and adds the pure helper `open_list_scope_key`. It creates, alters or drops no
+      // table, column, constraint or trigger, names or replaces none of the preserved triggers or functions, and runs
+      // no INSERT, UPDATE or DELETE at apply time.
+      // Written as 1434 on the project line, it was renumbered after main took 1434.
+      '1464_open_list_scope_keys',
+      // 1465 adds runner.burst_concurrent (NOT NULL DEFAULT 2, a check >= 0), the nullable session.over_capacity_turn_id
+      // and a partial index on session; no row is written, and no preserved relation, trigger, function or DONE fence
+      // changes. Written as 1430 on its task branch, it was renumbered after main took 1430 to 1464.
+      '1465_session_run_now_over_capacity',
+      // 1490 adds session.listed_at (backfilled from last_turn_at/created_at, then defaulted) and conversation_turn.by_person,
+      // and a BEFORE UPDATE trigger on session (status, completed_at) that writes listed_at alone. session is not a
+      // preserved relation, none of the six preserved triggers/functions is named or replaced, and no DONE fence changes.
+      // Written as 1260 on its task branch, then 1434, then 1464; renumbered three times as main took each number.
+      '1490_session_listed_at',
+      // 1491 sets feishu_app.message_detail's default to FULL and moves every TITLES_ONLY row to FULL: an ALTER and an
+      // UPDATE of that table only, none of the preserved relations, and no trigger, function or DONE fence changes.
+      '1491_feishu_details_by_default',
+      // 1492 adds two columns to runner for a Default sign-out on the account-removal relay: account_remove_action, a
+      // nullable TEXT, and account_remove_force, a BOOLEAN with a constant false default (both catalog-only); no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes. Written as 1465 on its task branch, it
+      // was renumbered after main took 1465 and 1491.
+      '1492_runner_account_sign_out',
+      // 1493 adds four nullable session columns (failure_kind, failure_scope, failure_said, admission_failure) with no
+      // default, CHECK, index or backfill; no row is written, and no preserved relation, trigger, function or DONE
+      // fence changes.
+      '1493_session_failure_kind',
+      // 1494 creates account_health (docs/routing-account-health-design.md §6): a new table, its partial unique index on
+      // the live row and three foreign-key indexes. No existing row, trigger or judgment column is touched.
+      '1494_account_health',
+      // 1495 adds the nullable session.account_health_effect with a CHECK on its three values and no default, index or
+      // backfill; no row is written, and no preserved relation, trigger, function or DONE fence changes.
+      '1495_session_account_health_effect',
+      // 1501 adds four nullable work-session columns and three checks on project_open_item, and widens
+      // project_integration_job_retry_failure_class_chk to admit CONFLICT (revision 42, §12.4, R1); no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes. Written as 1444 on the project
+      // line, it was renumbered after main took 1444.
+      '1501_open_item_work_session',
+      // 1527 lands on a protected GitHub branch through a pull request (docs/design/protected-branch-landing.md §7). Of
+      // the preserved relations it adds two nullable columns to session (merge_pull_request_id, merge_owner_token_for)
+      // and widens session_merge_receipt_recorded_by_check by SERVER, a CHECK every stored row passes; it writes no row
+      // of either. Beside them: nullable workspace and project_integration_job columns, the PULL_REQUEST job state in
+      // project_integration_job_state_chk, J3's index and project_integration_job_terminal_guard (a function of that
+      // table, none of the preserved ones), PULL_REQUEST in project_integration_job_event_kind_chk,
+      // github_app_config.webhook_secret_enc, and the new github_pull_request and github_webhook_delivery tables. No
+      // DONE fence changes. It takes its locks in short tries inside one DO.
+      '1527_pull_request_landing',
+      // 1537 adds a nullable managed_runner.current_image_version (no default); `managed_runner` is none of the
+      // preserved relations, no row is written, and no trigger, function or DONE fence changes.
+      '1537_managed_runner_current_image_version',
+      // 1538 adds nullable owner_request.change_spec, two CHECKs and a partial unique index on owner_request; 1547 adds
+      // a nullable github_pull_request.review_announced_at. Neither table is a preserved relation, no row is
+      // written, and no trigger, function or DONE fence changes.
+      '1538_owner_request_change',
+      '1547_pull_request_review_announced',
+      // 1550 rewrites the access token scope `files` to `documents` in personal_access_token.scopes and
+      // pat_device_login.scopes: two UPDATEs of those tables only, none of the preserved relations, no row added or
+      // removed, and no table, column, trigger, function or DONE fence changes.
+      '1550_pat_scope_documents',
+      // 1551 renames the ten drive_* tables (1283, 1327, 1339, 1438) to document_*, with their constraints, indexes and
+      // the drive_change sequence: catalog renames only, so no row is written or removed and nothing is created, and
+      // no column, value or reference changes. None of them is a preserved relation, and no trigger, function or DONE
+      // fence names them.
+      '1551_documents_tables',
+      // 1560 creates document_sync (docs/drive-directory-sync-design.md S4): a new table with two foreign-key keys and
+      // two indexes. No existing row, trigger, function or DONE fence is touched.
+      '1560_document_sync',
+      // 1561 adds a nullable concurrency ceiling to managed_runner. It writes no rows and
+      // changes no preserved relation, trigger, function or DONE fence.
+      '1561_managed_runner_oom_recovery',
+      // 1562 adds two nullable columns to session (wiki_chat_prompt_digest, wiki_chat_contents_version) in short lock
+      // tries; `session` is not a preserved relation, no row is written, and no trigger, function or DONE fence changes.
+      '1562_wiki_chat_delivery_markers',
+      // 1573 restates owner_request's kind CHECK with PROJECT_REOPEN, restates 1273's payload CHECK under a kind-neutral
+      // name admitting PROJECT_REOPEN, and adds one CHECK and one partial unique index on owner_request. Not a preserved
+      // relation; no row is written, and no trigger, function or DONE fence changes.
+      '1573_owner_request_project_reopen',
+      // 1574 adds three nullable columns to wiki_chat_draft (auto_queued_at, held, held_by_id), two checks, a partial index,
+      // and loosens its undone, seen and told checks; no preserved relation, row, trigger, function or DONE fence changes.
+      '1574_wiki_chat_draft_auto',
+      // 1582 widens the enqueue event cause CHECK to admit MAIN_SYNC_HELD and adds its LAND_TASK-only twin of 0518's
+      // baseline CHECK (docs/design/project-line-upstream-sync.md §5); no preserved rows or DONE fence changes.
+      '1582_integration_main_sync_held',
+      // 1590 rewrites the access token scopes `documents` and `files` to `drive` in personal_access_token.scopes and
+      // pat_device_login.scopes: two UPDATEs of those tables only, none of the preserved relations, no row added or
+      // removed, and no table, column, trigger, function or DONE fence changes.
+      '1590_pat_scope_drive',
+      // 1592 renames the ten document_* tables back to drive_* and document_sync to drive_sync, with their
+      // constraints, indexes and the document_change sequence: catalog renames only, so no row is written or removed
+      // and nothing is created, and no column, value or reference changes. None of them is a preserved relation, and
+      // no trigger, function or DONE fence names them.
+      '1592_drive_tables',
+      // 1600 creates project_text_translation (a project's title and criteria in the owner's language), keyed by and
+      // cascading with project; no preserved relation, row, trigger, function or DONE fence changes.
+      '1600_project_text_translation',
+      // 1601 adds one NOT NULL boolean, by_owner, to schedule_run with a constant default (whether the owner pressed a
+      // Run now); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
+      '1601_schedule_run_by_owner',
+      // 1611 adds session.turn_state and session.phase with their value CHECKs, two functions and two BEFORE triggers
+      // that set only those two columns of the row being written, from its stored word; 1612 validates the CHECKs. No
+      // row is written by either, and no preserved relation, trigger of one, function of one or DONE fence changes.
+      '1611_session_turn_state_phase',
+      '1612_session_turn_state_phase_validate',
+      // 1621 adds one read-only SQL function, session_legacy_status, over its arguments alone: no table, row,
+      // trigger or DONE fence changes.
+      '1621_session_legacy_status',
+      // 1622 adds session's two turn_state CHECKs, NOT VALID; 1627-1634 build partial indexes on session. Constraints and
+      // indexes only: no row is written or checked, and no preserved relation, trigger, function or DONE fence changes.
+      '1622_session_turn_state_checks',
+      '1627_session_runner_turn_state_idx',
+      '1628_session_runner_held_idx',
+      '1629_session_batch_in_flight_idx',
+      '1631_session_root_in_flight_idx',
+      '1632_session_over_capacity_queued_idx',
+      '1633_session_owner_held_task_idx',
+      '1634_session_released_failed_idx',
+      // 1641 adds one read-only SQL function over a session row (session_held_turn_state), replaces the bodies of nine
+      // trigger functions (the five engine guards, open_list_bump_owner, session_listed_at_on_settle,
+      // session_request_recipient_ended, task_supersession_live_session_guard) and re-creates three ended-triggers
+      // with the same column lists, so each reads turn_state, finished_at and the projector's word instead of
+      // session.status (retirement plan §4.2, task T6). No row is written, no preserved relation is created, altered
+      // or dropped, and the DONE fence is unchanged.
+      '1641_session_triggers_read_facts',
+      // 1643 adds one nullable column, idle_seen_at, to schedule_run; no row is written, and no preserved relation,
+      // trigger, function or DONE fence changes.
+      '1643_schedule_run_idle_seen_at',
+      // 1651 fills session.turn_state and session.phase on the rows that have none (`session` is not a preserved
+      // relation), refuses a filled row that disagrees with its word, then swaps session's NULL-tolerant turn_state CHECK
+      // for the strict one and adds a phase NOT NULL helper CHECK, NOT VALID; 1652-1654 validate the three; 1655 sets
+      // session.phase NOT NULL and drops the helper. No preserved relation, trigger, function or DONE fence changes.
+      '1651_session_turn_state_strict_checks',
+      '1652_session_turn_state_agrees_validate',
+      '1653_session_turn_state_released_validate',
+      '1654_session_phase_not_null_validate',
+      '1655_session_phase_set_not_null',
+      // 1656 adds one nullable column, web_keys, to device_token; no row is written, and no preserved relation,
+      // trigger, function or DONE fence changes.
+      '1656_device_token_web_keys',
+      // 1667 adds a six-argument session_phase_of (a released row with retry_at set reads RUNNING), points
+      // session_phase_from_facts at it, re-creates session_zz_phase to fire on retry_at as well, and writes phase alone
+      // on the released rows with retry_at set. Only `session` is touched; no preserved relation, trigger, function or
+      // DONE fence changes.
+      '1667_session_phase_retry_running',
+      // 1668 creates `help_ask_conversation` only, with foreign keys to `user` and `task`; no existing table,
+      // trigger, function or DONE fence is touched.
+      '1668_help_ask_conversation',
+      // 1669 adds `codex_rate_limit_reset_operation.account_slot` (NOT NULL DEFAULT 'default', so no row is rewritten),
+      // a CHECK on it, and replaces that table's own guard function to list the column as immutable. Only that table is
+      // touched; no `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer
+      // of the DONE fence.
+      '1669_codex_reset_operation_account_slot',
+      // 1670 restates 1667's six-argument session_phase_of (an armed retry reads PENDING, held or released) and writes
+      // phase alone on the rows with retry_at set that it reads differently. Only `session` is touched; no preserved
+      // relation, trigger, function of one or DONE fence changes.
+      '1670_session_phase_retry_pending',
+      // 1671 (deploy D3) adds an eight-argument session_legacy_status and points the nine-argument one at it, drops the
+      // stored-word fallback from session_held_turn_state, replaces session_aa_turn_state_from_status (and its function)
+      // with session_aa_status_from_facts, which writes session.status from the facts, and re-creates nine session
+      // triggers with turn_state or finished_at added to their column lists. Only `session` is touched; no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1671_session_status_from_facts',
+      // 1672 creates task_acceptance_round (one EXECUTABLE acceptance round's record), cascading with task and with its
+      // conversation_turn; no preserved relation, row, trigger, function or DONE fence changes.
+      '1672_task_acceptance_round',
+      // 1680 adds a nullable session.drive_chat_prompt_digest and conversation_turn.drive_context (catalog-only) and
+      // widens session_opened_by_check by 'DRIVE_CHAT' NOT VALID; 1681 validates it and builds a partial index
+      // CONCURRENTLY. No row is written, and no preserved relation's trigger, function or DONE fence changes.
+      '1680_drive_chat_session',
+      '1681_drive_chat_session_index',
+      // 1700 creates four new tables for a Drive chat's changes (drive_chat_change_group, drive_chat_change,
+      // drive_chat_held_change, drive_chat_question), each with foreign keys to "user" and, for the group and the
+      // question, "session". No row is written, and no preserved relation's trigger, function or DONE fence changes.
+      '1700_drive_chat_change_group',
+      // 1711 (deploy D4) drops session.status, the type run_status and what exists only for them (1671's trigger and
+      // function, session_turn_state_of_status, the nine-argument session_legacy_status, the two word CHECKs, six
+      // indexes), points three session functions at the eight-argument projector, and re-creates the 13 session triggers
+      // without `status` in their column lists. Only `session` is touched; no row is written, and no preserved
+      // relation, trigger, function or DONE fence changes.
+      '1711_session_status_drop',
+      // 1720 creates `owner_card_push` only (the decision-card push ledger), with no foreign key; no existing table,
+      // trigger, function or DONE fence is touched.
+      '1720_owner_card_push',
+      // 1730 adds the nullable `session.client_request_id` (no row is rewritten) and a partial unique index on
+      // (owner_id, client_request_id) over the rows that carry one. Only `session` is touched; no trigger, function of
+      // one, preserved relation or DONE fence changes.
+      '1730_session_client_request_id',
+      // 1750 adds the nullable `runner_presence.last_heard_at` (catalog only, no row rewritten) to the UNLOGGED presence
+      // table. No `task`, `session`, ledger table or preserved trigger/function is touched, and no DONE fence changes.
+      '1750_runner_presence_last_heard_at',
+      // 1780 creates `drive_move` only (who moved or renamed a drive entry), with a foreign key to "user"; 1781 builds two
+      // indexes CONCURRENTLY on drive_version and drive_chat_change. No row is written, and no preserved relation,
+      // trigger, function or DONE fence changes.
+      '1780_drive_move',
+      '1781_drive_activity_indexes',
+      // 1790 adds three nullable columns to `drive_sync` (handled_at, fix_session_id, fix_requested_at), catalog only,
+      // no row rewritten. No `task`, `session`, ledger table or preserved trigger/function is touched, and no DONE fence
+      // changes.
+      '1790_drive_sync_handled',
+      // 1800 adds the nullable `runner.offline_alerted_at` (catalog only, no row rewritten), which the reaper's runner
+      // presence alert sets and clears. No `task`, `session`, ledger table or preserved trigger/function is touched, and
+      // no DONE fence changes.
+      '1800_runner_offline_alerted_at',
+      // 1805 adds two nullable columns on session, actual_permission_mode and actual_permission_mode_at, and a new
+      // append-only table session_permission_mode_change (cascades with its session); no row is written, and no preserved
+      // relation, trigger, function or DONE fence changes. Written as 1317, renumbered to 1437 to sit after main's
+      // migrations, and to 1735 after main took 1438-1730 (1730 the highest on main then), and to 1755 after main took 1750 (the
+      // highest on main then), and to 1805 after main took 1780-1800, below the project's 1807 onward,
+      // which alters this table.
+      '1805_session_actual_permission_mode',
+      // 1806 adds a partial index on activity. No preserved relation or row is changed.
+      // Written as 1461 on its task branch, it was renumbered to 1470 after main took 1462, to 1495 after main took
+      // 1491, to 1540 after other branches took 1495, to 1736 after main took 1547-1730 (1730 the highest on main then), and to 1756 after main took 1750, then to 1806 after main took 1780-1800.
+      '1806_default_permission_mode_audit',
+      // 1807 adds the nullable session_permission_mode_change.requested_mode and .reason and one check on that table;
+      // it is none of the preserved relations, no row is written, and no trigger, function or DONE fence changes.
+      // Written as 1740, it was renumbered to 1770 after main took 1750 and this project's 1735 and 1736 moved to 1755
+      // and 1756, and to 1807 after main took 1780-1800 and they moved to 1805 and 1806; it stays after 1805, which
+      // creates the table it alters.
+      '1807_permission_mode_change_claim_substitution',
+      // 1810 adds session_permission_mode_change.seq (a sequence, numbering the rows already there by created_at) and an
+      // index on (session_id, seq); it is none of the preserved relations, and no trigger, function or DONE fence changes.
+      // It stays after the migration that creates the table it alters. Written as 1780, renumbered to 1810 after main took
+      // 1780-1800 (1806 the highest on any branch then).
+      '1810_permission_mode_change_seq',
+      // 1811 re-declares 1807's check on session_permission_mode_change to allow an OWNER_PICK or ORBIT_CHANGE row to
+      // carry the mode asked for and why; it is none of the preserved relations, no row is written, and no trigger,
+      // function or DONE fence changes. It stays after 1807, whose check it replaces. Written as 1808, renumbered to 1811
+      // after this project's 1810 landed before it.
+      '1811_permission_mode_change_config_substitution',
+      // 1821 adds three nullable columns on session_permission_mode_change (refusal_requested_mode, refusal_reason,
+      // refused_at) and one check on that table; it is none of the preserved relations, no row is written, and no
+      // trigger, function or DONE fence changes. It stays after 1805, which creates the table it alters.
+      '1821_permission_mode_change_correction_refusal',
+      // 1830 adds the nullable session.disk_floor_waived_at (Start anyway) with no default, index or backfill; no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1830_session_disk_floor_waived',
+      // 1840 sets `drive_sync.handled_at` on failed syncs a later clean sync of the same source and destination had
+      // already fixed; rows of `drive_sync` only, no catalog change. No `task`, `session`, ledger table or preserved
+      // trigger/function is touched, and no DONE fence changes. Written as 1810, renumbered to 1840 after main took 1810-1830.
+      '1840_drive_sync_handled_backfill',
+      // 1850 gives schedule.envelope_run_limit_minutes a default and strips the run limit from schedule_revision and
+      // schedule_change_request JSON, superseding pending run-limit-only requests and withdrawing their owner_request
+      // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
+      // renumbered to 1850 after main took 1840.
+      '1850_schedule_run_limit_removed',
+      // 1870 sets `workspace.landing_mode` to PULL_REQUEST where it is NULL and makes PUSH_AS_ME the column default.
+      // Rows and a default of `workspace` only; no `task`, `session`, ledger table or preserved trigger/function is
+      // touched, and no DONE fence changes.
+      '1870_workspace_landing_push_as_me_default',
+      // 1880 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
+      // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
+      // relation or DONE fence changes. Written as 1853, renumbered to 1880 after main took 1870.
+      '1880_session_runner_lost_at',
+      // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
+      // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
+      // changes.
+      '1900_session_assigned_runner_idx',
+      // 1907 widens main_checkout_request_action_chk to allow 'set_identity' (docs/main-checkout-git-contract.md), added
+      // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
+      // DONE fence changes, and no row is written.
+      '1907_main_checkout_set_identity',
+      // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
+      // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
+      // DONE fence changes, and no row is written.
+      '1910_session_codex_sandbox_unavailable_drop',
+      // 1911 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
+      // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
+      // function, preserved relation or DONE fence changes. Written as 1910, renumbered to 1911 after main took 1910.
+      '1911_owner_request_git_identity',
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in',
+      // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
+      // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
+      // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
+      '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx',
+      // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
+      // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
+      // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
+      '1951_account_purge',
+      // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
+      // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
+      // read or written.
+      '1963_run_event_autovacuum_insert',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota',
+      // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
+      // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
+      // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved
+      // relation, trigger, function or DONE fence is named, read or written.
+      '1971_wiki_tool_call_citations_to_events',
+      // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
+      // renumbered to 2000 after main took 1951-1970 and other branches took up to 1990.
+      '2000_open_list_bump_cost',
+      // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2011 drops the tool_call table, which run_event had replaced (ingest stopped writing it on 2026-12-01). No task,
+      // preserved relation, trigger, function or DONE fence is named; it reached main without this entry.
+      '2011_drop_tool_call',
+      // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
+      // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
+      // is named, read or written, and no row is written.
+      '2020_managed_sandbox',
+      // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
+      // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
+      // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
+      '2047_workspace_system_purpose',
+      // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
+      // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
+      // on other branches when it was written.
+      '2050_apiserver_process_runner_image',
+      // 2063 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
+      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
+      // relation, trigger, function or DONE fence changes, and no row is rewritten. Written as 2047, renumbered to
+      // 2063 after main took 2050 and project/drive-chat-runs-on-orbit-cloud-in-home its own 2047.
+      '2063_managed_sandbox_lifecycle',
+      // 2071 widens managed_sandbox_stop_reason with NETWORK_UNCONFINED and adds the nullable managed_sandbox.last_active_at
+      // and network_breach_at (the sandbox sweep's idle clock and re-probe breach). The sandbox tables only: no task,
+      // preserved relation, trigger, function or DONE fence changes, and no row is rewritten.
+      '2071_managed_sandbox_sweep',
+      // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
+      // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
+      // fence changes, and no row is rewritten.
+      '2074_managed_sandbox_exec_relay',
+      // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
+      // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
+      // another writer of the DONE fence.
+      '2083_project_merged_into_upstream_wake',
+      // 2090 and 2100 build one index each, CONCURRENTLY, on the Drive chunk tables (owner_id, sha256) for Drive usage's
+      // reads; no row is written and no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2090_drive_version_chunk_owner_sha256_idx',
+      '2100_drive_staging_chunk_owner_sha256_idx',
+      // 2101 adds the nullable session.owner_last_sent_at (catalog only, no default) and fills it from conversation_turn's
+      // owner-sent rows and the session's own opening columns. It writes that one `session` column and nothing else: no
+      // task, preserved relation, trigger, function or DONE fence is named, read or changed. Written as 2097, renumbered
+      // above main's 2100.
+      '2101_session_owner_last_sent_at',
+      // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
+      // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
+      // preserved trigger/function is named.
+      '2110_drive_usage',
+      // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
+      // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
+      // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
+      '2111_sandbox_capacity_is_the_quota',
+      // 2137 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
+      // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
+      '2137_schedule_diagnostic_commands',
+      // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
+      // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
+      // trigger/function is named.
+      '2143_model_tier',
+      // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
+      // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2144_free_model_trial',
+      // 2153 adds statement triggers on schedule_change_request that call 0511's `open_list_bump_owner`, so the Open
+      // list's version moves when a schedule card is raised or pressed; they write `open_list_epoch` alone. No preserved
+      // rows, preserved triggers or DONE fence change.
+      '2153_open_list_schedule_cards',
+      // 2167 drops executable_runtime_heartbeat (unwritten since 2026-09-03), its two views, the overlay function that
+      // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
+      // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
+      '2167_drop_executable_runtime_heartbeat',
+      // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
+      // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2181_model_tier_deepseek_v41_flash',
+      // 2191 updates model_tier's three seeded GPT rows (name, ids, rule keys, measured date) and inserts four Gemini
+      // rows. Only model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2191_model_tier_gpt6_gemini4',
+      // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
+      // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2193_model_tier_gpt62_astra',
+      // 2194 adds the nullable task_route_decision.pick_level and its CHECK (added NOT VALID, then validated), the
+      // ALTER in 2 s lock tries. Catalog changes on a table this file does not preserve: no row is written, and no
+      // task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2194_task_route_decision_pick_level',
+      // 2195 restates two CHECKs with one more value each: project_open_item_resolution_chk admits RETIRED and
+      // project_paused_shape admits COORDINATOR_ENDED. No row is written, and no task, preserved relation, ledger
+      // table, trigger or DONE fence is named.
+      '2195_retired_item_and_coordinator_ended_pause',
+      // 2196 adds the nullable task_route_decision.trial_arm and trial_row_id, their CHECK (added NOT VALID, then
+      // validated) and a partial index that holds for no existing row, in 2 s lock tries. Catalog changes on a table
+      // this file does not preserve: no row is written, and no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2196_task_route_decision_trial_arm',
+      // 2197 adds drive_usage.other_bytes (BIGINT NOT NULL DEFAULT 0), inserts a flagged drive_usage row for every
+      // account with an unexpired attachment and none yet, and writes every drive_usage row: flagged, with the
+      // attachments' share computed from attachment and the two Drive chunk tables, which it only reads. Only
+      // drive_usage is written; no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2197_drive_usage_other_bytes',
+      // 2198 adds eight columns to model_tier (the adaptive tiers' adjustment state: one constant-default boolean, the
+      // rest nullable) with three CHECKs, and creates model_tier_event and the one-row model_tier_adaptive_state, which
+      // it seeds. Only model_tier's catalog and the two new tables are written; no task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2198_model_tier_adjustment_state',
+      // 2199 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
+      // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2199_managed_sandbox_purpose',
+      // 2200 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
+      // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
+      // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2200_managed_sandbox_history_usage',
+      // 2201 adds the value RECYCLED to the enum managed_sandbox_purge_reason: why a create at the kept limit purged
+      // the account's oldest stopped sandbox. One ALTER TYPE: no row is rewritten, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2201_managed_sandbox_recycled',
+      // 2202 creates `sandbox_deployment_setting`, the administrators' "Largest sandbox (CPU cores)" of at most one
+      // row (`sandbox_deployment_setting_one_row_chk`, `id` = 1; `sandbox_deployment_setting_largest_chk`, a positive
+      // whole number of half cores or NULL) with no foreign key. No existing table, row or column is touched, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2202_sandbox_deployment_setting',
+      // 2203 re-declares the check on session_permission_mode_change (1807, 1811) to allow the reason CONDITION_RUN.
+      // No row is rewritten, and no task, preserved relation, trigger, function or DONE fence changes.
+      '2203_permission_mode_change_condition_run',
+      // 2204 adds feishu_app.alerts_in_feishu (BOOLEAN NOT NULL DEFAULT false), the "Send alerts to Feishu" switch.
+      // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
+      // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
+      '2204_feishu_alerts_in_feishu',
+      // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
+      // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2209_managed_runner_max_concurrent_four',
+      // 2210 makes every project Automatic: the Automatic column true with a config_revision bump on the Manual
+      // projects (their completion contracts refresh through the existing trigger), the column default true,
+      // LEGACY_AUTOMATIC_OFF pauses rewritten to OWNER, and one project_orphan_notice row per started Manual project
+      // whose coordinator conversation is over. Task rows are only read (to name the notice's task); no task,
+      // preserved relation, trigger, function or DONE fence is changed.
+      '2210_all_projects_automatic',
+      // 2215 adds the sandboxes' no-room queue (docs/sandbox-design.md §16): the value QUEUED of managed_sandbox_state,
+      // QUEUED and QUEUE_ENDED of managed_sandbox_event_kind, the enum managed_sandbox_queue_outcome, five columns of
+      // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
+      // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2215_managed_sandbox_queue',
+      // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
+      '2216_subagent_run_running_idx',
+      // 2222 creates `drive_direct_grant` (direct chunk transfer: one row per grant to PUT a chunk to its own name in
+      // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2222_drive_direct_grant',
+      // 2223 adds the enum managed_sandbox_queue_cause, a nullable queue_cause column on managed_sandbox and on
+      // managed_sandbox_event, and clears state_deadline_at on QUEUED managed_sandbox rows (S35). The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2223_managed_sandbox_queue_cause',
+      // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
+      // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2224_managed_sandbox_mount',
+      // 2225 drops project.coordinator_enabled (docs/all-projects-automatic-design.md §3.3): 2210's backfill and legacy
+      // pause rewrite again for rows an older replica wrote; project_completion_contract_snapshot without the key
+      // coordinatorEnabled; the two 0118 event-source functions without their coordinator_enabled predicate; the
+      // completion-contract trigger rebuilt without the column; project_paused_shape without LEGACY_AUTOMATIC_OFF; the
+      // column; and every project_completion_contract row refreshed. Project rows and contracts only: no task row,
+      // none of the six preserved triggers/functions, no project_acceptance_* object and no DONE fence is named.
+      '2225_drop_project_coordinator_enabled',
+      // 2226 drops the removed "Delivers: Code / Not code" mark's columns — project.non_code,
+      // non_code_set_by, non_code_set_by_session_id, non_code_set_at (0535) and non_code_reason
+      // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
+      // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
+      // relation, ledger table, trigger, function or DONE fence is named.
+      '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine',
+      // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
+      '2227_managed_sandbox_kind',
+      // 2230 adds Agent-First Landing Phase 1 tables (project_landing_policy, project_landing_candidate,
+      // project_landing_plan, project_landing_plan_step) with FK-free UUID history references, J1 partial unique index,
+      // J4 project_landing_candidate_terminal_guard trigger, and widens CHECK constraints on session (NOT VALID for
+      // POLICY_GATE, LANDING_VERIFIER, CANDIDATE_COMMIT), project_landing (CANDIDATE), project_integration_job
+      // (PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE), and owner_request (LANDING_POLICY_CHANGE + partial
+      // unique pending index). No task, preserved relation, trigger, function or DONE fence is named.
+      '2230_agent_first_landing_phase1',
+      // 2231 validates the four NOT VALID CHECK constraints added on session by 2230 outside ACCESS EXCLUSIVE.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2231_agent_first_landing_phase1_validate',
+      // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
+      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
+      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2232_wiki_topic_own_categories',
+      // 2233 adds only the default branch to wiki_repo_snapshot.
+      '2233_wiki_snapshot_default_branch',
+      '2234_wiki_isolation_withdrawal',
+      // 2235 relaxes 0270's project_codebase_integration_lock() for integration_ref while preserving
+      // repository identity, authority, integration_started_at non-clearing, and active-candidate
+      // upstream_ref protection; adds task_dependency.wait_for_upstream (BOOLEAN NOT NULL DEFAULT false);
+      // widens project_integration_job_kind_chk for STAGE_TASK and project_coordinator_wake_event_chk
+      // for LANDING_WORK_READY. No task row, preserved trigger/function, or DONE fence is named.
+      '2235_agent_first_landing_phase2',
+      // 2236 widens three LAND_TASK constraints/indexes for STAGE_TASK parity:
+      // project_integration_job_event_main_sync_held_chk (1582), project_integration_job_retry_kind_chk
+      // (0368), and project_integration_job_task_inflight_key (1527). No task row, preserved
+      // trigger/function, or DONE fence is named.
+      '2236_stage_task_constraints',
+      // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // from 1890-1891 above main's 2227 and every other branch's 2234 when main took 1900-2227.
+      '2246_session_schedule_chat',
+      '2247_session_schedule_chat_index',
+      // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
+      '2248_conversation_turn_schedule_context',
+      // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
+      '2253_wiki_snapshot_index_version',
+      // 2254 adds runner_presence.subagent_slots (INTEGER NOT NULL DEFAULT 0) only, catalog-only on UNLOGGED
+      // runner_presence; no preserved rows, triggers or DONE fence change, and no row is written.
+      '2254_runner_presence_subagent_slots',
+      // 2255 retires v1 hardcoded landing/merge check columns on project_codebase and task (Phase 3e,
+      // docs/design/agent-first-landing.md §10.4): backfills any remaining unmigrated primary
+      // project_codebase.merge_check_command into project_landing_policy.hard_guardrails, drops their
+      // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
+      // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
+      // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
+      '2255_retire_v1_landing_checks',
+      // 2270 adds two columns to `session_guest` (a guest's daily ✦ Optimize count); no preserved relation,
+      // trigger, function or DONE fence changes.
+      '2270_session_guest_optimizer_uses'],
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
   const later = readFileSync(
@@ -3215,6 +3986,10 @@ test('after 0246, no migration number is used twice: a duplicate reorders the le
   // not matter. Exactly this pair: any other number shared after 0246 still fails below.
   const APPLIED_SHARED: Readonly<Record<string, readonly string[]>> = {
     '0990': ['0990_runner_keep_free_default', '0990_schedule_land'],
+    // 2227_managed_sandbox_kind (the Android sandbox rollout line) was applied on production at 2026-12-07 09:32Z
+    // while main took 2227_grok_engine in v0.1.261-beta.191; renaming the first would run it again there. One
+    // touches managed_sandbox and the other the task engine check and dispatch slugs, so their order does not matter.
+    '2227': ['2227_grok_engine', '2227_managed_sandbox_kind'],
   };
   const byNumber = new Map<string, string[]>();
   for (const dir of dirs) {

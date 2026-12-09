@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * The account rows of the composer's model menu (OrbitKit SessionProviderChoices.accountChoices, AntigravityAccountsTests'
- * picker case): each of the runner's accounts with its own quota's tightest window — an Antigravity bucket by what it has
- * left, in agy's words for it — "env key" for a Default on the runner's own Gemini key, and the capability that moves a session.
+ * picker case): each of the runner's accounts with its own quota's tightest window — an Antigravity bucket by the share used,
+ * in agy's words for it — "env key" for a Default on the runner's own Gemini key, and the capability that moves a session.
  */
 class ComposerAccountsTest {
     private fun obj(s: String) = Wire.json.parseToJsonElement(s).jsonObject
@@ -21,11 +21,11 @@ class ComposerAccountsTest {
             "planUsage":{"provider":"antigravity"${defaultBuckets?.let { ""","buckets":$it""" }.orEmpty()},
               "accounts":{"5c2e91a0":{"provider":"antigravity","buckets":${buckets(0.61, 0.04, 1.0, 1.0)}}}}}]}"""), emptyList())
 
-    @Test fun theGoogleAccountsAreListedByTheBucketWithTheLeastLeft() {
-        assertEquals(listOf(AccountChoice("default", "Default", "3p-weekly 98% left"), AccountChoice("5c2e91a0", "Work", "gemini-5h 4% left", nearLimit = true)),
+    @Test fun theGoogleAccountsAreListedByTheBucketClosestToItsLimit() {
+        assertEquals(listOf(AccountChoice("default", "Default", "3p-weekly 2%"), AccountChoice("5c2e91a0", "Work", "gemini-5h 96%", nearLimit = true)),
             runner("google", "yes", buckets(1.0, 1.0, 0.98, 1.0)).accountChoices("antigravity"))
         assertEquals("it runs, on the key: not an account that is signed out",
-            listOf(AccountChoice("default", "Default", "env key"), AccountChoice("5c2e91a0", "Work", "gemini-5h 4% left", nearLimit = true)),
+            listOf(AccountChoice("default", "Default", "env key"), AccountChoice("5c2e91a0", "Work", "gemini-5h 96%", nearLimit = true)),
             runner("env_key", "no", null).accountChoices("antigravity"))
     }
 

@@ -16,27 +16,36 @@ struct AccountPauseControls: View {
     @State private var failure: String?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let paused = AccountPause.isPaused(pausedUntil, now: context.date)
-            VStack(alignment: .leading, spacing: 10) {
-                AccountPauseLine(pausedUntil: pausedUntil)
-                if canManage || signedInAction != nil {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { buttons(paused: paused) }
-                        VStack(alignment: .leading, spacing: 8) { buttons(paused: paused) }
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .disabled(saving)
+        Group {
+            if let until = pausedUntil.flatMap(RelativeTime.parse), until > Date() {
+                TimelineView(.explicit([until])) { context in
+                    content(paused: AccountPause.isPaused(pausedUntil, now: context.date))
                 }
-                if let failure {
-                    Text(failure).font(.orbitLabel).foregroundStyle(Color.red)
-                }
+            } else {
+                content(paused: false)
             }
         }
         .sheet(isPresented: $choosing) {
             AccountPauseSheet(name: name, scope: scope, save: save)
+        }
+    }
+
+    private func content(paused: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AccountPauseLine(pausedUntil: pausedUntil)
+            if canManage || signedInAction != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { buttons(paused: paused) }
+                    VStack(alignment: .leading, spacing: 8) { buttons(paused: paused) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(saving)
+            }
+            if let failure {
+                Text(failure).font(.orbitLabel).foregroundStyle(Color.red)
+            }
         }
     }
 
@@ -71,8 +80,8 @@ struct AccountPauseLine: View {
     let pausedUntil: String?
 
     var body: some View {
-        if let pausedUntil, let date = RelativeTime.parse(pausedUntil) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+        if let pausedUntil, let date = RelativeTime.parse(pausedUntil), date > Date() {
+            TimelineView(.explicit([date])) { context in
                 if AccountPause.isPaused(pausedUntil, now: context.date) {
                     HStack(alignment: .firstTextBaseline) {
                         Label("Paused", systemImage: "pause.fill")

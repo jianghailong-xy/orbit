@@ -212,13 +212,6 @@ public enum TaskDetailCopy {
     /// How the Why of a run that a failure moved up a tier ends (`USAGE_LIMIT_NOTE`).
     public static let usageLimitNote = "a failure from a usage limit would not have moved the tier"
 
-    // The Agent's settings (`settings/WorkspaceSettingsPage.tsx`).
-    public static let smartSelectionSwitch = "Smart model selection for tasks"
-    public static let smartSelectionSwitchDetail =
-        "Task runs use the model and effort of the tier suggested for the task, and go one tier up after a "
-        + "failed run. Tasks with no suggestion start on this Agent's model. A model pinned on a task always "
-        + "wins. Sessions you open yourself are not affected."
-
     // The task run's composer (`WorkspaceView.tsx`): the model menu of a run still on the pick.
     public static func pickedBySmartSelection(tier: String) -> String { "Picked by smart selection · tier \(tier)" }
     /// What the chip's accessibility label ends on while it carries the ✦.
@@ -465,9 +458,7 @@ public enum TaskDetailLogic {
 
     /// The instant a picked date is sent as.
     public static func runAtISO(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        RelativeTime.isoString(from: date, fractionalSeconds: true)
     }
 
     /// The browser's `toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric',

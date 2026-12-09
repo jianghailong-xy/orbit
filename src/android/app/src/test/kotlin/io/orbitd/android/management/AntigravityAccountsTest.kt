@@ -36,23 +36,22 @@ class AntigravityAccountsTest {
         val rows = RunnerPage.accountWindows(runner, "antigravity", "default")
         assertEquals(listOf("Weekly", "5-hour"), rows.map { it.label })
         assertEquals(listOf("gemini-weekly", "3p-5h"), rows.map { it.groupLabel })
-        assertEquals(listOf(72, 18), rows.map { it.percent })
-        assertTrue(rows.all { it.remaining })
+        assertEquals(listOf(28, 82), rows.map { it.percent })
+        assertFalse(rows.any { it.remaining })
         assertEquals(listOf("2026-10-09T03:00:00Z", "2026-10-04T08:00:00Z"), rows.map { it.window.str("resetsAt") })
     }
 
     @Test fun loginEntryGatesAndUnknownAuth() {
         for (state in listOf("signed-out", "google", "env-key", "unknown")) assertTrue(state, RunnerPage.antigravityCanSignIn(fixture(state)))
-        for (state in listOf("macos", "old")) {
+        // `older-server` is a Windows runner as a server from before the Windows sign-in still describes it
+        // (`unsupported_platform`): a runner an update fixes, like `old`, on the row and under it.
+        for (state in listOf("older-server", "old")) {
             assertFalse(state, RunnerPage.antigravityCanSignIn(fixture(state)))
-            assertNotNull(state, RunnerPage.signInHint(fixture(state), "antigravity"))
+            assertEquals(state, "Update this runner to sign in with Google.", RunnerPage.signInHint(fixture(state), "antigravity"))
+            assertEquals(state, "Update runner", RunnerPage.engineStatus(agy(fixture(state)), fixture(state))?.first)
         }
-        assertEquals("Google sign-in is not supported on macOS runners yet. Use a Gemini API key.", RunnerPage.antigravityLoginHint("unsupported_platform"))
         assertNull(RunnerPage.engineStatus(agy(fixture("unknown"))))
         assertEquals("env key", RunnerPage.engineStatus(agy(fixture("env-key")))?.first)
-        // A macOS runner and an old one say so on the row instead of Signed out.
-        assertEquals("Not supported yet", RunnerPage.engineStatus(agy(fixture("macos")), fixture("macos"))?.first)
-        assertEquals("Update runner", RunnerPage.engineStatus(agy(fixture("old")), fixture("old"))?.first)
         assertEquals("Signed out", RunnerPage.engineStatus(agy(fixture("signed-out")), fixture("signed-out"))?.first)
     }
 
@@ -70,13 +69,13 @@ class AntigravityAccountsTest {
         assertEquals("Antigravity CLI", RunnerPage.engineName("antigravity"))
     }
 
-    @Test fun aMacOSRunnerWithAnEnvironmentKeyKeepsTheKeyAndTheUnsupportedHint() {
-        val runner = json("""{"id":"mac","name":"Mac runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],
-            "antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"unsupported_platform"}}""")
+    @Test fun aRunnerThatNeedsAnUpdateKeepsItsEnvironmentKeyAndTheUpdateHint() {
+        val runner = json("""{"id":"windows","name":"Windows runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],
+            "antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"needs_update"}}""")
         val health = RunnerPage.engines(runner).first()
         assertEquals("env key", RunnerPage.engineStatus(health, runner)?.first)
         assertFalse(RunnerPage.antigravityCanSignIn(runner))
-        assertEquals("Google sign-in is not supported on macOS runners yet. Use a Gemini API key.", RunnerPage.signInHint(runner, "antigravity"))
+        assertEquals("Update this runner to sign in with Google.", RunnerPage.signInHint(runner, "antigravity"))
         assertTrue(RunnerPage.engineWindows(runner, "antigravity").isEmpty())
     }
 
@@ -91,11 +90,11 @@ class AntigravityAccountsTest {
 
     @Test fun zeroRemainingIsSpentAndSignedOutHasNoQuota() {
         val row = usageRows(json("""{"provider":"antigravity","buckets":[{"id":"3p-5h","window":"5h","remainingFraction":0,"resetTime":"2026-10-04T08:00:00Z"}]}""")).single()
-        assertEquals(0, row.percent)
+        assertEquals(100, row.percent)
         assertEquals(100.0, row.utilization, 0.0001)
         assertTrue(row.nearLimit)
-        assertTrue(row.remaining)
-        // Spent: its gauge is full (and red), not an empty track at 0% remaining.
+        assertFalse(row.remaining)
+        // Spent: its gauge is full (and red).
         assertTrue(row.spent)
         assertEquals(1f, row.gaugeFraction, 0f)
         assertTrue(RunnerPage.engineWindows(fixture("expired"), "antigravity").isEmpty())
@@ -107,9 +106,37 @@ class AntigravityAccountsTest {
             {"id":"gemini-5h","window":"5h","remainingFraction":0.04},
             {"id":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0}]}"""))
         assertEquals(listOf(false, false, true), rows.map { it.spent })
-        assertEquals(listOf(1f, 0.04f, 1f), rows.map { it.gaugeFraction })
+        assertEquals(listOf(0f, 0.96f, 1f), rows.map { it.gaugeFraction })
         val claude = usageRows(json("""{"provider":"claude","fiveHour":{"utilization":99.6},"sevenDay":{"utilization":100}}"""))
         assertEquals(listOf(false, true), claude.map { it.spent })
+    }
+
+    /** Mirrors iOS PlanUsageSheetTests.testThePillReadsTheBucketTheSessionsModelSpends: the composer's binding row filters
+     * Antigravity buckets to the group the session's model spends, falling back to all buckets when no model is named. */
+    @Test fun bindingRowFiltersAntigravityBucketsByModel() {
+        val snapshot = json("""{"provider":"antigravity","buckets":[
+            {"id":"gemini-weekly","window":"weekly","remainingFraction":0.95,"resetTime":"2026-12-13T02:34:00Z"},
+            {"id":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"2026-12-06T07:34:00Z"},
+            {"id":"3p-weekly","window":"weekly","remainingFraction":0.09,"resetTime":"2026-12-09T01:50:00Z"},
+            {"id":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-12-06T07:34:00Z"},
+            {"id":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0,"resetTime":"2026-12-12T17:41:35Z"}]}""")
+        val taken = ms("2026-12-06T04:30:39Z")
+        val neon = bindingRow(snapshot, taken, "gemini-4-neon")!!
+        assertEquals("gemini-5h", neon.key)
+        assertEquals(18, neon.percent)
+        assertFalse(neon.nearLimit)
+        assertFalse(neon.spent)
+        val thirdParty = bindingRow(snapshot, taken, "claude-opus-5-5")!!
+        assertEquals("3p-weekly", thirdParty.key)
+        assertEquals(91, thirdParty.percent)
+        assertTrue(thirdParty.nearLimit)
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken, "gemini-4-argon")?.key)
+        // Without a model named (agy default), every bucket counts as before.
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken, "")?.key)
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken)?.key)
+        // On a plan without an Argon-only bucket, Argon spends the shared Gemini group.
+        val sharedOnly = snapshot.list("buckets").take(4)
+        assertEquals(listOf("gemini-weekly", "gemini-5h"), antigravityModelBuckets(sharedOnly, "gemini-4-argon").map { it.text("id") })
     }
 
     @Test fun googleTermsAreIosWords() {
@@ -177,8 +204,8 @@ class AntigravityAccountsTest {
         val rows = RunnerPage.accountWindows(hpc, "antigravity", "default")
         assertEquals(listOf("gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"), rows.map { it.groupLabel })
         assertEquals(listOf("Weekly", "5-hour", "Weekly", "5-hour"), rows.map { it.label })
-        assertEquals(listOf(100, 100, 98, 100), rows.map { it.percent })
-        assertTrue("still what is left, as agy says it", rows.all { it.remaining })
+        assertEquals(listOf(0, 0, 2, 0), rows.map { it.percent })
+        assertFalse("the share used, as every other engine's", rows.any { it.remaining })
     }
 
     /** ③ Several read like Claude Code: "2 accounts signed in", and the window of the account a new session starts on, named. */
@@ -189,8 +216,8 @@ class AntigravityAccountsTest {
         // Work's 5 hours are down to 4%, nearly spent: a new session starts on Default.
         assertEquals("Default", RunnerPage.engineNextAccount(hpc, "antigravity", now))
         assertEquals(listOf("3p-weekly"), RunnerPage.engineWindows(hpc, "antigravity", now).map { it.groupLabel })
-        assertEquals(listOf(100, 100, 98, 100), RunnerPage.accountWindows(hpc, "antigravity", "default").map { it.percent })
-        assertEquals(listOf(61, 4, 100, 100), RunnerPage.accountWindows(hpc, "antigravity", work).map { it.percent })
+        assertEquals(listOf(0, 0, 2, 0), RunnerPage.accountWindows(hpc, "antigravity", "default").map { it.percent })
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(hpc, "antigravity", work).map { it.percent })
         assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", "gone"))
     }
 
@@ -206,9 +233,9 @@ class AntigravityAccountsTest {
         val defaultOut = runner(engine(auth = "no", accounts = listOf(Triple("default", null, "no"), Triple(work, "Work", "yes")), others = mapOf(work to workBuckets)))
         assertEquals("Signed out", RunnerPage.engineStatus(agy(defaultOut), defaultOut)?.first)
         assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(defaultOut, "antigravity", "default"))
-        assertEquals(listOf(61, 4, 100, 100), RunnerPage.accountWindows(defaultOut, "antigravity", work).map { it.percent })
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(defaultOut, "antigravity", work).map { it.percent })
         assertEquals("Work", RunnerPage.engineNextAccount(defaultOut, "antigravity", now))
-        assertEquals(listOf(4), RunnerPage.engineWindows(defaultOut, "antigravity", now).map { it.percent })
+        assertEquals(listOf(96), RunnerPage.engineWindows(defaultOut, "antigravity", now).map { it.percent })
     }
 
     /** A runner on its own GEMINI_API_KEY keeps saying "env key": its Default answers no, yet is neither signed out nor short
@@ -267,15 +294,17 @@ class AntigravityAccountsTest {
         val older = runner(one, capabilities = emptyList())
         assertFalse("a runner without antigravity-account-login/v1 would sign Default in again in its place", RunnerPage.canAddAccount(older, "antigravity"))
         assertTrue("Default still signs in again there", RunnerPage.canSignIn(older, "antigravity"))
-        val mac = runner(one, googleLogin = "unsupported_platform")
-        assertFalse(RunnerPage.canAddAccount(mac, "antigravity"))
-        assertFalse(RunnerPage.canSignIn(mac, "antigravity"))
-        assertEquals("Google sign-in is not supported on macOS runners yet. Use a Gemini API key.", RunnerPage.signInHint(mac, "antigravity"))
-        assertEquals("Update this runner to sign in with Google.", RunnerPage.signInHint(runner(one, googleLogin = "needs_update"), "antigravity"))
-        // Every other engine is as it was.
-        assertTrue(RunnerPage.canAddAccount(mac, "claude"))
-        assertTrue(RunnerPage.canSignIn(mac, "codex"))
-        assertNull(RunnerPage.signInHint(mac, "claude"))
+        // A runner that needs an update, and one an older server still calls `unsupported_platform`.
+        for (login in listOf("needs_update", "unsupported_platform")) {
+            val outdated = runner(one, googleLogin = login)
+            assertFalse(login, RunnerPage.canAddAccount(outdated, "antigravity"))
+            assertFalse(login, RunnerPage.canSignIn(outdated, "antigravity"))
+            assertEquals(login, "Update this runner to sign in with Google.", RunnerPage.signInHint(outdated, "antigravity"))
+            // Every other engine is as it was.
+            assertTrue(login, RunnerPage.canAddAccount(outdated, "claude"))
+            assertTrue(login, RunnerPage.canSignIn(outdated, "codex"))
+            assertNull(login, RunnerPage.signInHint(outdated, "claude"))
+        }
         assertFalse(RunnerPage.canAddAccount(hpc, "kimi"))
     }
 
@@ -347,7 +376,7 @@ class AntigravityAccountsTest {
     @Test fun machinesAndModelsCountsAntigravityOnlyWhereGoogleSignInIsOffered() {
         val now = System.currentTimeMillis()
         assertEquals("1 of 4 signed in", MachinesAndModels.summary(fixture("google"), now))
-        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("macos"), now))
+        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("older-server"), now))
         assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("old"), now))
     }
 }

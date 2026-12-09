@@ -1,8 +1,10 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerState
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
+import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.AccountCopy
 import io.orbitd.android.management.CodexLogins
@@ -20,6 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.WorktreeBarLogic
+import io.orbitd.android.tasks.resolvedRunState
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull
@@ -30,21 +33,55 @@ internal fun JsonObject.strings(key: String) = (get(key) as? JsonArray).orEmpty(
 data class StagedAttachment(val id: String, val name: String, val mime: String, val size: Int = 0,
     val uri: String? = null, val source: String = "file", val remoteId: String? = null)
 
-/** Written BEFORE a POST. Endpoint and body are immutable across lost responses and cold starts. */
+/** Written BEFORE a POST. Endpoint and body are immutable across lost responses and cold starts. [afterSeq]: the newest seq the
+ * conversation held at the press, after which its echo is looked for (web `pending.afterSeq`); null where it was not known, and then
+ * no echo settles it. */
 @Serializable
 data class PendingSend(val clientTurnId: String, val endpoint: String, val body: JsonObject,
-    val text: String, val attachments: List<StagedAttachment> = emptyList())
+    val text: String, val attachments: List<StagedAttachment> = emptyList(), val afterSeq: Long? = null)
+
+/** A message the server took, drawn as the ordinary bubble until what the server made of it is on screen: the queue's listing names
+ * its turn, or its echo lands (web's accepted bubble after `dropPendingSend`). [opening] is true for a new session's first message
+ * handed over from `NewSessionComposer` (whose create response carries no `turnId` yet; settled once the server lists the opening
+ * turn or echoes the first user event). Not saved: after a restart the server's rows draw it. */
+data class SentMessage(val turnId: String, val words: String, val attachments: List<StagedAttachment>, val afterSeq: Long?,
+    val opening: Boolean = false)
+
+/** What a new session's draft hands over to the newly opened session page (iOS `adoptCreatedSession`): the created session's detail,
+ * the runner's catalog already loaded, and the opening message so it stays drawn seamlessly until `turns?view=active` or its echo lands. */
+data class CreatedSessionSeed(val id: String, val detail: JsonObject, val opening: SentMessage? = null, val catalog: ComposerCatalog? = null)
 
 @Serializable
 data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val selectionEnd: Int = 0,
     val attachments: List<StagedAttachment> = emptyList(), val pending: PendingSend? = null,
-    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null)
+    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null,
+    /** The `@`/`#` chips in [text], by the title the box shows: which session, project or task each was picked for ([ComposerRefs]). */
+    val refs: Map<String, PickedReference> = emptyMap())
 
-data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null) {
+data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null,
+    /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
+    val chat: String? = null,
+    /** What the draft reads in place of a workspace row, for a chat whose workspace is hidden or not made yet (the Drive chat's `cloud.seed`). */
+    val detail: JsonObject? = null) {
     val isMachineDraft get() = runnerId != null && workspaceId.isEmpty()
     val key get() = if (isMachineDraft) "new-session:runner:${ObjectId.canonical(runnerId!!) ?: runnerId}"
+        else if (chat != null) "new-chat:$chat:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else "new-session:${ObjectId.canonical(workspaceId) ?: workspaceId}:${folderId?.let(ObjectId::canonical) ?: folderId.orEmpty()}"
 }
+
+/**
+ * How a page's chat (PageChat) sends through the composer: the door its first message opens the chat by — `POST /api/drive/chats`
+ * for Drive, in place of `POST /sessions` — and what every later message carries beside its words (`{ driveContext }`). Set on the
+ * composer by the page while it shows the chat.
+ */
+class ChatDoor(
+    /** The create's path, under the API's root. */
+    val createPath: List<String>,
+    /** The create's body from the words, the turn's id, the composer's picks (model, effort, mode) and the files sent. */
+    val createBody: (text: String, clientTurnId: String, config: JsonObject, attachmentIds: List<String>) -> JsonObject,
+    /** What a later message carries beside its words, or null for nothing. */
+    val turnExtra: () -> JsonObject? = { null },
+)
 
 data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded: Boolean = false,
     val busy: Boolean = false, val waiting: Boolean = false, val error: String? = null,
@@ -52,6 +89,13 @@ data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded:
     val catalog: ComposerCatalog? = null,
     val catalogLoading: Boolean = false, val catalogError: String? = null,
     val acknowledgementPending: Boolean = false,
+    /** The outbox's message on its way: its bubble reads `Sending…` while this holds, and `Not sent` — with [notSentReason] under it
+     * where one is known — once it does not (docs/mocks/composer-sending-bubble). */
+    val sending: Boolean = false, val notSentReason: String? = null,
+    /** The message the server took last, until its own row draws it ([SentMessage]). */
+    val sent: SentMessage? = null,
+    /** Transient handoff for a session this draft just created, consumed on navigation ([CreatedSessionSeed]). */
+    val createdSeed: CreatedSessionSeed? = null,
     /** What the provider picked for the session will do, and when, until the next message goes ([EngineCopy.switchNote]). */
     val switchNote: String? = null,
     /** The tray's presses, by canonical turn id (docs/mocks/steer-tray): a Withdraw — or a Put back's discard of a receipt — asked and
@@ -213,6 +257,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             "codex" -> all.takeIf { it.text("provider") == "codex" || it["primary"] is JsonObject || it["secondary"] is JsonObject || it.objects("rateLimits").isNotEmpty() }
             "claude" -> all.takeIf { it.text("provider") in listOf(null, "claude") }
             "kimi" -> all.takeIf { it.text("provider") == "kimi" }
+            ProviderEngines.GROK -> all.takeIf { it.text("provider") == ProviderEngines.GROK }
             else -> null
         } ?: return null
         val account = detail.text("account") ?: detail.text("${provider}Account") ?: "default"
@@ -244,7 +289,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     fun slashItems(engine: String, agentId: String?): List<JsonObject> =
         (runner.objects("commands") + runner.objects("skills")).filter { item ->
             (item.text("agentId").isNullOrEmpty() || item.text("agentId") == agentId) && when (engine) {
-                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH -> false
+                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH, ProviderEngines.GROK -> false
                 ProviderEngines.KIMI, ProviderEngines.CURSOR -> item.text("provider") == engine
                 else -> item.text("provider") in listOf(null, "claude")
             }
@@ -286,6 +331,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
                 reported(ProviderEngines.nativeEngine(row.text("runtime"))) ?: first
                 else row.text("defaultModel")?.takeIf { it.isNotEmpty() } ?: first
             engine == ProviderEngines.OPENCODE -> reported(ProviderEngines.OPENCODE)
+            engine == ProviderEngines.GROK -> reported(ProviderEngines.GROK) ?: first ?: "default"
             else -> reported(engine) ?: first
         }.orEmpty()
     }
@@ -584,17 +630,17 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             }
             val own = if (account.text("auth") == "yes") accountSnapshot(usage, id) else null
             val rows = own?.let(::usageRows).orEmpty()
-            // The window closest to its limit; a bucket's row counts what is left, so its tightest is the binding one.
+            // The window closest to its limit; a row that counts what is left has its tightest in the binding one.
             val row = if (rows.any { it.remaining }) own?.let { bindingRow(it, System.currentTimeMillis()) } else rows.maxByOrNull { it.percent }
-            AccountChoice(id, label, row?.let(::quotaText), (row?.utilization ?: 0.0) >= 90)
+            AccountChoice(id, label, row?.let { quotaText(it, provider) }, (row?.utilization ?: 0.0) >= 90)
         }
     }
 
     /**
-     * The permission modes a session on [engine] can pick for [model] (web `permissionModeSupported` / `supportsAuto`): DeepSeek
-     * Harness enforces Default, Auto and Don't Ask alone and the server refuses the rest at admission, so those are not offered;
-     * elsewhere Bypass is gone on a root runner, and Auto on a Claude Code sign-in's model the runner says lacks it. A key or pool on
-     * Claude Code owns its model space, which Claude's list cannot speak for.
+     * The permission modes a session on [engine] can pick for [model] (web `permissionModeSupported`): DeepSeek Harness enforces
+     * Default, Auto and Don't Ask alone and the server refuses the rest at admission, so those are not offered; elsewhere Bypass is
+     * gone on a root runner. Auto stays a pick on a model that has none ([autoMissing]): it starts in Default there, and the pick
+     * applies again on a model that has it (board permission-mode-actual C1).
      */
     fun permissions(engine: String, provider: String, model: String): List<String> {
         val modes = listOf("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
@@ -603,13 +649,20 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         // the runner's own review of each request, on any model; Bypass goes on a root runner, as everywhere.
         if (engine == ProviderEngines.CURSOR) return modes.filter { it in CursorRuntime.PERMISSION_MODES &&
             !(runner.flag("runsAsRoot") == true && it == "bypassPermissions") }
+        return modes.filterNot { mode -> runner.flag("runsAsRoot") == true && mode == "bypassPermissions" }
+    }
+
+    /**
+     * Whether [model] has no Auto (web `supportsAuto`): a Claude Code sign-in's model the runner says lacks it, or, where the runner
+     * has said nothing of it, one that is not among the models known to have it (shared AUTO_CAPABLE_CLAUDE_MODELS). A key or pool on
+     * Claude Code owns its model space, which Claude's list cannot speak for; a model named by nobody is not one to say this of.
+     */
+    fun autoMissing(engine: String, provider: String, model: String): Boolean {
+        if (engine != ProviderEngines.CLAUDE || row(provider) != null || model.isBlank()) return false
         val reported = models(engine, provider).firstOrNull { it.text("value") == model }
-        return modes.filterNot { mode ->
-            (runner.flag("runsAsRoot") == true && mode == "bypassPermissions") ||
-                (mode == "auto" && engine == ProviderEngines.CLAUDE && row(provider) == null &&
-                    if (reported?.get("permissionModes") is JsonArray) "auto" !in reported.strings("permissionModes")
-                    else model !in setOf("claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5", "claude-sonnet-5"))
-        }
+        return if (reported?.get("permissionModes") is JsonArray) "auto" !in reported.strings("permissionModes")
+            else model !in setOf("claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+                "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5")
     }
 
     /** The efforts [model] takes on [engine] with [provider]: its row's levels. A key's declared levels are Claude Code's to honour;
@@ -634,10 +687,13 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
 /** Cursor CLI's one model while a runner has reported no catalogue: naming none, which runs Auto. */
 private val CURSOR_AUTO_FALLBACK = buildJsonObject { put("value", ""); put("label", CursorRuntime.AUTO) }
 
-/** One account's tightest window, compactly: "5h 100%" — or, for an Antigravity bucket, which counts what is left, its bucket
- * and that: "gemini-5h 4% left". */
-internal fun quotaText(row: UsageRow) =
-    if (row.remaining) "${row.groupLabel ?: row.label} ${row.percent}% left" else ProviderPools.quotaReading(row)
+/** One account's tightest window, compactly: "5h 100%"; an Antigravity bucket by agy's name for it, "gemini-5h 96%" — or, for
+ * a row that counts what is left, its bucket and that: "Included 4% left". */
+internal fun quotaText(row: UsageRow, provider: String? = null) = when {
+    row.remaining -> "${row.groupLabel ?: row.label} ${row.percent}% left"
+    provider == "antigravity" -> "${row.groupLabel ?: row.label} ${row.percent}%"
+    else -> ProviderPools.quotaReading(row)
+}
 
 /** What the re-send behind Retry runs on while this composer holds a pick for the session (RetryIdentityDto): the provider, its
  * engine and the account, and nothing else of what is held, which only a message sent carries. Empty without a provider: the
@@ -648,24 +704,117 @@ internal fun retryIdentityOf(config: JsonObject) =
 internal fun terminal(detail: JsonObject) = detail.text("status") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED") ||
     detail.text("runStatus") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED")
 
+/** Completed-session resume notice above the composer (iOS `ComposerView`). */
+internal const val COMPLETED_RESUME_NOTICE = "Completed · Send a message to reopen this session."
+
+/** OPEN, COMPLETED or TRASH, matching OrbitKit `Session.effectiveLifecycleState`. */
+internal fun effectiveLifecycleState(detail: JsonObject): String {
+    val explicit = (detail.text("lifecycleState") ?: detail.text("filingState"))?.uppercase()
+    return when {
+        explicit == "ARCHIVED" -> "COMPLETED"
+        explicit == "TRASHED" -> "TRASH"
+        explicit in setOf("OPEN", "COMPLETED", "TRASH") -> explicit!!
+        detail.text("deletedAt") != null -> "TRASH"
+        detail.text("completedAt") != null || detail.text("archivedAt") != null -> "COMPLETED"
+        else -> "OPEN"
+    }
+}
+
+/** The session's capabilities as the composer acts on them (OrbitKit `ManagedRunnerLogic.sendCapabilities`):
+ * a managed runner that accepts work lifts a `RUNNER_OFFLINE` refusal because sending wakes it; every other refusal stands. */
+internal fun effectiveSendCapabilities(detail: JsonObject, managedAcceptsWork: Boolean): JsonObject? {
+    val caps = detail["capabilities"] as? JsonObject ?: return null
+    if (!managedAcceptsWork || caps.text("resumeBlockedReason")?.uppercase() != "RUNNER_OFFLINE") return caps
+    return JsonObject(caps + mapOf(
+        "canSend" to JsonPrimitive(true),
+        "canResume" to JsonPrimitive(true),
+        "resumeBlockedReason" to JsonNull,
+    ))
+}
+
+/** Whether a Completed-session composer should explain that sending returns it to Open (OrbitKit `ComposerLogic.showsCompletedResumeNotice`).
+ * A missing capability keeps the legacy optimistic presentation; an explicit server denial leaves only the blocked reason visible. */
+internal fun showsCompletedResumeNotice(detail: JsonObject, capabilities: JsonObject? = detail["capabilities"] as? JsonObject): Boolean =
+    effectiveLifecycleState(detail) == "COMPLETED" && capabilities?.flag("canResume") != false
+
+private fun isReleasedOrTerminal(detail: JsonObject): Boolean =
+    SessionFacts.released(detail) ?: (
+        detail.text("status") in setOf("SUCCEEDED", "ENDED", "FAILED", "CANCELLED", "COMPLETED") ||
+        detail.text("runStatus") in setOf("SUCCEEDED", "ENDED", "FAILED", "CANCELLED", "COMPLETED")
+    )
+
+/** User-facing explanation when capabilities prohibit sending (OrbitKit `ComposerLogic.blockedMessage`). */
+internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?): String? {
+    if (capabilities == null || capabilities.flag("canSend") != false || capabilities.flag("canResume") == true) return null
+    val reason = capabilities.text("resumeBlockedReason")?.uppercase()
+    return if (isReleasedOrTerminal(detail)) {
+        resumeBlockedMessage(reason) ?: "This session cannot be resumed right now."
+    } else {
+        sendBlockedMessage(reason)
+    }
+}
+
+/** Detailed explanation for why an existing runner context cannot be resumed (OrbitKit `ComposerLogic.resumeBlockedMessage`). */
+internal fun resumeBlockedMessage(reason: String?): String? = when (reason) {
+    "TRASHED" -> "Move this session to Open before resuming."
+    "ENDING" -> "This session is ending. Try again when it finishes."
+    "NOT_TERMINAL" -> "This session is still active and does not need to be resumed."
+    "NOT_STARTED" -> "This session never started, so there is no context to resume."
+    "MISSING_CONTEXT" -> "The previous session context is no longer available."
+    "NO_RUNNER" -> "No runner is assigned to this session."
+    "RUNNER_OFFLINE" -> "The assigned runner is offline."
+    else -> null
+}
+
+/** Send-specific copy for a live session whose capability temporarily says no (OrbitKit `ComposerLogic.sendBlockedMessage`). */
+internal fun sendBlockedMessage(reason: String?): String = when (reason) {
+    "TRASHED" -> "Move this session to Open before sending a message."
+    "ENDING" -> "This session is ending and cannot accept messages right now."
+    "NO_RUNNER" -> "This session has no assigned runner and cannot accept messages."
+    "RUNNER_OFFLINE" -> "The assigned runner is offline, so this session cannot accept messages."
+    else -> "This session cannot accept messages right now."
+}
+
+/** Heartbeat-derived denials that can clear without the transcript changing (OrbitKit `ConsoleModel.canRefreshBlockedSend`). */
+internal fun canRefreshBlockedSend(capabilities: JsonObject?): Boolean =
+    capabilities?.text("resumeBlockedReason")?.uppercase() in setOf("ENDING", "NO_RUNNER", "RUNNER_OFFLINE")
+
+/** The seven run status words this build knows (`RunStatus`). */
+private val KNOWN_RUN_STATUSES = setOf("PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "AWAITING_INPUT", "INTERRUPTED")
+
 internal fun sendEndpoint(detail: JsonObject): String {
     val caps = detail["capabilities"] as? JsonObject
     if (caps != null) {
+        // The server sends canSend AND canResume for a released resumable session, so the release decides first (OrbitKit
+        // `ComposerLogic.shouldResume`; web `sessionSendDispositionOf`). An older server sends no `released`: capabilities decide, as before.
+        if (SessionFacts.released(detail) == true && caps.flag("canResume") == true && caps.flag("canSend") == true) return "resume"
         if (caps.flag("canSend") == true) return "turns"
         if (caps.flag("canResume") == true) return "resume"
         error(caps.text("resumeBlockedReason") ?: "This session cannot receive messages.")
     }
     check(detail.text("lifecycleState") !in setOf("TRASHED", "COMPLETED")) { "Restore this session before sending." }
+    // The session facts decide when they are sent: a released session is resumed, any other takes a turn in place.
+    SessionFacts.released(detail)?.let { return if (it) "resume" else "turns" }
+    // A status outside the seven known words, or none at all, is never sent a turn in place: it is offered what an ended session is.
+    if (detail.text("status") !in KNOWN_RUN_STATUSES) return "resume"
     check(detail.text("status") in setOf("PENDING", "RUNNING", "AWAITING_INPUT", "ENDED", "FAILED", "CANCELLED")) { "Session state is unavailable." }
     return if (terminal(detail)) "resume" else "turns"
 }
 
 internal fun SessionState?.canCompose() = this != null && fresh && !accessDenied && snapshot != null
 
+/** Whether the session is offline, disconnected, failed, or showing stale cached/prior state while reconnecting — never true during
+ * an ordinary online first load of an uncached or freshly created session, or while [canCompose] holds. */
+internal fun SessionState?.showsReconnectNotice(): Boolean {
+    if (this == null || accessDenied || canCompose()) return false
+    return connection == ConnectionState.STOPPED || connection == ConnectionState.BACKOFF ||
+        error != null || seededFromCache || snapshotReads > 0
+}
+
 /** The decision behind a task run whose model smart selection picked, while the composer still shows that model (OrbitKit
  * `ComposerLogic.smartRoute`; the session read's `route`): it marks the model chip ✦ and opens its menu on why. A model changed here
  * is this run's own, a session opened by hand has no route, a run on an Agent without smart selection has one that was not applied —
- * and so does every run while the account's switch (`preferences.modelRouting`, off by default) is off: all keep the chip as it was. */
+ * and so does every run while the account's switch (`preferences.modelRouting`, on by default) is off: all keep the chip as it was. */
 internal fun smartRoute(taskId: String?, route: JsonObject?, model: String, smartSelection: Boolean): JsonObject? {
     if (!smartSelection || taskId.isNullOrEmpty() || route == null || route.flag("applied") != true) return null
     if (route.text("level").isNullOrEmpty() || route.text("model") != model) return null
@@ -695,8 +844,8 @@ private val PARKED_STATES = setOf("AWAITING_INPUT", "INTERRUPTED", "SUCCEEDED", 
  * `runningBgShells` (a list row's `runningSubagentCount` and `runningBgCount`); an older server's missing ones count as none.
  */
 internal fun hasSomethingToStop(detail: JsonObject): Boolean {
-    if (detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING") return true
-    val state = detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
+    val state = resolvedRunState(detail) ?: detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
+    if (state == "RUNNING") return true
     if (state == "AWAITING_INPUT" && detail.flag("engineTurnActive") == true) return true
     val background = (detail["runningBgShells"] as? JsonArray)?.size ?: (detail["runningBgCount"] as? JsonPrimitive)?.intOrNull
     return (WorktreeBarLogic.runningSubagents(detail) ?: 0) > 0 || (background ?: 0) > 0
@@ -705,9 +854,10 @@ internal fun hasSomethingToStop(detail: JsonObject): Boolean {
 /** The engine's guess at the next message, if the empty box offers it (docs/prompt-suggestions-design.md
  * §4.4; web `offeredPromptSuggestion`, OrbitKit `ComposerLogic.offeredPromptSuggestion`): nothing typed,
  * staged or pending, a conversation that can take a message, no turn in flight — the engine's own
- * included — no card waiting on the reader, and not after a run that failed. */
-internal fun offeredPromptSuggestion(suggestion: String?, detail: JsonObject, draftEmpty: Boolean, usable: Boolean): String? {
-    if (suggestion.isNullOrBlank() || !draftEmpty || !usable) return null
+ * included — no card waiting on the reader, not after a run that failed, and not while a message already sent waits for its
+ * turn ([heldTurns], `turnsOnTheirWay`): one held for a full runner leaves the session parked and lands no `user` event yet. */
+internal fun offeredPromptSuggestion(suggestion: String?, detail: JsonObject, draftEmpty: Boolean, usable: Boolean, heldTurns: Boolean): String? {
+    if (suggestion.isNullOrBlank() || !draftEmpty || !usable || heldTurns) return null
     val state = detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
     if (state !in PARKED_STATES || detail.flag("engineTurnActive") == true) return null
     val waiting = (detail["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0

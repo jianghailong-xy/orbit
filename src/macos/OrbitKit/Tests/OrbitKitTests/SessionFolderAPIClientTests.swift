@@ -98,29 +98,6 @@ final class SessionFolderAPIClientTests: XCTestCase {
         return recorder
     }
 
-    func testScheduledRunsUsesAPlainWorkspaceReadInEveryView() async throws {
-        for view in SessionView.allCases {
-            let recorder = answer(#"""
-            [
-              {"id":"run","status":"RUNNING","agent":{"id":"w1","name":"Workspace"},"runSource":"SCHEDULE"},
-              {"id":"manual","status":"RUNNING","agentId":"w1","runSource":"MANUAL"},
-              {"id":"other","status":"RUNNING","agentId":"w2","runSource":"SCHEDULE"}
-            ]
-            """#)
-
-            let rows = try await client().listScheduledRuns(workspaceID: "w1", view: view)
-
-            XCTAssertEqual(rows.map(\.id), ["run"])
-            XCTAssertEqual(recorder.sent.map(\.method), ["GET"])
-            XCTAssertEqual(recorder.sent.map(\.path), ["/api/sessions"])
-            XCTAssertEqual(Set(recorder.sent.first?.query ?? []), [
-                URLQueryItem(name: "workspaceId", value: "w1"),
-                URLQueryItem(name: "view", value: view.rawValue),
-                URLQueryItem(name: "scheduled", value: "1"),
-            ])
-        }
-    }
-
     func testListingCreatingRenamingAndDeletingFolders() async throws {
         let listed = answer(#"[{"id":"f1","workspaceId":"w1","name":"Notes"}]"#)
         let folders = try await client().listSessionFolders()
@@ -196,12 +173,12 @@ final class SessionFolderAPIClientTests: XCTestCase {
         XCTAssertTrue(loose.sent.first?.body?["folderId"] is NSNull)
 
         // A refusal is the server's 409, with the reason the panel shows.
-        _ = answer(#"{"statusCode":409,"message":"End the session first."}"#, status: 409)
+        _ = answer(#"{"statusCode":409,"message":"Stop the session first."}"#, status: 409)
         do {
             try await client().moveSession("s1", toWorkspace: "w2", folderID: nil)
             XCTFail("a 409 is thrown")
         } catch {
-            XCTAssertEqual(SessionMoveCopy.moveFailed(error), "End the session first.")
+            XCTAssertEqual(SessionMoveCopy.moveFailed(error), "Stop the session first.")
         }
     }
 

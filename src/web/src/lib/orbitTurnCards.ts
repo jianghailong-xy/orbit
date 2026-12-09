@@ -4,6 +4,9 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
+  TaskFailureCardKind,
+  TaskFailureCardState,
 } from '@orbit/shared';
 
 /**
@@ -123,5 +126,47 @@ export function parseSessionOpening(payload: unknown): SessionOpeningCard | null
       ? { kind: target.kind as 'PROJECT' | 'TASK' | 'LIST', id: target.id, title: target.title }
       : null,
     mention: strOrNull(card.mention),
+  };
+}
+
+const FAILURE_KINDS = new Set<TaskFailureCardKind>([
+  'ACCEPTANCE_FAILED',
+  'ACCEPTANCE_UNAVAILABLE',
+  'RUN_FAILED',
+  'DISPATCH_REFUSED',
+  'TASK_MARKED_FAILED',
+]);
+const FAILURE_STATES = new Set<TaskFailureCardState>([
+  'OPEN',
+  'RETRIED',
+  'DONE',
+  'CANCELLED',
+  'DELETED',
+  'FILED',
+]);
+const numOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+export function parseTaskFailure(payload: unknown): TaskFailureCard | null {
+  const card = field(payload, 'taskFailure');
+  if (!card || !str(card.kind) || !FAILURE_KINDS.has(card.kind as TaskFailureCardKind)) return null;
+  if (!str(card.taskId) || card.taskId === '' || !str(card.title) || !str(card.taskStatus)) return null;
+  if (!str(card.state) || !FAILURE_STATES.has(card.state as TaskFailureCardState)) return null;
+  return {
+    kind: card.kind as TaskFailureCardKind,
+    taskId: card.taskId,
+    title: card.title,
+    taskStatus: card.taskStatus,
+    runSessionId: strOrNull(card.runSessionId),
+    state: card.state as TaskFailureCardState,
+    ...(card.runtime !== undefined ? { runtime: strOrNull(card.runtime) } : {}),
+    ...(card.numTurns !== undefined ? { numTurns: numOrNull(card.numTurns) } : {}),
+    ...(card.changedFiles !== undefined ? { changedFiles: numOrNull(card.changedFiles) } : {}),
+    ...(card.branch !== undefined ? { branch: strOrNull(card.branch) } : {}),
+    ...(card.command !== undefined ? { command: strOrNull(card.command) } : {}),
+    ...(card.exitCode !== undefined ? { exitCode: numOrNull(card.exitCode) } : {}),
+    ...(card.expectedExitCode !== undefined ? { expectedExitCode: numOrNull(card.expectedExitCode) } : {}),
+    ...(card.code !== undefined ? { code: strOrNull(card.code) } : {}),
+    ...(card.nextStep !== undefined ? { nextStep: strOrNull(card.nextStep) } : {}),
+    detail: strOrNull(card.detail),
   };
 }

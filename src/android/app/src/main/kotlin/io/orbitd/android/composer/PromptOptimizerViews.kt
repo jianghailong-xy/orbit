@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -14,9 +15,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.R
 import io.orbitd.android.core.promptoptimizer.PromptOptimization
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
@@ -51,101 +57,137 @@ internal fun promptOptimizationText(optimization: PromptOptimization): Annotated
     }
 }
 
-/** Frame 2's ✦ Optimize beside Send, and frame 3's busy "Optimizing…", which cancels when pressed. */
+/** Frame 2's ✦ Optimize beside Send, and frame 3's busy "Optimizing…", which cancels when pressed. Drawn as iOS's `pill`: 13 sp medium
+ * words in a 26 dp capsule, the accent at 10% under a 25% hairline, or — busy — the text colour at 5% and 12%. Where the toolbar has
+ * no room for the words (board composer-usage-tap 04, option C), [compact] is the same capsule 32 dp wide with ✦ alone, or the spinner;
+ * said aloud as the full button is. Its press reaches the full 48 dp height of the toolbar, and in compact form the 40 dp cell around
+ * the capsule ([OPTIMIZE_COMPACT]). */
 @Composable
 internal fun PromptOptimizeButton(busy: Boolean, enabled: Boolean, compact: Boolean = false, press: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // Where the toolbar has no room for the words (board composer-usage-tap 04, option C), a 36 dp circle with ✦ alone — or the
-    // spinner while busy — said aloud as the full button is.
-    Row(Modifier.padding(horizontal = 2.dp).testTag("composer-optimize")
+    val text = MaterialTheme.colorScheme.onSurface
+    val ink = if (busy) muted else accent
+    val style = MaterialTheme.typography.labelMedium
+    val capsule = RoundedCornerShape(50)
+    Box(Modifier.height(48.dp).then(if (compact) Modifier.width(OPTIMIZE_COMPACT.dp) else Modifier.padding(horizontal = 2.dp))
+        .clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = press)
         .semantics { contentDescription = if (busy) "${PromptOptimizerCopy.OPTIMIZING} ${PromptOptimizerCopy.CANCEL_HELP}" else PromptOptimizerCopy.OPTIMIZE_HELP }
-        .clip(RoundedCornerShape(50))
-        .background(if (busy) muted.copy(alpha = 0.08f) else accent.copy(alpha = 0.10f), RoundedCornerShape(50))
-        .border(1.dp, if (busy) muted.copy(alpha = 0.25f) else accent.copy(alpha = 0.25f), RoundedCornerShape(50))
-        .clickable(enabled = enabled, role = Role.Button, onClick = press)
-        .then(if (compact) Modifier.size(36.dp) else Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (compact) Arrangement.Center else Arrangement.spacedBy(5.dp)) {
-        if (compact) {
-            if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = muted)
-            else Text("✦", color = accent, style = MaterialTheme.typography.labelLarge)
-        } else if (busy) {
-            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = muted)
-            Text(PromptOptimizerCopy.OPTIMIZING, color = muted, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        } else {
-            Text("✦", color = accent, style = MaterialTheme.typography.labelLarge)
-            Text(PromptOptimizerCopy.OPTIMIZE, color = accent, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        .testTag("composer-optimize"), contentAlignment = Alignment.Center) {
+        Row(Modifier.height(26.dp).then(if (compact) Modifier.width(32.dp) else Modifier)
+            .background(if (busy) text.copy(alpha = 0.05f) else accent.copy(alpha = 0.10f), capsule)
+            .border(1.dp, if (busy) text.copy(alpha = 0.12f) else accent.copy(alpha = 0.25f), capsule)
+            .then(if (compact) Modifier else Modifier.padding(horizontal = 9.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (compact) Arrangement.Center else Arrangement.spacedBy(4.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = muted)
+            else Text("✦", color = ink, style = style)
+            if (!compact) Text(if (busy) PromptOptimizerCopy.OPTIMIZING else PromptOptimizerCopy.OPTIMIZE, color = ink, style = style, maxLines = 1, softWrap = false)
         }
     }
 }
 
 /**
- * Frame 4 on a phone: the suggestion as a bottom sheet over the composer (iOS's `.sheet` with medium and large detents). Its text with
- * what context added tinted, "Show in <language>" when there is a gloss, the "Used:" chips, and Use / Edit, then use / Try again; × —
- * or the system back, or a swipe down — dismisses, the draft kept. The box changes only on Use.
+ * Frame 4 on a phone: a sheet as tall as what it holds (matching iOS `PromptOptimizationSheet`). A standard header — × to dismiss,
+ * ✦ Optimized prompt, ↻ to try again — then the owner's own language first: the gloss (what Use inserts), with "Sent to the agent in
+ * English · Show" opening the prompt the agent receives beneath, smaller and muted. Without a gloss the prompt itself is the text.
+ * Then what was used as one grey line, and Use / Edit full width where the thumb is.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PromptOptimizationSheet(optimization: PromptOptimization, basedOnEarlierDraft: Boolean, showingGloss: Boolean,
-    ownerLanguage: String, toggleGloss: () -> Unit, use: () -> Unit, editThenUse: () -> Unit, tryAgain: () -> Unit, dismiss: () -> Unit) {
-    // Opened whole, never half: the card is already no taller than half the screen, as iOS's medium detent.
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("composer-optimization-sheet")) {
-        PromptOptimizationCard(optimization, basedOnEarlierDraft, showingGloss, ownerLanguage, toggleGloss, use, editThenUse, tryAgain, dismiss)
+internal fun PromptOptimizationSheet(optimization: PromptOptimization, basedOnEarlierDraft: Boolean, showingPrompt: Boolean,
+    togglePrompt: () -> Unit, use: () -> Unit, edit: () -> Unit, tryAgain: () -> Unit, dismiss: () -> Unit) {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val sheetSurface = if (light) Color(0xFFFDFDFE) else Color(0xFF1C1C1E)
+    val handleColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = sheetSurface,
+        dragHandle = {
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(handleColor))
+            }
+        },
+        modifier = Modifier.testTag("composer-optimization-sheet"),
+    ) {
+        PromptOptimizationCard(optimization, basedOnEarlierDraft, showingPrompt, togglePrompt, use, edit, tryAgain, dismiss)
     }
 }
 
-/** The sheet's body: header, words, gloss toggle and chips, then the actions — always in view, however long the words are. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The sheet's body: standard header, owner-language words with optional prompt preview beneath, used line, and full-width actions. */
 @Composable
-internal fun PromptOptimizationCard(optimization: PromptOptimization, basedOnEarlierDraft: Boolean, showingGloss: Boolean,
-    ownerLanguage: String, toggleGloss: () -> Unit, use: () -> Unit, editThenUse: () -> Unit, tryAgain: () -> Unit, dismiss: () -> Unit) {
+internal fun PromptOptimizationCard(optimization: PromptOptimization, basedOnEarlierDraft: Boolean, showingPrompt: Boolean,
+    togglePrompt: () -> Unit, use: () -> Unit, edit: () -> Unit, tryAgain: () -> Unit, dismiss: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // iOS's medium detent: about half the screen, the words scrolling inside it and the toggle, chips and actions always in view.
-    val tallest = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
+    val subtleFill = ink.copy(alpha = 0.08f)
+    // Fits its content naturally; long prompts scroll inside up to 88% of screen height with header and actions always in view.
+    val tallest = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
     Column(Modifier.fillMaxWidth().heightIn(max = tallest).testTag("composer-optimization-card")) {
-        Row(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.08f)).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("✦", color = accent)
-            Text(PromptOptimizerCopy.CARD_TITLE, Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = dismiss, modifier = Modifier.testTag("composer-optimization-dismiss")
-                .semantics { contentDescription = PromptOptimizerCopy.DISMISS }) { Text("✕", color = muted) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            SheetCircleIconButton(R.drawable.ic_close, PromptOptimizerCopy.DISMISS, subtleFill, ink,
+                Modifier.align(Alignment.CenterStart).testTag("composer-optimization-dismiss"), dismiss)
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("✦", style = MaterialTheme.typography.titleMedium, color = ink)
+                Text(PromptOptimizerCopy.CARD_TITLE, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ink)
+            }
+            SheetCircleIconButton(R.drawable.ic_refresh, PromptOptimizerCopy.TRY_AGAIN, subtleFill, ink,
+                Modifier.align(Alignment.CenterEnd).testTag("composer-optimization-retry"), tryAgain)
         }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (basedOnEarlierDraft) Text(PromptOptimizerCopy.BASED_ON_EARLIER_DRAFT, style = MaterialTheme.typography.bodySmall, color = muted)
             SelectionContainer {
                 val gloss = optimization.gloss
-                if (showingGloss && gloss != null) Text(gloss, Modifier.testTag("composer-optimization-text"), style = MaterialTheme.typography.bodyLarge)
-                else Text(promptOptimizationText(optimization), Modifier.testTag("composer-optimization-text"), style = MaterialTheme.typography.bodyLarge)
+                if (gloss != null) Text(gloss, Modifier.testTag("composer-optimization-text"), style = MaterialTheme.typography.bodyLarge, color = ink)
+                else Text(promptOptimizationText(optimization), Modifier.testTag("composer-optimization-text"), style = MaterialTheme.typography.bodyLarge, color = ink)
             }
-        }
-        if (optimization.gloss != null || optimization.chips.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (optimization.gloss != null) Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage),
-                    Modifier.testTag("composer-optimization-agent-note"), style = MaterialTheme.typography.bodySmall, color = muted)
-                if (optimization.gloss != null) Text(
-                    if (showingGloss) PromptOptimizerCopy.showPrompt(optimization.promptLanguage) else PromptOptimizerCopy.showIn(ownerLanguage),
-                    Modifier.testTag("composer-optimization-gloss").clickable(role = Role.Button, onClick = toggleGloss).padding(vertical = 4.dp),
-                    color = accent, style = MaterialTheme.typography.labelLarge)
-                if (optimization.chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(PromptOptimizerCopy.USED, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = muted)
-                    optimization.chips.forEach { chip ->
-                        Text(chip, Modifier.testTag("composer-optimization-chip")
-                            .border(BorderStroke(1.dp, muted.copy(alpha = 0.3f)), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+            if (optimization.gloss != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(painterResource(R.drawable.ic_globe), contentDescription = null, modifier = Modifier.size(14.dp), tint = muted)
+                    Text("${PromptOptimizerCopy.sentToAgent(optimization.promptLanguage)} ·",
+                        Modifier.weight(1f, fill = false).testTag("composer-optimization-agent-note"),
+                        style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text(if (showingPrompt) PromptOptimizerCopy.HIDE else PromptOptimizerCopy.SHOW,
+                        Modifier.testTag("composer-optimization-gloss").clickable(role = Role.Button, onClick = togglePrompt).padding(horizontal = 2.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = accent)
+                }
+                if (showingPrompt) {
+                    val bar = muted.copy(alpha = 0.35f)
+                    SelectionContainer {
+                        Text(promptOptimizationText(optimization),
+                            Modifier.fillMaxWidth().drawBehind { drawRect(bar, size = Size(2.dp.toPx(), size.height)) }
+                                .padding(start = 12.dp).testTag("composer-optimization-prompt"),
+                            style = MaterialTheme.typography.bodyMedium, color = muted)
                     }
                 }
             }
+            if (optimization.chips.isNotEmpty()) {
+                Text(PromptOptimizerCopy.usedLine(optimization.chips), Modifier.testTag("composer-optimization-used"),
+                    style = MaterialTheme.typography.bodySmall, color = muted)
+            }
         }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = use, modifier = Modifier.testTag("composer-optimization-use")) { Text(PromptOptimizerCopy.USE) }
-            FilledTonalButton(onClick = editThenUse, modifier = Modifier.testTag("composer-optimization-edit")) { Text(PromptOptimizerCopy.EDIT_THEN_USE) }
-            TextButton(onClick = tryAgain, modifier = Modifier.testTag("composer-optimization-retry")) { Text(PromptOptimizerCopy.TRY_AGAIN) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = use, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("composer-optimization-use"), shape = CircleShape) {
+                Text(PromptOptimizerCopy.USE, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            FilledTonalButton(onClick = edit, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("composer-optimization-edit"), shape = CircleShape,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = subtleFill, contentColor = ink)) {
+                Text(PromptOptimizerCopy.EDIT, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetCircleIconButton(iconRes: Int, label: String, fill: Color, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
+            Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(18.dp), tint = tint)
         }
     }
 }
@@ -168,16 +210,27 @@ internal fun PromptOptimizationFailureLine(retry: () -> Unit, dismiss: () -> Uni
     }
 }
 
-/** Frame 5: "Draft replaced with the optimized prompt · Undo", for [PROMPT_OPTIMIZER_UNDO_MILLIS] after Use, then [expired]. */
+/** Frame 5: "Draft replaced with the optimized prompt · Undo", for [PROMPT_OPTIMIZER_UNDO_MILLIS] after Use, then [expired].
+ * Drawn as iOS's centred phone capsule, Undo in bold accent rather than an underlined link. */
 @Composable
 internal fun PromptOptimizationUndoToast(undo: () -> Unit, expired: () -> Unit) {
     LaunchedEffect(Unit) { delay(PROMPT_OPTIMIZER_UNDO_MILLIS); expired() }
-    Row(Modifier.padding(vertical = 4.dp).testTag("composer-optimization-undo-toast")
-        .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(PromptOptimizerCopy.REPLACED, color = Color.White, style = MaterialTheme.typography.bodySmall)
-        Text(PromptOptimizerCopy.UNDO, Modifier.testTag("composer-optimization-undo").clickable(role = Role.Button, onClick = undo)
-            .padding(horizontal = 8.dp, vertical = 10.dp), color = Color(0xFF8CB3FF), style = MaterialTheme.typography.bodySmall,
-            textDecoration = TextDecoration.Underline)
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            modifier = Modifier.testTag("composer-optimization-undo-toast"),
+            shape = CircleShape,
+            color = if (light) Color(0xFFF6F7F9) else Color(0xFF26272B),
+            shadowElevation = 4.dp,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.10f else 0.16f)),
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(PromptOptimizerCopy.REPLACED, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                Text(PromptOptimizerCopy.UNDO, Modifier.testTag("composer-optimization-undo").clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = undo).padding(horizontal = 8.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }

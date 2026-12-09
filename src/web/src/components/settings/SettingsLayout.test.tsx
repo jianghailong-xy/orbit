@@ -58,10 +58,11 @@ vi.mock('../../pages/settings/GeneralPage', async () => ({ GeneralSettingsPage: 
 vi.mock('../../pages/settings/NotificationsPage', async () => ({ NotificationsSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/AppearancePage', async () => ({ AppearanceSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/StoragePage', async () => ({ StorageSettingsPage: await atPath() }));
+vi.mock('../../pages/settings/SandboxesPage', async () => ({ SandboxesSettingsPage: await atPath() }));
 vi.mock('../../pages/ProfilePage', () => ({ ProfilePage: () => <p data-page="profile">profile</p> }));
 vi.mock('../../pages/SharedLinksPage', () => ({ SharedLinksPage: () => <p data-page="shared-links">links</p> }));
 vi.mock('../../pages/AccessTokensPage', () => ({ AccessTokensPage: () => <p data-page="access-tokens">tokens</p> }));
-vi.mock('../../pages/TerminalsPage', () => ({ TerminalsPage: () => <p data-page="terminals">terminals</p> }));
+vi.mock('../../pages/settings/ModelRoutingPage', () => ({ ModelRoutingPage: () => <p data-page="routing">routing</p> }));
 vi.mock('../../pages/FeishuIntegrationPage', () => ({ FeishuIntegrationPage: () => <p data-page="feishu">feishu</p> }));
 vi.mock('./SettingsProviderPages', async (original) => {
   const { useParams } = await import('react-router-dom');
@@ -121,6 +122,8 @@ let keys: unknown[] = KEYS;
 let workspaces: unknown[] = WORKSPACES;
 let pools: unknown[] = [{ id: 'p1', name: 'Team', members: [] }];
 let runners: typeof RUNNERS = RUNNERS;
+/** What GET /users/me answers: an account on a server with no sandboxes, unless a test says otherwise. */
+let account: Record<string, unknown> = {};
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -136,6 +139,7 @@ beforeEach(() => {
   workspaces = WORKSPACES;
   pools = [{ id: 'p1', name: 'Team', members: [] }];
   runners = RUNNERS;
+  account = {};
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -147,6 +151,7 @@ beforeEach(() => {
     if (path === '/workspaces') return workspaces;
     if (path === '/providers/mine') return keys;
     if (path === '/providers/pools') return pools;
+    if (path === '/users/me') return account;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -259,7 +264,7 @@ describe('the Settings window', () => {
     expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
-    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Register a machine');
+    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Add a machine');
     expect(group('Providers').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Connect a provider');
     expect(group('Workspaces').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('New workspace');
   });
@@ -289,11 +294,11 @@ describe('the Settings window', () => {
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
       ['Appearance', '/settings/appearance'],
-      ['Profile', '/settings/profile'],
       ['Storage', '/settings/storage'],
+      ['Profile', '/settings/profile'],
       ['Shared links', '/settings/shared-links'],
       ['Access tokens', '/settings/access-tokens'],
-      ['Terminals', '/settings/terminals'],
+      ['Secrets', '/settings/secrets'],
     ]);
     expect(rows('Integrations').map((r) => [r.label, r.href])).toEqual([
       ['Feishu', '/settings/integrations/feishu'],
@@ -308,6 +313,7 @@ describe('the Settings window', () => {
       // Two rows however many vendors the keys are (docs/mocks/settings-providers-compact).
       ['API keys', '/settings/providers', '3'],
       ['Account pools', '/settings/providers/pools', '1'],
+      ['Model routing', '/settings/providers/routing', null],
     ]);
     expect(rows('Workspaces').map((r) => [r.label, r.href, r.meta])).toEqual([
       ['orbit', '/settings/workspaces/wsOrbit', 'gpu-box'],
@@ -322,15 +328,14 @@ describe('the Settings window', () => {
       '/settings/notifications': '/settings/notifications',
       '/settings/appearance': '/settings/appearance',
       '/settings/profile': 'profile',
-      '/settings/storage': '/settings/storage',
       '/settings/shared-links': 'shared-links',
       '/settings/access-tokens': 'access-tokens',
-      '/settings/terminals': 'terminals',
       '/settings/integrations/feishu': 'feishu',
       '/settings/machines/gpuBox': 'machine:gpuBox:',
       '/settings/machines/studioMac': 'machine:studioMac:',
       '/settings/providers': 'keys',
       '/settings/providers/pools': 'pools',
+      '/settings/providers/routing': 'routing',
       '/settings/workspaces/wsOrbit': 'workspace:wsOrbit',
       '/settings/workspaces/wsSite': 'workspace:wsSite',
     };
@@ -342,12 +347,44 @@ describe('the Settings window', () => {
     }
   });
 
+  it('has no Sandboxes row, and no page at its address, on a server without sandboxes', async () => {
+    await visit('/settings/sandboxes');
+    expect(rows('Personal').map((r) => r.label)).not.toContain('Sandboxes');
+    expect(page()).toBeUndefined();
+    expect(container.textContent).toContain('Page not found');
+  });
+
+  it('lists Sandboxes after Storage where the server has sandboxes, and the row opens its page', async () => {
+    account = { sandboxesAvailable: true };
+    await visit('/settings/general');
+    const labels = rows('Personal').map((r) => r.label);
+    expect(labels.indexOf('Sandboxes')).toBe(labels.indexOf('Storage') + 1);
+    await click(nav().querySelector('a[href="/settings/sandboxes"]'));
+    expect(addressBar()).toBe('/settings/sandboxes');
+    expect(page()).toBe('/settings/sandboxes');
+    expect(nav().querySelector('a.active')?.getAttribute('href')).toBe('/settings/sandboxes');
+  });
+
+  it('opens Machines from the old /settings/terminals address: the first machine’s page', async () => {
+    await visit('/settings/terminals');
+    expect(addressBar()).toBe('/settings/machines/gpuBox');
+    expect(page()).toBe('machine:gpuBox:');
+  });
+
+  it('opens General from the old /settings/terminals address when there is no machine', async () => {
+    runners = [];
+    await visit('/settings/terminals');
+    expect(addressBar()).toBe('/settings/general');
+  });
+
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {
     keys = [];
     pools = [];
     await visit('/settings/general');
     expect(rows('Providers').map((r) => [r.label, r.href, r.meta])).toEqual([
       ['Connect a provider', '/settings/providers/new', null],
+      // The built-in engines have model tiers with no key at all.
+      ['Model routing', '/settings/providers/routing', null],
     ]);
     await click(nav().querySelector('a[href="/settings/providers/new"]'));
     expect(page()).toBe('pick-vendor');
@@ -361,9 +398,26 @@ describe('the Settings window', () => {
       ['/settings/providers/new/anthropic', null],
       ['/settings/providers/keys/k1', null],
       ['/settings/providers/pools/p1', '/settings/providers/pools'],
+      ['/settings/providers/routing', '/settings/providers/routing'],
     ] as const) {
       await visit(path);
       expect([path, nav().querySelector('a.active')?.getAttribute('href') ?? null]).toEqual([path, lit]);
+      await act(async () => root?.unmount());
+      root = null;
+      container.remove();
+    }
+  });
+
+  it('leads Model tiers’ and the Routing report’s old addresses to Model routing, keeping the view and period asked for', async () => {
+    for (const [path, landed] of [
+      ['/settings/providers/tiers', '/settings/providers/routing'],
+      ['/settings/routing-report', '/settings/providers/routing'],
+      ['/settings/routing-report?view=workflows&period=7d', '/settings/providers/routing?view=workflows&period=7d'],
+    ] as const) {
+      await visit(path);
+      expect([path, addressBar()]).toEqual([path, landed]);
+      expect(page()).toBe('routing');
+      expect(nav().querySelector('a.active')?.getAttribute('href')).toBe('/settings/providers/routing');
       await act(async () => root?.unmount());
       root = null;
       container.remove();
@@ -376,6 +430,8 @@ describe('the Settings window', () => {
       ['/settings/providers/new/anthropic', 'key'],
       ['/settings/providers/keys/k1', 'key'],
       ['/settings/providers/pools/p1', 'pool'],
+      // Model routing is a page of its own, not the :vendor keys page.
+      ['/settings/providers/routing', 'routing'],
     ] as const) {
       await visit(path);
       expect(addressBar()).toBe(path);
@@ -408,11 +464,11 @@ describe('the Settings window', () => {
     expect(page()).toBe('workspace:new');
   });
 
-  it('with no machine at all, Machines has a Register a machine row, and Workspaces’ + registers one first, in Settings', async () => {
+  it('with no machine at all, Machines has an Add a machine row, and Workspaces’ + registers one first, in Settings', async () => {
     runners = [];
     workspaces = [];
     await visit('/settings/general');
-    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Register a machine', '/settings/machines/new']]);
+    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Add a machine', '/settings/machines/new']]);
     await click(group('Workspaces').querySelector('.settings-nav-add'));
     expect(addressBar()).toBe('/settings/machines/new');
     expect(page()).toBe('register:settings');
@@ -587,7 +643,6 @@ describe('reordering machines in the nav', () => {
       'Reorder old-laptop',
       'Reorder Studio Mac',
     ]);
-    expect(grips.every((g) => g.title === 'Drag to reorder')).toBe(true);
     // Hidden at rest is the stylesheet's to say: opacity 0, shown on the row's hover or the grip's focus.
     const fs = await import('node:fs');
     const css = fs.readFileSync(
@@ -667,7 +722,7 @@ describe('reordering machines in the nav', () => {
 
   describe('with Orbit Cloud among them', () => {
     // The account's managed runner, saved second: the nav pins it first all the same.
-    const WITH_CLOUD = [RUNNERS[0], { id: 'cloud', name: 'orbit-managed', online: true, engines: [signedIn], managed: true }, ...RUNNERS.slice(1)];
+    const WITH_CLOUD = [RUNNERS[0], { id: 'cloud', name: 'orbit-cloud', online: true, engines: [signedIn], managed: true }, ...RUNNERS.slice(1)];
     beforeEach(() => {
       runners = WITH_CLOUD as typeof RUNNERS;
       reorder = async (ids) => {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { countToolCalls } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -41,10 +42,14 @@ import { WakeFact } from './coordinator-wake';
 import { WakeAuthorization, WakeAuthorizer, WakeClaim } from './coordinator-wake.service';
 
 /**
- * §3's "sessions opened": Orbit's two tools that open a session, under both names runners file
- * them as — `mcp__orbit__task_start` from Claude's MCP client, `orbit__task_start` from Codex's.
+ * §3's "sessions opened" (plus Agent-First Landing §9.4 F1 spend fuse): Orbit's tools that open
+ * sessions or spawn Policy Gate / Verifier work, under both names runners file them as —
+ * `mcp__orbit__task_start` from Claude's MCP client, `orbit__task_start` from Codex's.
+ * Metering `landing_submit_candidate` here ensures a runaway Coordinator loop trips the project
+ * fuse instead of burning unbounded Policy Gate / Verifier / sandbox spend.
  */
-const SESSION_OPENING_TOOL = '^(mcp__)?orbit__(task_start|session_create)$';
+const NON_LANDING_SESSION_OPENING_TOOL = '^(mcp__)?orbit__(task_start|session_create)$';
+const LANDING_SUBMIT_CANDIDATE_TOOL = '^(mcp__)?orbit__landing_submit_candidate$';
 
 /**
  * `[T4]`: the durable half — the wake ledger, and the reading the coordinator fuse decides on.
@@ -183,8 +188,9 @@ export class CoordinatorConvergenceService {
    * the same committed rows, so whoever acts on it can act on it again after a restart.
    *
    * Each kind is counted on the clock of the row that records it: `run_event.ingested_at`, which the
-   * database writes; `tool_call.started_at`, the only time a tool call has; `task.superseded_at`,
-   * written with the link it dates.
+   * database writes; a tool call's `startedAt`, which is its tool_use event's `run_event.created_at` —
+   * the runner's timestamp of the call, not the database's receive time (common/run-event-tool-calls.ts);
+   * `task.superseded_at`, written with the link it dates.
    */
   async assessSpend(projectId: string, asOf: Date = new Date()): Promise<CoordinatorSpendAssessment> {
     const since = new Date(asOf.getTime() - COORDINATOR_SPEND_WINDOW_MS);
@@ -193,7 +199,6 @@ export class CoordinatorConvergenceService {
       limitOverrides: unknown;
       unboundedAuthorizedBy: unknown;
       selfStartedTurns: number;
-      sessionsOpened: number;
     }>>(Prisma.sql`
       SELECT p."coordinator_session_id" AS "coordinatorSessionId",
              p."convergence_thresholds" AS "limitOverrides",
@@ -201,12 +206,7 @@ export class CoordinatorConvergenceService {
              (SELECT count(*)::int FROM "run_event" e
                WHERE e."session_id" = p."coordinator_session_id"
                  AND e."type" = 'turn_end' AND e."turn_id" IS NULL
-                 AND e."ingested_at" > ${since} AND e."ingested_at" <= ${asOf}) AS "selfStartedTurns",
-             (SELECT count(*)::int FROM "tool_call" c
-               WHERE c."session_id" = p."coordinator_session_id"
-                 AND c."name" ~ ${SESSION_OPENING_TOOL}
-                 AND c."is_error" = false AND c."finished_at" IS NOT NULL
-                 AND c."started_at" > ${since} AND c."started_at" <= ${asOf}) AS "sessionsOpened"
+                 AND e."ingested_at" > ${since} AND e."ingested_at" <= ${asOf}) AS "selfStartedTurns"
         FROM "project" p
        WHERE p."id" = ${projectId}::uuid
     `);
@@ -223,9 +223,40 @@ export class CoordinatorConvergenceService {
                                AND r."superseded_by_task_id" IS NOT NULL))
     `);
 
+    // `isError: false` is a call that returned, and returned without an error.
+    // Meter `landing_submit_candidate` both via tool-call run_events AND directly via submitted
+    // root `project_landing_candidate` rows (`Math.max` avoids double-counting when both exist,
+    // while ensuring direct HTTP/runner submissions increment F1 spend immediately before the
+    // runner streams the closing tool_result event — agent-first-landing.md §9.4).
+    const coordinator = project.coordinatorSessionId;
+    const [nonLandingSessionsOpened, landingSubmitToolCalls, candidatesSubmitted] = coordinator
+      ? await Promise.all([
+          countToolCalls(this.prisma, [coordinator], {
+            nameMatches: NON_LANDING_SESSION_OPENING_TOOL,
+            isError: false,
+            startedAfter: since,
+            startedAtOrBefore: asOf,
+          }).then((counts) => counts.get(coordinator) ?? 0),
+          countToolCalls(this.prisma, [coordinator], {
+            nameMatches: LANDING_SUBMIT_CANDIDATE_TOOL,
+            isError: false,
+            startedAfter: since,
+            startedAtOrBefore: asOf,
+          }).then((counts) => counts.get(coordinator) ?? 0),
+          this.prisma.projectLandingCandidate.count({
+            where: {
+              projectId,
+              catchUpFromId: null,
+              createdAt: { gt: since, lte: asOf },
+            },
+          }),
+        ])
+      : [0, 0, 0];
+    const sessionsOpened = nonLandingSessionsOpened + Math.max(landingSubmitToolCalls, candidatesSubmitted);
+
     const spend: CoordinatorSpend = {
       selfStartedTurns: project.selfStartedTurns,
-      sessionsOpened: project.sessionsOpened,
+      sessionsOpened,
       successorRetries: successorRetries(chained, since),
     };
     const limits = resolveCoordinatorSpendLimits(

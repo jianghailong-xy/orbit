@@ -1,0 +1,690 @@
+/* Agent-First Landing UI surfaces (docs/design/agent-first-landing.md §11.1–11.4) */
+
+/* ── Project Settings → LANDING (§11.1) ─────────────────────────────────────────────── */
+
+.landing-target-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.landing-transport-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2, #4b5563);
+  background: var(--surface-2, rgba(15, 23, 42, 0.06));
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+}
+
+.landing-policy-card {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landing-policy-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text, #111827);
+  white-space: pre-wrap;
+}
+
+.landing-policy-bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.landing-policy-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.08));
+}
+
+.landing-policy-provenance {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.landing-policy-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent, #2563eb);
+  background: var(--accent-soft, rgba(37, 99, 235, 0.1));
+}
+
+.landing-policy-edit-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent, #2563eb);
+  cursor: pointer;
+}
+
+.landing-policy-edit-btn:hover {
+  text-decoration: underline;
+}
+
+.landing-guardrails-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border, rgba(15, 23, 42, 0.18));
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2, #6b7280);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.landing-guardrails-toggle:hover {
+  border-color: var(--accent, #2563eb);
+  color: var(--text, #111827);
+}
+
+.landing-guardrails-count {
+  font-weight: 500;
+  color: var(--text, #111827);
+  white-space: nowrap;
+}
+
+.landing-guardrails-panel {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landing-guardrail-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.landing-guardrail-shell-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.04));
+}
+
+.landing-guardrail-shell-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Start Card Landing Policy editor (§11.2, start-card-system.md §5) ──────────────── */
+
+.start-policy-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.start-policy-wiki-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.1);
+  border: 1px solid rgba(124, 58, 237, 0.22);
+}
+
+/* ── LANDING_POLICY_CHANGE owner request card (§9.3) ────────────────────────────────── */
+
+.landing-policy-change-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.landing-policy-change-section {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.03));
+}
+
+.landing-policy-change-section.is-proposed {
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.landing-policy-change-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2, #6b7280);
+  margin-bottom: 4px;
+}
+
+.landing-policy-change-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  margin: 0;
+}
+
+/* ── Inline Live Landing Card & Landings Window Candidate Receipt (§11.3–11.4) ──────── */
+
+.inline-landing-wrap {
+  margin: 8px 0 12px;
+}
+
+.inline-landing-tool-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.inline-landing-tool-name {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--text, #111827);
+  font-weight: 600;
+}
+
+.candidate-receipt-card {
+  border: 1px solid var(--border, rgba(37, 99, 235, 0.22));
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.candidate-receipt-card.is-awaiting {
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
+.candidate-receipt-card.is-landed {
+  border-color: rgba(22, 163, 74, 0.3);
+  background: rgba(22, 163, 74, 0.03);
+}
+
+.candidate-receipt-card.is-failed {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: rgba(220, 38, 38, 0.02);
+}
+
+.candidate-receipt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.candidate-receipt-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #111827);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.candidate-receipt-meta {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  color: var(--text-2, #6b7280);
+  margin-top: 2px;
+}
+
+.candidate-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.candidate-status-pill.is-running {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.candidate-status-pill.is-awaiting {
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.12);
+}
+
+.candidate-status-pill.is-high-risk {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.candidate-status-pill.is-landed {
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.candidate-status-pill.is-failed {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.12);
+}
+
+/* 5-stage progress strip */
+.candidate-stage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.candidate-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
+  color: var(--text-2, #6b7280);
+  background: var(--surface-2, rgba(15, 23, 42, 0.03));
+}
+
+.candidate-stage-pill.is-done {
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.25);
+}
+
+.candidate-stage-pill.is-active {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.candidate-stage-pill.is-awaiting {
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.12);
+  border-color: rgba(124, 58, 237, 0.38);
+}
+
+.candidate-stage-pill.is-failed {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+.candidate-stage-arrow {
+  font-size: 11px;
+  color: var(--text-3, #9ca3af);
+}
+
+/* Policy Agent box (Turn 1 / Turn 2) */
+.candidate-policy-box {
+  border: 1px solid rgba(124, 58, 237, 0.24);
+  background: rgba(124, 58, 237, 0.05);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.candidate-policy-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #6d28d9;
+}
+
+.candidate-policy-box-body {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text, #111827);
+  margin: 0;
+}
+
+.candidate-policy-findings {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--text-2, #4b5563);
+}
+
+/* Smart Catch-Up banner */
+.candidate-catchup-banner {
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  background: rgba(37, 99, 235, 0.06);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text, #111827);
+}
+
+/* Step list */
+.candidate-steps-list {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.candidate-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.07));
+}
+
+.candidate-step-row:last-child {
+  border-bottom: none;
+}
+
+.candidate-step-row.is-failed {
+  background: rgba(220, 38, 38, 0.04);
+}
+
+.candidate-step-glyph {
+  flex: none;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.candidate-step-glyph.is-ok { color: #16a34a; }
+.candidate-step-glyph.is-failed { color: #dc2626; }
+.candidate-step-glyph.is-running { color: #2563eb; }
+.candidate-step-glyph.is-pending { color: var(--text-3, #9ca3af); }
+
+.candidate-step-kind {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.candidate-step-kind.is-shell {
+  color: #374151;
+  background: rgba(107, 114, 128, 0.14);
+}
+
+.candidate-step-kind.is-agent {
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.14);
+}
+
+.candidate-step-kind.is-github {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.candidate-step-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.candidate-step-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #111827);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.candidate-step-sub {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+  word-break: break-word;
+}
+
+.candidate-step-sub.is-mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.candidate-step-sub.is-error {
+  color: #b91c1c;
+}
+
+.candidate-step-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-quiet-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.candidate-reused-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.12);
+}
+
+/* Intentionally skipped box */
+.candidate-skipped-box {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.03));
+  font-size: 12px;
+  color: var(--text-2, #4b5563);
+}
+
+.candidate-skipped-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-2, #6b7280);
+  margin-bottom: 4px;
+}
+
+.candidate-skipped-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Evidence thumbnails */
+.candidate-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.candidate-evidence-tile {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--surface, #fff);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.candidate-evidence-tile:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.candidate-evidence-tile.is-failed {
+  border-color: rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.03);
+}
+
+.candidate-evidence-thumb {
+  width: 100%;
+  height: 92px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.05));
+}
+
+.candidate-evidence-placeholder {
+  width: 100%;
+  height: 72px;
+  border-radius: 6px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.05));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-evidence-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #111827);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-evidence-caption {
+  font-size: 11px;
+  color: var(--text-2, #6b7280);
+}
+
+/* Footer & actions */
+.candidate-receipt-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.08));
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-tree-seal {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.candidate-link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent, #2563eb);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.candidate-link-btn:hover {
+  text-decoration: underline;
+}
+
+.candidate-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.candidate-settled-summary {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+/* LandingFixCard agent check screenshots */
+.landing-fix-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.landing-fix-agent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.22);
+  background: rgba(220, 38, 38, 0.04);
+}

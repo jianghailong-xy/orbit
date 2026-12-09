@@ -6,9 +6,21 @@ import { WikiActivityPage } from '../components/WikiActivityPage';
 import type { WikiArticleDirectory, WikiDocsDirectory } from '@orbit/shared';
 import type { WikiChangeset, WikiEntry, WikiSpaceWithUsage, WikiTimeline } from '../lib/wiki';
 import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES } from '../lib/wiki';
+import { wikiBrowseCategories } from '../lib/wikiArticles';
 import { WIKI_NO_DOCUMENTS } from '../lib/wikiDocs';
 import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting } from '../lib/wikiSpace';
 import { WikiPage } from './WikiPage';
+
+// The app Tooltip draws its words only while open: this file reads them off the trigger, as `data-tip`.
+vi.mock('../components/ui/Tooltip', async () => {
+  const { cloneElement } = await import('react');
+  return {
+    CONTROL_TOOLTIP_DELAY_MS: 100,
+    TEXT_TOOLTIP_DELAY_MS: 600,
+    Tooltip: ({ children, content }: { children: import('react').ReactElement; content?: import('react').ReactNode }) =>
+      cloneElement(children, (content ? { 'data-tip': content } : {}) as object),
+  };
+});
 
 // The browser's storage, which the space `/wiki` opens reads: the workspace this tab came from and the
 // space last looked at. Empty unless a test fills it.
@@ -352,7 +364,7 @@ describe('the Wiki home', () => {
   it('draws the head from the spaces list and grey bars for the rest while the first read is out (mock 31 ⑦)', () => {
     const html = paint('home', '/wiki/orbit', { spaces: [{ ...SPACE, pendingOps: 3 }] });
     expect(html).toContain('<span class="v">orbit</span>');
-    expect(html).toContain('title="3 waiting on you"');
+    expect(html).toContain('data-tip="3 waiting on you"');
     expect(html).toContain('<div class="wk-home-state"><span class="wk-sk" aria-hidden="true"></span></div>');
     expect(html).toContain('class="wk-pl-cat wk-home-sk" aria-busy="true"');
     expect(html).not.toContain('class="wk-home-more"');
@@ -363,6 +375,37 @@ describe('the Wiki home', () => {
     const html = paint('home', '/wiki/orbit', { spaces: undefined });
     expect(html).toContain('<h1 class="page-title">Wiki</h1>');
     expect(html).not.toContain(WIKI_NO_SPACES);
+  });
+});
+
+describe('a directory whose categories are the server’s own', () => {
+  const topic = (slug: string, category: string | null) => ({ slug, title: slug, description: null, category, article: null, parts: [] });
+  // Keys outside the six this build was written beside, one of them `other`, in an order of the server's.
+  const own = {
+    spaceId: SPACE_ID,
+    categories: [
+      { key: 'clients', title: 'Clients & UI', topics: [topic('web', 'clients')] },
+      { key: 'pipelines', title: 'Data pipelines', topics: [topic('ingest', 'pipelines')] },
+      { key: 'other', title: 'Odds and ends', topics: [topic('misc', 'other')] },
+      { key: 'platform', title: 'Platform core', topics: [topic('tasks-dispatch', 'platform')] },
+    ],
+    uncategorized: [topic('loose', null)],
+  } as unknown as WikiArticleDirectory;
+  const titles = ['Clients &amp; UI', 'Data pipelines', 'Odds and ends', 'Platform core', 'Other'];
+
+  it('heads the directory column and the home with the server’s titles in its order, `Other` over the uncategorized alone', () => {
+    // Without principles: their band is a card of the same shape, above the topics.
+    const html = paint('home', '/wiki/orbit', { articles: own, docs: NO_DOCS, entries: ENTRIES.filter((row) => row.kind !== 'principle') });
+    const column = [...html.matchAll(/<div class="wk-toc-cat">([^<]*)<\/div>/g)].map((match) => match[1]);
+    expect(column).toEqual(titles);
+    const home = [...html.matchAll(/<div class="wk-pl-cat-h"><b>([^<]*)<\/b>/g)].map((match) => match[1]);
+    expect(home).toEqual(titles);
+  });
+
+  it('keeps those titles and that order on Browse, each group under a key of its own', () => {
+    const categories = wikiBrowseCategories(own);
+    expect(categories.map((category) => category.title)).toEqual(['Clients & UI', 'Data pipelines', 'Odds and ends', 'Platform core', 'Other']);
+    expect(categories.map((category) => category.key)).toEqual(['clients', 'pipelines', 'other', 'platform', '']);
   });
 });
 
@@ -510,7 +553,7 @@ describe('the Wiki head', () => {
     expect(at('aria-label="Settings"')).toBeGreaterThan(at('wk-activity-btn'));
     expect(html).not.toContain('New entry');
     expect(wikiWaiting(THREE_SPACES)).toBe(7);
-    expect(html).toContain('class="tp-rail-badge needs-you" title="7 waiting on you" aria-label="7 waiting on you">7</span>');
+    expect(html).toMatch(/class="tp-rail-badge needs-you" aria-label="7 waiting on you"[^>]*>7<\/span>/);
   });
 
   it('heads the directory column and the head row with the space’s name alone: no Wiki title, no search line in the column (board wiki-rail-name B)', () => {

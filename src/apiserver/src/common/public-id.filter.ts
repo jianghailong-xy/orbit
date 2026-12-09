@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import { addTwins, boundaryOf } from './public-id-body';
+import { addTwins, boundaryOf, machineProtocolOf } from './public-id-body';
 import { attachRefusalRecovery } from './refusal-recovery';
 
 /**
@@ -40,7 +40,9 @@ export class PublicIdExceptionFilter extends BaseExceptionFilter {
       // twins pass reads the body.
       if (body !== null && typeof body === 'object') {
         attachRefusalRecovery(body);
-        addTwins(body, boundaryOf(host));
+        // The machine protocol carries no twin here either: its ids are keys, and nothing in the
+        // runner protocol reads a `*PublicId` field (public-id-body.ts, machineProtocolOf).
+        if (!machineProtocolOf(host)) addTwins(body, boundaryOf(host));
       }
     }
     // Everything else — the reply, the headers-already-sent case, the 500 an unknown error becomes

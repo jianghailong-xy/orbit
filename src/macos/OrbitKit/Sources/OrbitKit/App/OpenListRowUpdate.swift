@@ -20,13 +20,12 @@ public enum OpenRowChange: Equatable, Sendable {
     ///   • the row isn't loaded — a session created elsewhere can't be built from the slim summary
     ///     (no preview line, tags, runner or background count), and prepending a half-populated row
     ///     would render worse than the ~½s wait for the real snapshot;
-    ///   • the run just reached a terminal status — whether that is an outcome or a failure the
-    ///     server is about to retry is decided by `retryAt`, which the summary doesn't carry, so
-    ///     folding the status in alone would announce a failure that undoes itself a minute later.
-    ///     Once per session ended, against a per-turn event: the refetch costs nothing here.
+    ///   • the run was released, or the last turn was interrupted — the full snapshot supplies
+    ///     the end reason needed to distinguish a requested end from a run outcome.
     public static func merging(_ summary: ControlSessionSummary, into sessions: [Session]) -> OpenRowChange {
         if let lifecycle = summary.effectiveLifecycleState, lifecycle != .open { return .needsSnapshot }
-        if summary.effectiveRunStatus.isTerminal { return .needsSnapshot }
+        if summary.released ?? summary.effectiveRunStatus.isTerminal { return .needsSnapshot }
+        if summary.lastTurnOutcome == .interrupted && summary.endReason == nil { return .needsSnapshot }
         guard let index = sessions.firstIndex(where: { $0.id == summary.id }) else { return .needsSnapshot }
         return change(at: index, to: sessions[index].applying(summary), in: sessions)
     }
@@ -97,21 +96,21 @@ public struct OpenListDerived: Equatable, Sendable {
     public struct Activity: Equatable, Sendable {
         /// `WorkspaceActivityLogic.runningWorkspaceIDs(list)`.
         public var runningWorkspaceIDs: Set<String>
-        /// `WorkspaceActivityLogic.jobWorkspaceIDs(list)`.
-        public var jobWorkspaceIDs: Set<String>
+        /// `WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)`.
+        public var diskHeldWorkspaceIDs: Set<String>
         /// `ProjectAttention.coordinatorPulses(list)`.
         public var coordinatorPulses: [String: ProjectCoordinatorPulse]
 
-        public init(runningWorkspaceIDs: Set<String>, jobWorkspaceIDs: Set<String>,
+        public init(runningWorkspaceIDs: Set<String>, diskHeldWorkspaceIDs: Set<String> = [],
                     coordinatorPulses: [String: ProjectCoordinatorPulse]) {
             self.runningWorkspaceIDs = runningWorkspaceIDs
-            self.jobWorkspaceIDs = jobWorkspaceIDs
+            self.diskHeldWorkspaceIDs = diskHeldWorkspaceIDs
             self.coordinatorPulses = coordinatorPulses
         }
 
         public init(_ list: [Session]) {
             self.init(runningWorkspaceIDs: WorkspaceActivityLogic.runningWorkspaceIDs(list),
-                      jobWorkspaceIDs: WorkspaceActivityLogic.jobWorkspaceIDs(list),
+                      diskHeldWorkspaceIDs: WorkspaceActivityLogic.diskHeldWorkspaceIDs(list),
                       coordinatorPulses: ProjectAttention.coordinatorPulses(list))
         }
     }
@@ -146,7 +145,9 @@ public struct OpenListDerived: Equatable, Sendable {
     /// Leaves every value exactly as `init(list)` would derive it.
     public mutating func replace(_ old: Session, with new: Session, in list: [Session]) {
         let bucket = SessionGrouping.bucket(new)
-        if SessionGrouping.bucket(old) != bucket {
+        let countChangedWhileWaiting = bucket == .needsYou
+            && (old.phase == .running) != (new.phase == .running)
+        if SessionGrouping.bucket(old) != bucket || countChangedWhileWaiting {
             // Membership moved: the counts, the badge and which rows the menu lists all can.
             needsYou = SessionGrouping.group(list).needsYou
             menu = MenuBar.summary(from: list)
@@ -175,9 +176,8 @@ public struct OpenListDerived: Equatable, Sendable {
             || WorkspaceActivityLogic.isRunning(old) != WorkspaceActivityLogic.isRunning(new) {
             marks.runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
         }
-        if oldAgent != newAgent
-            || WorkspaceActivityLogic.isRunningJob(old) != WorkspaceActivityLogic.isRunningJob(new) {
-            marks.jobWorkspaceIDs = WorkspaceActivityLogic.jobWorkspaceIDs(list)
+        if oldAgent != newAgent || QueuedDiskLow.holds(old) != QueuedDiskLow.holds(new) {
+            marks.diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
         }
         // Only a project's coordinator conversation carries a pulse; the rest of the list is none.
         if old.projectId != nil || new.projectId != nil {

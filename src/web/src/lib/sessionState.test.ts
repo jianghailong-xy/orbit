@@ -18,6 +18,7 @@ import {
   sessionStateWord,
   isSessionWorking,
 } from './sessionState';
+import { waitingNoticeFor } from './runnerSlots';
 
 describe('sessionRunStateOf', () => {
   it('treats runState as authoritative without letting lifecycle membership change the outcome', () => {
@@ -221,7 +222,7 @@ describe('sessionEndedBanner', () => {
         true,
         true,
       ),
-    ).toBe('Session succeeded. Sending a message will resume this session in Open.');
+    ).toBe('Session finished. Sending a message will resume this session in Open.');
     expect(
       sessionEndedBanner(
         { runState: 'ENDED', lifecycleState: 'OPEN', endReason: 'task_cancelled' },
@@ -276,7 +277,7 @@ describe('sessionEndedBanner', () => {
         'The previous session context is no longer available.',
       ),
     ).toBe(
-      'Session succeeded. The previous session context is no longer available. Sending a message starts a new session.',
+      'Session finished. The previous session context is no longer available. Sending a message starts a new session.',
     );
   });
 });
@@ -294,6 +295,15 @@ describe('sessionIsStarting', () => {
   // a permanent lie in place of a five-second one.
   it('treats an absent field as "keep the old two-state behaviour"', () => {
     expect(sessionIsStarting({ runState: 'RUNNING' })).toBe(false);
+  });
+
+  // An unreachable runner's turn is running on its machine; the server just cannot hear it.
+  it('is not said of a session whose runner is unreachable, and still is of a reachable one', () => {
+    const unheard = { runState: 'RUNNING', engineStartedAt: null };
+    expect(sessionIsStarting({ ...unheard, runnerUnreachable: true })).toBe(false);
+    expect(waitingNoticeFor({ ...unheard, runnerUnreachable: true })).toBeNull();
+    expect(sessionIsStarting({ ...unheard, runnerUnreachable: false })).toBe(true);
+    expect(waitingNoticeFor({ ...unheard, runnerUnreachable: false })?.kind).toBe('starting');
   });
 
   // Starting is a refinement of RUNNING, not a state of its own: a queued session has no engine

@@ -1,0 +1,95 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+*{box-sizing:border-box;margin:0}
+body{font-family:Inter,NotoSC,sans-serif;background:#e9e9ee;padding:36px;width:1440px;color:#1c1c1e}
+h1{font-size:26px;font-weight:700;margin-bottom:6px}
+.sub{font-size:15px;color:#555;margin-bottom:26px;line-height:1.5}
+.cols{display:flex;gap:34px;align-items:flex-start}
+.col{width:440px}
+.tag{font-size:17px;font-weight:700;margin-bottom:4px}
+.tag.rec{color:#0a7a33}
+.cap{font-size:13.5px;color:#444;line-height:1.55;min-height:88px;margin-bottom:12px}
+.phone{width:393px;background:#f2f2f7;border-radius:40px;padding:22px 0 18px;border:8px solid #1c1c1e;margin:0 auto}
+.sec{display:flex;justify-content:space-between;padding:0 36px 8px;font-size:15px;color:#8e8e93}
+.sec .n{color:#b35a00}
+.card{background:#fff;border-radius:22px;margin:0 16px}
+.row{display:flex;align-items:center;padding:11px 14px 11px 16px;gap:10px;position:relative}
+.row+.row:before{content:"";position:absolute;top:0;left:62px;right:14px;border-top:.5px solid #d1d1d6}
+.dot{width:14px;height:14px;border-radius:50%;flex:none;align-self:flex-start;margin-top:4px;display:flex;align-items:center;justify-content:center}
+.dot i{width:9px;height:9px;border-radius:50%;display:block}
+.os{width:18px;flex:none;align-self:flex-start;margin-top:1px;font-size:15px;color:#8e8e93;text-align:center}
+.os.cloud{color:#007aff}
+.body{flex:1;min-width:0}
+.l1{display:flex;align-items:center;gap:8px;font-size:17px}
+.l1 .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l1 .nm.b{font-weight:600}
+.l2,.l3{font-size:14px;color:#8e8e93;margin-top:2px;line-height:1.3}
+.l3{display:flex;gap:5px;align-items:baseline}
+.right{font-size:14.5px}
+.bar{width:44px;height:5px;border-radius:3px;background:#e5e5ea;overflow:hidden}
+.bar i{display:block;height:100%}
+.chev{color:#c4c4c8;font-size:16px;font-weight:600}
+.red{color:#c62828}.amber{color:#b35a00}.green{color:#2e7d32}
+.tdot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;transform:translateY(-1px)}
+.more{color:#8e8e93}
+.notes{margin-top:30px;background:#fff;border-radius:14px;padding:20px 24px;font-size:14px;line-height:1.65}
+.notes b{font-weight:700}
+.notes ol{padding-left:20px}
+.hl{outline:2px dashed #ff3b30;outline-offset:2px;border-radius:4px}
+</style></head><body>
+<h1>Machines 列表：问题标记减重</h1>
+<div class="sub">左为现状（按 iPhone 截图重画，数据相同）；中、右为两个方案。只改列表行，机器详情页不变。红色虚线框 = 现状里显得“重”的地方。</div>
+<div class="cols" id="cols"></div>
+<div class="notes" id="notes"></div>
+<script>
+const M=[
+ {n:'Orbit Cloud',os:'cloud',b:1,managed:'Ready',l:'1 / 2 running · 2 of 5 signed in'},
+ {n:'HPC',os:'linux',bar:[1,1],run:'8 / 8 running',sum:'All signed in'},
+ {n:'wikova',os:'linux',bar:[0],run:'0 / 12 running',sum:'2 of 5 signed in',iss:['Claude signed out'],tone:'red'},
+ {n:'workstation',os:'linux',bar:[0],run:'0 / 8 running',sum:'2 of 5 signed in'},
+ {n:'longdeMac-mini.local',os:'apple',bar:[0],run:'0 / 2 running',sum:'3 of 5 signed in'},
+ {n:'orbit@austin',os:'linux',bar:[0],run:'0 / 16 running',sum:'1 engine not updating',iss:['Disk 92% full','Codex update failed'],tone:'amber'},
+ {n:'orbit',os:'linux',bar:[0],run:'0 / 2 running',sum:'1 of 5 signed in'},
+ {n:'jdcloud',os:'linux',bar:[0],run:'0 / 4 running',sum:'0 of 5 signed in',iss:['Claude Code can’t use Anthropic here'],tone:'amber'},
+ {n:'windows-t5-walk',os:'win',off:1,sum:'0 of 3 signed in'},
+];
+const OS={cloud:'☁︎',linux:'🐧',apple:'<svg width="13" height="15" viewBox="0 0 13 15"><path d="M10.6 8c0-1.9 1.6-2.8 1.6-2.8-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7s-1.5-.7-2.5-.7C2.7 3.7 1.4 4.5.7 5.8c-1.4 2.4-.4 6 1 8 .7 1 1.4 2 2.5 2 1 0 1.4-.6 2.6-.6s1.5.6 2.5.6c1.1 0 1.7-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.2S10.6 11 10.6 8zM8.7 2.3c.5-.7.9-1.6.8-2.3-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.3.9.1 1.7-.4 2.3-1.2z" fill="none" stroke="#8e8e93" stroke-width=".9"/></svg>',win:'⊞'};
+const TC={red:'#c62828',amber:'#b35a00'};
+function row(m,v){
+  const dotc=m.off?'#aeaeb2':(m.managed?'#2e7d32':'#34c759');
+  let right='';
+  if(m.managed) right=`<span class="right green">${m.managed}</span>`;
+  else if(m.off) right=`<span class="right" style="color:#8e8e93">Offline</span>`;
+  else { const full=m.bar[1]; const col=full?(v=='now'||v=='B'?'#f0883e':'#007aff'):'#007aff';
+    right=`<span class="bar ${full&&v=='now'?'hl':''}"><i style="width:${m.bar[0]*100}%;background:${col}"></i></span>`;}
+  let l2,l3='';
+  if(m.managed) l2=m.l;
+  else if(m.off) l2=m.sum;
+  else if(!m.iss) l2=m.run+' · '+m.sum;
+  else if(v=='now'){ l2=`${m.run} · <span>${m.sum}</span>`;
+    l3=`<div class="l3 ${m.tone} hl" style="display:inline-flex"><span>▲</span><span>${m.iss.join(' · ')}</span></div>`;}
+  else if(v=='A'){ // issue replaces the engine summary, tone words, no icon, no third line
+    l2=`${m.run} · <span class="${m.tone}">${m.iss[0]}</span>${m.iss.length>1?` <span class="more">+${m.iss.length-1}</span>`:''}`;}
+  else { // B: own line kept, grey words, small tone dot
+    l2=m.run+' · '+m.sum.replace('1 engine not updating','1 engine not updating');
+    if(m.iss.length>1) l2=m.run+' · All signed in';
+    l3=`<div class="l3"><span class="tdot" style="background:${TC[m.tone]}"></span><span>${m.iss.join(' · ')}</span></div>`;}
+  return `<div class="row"><span class="dot" style="background:${dotc}33"><i style="background:${dotc}"></i></span>
+   <span class="os ${m.os}">${OS[m.os]}</span>
+   <div class="body"><div class="l1"><span class="nm ${m.b?'b':''}">${m.n}</span>${right}</div>
+   <div class="l2">${l2}</div>${l3}</div><span class="chev">›</span></div>`;
+}
+const V=[
+ ['now','现状','',`问题各占一整行：实心三角 + 整行彩色字，红/橙混用，三行高的行和两行的混排。orbit@austin 同一件事说两遍（“1 engine not updating” 与 “Codex update failed”）。HPC 槽位满了用橙色，看起来也像故障。`],
+ ['A','A · 并入第二行（建议）','rec',`问题<b>替换</b>第二行里的引擎小结，只把问题这几个字着色；去掉三角、不再多一行。多个问题显示第一个 + “+1”。槽位条满时仍是蓝色（满载不是故障）。jdcloud 的长句允许折到两行。`],
+ ['B','B · 保留单独一行，降为灰字','',`保留第三行，但字改为次要灰，前面只留 7pt 的色点（红/橙仍区分轻重）。改动最小，信息量不变，但行高仍参差。`],
+];
+document.getElementById('cols').innerHTML=V.map(([v,t,c,cap])=>`<div class="col"><div class="tag ${c}">${t}</div><div class="cap">${cap}</div>
+<div class="phone"><div class="sec"><span>Machines</span><span class="n">2 need you</span></div><div class="card">${M.map(m=>row(m,v)).join('')}</div></div></div>`).join('');
+document.getElementById('notes').innerHTML=`<b>需要你定的三件事</b><ol>
+<li><b>标记形式</b>：A 并入第二行（建议，列表最安静、行高一致） / B 单独一行灰字 + 色点。</li>
+<li><b>槽位满载的颜色</b>：建议满载也用蓝色（HPC 8/8 是正常忙碌，不是问题）；现状为橙色。</li>
+<li><b>红色留给谁</b>：wikova “Claude signed out” 目前是红色，而它还有 2 个引擎可用。建议红色只留给“这台机器什么都跑不了”，其余一律橙色。现状按 RunnerAttention.listTone 着色。</li></ol>
+<div style="color:#666;margin-top:6px">另：页头 “2 need you” 按 MachinesAndModels.attention 计数（离线机器、无 CLI 可用的机器等），与行内的橙/红字不是一一对应，读起来可能对不上——不在本次范围，记一笔。所有界面文字沿用现有英文文案，A 没有新增文案（“+1” 除外）。</div>`;
+</script></body></html>

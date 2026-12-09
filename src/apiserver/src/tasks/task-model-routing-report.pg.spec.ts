@@ -12,15 +12,18 @@ import { PublicIdInterceptor } from '../common/public-id.interceptor';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { SubagentRoutingReportService } from './subagent-routing-report.service';
 import { TaskModelRoutingReportController } from './task-model-routing-report.controller';
 import { TaskModelRoutingReportService, type ModelRoutingReportGroup } from './task-model-routing-report.service';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import type { SessionFixture } from '../test-support/session-word';
 
 const PG_URL = process.env.COORDINATOR_PG_URL;
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
 const CODEX = 'gpt-6.1';
 const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000);
-type Report = { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[] };
+type Report = { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[]; quotaPaceRuns: number };
 
 test('model-routing report aggregates actual runs, first-run task cohorts and only the authenticated owner', {
   skip: !PG_URL, concurrency: 1, timeout: 120_000,
@@ -42,7 +45,7 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
   // Both accounts have smart model selection on, as an account whose runs were routed has.
   for (const id of [owner, otherOwner]) {
     await db.user.create({
-      data: { id, email: `${id}@routing-report.invalid`, name: 'report', passwordHash: 'h', preferences: { modelRouting: true } },
+      data: { id, email: `${id}@routing-report.invalid`, name: 'report', passwordHash: 'h', preferences: { modelRouting: true, optimizeFor: 'cost' } },
     });
   }
   const agent = await db.workspace.create({ data: { ownerId: owner, name: 'first agent' } });
@@ -58,12 +61,16 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
       assigneeId: agent.id, ...data,
     } });
   }
-  async function run(subject: Task, seconds: number, duration: number | null, data: Partial<Prisma.SessionUncheckedCreateInput> = {}) {
+  async function run(subject: Task, seconds: number, duration: number | null, data: SessionFixture = {}) {
+    const { status = 'SUCCEEDED', ...dataFacts } = data;
+    const terminal = ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(status);
     return db.session.create({ data: {
       ownerId: subject.ownerId, creatorId: subject.ownerId, title: 'report run', prompt: 'report', taskId: subject.id,
       workspaceId: subject.ownerId === owner ? agent.id : otherAgent.id, startsTaskWork: true,
-      provider: 'claude', model: OPUS, effort: 'low', status: 'SUCCEEDED', createdAt: at(seconds),
-      finishedAt: duration === null ? null : at(seconds + duration), ...data,
+      provider: 'claude', model: OPUS, effort: 'low', turnState: turnStateOfWord(status), createdAt: at(seconds), ...dataFacts,
+      finishedAt: terminal ? data.finishedAt ?? at(seconds + (duration ?? 0)) : null,
+      // A failure release carries FAILED on its turn (removal step R2), which is what reads it as one since R7.
+      ...(status === 'FAILED' && data.lastTurnOutcome === undefined ? { lastTurnOutcome: 'FAILED' } : {}),
     } });
   }
   async function route(subject: Task, sessionId: string | null, seconds: number, data: Partial<Prisma.TaskRouteDecisionUncheckedCreateInput> = {}) {
@@ -176,7 +183,7 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
   } });
   const pending = await task({ status: 'IN_PROGRESS' });
   const pendingRun = await run(pending, 1100, null, { status: 'PENDING', provider: 'codex', model: null });
-  await route(pending, pendingRun.id, 1100, { policyVersion: 3, level: 'M' });
+  await route(pending, pendingRun.id, 1100, { policyVersion: 4, level: 'M' });
 
   // Same policy/tier, a different actual model; the route's suggestion is not the grouping key.
   const sonnet = await task();
@@ -207,7 +214,7 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
   @Module({
     imports: [JwtModule.register({ secret: 'routing-report-spec' })],
     controllers: [TaskModelRoutingReportController],
-    providers: [TaskModelRoutingReportService, JwtAuthGuard, { provide: PrismaService, useValue: db }],
+    providers: [TaskModelRoutingReportService, SubagentRoutingReportService, JwtAuthGuard, { provide: PrismaService, useValue: db }],
   })
   class ReportModule {}
   app = await NestFactory.create(ReportModule, { logger: false, abortOnError: false });
@@ -223,7 +230,7 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
     assert.equal(response.status, 200, JSON.stringify(body));
     return body as Report;
   }
-  function group(report: Report, mode: keyof Report, policyVersion: number, level: string | null, provider: string, model: string | null) {
+  function group(report: Report, mode: 'shadow' | 'applied', policyVersion: number, level: string | null, provider: string, model: string | null) {
     const found = report[mode].filter((row) => row.policyVersion === policyVersion && row.level === level && row.provider === provider && row.model === model);
     assert.equal(found.length, 1, JSON.stringify({ mode, policyVersion, level, provider, model, report }));
     return found[0];
@@ -262,8 +269,8 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
     });
   });
   await t.test('unfinished runs with no usage, completion or finish time return defined counts and NULL ratios', async () => {
-    assert.deepEqual(group(await get(), 'shadow', 3, 'M', 'codex', null), {
-      policyVersion: 3, level: 'M', provider: 'codex', model: null, sampleCount: 1,
+    assert.deepEqual(group(await get(), 'shadow', 4, 'M', 'codex', null), {
+      policyVersion: 4, level: 'M', provider: 'codex', model: null, sampleCount: 1,
       taskCount: 1, completedTaskCount: 0, firstPassTaskCount: 0, firstPassRate: 0,
       averageFailureCount: 0, tokensPerCompletedTask: null, costUsdPerCompletedTask: null, usageUnknownCompletedTaskCount: 0, durationP50Ms: null,
     });
@@ -280,15 +287,15 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
     assert.equal(start.costUsdPerCompletedTask, 3);
     assert.equal(start.durationP50Ms, 40_000);
     assert.equal(group(report, 'applied', 2, 'L', 'claude', OPUS).sampleCount, 1);
-    assert.deepEqual(await get(`?since=${encodeURIComponent(at(2000).toISOString())}`), { shadow: [], applied: [] });
+    assert.deepEqual(await get(`?since=${encodeURIComponent(at(2000).toISOString())}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
   });
   await t.test('agentId accepts public ids and UUIDs, uses the run Agent, and keeps later Agent costs in the original cohort', async () => {
     const all = await get();
     assert.deepEqual(await get(`?agentId=${uuidToBase62(agent.id)}`), all);
     assert.deepEqual(await get(`?agentId=${agent.id}`), all);
-    assert.deepEqual(await get(`?agentId=${laterAgent.id}`), { shadow: [], applied: [] });
-    assert.deepEqual(await get(`?agentId=${otherAgent.id}`), { shadow: [], applied: [] });
-    assert.deepEqual(await get(`?agentId=${randomUUID()}`), { shadow: [], applied: [] });
+    assert.deepEqual(await get(`?agentId=${laterAgent.id}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
+    assert.deepEqual(await get(`?agentId=${otherAgent.id}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
+    assert.deepEqual(await get(`?agentId=${randomUUID()}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
   });
   await t.test('another owner gets only their real decision, never mismatched owner/task/session associations', async () => {
     const report = await get('', otherOwner);

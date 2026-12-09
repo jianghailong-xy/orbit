@@ -54,8 +54,9 @@ test('every high-water read keeps the raw shape the planner can push down', () =
       shape: /SELECT\s+coalesce\(max\("seq"\), 0\)\s+AS "max"\s+FROM "run_event"\s+WHERE "session_id" = \$\{[A-Za-z_.]+\}::uuid/,
     },
     {
+      // The reclaim page's: one correlated max per session id, each an index probe, in one statement.
       file: 'src/apiserver/src/runner-api/runner-api.controller.ts',
-      shape: /SELECT\s+coalesce\(max\("seq"\), 0\)\s+AS "max"\s+FROM "run_event"\s+WHERE "session_id" = \$\{[A-Za-z_.]+\}::uuid/,
+      shape: /\(SELECT\s+coalesce\(max\(e\."seq"\), 0\)\s+FROM "run_event" e\s+WHERE e\."session_id" = ids\."id"\)\s+AS "max"/,
     },
     {
       file: 'src/apiserver/src/runner-api/runner-api.controller.ts',

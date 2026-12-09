@@ -99,7 +99,7 @@ public enum AgentDefaults {
     /// the retired `dsh` runtime holds DeepSeek's Anthropic-compatible endpoint; an unreadable runtime
     /// keeps the backend's Claude fallback. Mirrors web's `nativeEngine`.
     private static func nativeEngine(_ runtime: String?) -> String {
-        ["codex", "kimi", "antigravity", "cursor"].contains(runtime ?? "") ? runtime ?? "claude" : "claude"
+        ["codex", "kimi", "antigravity", "cursor", "grok"].contains(runtime ?? "") ? runtime ?? "claude" : "claude"
     }
 
     /// Kimi's list comes from the runner too (`kimi provider list --json`, which also carries each
@@ -210,6 +210,7 @@ public enum AgentDefaults {
         case "dsh":      return ""
         // Cursor CLI's are its catalogue's too; naming none runs Auto.
         case "cursor":   return ""
+        case "grok":     return "default"
         default:         return defaultModelID
         }
     }
@@ -387,7 +388,7 @@ public enum AgentDefaults {
     /// optional chains blows up combinatorially — and started failing every Swift job outright with
     /// "unable to type-check this expression in reasonable time". Same provider order, same result.
     public static func friendlyName(_ id: String, catalog: RunnerModelCatalog?) -> String {
-        for provider in ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "cursor"] {
+        for provider in ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "cursor", "grok"] {
             let models: [ModelOption] = catalog?.models(for: provider) ?? []
             if let name = models.first(where: { $0.id == id })?.name { return name }
             // A Cursor CLI variant is named by its model.
@@ -801,9 +802,12 @@ public enum AgentDefaults {
     public static let autoCapableModels: Set<String> = [
         "claude-opus-5-5",
         "claude-opus-5",
+        "claude-fable-5-2",
         "claude-fable-5-1",
         "claude-fable-5",
+        "claude-sonnet-5-5",
         "claude-sonnet-5",
+        "claude-haiku-5-5",
     ]
 
     /// `catalog` is the ASSIGNED runner's — the machine whose CLI decides the answer. Omitting it

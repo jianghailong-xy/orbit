@@ -20,7 +20,7 @@ import {
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
-import { accountDir, isAccountEngine } from '@orbit/shared';
+import { accountDir, isAccountEngine, isOpenCodeFreeModelId, openCodeManagedModel } from '@orbit/shared';
 import { ACCOUNT_CHOICE, accountEnvVar, accountOnRunner, type AccountRunner } from './account';
 import {
   anthropicGatewayUrl,
@@ -52,7 +52,7 @@ import {
  * retired name) aside, so all five remain unambiguous. */
 export function isBuiltinProvider(slug?: string | null, providerBuiltin = true): boolean {
   if (!slug || slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX) return true;
-  if (slug === AgentProvider.OPENCODE || slug === AgentProvider.ANTIGRAVITY || slug === AgentProvider.CURSOR) return true;
+  if (slug === AgentProvider.OPENCODE || slug === AgentProvider.ANTIGRAVITY || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) return true;
   // The LANDING session's provider (0436) is the platform's own value, not a configured key: like a
   // built-in engine's slug it is never looked up as one. It has no engine (builtinSessionEngine
   // returns null), but "built-in" is what says no configured row answers to it.
@@ -77,7 +77,7 @@ export function builtinSessionEngine(
     provider === AgentProvider.CODEX ||
     provider === AgentProvider.OPENCODE ||
     provider === AgentProvider.ANTIGRAVITY ||
-    provider === AgentProvider.CURSOR
+    provider === AgentProvider.CURSOR || provider === AgentProvider.GROK
   ) {
     return provider;
   }
@@ -93,6 +93,7 @@ const KEY_ROW_ENGINES: ReadonlySet<string> = new Set([
   AgentProvider.ANTIGRAVITY,
   AgentProvider.DSH,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
 ]);
 
 /** The engine a key's row ran its sessions on before the split — its runtime, when that is one — and
@@ -193,6 +194,7 @@ function runtimeOf(row: ModelProviderRow): AgentProvider {
   if (row.runtime === AgentProvider.KIMI) return AgentProvider.KIMI;
   if (row.runtime === AgentProvider.ANTIGRAVITY) return AgentProvider.ANTIGRAVITY;
   if (row.runtime === AgentProvider.DSH) return AgentProvider.DSH;
+  if (row.runtime === AgentProvider.GROK) return AgentProvider.GROK;
   if (row.runtime === AgentProvider.CURSOR) return AgentProvider.CURSOR;
   throw new BadRequestException(`provider runtime not available: "${row.runtime}"`);
 }
@@ -352,6 +354,7 @@ function injectedEnv(
   /** The model's window as the runner's own Codex catalogue reports it, for a `codexLogin` row. */
   catalogWindow?: number,
 ): Record<string, string> {
+  if (engine === AgentProvider.GROK) return { XAI_API_KEY: apiKey, ORBIT_GROK_BASE_URL: row.baseUrl };
   if (engine === AgentProvider.CURSOR) {
     // The runner reads this and starts the CLI with the key as CURSOR_API_KEY, its credentials held in
     // memory only (docs/cursor-runtime-contract.md §8.2, §16.3); the variable itself never reaches the
@@ -836,14 +839,20 @@ export function resolveProviderExec(args: {
   // sign-in adds `claude-opus-5-5` and `gpt-oss-120b` rows, and dropping one here is exactly the
   // silent fallback to Gemini this passes the catalogue in to stop.
   const offered = runtimeCatalogModels(args.modelCatalog, provider);
+  const runtimeDefault = savedRuntimeDefaultModel(args.runtimeDefaultModels, provider);
   const inheritedModel = inheritsWorkspace
     ? modelForProvider(provider, legacyWorkspaceModel, offered)
-    : firstCompatibleModel(
-        provider,
-        offered,
-        savedRuntimeDefaultModel(args.runtimeDefaultModels, provider),
-        firstRuntimeCatalogModel(args.modelCatalog, provider),
-      );
+    : provider === AgentProvider.OPENCODE
+      // "Managed by OpenCode": its catalogue lists its own free models, dead ones among them, ahead of the rest, and
+      // its first row was beam-free on Orbit Cloud. A model the owner's OpenCode config brings still wins; with none,
+      // the free model Orbit offers that keeps nothing (openCodeManagedModel), which the picker's row names.
+      ? firstCompatibleModel(
+          provider,
+          offered,
+          isOpenCodeFreeModelId(runtimeDefault) ? undefined : runtimeDefault,
+          openCodeManagedModel(offered?.map((row) => row.value)),
+        )
+      : firstCompatibleModel(provider, offered, runtimeDefault, firstRuntimeCatalogModel(args.modelCatalog, provider));
   const model = modelForProvider(provider, explicitSessionModel ?? inheritedModel, offered);
   // An OpenCode model on one of the owner's configured keys runs on that key, and on nothing else:
   // a key that is gone, disabled or not one OpenCode may spend refuses the run rather than letting

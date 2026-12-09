@@ -58,6 +58,25 @@ exec ` + real + ` "${out[@]}" 2> >(tee -a ` + stderrLog + ` >&2)
 	return stderrLog
 }
 
+// awaitCodexCommandStarted waits for the SubAgent's scripted command to touch .started. Not waitUntil: its 10 s is
+// the fake Claude's budget, and this is a real app-server's cold start (the Node wrapper, the native binary, initialize,
+// thread/start, then a model round trip), which a loaded host stretches past 10 s (main's landing check, 12-01).
+func awaitCodexCommandStarted(t *testing.T, s *supervisedSession, stderrLog string) {
+	t.Helper()
+	began := time.Now()
+	for {
+		if _, err := os.Stat(filepath.Join(s.execDir, ".started")); err == nil {
+			t.Logf("the Codex SubAgent started its command after %s", time.Since(began).Round(time.Millisecond))
+			return
+		}
+		if time.Since(began) > 2*time.Minute {
+			stderr, _ := os.ReadFile(stderrLog)
+			t.Fatalf("the Codex SubAgent never started its command; codex stderr:\n%s", stderr)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestRealCodexSubagentOutlivesItsCoordinatorsHandover(t *testing.T) {
 	pool := newSessionPoolWithClock(1, newFakePoolClock())
 	s := superviseClaudeSessionInWorktree(t, pool, oneTurn()...)
@@ -73,8 +92,7 @@ func TestRealCodexSubagentOutlivesItsCoordinatorsHandover(t *testing.T) {
 	if run.Status != subagentStatusRunning {
 		t.Fatalf("the SubAgent started as %+v", run)
 	}
-	waitUntil(t, func() bool { _, err := os.Stat(filepath.Join(s.execDir, ".started")); return err == nil },
-		"the Codex SubAgent never started its command")
+	awaitCodexCommandStarted(t, s, stderrLog)
 
 	// The coordinator hands over mid-command.
 	s.queue(RunInboxResponse{TurnID: "end-1", Kind: "end", Content: keepWorkEnd})
@@ -237,8 +255,7 @@ func realCodexHeartbeatHandover(t *testing.T, refuseAfterEnd bool) {
 	run := r.call("subagent_start", map[string]interface{}{
 		"toolUseId": "toolu_delegate", "description": "sleep then finish", "prompt": "Run the command.", "background": true,
 	})
-	waitUntil(t, func() bool { _, err := os.Stat(filepath.Join(s.execDir, ".started")); return err == nil },
-		"the Codex SubAgent never started its command")
+	awaitCodexCommandStarted(t, s, stderrLog)
 	time.Sleep(2 * time.Second)
 
 	markSessionKeepsWork(s.job.SessionID)

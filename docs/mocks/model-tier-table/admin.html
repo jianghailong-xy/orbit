@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Admin · Model tiers</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/settings/Settings.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Table.css">
+<style>
+  /* Board-local classes carry the ma- prefix: index.css and Settings.css have bare short class names. */
+  body { background: #eef0f4; margin: 0; padding: 28px; font-family: Inter, "Noto Sans SC", sans-serif; color: var(--text-1); }
+  .ma-board { width: 1740px; }
+  .ma-title { font-size: 22px; font-weight: 750; margin: 0 0 4px; }
+  .ma-sub { font-size: 13px; color: var(--text-2); margin: 0 0 20px; }
+  section.b-part { background: #fff; border: 1px solid #dde0e6; border-radius: 12px; padding: 18px 22px 22px; }
+  section.b-part + section.b-part { margin-top: 22px; }
+  .ma-h2 { font-size: 16px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .ma-n { width: 22px; height: 22px; border-radius: 50%; background: var(--text-1); color: #fff; font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .ma-lead { font-size: 12.5px; color: var(--text-2); margin: 0 0 14px; line-height: 1.6; }
+  .ma-code { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; background: var(--fill-inset);
+    border-radius: 4px; padding: 0 4px; }
+  .ma-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; }
+  .ma-win { border: 1px solid #cfd3da; border-radius: 10px; overflow: hidden; box-shadow: 0 6px 24px rgba(20, 30, 50, .08); position: relative; }
+  .ma-win .settings-shell { height: auto; }
+  .ma-win .settings-nav { flex-basis: 220px; }
+  .ma-win .settings-column { max-width: 1160px; padding: 28px 24px 32px; }
+  .ma-ico { width: 16px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .ma-notes { margin: 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.6; }
+  .ma-notes li { display: flex; gap: 8px; }
+  .ma-notes li + li { margin-top: 10px; }
+  .ma-mk { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px;
+    font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px #fff; z-index: 3; }
+  .ma-mk.in { background: var(--brand); }
+  .ma-tier { display: inline-block; min-width: 44px; text-align: center; border-radius: 6px; padding: 0 5px; font-size: 11.5px; font-weight: 650; line-height: 19px; }
+  .ma-tier.s { background: #e8f3ff; color: #1f5fae; }
+  .ma-tier.l { background: #f3ecff; color: #6a3fc0; }
+  .ma-tier.off { color: var(--text-4); background: none; font-weight: 400; }
+  .ma-ids { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ma-chip { font-size: 11.5px; padding: 0 7px; border-radius: 10px; line-height: 19px; border: 1px solid var(--border); background: var(--bg-raised); white-space: nowrap; }
+  .ma-chip.mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11px; }
+  .ma-chip.inh { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+  .ma-chip.good { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+  .ma-chip.off { color: var(--text-3); background: var(--fill-inset); border-color: transparent; }
+  .ma-src { font-size: 12px; color: var(--text-2); }
+  .ma-src small { display: block; color: var(--text-3); font-size: 11px; }
+  .ma-handle { color: var(--text-4); cursor: grab; width: 14px; }
+  .ma-dots { color: var(--text-3); text-align: right; }
+  .ma-win .orbit-table td, .ma-win .orbit-table th { padding-top: 7px; padding-bottom: 7px; vertical-align: middle; }
+  .ma-win .orbit-table tr.ma-inh td { background: #fffaf0; }
+  .ma-win .orbit-table tr.ma-new td { background: #f2f8ff; }
+  .ma-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-raised); font: inherit; font-size: 13px; color: var(--text-1); }
+  .ma-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .ma-btn.sm { height: 24px; padding: 0 9px; font-size: 12px; }
+  /* dialog */
+  .ma-scrim { background: rgba(15, 20, 30, .32); padding: 34px 0; display: flex; justify-content: center; }
+  .ma-dlg { width: 560px; background: var(--bg-raised); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, .25); padding: 20px 22px 18px; position: relative; }
+  .ma-dlg h3 { margin: 0 0 14px; font-size: 16px; }
+  .ma-field { margin-bottom: 14px; }
+  .ma-field label { display: block; font-size: 12.5px; font-weight: 650; margin-bottom: 5px; }
+  .ma-field .hint { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+  .ma-input { border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px; font-size: 13px; background: var(--bg-base); min-height: 20px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .ma-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ma-tbox { border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 12.5px; }
+  .ma-tbox.on { border-color: var(--brand); background: var(--brand-tint); }
+  .ma-tbox b { display: flex; align-items: center; gap: 6px; }
+  .ma-check { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--text-4); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; }
+  .ma-tbox.on .ma-check { background: var(--brand); border-color: var(--brand); }
+  .ma-sel { margin-top: 5px; border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font-size: 12px; background: var(--bg-raised); display: flex; justify-content: space-between; }
+  .ma-tbox:not(.on) .ma-sel { color: var(--text-4); }
+  .ma-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  /* data / api */
+  .ma-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .ma-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg-raised); font-size: 12.5px; line-height: 1.6; }
+  .ma-box h4 { margin: 0 0 8px; font-size: 13.5px; }
+  .ma-box pre { margin: 0; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+  ol.ma-ol { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.8; }
+</style>
+</head>
+<body>
+<div class="ma-board">
+  <h1 class="ma-title">Admin → Model tiers：档位表进数据库，在 Admin 里配置</h1>
+  <p class="ma-sub">设计稿 2026-12-02 · 接 board.html（按模型定档）· 你 12-02 定了：A2 后继紧跟前一版、B1 Kimi K3 作替补、每日任务直接写表 · 页面文案英文</p>
+
+  <section class="b-part" id="part-1">
+    <h2 class="ma-h2"><span class="ma-n">1</span>Admin → Model tiers（整台服务器一张表）</h2>
+    <p class="ma-lead">从初始的 14 行开始（迁移里写入）。每个人在 Providers 里给自己定的档仍然优先，这张表是没人定档时的默认。</p>
+    <div class="ma-grid">
+      <div class="ma-win">
+        <span class="ma-mk" data-for="#mk-nav" data-side="right">1</span>
+        <span class="ma-mk" data-for="#mk-add">2</span>
+        <span class="ma-mk" data-for="#mk-handle">3</span>
+        <span class="ma-mk" data-for="#mk-tier">4</span>
+        <span class="ma-mk" data-for="#mk-ids">5</span>
+        <span class="ma-mk" data-for="#mk-now">6</span>
+        <div class="settings-shell">
+          <nav class="settings-nav" aria-label="Admin">
+            <button type="button" class="settings-back"><span>‹</span><span>Back to Orbit</span></button>
+            <h1 class="settings-title">Admin</h1>
+            <div class="settings-nav-groups">
+              <div class="settings-nav-group"><div class="settings-nav-heading">Accounts</div>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">👥</span><span class="settings-nav-label">Users</span><span class="settings-nav-meta">6</span></a>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">↪</span><span class="settings-nav-label">Sign-in</span></a></div>
+              <div class="settings-nav-group"><div class="settings-nav-heading">Server</div>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">✉</span><span class="settings-nav-label">Email</span></a>
+                <a class="settings-nav-row active" id="mk-nav"><span class="settings-nav-icon ma-ico">▤</span><span class="settings-nav-label">Model tiers</span><span class="settings-nav-meta">14</span></a>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">?</span><span class="settings-nav-label">Help feedback</span></a></div>
+              <div class="settings-nav-group"><div class="settings-nav-heading">Integrations</div>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">⚙</span><span class="settings-nav-label">Feishu bots</span></a>
+                <a class="settings-nav-row"><span class="settings-nav-icon ma-ico">⌥</span><span class="settings-nav-label">GitHub App</span></a></div>
+            </div>
+          </nav>
+          <main class="settings-main"><div class="settings-column"><div class="settings-page">
+            <header class="settings-header"><div class="settings-header-text">
+              <h1 class="settings-header-title">Model tiers</h1>
+              <p class="settings-header-description">Which model routing picks for each task size. Within a size, models higher in the list go first. A person’s own tiers in Providers come before this table.</p>
+            </div><div class="settings-header-action"><button class="ma-btn primary" id="mk-add">+ Add model</button></div></header>
+            <section class="settings-section">
+              <div class="settings-section-head"><h2 class="settings-section-title">Models</h2></div>
+              <div class="orbit-table-frame"><table class="orbit-table" aria-label="Models">
+                <thead><tr><th></th><th>Model</th><th id="mk-tier">S</th><th>M</th><th>L</th><th>XL</th><th id="mk-ids">IDs</th><th>Measured</th><th>Added by</th><th></th></tr></thead>
+                <tbody>
+                  <tr><td class="ma-handle" id="mk-handle">⠿</td><td>Claude Sonnet 5.5</td><td><span class="ma-tier s">low</span></td><td><span class="ma-tier s">medium</span></td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier off">—</span></td><td><div class="ma-ids"><span class="ma-chip mono">claude-sonnet-5-5</span></div></td><td class="ma-src">—</td><td class="ma-src">Initial table</td><td class="ma-dots">⋯</td></tr>
+                  <tr><td class="ma-handle">⠿</td><td>Claude Fable 5.2</td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier l">high</span></td><td><span class="ma-tier l">max</span></td><td><div class="ma-ids"><span class="ma-chip mono">claude-fable-5-2</span></div></td><td class="ma-src">Nov 21</td><td class="ma-src">Initial table</td><td class="ma-dots">⋯</td></tr>
+                  <tr><td class="ma-handle">⠿</td><td>Claude Opus 5.5</td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier l">high</span></td><td><span class="ma-tier l">max</span></td><td><div class="ma-ids"><span class="ma-chip mono">claude-opus-5-5</span></div></td><td class="ma-src">—</td><td class="ma-src">Initial table</td><td class="ma-dots">⋯</td></tr>
+                  <tr><td class="ma-handle">⠿</td><td>Kimi K3</td><td><span class="ma-tier s">low</span></td><td><span class="ma-tier s">high</span></td><td><span class="ma-tier l">high</span></td><td><span class="ma-tier l">max</span></td><td><div class="ma-ids"><span class="ma-chip mono">kimi-k3</span><span class="ma-chip mono">kimi-code/k3</span></div></td><td class="ma-src">—</td><td class="ma-src">Initial table</td><td class="ma-dots">⋯</td></tr>
+                  <tr><td class="ma-handle">⠿</td><td>GPT-5.6 Sol</td><td><span class="ma-tier s">low</span></td><td><span class="ma-tier s">medium</span></td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier off">—</span></td><td><div class="ma-ids"><span class="ma-chip mono">gpt-5.6-sol</span></div></td><td class="ma-src">Nov 21</td><td class="ma-src">Initial table</td><td class="ma-dots">⋯</td></tr>
+                  <tr class="ma-new"><td class="ma-handle">⠿</td><td>GPT-6.2 Astra</td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier off">—</span></td><td><span class="ma-tier l">high</span></td><td><span class="ma-tier l">max</span></td><td><div class="ma-ids"><span class="ma-chip mono">gpt-6.2-astra</span></div></td><td class="ma-src">Not measured</td><td class="ma-src">Daily new-model check<small>Dec 3 · openai.com/…</small></td><td class="ma-dots">⋯</td></tr>
+                  <tr><td colspan="10" style="color: var(--text-3); font-size: 12px">… 9 more</td></tr>
+                </tbody>
+              </table></div>
+            </section>
+            <section class="settings-section">
+              <div class="settings-section-head"><h2 class="settings-section-title" id="mk-now">On this server now</h2></div>
+              <p class="settings-section-description">Model IDs the runners and providers offer today, and the row each one uses. Inherited IDs go just before the model they inherit from.</p>
+              <div class="orbit-table-frame"><table class="orbit-table" aria-label="On this server now">
+                <thead><tr><th>ID</th><th>Offered by</th><th>Uses</th><th></th></tr></thead>
+                <tbody>
+                  <tr class="ma-inh"><td><span class="ma-chip mono">gpt-6.2-sol</span></td><td class="ma-src">Codex, codex-pool</td><td><span class="ma-chip inh">Inherits GPT-5.6 Sol · Not measured</span></td><td><button class="ma-btn sm">Add as model</button></td></tr>
+                  <tr><td><span class="ma-chip mono">opencode/deepseek-v4.1-flash-free</span></td><td class="ma-src">OpenCode</td><td><span class="ma-chip off">No tier</span></td><td><button class="ma-btn sm">Add as model</button></td></tr>
+                  <tr><td><span class="ma-chip mono">gemini-4-hydrogen</span></td><td class="ma-src">Antigravity, gemini</td><td><span class="ma-chip off">No tier</span></td><td><button class="ma-btn sm">Add as model</button></td></tr>
+                  <tr><td><span class="ma-chip mono">["deepseek-official","deepseek-flash"]</span></td><td class="ma-src">DeepSeek Harness</td><td><span class="ma-chip good">DeepSeek Flash</span></td><td></td></tr>
+                </tbody>
+              </table></div>
+            </section>
+          </div></div></main>
+        </div>
+      </div>
+      <ol class="ma-notes">
+        <li><span class="ma-n">1</span><span>Admin 的 <b>Server</b> 组多一页 <b>Model tiers</b>，旁边是行数。只有 admin 能看能改，和 Users、Email 同一道门（<span class="ma-code">AdminRoleGuard</span>）。</span></li>
+        <li><span class="ma-n">2</span><span><b>+ Add model</b> 打开编辑框（③）。</span></li>
+        <li><span class="ma-n">3</span><span>拖 <b>⠿</b> 改顺序：同一档里越靠上越先选。顺序是整张表一个，不分档。</span></li>
+        <li><span class="ma-n">4</span><span>每档一格：写的是该档用的 effort，<b>—</b> 是不进这一档。</span></li>
+        <li><span class="ma-n">5</span><span><b>IDs</b> 是这个模型在各引擎、各 key 上的写法；匹配时去掉前缀、变体、大小写，<span class="ma-code">5.5</span> = <span class="ma-code">5-5</span>。<b>Added by</b> 记来源：初始表、某个 admin、每日新模型任务（带来源链接）。蓝色行是每日任务刚加的。</span></li>
+        <li><span class="ma-n">6</span><span><b>On this server now</b>：今天目录里每个 id 用到哪一行，沿用的（黄色）和没档的都能一键 <b>Add as model</b>，预填 id。只显示，不改路由。</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-2">
+    <h2 class="ma-h2"><span class="ma-n">2</span>编辑一行（Add model / ⋯ → Edit）</h2>
+    <p class="ma-lead">⋯ 菜单另有 Delete（确认后删除，路由立刻不再用它）。保存后对之后的路由生效，已经在跑的不受影响。</p>
+    <div class="ma-grid">
+      <div class="ma-win"><div class="ma-scrim"><div class="ma-dlg" role="dialog">
+        <span class="ma-mk" style="left: -11px; top: 62px">1</span>
+        <span class="ma-mk" style="left: -11px; top: 138px">2</span>
+        <span class="ma-mk" style="left: -11px; top: 236px">3</span>
+        <span class="ma-mk" style="left: -11px; top: 354px">4</span>
+        <h3>Edit model</h3>
+        <div class="ma-field"><label>Name</label><div class="ma-input">Kimi K3</div></div>
+        <div class="ma-field"><label>IDs</label><div class="ma-input"><span class="ma-chip mono">kimi-k3 ×</span><span class="ma-chip mono">kimi-code/k3 ×</span><span style="color: var(--text-4); font-size: 12.5px">Add an ID…</span></div>
+          <div class="hint">Every spelling of this model on any engine or key. Case, a vendor/ prefix and a [variant] are ignored when matching.</div></div>
+        <div class="ma-field"><label>Sizes</label><div class="ma-tiers">
+          <div class="ma-tbox on"><b><span class="ma-check">✓</span>S</b><div class="ma-sel"><span>low</span><span>▾</span></div></div>
+          <div class="ma-tbox on"><b><span class="ma-check">✓</span>M</b><div class="ma-sel"><span>high</span><span>▾</span></div></div>
+          <div class="ma-tbox on"><b><span class="ma-check">✓</span>L</b><div class="ma-sel"><span>high</span><span>▾</span></div></div>
+          <div class="ma-tbox on"><b><span class="ma-check">✓</span>XL</b><div class="ma-sel"><span>max</span><span>▾</span></div></div>
+        </div><div class="hint">The effort each size asks for. A model that can’t run that effort runs the nearest one below it.</div></div>
+        <div class="ma-field"><label>Measured</label><div class="ma-input">Not measured <span style="margin-left: auto; color: var(--text-3)">▾</span></div>
+          <div class="hint">The date it was tested against the size benchmarks, if it was.</div></div>
+        <div class="ma-foot"><button class="ma-btn">Cancel</button><button class="ma-btn primary">Save</button></div>
+      </div></div></div>
+      <ol class="ma-notes">
+        <li><span class="ma-n">1</span><span><b>Name</b>：给人看的名字，表里和 Providers 的 Tier 列都用它（「Inherits Kimi K3」）。</span></li>
+        <li><span class="ma-n">2</span><span><b>IDs</b>：一个 id 只能属于一行；保存时若另一行已有同一个 key，拒绝并说出是哪一行。</span></li>
+        <li><span class="ma-n">3</span><span><b>Sizes</b>：勾上哪档就进哪档，每档选 effort（minimal → max）。至少勾一档。</span></li>
+        <li><span class="ma-n">4</span><span><b>Measured</b>：测评日期或 Not measured。只记录，不改变排序——顺序由你拖。</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-3">
+    <h2 class="ma-h2"><span class="ma-n">3</span>数据、接口和每日任务</h2>
+    <div class="ma-cols">
+      <div class="ma-box"><h4>表 <span class="ma-code">model_tier</span></h4>
+<pre>id           uuid  pk
+position     int   unique   -- 顺序
+name         text           -- 'Kimi K3'
+ids          text[]         -- 原样保存
+rule_keys    text[] unique* -- modelRuleKey(ids)
+tiers        jsonb          -- {"S":"low","M":"high",…}
+measured_on  date null
+added_by     text           -- initial | admin | schedule
+added_by_id  uuid null      -- 哪个 admin / 哪个定时任务
+source_url   text null
+updated_at   timestamptz</pre>
+        <p style="margin: 8px 0 0">* 跨行唯一由服务端检查。迁移写入初始 14 行（board.html ②）。代码里不再有档位表。</p></div>
+      <div class="ma-box"><h4>接口（admin，同 Users 的门）</h4>
+<pre>GET    /admin/model-tiers        表 + On this server now
+POST   /admin/model-tiers        加一行
+PATCH  /admin/model-tiers/:id    改一行
+DELETE /admin/model-tiers/:id    删一行
+PUT    /admin/model-tiers/order  新顺序（全部 id）</pre>
+        <p style="margin: 8px 0 0">路由每次读表的内存副本；写入后立刻刷新。多台 apiserver 时，各自短时间（约 30 s）重读一次。</p></div>
+      <div class="ma-box"><h4>每日新模型任务：直接写表</h4>
+        <p style="margin: 0 0 6px">Admin 接口不接受 PAT（<span class="ma-code">PatForbidden('ADMIN')</span>），定时任务的会话也不是浏览器登录。所以给它一个专门的 MCP 工具 <span class="ma-code">model_tier_add</span>：</p>
+        <ul style="margin: 0; padding-left: 18px">
+          <li>只在定时任务的 owner 是 admin 时可用；</li>
+          <li>只能<b>加</b>行（不改、不删、不调顺序已有行），记 <span class="ma-code">added_by = schedule</span>、来源链接、Not measured；</li>
+          <li>新行放在表的最后（同一档里最后才选）。</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-4">
+    <h2 class="ma-h2"><span class="ma-n">4</span>落地（按代价排）</h2>
+    <ol class="ma-ol">
+      <li>数据库：<span class="ma-code">model_tier</span> 表 + 迁移写入初始 14 行。</li>
+      <li>apiserver 路由：读表（内存副本），匹配 id 和后继（A2：后继紧跟前一版之前；B1：K3 一行四档），替换 <span class="ma-code">MODEL_FAMILY_TIERS</span>、<span class="ma-code">DEFAULT_MODEL_TIER_TABLE</span> 等；spec 跟着改。</li>
+      <li>Admin 接口和 <span class="ma-code">model_tier_add</span> MCP 工具（runner 的工具目录 + 服务端）。</li>
+      <li>web：Admin → Model tiers 页（表、拖动排序、编辑框、On this server now）。</li>
+      <li>Tier 列 <span class="ma-code">inheritedFrom</span>：web、Mac、Android。</li>
+      <li>文档和每日任务的 prompt（改用 <span class="ma-code">model_tier_add</span>），再提交定时任务卡片。</li>
+    </ol>
+  </section>
+</div>
+<script>
+// Each marker sits just left of its target's top-left corner, measured after layout.
+window.drawMarks = () => {
+  for (const mk of document.querySelectorAll('.ma-mk[data-for]')) {
+    const win = mk.closest('.ma-win').getBoundingClientRect();
+    const box = document.querySelector(mk.dataset.for).getBoundingClientRect();
+    mk.style.left = `${mk.dataset.side === 'right' ? box.right - win.left + 4 : box.left - win.left - 26}px`;
+    mk.style.top = `${box.top - win.top + box.height / 2 - 11}px`;
+  }
+};
+</script>
+</body>
+</html>

@@ -5,11 +5,11 @@ import test from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -21,6 +21,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { TASK_RUN_TRIGGER } from './task-run-identity';
 import { TASK_RUN_ACTION } from './task-run-receipt';
 import { TasksService } from './tasks.service';
+import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 /**
  * A reconcile pass must not report — or pay for — a dispatch it only replayed.
@@ -116,12 +117,11 @@ async function project(
   db: PrismaClient,
   ids: World,
   label: string,
-  coordinatorEnabled: boolean,
 ): Promise<string> {
   const projectId = randomUUID();
   await db.project.create({
     data: {
-      id: projectId, ownerId: ids.ownerId, title: label, coordinatorEnabled,
+      id: projectId, ownerId: ids.ownerId, title: label,
       maxConcurrentTasks: 3,
       // Started: only a started, unpaused project moves by itself (project-pause-dispatch.ts).
       startedAt: new Date(),
@@ -156,7 +156,7 @@ const workRuns = (db: PrismaClient, taskId: string) =>
   db.session.findMany({
     where: { taskId, startsTaskWork: true },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, status: true, dispatchOrigin: true },
+    select: { id: true, ...WORD_SELECT, dispatchOrigin: true },
   });
 
 /** WHICH MOMENT a task is at, straight off the row the trigger writes. */
@@ -255,7 +255,7 @@ test('an auto-run whose session was CANCELLED is not replayed by the next reconc
     // The typical production shape (34MzF6KKYFp47FGmRTrFP): an independent task under a coordinated
     // project. Created a day apart because the independent scan dispatches oldest first, and which
     // of the two gets the one slot is the comparison this case turns on.
-    const projectId = await project(s.db, ids, 'replay-cancelled', true);
+    const projectId = await project(s.db, ids, 'replay-cancelled');
     const stopped = await seedTask(s.db, ids, projectId, 'stopped', {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
     });
@@ -284,7 +284,7 @@ test('an auto-run whose session was CANCELLED is not replayed by the next reconc
     // A person stops the run: the task list's Stop, which cancels through SessionsService.
     assert.equal((await s.tasks.batchStop(ids.ownerId, [stopped])).stopped, 1);
     assert.equal(
-      (await s.db.session.findUniqueOrThrow({ where: { id: run.id } })).status,
+      wordOf((await s.db.session.findUniqueOrThrow({ where: { id: run.id } }))),
       RunStatus.CANCELLED,
     );
 
@@ -334,7 +334,7 @@ test('the dependency scan stops offering a task whose moment\'s run was filed aw
   try {
     const ids = await world(s.db, 'replay-filed');
     // The other five production tasks: a DONE prerequisite, in a project with no coordinator.
-    const legacy = await project(s.db, ids, 'replay-filed-legacy', false);
+    const legacy = await project(s.db, ids, 'replay-filed-legacy');
     const prerequisite = await seedTask(s.db, ids, legacy, 'prerequisite', {
       status: TaskStatus.DONE, autoRunWhenReady: false,
     });
@@ -342,7 +342,7 @@ test('the dependency scan stops offering a task whose moment\'s run was filed aw
     await s.db.taskDependency.create({ data: { taskId: filed, dependsOnTaskId: prerequisite } });
     // The task the slot should go to instead. Independent and under a coordinated project, so the
     // sweep reaches it only after the dependency scan's rows: a replay, if there is one, comes first.
-    const coordinated = await project(s.db, ids, 'replay-filed-coordinated', true);
+    const coordinated = await project(s.db, ids, 'replay-filed-coordinated');
     const waiting = await seedTask(s.db, ids, coordinated, 'waiting');
 
     const first = await sweep(s);
@@ -360,9 +360,9 @@ test('the dependency scan stops offering a task whose moment\'s run was filed aw
     // does not retry (task-auto-run-retry-after-run-ended.pg.spec.ts covers the failed run).
     await s.sessions.complete(ids.ownerId, run.id);
     const ended = await s.db.session.findUniqueOrThrow({
-      where: { id: run.id }, select: { status: true, endReason: true, completedAt: true },
+      where: { id: run.id }, select: { ...WORD_SELECT, endReason: true, completedAt: true },
     });
-    assert.equal(ended.status, RunStatus.CANCELLED);
+    assert.equal(wordOf(ended), RunStatus.CANCELLED);
     assert.equal(ended.endReason, 'completed');
     assert.ok(ended.completedAt, 'Complete did not file the run');
     assert.equal(

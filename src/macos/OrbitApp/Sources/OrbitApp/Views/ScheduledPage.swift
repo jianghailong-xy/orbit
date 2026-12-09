@@ -129,6 +129,27 @@ extension ScheduleDisplay.TagTone {
     }
 }
 
+/// A schedule row's last run (docs/mocks/schedule-last-run ②④): a dot and the result in the run's tone, then why.
+/// "● Last run yesterday 10:00 · Changed · Bumped claude-code to 2.1.310"; one line, the tail gives way.
+struct ScheduleLastRunText: View {
+    let line: ScheduleDisplay.LastRunLine
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 5) {
+            Circle().fill(line.tone == .mute ? Color.secondary.opacity(0.5) : line.tone.color)
+                .frame(width: 6, height: 6)
+            (Text(line.when + SC.separator)
+             + Text(line.state).fontWeight(.semibold).foregroundColor(line.tone.color)
+             + Text(line.detail.map { SC.separator + $0 } ?? ""))
+                .truncationMode(.tail)
+        }
+        .font(.orbitLabel)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityIdentifier("schedule-row-last-run")
+    }
+}
+
 /// "02:00": a row's time column, 24-hour, in the viewer's zone.
 func scheduleClock(_ iso: String?) -> String {
     guard let iso, let at = ScheduleDisplay.parse(iso) else { return "" }
@@ -141,14 +162,22 @@ struct ScheduleRowModel: Identifiable {
     let circle: ScheduleDisplay.CircleView
     let title: String
     let line: String
+    /// The planned end, on its own line so the row's line never cuts it off.
+    var end: String? = nil
+    /// How the schedule's last run went; nil on a run's own row, a draft's, or one that never ran.
+    var last: ScheduleDisplay.LastRunLine? = nil
     let repeats: Bool
     let time: String
     let draft: Bool
     let paused: Bool
     /// The schedule this row opens, for the Mac's selected row; nil for a draft.
     var scheduleID: String? = nil
+    /// The run a run's (or a missed streak's) row stands for: the Mac tints that row when it was clicked.
+    var runID: String? = nil
     /// A condition's row: the newest reading and its age, where a timed row shows its time (board ④ ②).
     var reading: ConditionDisplay.RowReading? = nil
+    /// What the row stands for: its swipes and long-press menu act on it.
+    let kind: ScheduleRowKind
     let open: () -> Void
 }
 
@@ -159,7 +188,20 @@ enum ScheduleTimelineRows {
     static func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel, now: Date,
                      wide: Bool, openTask: @escaping (String) -> Void = { _ in }) -> [ScheduleRowModel] {
         let runs = scheduled.timelineRuns
-        return group.items.map { item -> ScheduleRowModel in
+        return ScheduleDisplay.collapseMissedItems(group.items).map { entry -> ScheduleRowModel in
+            guard case .item(let item) = entry else {
+                // A streak of missed slots is one faint row: "4 slots missed, 01:00–04:00".
+                guard case .missed(let s, let missedRuns, let at) = entry, let first = missedRuns.first else { fatalError() }
+                return ScheduleRowModel(
+                    id: "\(group.id)-missed-\(first.id)",
+                    circle: ScheduleDisplay.runCircle(state: first.state, newFinding: false),
+                    title: s.title,
+                    line: ScheduleDisplay.missedText(missedRuns, timezone: scheduled.timezone),
+                    repeats: false, time: scheduleClock(at), draft: false, paused: wide,
+                    scheduleID: wide ? nil : s.id, runID: first.id,
+                    kind: .run(s, first),
+                    open: { Self.select(s.id, scheduled, run: first.id) })
+            }
             switch item {
             case .task(let t):
                 return ScheduleRowModel(
@@ -168,6 +210,7 @@ enum ScheduleTimelineRows {
                     title: t.title, line: ConditionDisplay.taskRowLine(t), repeats: false, time: "",
                     draft: false, paused: false,
                     reading: t.condition.cantRead ? nil : ConditionDisplay.rowReading(t.condition, now: now),
+                    kind: .task(t.id),
                     open: { openTask(t.id) })
             case .draft(let card, let at):
                 let rule = card.when?.rule ?? .daily(time: "")
@@ -183,6 +226,7 @@ enum ScheduleTimelineRows {
                                                        accessLevel: accessLevel, state: "ACTIVE", heldReason: nil,
                                                        draft: true),
                     repeats: ScheduleDisplay.ruleRepeats(rule), time: scheduleClock(at), draft: true, paused: false,
+                    kind: .draft(card),
                     open: {
                         scheduled.inspectedID = nil
                         scheduled.draftPanel = ScheduledModel.DraftPanel(sessionID: card.askedBySessionId ?? card.id,
@@ -215,8 +259,9 @@ enum ScheduleTimelineRows {
                     line: line,
                     repeats: underWay && ScheduleDisplay.ruleRepeats(s.rule), time: scheduleClock(run.plannedAt),
                     // A past run is drawn faint, as the web's `is-past` row.
-                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id,
-                    open: { Self.select(s.id, scheduled) })
+                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
+                    kind: .run(s, run),
+                    open: { Self.select(s.id, scheduled, run: run.id) })
             case .schedule(let s, let at):
                 let inPaused = group.key == .paused
                 // A failing schedule is tagged on its own row on the day of its next run (owner 2026-11-19), with
@@ -224,6 +269,7 @@ enum ScheduleTimelineRows {
                 let circle = ScheduleDisplay.scheduleCircle(s, runs: runs)
                 let time = inPaused ? "" : scheduleClock(at)
                 let pausedAt = s.pausedAt.flatMap(ScheduleDisplay.parse) ?? Self.pausedAt(scheduled.detail(s.id))
+                let last = ScheduleDisplay.lastRunLine(s, now: now, timezone: scheduled.timezone, phone: !wide)
                 if case .when = s.rule {
                     // A WHEN rule (condition-triggers board ④): "↻ When raw used above 90% · HPC", a gauge, and the
                     // newest reading with its age where a timed row has its time; "Can't read" at the head of its group.
@@ -234,9 +280,10 @@ enum ScheduleTimelineRows {
                     return ScheduleRowModel(
                         id: "\(group.id)-\(item.id)",
                         circle: circle,
-                        title: s.title, line: parts.joined(separator: SC.separator), repeats: true,
+                        title: s.title, line: parts.joined(separator: SC.separator), last: last, repeats: true,
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
+                        kind: .schedule(s),
                         open: { Self.select(s.id, scheduled) })
                 }
                 return ScheduleRowModel(
@@ -251,17 +298,22 @@ enum ScheduleTimelineRows {
                                                        accessLevel: s.accessLevel, state: s.state,
                                                        heldReason: s.heldReason, pausedAt: pausedAt,
                                                        timezone: scheduled.timezone),
+                    end: ScheduleDisplay.endText(s, now: now, timezone: scheduled.timezone),
+                    last: last,
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
                     scheduleID: s.id,
+                    kind: .schedule(s),
                     open: { Self.select(s.id, scheduled) })
             }
         }
     }
 
     @MainActor
-    private static func select(_ id: String, _ scheduled: ScheduledModel) {
+    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil) {
         scheduled.draftPanel = nil
+        scheduled.changeDraft = nil
         scheduled.inspectedID = id
+        scheduled.inspectedRunID = run
     }
 
     /// When a schedule was paused: its newest revision that paused it.
@@ -276,6 +328,15 @@ struct ScheduledPage: View {
     @State private var typed = ""
     @State private var asking = false
     @State private var chosenWorkspace: String?
+    /// The schedule a row's swipe or menu asked to delete, and the run it asked to stop, while the question is up.
+    @State private var deleting: ScheduleView?
+    @State private var stopping: ScheduleRunView?
+    /// The schedule a row's menu asked to rename, and the alert's text.
+    @State private var renaming: ScheduleView?
+    @State private var renameDraft = ""
+    /// The round swipe buttons need the compact list (as the session list's do); a regular-width one keeps the system's.
+    @Environment(\.horizontalSizeClass) private var hSize
+    @State private var rowSwipe = RowSwipeState()
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -308,10 +369,14 @@ struct ScheduledPage: View {
                             .multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
+                case .waiting(let item):
+                    ScheduleWaitingCardView(item: item).listRowSeparator(.hidden)
+                case .condition(let item):
+                    ConditionWaitingCardView(item: item).listRowSeparator(.hidden)
                 case .group(let group):
                     groupHeader(group).listRowSeparator(.hidden)
                 case .item(let item):
-                    rowView(item)
+                    rowView(item, scheduled)
                 case .quickAdd:
                     quickAdd(scheduled).listRowSeparator(.hidden)
                 case .error(let text):
@@ -322,15 +387,32 @@ struct ScheduledPage: View {
         .listStyle(.plain)
         .softTopEdgeEffect()
         .environment(\.defaultMinListRowHeight, 0)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("More")
+        .rowSwipeList(rowSwipe)
+        // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
+        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
+                           isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                           presenting: deleting) { schedule in
+            Button(SC.DeleteConfirm.confirm, role: .destructive) {
+                Task { @MainActor in await scheduled.delete(schedule.id) }
             }
+            Button(SC.DeleteConfirm.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(SC.DeleteConfirm.body)
+        }
+        .orbitConfirmation({ _ in SC.StopConfirm.title },
+                           isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
+                           presenting: stopping) { run in
+            Button(SC.StopConfirm.confirm, role: .destructive) {
+                Task { @MainActor in await scheduled.stop(runID: run.id, scheduleID: run.scheduleId) }
+            }
+            Button(SC.StopConfirm.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(SC.StopConfirm.body)
+        }
+        .scheduleRenameAlert($renaming, draft: $renameDraft)
+        .toolbar {
+            // The chat (board scheduled-chat 01 part 4 ①): a sheet on a phone, the third column on a wide iPad.
+            ToolbarItem(placement: .topBarTrailing) { ScheduledChatButton() }
         }
         .task {
             await scheduled.load()
@@ -340,7 +422,7 @@ struct ScheduledPage: View {
             }
         }
         .sheet(isPresented: Binding(get: { scheduled.inspectedID != nil },
-                                    set: { if !$0 { scheduled.inspectedID = nil } })) {
+                                    set: { if !$0 { scheduled.inspectedID = nil; scheduled.inspectedFromChat = false } })) {
             if let id = scheduled.inspectedID {
                 ScheduleDetailPanel(scheduleID: id)
                     .presentationDetents([.large])
@@ -352,6 +434,10 @@ struct ScheduledPage: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        // The draft change conversation (board 03-change ② 3): a page of its own, back to Scheduled.
+        .fullScreenCover(item: $scheduled.changeDraft) { draft in
+            ScheduleChangePage(scheduleID: draft.scheduleID)
+        }
     }
 
     /// The page's rows, in order: the head, then the empty page's lead and examples, or each group's header and
@@ -360,6 +446,8 @@ struct ScheduledPage: View {
         case header
         case lead
         case example(String)
+        case waiting(ScheduleWaitingItem)
+        case condition(ConditionWaitingItem)
         case group(ScheduleDisplay.TimelineGroup)
         case item(ScheduleRowModel)
         case quickAdd
@@ -370,6 +458,8 @@ struct ScheduledPage: View {
             case .header: return "header"
             case .lead: return "lead"
             case .example(let text): return "example-\(text)"
+            case .waiting(let item): return "waiting-\(item.id)"
+            case .condition(let item): return "condition-\(item.id)"
             case .group(let group): return "group-\(group.id)"
             case .item(let row): return row.id
             case .quickAdd: return "quick-add"
@@ -381,6 +471,12 @@ struct ScheduledPage: View {
     private func pageRows(_ scheduled: ScheduledModel, groups: [ScheduleDisplay.TimelineGroup],
                           now: Date) -> [PageRow] {
         var out: [PageRow] = [.header]
+        // A condition's items (the can't-read card and the 30-day question, condition-triggers board ⑥ ①) and a
+        // scheduled task's (failed, held, a run's approval, a run asking for more), whole, under the head: each answers
+        // at its own door. There is no Waiting on you sheet (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16);
+        // the run's session draws its own.
+        out += (model.ownerRequests?.conditionItems ?? []).map(PageRow.condition)
+        out += (model.ownerRequests?.scheduleItems ?? []).map(PageRow.waiting)
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
         if empty {
@@ -450,8 +546,8 @@ struct ScheduledPage: View {
                                   openTask: { id in model.route(to: .task(id)) })
     }
 
-    private func rowView(_ row: ScheduleRowModel) -> some View {
-        Button(action: row.open) {
+    private func rowView(_ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> some View {
+        swipeable(Button(action: row.open) {
             HStack(alignment: .top, spacing: 12) {
                 ScheduleCircleGlyph(view: row.circle).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
@@ -489,6 +585,11 @@ struct ScheduledPage: View {
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // The planned end on its own line: "until 23:00 today · 3 runs left" is never the part cut off.
+                    if let end = row.end {
+                        Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
+                    }
+                    if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
             .padding(.vertical, 4)
@@ -496,7 +597,45 @@ struct ScheduledPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("schedule-row")
+        .accessibilityIdentifier("schedule-row"), row, scheduled)
+    }
+
+    /// The row's swipes and long-press menu, by its kind (`ScheduleRowActions`), on the row the List hosts: a
+    /// `Button` does not pass them up from its label. iOS 26's compact list draws the session list's round buttons;
+    /// elsewhere the system's.
+    @ViewBuilder
+    private func swipeable<V: View>(_ content: V, _ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> some View {
+        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled,
+                                         askRename: { s in
+                                             // Seeded in the action that presents the alert (SessionRenameAlert).
+                                             renameDraft = s.title
+                                             renaming = s
+                                         },
+                                         askDelete: { deleting = $0 }, askStop: { stopping = $0 },
+                                         openTask: { id in model.route(to: .task(id)) })
+        if #available(iOS 26.0, *), hSize == .compact, !(actions.leading.isEmpty && actions.trailing.isEmpty) {
+            content
+                .contextMenu { actions.menuContent }
+                .circleSwipeActions(id: row.id, leading: actions.leading, trailing: actions.trailing,
+                                    leadingFullSwipe: actions.leadingFullSwipe)
+        } else {
+            content
+                .swipeActions(edge: .leading, allowsFullSwipe: actions.leadingFullSwipe) {
+                    ForEach(actions.leading) { swipeButton($0) }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    ForEach(actions.trailing) { swipeButton($0) }
+                }
+                .contextMenu { actions.menuContent }
+        }
+    }
+
+    /// A system swipe button: tinted, never `.destructive`, which would take the row away before Delete's or
+    /// Stop's question is answered.
+    private func swipeButton(_ action: RowSwipeAction) -> some View {
+        Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+            .tint(action.tint)
+            .disabled(!action.isEnabled)
     }
 
     /// The line at the end (board 01 ② 3, ⑧): one sentence and the workspace it goes to. Not a form: an agent sets
@@ -544,6 +683,46 @@ struct ScheduledPage: View {
 
 #endif
 
+#if os(iOS)
+/// Rename… on the phone (§8.4, board schedule-rename 01-board-2): the system alert with one field, the current name
+/// in it and selected, Save off while it is empty or unchanged. As `SessionRenameAlert`, the draft is the caller's,
+/// seeded in the action that presents the alert.
+private struct ScheduleRenameAlert: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var renaming: ScheduleView?
+    @Binding var draft: String
+
+    func body(content: Content) -> some View {
+        content
+            .alert(SC.RenameAlert.title,
+                   isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                   presenting: renaming) { schedule in
+                TextField(SC.History.fields["title"] ?? "", text: $draft)
+                Button(SC.RenameAlert.cancel, role: .cancel) {}
+                Button(SC.RenameAlert.save) {
+                    guard let title = ScheduleDisplay.renameTitle(draft, from: schedule.title) else { return }
+                    Task { @MainActor in await model.scheduled?.rename(schedule.id, title: title) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(ScheduleDisplay.renameTitle(draft, from: schedule.title) == nil)
+            } message: { _ in
+                Text(SC.RenameAlert.body)
+            }
+            // SwiftUI has no way to select an alert field's text; UIKit says when it starts editing.
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard renaming != nil, let field = note.object as? UITextField else { return }
+                DispatchQueue.main.async { field.selectAll(nil) }
+            }
+    }
+}
+
+private extension View {
+    func scheduleRenameAlert(_ renaming: Binding<ScheduleView?>, draft: Binding<String>) -> some View {
+        modifier(ScheduleRenameAlert(renaming: renaming, draft: draft))
+    }
+}
+#endif
+
 // MARK: - The detail panel (board 01 ③, 02 ③)
 
 /// A schedule's detail, from the bottom: what it does and was asked, notes for the next run, this month's use and
@@ -553,6 +732,10 @@ struct ScheduleDetailPanel: View {
     let scheduleID: String
     @State private var confirmingDelete = false
     @State private var busy = false
+    #if os(iOS)
+    @State private var renaming: ScheduleView?
+    @State private var renameDraft = ""
+    #endif
 
     var body: some View {
         #if os(iOS)
@@ -566,11 +749,32 @@ struct ScheduleDetailPanel: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { model.scheduled?.inspectedID = nil }
+                    if model.scheduled?.inspectedFromChat == true {
+                        // Opened from a change line in the chat's sheet: ‹ Chat goes back to the conversation (board 4 ③).
+                        Button { model.backToScheduledChat() } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "chevron.left").fontWeight(.semibold)
+                                Text(ScheduledChatCopy.back)
+                            }
+                        }
+                        .accessibilityIdentifier("schedule-back-to-chat")
+                    } else {
+                        Button("Close") { model.scheduled?.inspectedID = nil }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button(SC.Actions.delete, role: .destructive) { confirmingDelete = true }
+                        Button {
+                            guard let s = model.scheduled?.schedule(scheduleID) else { return }
+                            renameDraft = s.title
+                            renaming = s
+                        } label: {
+                            Label(SC.Actions.rename, systemImage: "pencil")
+                        }
+                        Divider()
+                        Button(role: .destructive) { confirmingDelete = true } label: {
+                            Label(SC.Actions.delete, systemImage: "trash")
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
@@ -580,6 +784,7 @@ struct ScheduleDetailPanel: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .modifier(ScheduleDeleteQuestion(scheduleID: scheduleID, asking: $confirmingDelete))
+        .scheduleRenameAlert($renaming, draft: $renameDraft)
         #else
         // The Mac's right-hand panel (web board 01 ②): no bar of its own — the doors carry ⋯ beside Change…, as
         // the web's inspector does, and the panel closes when another row or nothing is chosen.
@@ -642,12 +847,36 @@ extension ScheduleDetailPanel {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
+                    #if os(macOS)
+                    if scheduled.renamingID.map(PublicID.storageKey) == PublicID.storageKey(s.id) {
+                        ScheduleTitleField(
+                            title: s.title,
+                            save: { title in Task { @MainActor in await scheduled.rename(s.id, title: title) } },
+                            done: {
+                                // Another row's Rename… may already have taken it.
+                                if scheduled.renamingID.map(PublicID.storageKey) == PublicID.storageKey(s.id) {
+                                    scheduled.renamingID = nil
+                                }
+                            })
+                    } else {
+                        Text(s.title).font(.title2.weight(.bold))
+                            .onTapGesture { scheduled.renamingID = s.id }
+                            .help(SC.Actions.rename)
+                    }
+                    #else
                     Text(s.title).font(.title2.weight(.bold))
+                    #endif
                     HStack(spacing: 4) {
                         if ScheduleDisplay.ruleRepeats(s.rule) { Text("↻") }
                         Text(meta)
                     }
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if let end = ScheduleDisplay.endText(s, now: now, timezone: zone) {
+                    block {
+                        Text(SC.End.endLabel + SC.separator + end).font(.orbitLabel).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("schedule-end-line")
+                    }
                 }
                 if conditionID != nil {
                     // A WHEN rule (condition-triggers board ⑥ ② ③): how far the reading is from firing, and how it
@@ -683,18 +912,28 @@ extension ScheduleDetailPanel {
                         model.openChangeConversation(for: s)
                     }
                     #if os(macOS)
-                    // The web inspector's ⋯ beside Change…: Delete, which asks first.
-                    Menu {
-                        Button(SC.Actions.delete, role: .destructive) { confirmingDelete = true }
-                    } label: {
+                    // The web inspector's ⋯ beside Change…: Rename…, and Delete, which asks first.
+                    OrbitMenu(align: .trailing, minWidth: 180) {
+                        OrbitMenuSection {
+                            OrbitMenuAction(SC.Actions.rename, systemImage: "pencil") {
+                                scheduled.renamingID = s.id
+                            }
+                        }
+                        OrbitMenuSection {
+                            OrbitMenuAction(SC.Actions.delete, systemImage: "trash", role: .destructive) {
+                                confirmingDelete = true
+                            }
+                        }
+                    } label: { isOpen in
                         Image(systemName: "ellipsis")
+                            .font(.orbitGlyph)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .padding(.horizontal, 10).padding(.vertical, 9)
+                            .background(isOpen ? OrbitTokens.Palette.fillMuted : Color.scheduleCardFill,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.scheduleCardEdge))
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .fixedSize()
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(Color.scheduleCardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.scheduleCardEdge))
                     .accessibilityLabel("More")
                     #endif
                 }
@@ -722,8 +961,7 @@ extension ScheduleDetailPanel {
                         if let usage = detail?.usage {
                             Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes)).font(.orbitSubtext)
                         }
-                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek,
-                                                         runLimitMinutes: s.envelope.runLimitMinutes))
+                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }
@@ -775,8 +1013,11 @@ extension ScheduleDetailPanel {
         case record(ScheduleChangeRecord)
         /// A condition's line (board ⑥ ③): Fired, Ready again; a FIRED's run is drawn by its line, not twice.
         case event(ConditionEventView, ConditionDisplay.HistoryLine, index: Int)
+        /// Consecutive MISSED slots, newest first, as one line (design §9.2).
+        case missed([ScheduleRunView])
         var id: String {
             switch self {
+            case .missed(let runs): return "missed-\(runs[0].id)"
             case .run(let r): return "run-\(r.id)"
             case .record(let r): return "rev-\(r.revision)"
             case .event(let e, _, let index): return "event-\(index)-\(e.at)"
@@ -784,6 +1025,7 @@ extension ScheduleDetailPanel {
         }
         var at: String {
             switch self {
+            case .missed(let runs): return runs[0].plannedAt
             case .run(let r): return r.startedAt ?? r.plannedAt
             case .record(let r): return r.createdAt
             case .event(let e, _, _): return e.at
@@ -798,8 +1040,17 @@ extension ScheduleDetailPanel {
         }
         let firedRuns = Set((condition?.events ?? []).compactMap { $0.runId.map(PublicID.storageKey) })
         let runs = (detail?.recentRuns ?? []).filter { !firedRuns.contains(PublicID.storageKey($0.id)) }
-        let entries = (runs.map(HistoryEntry.run) + events + (detail?.history ?? []).map(HistoryEntry.record))
+        let sorted = (runs.map(HistoryEntry.run) + events + (detail?.history ?? []).map(HistoryEntry.record))
             .sorted { (ScheduleDisplay.parse($0.at) ?? .distantPast) > (ScheduleDisplay.parse($1.at) ?? .distantPast) }
+        // Consecutive missed slots, with nothing else between them, read as one line.
+        let entries = sorted.reduce(into: [HistoryEntry]()) { out, entry in
+            guard case .run(let run) = entry, run.state == "MISSED" else { return out.append(entry) }
+            switch out.last {
+            case .missed(let streak)?: out[out.count - 1] = .missed(streak + [run])
+            case .run(let last)? where last.state == "MISSED": out[out.count - 1] = .missed([last, run])
+            default: out.append(entry)
+            }
+        }
         return section(SC.Inspector.history) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
@@ -817,6 +1068,12 @@ extension ScheduleDetailPanel {
                             detail: ScheduleDetailResponse?, now: Date, zone: String) -> some View {
         let when = ScheduleDisplay.parse(entry.at).map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
         switch entry {
+        case .missed(let runs):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(when).font(.orbitSubtext)
+                Text(ScheduleDisplay.missedText(runs, timezone: zone)).font(.orbitLabel).foregroundStyle(.secondary)
+            }
+            .accessibilityIdentifier("schedule-history-missed")
         case .event(let event, let line, _):
             let run = line.runId.flatMap { id in
                 detail?.recentRuns.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
@@ -867,6 +1124,10 @@ extension ScheduleDetailPanel {
                                                      failureReason: run.failureReason, reasonText: run.reasonText,
                                                      notified: facts.notified))
                             .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
+                        if let refused = ConditionDisplay.refusedText(run) {
+                            Text(refused).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(3)
+                                .accessibilityIdentifier("schedule-history-refused")
+                        }
                     }
                     Spacer(minLength: 6)
                     if let tag = view.tag { chip(tag.text, tone: tag.tone) }
@@ -882,7 +1143,23 @@ extension ScheduleDetailPanel {
             let who = ScheduleDisplay.historyWho(changedBy: record.changedBy, before: record.before, after: record.after)
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ScheduleDisplay.recordText(record)).font(.orbitSubtext)
+                    Text(ScheduleDisplay.renamedText(record) ?? ScheduleDisplay.recordText(record)).font(.orbitSubtext)
+                    if let asked = record.askedText {
+                        // Asked in the schedule's change conversation (§8.2): the person's words, and the way back.
+                        HStack(spacing: 0) {
+                            Text("“\(asked)”")
+                            if let sessionID = record.sessionId {
+                                Text(SC.separator)
+                                Button(SC.ChangeConversation.conversation) {
+                                    model.route(to: .session(sessionID))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("schedule-history-asked")
+                    }
                     Text(when).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
@@ -949,7 +1226,7 @@ struct ScheduleDraftPanel: View {
             // The agent drafts the card in its conversation; read until it is there.
             while !Task.isCancelled, scheduled?.draft(forSession: panel.sessionID) == nil {
                 await scheduled?.load()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                await VisibilityGate.app.pause(3)   // not while the app cannot be seen (§4 R3)
             }
         }
         .accessibilityIdentifier("schedule-draft-panel")

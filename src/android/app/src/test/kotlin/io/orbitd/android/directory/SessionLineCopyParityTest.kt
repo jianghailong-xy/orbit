@@ -36,8 +36,8 @@ class SessionLineCopyParityTest {
 
     @Test fun everyFixedWordIsALiteralOfTheSwiftLineOrHeader() {
         val both = line + header
-        listOf(SessionLineCopy.running, SessionLineCopy.queued).forEach { assertLiteral(line, "SessionLine.swift", it) }
-        listOf(SessionLineCopy.queued, SessionLineCopy.stateRunning, SessionLineCopy.waitingForReply, SessionLineCopy.succeeded,
+        listOf(SessionLineCopy.running).forEach { assertLiteral(line, "SessionLine.swift", it) }
+        listOf(SessionLineCopy.queued, SessionLineCopy.stateRunning, SessionLineCopy.waitingForReply, SessionLineCopy.succeeded, SessionLineCopy.finished, SessionLineCopy.onHold,
             SessionLineCopy.retrying, SessionLineCopy.disconnected, SessionLineCopy.failed, SessionLineCopy.interrupted, SessionLineCopy.ended,
             SessionLineCopy.waitingToResume,
         ).forEach { assertLiteral(header, "SessionHeader.swift", it) }
@@ -46,7 +46,7 @@ class SessionLineCopyParityTest {
         val declared = SessionLineCopy::class.java.declaredFields.filter { it.type == String::class.java }
             .map { it.isAccessible = true; it.get(null) as String }
         assertTrue("a SessionLineCopy word is in neither Swift source: $declared", declared.all { both.contains("\"$it\"") })
-        assertEquals(14, declared.size)
+        assertEquals(16, declared.size)
     }
 
     @Test fun everyBuiltLineIsOneSwiftLiteral() {
@@ -132,9 +132,12 @@ class SessionLineCopyParityTest {
             web.split("return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));").size - 1 == 2)
     }
 
-    /** The line's tones are the Swift's, one for one. */
+    /** The line's tones are the Swift's, one for one — and the web's `failed` last, which the Swift gains with its own down-coordinator
+     * row (docs/mocks/coordinator-down-project-row). */
     @Test fun theTonesAreTheSwiftsCases() {
         val cases = Regex("case (\\w+)\\s+//").findAll(line.substringAfter("public enum Tone").substringBefore("}")).map { it.groupValues[1] }.toList()
-        assertEquals(cases, SessionLine.Tone.entries.map { it.name.lowercase() })
+        assertEquals(if ("failed" in cases) cases else cases + "failed", SessionLine.Tone.entries.map { it.name.lowercase() })
+        assertTrue("sessionProjects.ts no longer has a 'failed' tone",
+            File(root, "src/web/src/lib/sessionProjects.ts").readText().contains("  tone: 'failed' | 'preview'"))
     }
 }

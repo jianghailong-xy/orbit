@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WikiDocView, WikiDocsDirectory } from '@orbit/shared';
 import { wikiChatQuoteCounts, type WikiChatList, type WikiChatWorkspace } from '../lib/wikiChat';
 import { readSidebarFolded } from '../lib/sidebarFold';
+import { hoverTooltip } from '../test/tooltipHover';
 
 // A section's diagram is drawn by Mermaid, which jsdom cannot lay out.
 const mermaid = vi.hoisted(() => ({ initialize: vi.fn(), render: vi.fn() }));
@@ -189,6 +190,23 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   }
   if (path === '/api/providers') return reply(200, []);
   if (path === '/api/users/me') return reply(200, { id: 'u1', preferences: { defaultPermissionMode: 'default' } });
+  // The composer's `@` menu: your recent sessions, this chat's own among them.
+  if (path === '/api/sessions/search') {
+    const q = (new URL(url, 'http://x').searchParams.get('q') ?? '').toLowerCase();
+    const hits = ([
+        { id: 'S1chat', title: 'This wiki chat', agent: { id: 'w1', name: 'orbit-develop' }, taskId: null, phase: 'IDLE' },
+        { id: 'S2', title: 'Deploy main to staging', agent: { id: 'w1', name: 'orbit-prod' }, taskId: null, phase: 'IDLE', lastTurnOutcome: 'FAILED' },
+        { id: 'S3', title: 'Region check run', agent: { id: 'w1', name: 'orbit-develop' }, taskId: 'T1', phase: 'RUNNING' },
+      ] as Array<{ title: string }>).filter((hit) => hit.title.toLowerCase().includes(q));
+    return reply(200, { q, contentSearched: false, total: hits.length, hits });
+  }
+  // The composer's `#` menu: open projects.
+  if (path === '/api/projects/sidebar') {
+    return reply(200, [
+      { id: 'P1', title: 'Older project', status: 'OPEN', createdAt: '2026-11-01T00:00:00Z', lastActivityAt: '2026-11-20T00:00:00Z', buckets: { running: 0 } },
+      { id: 'P2', title: 'Runner link hardening', status: 'OPEN', createdAt: '2026-11-02T00:00:00Z', lastActivityAt: '2026-11-28T00:00:00Z', buckets: { running: 1 } },
+    ]);
+  }
   return reply(404, { message: `${url} is not in this fixture` });
 }
 
@@ -611,7 +629,7 @@ describe('a selection on a document (design §2, comment design §2 step 1)', ()
     await press(document.querySelector('.wk-chat-ask'));
     const quote = document.querySelector('.wk-chat-chip.q')!;
     expect(quote.querySelector('.sub')?.textContent).toBe('20 sentences · 20 sources');
-    expect(quote.getAttribute('title')).toBe('The first 20 of 25 sentences');
+    expect(await hoverTooltip(quote)).toBe('The first 20 of 25 sentences');
   });
 });
 
@@ -856,7 +874,10 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
     // Typed while it runs, Send says where it goes: into the running turn, the way the session page sends it.
     await type('Read the lease from the config, not the constant.');
     const into = byLabel('Add to current work')!;
-    expect(into.getAttribute('title')).toMatch(/^Send into the current turn · .*Enter, or hold, to queue it for the next turn$/u);
+    // Its tip is the app's tooltip, not the browser's `title`.
+    expect(into.hasAttribute('title')).toBe(false);
+    await act(async () => { into.focus(); await new Promise((resolve) => setTimeout(resolve, 150)); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Send into the current turn · .*Enter, or hold, to queue it for the next turn$/u);
     await press(into);
     expect(turns()[0]!.body).toMatchObject({ content: 'Read the lease from the config, not the constant.', intent: 'CURRENT_WORK' });
     // ⌥Enter queues it for the next turn instead.
@@ -1094,3 +1115,66 @@ describe('the history the title opens (board 45 ④, owner 11-11: Q3 A, Q4 A)', 
     expect(document.querySelector('.wk-chat-history'), 'the list stays').toBeTruthy();
   });
 });
+
+describe('@ sessions and # projects in the composer (docs/composer-references-design.md rev. 3)', () => {
+  const menu = () =>
+    [...document.querySelectorAll<HTMLElement>('.composer-ref-menu [role="option"]')].map(
+      (row) => row.querySelector('.composer-ref-title')?.textContent,
+    );
+  const key = async (name: string) =>
+    act(async () => field().dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })));
+  const sent = () => writes.filter((write) => write.path === '/api/sessions/S1chat/turns/current-work-routing').at(-1)?.body;
+
+  it('@ lists your recent sessions, never the one you are in nor a task run, and sends the pick as a session link', async () => {
+    await open('/wiki/orbit?chat=S1chat');
+    await type('compare with @');
+    await settle();
+    expect(menu()).toEqual(['Deploy main to staging']);
+    // The row says where it lives and how its last turn ended.
+    const row = document.querySelector('.composer-ref-menu [role="option"]')!;
+    expect(row.querySelector('.composer-ref-sub')?.textContent).toBe('orbit-prod');
+    expect(row.querySelector('.composer-ref-state')?.textContent).toBe('Failed');
+    await key('Enter');
+    expect(field().value).toBe('compare with @Deploy main to staging ');
+    // Picking closes the menu: the chip just inserted is not a new search.
+    await settle();
+    expect(document.querySelector('.composer-ref-menu')).toBeNull();
+    await type(`${field().value}please`);
+    await press(byLabel('Send'));
+    expect(sent()?.content).toBe('compare with [Deploy main to staging](orbit-session:S2) please');
+  });
+
+  it('# lists open projects by latest activity, and sends the pick as a project link', async () => {
+    await open('/wiki/orbit?chat=S1chat');
+    await type('what is left in #');
+    await settle();
+    expect(menu()).toEqual(['Runner link hardening', 'Older project']);
+    await key('Enter');
+    await press(byLabel('Send'));
+    expect(sent()?.content).toBe('what is left in [Runner link hardening](orbit-project:P2)');
+  });
+
+  it('one Backspace after a session chip deletes the whole chip', async () => {
+    await open('/wiki/orbit?chat=S1chat');
+    await type('see @');
+    await settle();
+    await key('Enter');
+    expect(field().value).toBe('see @Deploy main to staging ');
+    const area = field();
+    area.setSelectionRange(area.value.length, area.value.length);
+    await key('Backspace');
+    await settle();
+    expect(field().value).toBe('see ');
+  });
+
+  it('says when nothing matches, and closes once the query reads like prose', async () => {
+    await open('/wiki/orbit?chat=S1chat');
+    await type('ask @zzz');
+    await settle();
+    expect(document.querySelector('.composer-ref-empty')?.textContent).toMatch(/^Nothing matches/);
+    await type('ask @zzz is it a b');
+    await settle();
+    expect(document.querySelector('.composer-ref-menu')).toBeNull();
+  });
+});
+

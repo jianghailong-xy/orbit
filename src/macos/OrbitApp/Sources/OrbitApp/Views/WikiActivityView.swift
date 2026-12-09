@@ -41,6 +41,15 @@ struct WikiActivityPage: View {
     @Environment(\.wikiChatBanner) private var chatBanner
 
     var body: some View {
+        #if os(macOS)
+        MacWikiActivityPage(content: content, spaceName: spaceName, banners: banners, seen: seen,
+                            jobs: jobs, now: now, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             ForEach(WikiLogic.ActivityBand.allCases, id: \.self) { band in
                 self.band(band)

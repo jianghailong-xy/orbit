@@ -278,8 +278,8 @@ final class SessionProviderChoicesTests: XCTestCase {
         XCTAssertEqual(providers("claude", sources([deepseek, custom])).first { $0.slug == "deepseek" }?.brandKey,
                        "deepseek")
         XCTAssertNil(providers("claude", sources([deepseek, custom])).first { $0.slug == "my-endpoint" }?.brandKey)
-        // Antigravity wears its own mark rather than the Gemini preset's, which is the Gemini API.
-        XCTAssertEqual(SessionProviderChoices.enginePreset["antigravity"], "antigravity")
+        // The Antigravity CLI wears Google Gemini's mark, as on the web (ENGINE_PRESET).
+        XCTAssertEqual(SessionProviderChoices.enginePreset["antigravity"], "gemini")
     }
 
     func testKeepsASignInTheRunnerDoesNotHaveInstalledWithTheReasonFixedOnItsOwnEngineRow() {
@@ -303,6 +303,28 @@ final class SessionProviderChoicesTests: XCTestCase {
         XCTAssertEqual(providers("codex", sources(engines: report)).first?.unavailable, "Not signed in")
         // `unknown` is a CLI that wouldn't answer, not a "no" — it stays runnable.
         XCTAssertNil(providers("kimi", sources(engines: report)).first?.unavailable)
+    }
+
+    func testKeepsTheSignInRunnableWhileAnotherOfItsAccountsIsSignedIn() {
+        let accounts = [
+            RunnerEngineAccount(id: "default", auth: "no", home: "/root/.claude"),
+            RunnerEngineAccount(id: "fad98727", name: "Work", auth: "yes", home: "/root/.orbit/claude-accounts/fad98727"),
+        ]
+        let runnable = providers("claude", sources(engines: [
+            RunnerEngineHealth(engine: "claude", installed: true, auth: "no", accounts: accounts),
+        ])).first
+        XCTAssertNil(runnable?.unavailable)
+        // The signed-out Default gets no row; the account that can run is the sign-in's own choice.
+        XCTAssertEqual(runnable?.accounts?.map(\.id), ["fad98727"])
+        XCTAssertEqual(runnable?.accounts?.first?.label, "Work")
+        let noneCanRun = providers("claude", sources(engines: [
+            RunnerEngineHealth(engine: "claude", installed: true, auth: "no", accounts: [
+                RunnerEngineAccount(id: "default", auth: "no", home: "/root/.claude"),
+                RunnerEngineAccount(id: "fad98727", auth: "no", home: "/root/.orbit/claude-accounts/fad98727"),
+            ]),
+        ])).first
+        XCTAssertEqual(noneCanRun?.unavailable, "Not signed in")
+        XCTAssertNil(noneCanRun?.accounts)
     }
 
     func testBlocksAKeyWhoseEnginesCLIIsNotInstalledAndKeepsItOnASignedOutOne() {
@@ -329,7 +351,7 @@ final class SessionProviderChoicesTests: XCTestCase {
         let row = providers("antigravity", sources(catalog: agy, antigravityKeyAvailable: true)).first
         XCTAssertEqual(row?.kind, .login)
         XCTAssertEqual(row?.labelDetail, "env key")
-        XCTAssertEqual(row?.brandKey, "antigravity")
+        XCTAssertEqual(row?.brandKey, "gemini")
         XCTAssertEqual(row?.modelLabel, "Gemini 3.8 Flash")
         XCTAssertNil(row?.accounts)
         // Before a runner reports its catalogue, the picker names the preset's default.

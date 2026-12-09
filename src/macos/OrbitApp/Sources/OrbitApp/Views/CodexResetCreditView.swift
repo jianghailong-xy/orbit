@@ -158,16 +158,8 @@ private func resetOperationResult(_ operation: CodexRateLimitResetOperation) -> 
     }
 }
 
+/// On the Engines page's clock (`RunnerPageFormat.resetsWhen`), as the plan-usage rows above it are.
 private func formatCodexResetDate(_ iso: String) -> String {
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let date = parser.date(from: iso) ?? {
-        parser.formatOptions = [.withInternetDateTime]
-        return parser.date(from: iso)
-    }()
-    guard let date else { return iso }
-    let formatter = DateFormatter()
-    formatter.dateFormat = "MMM d, h:mm a"
-    return formatter.string(from: date)
+    RunnerPageFormat.resetsWhen(iso, now: Date()) ?? iso
 }
 #endif

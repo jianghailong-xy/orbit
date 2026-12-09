@@ -86,6 +86,8 @@ internal data class SessionTaskCard(val rows: List<Row>, val running: Int, val f
             var done = created?.number("done") ?: 0
             var total = created?.number("total") ?: 0
             elsewhere.forEach { (_, standing) ->
+                // A cancelled task is a row, counted nowhere, as the server counts the created ones.
+                if (standing?.status == "CANCELLED") return@forEach
                 total += 1
                 if (standing?.running == true) running += 1
                 if (standing?.status == "FAILED") failed += 1 else if (standing?.status == "DONE") done += 1

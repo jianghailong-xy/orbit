@@ -24,6 +24,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * Settings → Access tokens: the personal access tokens this account has issued, filed by whether they still work — OrbitKit
@@ -256,7 +257,7 @@ private fun AccessTokenRow(token: JsonObject, now: Long, busy: Boolean, revoke: 
         }
         if (revoke != null) Box {
             TextButton(onClick = { menu = true }, enabled = !busy) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccessTokens.REVOKE, color = Ink.red) }, onClick = { menu = false; revoke() })
             }
         }

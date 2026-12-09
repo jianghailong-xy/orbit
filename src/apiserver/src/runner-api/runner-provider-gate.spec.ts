@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AgentProvider, SESSION_SOURCE_PIN_V1 } from '@orbit/shared';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { RunnerApiController } from './runner-api.controller';
 import {
   ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
 } from './runner-provider-support';
+import { turnStateOfWord } from '../sessions/session-turn-state';
 
 const RUNNER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -104,7 +106,7 @@ test('an OpenCode-capable runner that does not name Antigravity has its Antigrav
   );
   // Only the runtimes it did not name are asked about (Antigravity, DeepSeek Harness, Cursor CLI):
   // OpenCode needs no preflight here.
-  assert.deepEqual(asked, [{ in: [AgentProvider.ANTIGRAVITY] }, undefined, { in: [AgentProvider.CURSOR] }]);
+  assert.deepEqual(asked, [{ in: [AgentProvider.ANTIGRAVITY] }, undefined, { in: [AgentProvider.GROK] }, { in: [AgentProvider.CURSOR] }]);
   assert.equal(marked.length, 1);
   assert.equal(marked[0].data.error, ANTIGRAVITY_RUNNER_UPGRADE_ERROR);
   // Conditional on the row still being a pending, uncancelled Antigravity row of this runner, so
@@ -114,7 +116,7 @@ test('an OpenCode-capable runner that does not name Antigravity has its Antigrav
   assert.deepEqual(marked[0].where, {
     id: { in: ['agy-1'] },
     assignedRunnerId: RUNNER.id,
-    status: 'PENDING',
+    AND: [turnStateFilter(['QUEUED'])],
     sessionKind: 'CONVERSATION',
     OR: [
       { engine: AgentProvider.ANTIGRAVITY },
@@ -174,6 +176,10 @@ test('a Gemini key borrows Antigravity, so a runner that does not name it has th
       select: { slug: true },
     },
     {
+      where: { runtime: AgentProvider.GROK, enabled: true, OR: [{ ownerId: null }, { ownerId: RUNNER.ownerId }] },
+      select: { slug: true },
+    },
+    {
       where: { runtime: AgentProvider.CURSOR, enabled: true, OR: [{ ownerId: null }, { ownerId: RUNNER.ownerId }] },
       select: { slug: true },
     },
@@ -218,7 +224,7 @@ test('current claim advertises OpenCode and Antigravity directly to the atomic q
     },
   } as never;
   const controller = new RunnerApiController(
-    { runner: { findUnique: async () => ({ capabilities: ['provider:dsh', 'provider:cursor'], capabilitiesReportedAt: new Date() }) }, session: { findMany: async () => assert.fail('capable runner should not need a preflight') } } as never,
+    { runner: { findUnique: async () => ({ capabilities: ['provider:dsh', 'provider:cursor', 'provider:grok'], capabilitiesReportedAt: new Date() }) }, session: { findMany: async () => assert.fail('capable runner should not need a preflight') } } as never,
     queue,
     {} as never,
     {} as never,
@@ -230,7 +236,7 @@ test('current claim advertises OpenCode and Antigravity directly to the atomic q
   // Fully capable: OpenCode and Antigravity advertised AND `source-pin/v1` declared, so no
   // preflight has anything to explain and the claim goes straight to the queue.
   assert.equal(
-    await controller.claim(RUNNER, 'claude,codex,opencode,antigravity,dsh,cursor'),
+    await controller.claim(RUNNER, 'claude,codex,opencode,antigravity,dsh,cursor,grok'),
     null,
   );
   assert.deepEqual(advertised, [
@@ -240,6 +246,7 @@ test('current claim advertises OpenCode and Antigravity directly to the atomic q
     AgentProvider.ANTIGRAVITY,
     AgentProvider.DSH,
     AgentProvider.CURSOR,
+    AgentProvider.GROK,
   ]);
 });
 
@@ -252,6 +259,7 @@ function reclaimRow(id: string, provider: AgentProvider, status: string) {
     providerBuiltin: true,
     engine: provider as string | null,
     status,
+    turnState: turnStateOfWord(status),
     cancelRequestedAt: null,
     error: null,
     workspace: null,

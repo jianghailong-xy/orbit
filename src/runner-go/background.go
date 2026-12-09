@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -155,6 +154,9 @@ type bgTailer struct {
 	holds  worktreeHoldRegistry // nil only where no checkout is at stake (parsing tests)
 	mu     sync.Mutex
 	wg     sync.WaitGroup
+	// sandboxCalls is the credential and session a bg_run {sandbox} job's kill calls the sandbox with
+	// (killSandboxCommand). Set once, before any job starts (sandboxCallsVia); nil makes no call.
+	sandboxCalls *sandboxCaller
 	// stopping is protected by mu and closes the WaitGroup registration gate.
 	// stopAll sets it before Wait, so no goroutine can Add concurrently with Wait.
 	stopping bool
@@ -174,6 +176,8 @@ type bgTailer struct {
 	workflows         map[string]*workflowTranscript
 	claudeSessionUUID string
 	claudeConfigDir   string
+	// stopTranscriptWatch ends the transcript watcher running, which a watcher started for another directory replaces.
+	stopTranscriptWatch context.CancelFunc
 	// backgroundCalls are the engine's tool calls that asked for a background shell and have no result yet: the only
 	// results read as a launch (onToolResult). engineSessions are the ids the engine has said it runs under.
 	backgroundCalls map[string]bool
@@ -276,6 +280,14 @@ func newBgTailer(ctx context.Context, emit emitFn, holds worktreeHoldRegistry) *
 // Called once, before any job can be started, so the field stays immutable for the tailer's life.
 func (b *bgTailer) wakeSessionVia(wake func(bgWake) error) {
 	b.wake = wake
+}
+
+// sandboxCallsVia installs the credential and session a sandbox job's kill calls with. Called once, before any job
+// can be started or adopted, so the field stays immutable for the tailer's life.
+func (b *bgTailer) sandboxCallsVia(t *Transport, sessionID string) {
+	if t != nil {
+		b.sandboxCalls = &sandboxCaller{t: t, session: publicID(sessionID)}
+	}
 }
 
 // holdFor / releaseHold declare this tailer's shells to whoever keeps the
@@ -631,19 +643,29 @@ func (b *bgTailer) noteEngineBackgroundShell(toolUseID, shellID string) {
 
 // startTranscriptWatcher tails the transcript of one session, in the config directory that session
 // runs in: a session dispatched onto one of the machine's Claude accounts keeps its transcript in
-// that account's directory, so the default one would simply never match.
+// that account's directory, so the default one would simply never match. Started again for another
+// directory — the claim a cold session adopts names the account its reclaim row did not — it stops
+// the watcher it replaces; for the same one it leaves it running.
 func (b *bgTailer) startTranscriptWatcher(sessionUUID, configDir string) {
 	b.mu.Lock()
 	if b.stopping {
 		b.mu.Unlock()
 		return
 	}
-	b.claudeSessionUUID, b.claudeConfigDir = sessionUUID, configDir
+	if b.stopTranscriptWatch != nil {
+		if b.claudeSessionUUID == sessionUUID && b.claudeConfigDir == configDir {
+			b.mu.Unlock()
+			return
+		}
+		b.stopTranscriptWatch()
+	}
+	ctx, stop := context.WithCancel(b.ctx)
+	b.claudeSessionUUID, b.claudeConfigDir, b.stopTranscriptWatch = sessionUUID, configDir, stop
 	b.wg.Add(1)
 	b.mu.Unlock()
 	go func() {
 		defer b.wg.Done()
-		b.watchJSONL(sessionUUID, configDir)
+		b.watchJSONL(ctx, sessionUUID, configDir)
 	}()
 }
 
@@ -674,13 +696,13 @@ func (b *bgTailer) startUserShell(execDir, command, toolUseID, shellID, outputPa
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(b.ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(b.ctx, agentBash(), "-lc", command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(env)
 	cmd.Stdout = f
 	cmd.Stderr = f
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		f.Close()
 		return err
 	}
@@ -760,7 +782,7 @@ func readEngineOutput(root, rel string) (string, int64) {
 // control plane. Nothing else stands in for it: a link is not followed, and a named pipe fails at once rather than holding
 // the caller, and with it the session's stop, until a writer comes.
 func openRegularFile(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openReadNoFollow(path)
 	if err != nil {
 		return nil, err
 	}
@@ -1008,7 +1030,6 @@ func stopBackgroundWorkForTurn(bg *bgTailer, resp *RunInboxResponse) {
 	bg.stopBackgroundWork()
 }
 
-
 // stopAll ends and joins every tail, transcript watcher, and runner-owned
 // background shell. Returning is the supervisor handoff barrier: no old epoch
 // goroutine may emit or retain the worktree after it completes.
@@ -1213,8 +1234,8 @@ func asString(v interface{}) string {
 // the shared seen set, so a notification delivered both ways produces one event.
 //
 // The first pass reads the whole file (self-healing any shell already stale from a prior runner);
-// later passes read only what was appended. Bound to the session context — it stops with the run.
-func (b *bgTailer) watchJSONL(sessionUUID, configDir string) {
+// later passes read only what was appended. Bound to ctx, the session context or a shorter one — it stops with the run.
+func (b *bgTailer) watchJSONL(ctx context.Context, sessionUUID, configDir string) {
 	if sessionUUID == "" {
 		return
 	}
@@ -1230,7 +1251,7 @@ func (b *bgTailer) watchJSONL(sessionUUID, configDir string) {
 			offset = b.scanTranscript(path, offset)
 		}
 		select {
-		case <-b.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-tk.C:
 		}

@@ -62,9 +62,7 @@ export async function sessionAnchor(
 
 /**
  * The anchor of each task's unpinned run: its project's current coordinator session, whenever the project
- * has one that is not trashed. `coordinator_enabled` is not read: it is the project's Automatic switch
- * (may the platform hand exceptions to the coordinator, land on main by itself), not whether a
- * coordinator exists. Tasks with none are absent from the map.
+ * has one that is not trashed. Tasks with none are absent from the map.
  */
 export async function taskRunAnchors(
   db: Prisma.TransactionClient,
@@ -91,6 +89,17 @@ export async function taskRunAnchors(
 /** One task's unpinned-run anchor, or null. */
 export async function taskRunAnchor(db: Prisma.TransactionClient, taskId: string): Promise<AnchorSeed | null> {
   return (await taskRunAnchors(db, [taskId])).get(taskId) ?? null;
+}
+
+/** The anchor an unpinned run of a task filed under this project would have: taskRunAnchors' rule, for a task
+ *  not written yet. */
+export async function projectTaskRunAnchor(db: Prisma.TransactionClient, projectId: string): Promise<AnchorSeed | null> {
+  const project = await db.project.findFirst({
+    where: { id: projectId, coordinatorSession: { deletedAt: null } },
+    select: { coordinatorSession: { select: ANCHOR_SESSION_SELECT } },
+  });
+  const session = project?.coordinatorSession;
+  return session ? anchorOf(db, session, ANCHOR_ROLE.coordinator) : null;
 }
 
 /** What a task's unpinned run starts on: its anchor, else its workspace's seed. */

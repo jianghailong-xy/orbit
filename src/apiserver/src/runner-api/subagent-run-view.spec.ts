@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { uuidToBase62 } from '@orbit/shared';
 import { modelLabels, subagentRunView, subagentWhyLine } from './subagent-run';
 
 const base = {
@@ -33,8 +34,22 @@ test('a shadow decision names the model the SubAgent runs on, labelled by the ru
     why: null, removed: [],
     costUsd: 0.21, resultSummary: 'Three callers.', workspaceName: null,
     description: null, engine: null, readonly: false, changedFiles: [],
+    workflowRunId: null, callIndex: null, label: null, phase: null,
     createdAt: '2026-11-11T10:00:00.000Z', endedAt: '2026-11-11T10:03:12.000Z',
   });
+});
+
+test("a workflow call's run names its workflow, index, label and phase; an empty label or phase is none", () => {
+  const decision = { level: 'S', model: 'claude-sonnet-5-5', applied: true, reasons: [] };
+  const call = subagentRunView({
+    ...base, toolUseId: 'toolu_workflow#1', decision, workflowRunId: 'wf-1', callIndex: 1, label: 'review:bugs', phase: 'Review',
+  });
+  assert.deepEqual(
+    [call.workflowRunId, call.callIndex, call.label, call.phase],
+    ['wf-1', 1, 'review:bugs', 'Review'],
+  );
+  const bare = subagentRunView({ ...base, decision, workflowRunId: 'wf-1', callIndex: 0, label: '', phase: '' });
+  assert.deepEqual([bare.callIndex, bare.label, bare.phase], [0, null, null]);
 });
 
 test('a remote run names its workspace: the row\'s now, else the one its decision recorded', () => {
@@ -115,4 +130,10 @@ test('the Why line: the tier, the pick with its provider once and why, each move
     tierSource: 'named-model', tierNote: 'Model named by the caller', optimizeFor: 'cost', engine: 'codex',
     provider: 'codex', model: 'gpt-5.5', effort: null, candidates: [],
   } as never), 'Model named by the caller · gpt-5.5 on codex');
+});
+
+test('a row with a UUID id exposes its base62 runId for matching fallback toolUseIds', () => {
+  const id = '01a24b15-03e4-771b-9b99-192828884345';
+  const view = subagentRunView({ ...base, id, decision: { applied: true, reasons: [] } });
+  assert.equal(view.runId, uuidToBase62(id));
 });

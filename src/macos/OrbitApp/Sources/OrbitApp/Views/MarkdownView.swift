@@ -26,7 +26,7 @@ struct MarkdownView: View, Equatable {
     /// so this renderer gives the words back the rest of their own inset, and the gap between a card
     /// and the words beside it is the bubble's usual block gap.
     var inBubble: Bool = false
-    /// macOS: words drawn at the end of the last line, e.g. a translated reply's flip. Ignored on iOS.
+    /// Words drawn at the end of the last line, e.g. a translated reply's flip.
     var tail: MarkdownTail? = nil
 
     /// `@Environment` can't take part in the synthesized `Equatable` (SwiftUI's `Environment` isn't
@@ -57,7 +57,11 @@ struct MarkdownView: View, Equatable {
         // A card is the width of the column, so a bubble holding one hands the extra width back to
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
         // uses, and a card then stands closer to the bubble's edge than the text beside it.
+        #if os(macOS)
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 12
+        #else
         let spacing: CGFloat = inBubble && hasCards ? 5 : 8
+        #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
         #if os(iOS)
@@ -69,11 +73,17 @@ struct MarkdownView: View, Equatable {
         // they're selection "islands" between the prose runs; the block gaps within a run are baked
         // into the text (see ProseSegment).
         let groups = proseGroups(blocks, base: base)
+        // The tail ends the last run of prose when the text ends in one; otherwise its own line.
+        let tailInline: Bool = {
+            guard tail != nil, case .prose? = groups.last else { return false }
+            return true
+        }()
         let content = VStack(alignment: .leading, spacing: spacing) {
             ForEach(groups.indices, id: \.self) { i in
                 switch groups[i] {
                 case .prose(let segments):
-                    SelectableText(segments: segments, ink: ink)
+                    SelectableText(segments: segments, ink: ink,
+                                   tail: tailInline && i == groups.count - 1 ? tail : nil)
                         .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
                         .modifier(BubbleProseInset(active: inset))
                 case .block(let block):
@@ -81,10 +91,19 @@ struct MarkdownView: View, Equatable {
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
+                case .settings(let place):
+                    SettingsLinkCardView(place: place)
                 case .file(let ref):
                     MarkdownFileLinkView(ref: ref)
                         .modifier(BubbleProseInset(active: inset))
+                case .document(let id, let label):
+                    DriveLinkCard(entryID: id, label: label)
                 }
+            }
+            if let tail, !tailInline {
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         #else
@@ -97,14 +116,23 @@ struct MarkdownView: View, Equatable {
             ForEach(blocks.indices, id: \.self) { i in
                 switch blocks[i] {
                 case .markdown(let block):
+                    let isHeading: Bool = { if case .heading = block { return true }; return false }()
                     MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth,
                                       tail: tailInline && i == blocks.count - 1 ? tail : nil)
+                        .padding(.top, isHeading && i > 0 ? 10 : 0)
+                        .padding(.bottom, isHeading && i < blocks.count - 1 ? -4 : 0)
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
+                case .settings(let place):
+                    SettingsLinkCardView(place: place)
                 case .file(let ref):
                     MarkdownFileLinkView(ref: ref)
                         .modifier(BubbleProseInset(active: inset))
+                case .document(let id, let label):
+                    DriveLinkCard(entryID: id, label: label)
                 }
             }
             if let tail, !tailInline {
@@ -129,14 +157,29 @@ struct MarkdownView: View, Equatable {
 enum MarkdownRenderBlock: Equatable {
     case markdown(MarkdownBlock)
     case card(OrbitLinkRef)
+    /// Two or more task cards in a row, drawn as one task list (`OrbitLinkPlacement.taskRuns`).
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
+    case settings(SettingPlace)
+    /// A drive file a reply links (`orbit-document:<id>`), drawn as that file (docs/mocks/drive, 01-ios ⑮).
+    case document(entryID: String, label: String)
 }
+
+private struct OrbitRenderCacheKey: Hashable {
+    let source: String
+    let host: String?
+}
+
+@MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
 
 /// A message's blocks, with every Orbit link that stands for itself replaced by the card drawn in
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
 /// things that have to agree about it: this renderer, and the person's bubble, which stretches to
 /// the row when it contains an object card or a file card.
 @MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
+    let key = OrbitRenderCacheKey(source: source, host: cards?.host)
+    if let hit = orbitRenderBlockCache[key] { return hit }
+    if orbitRenderBlockCache.count >= 512 { orbitRenderBlockCache.removeAll(keepingCapacity: true) }
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
@@ -144,12 +187,25 @@ enum MarkdownRenderBlock: Equatable {
     } else {
         placed = blocks.map { .markdown($0) }
     }
-    return placed.flatMap { rendered -> [MarkdownRenderBlock] in
+    let split = placed.flatMap { rendered -> [MarkdownRenderBlock] in
         switch rendered {
         case .card(let ref): return [.card(ref)]
-        case .markdown(let block): return splitFileLinks(in: block)
+        case .settings(let place): return [.settings(place)]
+        case .markdown(let block): return splitDocumentLinks(in: block)
         }
     }
+    // Two or more task cards in a row are one list (docs/mocks/task-link-card/board.png, B).
+    let result = OrbitLinkPlacement.taskRuns(split) { block -> OrbitLinkRef? in
+        if case .card(let ref) = block, ref.kind == .task { return ref }
+        return nil
+    }.map { run -> MarkdownRenderBlock in
+        switch run {
+        case .item(let block): return block
+        case .tasks(let refs): return .taskList(refs)
+        }
+    }
+    orbitRenderBlockCache[key] = result
+    return result
 }
 
 extension Array where Element == MarkdownRenderBlock {
@@ -157,15 +213,19 @@ extension Array where Element == MarkdownRenderBlock {
     var hasOrbitCard: Bool {
         contains { block in
             if case .card = block { return true }
+            if case .taskList = block { return true }
             if case .file = block { return true }
+            if case .settings = block { return true }
+            if case .document = block { return true }
             return false
         }
     }
 
     var orbitCards: [OrbitLinkRef] {
-        compactMap { block in
-            if case .card(let ref) = block { return ref }
-            return nil
+        flatMap { block -> [OrbitLinkRef] in
+            if case .card(let ref) = block { return [ref] }
+            if case .taskList(let refs) = block { return refs }
+            return []
         }
     }
 
@@ -173,18 +233,47 @@ extension Array where Element == MarkdownRenderBlock {
     var orbitCardKeys: [String] { orbitCards.map(\.target.key) }
 }
 
-/// Split a paragraph around Markdown links that name files. Keeping the surrounding prose as
-/// paragraphs preserves its existing Markdown styling, while each file gets the same tappable card
-/// treatment as a user attachment. Image syntax is parsed as `.image` by `parseMarkdownBlocks` and
-/// never reaches this function, so image previews keep their existing full-size treatment.
+/// Split a paragraph around its links to drive files, each drawn as the file it names; the words between go on to
+/// the file-link split below.
+private func splitDocumentLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
+    guard case .paragraph(let text) = block else { return splitFileLinks(in: block) }
+    let matches = DriveLogic.linkMatches(in: text)
+    guard !matches.isEmpty else { return splitFileLinks(in: block) }
+    var result: [MarkdownRenderBlock] = []
+    var cursor = text.startIndex
+    func prose(_ piece: String) {
+        let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.allSatisfy({ $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }) else { return }
+        result += splitFileLinks(in: .paragraph(text: trimmed))
+    }
+    for match in matches {
+        prose(String(text[cursor..<match.range.lowerBound]))
+        result.append(.document(entryID: match.entryID, label: match.label))
+        cursor = match.range.upperBound
+    }
+    prose(String(text[cursor...]))
+    return result
+}
+
+/// Split a paragraph around Markdown links that belong as standalone file cards: uploaded
+/// attachments (`orbit-attachment:`, which may decode to images or folder bundles), image paths,
+/// and standalone file links that occupy a paragraph on their own. Non-image source-file links
+/// embedded inline inside surrounding prose stay in the paragraph so they never break a sentence
+/// or an enclosing bold span — on macOS `ProseChips` renders them as compact inline paperclip chips.
 private func splitFileLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
     guard case .paragraph(let text) = block else { return [.markdown(block)] }
     let matches = MarkdownFileRef.matches(in: text)
     guard !matches.isEmpty else { return [.markdown(block)] }
 
+    let standalone = isOnlyFileLinks(text, matches: matches)
+    let cardMatches = matches.filter { match in
+        standalone || match.ref.isImage || AttachmentLink.attachmentID(source: match.ref.href) != nil
+    }
+    guard !cardMatches.isEmpty else { return [.markdown(block)] }
+
     var result: [MarkdownRenderBlock] = []
     var cursor = text.startIndex
-    for match in matches {
+    for match in cardMatches {
         let before = String(text[cursor..<match.range.lowerBound])
         appendFileProse(&result, before)
         result.append(.file(match.ref))
@@ -194,9 +283,23 @@ private func splitFileLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
     return result
 }
 
+private func isOnlyFileLinks(_ text: String, matches: [MarkdownFileRef.Match]) -> Bool {
+    var cursor = text.startIndex
+    for match in matches {
+        if !isTrivialFileProse(text[cursor..<match.range.lowerBound]) { return false }
+        cursor = match.range.upperBound
+    }
+    return isTrivialFileProse(text[cursor...])
+}
+
+private func isTrivialFileProse(_ slice: Substring) -> Bool {
+    let trimmed = slice.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty || trimmed.allSatisfy { $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }
+}
+
 private func appendFileProse(_ result: inout [MarkdownRenderBlock], _ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, !trimmed.allSatisfy({ $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }) else {
+    guard !isTrivialFileProse(trimmed[...]) else {
         return
     }
     result.append(.markdown(.paragraph(text: trimmed)))
@@ -223,7 +326,10 @@ private enum ProseGroup {
     case prose([ProseSegment])
     case block(MarkdownBlock)
     case card(OrbitLinkRef)
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
+    case settings(SettingPlace)
+    case document(entryID: String, label: String)
 }
 
 /// Fold a block list into render groups: maximal runs of flowable prose (headings, paragraphs,
@@ -245,9 +351,24 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
             groups.append(.card(ref))
             continue
         }
+        if case .taskList(let refs) = rendered {
+            flush()
+            groups.append(.taskList(refs))
+            continue
+        }
         if case .file(let ref) = rendered {
             flush()
             groups.append(.file(ref))
+            continue
+        }
+        if case .settings(let place) = rendered {
+            flush()
+            groups.append(.settings(place))
+            continue
+        }
+        if case .document(let id, let label) = rendered {
+            flush()
+            groups.append(.document(entryID: id, label: label))
             continue
         }
         guard case .markdown(let block) = rendered else { continue }
@@ -335,20 +456,40 @@ private struct MarkdownBlockView: View {
         // (MarkdownView.proseGroups), so this view renders them only on macOS; the "island" blocks
         // below (code/table/quote/rule) can't share a text run and render here on both platforms.
         case .heading(let level, let text):
+            #if os(macOS)
+            let rendered = inlineMarkdownRendered(text, style: .heading(level))
+            (rendered.text.font(headingFont(level)).fontWeight(.medium) + tailText)
+                .proseChipped(active: rendered.hasChips)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             (inlineMarkdown(text, codeBackground: false).font(headingFont(level)).bold() + tailText)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
 
         case .paragraph(let text):
-            (inlineMarkdown(text) + tailText)
+            let rendered = inlineMarkdownRendered(text)
+            (rendered.text + tailText)
+                .proseChipped(active: rendered.hasChips)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
         case .list(let items):
-            VStack(alignment: .leading, spacing: 6) {
+            #if os(macOS)
+            let itemSpacing: CGFloat = 9
+            #else
+            let itemSpacing: CGFloat = 6
+            #endif
+            VStack(alignment: .leading, spacing: itemSpacing) {
                 ForEach(items.indices, id: \.self) { i in
+                    let rendered = inlineMarkdownRendered(items[i].text)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        #if os(macOS)
+                        marker(items[i])
+                        #else
                         marker(items[i]).foregroundStyle(.secondary)
-                        (inlineMarkdown(items[i].text) + (i == items.count - 1 ? tailText : Text("")))
+                        #endif
+                        (rendered.text + (i == items.count - 1 ? tailText : Text("")))
+                            .proseChipped(active: rendered.hasChips)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: proseWidth, alignment: .leading)
                     }
@@ -442,14 +583,31 @@ private struct MarkdownTableView: View {
     }
 
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        inlineMarkdown(text)
-            .font(.orbitTableCell)
-            .fontWeight(header ? .semibold : .regular)
-            .frame(maxWidth: .infinity, alignment: frameAlignment(column))
-            .padding(.vertical, 4)
-            .padding(.horizontal, 8)
-            .background(header ? Color.primary.opacity(0.06) : Color.clear)
-            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+        // A cell may hold an image (a reply listing its screenshots in a table); the inline parser
+        // drops those, so the cell is split into its text and image pieces.
+        let blocks = tableCellBlocks(text)
+        return VStack(alignment: frameAlignment(column).horizontal, spacing: 4) {
+            ForEach(blocks.indices, id: \.self) { i in
+                switch blocks[i] {
+                case .image(let source, let alt):
+                    MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
+                case .paragraph(let text):
+                    inlineMarkdown(text)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+        .font(.orbitTableCell)
+        .fontWeight(header ? .semibold : .regular)
+        .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        // Fill the row's height, so a short cell beside a tall one (an image) keeps its border at the
+        // row's bottom instead of drawing it under its own text, like an underline.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(header ? Color.primary.opacity(0.06) : Color.clear)
+        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
     }
 
     private func frameAlignment(_ column: Int) -> Alignment {
@@ -483,7 +641,7 @@ private struct CodeBlockView: View {
                 .padding(.trailing, 54)
             #else
             Text(code)
-                .font(.orbitMono)
+                .font(.orbitCodeBlock)
                 .lineSpacing(2)
                 .textSelection(.enabled)
                 .padding(10)
@@ -546,9 +704,12 @@ private struct CodeBlockView: View {
 private struct MarkdownImageView: View {
     let source: String
     let alt: String
-    // Every call site (assistant bubble, thinking block, tool card, approval plan) renders inside the
-    // transcript's `AttachmentImageStore` environment — the same store `ChatAttachmentImage` reads.
-    @Environment(AttachmentImageStore.self) private var store
+    // `ConsoleView` / `WikiChatViews` / `GuestSessionView` inject their own store (for guest
+    // sessions that is the guest-route store, so it takes precedence). Outside a console — task
+    // briefs/comments, project goals, Drive previews — fall back to the signed-in account's shared
+    // store, and stay nil in previews/tests without either, never trapping on a missing environment.
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     // A tap opens the shared full-screen viewer, like a sent-image thumbnail. Unused on macOS,
     // where the image isn't tappable.
@@ -572,14 +733,18 @@ private struct MarkdownImageView: View {
     // rendered edge-to-edge, but a `fullScreenCover` transition could hand its `GeometryReader` a
     // stale / inset-free width that stuck, and the image overflowed again — a fixed cap is immune.)
     #if os(iOS)
-    private static let cap = CGSize(width: 300, height: 460)
+    static let proseCap = CGSize(width: 300, height: 460)
+    /// A table cell's image leaves room for the columns beside it on a phone; a tap still opens it full screen.
+    static let cellCap = CGSize(width: 160, height: 160)
     #else
-    private static let cap = CGSize(width: 480, height: 360)
+    static let proseCap = CGSize(width: 480, height: 360)
+    static let cellCap = CGSize(width: 240, height: 240)
     #endif
+    var cap: CGSize = proseCap
 
     /// Scale the source down to touch the cap (never up — web's `max-*` only shrinks), keeping aspect,
     /// so the rounded border hugs the image with no letterbox margin (see `ChatAttachmentImage`).
-    private static func fitted(_ src: CGSize) -> CGSize {
+    private func fitted(_ src: CGSize) -> CGSize {
         guard src.width > 0, src.height > 0 else { return cap }
         let k = min(cap.width / src.width, cap.height / src.height, 1)
         return CGSize(width: src.width * k, height: src.height * k)
@@ -593,7 +758,7 @@ private struct MarkdownImageView: View {
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()
-                        .frame(maxWidth: Self.cap.width, maxHeight: Self.cap.height, alignment: .leading)
+                        .frame(maxWidth: cap.width, maxHeight: cap.height, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
                 case .failure:
@@ -612,26 +777,30 @@ private struct MarkdownImageView: View {
     }
 
     @ViewBuilder private func attachmentImage(_ id: String) -> some View {
-        Group {
-            if let img = store.image(for: id) {
-                let size = Self.fitted(img.size)
-                withPreview(
-                    Image(platformImage: img)
-                        .resizable().scaledToFit()
-                        .frame(width: size.width, height: size.height)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) },
-                    image: img
-                )
-            } else if let expired = store.expiry(id) {
-                ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
-            } else if store.isNotImage(id) {
-                unavailable   // the bytes didn't decode as an image
-            } else {
-                placeholder
+        if let store {
+            Group {
+                if let img = store.image(for: id) {
+                    let size = fitted(img.size)
+                    withPreview(
+                        Image(platformImage: img)
+                            .resizable().scaledToFit()
+                            .frame(width: size.width, height: size.height)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) },
+                        image: img
+                    )
+                } else if let expired = store.expiry(id) {
+                    ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
+                } else if store.isNotImage(id) {
+                    unavailable   // the bytes didn't decode as an image
+                } else {
+                    placeholder
+                }
             }
+            .loadsAttachmentImage(id, from: store)
+        } else {
+            unavailable
         }
-        .loadsAttachmentImage(id, from: store)
     }
 
     /// iOS: a tap expands the image into the shared full-screen viewer (pinch/pan/drag-to-dismiss) —
@@ -673,7 +842,7 @@ private struct MarkdownImageView: View {
     private var unavailable: some View {
         if let path = fetchablePath {
             if let image = inlineImage {
-                let size = Self.fitted(image.size)
+                let size = fitted(image.size)
                 withPreview(Image(platformImage: image)
                     .resizable().scaledToFit()
                     .frame(width: size.width, height: size.height)
@@ -708,7 +877,7 @@ private struct MarkdownImageView: View {
     /// The path to ask the artifact route for, when this source is one of the session's own files
     /// (see `AttachmentLink.runnerArtifactPath`) and a console is around to ask through.
     private var fetchablePath: String? {
-        guard let sessionID = sessionPreview?.sessionID else { return nil }
+        guard store != nil, let sessionID = sessionPreview?.sessionID else { return nil }
         return AttachmentLink.runnerArtifactPath(source: source, sessionID: sessionID)
     }
 
@@ -718,7 +887,7 @@ private struct MarkdownImageView: View {
     /// has no such viewer. A fetch that comes back empty, or a tap on a path that turned out not to
     /// be an image, says so rather than leaving the reader unanswered.
     private func fetch(_ path: String) {
-        guard !fetching else { return }
+        guard !fetching, let store else { return }
         let preview = sessionPreview
         fetching = true
         Task {
@@ -741,7 +910,7 @@ private struct MarkdownImageView: View {
     /// handed to the platform here: bytes that do not decode as an image (a file wearing a .png name,
     /// a path whose file is gone) leave the chip in place, and the reader can still tap it.
     private func loadInline(_ path: String) {
-        guard inlineImage == nil, !fetching, let sessionID = sessionPreview?.sessionID else { return }
+        guard inlineImage == nil, !fetching, let store, let sessionID = sessionPreview?.sessionID else { return }
         fetching = true
         Task {
             defer { fetching = false }
@@ -774,15 +943,20 @@ private struct MarkdownImageView: View {
 private struct MarkdownFileLinkView: View {
     let ref: MarkdownFileRef
 
-    @Environment(AttachmentImageStore.self) private var store
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.previewOwnerID) private var ownerID
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     @State private var previewTarget: ImagePreviewTarget?
     @State private var localImage: PlatformImage?
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
+    @State private var previewData: Data?
+    /// The bundle this link opens, once the folder route has said so; nil while unread, for a single
+    /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
+    @State private var folder: AttachmentFolder?
 
     private var attachmentID: String? { AttachmentLink.attachmentID(source: ref.href) }
     private var artifactPath: String? {
@@ -792,20 +966,22 @@ private struct MarkdownFileLinkView: View {
     }
     private var fileName: String { ref.fileName }
     private var label: String { ref.label.isEmpty ? fileName : ref.label }
-    private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store.image(for: $0) } }
+    private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
     private var previewKey: String {
         ownerID.map { SessionPreviewImages.markdownKey(itemID: $0, source: ref.href) } ?? ref.href
     }
     private var previewImages: [PreviewImage] {
         image.map { [.inline(id: previewKey, image: $0)] } ?? []
     }
-    private var canFetch: Bool { (attachmentID != nil || artifactPath != nil) && expired == nil }
+    private var canFetch: Bool { store != nil && (attachmentID != nil || artifactPath != nil) && expired == nil }
     /// What a read of this file was told, once its bytes have gone: the card says so and opens nothing.
-    private var expired: ExpiredAttachment? { attachmentID.flatMap { store.expiry($0) } }
+    private var expired: ExpiredAttachment? { attachmentID.flatMap { store?.expiry($0) } }
 
     var body: some View {
         Group {
-            if let image {
+            if let folder {
+                AttachmentFolderCard(folder: folder, linkText: ref.label)
+            } else if let image {
                 #if os(iOS)
                 card
                     .imageTap({ openImage(image) }, sourceID: previewKey, ns: sessionPreview?.ns ?? previewNS)
@@ -837,16 +1013,22 @@ private struct MarkdownFileLinkView: View {
             }
         }
         .task(id: ref) { await loadThumbnail() }
+        .task(id: ref) { await loadFolder() }
         .imagePreview($previewTarget, images: previewImages, ns: previewNS)
         .monospaceOutputViewer(
             isPresented: Binding(
                 get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil } }
+                set: { if !$0 { textPreview = nil; previewData = nil } }
             ),
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: fileName,
-            isMarkdown: textPreview?.isMarkdown ?? false
+            isMarkdown: textPreview?.isMarkdown ?? false,
+            onOpenFile: {
+                if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
+                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+                }
+            }
         )
     }
 
@@ -938,9 +1120,18 @@ private struct MarkdownFileLinkView: View {
         }
     }
 
+    /// Ask whether this link opens a folder bundle. Only a link whose name is not a picture asks —
+    /// a picture's reader meant the picture, as on web (its `AttachmentLink`) — and only through the
+    /// owner's store: a guest view keeps the chip without calling the route.
+    private func loadFolder() async {
+        folder = nil
+        guard !ref.isImage, let id = attachmentID, let store else { return }
+        folder = await store.folder(for: id)
+    }
+
     private func loadThumbnail() async {
         localImage = nil
-        guard ref.shouldLoadImage else { return }
+        guard ref.shouldLoadImage, let store else { return }
         if let id = attachmentID {
             fetching = true
             await store.load(id)
@@ -964,7 +1155,7 @@ private struct MarkdownFileLinkView: View {
     }
 
     private func fetch() {
-        guard !fetching else { return }
+        guard !fetching, let store else { return }
         fetching = true
         let id = attachmentID
         let path = artifactPath
@@ -1002,6 +1193,7 @@ private struct MarkdownFileLinkView: View {
                 #endif
             }
             if let preview = TextFilePreview(data: data, fileName: fileName) {
+                previewData = data
                 textPreview = preview
             } else if !FileHandoff.deliver(data, named: handoffName, app: app) {
                 app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
@@ -1010,22 +1202,200 @@ private struct MarkdownFileLinkView: View {
     }
 }
 
-/// Inline-only Markdown (bold/italic/code/links/strikethrough), newlines preserved. Used for the
-/// text inside a single block; block structure is handled by `MarkdownBlockView`.
-func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
+/// A link to a folder bundle (web's `.md-folder` card): its pictures in a grid of 4:3 thumbnails
+/// cropped from the top, eight before "Show all N pictures", each opening the session's image
+/// viewer; its other files — documents and pictures whose bytes have gone — as the ordinary file
+/// chips under the grid. Android follows this layout.
+struct AttachmentFolderCard: View {
+    let folder: AttachmentFolder
+    /// The link's own words, the card's first title candidate.
+    let linkText: String
+
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.previewOwnerID) private var ownerID
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
+    @Namespace private var previewNS
+    @State private var all = false
+    @State private var previewTarget: ImagePreviewTarget?
+
+    private var shown: [AttachmentFolder.File] { folder.shownPictures(all: all) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(folder.title(linkText: linkText))
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(folder.countLine)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            .font(.orbitLabel)
+            if !shown.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 8) {
+                    ForEach(shown, id: \.id) { file in cell(file) }
+                }
+            }
+            if let showAll = folder.showAllLine, !all {
+                Button(showAll) { all = true }
+                    .buttonStyle(.plain)
+                    .font(.orbitMeta)
+                    .foregroundStyle(Color.accentColor)
+            }
+            let others = folder.others
+            if !others.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(others, id: \.id) { file in
+                        // The ordinary chip, with its own preview and expiry handling; naming the
+                        // path as the name keeps a document out of the image path and a dead
+                        // picture in it, where its chip can say its bytes are gone.
+                        MarkdownFileLinkView(ref: MarkdownFileRef(href: "orbit-attachment:\(file.id)",
+                                                                  label: file.path, name: file.path))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 760, alignment: .leading)
+        .background(Color.editorSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.13)) }
+        .imagePreview($previewTarget, images: pages, ns: previewNS, store: store)
+    }
+
+    /// One grid cell: the picture cropped from the top at 4:3, its path under it.
+    private func cell(_ file: AttachmentFolder.File) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .overlay {
+                    GeometryReader { geo in
+                        if let image = store?.image(for: file.id) {
+                            Image(platformImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                                .clipped()
+                        } else {
+                            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.08)) }
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .imageTap({ open(file) }, sourceID: pageKey(file), ns: sessionPreview?.ns ?? previewNS)
+                .loadsAttachmentImage(file.id, from: store)
+            Text(file.path)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    /// Every picture as a pager page, so a tap pages the folder's grid, not just the one cell.
+    private var pages: [PreviewImage] {
+        folder.pictures.map { PreviewImage.attachment(id: pageKey($0), attachmentID: $0.id) }
+    }
+
+    private func open(_ file: AttachmentFolder.File) {
+        guard let index = folder.pictures.firstIndex(where: { $0.id == file.id }) else { return }
+        if let sessionPreview {
+            sessionPreview.open(pageKey(file), pages, index)
+        } else {
+            previewTarget = ImagePreviewTarget(index: index, id: pageKey(file))
+        }
+    }
+
+    private func pageKey(_ file: AttachmentFolder.File) -> String {
+        let base = ownerID.map {
+            SessionPreviewImages.markdownKey(itemID: $0, source: "orbit-attachment:\(folder.id)")
+        } ?? "folder:\(folder.id)"
+        return base + "#" + file.id
+    }
+}
+
+enum InlineMarkdownStyle: Hashable {
+    case prose
+    case heading(Int)
+    case bilingual
+
+    #if os(macOS)
+    var codeFont: Font {
+        switch self {
+        case .prose: return .orbitInlineCode
+        case .heading(let level): return .orbitHeadingInlineCode(level)
+        case .bilingual: return .orbitBilingualInlineCode
+        }
+    }
+
+    var boldCodeFont: Font {
+        switch self {
+        case .prose: return .orbitInlineCodeMedium
+        case .heading(let level): return .orbitHeadingInlineCode(level)
+        case .bilingual: return .orbitBilingualInlineCode
+        }
+    }
+
+    var strongFont: Font? {
+        switch self {
+        case .prose: return .orbitProseStrong
+        case .bilingual: return .orbitBilingualStrong
+        case .heading: return nil
+        }
+    }
+
+    var fileFont: Font {
+        switch self {
+        case .bilingual: return .orbitBilingualFileChip
+        case .prose, .heading: return .orbitFileChip
+        }
+    }
+    #endif
+}
+
+private struct InlineMarkdownCacheKey: Hashable {
+    let source: String
+    let codeBackground: Bool
+    let style: InlineMarkdownStyle
+}
+
+@MainActor private var inlineMarkdownCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
+
+/// Cached inline-Markdown render for `MarkdownBlockView` and bilingual originals: avoids re-parsing
+/// CommonMark, re-running `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes,
+/// and tells `proseChipped` whether any chip actually exists so plain paragraphs skip the duplicate
+/// `TextRenderer` layout.
+@MainActor func inlineMarkdownRendered(
+    _ s: String,
+    codeBackground: Bool = true,
+    style: InlineMarkdownStyle = .prose
+) -> (text: Text, hasChips: Bool) {
+    let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground, style: style)
+    if let hit = inlineMarkdownCache[key] { return hit }
+    if inlineMarkdownCache.count >= 1024 { inlineMarkdownCache.removeAll(keepingCapacity: true) }
     guard var attributed = try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     ) else {
-        return Text(s)
+        let result = (Text(s), false)
+        inlineMarkdownCache[key] = result
+        return result
     }
     // SwiftUI renders the `.code` inline intent as monospace but draws no fill, so inline code
     // blends into prose. Mirror the web `.md code` chip by tinting those runs. Ranges are captured
     // before mutating: attribute-only edits leave the text — and thus these indices — stable, and a
     // single Text keeps wrapping/selection intact. SwiftUI can't round or pad a per-run background,
     // so this is a flat tint — kept faint so a code-dense paragraph doesn't read as speckled, rather
-    // than web's rounded, bordered pill. Headings pass codeBackground: false: a tint bar behind a
-    // filename in a large bold heading reads as clutter, and the monospace run alone sets it apart.
+    // than web's rounded, bordered pill. Headings pass codeBackground: false on iOS: a tint bar
+    // behind a filename in a large bold heading reads as clutter.
+    #if os(iOS)
     if codeBackground {
         let codeRanges = attributed.runs
             .filter { $0.inlinePresentationIntent?.contains(.code) == true }
@@ -1034,6 +1404,25 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
             attributed[range].backgroundColor = Color.secondary.opacity(0.08)
         }
     }
+    #endif
+    // Capture inline file-reference runs before dead-link stripping so macOS can draw them as
+    // compact paperclip chips (`ProseChips`) rather than plain text or block-splitting cards.
+    #if os(macOS)
+    var fileRanges: [Range<AttributedString.Index>] = []
+    var lastFileURL: URL?
+    for run in attributed.runs {
+        if let url = run.link, AttachmentLink.isFileReference(url) {
+            if let last = fileRanges.last, lastFileURL == url, last.upperBound == run.range.lowerBound {
+                fileRanges[fileRanges.count - 1] = last.lowerBound..<run.range.upperBound
+            } else {
+                fileRanges.append(run.range)
+                lastFileURL = url
+            }
+        } else {
+            lastFileURL = nil
+        }
+    }
+    #endif
     // A file reference in a block that cannot host a SwiftUI file card (a table cell or heading) is
     // still drawn as muted prose instead of a tinted link whose click could only do nothing. The
     // iOS selectable renderer adds the matching paperclip glyph. The same goes for a reference this
@@ -1047,7 +1436,43 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
     for range in deadRanges {
         attributed[range].link = nil
     }
-    return Text(LinkDetection.linkifying(attributed))
+    #if os(macOS)
+    // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
+    // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
+    if let strongFont = style.strongFont {
+        let strongRuns: [(range: Range<AttributedString.Index>, italic: Bool)] = attributed.runs.compactMap { run in
+            guard let intent = run.inlinePresentationIntent,
+                  intent.contains(.stronglyEmphasized),
+                  !intent.contains(.code),
+                  !fileRanges.contains(where: { $0.overlaps(run.range) }) else { return nil }
+            return (run.range, intent.contains(.emphasized))
+        }
+        for item in strongRuns {
+            attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[item.range].swiftUI.font = item.italic ? strongFont.italic() : strongFont
+        }
+    }
+    // The Mac draws the web's chips: inline code, inline file references, and links to Orbit objects (`ProseChips`).
+    let result = ProseChips.render(
+        LinkDetection.linkifying(attributed),
+        codeChips: codeBackground,
+        codeFont: style.codeFont,
+        boldCodeFont: style.boldCodeFont,
+        fileFont: style.fileFont,
+        fileRanges: fileRanges,
+        muted: style == .bilingual
+    )
+    #else
+    let result = (Text(LinkDetection.linkifying(attributed)), false)
+    #endif
+    inlineMarkdownCache[key] = result
+    return result
+}
+
+/// Inline-only Markdown (bold/italic/code/links/strikethrough), newlines preserved. Used for the
+/// text inside a single block; block structure is handled by `MarkdownBlockView`.
+@MainActor func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
+    inlineMarkdownRendered(s, codeBackground: codeBackground).text
 }
 
 /// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so the
@@ -1062,11 +1487,15 @@ func inlineMarkdownAttributed(_ s: String) -> AttributedString {
     return LinkDetection.linkifying(parsed)
 }
 
-/// Words a `MarkdownView` draws at the end of its last line (macOS): a translated reply's
-/// "Translated · Show original" (docs/mocks/translation-reply-hover). Always in the line, so showing
-/// it never re-wraps the text; clear until `shown`, when `action` becomes a link to `url`, which the
-/// view holding it answers through `openURL`.
-struct MarkdownTail: Equatable {
+/// Words a `MarkdownView` draws at the end of its last line: a translated reply's
+/// "Translated · Show original" (docs/mocks/translation-reply-hover) or "Translated · Hide original"
+/// (docs/mocks/translation-bilingual-hover). Always in the line, so showing it never re-wraps the
+/// text; clear until `shown`, when `action` becomes a link to `url`, which the view holding it
+/// answers through `openURL` (on iOS, `SelectableText` draws it and hands its link there too).
+struct MarkdownTail: Hashable {
+    /// The scheme of the in-app links a tail opens (`orbit-translation:flip`, `:hide-original`).
+    static let scheme = "orbit-translation"
+
     var lead: String
     var action: String
     var url: URL
@@ -1084,6 +1513,42 @@ struct MarkdownTail: Equatable {
             action.swiftUI.foregroundColor = .clear
         }
         return Text(lead + action).font(.orbitMeta)
+    }
+}
+
+extension Text {
+    /// macOS 15: the prose chips (`ProseChips`) — inline code's and an Orbit link's — drawn under these words by an
+    /// unselectable copy of them laid out at the same size (`ProseChipUnderlay`): the selectable text the transcript
+    /// draws takes no custom renderer. The words themselves stay selectable. As it was elsewhere.
+    @ViewBuilder func proseChipped(active: Bool = true) -> some View {
+        #if os(macOS)
+        if active, #available(macOS 15, *) {
+            self.background(alignment: .topLeading) {
+                self.textRenderer(ProseChipUnderlay())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.disabled)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
+    /// iOS draws a `Text`'s links in the tint whatever colour their runs carry, so a shown tail's action
+    /// would turn blue: the text holding it takes the tail's grey instead (docs/mocks/translation-bilingual-hover).
+    /// Any other link in that same text is grey too while the tail shows. macOS keeps the runs' own colour.
+    func tailTint(_ tail: MarkdownTail?) -> some View {
+        #if os(iOS)
+        tint(tail?.shown == true ? Color.secondary : nil)
+        #else
+        self
+        #endif
     }
 }
 

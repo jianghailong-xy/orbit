@@ -62,6 +62,7 @@ public struct OrbitExchange: Identifiable, Equatable, Sendable {
             case .item(let item): ids.insert(item.id)
             case .steps(let items): items.forEach { ids.insert($0.id) }
             case .agents(let cards): cards.forEach { ids.insert($0.id) }
+            case .transfer(_, let cards): cards.forEach { ids.insert($0.id) }
             default: ids.insert(row.id)
             }
         }
@@ -163,6 +164,14 @@ public enum OrbitExchangeFold {
         .taskDispatchRefused, .projectBlockerRaised,
     ]
 
+    private static let runNoticeHeadRegex = try? NSRegularExpression(
+        pattern: #"^<orbit-run-notice task="([^"]*)" run-session="[^"]*"[^>]*>\n"#)
+    private static let runNoticeTitleRegex = try? NSRegularExpression(
+        pattern: #"A run of the task “([\s\S]*?)” used notify\."#)
+    private static let mdLinkRegex = try? NSRegularExpression(pattern: #"!?\[([^\]]*)\]\([^)]*\)"#)
+    private static let mdPrefixRegex = try? NSRegularExpression(pattern: #"^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)"#)
+    private static let mdInlineRegex = try? NSRegularExpression(pattern: #"(\*\*|__|`)"#)
+
     /// A task run's `notify` handed to its coordinator because it could not reach the owner (apiserver
     /// sessions/run-notify.ts `<orbit-run-notice>`): the task it is about, by id and title. Recorded as
     /// the turn's control-plane note with no card beside it, so it is read off the words (web
@@ -170,12 +179,12 @@ public enum OrbitExchangeFold {
     public static func parseRunNotice(_ note: String?) -> (taskId: String?, taskTitle: String?)? {
         guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines),
               note.contains("</orbit-run-notice>"),
-              let head = try? NSRegularExpression(pattern: #"^<orbit-run-notice task="([^"]*)" run-session="[^"]*"[^>]*>\n"#),
+              let head = runNoticeHeadRegex,
               let m = head.firstMatch(in: note, range: NSRange(note.startIndex..., in: note)),
               let idRange = Range(m.range(at: 1), in: note) else { return nil }
         let id = String(note[idRange])
         var title: String?
-        if let re = try? NSRegularExpression(pattern: #"A run of the task “([\s\S]*?)” used notify\."#),
+        if let re = runNoticeTitleRegex,
            let t = re.firstMatch(in: note, range: NSRange(note.startIndex..., in: note)),
            let r = Range(t.range(at: 1), in: note) {
             title = String(note[r])
@@ -194,15 +203,33 @@ public enum OrbitExchangeFold {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("```") && !$0.hasPrefix("---") && !$0.hasPrefix("|") } ?? ""
         var out = line
-        out = replacing(#"!?\[([^\]]*)\]\([^)]*\)"#, in: out, with: "$1")
-        out = replacing(#"^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)"#, in: out, with: "")
-        out = replacing(#"(\*\*|__|`)"#, in: out, with: "")
+        out = replacing(mdLinkRegex, in: out, with: "$1")
+        out = replacing(mdPrefixRegex, in: out, with: "")
+        out = replacing(mdInlineRegex, in: out, with: "")
         return out.trimmingCharacters(in: .whitespaces)
     }
 
-    private static func replacing(_ pattern: String, in text: String, with template: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return text }
+    private static func replacing(_ re: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let re else { return text }
         return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
+    }
+
+    /// Cheap necessary condition for `orbitTurn(_:watchName:)` returning non-nil, used by
+    /// `TranscriptRows.build` to skip `OrbitExchangeFold.fold` altogether when no turn in the
+    /// window can fold.
+    static func mayFold(_ bubble: UserBubble) -> Bool {
+        if bubble.steer || bubble.queued || bubble.undelivered { return false }
+        if bubble.delivery == "failed" || bubble.delivery == "unconfirmed" { return false }
+        if bubble.itemCard != nil || bubble.ownerAnswer != nil
+            || bubble.taskStart != nil || bubble.startedCard != nil
+            || bubble.reviewRequest != nil || bubble.reviewReturn != nil { return false }
+        if bubble.sessionMessage != nil
+            || bubble.sessionReplies != nil
+            || bubble.coordinatorDelivery != nil
+            || bubble.note != nil {
+            return true
+        }
+        return bubble.text.hasPrefix("Orbit Watch ") || bubble.text.contains("</orbit-run-notice>")
     }
 
     /// What a turn's opening bubble says happened, when Orbit opened the turn and it is one the reader
@@ -271,18 +298,12 @@ public enum OrbitExchangeFold {
             return OrbitExchange(id: bubble.id, ts: ts, what: name.map { "\(title): \($0)" } ?? title,
                                  whatInTask: title, reply: "", category: .watch, target: target)
         }
-        // A SubAgent's end folds like a job's news: a session running several should not read as a run
-        // of rounds the reader opened. One that did not finish stays drawn, as a failed job does.
-        if let subagent = SubagentFinishedText.parse(bubble.note) {
-            if subagent.runs.contains(where: { !SubagentFinishedCard.isOk($0) }) { return nil }
-            if BackgroundWakeText.parse(subagent.rest)?.jobs.contains(where: BackgroundWakeCard.isFailed) == true {
-                return nil
-            }
-            return OrbitExchange(id: bubble.id, ts: ts, what: SubagentFinishedCard.foldWhat(subagent),
-                                 reply: "", category: .job, target: nil)
-        }
-        if let wake = BackgroundWakeText.parse(bubble.note) {
-            if wake.jobs.contains(where: BackgroundWakeCard.isFailed) { return nil }
+        // A SubAgent's end draws nothing (its card is the end), so there is no line to fold the turn under:
+        // the reader reads on into what the agent said next. Only a job's news written beside it folds, as
+        // its own (web parity: `orbitTurnOf`). A job's news draws nothing either (its card says it,
+        // `BgJobCard`): only a wakeup coming due beside it folds.
+        let subagent = SubagentFinishedText.parse(bubble.note)
+        if let wake = BgJobCard.wakeupsOnly(BackgroundWakeText.parse(subagent?.rest ?? bubble.note)) {
             let title = BackgroundWakeCard.title(wake)
             let name = BackgroundWakeCard.lineName(wake)
             return OrbitExchange(id: bubble.id, ts: ts, what: name.map { "\(title): \($0)" } ?? title,
@@ -337,6 +358,7 @@ public enum OrbitExchangeFold {
     public static func fold(_ rows: [TranscriptRow],
                             watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil) -> [TranscriptRow] {
         var segments: [Segment] = []
+        segments.reserveCapacity(min(rows.count, 64))
         var open: (head: UserBubble, rows: [TranscriptRow])?
         func close() {
             if let turn = open { segments.append(.turn(head: turn.head, rows: turn.rows)) }
@@ -357,6 +379,7 @@ public enum OrbitExchangeFold {
         let lastTurn = segments.lastIndex { if case .turn = $0 { return true } else { return false } }
 
         var out: [TranscriptRow] = []
+        out.reserveCapacity(rows.count)
         var run: [OrbitExchange] = []
         func flush() {
             if !run.isEmpty { out.append(.exchanges(run)) }
@@ -394,7 +417,7 @@ public enum OrbitExchangeFold {
                 }
             case .steps(let items):
                 if items.contains(where: needsReader) { return nil }
-            case .statusCard, .decisionCard:
+            case .statusCard, .decisionCard, .chatCard:
                 return nil
             default:
                 break

@@ -36,6 +36,8 @@ function harness(session: SessionRow, rules: { toolName: string; ruleContent: st
         workspaceId: WORKSPACE,
         ...session,
       }),
+      // A raised card moves the session's row in its owner's list (session.listed_at, session-listed-at.ts).
+      updateMany: async () => ({ count: 1 }),
     },
     approval: {
       findFirst: async () => ({ id: 'approval-1', status: 'ALLOWED', ...created[0], decidedById: decidedById ?? null, ...pollRow }),
@@ -216,4 +218,17 @@ test('a session with no workspace has no standing grant for a background job eit
   const h = harness({ provider: AgentProvider.CLAUDE, workspaceId: null }, NPM_TEST);
   const res = await h.controller.createApproval(runner, SESSION, askAboutJob('npm test'));
   assert.equal(res.status, 'PENDING');
+});
+
+test('T16 a bg_run {sandbox} card is answered by a SandboxBash rule on every engine, and never by a Bash rule', async () => {
+  const inSandbox = (command: string) => ({ ...askAboutJob(command), input: { command, cwd: '/work', kind: 'job', runsOn: 'sandbox sbx-12', sandbox: 'sbx-12' } });
+  const sandboxRules = [{ toolName: 'SandboxBash', ruleContent: 'npm test:*' }];
+  for (const provider of [AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.CURSOR]) {
+    const covered = harness({ provider }, sandboxRules);
+    assert.equal((await covered.controller.createApproval(runner, SESSION, inSandbox('npm test'))).status, 'ALLOWED', provider);
+    const machine = harness({ provider }, sandboxRules);
+    assert.equal((await machine.controller.createApproval(runner, SESSION, askAboutJob('npm test'))).status, 'PENDING', `${provider}: the machine`);
+    const bashRule = harness({ provider }, NPM_TEST);
+    assert.equal((await bashRule.controller.createApproval(runner, SESSION, inSandbox('npm test'))).status, 'PENDING', `${provider}: a Bash rule`);
+  }
 });

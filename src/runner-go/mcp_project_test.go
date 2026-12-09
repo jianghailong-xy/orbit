@@ -211,10 +211,16 @@ func TestMCPExposesExactlyTheProjectTools(t *testing.T) {
 			// the owner's press on the "Is this project done?" card does — and the server checks the
 			// acting session against the project's own coordinator pointer.
 			"project_request_done",
+			// Any session asking the owner to REOPEN a settled project: ungated, it reopens nothing —
+			// the owner's press on the card does.
+			"project_request_reopen",
 			// Recording what the owner ruled (coordinator handoff v2 §2), ungated like the question:
 			// it records a fact and starts nothing, and the server checks the acting session against
 			// the project's own coordinator pointer and the quote against the turn's owner text.
 			"project_ruling_record",
+			// Agent-First Landing (§10.3): read-only view of live Landing Candidates, Inspection Plans,
+			// step liveness, explicitlySkipped checks, evidence links, and landing receipts.
+			"project_landing_get",
 		}
 		if tc.orchestration {
 			want = append(want, "project_ensure_coordinator", "project_send")
@@ -286,10 +292,9 @@ func TestMCPProjectWritesArePartOfTheBaseTools(t *testing.T) {
 	}
 
 	updateProps := mcpToolProps(tools, "project_update")
-	// Ten: the seven this tool has always carried, `integration` — where a project's finished
-	// tasks land, which the server refuses from inside a session and accepts at the owner's terminal —
-	// `nonCode`, the explicit non-code mark (migration 0535), and its optional `nonCodeReason` (0555).
-	if len(updateProps) != 10 {
+	// Eight: the seven this tool has always carried, and `integration` — where a project's finished
+	// tasks land, which the server refuses from inside a session and accepts at the owner's terminal.
+	if len(updateProps) != 8 {
 		t.Fatalf("project_update properties = %#v", updateProps)
 	}
 	// The compare-and-swap fence is a STRING: configRevision is a bigint

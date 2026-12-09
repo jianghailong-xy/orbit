@@ -2,9 +2,11 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CapacityGate } from '../lib/queuedCapacity';
+import { slotWaitGate, type CapacityGate } from '../lib/queuedCapacity';
+import { waitingNoticeFor } from '../lib/runnerSlots';
 import { PendingTray } from './PendingTray';
-import { CapacityHeldTag, QueuedTurnMeta, sessionLine, statusLabel } from './WorkspaceView';
+import type { AcceptedUserTurn } from '../lib/acceptedUserTurn';
+import { cancellableHeldTurn, CapacityHeldTag, HeldFoot, QueuedTurnMeta, sessionLine, statusLabel } from './WorkspaceView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,12 +58,65 @@ describe('a session a full runner, run or batch holds', () => {
     expect(el.textContent).toBe('Queued·runner full');
     await act(async () => (el.querySelector('button.chat-runner-updating-reason') as HTMLButtonElement).click());
     const pop = document.querySelector('.runner-updating-pop');
-    expect(pop?.textContent).toBe(
-      'HPC is using all 16 slots: 10 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.Waiting 15 min.',
-    );
+    // docs/mocks/runner-full-popover ④: the count, a meter of its 16 slots and its legend, then when it is sent.
+    expect([...pop!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'HPC is using all 16 slots',
+      '10 running a turn6 background jobs',
+      'Sent as soon as one frees up. Waiting 15 min.',
+    ]);
+    expect([...pop!.querySelectorAll('.capacity-meter span')].map((s) => s.className)).toEqual([
+      ...Array(10).fill('is-turn'),
+      ...Array(6).fill('is-job'),
+    ]);
     expect(document.body.textContent).toContain('Runner full');
-    // Board choice 4: nothing to press in it.
+    // A server that predates Run now supplies no action or refusal.
     expect(pop?.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it.each(['runner_at_capacity', 'tree_at_capacity', 'batch_at_capacity'])(
+    'offers Run now for %s and describes the next slot on the runner',
+    async (queuedReason) => {
+      const queuedActive = queuedReason === 'runner_at_capacity' ? 16 : 3;
+      const el = mount(<CapacityHeldTag
+        gate={{ ...gate, queuedReason, queuedActive, queuedLimit: queuedActive, runNowAvailable: true }}
+        machine="HPC" runnerActive={16} runnerLimit={16} onRunNow={() => {}}
+      />);
+      await act(async () => el.querySelector('button')!.click());
+      const pop = document.querySelector('.runner-updating-pop');
+      expect(pop?.querySelector('button')?.textContent).toBe('Run now');
+      expect(pop?.querySelector('button')?.disabled).toBe(false);
+      expect(pop?.querySelector('.queued-run-now-note')?.textContent).toBe(
+        'Starts it as the 17th session on HPC. This turn only; the limit stays 16.',
+      );
+    },
+  );
+
+  it.each(['runner_offline', 'runner_updating', 'disk_below_floor', 'WORKSPACE_CLONING', 'worktree_op_pending', null])(
+    'offers no Run now for %s even if availability is stale',
+    (queuedReason) => {
+      const el = mount(<CapacityHeldTag gate={{ queuedReason, runNowAvailable: true }} onRunNow={() => {}} />);
+      expect(el.querySelector('button')).toBeNull();
+    },
+  );
+
+  it.each([
+    'HPC is already 2 over its limit, the most it can take. Wait, or stop another session.',
+    'HPC takes no sessions over its limit: its Extra sessions on demand is 0.',
+  ])('disables Run now and shows the exact refusal: %s', async (runNowRefusal) => {
+    const el = mount(<CapacityHeldTag gate={{ ...gate, runNowAvailable: false, runNowRefusal }} machine="HPC" onRunNow={() => {}} />);
+    await act(async () => el.querySelector('button')!.click());
+    const pop = document.querySelector('.runner-updating-pop');
+    expect(pop?.querySelector('button')?.textContent).toBe('Run now');
+    expect(pop?.querySelector('button')?.disabled).toBe(true);
+    expect(pop?.querySelector('.queued-run-now-note')?.textContent).toBe(runNowRefusal);
+  });
+
+  it('draws a turn started over the limit past the meter\'s end, in the over-limit segment', async () => {
+    const el = mount(<CapacityHeldTag gate={{ ...gate, queuedActive: 17, queuedHeldByJobs: 0 }} machine="HPC" />);
+    await act(async () => el.querySelector('button')!.click());
+    const kinds = [...document.querySelectorAll('.capacity-meter span')].map((s) => s.className);
+    expect([kinds.length, kinds.at(-1), kinds.at(-2)]).toEqual([17, 'is-over', 'is-turn']);
+    expect(document.querySelector('.capacity-held-legend')).toBeNull();
   });
 
   it('a run that is full says run full', () => {
@@ -79,6 +134,26 @@ describe('a session a full runner, run or batch holds', () => {
     expect(cancelled).toEqual(['t1']);
   });
 
+  it('a message accepted but not yet taken reads `Queued · runner full · Cancel`, and Cancel takes it back', () => {
+    let cancelled = 0;
+    const el = mount(<HeldFoot tag={<CapacityHeldTag gate={gate} machine="HPC" />} onCancel={() => { cancelled += 1; }} />);
+    expect(el.textContent).toBe('Queued·runner full·Cancel');
+    act(() => (el.querySelector('button.chat-held-cancel') as HTMLButtonElement).click());
+    expect(cancelled).toBe(1);
+  });
+
+  it('only an accepted placeholder with an id, never the opening prompt nor an echoed message, is cancellable', () => {
+    const turn = (over: Partial<AcceptedUserTurn>): AcceptedUserTurn => ({
+      key: 'k', sessionId: 's', source: 'activeSnapshot', turnId: 't2', text: 'Why is task 6 still queued?',
+      acceptedAt: '2026-11-20T00:00:00.000Z', attachments: [], ...over,
+    });
+    const events = [{ type: 'user', seq: 3, turnId: 't1' }, { type: 'result', seq: 4 }, { type: 'user', seq: 4.5, turnId: 't2' }];
+    expect(cancellableHeldTurn(events, 4.5, [turn({})])?.turnId).toBe('t2');
+    expect(cancellableHeldTurn(events, 4.5, [turn({ opening: true })])).toBeNull();
+    expect(cancellableHeldTurn(events, 3, [turn({})])).toBeNull();
+    expect(cancellableHeldTurn([{ type: 'user', seq: 1.5, turnId: 'k' }], 1.5, [turn({ key: 'k', turnId: undefined })])).toBeNull();
+  });
+
   it('the reader’s own waiting message in the tray says it in place of `Queued for next turn` (board ②)', () => {
     const el = mount(
       <PendingTray
@@ -90,5 +165,55 @@ describe('a session a full runner, run or batch holds', () => {
     );
     expect(el.querySelector('.pending-tray-state')?.textContent).toBe('Queued·runner full');
     expect(el.textContent).not.toContain('Queued for next turn');
+  });
+});
+
+// Runner cdvn0, 2026-11-27: four sessions running background jobs filled its four slots. A claim the full runner could
+// not give back — a message already handed out under it — waits for its slot RUNNING, and the control plane names that
+// wait (enginePhase waiting_for_slot, with the runner's counts). It is the same wait as a claim it did give back, which
+// waits queued (runner_at_capacity), so it reads in the same words, by the same tag: never "Getting the session ready".
+describe('a claim a full runner keeps waiting for its slot', () => {
+  const waiting = {
+    status: 'RUNNING',
+    engineStartedAt: null,
+    enginePhase: 'waiting_for_slot',
+    enginePhaseSince: new Date(Date.now() - 28 * 60_000 - 5_000).toISOString(),
+    runClaimedAt: new Date(Date.now() - 29 * 60_000).toISOString(),
+    slotWait: { active: 4, heldByJobs: 4, limit: 4 },
+  };
+
+  it('reads as the queued row a full runner holds: Waiting for a free slot, its counts, Runner full', () => {
+    expect(waitingNoticeFor(waiting)).toBeNull();
+    expect(sessionLine(waiting, true, null, true, 'cdvn0')).toEqual({
+      text: 'Waiting for a free slot',
+      tone: 'queued',
+      hint:
+        'Runner full\ncdvn0 is using all 4 slots: 0 sessions are running a turn and 4 hold a slot with a background job. This message is sent as soon as one frees up.\nWaiting 28 min',
+    });
+    expect(statusLabel(waiting)).toBe('Runner full');
+  });
+
+  it('tags the waiting message `Queued · runner full`, with the same popover and no Run now', async () => {
+    const el = mount(<CapacityHeldTag gate={slotWaitGate(waiting)!} machine="cdvn0" onRunNow={() => {}} />);
+    expect(el.textContent).toBe('Queued·runner full');
+    await act(async () => (el.querySelector('button.chat-runner-updating-reason') as HTMLButtonElement).click());
+    const pop = document.querySelector('.runner-updating-pop');
+    expect(pop?.textContent).toBe(
+      'cdvn0 is using all 4 slots0 running a turn4 background jobsSent as soon as one frees up. Waiting 28 min.',
+    );
+    expect(pop?.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('without the counts (an older server) still says the runner is full', () => {
+    const bare = { ...waiting, slotWait: undefined };
+    expect(sessionLine(bare, true, null, true, 'cdvn0').hint?.split('\n').slice(0, 2)).toEqual([
+      'Runner full',
+      'cdvn0 is using all its slots. This message is sent as soon as one frees up.',
+    ]);
+  });
+
+  it('is no wait once the slot is granted and the phase is gone', () => {
+    expect(slotWaitGate({ ...waiting, enginePhase: null })).toBeNull();
+    expect(slotWaitGate({ ...waiting, status: 'AWAITING_INPUT' })).toBeNull();
   });
 });

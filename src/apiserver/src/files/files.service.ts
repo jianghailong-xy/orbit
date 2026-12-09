@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   GoneException,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -21,7 +19,7 @@ import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
-import { citedFileIds, fileSize, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
+import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
   LocalFileStore,
   filesConfigFrom,
@@ -39,16 +37,17 @@ import { FILE_UPLOAD_RETENTION, uploadExpiry } from './file-retention';
 import { refuseCredentialIn } from './file-secret-scan';
 import type { FileUpload } from './file-upload-storage';
 import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
-import { S3FileStore } from './s3-file-store';
+import { S3DirectSigner, S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
 
 /** An attachment's bytes, ready to be answered with. */
 export interface OpenedFile {
-  /** A stream from the file store, or the bytes of a row from before Orbit Files. */
+  /** A stream from the file store, or the bytes of a row from before Drive. */
   content: Readable | Buffer;
   mimeType: string;
   sizeBytes: number;
@@ -78,9 +77,8 @@ const FILE_LIST_LIMIT = 200;
 
 /** How often `open` says that one store made it answer from `data`: a store gone bad does that on every read. */
 const STORE_FALLBACK_WARNING_MS = 60_000;
+const STORE_USAGE_CACHE_MS = 3 * 60_000;
 
-/** The code of an upload refused because the account has used its quota (ORBIT_FILES_QUOTA_BYTES). */
-export const FILE_QUOTA_EXCEEDED = 'FILE_QUOTA_EXCEEDED';
 
 /** How many projects and tasks the usage read names, largest first. */
 const USAGE_RANKING_ROWS = 10;
@@ -93,13 +91,28 @@ export interface StorageUsage {
   /** What the account keeps now, each content once. */
   totalBytes: number;
   fileCount: number;
-  /** ORBIT_FILES_QUOTA_BYTES, when this deployment sets one. */
-  quotaBytes: number | null;
   /** Largest first. A file counts under its task, and its task's project. */
   projects: { projectId: string; title: string; bytes: number; fileCount: number }[];
   tasks: { taskId: string; title: string; bytes: number; fileCount: number }[];
   /** What arrived each week, oldest first, ending with this week, which starts on a Monday, UTC. */
   weeks: { weekStart: string; bytes: number }[];
+}
+
+/** What `driveUsage` answers. `totalBytes` is `driveBytes + otherBytes`; `trashBytes` is the part of the drive's share only Trash holds. */
+export interface DriveUsage {
+  totalBytes: number;
+  driveBytes: number;
+  trashBytes: number;
+  otherBytes: number;
+  storeUsedBytes?: number;
+  storeQuotaBytes?: number;
+  nearQuota?: boolean;
+  /** The account's Drive quota, which `driveBytes` counts against; absent when it has none (`DriveQuotaService`). */
+  quotaBytes?: number;
+  /** When `driveBytes`, `trashBytes` and `otherBytes` were computed (ISO 8601): they are the account's stored figure (drive_usage). */
+  asOf?: string;
+  /** A change to the Drive or to an attachment may not be counted in them yet; the next round of the worker counts it. */
+  stale?: boolean;
 }
 
 /** How many files one page of a Storage file list holds. */
@@ -164,6 +177,16 @@ function weekStart(now: Date, weeksAgo: number): string {
 /** What `file_upload` says of a file it was told is a test report and could not read as one. */
 export const NOT_A_TEST_REPORT = 'Not a Playwright JSON or JUnit XML report, so this was kept as a plain file, with no test summary.';
 
+/** A folder bundle as a transcript's link to it draws it (`folderOf`). Ids are public ids. */
+export interface FolderView {
+  id: string;
+  /** The folder's name: its manifest's, without the `.json`. */
+  name: string | null;
+  label: string | null;
+  /** Every file in it, by path. */
+  files: { id: string; path: string; mimeType: string; sizeBytes: number; expiredAt: Date | null }[];
+}
+
 /** One file as the agents' doors describe it (`file_upload`, `file_fetch`, `file_list`). */
 export interface FileView {
   id: string;
@@ -174,7 +197,7 @@ export interface FileView {
   label: string | null;
   mimeType: string;
   sizeBytes: number;
-  /** Null on a row from before Orbit Files, until its bytes are moved. */
+  /** Null on a row from before Drive, until its bytes are moved. */
   sha256: string | null;
   sessionId: string | null;
   taskId: string | null;
@@ -278,7 +301,7 @@ type EvidenceFileSection =
   | { fileCount: 1; totalBytes: number; file: EvidenceFileView }
   | { fileCount: number; totalBytes: number; folder: EvidenceFileRow };
 
-/** A folder bundle's manifest: what its bytes are (docs/orbit-files-design.md §2.2). Ids are public ids. */
+/** A folder bundle's manifest: what its bytes are (docs/drive-design.md §2.2). Ids are public ids. */
 export interface FileBundleManifest {
   kind: 'orbit-file-bundle';
   version: 1;
@@ -297,11 +320,14 @@ function assertBundlePath(filePath: string): void {
   if (refused) throw new BadRequestException(`a bundle's paths are relative, with / between their parts: ${JSON.stringify(filePath)}`);
 }
 
+/** `storeAtName` found the object at the name gone, or no longer the one its caller looked at. */
+class NotAtName extends Error {}
+
 /**
- * Orbit Files' storage layer (docs/orbit-files-design.md §2.1): an attachment row describes a file, and
+ * Drive' storage layer (docs/drive-design.md §2.1): an attachment row describes a file, and
  * its bytes are kept once per content in a file store — the files directory, or an S3-compatible bucket —
  * under their sha256, with a `file_blob` row saying which. Every attachment upload is kept here; every read
- * of an attachment's bytes comes through `open`, which serves a row from before Orbit Files from its own
+ * of an attachment's bytes comes through `open`, which serves a row from before Drive from its own
  * `data` column until the copy of old attachments reaches it (attachment-migration.ts). What agents keep with
  * `file_upload` and find with `file_list` is the same rows, with the doors at the end of this class.
  */
@@ -311,8 +337,14 @@ export class FilesService implements OnApplicationBootstrap {
   readonly config: FilesConfig;
   private readonly local: LocalFileStore;
   private readonly s3: S3FileStore | null;
+  /** Signs the URLs of direct chunk transfer; null when the deployment names no direct endpoint. */
+  readonly directSigner: S3DirectSigner | null;
   /** When each store last made `open` say so, and how many reads it has made it answer from `data` since. */
   private readonly storeFallbacks = new Map<string, { warnedAt: number; readsSince: number }>();
+  /** The bytes last read as kept in S3, and when that figure expires. */
+  private storeUsage?: { bytes: number; expiresAt: number };
+  /** The read of them now running, which every caller meanwhile shares. */
+  private storeUsageRead?: Promise<number>;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -321,14 +353,20 @@ export class FilesService implements OnApplicationBootstrap {
     this.config = config ?? filesConfigFrom();
     this.local = new LocalFileStore(this.config.dir);
     this.s3 = this.config.s3 ? new S3FileStore(this.config.s3) : null;
+    this.directSigner = this.config.s3 && this.config.s3Direct
+      ? new S3DirectSigner(this.config.s3Direct, this.config.s3.bucket, this.config.s3.region)
+      : null;
   }
 
   /**
    * A start removes what a killed process left in the temporary directory, whichever store is in use, since every upload
-   * is written there first. The start does not wait for it: a disk that hangs holds up nothing else.
+   * is written there first. The start does not wait for it: a disk that hangs holds up nothing else. Nor for the first
+   * read of the S3 store's bytes, which a deployment with a store quota makes here so that no request has to.
    */
   onApplicationBootstrap(): void {
     void removeStaleTempFiles(uploadTempDir(this.config.dir), this.logger);
+    // A failure is logged by the read itself.
+    if (this.config.storeQuotaBytes !== undefined) void this.readS3StoreUsedBytes().catch(() => {});
   }
 
   /** The store new bytes go to. */
@@ -340,6 +378,11 @@ export class FilesService implements OnApplicationBootstrap {
     if (storage === 'local') return this.local;
     if (storage === 's3') return this.s3;
     return null;
+  }
+
+  /** The bucket, for what only a bucket does (direct chunk transfer); null when the deployment has none. */
+  get bucket(): S3FileStore | null {
+    return this.s3;
   }
 
   /**
@@ -354,6 +397,84 @@ export class FilesService implements OnApplicationBootstrap {
    */
   async store(file: HashedTempFile): Promise<string> {
     const { sha256, size } = file;
+    return this.keep(sha256, size, {
+      alreadyKept: () => removeTempFile(file.path),
+      put: async () => {
+        await this.target.put(sha256, file.path, size);
+        return this.target.storage;
+      },
+    });
+  }
+
+  /**
+   * Keep the bytes a writer PUT straight into the bucket at the `incoming/` object `key` (direct chunk transfer,
+   * docs/drive-direct-s3-transfer-design.md §3.1), as `store` keeps a temporary file's and in its order: when the same
+   * bytes are already kept nothing is copied; otherwise the object whose ETag is `etag` is copied to its name inside the
+   * bucket. The caller has checked that the object is `size` bytes whose sha256, as the bucket computed it, is `sha256`.
+   * The `incoming/` object is the caller's to remove.
+   */
+  async storeIncoming(key: string, etag: string, sha256: string, size: number): Promise<string> {
+    const bucket = this.s3;
+    if (!bucket) throw new Error('no bucket to keep an incoming object in');
+    return this.keep(sha256, size, {
+      alreadyKept: async () => undefined,
+      put: async () => {
+        await bucket.copyIncoming(key, etag, sha256);
+        return bucket.storage;
+      },
+    });
+  }
+
+  /**
+   * Keep the bytes a writer PUT straight to their own name in the bucket (direct chunk transfer, design §3.1), in
+   * `store`'s order. Nothing is written but the row: the bytes are there. `vouched` asks the bucket whether the object at
+   * the name is still what the caller found, and is asked after the stamp, because only from the stamp on does the
+   * retention sweep leave these bytes alone. False, and no row written, when it is not; nothing is ever deleted here.
+   */
+  async storeAtName(sha256: string, size: number, vouched: () => Promise<boolean>): Promise<boolean> {
+    const bucket = this.s3;
+    if (!bucket) throw new Error('no bucket to keep an object in');
+    try {
+      await this.keep(sha256, size, {
+        alreadyKept: async () => undefined,
+        put: async () => {
+          if (!(await vouched())) throw new NotAtName();
+          return bucket.storage;
+        },
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof NotAtName) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Give the bytes an unconfirmed direct PUT left at their name a file_blob row (design §4.3). No row holds them, so the
+   * retention sweep lets them go as it lets any released bytes go: after the grace period, under the row's lock, which is
+   * the one place bytes are deleted. Nothing is done, and nothing stamped, when a row has the bytes already; nothing
+   * either when the bucket does not vouch for what is at the name. Answers whether it wrote the row.
+   */
+  async adoptAtName(sha256: string): Promise<boolean> {
+    const bucket = this.s3;
+    if (!bucket) return false;
+    const row = await this.prisma.fileBlob.findUnique({ where: { sha256 }, select: { bytesDeletedAt: true } });
+    if (row && !row.bytesDeletedAt) return false;
+    // The bucket's own checksum, as a confirm asks for it: an object without one is not known to be these bytes.
+    const size = async () => {
+      const found = await bucket.headFile(sha256);
+      return found?.checksumSha256 === sha256 && Number.isSafeInteger(found.sizeBytes) ? found.sizeBytes : null;
+    };
+    const found = await size();
+    return found !== null && this.storeAtName(sha256, found, async () => (await size()) === found);
+  }
+
+  /** `store`, `storeIncoming` and `storeAtName`: the stamp, then the bytes unless they are already kept, then the row. */
+  private async keep(
+    sha256: string,
+    size: number,
+    bytes: { alreadyKept: () => Promise<void>; put: () => Promise<FileStorage> },
+  ): Promise<string> {
     const now = new Date();
     const stamped = await this.prisma.fileBlob.updateMany({ where: { sha256 }, data: { lastReferencedAt: now } });
     const known = stamped.count === 0
@@ -362,13 +483,12 @@ export class FilesService implements OnApplicationBootstrap {
     const holder = known && !known.bytesDeletedAt ? this.storeOf(known.storage) : null;
     let storage: FileStorage;
     if (holder && (await holder.has(sha256))) {
-      await removeTempFile(file.path);
+      await bytes.alreadyKept();
       storage = holder.storage;
     } else {
       // New bytes, or bytes whose row outlived them (expired and deleted, or a files directory restored older than the
       // database): kept again, where new bytes go.
-      await this.target.put(sha256, file.path, size);
-      storage = this.target.storage;
+      storage = await bytes.put();
     }
     await this.prisma.fileBlob.upsert({
       where: { sha256 },
@@ -390,8 +510,9 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. An upload past the
-   * account's quota is refused before anything is kept; the route removes its temporary file.
+   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. Attachments are
+   * never limited by a quota (the account's quota is its Drive's, drive/drive-quota.service.ts). The account's stored
+   * usage is flagged once the row is there (drive/drive-usage-sql.ts).
    */
   async createAttachment(
     upload: FileUpload,
@@ -406,10 +527,9 @@ export class FilesService implements OnApplicationBootstrap {
       uploadedByGuestId?: string | null;
     },
   ): Promise<{ id: string }> {
-    await this.assertWithinQuota(scope.ownerId, upload);
     const sha256 = await this.store(upload);
     const createdAt = new Date();
-    return this.prisma.attachment.create({
+    const row = await this.prisma.attachment.create({
       data: {
         ownerId: scope.ownerId,
         sessionId: scope.sessionId ?? null,
@@ -427,6 +547,8 @@ export class FilesService implements OnApplicationBootstrap {
       },
       select: { id: true },
     });
+    await flagDriveUsage(this.prisma, [scope.ownerId]);
+    return row;
   }
 
   /**
@@ -552,7 +674,7 @@ export class FilesService implements OnApplicationBootstrap {
 
   /**
    * What citing these files as evidence takes from the file store (§2.4), before the transaction that saves it, which holds
-   * the task's lock: a row from before Orbit Files gets the sha256 the citation binds, and an image's header says how big
+   * the task's lock: a row from before Drive gets the sha256 the citation binds, and an image's header says how big
    * it is, which is kept on the citation so that no later read of it has to come here. Keyed by file. The citation
    * itself is judged in that transaction, so this reads the owner's rows whether or not it will hold. An expired row has
    * nothing to take: that transaction refuses a new version citing it. It answers a retry of the version that already did,
@@ -582,12 +704,14 @@ export class FilesService implements OnApplicationBootstrap {
    */
   async referenceOf(row: { id: string; sha256: string | null }): Promise<string> {
     if (row.sha256) return row.sha256;
-    const legacy = await this.prisma.attachment.findUnique({ where: { id: row.id }, select: { data: true, sha256: true } });
+    const legacy = await this.prisma.attachment.findUnique({ where: { id: row.id }, select: { data: true, sha256: true, ownerId: true } });
     if (!legacy) throw new NotFoundException('attachment not found');
     if (legacy.sha256) return legacy.sha256;
     // attachment_bytes_present: a row that names no bytes in the store has them in `data`.
     const sha256 = await this.storeBytes(legacy.data as Uint8Array);
     await this.prisma.attachment.updateMany({ where: { id: row.id, sha256: null }, data: { sha256 } });
+    // Named, the row counts once with every other row of the same bytes, and not at all when the Drive holds them.
+    await flagDriveUsage(this.prisma, [legacy.ownerId]);
     return sha256;
   }
 
@@ -655,6 +779,37 @@ export class FilesService implements OnApplicationBootstrap {
   async describeFile(where: Prisma.AttachmentWhereInput): Promise<FileView | null> {
     const row = await this.prisma.attachment.findFirst({ where, select: FILE_VIEW_SELECT });
     return row && fileView(row);
+  }
+
+  /**
+   * What a link to a file opens in a transcript: null when the owner's row `id` is a single file, or the folder when it is
+   * a bundle's manifest, with its files by path. Read from rows, like the evidence card, so an expired folder still lists
+   * what was in it; null for a row that is not the owner's, which the route answers as 404 itself.
+   */
+  async folderOf(ownerId: string, id: string): Promise<FolderView | null | undefined> {
+    const row = await this.prisma.attachment.findFirst({
+      where: { id, ownerId },
+      select: { id: true, fileBundleId: true, fileName: true, label: true },
+    });
+    if (!row) return undefined;
+    if (row.fileBundleId !== row.id) return null;
+    const files = await this.prisma.attachment.findMany({
+      where: { ownerId, fileBundleId: row.id, id: { not: row.id } },
+      orderBy: [{ fileName: 'asc' }, { id: 'asc' }],
+      select: { id: true, fileName: true, mimeType: true, sizeBytes: true, expiredAt: true },
+    });
+    return {
+      id: uuidToBase62(row.id),
+      name: row.fileName?.replace(/\.json$/, '') ?? null,
+      label: row.label,
+      files: files.map((file) => ({
+        id: uuidToBase62(file.id),
+        path: file.fileName ?? '',
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        expiredAt: file.expiredAt,
+      })),
+    };
   }
 
   /**
@@ -825,6 +980,8 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.setPinned'),
     );
+    // A pin lifts a tombstone, and the file counts again.
+    if (pinned) await flagDriveUsage(this.prisma, [ownerId]);
     return fileView(await this.prisma.attachment.findUniqueOrThrow({ where: { id }, select: FILE_VIEW_SELECT }));
   }
 
@@ -843,7 +1000,7 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * What an account keeps (§2.10), for its Settings and for the quota: each content once, however many rows name it, because
+   * What an account keeps (§2.10), for its Settings: each content once, however many rows name it, because
    * that is what is kept. A row with a tombstone no longer counts, its bytes being on their way out.
    */
   private async storedTotals(ownerId: string): Promise<{ bytes: number; files: number }> {
@@ -859,32 +1016,48 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Refuses an upload that would take the account past its quota, when the deployment sets one. Bytes the account already
-   * keeps cost nothing more. Read without a lock, so uploads racing at the limit can pass it by what they carry, at most
-   * 25 MiB each: a quota is there to bound what an account keeps, not to count its last byte.
+   * What the account keeps in all (§2.5): the drive's share, the rest, and their sum, each content once. A content the
+   * drive names (a chunk of a version, current or in Trash, or of a write not committed yet) is the drive's even when an
+   * attachment holds the same bytes, so it is never counted twice. `driveBytes` is what the account's Drive quota counts
+   * (drive/drive-quota.service.ts). Both shares are `stored`, the account's stored figure with when it was computed
+   * (drive/drive-usage.service.ts): nothing of the account is counted here.
    */
-  private async assertWithinQuota(ownerId: string, upload: Pick<HashedTempFile, 'sha256' | 'size'>): Promise<void> {
-    const quota = this.config.quotaBytes;
-    if (!quota) return;
-    const kept = await this.prisma.attachment.findFirst({
-      where: { ownerId, sha256: upload.sha256, expiredAt: null },
-      select: { id: true },
+  async driveUsage(stored: Pick<DriveUsage, 'driveBytes' | 'trashBytes' | 'otherBytes' | 'asOf' | 'stale'>): Promise<DriveUsage> {
+    const usage = { totalBytes: stored.driveBytes + stored.otherBytes, ...stored };
+    const { storeQuotaBytes } = this.config;
+    if (storeQuotaBytes === undefined) return usage;
+    const storeUsedBytes = await this.s3StoreUsedBytes();
+    return { ...usage, storeUsedBytes, storeQuotaBytes, nearQuota: storeUsedBytes >= storeQuotaBytes - Math.floor(storeQuotaBytes / 5) };
+  }
+
+  /**
+   * The bytes Orbit still keeps in S3. A figure once read is answered at once, and an expired one is read again behind
+   * that answer; only with no figure yet does the caller wait for the read.
+   */
+  private async s3StoreUsedBytes(): Promise<number> {
+    const kept = this.storeUsage;
+    if (!kept) return this.readS3StoreUsedBytes();
+    // A failure is logged by the read itself, and the kept figure stays.
+    if (Date.now() >= kept.expiresAt) void this.readS3StoreUsedBytes().catch(() => {});
+    return kept.bytes;
+  }
+
+  /** Count them, once for all who ask while the count runs. */
+  private readS3StoreUsedBytes(): Promise<number> {
+    this.storeUsageRead ??= this.prisma.fileBlob.aggregate({
+      where: { storage: 's3', bytesDeletedAt: null },
+      _sum: { sizeBytes: true },
+    }).then(({ _sum }) => {
+      const bytes = _sum.sizeBytes ?? 0;
+      this.storeUsage = { bytes, expiresAt: Date.now() + STORE_USAGE_CACHE_MS };
+      return bytes;
+    }).catch((error: unknown) => {
+      this.logger.warn(`could not read how many bytes the S3 store keeps: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }).finally(() => {
+      this.storeUsageRead = undefined;
     });
-    if (kept) return;
-    const { bytes } = await this.storedTotals(ownerId);
-    if (bytes + upload.size <= quota) return;
-    throw new HttpException(
-      {
-        code: FILE_QUOTA_EXCEEDED,
-        message:
-          `This account's file storage is full: ${fileSize(bytes)} of ${fileSize(quota)} is in use and this file is `
-          + `${fileSize(upload.size)}, so nothing was kept. Older uploads free up room as they expire, or ask this `
-          + "instance's administrator for a larger quota.",
-        usedBytes: bytes,
-        quotaBytes: quota,
-      },
-      HttpStatus.PAYLOAD_TOO_LARGE,
-    );
+    return this.storeUsageRead;
   }
 
   /** What Settings shows of an account's files (§2.10): what it keeps, where most of that is, and how fast it grows. */
@@ -933,7 +1106,6 @@ export class FilesService implements OnApplicationBootstrap {
     return {
       totalBytes: totals.bytes,
       fileCount: totals.files,
-      quotaBytes: this.config.quotaBytes ?? null,
       projects: projects.map(({ id, title, bytes, files }) => ({ projectId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       tasks: tasks.map(({ id, title, bytes, files }) => ({ taskId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       weeks: Array.from({ length: USAGE_WEEKS }, (_, index) => {
@@ -1117,6 +1289,7 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.deleteEverywhere'),
     );
+    await flagDriveUsage(this.prisma, [ownerId]);
     return true;
   }
 
@@ -1200,6 +1373,7 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.createBundle'),
     );
+    await flagDriveUsage(this.prisma, [ownerId]);
     return fileView(await this.prisma.attachment.findUniqueOrThrow({ where: { id }, select: FILE_VIEW_SELECT }));
   }
 }

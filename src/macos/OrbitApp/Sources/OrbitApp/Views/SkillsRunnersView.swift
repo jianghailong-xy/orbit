@@ -85,11 +85,11 @@ struct SkillRow: View {
 /// and the API keys. Every way out stays in the app: an engine is signed in on its page, a machine on its
 /// record, a pool on its page — iOS's own; the Mac has none.
 ///
-/// iOS Settings opens it twice, as the web's Settings nav has two groups: Machines (what needs a person
-/// about a machine, the machines, Add) and Providers (what needs a person about a pool, the pools, the
-/// keys, the model tiers). Everywhere else it is the whole page.
+/// iOS Settings opens its Providers half (what needs a person about a pool, the pools, the keys, the
+/// Model routing row), as the web's Settings nav has that group; Settings lists the machines itself, in its
+/// own Machines group. Everywhere else it is the whole page.
 struct RunnersListView: View {
-    enum Part { case all, machines, providers }
+    enum Part { case all, providers }
 
     @Environment(AppModel.self) private var model
     /// How this list's rows navigate. Defaults to the three-column shape; the compact shell and Settings,
@@ -99,6 +99,8 @@ struct RunnersListView: View {
     var part: Part = .all
     @State private var addingRunner = false
     @State private var pendingRemoval: Runner?
+    /// The clock the waiting terminals are filtered against, so a card folds at its deadline.
+    @State private var terminalNow = Date()
 
     var body: some View {
         @Bindable var model = model
@@ -110,6 +112,7 @@ struct RunnersListView: View {
             let managed = runners.loadState.hasLoaded
                 ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count)
                 : nil
+            let terminals = Terminals.liveRequests(lists.terminalRequests, now: terminalNow)
             // Runners' stack projection — the record on top — and only where there is a detail
             // column to select into.
             List(selection: rowNavigation == .selection ? $model.selectedRunnerID : nil) {
@@ -121,12 +124,14 @@ struct RunnersListView: View {
                     }
                 }
                 #endif
-                if lists.settled {
+                if !terminals.isEmpty || lists.settled {
                     // The managed runner's heartbeat "offline" is not said of it: its shared state is.
-                    let attention = lists.attention.filter { !isManagedOffline($0) && shows($0) }
-                    if !attention.isEmpty {
-                        MachinesAndModelsNeedsYouSection(items: attention, opensPools: opensPools,
-                                                      open: openAttention)
+                    let attention = lists.settled ? lists.attention.filter { !isManagedOffline($0) && shows($0) } : []
+                    if !attention.isEmpty || !terminals.isEmpty {
+                        MachinesAndModelsNeedsYouSection(
+                            items: attention, terminals: terminals, ownerRequests: model.ownerRequests,
+                            lit: model.terminalRequestToLight, onSaid: { model.showToast($0) },
+                            opensPools: opensPools, open: openAttention)
                     }
                 }
                 if part != .providers {
@@ -157,16 +162,12 @@ struct RunnersListView: View {
                     }
                     RunnerAddSection { addingRunner = true }
                 }
-                if part != .machines {
-                    MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
-                                               open: opensPools ? push : nil)
-                    MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
-                                              cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
-                                              open: opensPools ? push : nil)
-                    if let agents = model.agents {
-                        InfrastructureModelTiersSection(agents: agents)
-                    }
-                }
+                MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
+                                           open: opensPools ? push : nil)
+                MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
+                                          cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
+                                          open: opensPools ? push : nil, health: AccountHealthRows(runners))
+                modelRoutingSection
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
             .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
@@ -177,6 +178,11 @@ struct RunnersListView: View {
             .modifier(RunnerListEditing(runners: runners, addingRunner: $addingRunner,
                                         pendingRemoval: $pendingRemoval))
             .navigationTitle(title)
+            #if os(iOS)
+            // The board's phone page under Settings' back button: a centred title, and the Needs
+            // you section — the first thing on the page — fully visible under it.
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             // Each list is its own read, so they are asked for side by side. A machine checks in every
             // 30s: the machines are read again while the page is up, so where each one stands — its row,
             // and what needs you — moves with it, as a machine's own page does. No event reports a
@@ -194,6 +200,8 @@ struct RunnersListView: View {
             .task(id: MachinesAndModelsLists.codexPoolIDs(model)) {
                 for id in MachinesAndModelsLists.codexPoolIDs(self.model) { await self.model.sharedPools?.loadAccess(id) }
             }
+            // The terminals asking to be approved: read every 20 s, and again at their deadline.
+            .modifier(TerminalRequestsCurrent(now: $terminalNow))
         } else {
             ProgressView()
         }
@@ -207,7 +215,10 @@ struct RunnersListView: View {
             RunnerRow(runner: r, workspaces: model.runners?.agents(forRunner: r.id) ?? [],
                       latestVersion: model.runners?.latestVersion,
                       managed: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status),
-                      isManaged: isManaged, disclosure: rowNavigation == .push)
+                      isManaged: isManaged,
+                      updateAvailable: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status) != nil
+                          && ManagedRunnerUpdateLogic.showsDot(model.managedRunner?.status),
+                      disclosure: rowNavigation == .push)
             if separates { Divider() }
         }
         switch rowNavigation {
@@ -224,10 +235,42 @@ struct RunnersListView: View {
         }
     }
 
+    /// The row to Model routing, where the model tiers are, as the web has it under Providers: it says how routing
+    /// runs now — Off, or the Optimize For it routes by. A stack pushes the page; the three-column pane shows it in the
+    /// detail, as a selected machine's record.
+    private var modelRoutingSection: some View {
+        Section {
+            Button(action: openModelRouting) {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Text(ModelRouting.rowValue(model.user?.preferences)).foregroundStyle(Color.secondary)
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    }
+                } label: {
+                    Label(ModelRouting.title, systemImage: "list.number")
+                }
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("providers.modelRouting")
+        } footer: {
+            Text(ModelRouting.description)
+        }
+    }
+
+    private func openModelRouting() {
+        if rowNavigation == .push {
+            model.push(.settingsPage(.modelRouting))
+        } else {
+            model.nav.popRunnerPages()
+            model.nav.replaceTop(with: .settingsPage(.modelRouting))
+        }
+    }
+
     private var title: String {
         switch part {
         case .all:       return AppSection.runners.title
-        case .machines:  return SettingsPage.machines.title
         case .providers: return SettingsPage.providers.title
         }
     }
@@ -236,7 +279,6 @@ struct RunnersListView: View {
     private func shows(_ item: MachinesAndModels.Attention) -> Bool {
         switch part {
         case .all:       return true
-        case .machines:  return item.isMachine
         case .providers: return !item.isMachine
         }
     }
@@ -443,6 +485,8 @@ struct RunnerRow: View {
     /// and with the feature off.
     var managed: ManagedRunnerRow? = nil
     var isManaged = false
+    /// A newer build is available for the managed runner (`ManagedRunnerUpdateLogic.showsDot`).
+    var updateAvailable = false
     /// Whether the row draws the disclosure a pushing row needs; a selection row has none.
     var disclosure = false
     var now = Date()
@@ -473,6 +517,14 @@ struct RunnerRow: View {
                         Text(RunnerPageFormat.displayName(runner))
                             .fontWeight(isManaged ? .semibold : nil)
                             .lineLimit(1)
+                        if updateAvailable {
+                            // An older build is running: the machine row's update dot.
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 7, height: 7)
+                                .accessibilityLabel(RunnerPageCopy.MANAGED_UPDATE_ROW_TITLE)
+                                .accessibilityIdentifier("runner-update-dot")
+                        }
                         Spacer(minLength: 8)
                         if let managed {
                             Text(managed.label)
@@ -494,23 +546,20 @@ struct RunnerRow: View {
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if let line = MachinesAndModels.attentionLine(runner, items: items) {
+                        // What needs a person takes the engines' summary's place on this line, only its
+                        // words coloured — no triangle, no third line (docs/mocks/machines-list-quiet-attention, A).
+                        let ink = RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn)
+                        (Text(line.lead) + Text(line.attention).foregroundColor(ink)
+                            + Text(line.more.map { " " + $0 } ?? ""))
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(2)
                     } else {
                         Text(MachinesAndModels.machineLine(runner, now: now))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                             .lineLimit(1)
-                    }
-                    if let line = RunnerAttention.listAttentionLine(items) {
-                        // Not a `Label`: a list gives a label's icon a column of its own, and the
-                        // mock's triangle sits right against its words.
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.orbitLabel)
-                            Text(line)
-                                .lineLimit(2)
-                        }
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn))
                     }
                 }
             }
@@ -576,6 +625,9 @@ struct RunnerDetailView: View {
         case .runnerName(let id)?:
             RunnerNamePage(runnerID: id)
                 .modifier(RunnerSubpageBack())
+        case .settingsPage(.modelRouting)?:
+            // Opened from the list's Model routing row, in place of a record.
+            ModelRoutingPage()
         default:
             record
         }
@@ -620,6 +672,7 @@ struct RunnerDetailContent: View {
     let runner: Runner
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -639,6 +692,8 @@ struct RunnerDetailContent: View {
     @State private var fixPressing = false
     /// The token a rotation just minted: shown on this page once, and gone with it.
     @State private var rotatedToken: String?
+    /// The approved terminal whose Revoke is up: its own row asks, so only that one's question is ever open.
+    @State private var pendingRevokeTerminal: Terminal?
     @State private var notice: String?
 
     var body: some View {
@@ -665,14 +720,31 @@ struct RunnerDetailContent: View {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
             }
+            // The terminals asking to be approved on this machine (board ①): its own cards under
+            // the title, drawn from the same read as Machines & models' Needs you section.
+            TerminalRequestsSection(runnerID: runner.id, onSaid: show)
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
-            if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now) {
+            if managed != nil, let managedRunner = model.managedRunner {
+                ManagedRunnerUpdateSection(managedRunner: managedRunner, onNotice: show)
+            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now) {
                 updateSection(card)
             }
             if !items.isEmpty {
                 attentionSection(items, now: now)
             }
+            #if os(macOS)
+            // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
+            if managedWaiting {
+                managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
+                managedWaitingSection(RunnerPageCopy.RUNNER_ENGINES)
+                capacitySection(now: now)
+            } else {
+                resourcesSection(workspaces, now: now)
+                enginesSection(offline: offline, now: now)
+                capacitySection(now: now)
+            }
+            #else
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
                 capacitySection(now: now)
@@ -682,7 +754,9 @@ struct RunnerDetailContent: View {
                 capacitySection(now: now)
                 enginesSection(offline: offline, now: now)
             }
+            #endif
             workspacesSection(workspaces)
+            terminalsSection(now: now)
             aboutSection(now: now)
             rotateSection
             removeSection
@@ -706,6 +780,9 @@ struct RunnerDetailContent: View {
             await runners.loadReleaseVersion()
             await runners.loadSessionCounts()
         }
+        // The machine's approved terminals: read when the page opens, and again when the server says
+        // they changed (`terminals.changed`) — an approval or a revoke lands on this section at once.
+        .task { await model.terminals?.load() }
         // A machine checks in every 30s: read it again while its page is up, so the page moves with it
         // — while the app can be seen (`ViewPoll`).
         .task(id: runner.id) {
@@ -737,8 +814,45 @@ struct RunnerDetailContent: View {
     /// its mark. The managed runner's state is the shared short label (Asleep, never Offline), in its
     /// tone's colour.
     @ViewBuilder private func head(now: Date) -> some View {
-        let host = RunnerPageFormat.hostLine(runner, managed: managedRow != nil)
+        // The country its IP is in, ahead of the host and version.
+        #if os(macOS)
+        // The web's head ends with when the machine last checked in.
+        let checkIn = RunnerPageFormat.lastCheckIn(runner, now: now).map { RunnerPageCopy.RUNNER_ABOUT_LAST_CHECK_IN + " " + $0 }
+        #else
+        let checkIn: String? = nil
+        #endif
+        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil), checkIn]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
         Section {
+            #if os(macOS)
+            // The web's head: the name, a status pill ("Online · 0 of 6 running") and the host line; no tile.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
+                        .font(.orbitMachineName)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)
+                        if let managed = managedRow {
+                            Text(managed.label).foregroundStyle(managed.ink)
+                        } else {
+                            Text(statusLine(now: now)).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                    }
+                    .font(.orbitMeta)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+                    Spacer(minLength: 0)
+                }
+                if !host.isEmpty {
+                    Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                }
+            }
+            .padding(.horizontal, 4)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #else
             HStack(spacing: 14) {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
                 VStack(alignment: .leading, spacing: 2) {
@@ -765,6 +879,7 @@ struct RunnerDetailContent: View {
             .padding(.horizontal, 4)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #endif
         }
     }
 
@@ -1090,6 +1205,17 @@ struct RunnerDetailContent: View {
                 }
                 .runnerRowButtonStyle()
             }
+            // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet,
+            // Start a session above is the way to its first.
+            if !workspaces.isEmpty {
+                Button { newWorkspace() } label: {
+                    Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus.circle")
+                        .foregroundStyle(Color.accentColor)
+                        .contentShape(Rectangle())
+                }
+                .runnerRowButtonStyle()
+                .accessibilityIdentifier("machine-new-workspace")
+            }
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_WORKSPACES,
                                 trailing: workspaces.isEmpty ? nil : "\(workspaces.count)")
@@ -1097,6 +1223,71 @@ struct RunnerDetailContent: View {
             if !workspaces.isEmpty {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
+        }
+    }
+
+    /// This machine's approved terminals (docs/mocks/terminals-on-machine-page/01-board.html ②③): the account's
+    /// live terminals filtered to it, newest approval first, each with Revoke, which asks first in main's words.
+    /// Nothing at all while it has none.
+    @ViewBuilder private func terminalsSection(now: Date) -> some View {
+        let terminals = Terminals.machineTerminals(model.terminals?.terminals ?? [], on: runner.id)
+        if !terminals.isEmpty {
+            Section {
+                ForEach(terminals) { terminal in
+                    terminalRow(terminal, now: now)
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 4) {
+                    RunnerSectionHeader(Terminals.title)
+                    Text(Terminals.machineHint)
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(Color.secondary)
+                        .textCase(nil)
+                }
+            }
+        }
+    }
+
+    /// One approved terminal: when it was approved, last used · expires, and Revoke. No machine name —
+    /// the page is the machine.
+    private func terminalRow(_ terminal: Terminal, now: Date) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Terminals.approvedLine(terminal))
+                Text(Terminals.usedAndExpiresLine(terminal, now: now))
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(Color.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button(Terminals.revoke, role: .destructive) { pendingRevokeTerminal = terminal }
+                .controlSize(.small)
+                .disabled(model.terminals?.revokingID == terminal.id)
+                .orbitConfirmation(Terminals.revokeTitle(terminal),
+                                   isPresented: revokeTerminalAsked(terminal)) {
+                    Button(Terminals.revoke, role: .destructive) { Task { await revokeTerminal(terminal) } }
+                    Button(SharePanelCopy.cancel, role: .cancel) {}
+                } message: {
+                    Text(Terminals.revokeDetail)
+                }
+                .accessibilityIdentifier("terminal-revoke-\(terminal.id)")
+        }
+        .padding(.vertical, 2)
+        .opacity(model.terminals?.revokingID == terminal.id ? 0.5 : 1)
+    }
+
+    private func revokeTerminalAsked(_ terminal: Terminal) -> Binding<Bool> {
+        Binding(get: { pendingRevokeTerminal?.id == terminal.id },
+                set: { if !$0 { pendingRevokeTerminal = nil } })
+    }
+
+    /// Revoke it, and say what came of it in the page's notice — exactly as main's Settings page did.
+    private func revokeTerminal(_ terminal: Terminal) async {
+        guard let terminals = model.terminals else { return }
+        if let reason = await terminals.revoke(terminal) {
+            show(Terminals.notRevoked(reason))
+        } else {
+            show(Terminals.revoked)
         }
     }
 
@@ -1276,6 +1467,20 @@ struct RunnerDetailContent: View {
     /// An engine the machine has opens its page, as does one it lacks whose page installs it; any other is
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
+                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                    .buttonStyle(RunnerCapsuleButtonStyle())
+                    .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
+        }
+        #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
             // Check Again stands where Sign In would (board 03), and is a press of its own: the row's
@@ -1296,6 +1501,25 @@ struct RunnerDetailContent: View {
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }
+        } else if DshRuntime.offersAddKey(health, runner: runner), let base = model.baseURL {
+            // DeepSeek Harness runs on the account's DeepSeek keys: Add key opens the web's form for one, a
+            // press of its own beside the row's push. The keys are the account's, so offline doesn't hold it.
+            VStack(alignment: .leading, spacing: 0) {
+                Button { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } label: {
+                    row.foregroundStyle(Color.primary)
+                        .contentShape(Rectangle())
+                }
+                .runnerRowButtonStyle()
+                // The API keys list's "+ Add key": a blue text link, not a capsule (provider-engine-decoupling board).
+                Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+                    Label(DshRuntime.addKey, systemImage: "plus")
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(Color.accentColor)
+                }
+                    .buttonStyle(.borderless)
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
         } else if RunnerEngineRow.opensPage(health, runner: runner) {
             Button { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } label: {
                 row.foregroundStyle(Color.primary)
@@ -1305,6 +1529,7 @@ struct RunnerDetailContent: View {
         } else {
             row
         }
+        #endif
     }
 
     @ViewBuilder private func aboutRow(_ label: String, _ value: String?) -> some View {
@@ -1425,6 +1650,11 @@ struct RunnerDetailContent: View {
     private func openWorkspace(_ id: String) {
         model.settingsPresented = false
         model.openAgent(id)
+    }
+
+    /// New workspace on this machine: its new session page with the setup card, after the Settings sheet comes down.
+    private func newWorkspace() {
+        model.openNewWorkspace(runner.id)
     }
 
     /// Start a session: this machine's new session page, after the Settings sheet comes down.

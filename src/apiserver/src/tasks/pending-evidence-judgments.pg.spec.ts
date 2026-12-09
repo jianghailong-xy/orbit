@@ -9,11 +9,12 @@
  *
  *  - the session that read them is ENDED and then DELETED, and a new session reads the same set.
  *    Nothing was addressed to the first session, so nothing went with it;
- *  - the `approval` table and every `run_event` row are dropped inside a rolled-back transaction
- *    and the answer is re-derived unchanged. Those are the seq:0 channel — `approval_request` and
+ *  - the `approval` table is dropped and every `run_event` row deleted inside a rolled-back transaction
+ *    and the same rows are re-derived. Those are the seq:0 channel — `approval_request` and
  *    `approval_resolved` are published live-only and `?sinceSeq=` never replays them — so this is
  *    the structural form of "it does not hang on that channel", stronger than grepping for the
- *    names. A reader that consulted either would either throw or answer differently;
+ *    names. `run_event` also records the tool calls a citation names, so what goes with its rows is
+ *    that each citation stops resolving, and nothing else about which rows are asked;
  *  - and what DOES remove a row is a decision bound to the version being asked about, which is the
  *    negative control: without it the first two proofs would hold for a read that always answers
  *    "three". Since 0239 that happens through two different doors, and both are exercised here: a
@@ -47,11 +48,11 @@ import test from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { uuidToBase62 } from '@orbit/shared';
 import {
@@ -63,6 +64,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { readPendingEvidenceJudgments } from './pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -175,14 +177,13 @@ async function fixture(db: PrismaClient) {
         title,
         prompt: 'run the task',
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: taskFor !== undefined,
       },
     });
   }
-  await db.toolCall.createMany({
-    data: work.flatMap((unit, index) => [
+  await seedToolCalls(db, work.flatMap((unit, index) => [
       {
         sessionId: unit.sessionId,
         name: 'Bash',
@@ -190,8 +191,7 @@ async function fixture(db: PrismaClient) {
         input: { command: `npm test -- work-${index}`, description: 'the run that produced it' },
         isError: false,
       },
-    ]),
-  });
+    ]));
 
   // What a legacy import is imported FROM: the comment a run left behind when saying "done" was
   // prose in a thread rather than a submission.
@@ -556,7 +556,7 @@ suite('the pending-decision queue is derived from the facts, not delivered to an
     // session, it would go with it.
     await db.session.update({
       where: { id: f.coordinatorSessionId },
-      data: { status: RunStatus.SUCCEEDED, completedAt: new Date() },
+      data: { turnState: null, finishedAt: new Date(), completedAt: new Date() },
     });
     await db.session.delete({ where: { id: f.coordinatorSessionId } });
 
@@ -571,7 +571,7 @@ suite('the pending-decision queue is derived from the facts, not delivered to an
         title: 'the coordinator, reopened',
         prompt: 'keep going',
         provider: 'claude',
-        status: RunStatus.RUNNING,
+        turnState: 'IN_FLIGHT',
         dispatchOrigin: SessionDispatchOrigin.USER,
       },
     });
@@ -602,11 +602,12 @@ suite('the pending-decision queue is derived from the facts, not delivered to an
          VALUES (gen_random_uuid(), $1, 'orbit_task_batch', '{}'::jsonb, 'PENDING')`,
         [f.coordinatorSessionId],
       );
-      for (const [index, unit] of f.work.entries()) {
+      for (const unit of f.work) {
         await sql.query(
           `INSERT INTO "run_event" ("id", "session_id", "seq", "type", "payload")
-           VALUES (gen_random_uuid(), $1, $2, 'assistant', '{}'::jsonb)`,
-          [unit.sessionId, index + 1],
+           SELECT gen_random_uuid(), $1::uuid, coalesce(max("seq"), 0) + 1, 'assistant', '{}'::jsonb
+             FROM "run_event" WHERE "session_id" = $1::uuid`,
+          [unit.sessionId],
         );
       }
       const withChannel = await queue(f.coordinatorSessionId);
@@ -614,13 +615,14 @@ suite('the pending-decision queue is derived from the facts, not delivered to an
         'rows appeared or vanished when unrelated live frames existed');
 
       // Now take the whole channel away and re-derive inside the same transaction. Rolled back, so
-      // the suite's database is left as it was; what it proves is that neither table is reachable
-      // from this read — a reader of either would raise 42P01 rather than answer.
+      // the suite's database is left as it was; what it proves is that the approval table is not
+      // reachable from this read (a reader of it would raise 42P01), and that no run event decides
+      // which rows are asked: with every one gone, only the citations stop resolving.
       const ROLLBACK = new Error('rollback the dropped channel');
       await assert.rejects(
         db.$transaction(async (tx) => {
           await tx.$executeRawUnsafe('DROP TABLE "approval" CASCADE');
-          await tx.$executeRawUnsafe('DROP TABLE "run_event" CASCADE');
+          await tx.$executeRawUnsafe('DELETE FROM "run_event"');
           const session = await tx.session.findFirstOrThrow({
             where: { id: f.coordinatorSessionId, ownerId: f.ownerId },
             select: { id: true, taskId: true },
@@ -630,6 +632,10 @@ suite('the pending-decision queue is derived from the facts, not delivered to an
           assert.deepEqual(
             withoutChannel.pending.map((row) => [row.taskId, row.evidenceRevision]),
             before.pending?.map((row) => [row.taskId, row.evidenceRevision]),
+          );
+          assert.deepEqual(
+            withoutChannel.pending.flatMap((row) => row.citations.map((citation) => citation.resolved)),
+            withoutChannel.pending.flatMap((row) => row.citations.map(() => false)),
           );
           throw ROLLBACK;
         }, { timeout: 60_000 }),

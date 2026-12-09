@@ -1,5 +1,9 @@
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
+import { sessionHeldSql } from '../common/session-release';
+import { sessionExecutingOutsideTurnSql } from '../common/session-working';
+import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { autoRetryEligibleSql } from '../sessions/auto-retry-eligibility';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -41,10 +45,14 @@ export type ManagedRunnerWork =
   | 'REPOSITORY_OPERATION'
   | 'RESET_OPERATION'
   | 'RUNNER_OPERATION'
-  | 'ACTIVE_CONDITION';
+  | 'ACTIVE_CONDITION'
+  | 'SANDBOX';
 
 /** The sign-in states with a CLI of the runner's still in play (runner-api.controller drainLoginRequest). */
 const LOGIN_IN_FLIGHT = Prisma.sql`ARRAY['pending', 'awaiting_code', 'awaiting_approval', 'cancelling']::text[]`;
+
+/** A background shell of `s`, which the shared executing facts leave out: sleep counts it on top. */
+const BACKGROUND_SHELL_SQL = `cardinality(s."running_bg_shells") > 0`;
 
 /**
  * One EXISTS per kind of work, about one runner. Shared by the sleep decision (all of it) and the
@@ -52,27 +60,36 @@ const LOGIN_IN_FLIGHT = Prisma.sql`ARRAY['pending', 'awaiting_code', 'awaiting_a
  */
 function workSql(runner: Prisma.Sql) {
   const onRunner = Prisma.sql`s."assigned_runner_id" = ${runner}`;
+  // A turn in flight (RUNNING) or queued (PENDING), on the runner's held rows (session_runner_held_idx).
+  const turn = (state: 'IN_FLIGHT' | 'QUEUED') =>
+    Prisma.sql`${sessionHeldSql('s')} AND ${sessionTurnStateSql('s')} = ${Prisma.raw(`'${state}'`)}`;
   return {
-    ACTIVE_TURN: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND s."status" = 'RUNNING')`,
-    QUEUED_TURN: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND s."status" = 'PENDING' AND s."cancel_requested_at" IS NULL)`,
-    // A turn an engine runs on its own, a background shell or job (watches and services included) or
-    // a subagent of a session that is still open: what the runner's events last said was alive.
+    ACTIVE_TURN: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND ${turn('IN_FLIGHT')})`,
+    QUEUED_TURN: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND ${turn('QUEUED')} AND s."cancel_requested_at" IS NULL)`,
+    // What a session that is still open executes outside a dispatched turn (the engine's own turn, a
+    // subagent, a background job: common/session-working.ts), plus this reader's own addition, any
+    // background shell — services included, since a process left up still runs on this machine: what
+    // the runner's events last said was alive.
     BACKGROUND_WORK: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner}
-      AND s."status" IN ('PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED')
-      AND (s."engine_turn_active" OR cardinality(s."running_bg_jobs") > 0
-        OR cardinality(s."running_bg_shells") > 0 OR cardinality(s."running_subagents") > 0))`,
+      AND ${Prisma.raw(sessionExecutingOutsideTurnSql('s', [BACKGROUND_SHELL_SQL]))})`,
     WORKTREE_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner}
       AND (s."merge_status" = 'pending' OR s."commit_status" = 'pending'))`,
     // Already due: a wakeup or a retry still to come stays on the server and wakes the runner then.
     DUE_WAKEUP: Prisma.sql`EXISTS (SELECT 1 FROM "session_scheduled_wakeup" w JOIN "session" s ON s."id" = w."session_id"
       WHERE ${onRunner} AND w."state" = 'PENDING' AND w."due_at" <= now())`,
-    DUE_RETRY: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND s."retry_at" IS NOT NULL AND s."retry_at" <= now())`,
+    DUE_RETRY: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND s."retry_at" IS NOT NULL AND s."retry_at" <= now() AND ${autoRetryEligibleSql('s')})`,
     // A landing runs on the machine its source session's checkout lives on (integration-job-relay
-    // claimOne): queued for that machine, or running on it.
+    // claimOne): queued for that machine, or running on it. Candidate jobs without a source session
+    // run on the project's coordinator workspace or codebase authority runner (Agent-First Landing §12).
     INTEGRATION_JOB: Prisma.sql`EXISTS (SELECT 1 FROM "project_integration_job" j
       WHERE (j."state" = 'RUNNING' AND j."runner_id" = ${runner})
          OR (j."state" = 'QUEUED' AND EXISTS (SELECT 1 FROM "session" s JOIN "workspace" w ON w."id" = s."workspace_id"
-              WHERE s."id" = j."session_id" AND w."runner_id" = ${runner})))`,
+              WHERE s."id" = j."session_id" AND w."runner_id" = ${runner}))
+         OR (j."state" = 'QUEUED' AND j."session_id" IS NULL AND (
+              EXISTS (SELECT 1 FROM "project" p JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
+                WHERE p."id" = j."project_id" AND w."runner_id" = ${runner})
+              OR EXISTS (SELECT 1 FROM "project_codebase" cb
+                WHERE cb."id" = j."codebase_id" AND cb."authority_runner_id" = ${runner}))))`,
     REPOSITORY_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "wiki_repo_op" o
       WHERE (o."state" = 'running' AND o."runner_id" = ${runner})
          OR (o."state" = 'queued' AND EXISTS (SELECT 1 FROM "workspace" w WHERE w."id" = o."workspace_id" AND w."runner_id" = ${runner})))`,
@@ -83,6 +100,7 @@ function workSql(runner: Prisma.Sql) {
     RUNNER_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "runner" r WHERE r."id" = ${runner} AND (
       r."login_status" = ANY (${LOGIN_IN_FLIGHT}) OR r."install_status" IN ('pending', 'installing')
       OR r."repo_cleanup_status" = 'pending' OR r."codex_account_remove_status" = 'pending'
+      OR r."claude_account_swap_status" = 'pending'
       OR r."claude_history_status" = 'pending' OR r."dir_probe_status" = 'pending' OR r."model_catalog_refresh_at" IS NOT NULL
       OR r."self_update_requested_at" IS NOT NULL OR r."self_update_postpone_until" IS NOT NULL
       OR r."self_update_now_requested_at" IS NOT NULL))`,
@@ -96,6 +114,13 @@ function workSql(runner: Prisma.Sql) {
        AND (EXISTS (SELECT 1 FROM "schedule" sc WHERE sc."id" = c."schedule_id" AND sc."state" = 'ACTIVE')
          OR EXISTS (SELECT 1 FROM "task" t WHERE t."id" = c."task_id" AND t."start_when_condition_id" = c."id"
               AND t."status" = 'OPEN')))`,
+    // An Orbit Cloud sandbox running for one of the runner's sessions (docs/sandbox-design.md §6): one that holds compute
+    // (managed-sandbox-capacity.ts), whatever its state on the way. The sleep decision only, never WAKING_WORK: a stopped
+    // sandbox holds nothing, and one running for a registered machine's session or for the owner (no session) holds no
+    // managed runner awake. Nor does one queued for room (§16.1): its reservation is its place, not compute in the
+    // cluster, and the notice that it runs wakes its session as any notice does.
+    SANDBOX: Prisma.sql`EXISTS (SELECT 1 FROM "managed_sandbox" sb JOIN "session" s ON s."id" = sb."runs_for_session_id"
+      WHERE ${onRunner} AND sb."reserved_pods" > 0 AND sb."state" <> 'QUEUED')`,
   } satisfies Record<ManagedRunnerWork, Prisma.Sql>;
 }
 
@@ -115,6 +140,12 @@ const WAKING_WORK: readonly ManagedRunnerWork[] = [
   // A condition's probe runs only while its runner does: an active one keeps an Orbit Cloud workspace awake.
   'ACTIVE_CONDITION',
 ];
+
+/** The work, of what this runner holds, that needs it to run (WAKING_WORK): what a FAILED runner's slow retry waits for. */
+export async function managedRunnerWaitingWork(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string, reclaimRunningTurns = false): Promise<ManagedRunnerWork[]> {
+  return (await managedRunnerWork(prisma, runnerId))
+    .filter((kind) => WAKING_WORK.includes(kind) || (reclaimRunningTurns && kind === 'ACTIVE_TURN'));
+}
 
 /**
  * The sweep: sleeping mappings, not yet asked to wake, whose runner has work waiting. The runners'

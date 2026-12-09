@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -27,7 +28,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.attachments.importGuestImage
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
@@ -35,21 +37,34 @@ import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.guestStream
 import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
+import io.orbitd.android.core.guests.GuestOwnTurn
+import io.orbitd.android.core.guests.GuestQueuedTurn
 import io.orbitd.android.core.guests.GuestSession
+import io.orbitd.android.core.guests.GuestState
 import io.orbitd.android.core.guests.GuestTone
 import io.orbitd.android.core.guests.SharedWithMe
+import io.orbitd.android.core.guests.completed
+import io.orbitd.android.core.guests.displayFacts
 import io.orbitd.android.core.guests.hint
+import io.orbitd.android.core.guests.marks
 import io.orbitd.android.core.guests.tone
 import io.orbitd.android.core.guests.waiting
 import io.orbitd.android.core.guests.word
 import io.orbitd.android.directory.LoadingMessage
+import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.directory.SessionMarkChips
+import io.orbitd.android.directory.SessionStateGlyph
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
+import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * The guest view (docs/session-guests-design.md §4; boards docs/mocks/share-links/10-session-guests-3 and 11-guest-one-link-2; web
@@ -65,8 +80,12 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
     val auth by app.session.state.collectAsState()
     val myName = (auth as? AuthState.SignedIn)?.user?.name
     val scope = rememberCoroutineScope()
-    val model = remember(handle, id, myName) { GuestConversation(app.session, handle, id, myName, scope, initial,
-        stream = app.session.guestStream(handle)) }
+    val model = remember(handle, id, myName) {
+        val cache = app.imageCache(handle)
+        GuestConversation(app.session, handle, id, myName, scope, initial,
+            stream = app.session.guestStream(handle),
+            onImageUploaded = { attachmentId, bytes -> cache.seedAttachment(attachmentId, bytes, guestSessionId = id) })
+    }
     val view by model.state.collectAsState()
     var retry by remember(model) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -82,8 +101,26 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         }
         !view.loaded -> Box(Modifier.fillMaxSize().padding(16.dp).testTag("guest-loading")) { LoadingMessage(GuestCopy.LOADING) }
         // A turn's images are read through the guest door: the owner's `attachments/:id` answers a guest 404.
-        else -> CompositionLocalProvider(LocalReaderResources provides remember(handle, id) { ReaderResources(app.session, handle, guestSessionId = id) }) {
-            GuestConversationView(model)
+        else -> {
+            val guestImages by rememberUpdatedState(remember(view.events, id, view.thinkingDrafts, view.textDrafts) {
+                sessionImages(view.events, sessionId = id, extraMarkdown = view.thinkingDrafts.values + view.textDrafts.values)
+            })
+            val guestMeta by rememberUpdatedState(remember(view.events) {
+                view.events.flatMap { event ->
+                    (event.fields["attachments"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .filterIsInstance<kotlinx.serialization.json.JsonObject>()
+                }.associateBy { io.orbitd.android.navigation.ObjectId.canonical(it.string("id").orEmpty()) }
+            })
+            CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
+                ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
+                    guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
+                        (it.string("name") ?: it.string("fileName") ?: "Attachment") to
+                            (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
+                    }
+                }, images = { guestImages }, imageCache = app.imageCache(handle))
+            }) {
+                GuestConversationView(model)
+            }
         }
     }
 }
@@ -116,10 +153,11 @@ private fun GuestConversationView(model: GuestConversation) {
     val tail = rows.size + view.thinkingDrafts.size + view.textDrafts.size
     LaunchedEffect(rows.lastOrNull()?.key, tail, view.textDrafts, view.thinkingDrafts) { if (pinned && tail > 0) list.scrollToItem(tail) }
     val full = remember(model) { FullEvents { model.full(it) } }
+    val dismissKeyboard = rememberDismissKeyboard()
     Column(Modifier.fillMaxSize()) {
-        GuestHead(view.state.word, view.state.tone)
+        GuestHead(view.state)
         CompositionLocalProvider(LocalOwnerHeading provides owner) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("guest-transcript"), state = list,
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard).testTag("guest-transcript"), state = list,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "older") {
                     if (view.hasOlder) TextButton(enabled = !view.loadingOlder, onClick = { pinned = false; model.older() }) {
@@ -127,9 +165,18 @@ private fun GuestConversationView(model: GuestConversation) {
                     }
                 }
                 // A guest page names nothing outside the conversation: its links are drawn as their words.
-                items(rows, key = { it.key }) { row -> TranscriptRowView(row, full, null, {}) }
+                items(rows, key = { it.key }) { row ->
+                    val queued = view.queued[row.event.seq]
+                    val held = view.held[row.event.seq]
+                    if (held != null) GuestHeldMessage(held, model)
+                    else if (queued == null) TranscriptRowView(row, full, null, {})
+                    else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        TranscriptRowView(row, full, null, {})
+                        GuestQueuedLine(queued) { model.cancelQueued(queued.turnId) }
+                    }
+                }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
-                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value) {} }
+                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value, view.thinkingStartedTs[it.key]) {} }
                 items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
             }
         }
@@ -137,30 +184,78 @@ private fun GuestConversationView(model: GuestConversation) {
     }
 }
 
-/** The status pill (web `status-pill`, toned as the public page tones it) and the Guest badge. */
+/** The guest's own message held for its translation (board docs/mocks/guest-held-message, frames 5–6; iOS `UserBubbleView` with the
+ * owner's own foot): the words the guest wrote in the same grey bubble every send is drawn in, and under it the "Translating…" chip or
+ * the failure line with Retry · Send as written · Cancel (`UserTranslationFoot`, the owner's copy). Still pending, so no time. */
 @Composable
-private fun GuestHead(word: String, tone: GuestTone) {
+private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
+    val state = turn.translation ?: return
+    Box(Modifier.testTag("guest-held")) {
+        UserTurnColumn {
+            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {})
+            if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
+            UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
+                sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)
+        }
+    }
+}
+
+/** The queue's line under a message the guest sent that the runner has not taken yet (web `QueuedTurnMeta`): `Queued for next turn`
+ * and its Cancel, or `Sending…` for one on its way into the running turn, which cannot be taken back. */
+@Composable
+private fun GuestQueuedLine(turn: GuestQueuedTurn, cancel: () -> Unit) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.testTag("guest-queued"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (turn.steer) Text(GuestCopy.SENDING_INTO_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+        else {
+            Text(GuestCopy.QUEUED_FOR_NEXT_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+            TextButton(onClick = cancel, modifier = Modifier.testTag("guest-queued-cancel")) {
+                Text(GuestCopy.CANCEL_QUEUED, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/** The status pill (web `status-pill`, toned as the public page tones it), the marks and, for a filed session whose state is the
+ * facts', Completed (web `SharedSessionStatus`), then the Guest badge. From an older server the pill alone says how it stands. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GuestHead(state: GuestState) {
     val colors = LocalOrbitColors.current
+    val shown = SessionDisplay.state(state.displayFacts)
+    val tone = state.tone
     val color = when (tone) {
         GuestTone.RUNNING -> colors.running
         GuestTone.AWAITING -> colors.needsYou
         GuestTone.DONE -> colors.success
         GuestTone.FAILED -> MaterialTheme.colorScheme.error
-        GuestTone.QUEUED, GuestTone.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
+        GuestTone.QUEUED, GuestTone.IDLE, GuestTone.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("guest-head"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("guest-head"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp)
             .testTag("guest-status"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (tone == GuestTone.RUNNING) CircularProgressIndicator(Modifier.size(10.dp), color = color, strokeWidth = 1.5.dp)
+            if (shown != null) SessionStateGlyph(shown)
+            else if (tone == GuestTone.RUNNING) CircularProgressIndicator(Modifier.size(10.dp), color = color, strokeWidth = 1.5.dp)
             else Box(Modifier.size(7.dp).background(color, CircleShape))
-            Text(word, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text(state.word, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
-        Text(GuestCopy.GUEST_BADGE, Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp).testTag("guest-badge"),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The chips say nothing themselves (a row's value says them), so the head says them here for a screen reader.
+        state.marks?.takeIf { it.isNotEmpty() }?.let { marks ->
+            SessionMarkChips(marks, Modifier.semantics { contentDescription = marks.joinToString(", ") { it.word } })
+        }
+        if (shown != null && state.completed) GuestBadge(GuestCopy.COMPLETED, "guest-completed")
+        GuestBadge(GuestCopy.GUEST_BADGE, "guest-badge")
     }
     HorizontalDivider()
+}
+
+@Composable
+private fun GuestBadge(word: String, tag: String) {
+    Text(word, Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
+        .padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The staged images, the box with its + (Image, Paste image) and Send, and the line under it — where a message runs, that it waits
@@ -202,7 +297,7 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
                 TextButton(enabled = !view.sending, onClick = { menu = true }, modifier = Modifier.testTag("guest-attach")) { Text("+") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Image") }, onClick = {
                         menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })
@@ -227,10 +322,13 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
             color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
     preview?.let { image ->
-        val index = view.images.indexOfFirst { it.id == image.id }
-        AttachmentActions(image.name, image.mime, { model.imageBytes(image.id) ?: error("This image is no longer attached.") },
-            contentKey = image.id,
-            previous = if (index > 0) ({ preview = view.images[index - 1] }) else null,
-            next = if (index >= 0 && index < view.images.lastIndex) ({ preview = view.images[index + 1] }) else null) { preview = null }
+        val startIndex = view.images.indexOfFirst { it.id == image.id }.coerceAtLeast(0)
+        ImageViewer(
+            pages = view.images.map { img ->
+                ImageViewerPage(img.id, img.name, img.mime) { model.imageBytes(img.id) ?: error("This image is no longer attached.") }
+            },
+            startIndex = startIndex,
+            close = { preview = null },
+        )
     }
 }

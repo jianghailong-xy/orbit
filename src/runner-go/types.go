@@ -63,6 +63,17 @@ type HeartbeatRequest struct {
 	// runs, yet the runner takes no work in their place. The control plane counts them as running.
 	// Omitted when there are none; an older runner never sends it, and is counted by turns alone.
 	BackgroundJobSessionIDs []string `json:"backgroundJobSessionIds,omitempty"`
+	// SubagentSlots is how many runner slots executing SubAgents (local non-exempt and remote
+	// hosted on this runner) currently consume beyond active session turns (sessionPool.subagentSlots).
+	SubagentSlots int `json:"subagentSlots,omitempty"`
+	// Executing states, for each session this process supervises, what is executing in it now, whole
+	// (session_executing.go): the control plane replaces its inferred sets with it. An older control
+	// plane ignores the member. Omitted when no session run has installed its probe.
+	Executing []SessionExecuting `json:"executing,omitempty"`
+	// ExecutingAt is when Executing was composed, in Unix milliseconds on this machine's clock, the clock every
+	// event's TS is read on: the control plane does not let a beat replace the sets of a session whose event batch
+	// moved them at or after this instant (apiserver runners/runner-executing-sets.ts). Omitted with Executing.
+	ExecutingAt int64 `json:"executingAt,omitempty"`
 	// ExpiredCommitErrors: see CommitErrorExpiry. Omitted when there are none.
 	ExpiredCommitErrors []CommitErrorExpiry `json:"expiredCommitErrors,omitempty"`
 	// Draining marks a process that keeps heartbeating (so the reaper spares its
@@ -338,6 +349,10 @@ type EngineUpdateReport struct {
 	// of them tells you the CLI is three versions behind the models it is being handed.
 	BehindSince string `json:"behindSince,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// The last update left this engine unable to start and the runner could not repair it
+	// (engine_repair.go): every session on the engine fails until somebody reinstalls it, which is a
+	// warning for the machine page, not an update the next pass will quietly retry.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // SessionLiveState is one running session's live worktree state, reported each heartbeat
@@ -398,6 +413,7 @@ type ModelCatalog struct {
 	Antigravity []ModelInfo `json:"antigravity,omitempty"`
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
+	Grok        []ModelInfo `json:"grok,omitempty"`
 }
 
 type ModelInfo struct {
@@ -415,6 +431,10 @@ type ModelInfo struct {
 	// silence as "no". Deliberately not narrowed by this machine's root-ness: that is a property
 	// of the runner, reported separately as runsAsRoot.
 	PermissionModes []string `json:"permissionModes,omitempty"`
+	// How many trusted probe readings in a row have found this model without Auto. Runner-side
+	// only (never sent): carryOverModelCapabilities withdraws Auto only once it reaches
+	// claudeAutoWithdrawReadings.
+	autoMissStreak int
 	// Whether this model has the runtime's fast lane. A pointer for the same reason: nil is "could
 	// not say" and false is "asked, and it does not", which the clients must tell apart.
 	FastMode *bool `json:"fastMode,omitempty"`
@@ -463,9 +483,21 @@ type HeartbeatResponse struct {
 	// The runner detaches the exact supervisor epoch advertised by this heartbeat;
 	// a delayed response cannot cancel a replacement with the same session id.
 	LeaseLostSessionIDs []string `json:"leaseLostSessionIds,omitempty"`
+	// ReleasedSessionIDs are those of LeaseLostSessionIDs the control plane released because a replacement run took
+	// their place (session-released-v1): not a takeover by a newer process, so nothing else will touch their checkout.
+	// The runner WIP-commits each one's checkout onto its branch, then detaches, still without finalizing. Absent from
+	// an older control plane, and from any answer to a runner that does not declare the capability, which reads as none.
+	ReleasedSessionIDs []string `json:"releasedSessionIds,omitempty"`
+	// AttachSessionIDs are open sessions of this runner a supervisor is needed for (a Merge, a Commit or an end to run,
+	// a turn in flight, …) that the beat did not name supervised, at most 200, sent to a runner that declares
+	// session-attach/v1 on a full reconcile (docs/design/runner-sync-at-scale.md §5.3). The claim loop attaches each
+	// by id (sessionAttachments). Level-triggered: every full answer names a session until a beat names it supervised.
+	AttachSessionIDs []string `json:"attachSessionIds,omitempty"`
 	// Server-authoritative max-concurrent (the editable DB value). 0 from an older
 	// control plane that doesn't send it — the runner keeps its current value then.
 	MaxConcurrent int `json:"maxConcurrent"`
+	// Extra sessions on demand. Nil from an older control plane, zero disables burst admission.
+	BurstConcurrent *int `json:"burstConcurrent,omitempty"`
 	// Branch merges the user requested for sessions this runner ran: merge each one's
 	// branch into the repo's main, then POST the outcome to /merge-result. Omitted by
 	// older control planes (the field is simply absent → no merges).
@@ -489,6 +521,9 @@ type HeartbeatResponse struct {
 	// every engine whose accounts this runner can remove, including Codex. The codex-named field
 	// above stays for a control plane older than accounts-per-engine.
 	AccountRemoveRequest *AccountRemoveCommand `json:"accountRemoveRequest,omitempty"`
+	// ClaudeAccountSwapRequest makes an added Claude account the Default (claude-account-swap/v1,
+	// docs/claude-default-swap-contract.md §5): redelivered on every heartbeat while the swap is pending.
+	ClaudeAccountSwapRequest *ClaudeAccountSwapCommand `json:"claudeAccountSwapRequest,omitempty"`
 	// An engine CLI the user asked to install from the web. Nil on older control planes, and
 	// whenever no install is in flight for this runner.
 	InstallRequest *InstallCommand `json:"installRequest,omitempty"`
@@ -524,11 +559,23 @@ type HeartbeatResponse struct {
 	// over once and cleared, like CheckSelfUpdate; sent only to a runner that declares browser-clear/v1. The answer is
 	// the browser report's profileClearedAt on the beats that follow.
 	ClearBrowserProfile bool `json:"clearBrowserProfile,omitempty"`
+	// A session's browser_open: start the browser if it is not running and open URL in it, unless another session
+	// than SessionID holds the lease (browser_open.go, handleBrowserOpen). Handed over once and cleared, like
+	// ClearBrowserProfile; sent only to a runner that declares browser-open/v1.
+	OpenBrowser *BrowserOpenCommand `json:"openBrowser,omitempty"`
 	// The control plane takes a claim scoped to named sessions (GET /runner/sessions/claim?drainScope=):
 	// a pool draining for an update claims only for sessions whose engine is running a turn here
 	// (drainClaimScope). False/absent on older control planes, which would ignore the scope, so the
 	// runner claims nothing while it drains, as before.
 	DrainScopedClaims bool `json:"drainScopedClaims,omitempty"`
+	// CapacityClaims: the control plane takes a full runner's claim scope (GET /runner/sessions/claim?fullScope=) and
+	// takes back a claim the runner cannot start (return-slot reason runner_full). Said on every answer; absent from older
+	// control planes, which hand out claims as before, and a claim the runner cannot start then waits for its slot.
+	CapacityClaims bool `json:"capacityClaims,omitempty"`
+	// SessionReleaseV1: this server's operator says every replica serves the session-release protocol (the apiserver's
+	// switch ORBIT_SESSION_RELEASE_V1), so this runner may report a failed turn and the release separately
+	// (session_release.go). Absent from an older control plane and while the switch is off: declared on nothing.
+	SessionReleaseV1 bool `json:"sessionReleaseV1,omitempty"`
 	// The owner's Later (RFC3339): stop draining for the waiting release now and put it off until
 	// this time, then wait for idle again under a fresh deferral limit (selfUpdateGate.postpone).
 	// Handed over once and cleared, like CheckSelfUpdate; sent only to a runner that declares
@@ -564,7 +611,8 @@ type HeartbeatResponse struct {
 	// The one Codex rate-limit reset step claimed for this process
 	// (docs/codex-rate-limit-reset-contract.md §6). Nil from older control planes and whenever no
 	// operation is claimed for it; nothing acts on it until this binary declares
-	// codex-rate-limit-reset-v1.
+	// codex-rate-limit-reset-v1. A protocol version 2 command names its account slot (AccountSlot,
+	// contract v2 §12) and is sent only to a binary that declares codex-rate-limit-reset-v2.
 	CodexRateLimitResetRequest *CodexRateLimitResetCommand `json:"codexRateLimitResetRequest,omitempty"`
 	// Integration jobs this process has just been handed: the platform's own git work, putting a
 	// task's branch onto its project's integration line
@@ -598,6 +646,10 @@ type HeartbeatResponse struct {
 	// there are none, and from older control planes.
 	RemoteSubagentRuns []string `json:"remoteSubagentRuns,omitempty"`
 	StopSubagentRunIDs []string `json:"stopSubagentRunIds,omitempty"`
+	// The bg_run jobs the session's owner asked to stop from the app (background_owner_stop.go), listed
+	// on every answer while the job still runs here. Sent only to a runner that declares bg-owner-stop/v1;
+	// absent when there are none, and from older control planes.
+	StopBackgroundJobs []BgJobStopCommand `json:"stopBackgroundJobs,omitempty"`
 	// The snapshots this runner's open forked tasks start from (docs/task-fork-from-session-design.md
 	// §2.6): the keep-alive refs whose snapshot is not listed are this runner's to delete (forkRefGC). A
 	// POINTER because only a present list states anything: absent (an older control plane, a quiet link
@@ -724,7 +776,7 @@ type IntegrationJobCommand struct {
 	// must be checked again before anything lands.
 	UpstreamShaChecked string `json:"upstreamShaChecked,omitempty"`
 	MergeTreeSha       string `json:"mergeTreeSha,omitempty"`
-	// LAND_PROMOTION queued by the project's Automatic setting rather than the owner's press
+	// LAND_PROMOTION queued by the platform itself rather than the owner's press
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
@@ -745,6 +797,28 @@ type IntegrationJobCommand struct {
 	// waiting to be observed, each with the commit its work was delivered as. Absent on every other
 	// kind. TargetRef and SourceRef both name the integration line on such a job.
 	ObserveTasks []IntegrationObserveTask `json:"observeTasks,omitempty"`
+	// LandVia is how a LAND_TASK or LAND_PROMOTION reaches its target (docs/design/protected-branch-landing.md §3):
+	// PUSH, PULL_REQUEST or PUSH_AS_ME, fixed when the control plane handed the attempt out. Sent only to a runner
+	// that declared integrationPullRequestCapabilityV1; empty, the target is pushed as it always was.
+	LandVia string `json:"landVia,omitempty"`
+	// LandingRef is the branch the tested commit goes to when GitHub refuses the target because of the branch's
+	// rules: refs/heads/orbit/land/<landing session id> (§4.1).
+	LandingRef string `json:"landingRef,omitempty"`
+	// LandingRefSha is what Orbit last pushed to LandingRef, the landing push's lease; empty when it pushed none.
+	LandingRefSha string `json:"landingRefSha,omitempty"`
+	// PullRequestOpen says the landing subject's pull request is open: the target is not tried, only the landing
+	// branch is pushed, and a commit already there with the tested tree on the same base is reused (§9 item 2).
+	PullRequestOpen bool `json:"pullRequestOpen,omitempty"`
+	// Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1):
+	// PREPARE_CANDIDATE, LANDING_STEP_SHELL, and LAND_CANDIDATE.
+	CandidateID            string                             `json:"candidateId,omitempty"`
+	CandidateRef           string                             `json:"candidateRef,omitempty"`
+	CandidateSourceCommits []IntegrationCandidateSourceCommit `json:"candidateSourceCommits,omitempty"`
+	CandidateCommitSha     string                             `json:"candidateCommitSha,omitempty"`
+	CandidateTreeSha       string                             `json:"candidateTreeSha,omitempty"`
+	PlanStepID             string                             `json:"planStepId,omitempty"`
+	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
+	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
 	// scratchRoot is where this job stages its throwaway worktree; empty means the runner's
 	// worktreesDir. It is never on the wire and no control plane sets it: it exists so a test
 	// that runs in parallel — and so cannot set ORBIT_HOME for the whole process — can give each
@@ -755,6 +829,10 @@ type IntegrationJobCommand struct {
 	// are never on the wire.
 	progressEvery    time.Duration
 	pushReportBudget time.Duration
+	// idleOutputTimeout and hardWallCeiling shorten LANDING_STEP_SHELL's 30m idle-output kill
+	// and 3h hard wall-clock ceiling for a test; zero means the package's constants. Never on the wire.
+	idleOutputTimeout time.Duration
+	hardWallCeiling   time.Duration
 	// outputSender uploads one chunk of a check's output (contract §2.2 J-T4's output route). It is
 	// set for a v2 claim only, so a legacy claim uploads nothing and keeps the 16 KB result tail it
 	// always had. outputEvery and outputChunkBytes shorten the uploader's two timings for a test;
@@ -767,6 +845,23 @@ type IntegrationJobCommand struct {
 	// onInterrupted is told when the runner's stop has ended a job that staged a scratch worktree, before
 	// that worktree is removed (runIntegrationJobAndReport). Never on the wire.
 	onInterrupted func(phase string)
+}
+
+// IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
+// onto upstreamRef (docs/design/agent-first-landing.md §7.1).
+type IntegrationCandidateSourceCommit struct {
+	TaskID string `json:"taskId,omitempty"`
+	Sha    string `json:"sha"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+// IntegrationShellStepSpec is the deterministic shell step specification a LANDING_STEP_SHELL job runs
+// on candidateCommitSha (docs/design/agent-first-landing.md §6.4, §7.1).
+type IntegrationShellStepSpec struct {
+	Name             string `json:"name"`
+	Command          string `json:"command"`
+	Cwd              string `json:"cwd,omitempty"`
+	ExpectedExitCode *int   `json:"expectedExitCode,omitempty"`
 }
 
 // IntegrationObserveTask is one task an OBSERVE_LANDING looks for (§10.6 O-S2): the commit its work
@@ -818,17 +913,19 @@ type IntegrationCheckSpec struct {
 // IntegrationCheckResult is what one check came to. ExitCode is nil when the command never
 // produced one — it could not start, or its budget killed it.
 type IntegrationCheckResult struct {
-	TreeSha          string   `json:"treeSha,omitempty"`
-	Scope            string   `json:"scope,omitempty"`
-	Skipped          string   `json:"skipped,omitempty"`
-	Files            []string `json:"files,omitempty"`
-	Name             string   `json:"name"`
-	Command          string   `json:"command"`
-	ExpectedExitCode int      `json:"expectedExitCode"`
-	ExitCode         *int     `json:"exitCode"`
-	TimedOut         bool     `json:"timedOut"`
-	DurationMs       int64    `json:"durationMs"`
-	OutputTail       string   `json:"outputTail"`
+	TreeSha string   `json:"treeSha,omitempty"`
+	Scope   string   `json:"scope,omitempty"`
+	Skipped string   `json:"skipped,omitempty"`
+	Files   []string `json:"files,omitempty"`
+	// Reason is why a TASK_EXEMPT landing check was not run (§12.15 P-C2).
+	Reason           string `json:"reason,omitempty"`
+	Name             string `json:"name"`
+	Command          string `json:"command"`
+	ExpectedExitCode int    `json:"expectedExitCode"`
+	ExitCode         *int   `json:"exitCode"`
+	TimedOut         bool   `json:"timedOut"`
+	DurationMs       int64  `json:"durationMs"`
+	OutputTail       string `json:"outputTail"`
 }
 
 // IntegrationJobProgressRequest renews the lease and says which step the job reached.
@@ -971,6 +1068,16 @@ type IntegrationJobResultRequest struct {
 	// (§10.6 O-S3). A pointer so an observation of no task still says so with an empty list, while
 	// every other answer leaves the field out.
 	Observations *[]IntegrationObservation `json:"observations,omitempty"`
+	// With PULL_REQUEST, and only there (docs/design/protected-branch-landing.md §4.2 J-T14): the commit the landing
+	// branch holds after the push, read back from the remote, and GitHub's words for the refused target push ("" when
+	// the subject's pull request was already open and the target was not tried).
+	LandingRefSha string `json:"landingRefSha,omitempty"`
+	PushRefusal   string `json:"pushRefusal,omitempty"`
+	// With LANDED, and only for a Push as me landing (§5.2): "OWNER" when the target push carried the owner's own
+	// GitHub token and GitHub took it, and the rules GitHub said that push bypassed, its "Bypassed rule violations"
+	// lines.
+	PushedAs      string   `json:"pushedAs,omitempty"`
+	BypassedRules []string `json:"bypassedRules,omitempty"`
 }
 
 // IntegrationUpstreamMovedCommits is the list of commits that moved the upstream under a landing, as
@@ -1017,6 +1124,9 @@ type RepoCleanupResultRequest struct {
 	State        string `json:"state,omitempty"`
 	RescueBranch string `json:"rescueBranch,omitempty"`
 	Message      string `json:"message,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on a "failed" cleanup that could not save the rescue branch because git
+	// has no name or email for Root; nothing was cleared.
+	Code string `json:"code,omitempty"`
 }
 
 // InstallCommand mirrors @orbit/shared: install one engine's CLI on this machine. Redelivered
@@ -1046,7 +1156,7 @@ type InstallResultRequest struct {
 // every heartbeat until the runner reports a status that moves the server on, so both actions
 // must be idempotent.
 type LoginCommand struct {
-	Action string `json:"action"` // "start" | "code"
+	Action string `json:"action"` // "start" | "code" | "cancel" | "browser"
 	// Which CLI to sign in: "claude" | "codex" | "kimi". Empty from an older control plane, which only
 	// ever drove claude.
 	Engine string `json:"engine,omitempty"`
@@ -1074,8 +1184,17 @@ type AccountRemoveCommand struct {
 	// The engine whose account store holds the slot (codex, claude). Empty on the field older
 	// control planes use, which only ever meant Codex.
 	Engine string `json:"engine,omitempty"`
-	// "default", or the id of a slot this runner added. Default is never removable.
+	// "default", or the id of a slot this runner added. Default is never removable; it is only ever
+	// signed out (Action "sign-out").
 	Account string `json:"account"`
+	// What to do with the account: "remove" (also empty, from a control plane older than sign-out)
+	// takes an added slot off this machine; "sign-out" deletes Default's login credential and nothing
+	// else (signOutDefault, docs/default-sign-out-design.md). Only a runner that declares
+	// `<engine>-default-sign-out/v1` is handed a sign-out.
+	Action string `json:"action,omitempty"`
+	// With a sign-out: go ahead although sessions are running on Default, which the person confirmed
+	// after a refusal named them. They fail on their next turn.
+	Force bool `json:"force,omitempty"`
 	// Identifies this request (the server's codexAccountRemoveAt), so a report can be matched to the
 	// request it answers.
 	Attempt string `json:"attempt,omitempty"`
@@ -1094,7 +1213,8 @@ type AccountRemoveMove struct {
 
 // AccountRemoveResultRequest is the runner's word on a removal: "done" once the slot's
 // directory and record are gone, or "failed" with the machine's own reason — Default, a slot a live
-// session is in, or a directory that would not go away.
+// session is in, or a directory that would not go away. A sign-out is answered the same way: "done"
+// once Default's credential is gone, "failed" with sessions on Default or a credential that stayed.
 type AccountRemoveResultRequest struct {
 	// The engine the removal was for; empty when it was answered on the codex-named route an older
 	// control plane reads.
@@ -1103,9 +1223,55 @@ type AccountRemoveResultRequest struct {
 	Status  string `json:"status"` // "done" | "failed"
 	Message string `json:"message,omitempty"`
 	Attempt string `json:"attempt,omitempty"`
-	// With a removal refused because the account is in use: the sessions using it, so the control
-	// plane can name them in Message.
+	// With a removal or a sign-out refused because the account is in use: the sessions using it, so
+	// the control plane can name them in Message.
 	SessionIDs []string `json:"sessionIds,omitempty"`
+}
+
+// ClaudeAccountSwapCommand mirrors the contract's ClaudeAccountSwapCommand: the added Claude account to
+// make the Default. Carrying it out twice is the same as carrying it out once.
+type ClaudeAccountSwapCommand struct {
+	// The added account's slot id under claude-accounts.
+	Account string `json:"account"`
+	// Identifies this swap; echoed in every result.
+	Attempt string `json:"attempt"`
+	// The accountUuid each folder held when the server asked: tells a redelivery of a swap this runner
+	// already finished from a new request.
+	Expect *ClaudeAccountSwapExpect `json:"expect,omitempty"`
+}
+
+type ClaudeAccountSwapExpect struct {
+	DefaultAccountUUID string `json:"defaultAccountUuid"`
+	AccountAccountUUID string `json:"accountAccountUuid"`
+}
+
+// ClaudeAccountSwapResult is the runner's word on a swap (POST /runner/claude-account-swap-result), the
+// same body every time, latest wins.
+type ClaudeAccountSwapResult struct {
+	Account string `json:"account"`
+	Attempt string `json:"attempt"`
+	Status  string `json:"status"` // "pending" | "done" | "failed"
+	// failed: the one line the page shows.
+	Message string `json:"message,omitempty"`
+	// pending: the Orbit sessions with a turn in progress on either folder.
+	WaitingOn []string `json:"waitingOn,omitempty"`
+	// pending: Claude processes on either folder that are not Orbit's (a terminal `claude`).
+	ForeignProcesses []ClaudeSwapProcess `json:"foreignProcesses,omitempty"`
+	// done: the accountUuid now in each folder.
+	Now *ClaudeAccountSwapNow `json:"now,omitempty"`
+}
+
+type ClaudeSwapProcess struct {
+	PID     int    `json:"pid"`
+	Command string `json:"command"`
+}
+
+type ClaudeAccountSwapNow struct {
+	DefaultAccountUUID string `json:"defaultAccountUuid"`
+	AccountAccountUUID string `json:"accountAccountUuid"`
+	// AccountEmail is the emailAddress of the account now in the added folder — the former Default —
+	// which the page names it by until the owner renames it. Empty when its .claude.json names none.
+	AccountEmail string `json:"accountEmail,omitempty"`
 }
 
 // LoginResultRequest is the runner's progress report for a sign-in, POSTed back so the web card
@@ -1129,6 +1295,9 @@ type LoginResultRequest struct {
 	// With a failure: why, when a client answers it differently from any other — loginReasonExpired, the
 	// link running out before anyone signed in with it. Omitted for every other failure.
 	Reason string `json:"reason,omitempty"`
+	// What became of a LoginCommand `browser` (login_runner_browser.go), with the waiting report it repeats:
+	// loginBrowserOpened, loginBrowserFailed or loginBrowserCodeTaken. Omitted from every other report.
+	Browser string `json:"browser,omitempty"`
 }
 
 // MergeCommand mirrors @orbit/shared: a request to merge one session's worktree branch into
@@ -1157,6 +1326,14 @@ type MergeCommand struct {
 	RecoveryAction    string                  `json:"recoveryAction,omitempty"`
 	Recovery          *MergeRecovery          `json:"recovery,omitempty"`
 	Check             *MergeRecoveryCheckSpec `json:"check,omitempty"`
+	// How this merge reaches its target (docs/design/protected-branch-landing.md §3, §4.6), and the landing branch
+	// the replayed tip goes to when GitHub refuses the target because of its rules — refs/heads/orbit/land/<session
+	// id> — with what Orbit last pushed there. Sent only to a runner that declared sessionMergePullRequestCapabilityV1.
+	LandVia       string `json:"landVia,omitempty"`
+	LandingRef    string `json:"landingRef,omitempty"`
+	LandingRefSha string `json:"landingRefSha,omitempty"`
+	// PullRequestOpen: the session's pull request for this target is open, so only the landing branch is pushed.
+	PullRequestOpen bool `json:"pullRequestOpen,omitempty"`
 }
 
 // ImportResultRequest settles a session's pending transcript import: ok clears the
@@ -1262,9 +1439,23 @@ type MergeResultRequest struct {
 	OperationID string `json:"operationId,omitempty"`
 	LeaseOwner  string `json:"leaseOwner,omitempty"`
 	// "released" is not an outcome: this process drained before touching the repo, so the
-	// request goes back to unclaimed and the successor performs it.
-	Status    string `json:"status"` // "merged" | "conflict" | "error" | "released"
+	// request goes back to unclaimed and the successor performs it. "pull_request" is reported only
+	// for a command that named LandVia: GitHub refused the target because of its rules and the
+	// replayed tip went to the landing branch instead (PushedSha).
+	Status    string `json:"status"` // "merged" | "conflict" | "error" | "released" | "pull_request"
 	MergedSha string `json:"mergedSha,omitempty"`
+	// With "pull_request": the commit the landing branch holds, read back from the remote, and GitHub's
+	// words for the refused target push ("" when the session's pull request was open and the target was
+	// not tried).
+	PushedSha   string `json:"pushedSha,omitempty"`
+	PushRefusal string `json:"pushRefusal,omitempty"`
+	// LandVia is the command's own, echoed on a "merged" or "pull_request" answer: PUSH_AS_ME says the target push
+	// that was refused, or taken, was the owner's (docs/design/protected-branch-landing.md §5.4). With "merged" and a
+	// target push GitHub took with the owner's token, PushedAs is "OWNER" and BypassedRules what GitHub said it
+	// bypassed.
+	LandVia       string   `json:"landVia,omitempty"`
+	PushedAs      string   `json:"pushedAs,omitempty"`
+	BypassedRules []string `json:"bypassedRules,omitempty"`
 	// SourceSha is the immutable source-branch tip captured before the rebase. A successful
 	// merge records exactly which version of the session branch landed in the target.
 	SourceSha string `json:"sourceSha,omitempty"`
@@ -1283,6 +1474,10 @@ type MergeResultRequest struct {
 	Conflicts       []string       `json:"conflicts,omitempty"`
 	Message         string         `json:"message,omitempty"`
 	Recovery        *MergeRecovery `json:"recovery,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was written.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitCommand mirrors @orbit/shared: a request to commit a live session's uncommitted
@@ -1340,6 +1535,10 @@ type CommitResultRequest struct {
 	// Summary is, for "error", the runner's own plain sentence about why the commit failed and
 	// what to do, beside git's words in Message.
 	Summary string `json:"summary,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was committed.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitErrorExpiry names a commit this runner reported as failed whose reason no longer holds —
@@ -1362,6 +1561,9 @@ type DiffResultRequest struct {
 	BaseSha string `json:"baseSha,omitempty"`
 	// BranchSha is the tip of the effective branch (see SessionLiveState.BranchSha).
 	BranchSha string `json:"branchSha,omitempty"`
+	// BranchCommits are the branch's commits from its base to BranchSha, newest first (branch_commits.go); null
+	// when the runner could not read them, which leaves the stored list as it was.
+	BranchCommits []BranchCommit `json:"branchCommits"`
 	// BranchMerged: the branch already landed in the default merge target (see SessionLiveState).
 	// Recomputed with the diff, so opening the drawer refreshes it for an idle session.
 	BranchMerged bool `json:"branchMerged"`
@@ -1453,10 +1655,14 @@ type AgentExecConfig struct {
 	// Codex then runs in its own read-only sandbox with no approvals (codexScheduledCheckOnly), so
 	// it can read the checkout and the OS refuses every write. Absent, as from an older control
 	// plane, Plan is as for every other session: every command is declined.
-	ScheduledCheckOnly bool                   `json:"scheduledCheckOnly,omitempty"`
-	MaxTurns           *int                   `json:"maxTurns"`
-	MaxBudgetUsd       *float64               `json:"maxBudgetUsd"`
-	McpConfig          map[string]interface{} `json:"mcpConfig"`
+	ScheduledCheckOnly bool `json:"scheduledCheckOnly,omitempty"`
+	// ConditionRun says the session, or the SubAgent, serves a run its schedule's condition started
+	// (condition_run.go): Claude Code is started with none of its own settings files. Absent, as from an older
+	// control plane, the session loads them as every other does.
+	ConditionRun bool                   `json:"conditionRun,omitempty"`
+	MaxTurns     *int                   `json:"maxTurns"`
+	MaxBudgetUsd *float64               `json:"maxBudgetUsd"`
+	McpConfig    map[string]interface{} `json:"mcpConfig"`
 	// Custom env vars injected into the coding-engine process.
 	Env map[string]string `json:"env"`
 }
@@ -1468,13 +1674,24 @@ type ClaimedSession struct {
 	Provider  string          `json:"provider,omitempty"`
 	Prompt    string          `json:"prompt"`
 	Agent     AgentExecConfig `json:"agent"`
+	// OverCapacity authorizes this turn to use the runner's burst headroom.
+	OverCapacity bool `json:"overCapacity,omitempty"`
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
-	// readonlySubagent marks a read-only SubAgent's child claim (subagentChildJob). Its permission mode is plan on
-	// every engine but Claude, whose child keeps the parent's mode without edit tools; Codex alone reads this too, since its plan mode refuses every command and a shell
-	// is the only way Codex reads a repository (codexPermissionMode).
+	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
+	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
+	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an
+	// account the env names is answered from the session's record instead (writeSessionMetaRecord, the account swap).
+	configOnClaim bool
+	// readonlySubagent marks a read-only SubAgent's child claim (subagentChildJob). A Claude child keeps the parent's
+	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
+	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).
 	readonlySubagent bool
+	// readonlyParentMode is the parent session's permission mode as it stands now, on a read-only SubAgent's
+	// child claim on an engine other than Claude (subagentChildJob); nil on every other claim. The child's requests
+	// are answered by it (readonlySubagentAnswer).
+	readonlyParentMode func() string
 	// WorkDir is the coding engine's cwd for this session, from the session's agent.
 	WorkDir string `json:"workDir,omitempty"`
 	// HelpAsk marks the help center's Ask (help_ask.go): started read-only in a scratch folder of help articles,
@@ -1517,9 +1734,30 @@ type ClaimedSession struct {
 	// ORBIT_WIKI=off, which leaves the wiki tools out of the MCP server and the wiki commands out of
 	// `orbit capabilities` (wiki_tools.go). Absent means on.
 	WikiDisabled bool `json:"wikiDisabled,omitempty"`
+	// DocumentsDisabled is the same statement about Drive (the apiserver's
+	// ORBIT_DRIVE_ENABLED); injected as ORBIT_DOCUMENTS=off, which leaves the drive tools and `orbit drive` out
+	// (drive_switch.go). Absent means on, which is also what a server that predates the switch means.
+	DocumentsDisabled bool `json:"documentsDisabled,omitempty"`
+	// BrowserEnabled is set while the Orbit Cloud browser is switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_BROWSER_ENABLED with managed runners on); injected as ORBIT_BROWSER=on, which is what puts the
+	// browser tools in the MCP server and `orbit browser` in the CLI (browser_tools.go). Absent means off: absent tools.
+	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled is set while Orbit Cloud sandboxes are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
+	// come with the sandbox tasks. Absent means off: absent tools.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
+	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
+	// (subagent_workflow.go); delegate is not affected. Absent means on.
+	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy names the platform role that opened the session (e.g. POLICY_GATE, LANDING_VERIFIER,
+	// docs/design/agent-first-landing.md §6.1, §6.4, §9.2). When POLICY_GATE or LANDING_VERIFIER,
+	// the runner enforces strict MCP tool allowlists, read-only git credentials, and post-turn
+	// CHECK_MUTATED_TREE verification.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// SpawnDepth is how many spawn links sit above this session (a root is 0), injected as
 	// ORBIT_SPAWN_DEPTH. `orbit mcp` halves its session_create(wait) budget per level so a
 	// nested wait always settles inside the wait that is waiting on it.
@@ -1546,6 +1784,10 @@ type ClaimedSession struct {
 	// CreateWorkDir: Orbit made this workspace in a new folder, which the runner makes before the
 	// engine starts — only inside its own repos root (create_workdir.go). Absent otherwise.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat: a session of the owner's Drive-chat workspace, whose WorkDir is the mounted drive
+	// (docs/drive-chat-runs-on-cloud.md S7a-S7d, drive_chat_cwd.go). Sent only to a runner that declares
+	// driveChatCwdCapabilityV1. Absent otherwise.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir is the folder below WorkDir a session with no branch runs in (POST /sessions workSubdir, what
 	// `orbit` in a subfolder sends): relative and normalized. The engine starts in WorkDir/WorkSubdir, and not at
 	// all when that folder is missing or, symlinks followed, lies outside WorkDir (work_subdir.go). Empty: WorkDir.
@@ -1774,8 +2016,18 @@ type ReclaimSession struct {
 	// may have moved since the session was first claimed.
 	WatchesDisabled bool `json:"watchesDisabled,omitempty"`
 	WikiDisabled    bool `json:"wikiDisabled,omitempty"`
+	// DocumentsDisabled, cf. ClaimedSession.
+	DocumentsDisabled bool `json:"documentsDisabled,omitempty"`
+	// BrowserEnabled, cf. ClaimedSession.BrowserEnabled, said on reclaim for the same reason.
+	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
+	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy, cf. ClaimedSession.OpenedBy.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// OrchestrationToken is freshly persisted for the reclaimed runtime, cf. ClaimedSession.
 	OrchestrationToken string `json:"orchestrationToken,omitempty"`
 	// Branch is the session's worktree branch, cf. ClaimedSession.Branch.
@@ -1787,6 +2039,8 @@ type ReclaimSession struct {
 	AutoInitGit bool `json:"autoInitGit,omitempty"`
 	// CreateWorkDir, cf. ClaimedSession.CreateWorkDir.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat, cf. ClaimedSession.DriveChat.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir, cf. ClaimedSession.WorkSubdir.
 	WorkSubdir string `json:"workSubdir,omitempty"`
 	// MergeTarget, cf. ClaimedSession.MergeTarget.
@@ -1798,6 +2052,11 @@ type ReclaimSession struct {
 
 type ReclaimResponse struct {
 	Sessions []ReclaimSession `json:"sessions"`
+	// NextAfter is the after of the next page of a snapshot asked for in pages (Transport.reclaim); "" on the last.
+	NextAfter string `json:"nextAfter,omitempty"`
+	// Scope is "needed" on a page asked for with scope=needed (Transport.reclaimNeeded) by a control plane that reads
+	// by need; one older than the filter ignores the word and answers every open row without it.
+	Scope string `json:"scope,omitempty"`
 }
 
 type TurnCompleteRequest struct {
@@ -1809,6 +2068,12 @@ type TurnCompleteRequest struct {
 	// rather than as a reply (Codex). Result is then whatever the turn said before it died, so
 	// without this the control plane recorded the agent's last sentence as the failure's reason.
 	Error string `json:"error,omitempty"`
+	// Failure is what a FAILED turn failed with, as its engine adapter classified it (engine_failure.go,
+	// docs/routing-account-health-design.md §5.1); nil when it is not classified. Error keeps its words.
+	Failure *RunFailure `json:"failure,omitempty"`
+	// Admission is sent on a FAILED turn only, false included: whether the turn ended before the engine
+	// produced any reply, tool call or billed token (§5.2). Nil on every other turn.
+	Admission *bool `json:"admission,omitempty"`
 	// ShellExitCode/ShellOutput are populated for synchronous shell turns. Pointers preserve
 	// the difference between a real zero/empty result and an older runner that sent neither.
 	ShellExitCode *int                   `json:"shellExitCode,omitempty"`
@@ -1835,6 +2100,9 @@ type TurnCompleteRequest struct {
 	BaseSha string `json:"baseSha,omitempty"`
 	// BranchSha is the tip of the effective branch (see SessionLiveState.BranchSha).
 	BranchSha string `json:"branchSha,omitempty"`
+	// BranchCommits are the branch's commits from its base to BranchSha, newest first (branch_commits.go); null
+	// when the runner could not read them, which leaves the stored list as it was.
+	BranchCommits []BranchCommit `json:"branchCommits"`
 	// Per-file unified diffs (capped) for the same uncommitted worktree state, so the web
 	// can open a file's diff on demand without a round-trip back to this runner.
 	ChangedDiff []FilePatch `json:"changedDiff,omitempty"`
@@ -1847,6 +2115,14 @@ type TurnCompleteRequest struct {
 	BranchMerged bool `json:"branchMerged"`
 	// WorktreeBranch: the worktree's actual current HEAD branch (see SessionLiveState.WorktreeBranch).
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`
+	// ReleaseProtocol declares the session-release protocol on this report (session_release.go): set only on a failed
+	// turn's report, by turnCompleteReporting, while the server offers it. The body says it because the runner link
+	// carries no request header of its own.
+	ReleaseProtocol string `json:"releaseProtocol,omitempty"`
+	// Draining says the pool drains for an update as the turn ends (docs/runner-update-drain-design.md §7.3): the
+	// control plane then keeps no slot for a queued follow-up and answers PENDING, which parks the session here instead
+	// of holding the follow-up. Set by turnComplete on every completion it sends, as the inbox fetch says draining=1.
+	Draining bool `json:"draining,omitempty"`
 }
 
 // TurnCompleteResponse carries the control-plane status after the ack. Newer
@@ -1912,6 +2188,8 @@ type RunFinalizeRequest struct {
 	Result           string                 `json:"result,omitempty"`
 	Subtype          string                 `json:"subtype,omitempty"`
 	Error            string                 `json:"error,omitempty"`
+	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
+	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`
 	NumTurns         int                    `json:"numTurns"`
@@ -1933,13 +2211,18 @@ type RunFinalizeRequest struct {
 	// WorktreeBranch: the worktree's actual HEAD branch at completion (see SessionLiveState); lets
 	// the server flag / offer "Adopt" for a session that finished on an in-worktree checkout -b branch.
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`
+	// WorktreeDetached reports a verified detached HEAD without supplying an empty branch name.
+	WorktreeDetached bool `json:"worktreeDetached,omitempty"`
 	// BranchSha is the tip of the effective branch once finalizeWorktree has committed what the
 	// session left (see SessionLiveState.BranchSha): the commit a finished task's work is frozen as
 	// (contract §10.5 O-L4). Empty on a park checkpoint (a CANCELLED end), which the next resume
 	// undoes, and whenever git cannot resolve the tip.
 	BranchSha string `json:"branchSha,omitempty"`
-	// CaptureError is why the session's work did NOT reach its branch: finalizeWorktree could not
-	// stage or could not commit. Empty on every finalize that captured the work.
+	// BranchCommits are the branch's commits from its base to BranchSha, newest first (branch_commits.go); null
+	// when the runner could not read them, which leaves the stored list as it was.
+	BranchCommits []BranchCommit `json:"branchCommits"`
+	// CaptureError is why the session's work did not reach its branch, including a save on a
+	// detached HEAD. Empty on every finalize that captured the work on its branch.
 	//
 	// Without it the two outcomes are the same bytes on the wire — a run that changed nothing and a
 	// run whose whole output is still sitting uncommitted both send no changedFiles — and the only
@@ -1947,9 +2230,11 @@ type RunFinalizeRequest struct {
 	// an acceptance command that passed, with not one commit on its branch, and nothing anywhere
 	// says so.
 	CaptureError string `json:"captureError,omitempty"`
-	// WorktreeDirty is the checkout's measured `git status` after finalization, not the assumption
-	// that finalizing made it clean. False for a captured session; true means the checkout still
-	// holds the only copy of something, which is what re-opens the Commit door on the ended session.
+	// CaptureErrorCode is GIT_IDENTITY_MISSING when the work was not committed because git has no name or
+	// email for CaptureErrorRoot, the repository whose .git/config the answer is saved to.
+	CaptureErrorCode string `json:"captureErrorCode,omitempty"`
+	CaptureErrorRoot string `json:"captureErrorRoot,omitempty"`
+	// WorktreeDirty reports pending changes or detached work that still needs to reach the branch.
 	// No omitempty: a clean checkout has to say false, or a server reads the field as unreported.
 	WorktreeDirty bool `json:"worktreeDirty"`
 }
@@ -1985,8 +2270,10 @@ type Manifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision,omitempty"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision,omitempty"`
 	ContractDigest            string `json:"contractDigest,omitempty"`
-	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", …). A control plane older than
-	// the field publishes none; downloadAndSwap then installs unverified, with a warning.
+	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", "windows-x64", …), plus
+	// "launcher-windows-<arch>" for the orbit-launcher.exe install.ps1 places beside orbit.exe, which
+	// a self-update leaves as it is. A control plane older than the field publishes none;
+	// downloadAndSwap then installs unverified, with a warning.
 	Assets map[string]ManifestAsset `json:"assets,omitempty"`
 	// RunsAssignedRelease says a runner of this release runs the release its control plane assigns
 	// it (assignedManifest) rather than whatever /dl/version.json names — so it is a release that can

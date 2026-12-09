@@ -95,6 +95,15 @@ struct WikiHomePage: View {
     /// The categories whose documents not written yet are listed, their folded row opened.
     @State private var unfolded: Set<String> = []
 
+    /// On the Mac the web's column carries Activity, Share and Settings (its row and foot), so the page's bar has none.
+    private var barOnTheColumn: Bool {
+        #if os(macOS)
+        besideContents
+        #else
+        false
+        #endif
+    }
+
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// The bands that ride under the head on the page's own background, the way the web's frame draws them
@@ -102,6 +111,19 @@ struct WikiHomePage: View {
     private static let underHead: Set<WikiLogic.HomeBand> = [.state, .search]
 
     var body: some View {
+        #if os(macOS)
+        if besideContents {
+            MacWikiHomePage(principles: principles, line: line, documents: documents, start: start,
+                            busy: busy, seen: seen, failed: failed, actions: actions)
+        } else {
+            phoneBody
+        }
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 if !besideContents {
@@ -123,6 +145,9 @@ struct WikiHomePage: View {
             }
         }
         .wikiHomeListStyle()
+        #if os(macOS)
+        .padding(.top, besideContents ? 12 : 0)
+        #endif
         // The line sits right under the title and the search under it (mock 30 ③): no 44 pt floor under a row.
         .environment(\.defaultMinListRowHeight, 0)
         .navigationTitle(besideContents || headerOnScreen ? "" : spaceName)
@@ -140,20 +165,22 @@ struct WikiHomePage: View {
                     }
                     .accessibilityLabel(WikiArticleCopy.contents)
                 }
-                Button(action: actions.openActivity) {
-                    WikiActivityGlyph(waiting: waiting)
+                if !barOnTheColumn {
+                    Button(action: actions.openActivity) {
+                        WikiActivityGlyph(waiting: waiting)
+                    }
+                    .accessibilityLabel(WikiCopy.activity)
+                    .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : "")
+                    Button(action: actions.openShare) {
+                        WikiShareGlyph(live: shareLive)
+                    }
+                    .accessibilityLabel(SharePanelCopy.share)
+                    .accessibilityValue(shareLive ? SharePanelCopy.liveLink : "")
+                    Button(action: actions.openSettings) {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel(WikiModeCopy.settings)
                 }
-                .accessibilityLabel(WikiCopy.activity)
-                .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : "")
-                Button(action: actions.openShare) {
-                    WikiShareGlyph(live: shareLive)
-                }
-                .accessibilityLabel(SharePanelCopy.share)
-                .accessibilityValue(shareLive ? SharePanelCopy.liveLink : "")
-                Button(action: actions.openSettings) {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel(WikiModeCopy.settings)
             }
         }
         .task(id: query) {
@@ -350,7 +377,57 @@ struct WikiHomePage: View {
     }
 
     /// Before a plan is confirmed: a category of the directory, each topic's article a title a row.
+    @ViewBuilder
     private func topics(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
+        #if os(macOS)
+        if besideContents { topicsCard(group) } else { phoneTopics(group) }
+        #else
+        phoneTopics(group)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The web's home card: a bordered, rounded block whose first line is the category's name at 15 pt semibold and
+    /// whose rows are 42 pt tall, titles 14 pt semibold, a chevron at the right, a hairline between them.
+    private func topicsCard(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
+        Section {
+            VStack(spacing: 0) {
+                Text(group.title)
+                    .font(.orbitCardTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .frame(height: 46)
+                ForEach(group.topics) { topic in
+                    Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.horizontal, 18)
+                    Button { actions.openArticle(topic.slug) } label: {
+                        HStack {
+                            Text(topic.title)
+                                .font(.orbitListTitle.weight(.semibold))
+                                .foregroundStyle(OrbitTokens.Palette.text1)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.orbitChevron)
+                                .foregroundStyle(OrbitTokens.Palette.text4)
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: OrbitTokens.Space.paneGutter, bottom: 6, trailing: OrbitTokens.Space.paneGutter))
+        }
+    }
+    #endif
+
+    private func phoneTopics(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
         Section {
             ForEach(group.topics) { topic in
                 WikiDocRow(mark: nil, title: topic.title) { actions.openArticle(topic.slug) }
@@ -640,9 +717,41 @@ struct WikiSpacePicker: View {
     }
 
     private func titled(_ name: String, names: [String: String], font: Font) -> some View {
+        #if os(macOS)
+        OrbitMenu(align: .leading, minWidth: 260, maxWidth: 420) {
+            macMenuNodes(names)
+        } label: { _ in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(name)
+                    .font(font)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityValue(name)
+        #else
         Menu {
             menuRows(names)
         } label: {
+            #if os(macOS)
+            MacWikiSpaceTrigger {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(name)
+                        .font(font)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevron)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            }
+            #else
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(name)
                     .font(font)
@@ -653,12 +762,41 @@ struct WikiSpacePicker: View {
             }
             .foregroundStyle(Color.primary)
             .contentShape(Rectangle())
+            #endif
         }
+        #if os(macOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: false, vertical: true)
+        #endif
         .menuIndicator(.hidden)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(WikiCopy.spacePickerHint)
         .accessibilityValue(name)
+        #endif
     }
+
+    #if os(macOS)
+    @OrbitMenuBuilder
+    private func macMenuNodes(_ names: [String: String]) -> [OrbitMenuNode] {
+        OrbitMenuSection {
+            for row in WikiSpaceLogic.menuRows(spaces, names: names) {
+                OrbitMenuAction(
+                    row.name,
+                    subtitle: row.subtitle(sayWaiting: false),
+                    selected: row.id == space.id,
+                    trailing: row.waiting > 0 ? .text("\(row.waiting)", tone: .warning) : nil
+                ) {
+                    pick(row.slug)
+                }
+            }
+        }
+        OrbitMenuSection {
+            OrbitMenuAction(WikiStartCopy.newWiki, systemImage: "plus", action: create)
+            OrbitMenuAction(WikiCopy.manageSpaces, systemImage: "gearshape", action: manage)
+        }
+    }
+    #endif
 
     @ViewBuilder private func menuRows(_ names: [String: String]) -> some View {
         ForEach(WikiSpaceLogic.menuRows(spaces, names: names)) { row in
@@ -685,6 +823,25 @@ struct WikiSpacePicker: View {
     }
 
     private func capsule(_ name: String, names: [String: String]) -> some View {
+        #if os(macOS)
+        OrbitMenu(align: .leading, minWidth: 260, maxWidth: 420) {
+            macMenuNodes(names)
+        } label: { isOpen in
+            HStack(spacing: 4) {
+                Text(name)
+                    .font(.orbitLabel.weight(.semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.orbitMeta.weight(.semibold))
+            }
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(isOpen ? OrbitTokens.Palette.bgHoverStrong : OrbitTokens.Palette.fillMuted, in: Capsule())
+        }
+        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityValue(name)
+        #else
         Menu {
             menuRows(names)
         } label: {
@@ -702,6 +859,7 @@ struct WikiSpacePicker: View {
         }
         .accessibilityLabel(WikiCopy.spacePickerHint)
         .accessibilityValue(name)
+        #endif
     }
 }
 
@@ -957,6 +1115,15 @@ struct WikiEntryPage: View {
     private var entry: WikiEntry { detail.entry }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiEntryDrawer(detail: detail, now: now, sessionTitle: sessionTitle, sourceTitle: sourceTitle,
+                           busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section { head }
             ForEach(WikiLogic.EntrySection.allCases, id: \.self) { section in
@@ -972,19 +1139,20 @@ struct WikiEntryPage: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button(WikiCopy.edit, action: actions.edit)
                     .disabled(busy)
-                Menu {
-                    Button(action: actions.supersede) {
-                        Label(WikiCopy.supersede, systemImage: "arrow.left.arrow.right")
+                OrbitMenu(align: .trailing, minWidth: 200) {
+                    OrbitMenuSection {
+                        OrbitMenuAction(WikiCopy.supersede, systemImage: "arrow.left.arrow.right", action: actions.supersede)
+                        OrbitMenuAction(WikiCopy.retire, systemImage: "trash", role: .destructive, action: actions.retire)
                     }
-                    Button(role: .destructive, action: actions.retire) {
-                        Label(WikiCopy.retire, systemImage: "trash")
+                    OrbitMenuSection {
+                        OrbitMenuAction(WikiCopy.copyLink, systemImage: "link", action: actions.copyLink)
                     }
-                    Divider()
-                    Button(action: actions.copyLink) {
-                        Label(WikiCopy.copyLink, systemImage: "link")
-                    }
-                } label: {
+                } label: { isOpen in
+                    #if os(macOS)
+                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8)
+                    #else
                     Image(systemName: "ellipsis")
+                    #endif
                 }
                 .accessibilityLabel("More actions")
                 .disabled(busy)
@@ -1059,22 +1227,33 @@ struct WikiEntryPage: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-            Menu {
+            OrbitMenu(align: .trailing, minWidth: 220) {
                 // The four reasons, headed by where the reason goes (mock 18 ②).
-                Section(WikiModeCopy.rejectOnRecord) {
-                    ForEach(WikiRejectReason.allCases, id: \.self) { reason in
-                        Button(WikiCopy.rejectReasonLabel(reason)) { actions.reject(reason) }
+                OrbitMenuSection(WikiModeCopy.rejectOnRecord) {
+                    for reason in WikiRejectReason.allCases {
+                        OrbitMenuAction(WikiCopy.rejectReasonLabel(reason), role: .destructive) {
+                            actions.reject(reason)
+                        }
                     }
                 }
-            } label: {
+            } label: { isOpen in
                 HStack(spacing: 4) {
                     Text(WikiCopy.reject)
                     Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Menu.dangerFg)
+                .background(isOpen ? OrbitTokens.Menu.dangerHoverBg : OrbitTokens.Palette.bgBase,
+                            in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                    .strokeBorder(OrbitTokens.Menu.dangerFg.opacity(0.45), lineWidth: 1))
+                #endif
             }
+            #if os(iOS)
             .buttonStyle(.bordered)
             .tint(.red)
+            #endif
         }
         .disabled(busy)
     }
@@ -1392,6 +1571,14 @@ struct WikiReviewPage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiReviewPage(cards: cards, entry: entry, now: now, busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1585,21 +1772,34 @@ struct WikiReviewCard: View {
                         Text(WikiCopy.reviewEdit).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
-                    Menu {
+                    OrbitMenu(align: .trailing, minWidth: 220) {
                         // The four reasons, headed by where the reason goes (mock 09 ③).
-                        Section(WikiCopy.rejectReasonFoot) {
-                            ForEach(WikiRejectReason.allCases, id: \.self) { reason in
-                                Button(WikiCopy.rejectReasonLabel(reason)) { actions.decide(card, .reject, reason) }
+                        OrbitMenuSection(WikiCopy.rejectReasonFoot) {
+                            for reason in WikiRejectReason.allCases {
+                                OrbitMenuAction(WikiCopy.rejectReasonLabel(reason), role: .destructive) {
+                                    actions.decide(card, .reject, reason)
+                                }
                             }
                         }
-                    } label: {
+                    } label: { isOpen in
                         HStack(spacing: 4) {
                             Text(WikiCopy.reject)
                             Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                         }
                         .approvalActionLabel()
+                        #if os(macOS)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 30)
+                        .background(isOpen ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase,
+                                    in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                        #endif
                     }
+                    #if os(iOS)
                     .buttonStyle(.bordered)
+                    #endif
                 }
             }
             .disabled(busy)

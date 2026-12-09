@@ -1,3 +1,5 @@
+import { underEveryDrivePrefix } from '../drive/drive-routes';
+
 /**
  * The owner channel's doors (docs/personal-access-token-design.md §5): every route behind JwtAuthGuard
  * that refuses a personal access token as the account owner's own decision,
@@ -15,13 +17,31 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Create wiki on a WIKI_CREATE card (docs/wiki-explicit-creation-design.md §3.6): making a wiki is the
   // owner's own act, as POST /wiki/spaces is; it also refuses an acting session, WIKI_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/create-wiki',
+  // The owner's Save changes on a SETTINGS_CHANGE card (docs/settings-from-conversation-design.md §5.2): it writes the
+  // account's preferences; it also refuses an acting session, SETTINGS_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/apply-settings',
+  // The owner's Reopen on a PROJECT_REOPEN card (docs/project-reopen-request-design.md §4.2): the project page's Reopen
+  // press made from a card; it also refuses an acting session, REOPEN_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/reopen-project',
+  // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
+  // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/apply-landing-policy',
   'GET /account-secrets',
+  'POST /account-secrets',
+  'GET /account-secrets/grants',
+  'POST /account-secrets/grants/:id/revoke',
   'PUT /account-secrets/:id',
   'DELETE /account-secrets/:id',
   'POST /tasks/:taskId/owner-confirmation',
   'POST /tasks/:taskId/evidence/decision',
   'POST /tasks/:taskId/evidence/:revision/restart',
   'POST /sessions/:id/approvals/:approvalId/decision',
+  // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
+  // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
+  'POST /sessions/:id/run-now',
+  // Start anyway (sessions/start-anyway.ts): starting a session below its runner's Keep Free floor is the owner's call,
+  // so an agent cannot fill a disk the owner set a floor on. It also refuses an acting session.
+  'POST /sessions/:id/start-anyway',
   // Session guests (docs/session-guests-design.md §3): who may drive the agent on the owner's machine, with the
   // owner's accounts, is the owner's to decide and to see.
   'GET /sessions/:id/guests',
@@ -34,6 +54,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /projects/:projectId/promotions/:promotionId/decline',
   'POST /projects/:projectId/promotions/:promotionId/cancel',
   'POST /projects/:id/handoffs/:handoffId/decision',
+  'POST /sessions/:id/task-moves/decision',
   // The same rule where the design names no door: the owner's own decisions the code already keeps
   // from agents. These refuse a request that carries an agent session — starting a project seals its
   // criteria, the standard-set confirmation by another door.
@@ -65,6 +86,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // is not a session, so there is nothing for a card to be bound to — and one change would then be
   // two rules, which is the door this list exists to close rather than a gap in it.
   'PATCH /projects/:id/integration',
+  // Agent-First Landing §9.3, §10.3: owner-interactive landing policy edits bump policyRevision and strictly
+  // refuse any request carrying X-Orbit-Session-Id (LANDING_POLICY_OWNER_CHANNEL_ONLY).
+  'PATCH /projects/:id/landing-policy',
+  // Agent-First Landing §7.1, §9.3, §10.3: owner-interactive landing candidate approve (with CAS), decline,
+  // and cancel doors. Each refuses any request carrying X-Orbit-Session-Id (LANDING_CANDIDATE_OWNER_CHANNEL_ONLY).
+  'POST /projects/:id/landings/:candidateId/approve',
+  'POST /projects/:id/landings/:candidateId/decline',
+  'POST /projects/:id/landings/:candidateId/cancel',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.
@@ -102,6 +131,17 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /wiki/doc-versions/:id/restore',
   // Making a wiki chat (contract `chat.door`): the owner's interactive credential's, as the binding writes are.
   'POST /wiki/spaces/:id/chats',
+  // Making a Drive chat (drive/drive-chat.ts), under /drive and its /documents alias: the owner's interactive
+  // credential's, as making a wiki chat is; it also refuses an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
+  ...underEveryDrivePrefix('POST /drive/chats'),
+  // Handing a failed sync to an agent (drive/drive-sync-fix.ts): it sends a turn or starts a chat, so it is the owner's
+  // act as making a chat is.
+  ...underEveryDrivePrefix('POST /drive/syncs/:id/fix'),
+  // A Drive chat's Undo, Apply and an answer to its overwrite question (drive/drive-chat-changes.ts): presses of the
+  // owner's, as a wiki chat card's are; they also refuse an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/undo'),
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/apply'),
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/questions/:questionId'),
   // The six presses of a chat's card (contract `chat.presses`): the owner's alone, as decide is.
   'POST /wiki/chat-drafts/:id/apply',
   'POST /wiki/chat-drafts/:id/edit',
@@ -114,6 +154,16 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /integrations/feishu/chats/confirm',
   'PATCH /integrations/feishu/chats/:id',
   'DELETE /integrations/feishu/chats/:id',
+  // Who can use the Feishu bot (docs/feishu-bot-design.md §14.1): opening it lets everyone the app is available to in
+  // Feishu start agents on the owner's machines, in the workspace and mode chosen here.
+  'PUT /integrations/feishu/access',
+  // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1):
+  // reviewing, approving (with App Secret), or declining a staged setup code, and launching the Cloud Browser setup
+  // session are the signed-in owner's own decisions, never a personal access token's or an acting session's.
+  'POST /integrations/feishu/agent-setup',
+  'GET /integrations/feishu/setup-sessions/:userCode',
+  'POST /integrations/feishu/setup-sessions/:userCode/approve',
+  'POST /integrations/feishu/setup-sessions/:userCode/deny',
   // A terminal asking to be approved (docs/terminal-session-design.md, "The terminal credential"): approving mints a
   // credential that answers this machine's approval cards for 30 days, so the card, its Approve and its Deny are the
   // owner's own, signed in to the app — never a token's, a runner's or another terminal's.

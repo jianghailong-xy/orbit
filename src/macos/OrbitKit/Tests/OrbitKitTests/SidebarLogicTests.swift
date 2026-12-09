@@ -37,23 +37,127 @@ final class SidebarLogicTests: XCTestCase {
     /// Each stored value, applied the way the view applies it, reads back as itself.
     func testEveryStoredValueRoundTripsThroughTheNavigationState() {
         for stored in [SidebarSelection.section(.tasks), .section(.wiki), .agent("a1"),
-                       .machine("r1"), .project("p1"), .guestSession("g1")] {
+                       .machine("r1"), .project("p1"), .guestSession("g1"),
+                       .drive(.trash), .drive(.storage), .section(.drive)] {
             var section = AppSection.agents
             var agentID: String?
             var machine: String?
             var project: String?
             var guest: String?
+            var place = DrivePlace.drive
             switch SidebarLogic.target(stored) {
             case .section(let s): section = s
             case .agent(let id): section = .agents; agentID = id
             case .machine(let id): section = .agents; machine = id
             case .project(let id): section = .agents; project = id
             case .guestSession(let id): section = .agents; guest = id
+            case .drive(let p): section = .drive; place = p
             case .none: break
             }
             XCTAssertEqual(SidebarLogic.selection(section: section, agentID: agentID,
                                                   machineDraftRunnerID: machine,
-                                                  projectID: project, guestSessionID: guest), stored)
+                                                  projectID: project, guestSessionID: guest,
+                                                  drivePlace: place), stored)
         }
+    }
+
+    // MARK: CollapsedSidebarRail
+
+    func testCollapsedRailMonogramMatchesWeb() {
+        XCTAssertEqual(CollapsedRailLogic.monogram(for: "orbit-ws01"), "O")
+        XCTAssertEqual(CollapsedRailLogic.monogram(for: "  wikova "), "W")
+        XCTAssertEqual(CollapsedRailLogic.monogram(for: ""), "?")
+        XCTAssertEqual(CollapsedRailLogic.monogram(for: "   "), "?")
+    }
+
+    func testCollapsedRailWorkspaceMarkPriorityMatchesWeb() {
+        let sleeping = ManagedRunnerRow(kind: .sleeping, label: "Asleep", tone: .idle,
+                                        detail: nil, acceptsWork: true, asleep: true, runnerID: "m1")
+        let failed = ManagedRunnerRow(kind: .failed, label: "Failed", tone: .attention,
+                                      detail: nil, acceptsWork: false, asleep: false, runnerID: "m1")
+        let ready = ManagedRunnerRow(kind: .available, label: "Ready", tone: .ready,
+                                     detail: nil, acceptsWork: true, asleep: false, runnerID: "m1")
+
+        // Resting managed runner wins over offline; needs-you badge suppresses resting dot.
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: sleeping, offline: true, running: false, diskHeld: false, needsYou: 0),
+            CollapsedRailWorkspaceMark(needsYou: nil, corner: .managed(.idle))
+        )
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: failed, offline: true, running: false, diskHeld: false, needsYou: 2),
+            CollapsedRailWorkspaceMark(needsYou: 2, corner: nil)
+        )
+        // Running managed runner shows running dot (not resting dot), alongside needs-you.
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: sleeping, offline: true, running: true, diskHeld: false, needsYou: 1),
+            CollapsedRailWorkspaceMark(needsYou: 1, corner: .running)
+        )
+        // Ready managed runner behaves like an online runner.
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: ready, offline: true, running: false, diskHeld: false, needsYou: 0),
+            CollapsedRailWorkspaceMark(needsYou: nil, corner: nil)
+        )
+
+        // Offline suppresses stale running; needs-you suppresses offline glyph.
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: nil, offline: true, running: true, diskHeld: false, needsYou: 0),
+            CollapsedRailWorkspaceMark(needsYou: nil, corner: .offline)
+        )
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: nil, offline: true, running: true, diskHeld: false, needsYou: 2),
+            CollapsedRailWorkspaceMark(needsYou: 2, corner: nil)
+        )
+
+        // Low disk and running both show alongside needs-you; low disk outranks running.
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: true, diskHeld: true, needsYou: 3),
+            CollapsedRailWorkspaceMark(needsYou: 3, corner: .diskHeld)
+        )
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: true, diskHeld: false, needsYou: 2),
+            CollapsedRailWorkspaceMark(needsYou: 2, corner: .running)
+        )
+        XCTAssertEqual(
+            CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: false, diskHeld: false, needsYou: 0),
+            CollapsedRailWorkspaceMark(needsYou: nil, corner: nil)
+        )
+    }
+
+    func testCollapsedRailSelectionAndTooltip() {
+        XCTAssertEqual(CollapsedRailLogic.selectedSection(for: .section(.wiki)), .wiki)
+        XCTAssertEqual(CollapsedRailLogic.selectedSection(for: .drive(.trash)), .drive)
+        XCTAssertNil(CollapsedRailLogic.selectedSection(for: .agent("a1")))
+        XCTAssertEqual(CollapsedRailLogic.selectedAgentID(for: .agent("a1")), "a1")
+        XCTAssertNil(CollapsedRailLogic.selectedAgentID(for: .section(.projects)))
+        XCTAssertEqual(CollapsedRailLogic.workspaceTooltip(name: "orbit-ws01", runnerLabel: "HPC", shortcut: 0),
+                       "orbit-ws01 · HPC  ⌘1")
+        XCTAssertEqual(CollapsedRailLogic.workspaceTooltip(name: "orbit-ws01", runnerLabel: "", shortcut: nil),
+                       "orbit-ws01")
+    }
+
+    /// Mac shell collapses the left drawer to 0pt full-bleed (no empty top space above the right window)
+    /// with hover-to-peek and smooth width animation, while keeping `CollapsedSidebarRail.swift` macOS-only.
+    func testMacCollapsedSidebarRailWiring() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // OrbitKitTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // OrbitKit
+            .deletingLastPathComponent() // macos
+            .appendingPathComponent("OrbitApp/Sources/OrbitApp/Views")
+        let main = try String(contentsOf: root.appendingPathComponent("MainView.swift"), encoding: .utf8)
+        let rail = try String(contentsOf: root.appendingPathComponent("CollapsedSidebarRail.swift"), encoding: .utf8)
+
+        XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0"))
+        XCTAssertTrue(main.contains(".environment(\\.macSidebarCollapsed, !sidebarOpen)"))
+        XCTAssertTrue(main.contains("if macSidebarPeek {"))
+        XCTAssertTrue(main.contains("var collapsed: Bool = false"))
+        XCTAssertTrue(rail.hasPrefix("#if os(macOS)"), "CollapsedSidebarRail.swift must stay macOS-only so iOS compiles")
+        XCTAssertTrue(rail.contains("AgentListLogic.sidebarSections("))
+        XCTAssertTrue(rail.contains("CollapsedRailLogic.workspaceMark("))
+        XCTAssertTrue(rail.contains("AccountFooter(isAdmin: isAdmin, collapsed: true)"))
+        // Keeping AccountFooter inside the fixed-width VStack (never in an outer .safeAreaInset)
+        // ensures CollapsedSidebarRail stays 56pt wide in standalone previews/tests instead of expanding 50/50.
+        XCTAssertFalse(rail.contains(".safeAreaInset(edge: .bottom"),
+                       "an outer safeAreaInset with AccountFooter expands the rail to half the window")
     }
 }

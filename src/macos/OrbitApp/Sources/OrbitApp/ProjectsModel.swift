@@ -10,7 +10,8 @@ import OrbitKit
 /// is what moves a project's lanes), after every write this client makes, and every 15 seconds
 /// while loaded: integration jobs can move without changing a task or session. With the control
 /// stream live, the nudges carry the changes, and that floor is a minute's safety read
-/// (docs/list-freshness-design.md §4 R1).
+/// (docs/list-freshness-design.md §4 R1), counted from the last read whoever made it. While the app
+/// cannot be seen a nudge reads nothing: its read is owed and made once when it is shown (`ListReads`, R3).
 @MainActor
 @Observable
 final class ProjectsModel {
@@ -23,8 +24,8 @@ final class ProjectsModel {
     private let api: APIClient
     /// Handed out from inside view bodies, so reading and filling it must not invalidate them.
     @ObservationIgnored private var details: [String: ProjectDetailModel] = [:]
-    @ObservationIgnored private var nudgeTask: Task<Void, Never>?
-    @ObservationIgnored private var refreshNotBefore = Date.distantPast
+    /// The nudge's reads, and the floor's cadence (`ListReads`).
+    @ObservationIgnored private let reads = ListReads(key: "projects", delay: 2)
 
     init(baseURL: URL, tokenStore: TokenStore) {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
@@ -51,6 +52,7 @@ final class ProjectsModel {
     }
 
     func load() async {
+        reads.noteRead()
         assignIfChanged(\.loadState, loadState.startingRead())
         async let sidebarRead = api.sidebarProjects()
         do {
@@ -64,19 +66,16 @@ final class ProjectsModel {
 
     /// Called by the app's existing polling task, which stops on sign-out.
     func refreshIfDue(now: Date = Date(), live: Bool = false) async {
-        guard loadState.hasLoaded, now >= refreshNotBefore else { return }
-        refreshNotBefore = now.addingTimeInterval(live ? PollSchedule.liveFallback : 15)
+        guard loadState.hasLoaded, reads.isDue(at: now, interval: live ? PollSchedule.liveFallback : 15) else { return }
         await load()
         for detail in details.values where detail.isVisible { await detail.load(refreshGraph: false) }
     }
 
-    /// A project or its member changed: refetch shortly, once for a burst.
+    /// A project or its member changed: refetch shortly, once for a burst. Hidden, owed.
     func nudge() {
-        guard nudgeTask == nil, loadState.hasLoaded else { return }
-        nudgeTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard loadState.hasLoaded else { return }
+        reads.nudge { [weak self] in
             guard let self else { return }
-            self.nudgeTask = nil
             await self.load()
             for detail in self.details.values where detail.isVisible { await detail.load() }
         }
@@ -114,6 +113,9 @@ final class ProjectDetailModel {
     /// A failed first read must not leave the Open items panel spinning or claim there are none.
     private(set) var openItemsUnread = false
     private(set) var coordinator: ProjectCoordinatorStatus?
+    /// Sealed Agent-First Landing policy (`GET /projects/:id/landing-policy`).
+    private(set) var landingPolicy: ProjectLandingPolicy?
+    private(set) var landingPolicyUnread = false
     private(set) var graph: ProjectDependencyGraph?
     private(set) var readyQueue: ProjectReadyToRun?
     private(set) var readyQueueUnread = false
@@ -168,6 +170,7 @@ final class ProjectDetailModel {
         let documentRead = Task { try await api.project(projectID) }
         let panoramaRead = Task { try await api.projectPanorama(projectID) }
         let integrationRead = Task { try await api.projectIntegration(projectID) }
+        let landingPolicyRead = Task { try await api.projectLandingPolicy(projectID) }
         let openItemsRead = Task { try await api.projectOpenItems(projectID: projectID) }
         let coordinatorRead = Task { try await api.projectCoordinatorStatus(projectID) }
         let graphRead: Task<ProjectDependencyGraph, Error>? = refreshGraph
@@ -180,6 +183,7 @@ final class ProjectDetailModel {
             documentRead.cancel()
             panoramaRead.cancel()
             integrationRead.cancel()
+            landingPolicyRead.cancel()
             openItemsRead.cancel()
             coordinatorRead.cancel()
             graphRead?.cancel()
@@ -207,6 +211,12 @@ final class ProjectDetailModel {
         } else {
             integrationUnread = integration == nil
             integrationReadFailed = true
+        }
+        if let policy = try? await landingPolicyRead.value {
+            landingPolicy = policy
+            landingPolicyUnread = false
+        } else {
+            landingPolicyUnread = landingPolicy == nil
         }
         if let items = try? await openItemsRead.value {
             openItems = items
@@ -269,17 +279,15 @@ final class ProjectDetailModel {
 
     // MARK: How it runs
 
-    /// Automatic, or the concurrency limit — How it runs' half of the authorization set, fenced on
-    /// the revision the page read. `automatic`, never `coordinatorEnabled`: the server reads an
-    /// older client's off as a pause too, and switching Automatic off no longer stops the project.
-    func updateAuthorization(automatic: Bool? = nil, maxConcurrentTasks: Int? = nil) async -> String? {
+    /// The concurrency limit — How it runs' half of the authorization set, fenced on the revision the
+    /// page read. Every project is Automatic, so nothing else is written here.
+    func updateAuthorization(maxConcurrentTasks: Int? = nil) async -> String? {
         guard let revision = document?.configRevision else {
             return "\(RunSettings.notSaved) — reload the project and try again."
         }
         return await runWrite(RunSettings.notSaved) {
             self.document = try await self.api.updateProjectAuthorization(
-                self.projectID, UpdateProjectAuthorizationRequest(automatic: automatic,
-                                                                  maxConcurrentTasks: maxConcurrentTasks,
+                self.projectID, UpdateProjectAuthorizationRequest(maxConcurrentTasks: maxConcurrentTasks,
                                                                   expectedConfigRevision: revision))
         }
     }
@@ -307,6 +315,14 @@ final class ProjectDetailModel {
         guard let body, !body.isEmpty else { return nil }
         return await runWrite(RunSettings.notSaved) {
             self.integration = try await self.api.updateProjectIntegration(self.projectID, body)
+        }
+    }
+
+    /// Owner-interactive update to the project's sealed landing policy (`PATCH /projects/:id/landing-policy`).
+    func updateLandingPolicy(_ body: UpdateProjectLandingPolicyBody) async -> String? {
+        guard !body.isEmpty else { return nil }
+        return await runWrite(LandingSettingsCopy.policyNotSaved) {
+            self.landingPolicy = try await self.api.updateProjectLandingPolicy(self.projectID, body)
         }
     }
 
@@ -473,13 +489,6 @@ final class ProjectDetailModel {
             notice = answer.acceptanceCriteriaHold?.notice
         }
         return (notice, error)
-    }
-
-    /// How it runs' Delivers: the owner's non-code mark.
-    func setNonCode(_ nonCode: Bool) async -> String? {
-        await runWrite(ProjectDone.runMarkNotSaved) {
-            try await self.api.setProjectNonCode(self.projectID, nonCode: nonCode)
-        }
     }
 
     /// A follow-up's write: the page and the done card's check read again either way, and a

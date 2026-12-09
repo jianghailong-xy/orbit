@@ -112,7 +112,7 @@ const NEVER_GRANTABLE: ReadonlyArray<{
 // where a controller is mounted, as in the rows above, not the folder it is written in:
 // PatDeviceLoginController (`orbit login` through the browser) is written in auth/ but mounted at
 // /access-tokens/device, and the token row above holds it to TOKEN_MANAGEMENT.
-const AUTH_CONTROLLERS = ['AuthController', 'GoogleAuthController'];
+const AUTH_CONTROLLERS = ['AuthController', 'GoogleAuthController', 'AppleAuthController'];
 
 // ── §6.5: the token acting on itself ────────────────────────────────────────────────────────────
 // The two routes every token reaches whatever it holds: reading itself (`orbit whoami`, `orbit login
@@ -129,7 +129,7 @@ const PAT_SELF_ROUTES = ['DELETE /pat/self', 'GET /pat/self'];
 // ── §6.3 v1: workspace confinement ─────────────────────────────────────────────────────────────
 // The lists a token confined to workspaces reads, narrowed by their handlers rather than judged by
 // the guard. Exact both ways: a route the guard waves through on its handler's word is listed here.
-const NARROWED_LISTS = ['GET /tasks', 'GET /sessions', 'GET /workspaces', 'GET /agents'];
+const NARROWED_LISTS = ['GET /tasks', 'GET /sessions', 'GET /sessions/listing', 'GET /sessions/project-placement', 'GET /workspaces', 'GET /agents'];
 /** v1 tells tasks, sessions and workspaces by workspace; projects and the wiki come later (§6.3 step 2). */
 const CONFINABLE_SCOPE = /^(tasks|sessions|workspaces):/;
 

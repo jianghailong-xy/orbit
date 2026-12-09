@@ -26,6 +26,7 @@ export const ALL_ENGINES: readonly AgentProvider[] = [
   AgentProvider.OPENCODE,
   AgentProvider.DSH,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
 ];
 
 /** Each engine's CLI by its own product name, as the web already shows it (runnerEngines.ts). Cursor
@@ -38,6 +39,7 @@ export const ENGINE_CLI_NAMES: Readonly<Record<AgentProvider, string>> = {
   [AgentProvider.OPENCODE]: 'OpenCode',
   [AgentProvider.DSH]: 'DeepSeek Harness',
   [AgentProvider.CURSOR]: 'Cursor CLI',
+  [AgentProvider.GROK]: 'Grok Build',
 };
 
 export function isEngine(value: unknown): value is AgentProvider {
@@ -98,8 +100,9 @@ export function isDeepSeekKey(row: { presetSlug: string | null; baseUrl: string 
  * caller that passes nothing gets the table as it is with every switch off.
  */
 export interface EngineTableOptions {
-  /** Orbit's /api/gw/anthropic gateway is on (docs/claude-engine-openai-gateway-design.md §4.2, D6):
-   *  an OpenAI key also runs on Claude Code, after its default engine Codex (D7). */
+  /** Orbit's /api/gw/anthropic gateway is on, and may call the key's endpoint
+   *  (docs/claude-engine-openai-gateway-design.md §4.2, §10, D6): an OpenAI key also runs on Claude Code,
+   *  after its default engine Codex (D7), and so does an OpenAI-compatible (Chat Completions) key, after Kimi. */
   anthropicGateway?: boolean;
   /** Claude Code on the account owner's own Codex login pool is on (ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY;
    *  docs/claude-engine-openai-gateway-design.md §9): such a pool also runs on Claude Code, after its
@@ -133,11 +136,12 @@ function keyEngines(key: Extract<EngineCredential, { kind: 'key' }>, options: En
   if (dialect === 'cursor') return [AgentProvider.CURSOR];
   // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
   const legacyDsh = key.runtime === AgentProvider.DSH;
-  const native = legacyDsh ? AgentProvider.DSH : NATIVE_ENGINE[dialect];
+  const native = legacyDsh ? AgentProvider.DSH : key.runtime === AgentProvider.GROK ? AgentProvider.GROK : NATIVE_ENGINE[dialect];
   const runs = new Set<AgentProvider>([NATIVE_ENGINE[dialect], AgentProvider.OPENCODE]);
   if (dialect === 'anthropic' && (legacyDsh || isDeepSeekKey(key))) runs.add(AgentProvider.DSH);
-  // Claude Code on an OpenAI key through Orbit's own gateway, which holds the key (design §4.2).
-  if (dialect === 'openai' && options.anthropicGateway) runs.add(AgentProvider.CLAUDE);
+  // Claude Code on an OpenAI or OpenAI-compatible key through Orbit's own gateway, which holds the key
+  // (design §4.2, §10).
+  if ((dialect === 'openai' || dialect === 'openai-compatible') && options.anthropicGateway) runs.add(AgentProvider.CLAUDE);
   return [native, ...ALL_ENGINES.filter((engine) => engine !== native && runs.has(engine))];
 }
 

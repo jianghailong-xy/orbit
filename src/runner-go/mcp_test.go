@@ -87,7 +87,7 @@ func TestMCPPermissionPromptDisabledFailsClosed(t *testing.T) {
 func TestMCPOrchestrationToolsGated(t *testing.T) {
 	on := toolDescriptors(false, true)
 	off := toolDescriptors(false, false)
-	for _, name := range []string{"session_create", "session_list", "session_search", "session_get", "session_await", "session_send", "session_interrupt", "session_merge", "session_end", "session_complete", "session_delete", "agent_list", "agent_create", "agent_update", "runner_list", "runner_engine_install", "runner_engine_install_status"} {
+	for _, name := range []string{"session_create", "session_list", "session_search", "session_get", "session_turns", "session_await", "session_send", "session_interrupt", "session_merge", "session_end", "session_complete", "session_delete", "agent_list", "agent_create", "agent_update", "runner_list", "runner_engine_install", "runner_engine_install_status"} {
 		if !hasMCPTool(on, name) {
 			t.Fatalf("%s missing when orchestration enabled", name)
 		}
@@ -923,7 +923,7 @@ func TestMCPOrchestrationEnv(t *testing.T) {
 
 func TestMCPSessionToolsDisabledAreError(t *testing.T) {
 	srv := &mcpServer{allowOrchestration: false}
-	for _, name := range []string{"session_create", "session_list", "session_search", "session_get", "session_await", "session_send", "session_interrupt", "session_merge", "session_end", "session_complete", "session_delete", "agent_list", "agent_create", "agent_update", "runner_list", "runner_engine_install", "runner_engine_install_status"} {
+	for _, name := range []string{"session_create", "session_list", "session_search", "session_get", "session_turns", "session_await", "session_send", "session_interrupt", "session_merge", "session_end", "session_complete", "session_delete", "agent_list", "agent_create", "agent_update", "runner_list", "runner_engine_install", "runner_engine_install_status"} {
 		res := srv.callTool(name, map[string]interface{}{})
 		if res["isError"] != true {
 			t.Fatalf("%s with orchestration off: isError = %#v", name, res["isError"])
@@ -1768,7 +1768,7 @@ func (d *ownerWaitDouble) decide(id, status string) {
 	d.status[id] = status
 }
 
-var ownerWaitTaskArgs = map[string]interface{}{"title": "handed off", "completionCriterion": "EVIDENCE_JUDGMENT"}
+var ownerWaitTaskArgs = map[string]interface{}{"title": "handed off", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true}
 
 func resultText(res map[string]interface{}) string {
 	return res["content"].([]map[string]interface{})[0]["text"].(string)
@@ -2092,7 +2092,7 @@ func TestMCPEngineSchemasNameTheSixEngines(t *testing.T) {
 					enum = append(enum, value.(string))
 				}
 			}
-			if !reflect.DeepEqual(enum, []string{"claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor"}) {
+			if !reflect.DeepEqual(enum, []string{"claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"}) {
 				t.Fatalf("%s engine enum = %#v", tc.tool, engine["enum"])
 			}
 			if hasNull != tc.nullable {
@@ -2146,8 +2146,8 @@ func TestMCPProviderAndAgentDescriptionsFollowTheDecoupledModel(t *testing.T) {
 	}
 	for _, tool := range []string{"provider_create", "provider_update"} {
 		schema, _ := mcpToolProps(tools, tool)["runtime"].(map[string]interface{})
-		if !reflect.DeepEqual(schema["enum"], []string{"claude", "codex", "kimi", "antigravity", "cursor"}) {
-			t.Fatalf("%s runtime enum = %#v, want the five protocols, a Cursor key's among them", tool, schema["enum"])
+		if !reflect.DeepEqual(schema["enum"], []string{"claude", "codex", "kimi", "antigravity", "cursor", "grok"}) {
+			t.Fatalf("%s runtime enum = %#v, want the six protocols, Cursor and Grok among them", tool, schema["enum"])
 		}
 		if text, _ := schema["description"].(string); !strings.Contains(text, "protocol") || strings.Contains(text, "coding engine that drives it") {
 			t.Fatalf("%s runtime is not described as the protocol: %q", tool, text)

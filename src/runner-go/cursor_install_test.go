@@ -755,7 +755,11 @@ func TestCursorInstallPublishesPinnedTarball(t *testing.T) {
 		if len(notes) != 2 || !strings.Contains(notes[0], cursorSupportedVersion) || !strings.Contains(notes[0], "SHA-256") {
 			t.Fatalf("install notes = %q", notes)
 		}
-		want := "/" + cursorSupportedVersion + "/linux/x64/agent-cli-package.tar.gz"
+		artifact, err := cursorArtifactFor(cursorOS, cursorArch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "/" + cursorSupportedVersion + "/" + artifact.path + "/agent-cli-package.tar.gz"
 		if paths := r.requestPaths(); len(paths) != 1 || paths[0] != want {
 			t.Fatalf("download requests = %q, want just %s", paths, want)
 		}

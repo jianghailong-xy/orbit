@@ -35,6 +35,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 internal fun sharingPath(kind: String, id: String): String = when (kind) {
     "SESSION" -> "sessions"
@@ -69,8 +71,10 @@ internal fun sharingRead(value: JsonElement, kind: String, id: String): JsonObje
 internal fun sharingList(value: JsonElement): JsonObject {
     val read = value as? JsonObject ?: throw IllegalStateException("Invalid shared-links response")
     val links = read["links"] as? JsonArray ?: throw IllegalStateException("Missing shared-links list")
-    links.forEach(::sharingValidateLink)
-    return read
+    // A kind this build does not draw (DRIVE_FILE, say) is skipped, not listed with a Turn off that cannot reach it.
+    val known = JsonArray(links.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.contentOrNull.let { kind -> kind == null || kind in sharingKinds } })
+    known.forEach(::sharingValidateLink)
+    return JsonObject(read + ("links" to known))
 }
 
 private fun sharingValidateLink(value: JsonElement?) {
@@ -249,7 +253,7 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                             }
                             if (sharingCanTurnOff(link)) Box {
                                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $title" }) }
-                                DropdownMenu(menu, { menu = false }) {
+                                OrbitDropdownMenu(menu, { menu = false }) {
                                     if (url != null) {
                                         DropdownMenuItem(text = { Text("Copy Link") }, onClick = { menu = false; copy() })
                                         DropdownMenuItem(text = { Text("Share Link…") }, onClick = {
@@ -257,7 +261,7 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
                                         })
                                         DropdownMenuItem(text = { Text("Settings…") }, onClick = { menu = false; settings() })
-                                        HorizontalDivider()
+                                        OrbitMenuDivider()
                                     }
                                     DropdownMenuItem(text = { Text("Turn off…", color = Ink.red) }, onClick = { menu = false; turnOff = link })
                                 }
@@ -420,7 +424,7 @@ fun ShareResourcePanel(api: ManagementApi, revision: Long, kind: String, id: Str
             var expanded by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = writable) { Text(options.firstOrNull { it.first == selection }?.second ?: "Never") }
-                DropdownMenu(expanded, { expanded = false }) {
+                OrbitDropdownMenu(expanded, { expanded = false }) {
                     options.filter { it.first != "until" }.forEach { (value, label) ->
                         DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == selection) { { Text("✓") } } else null, onClick = {
                             expanded = false

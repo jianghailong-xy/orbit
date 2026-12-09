@@ -40,6 +40,8 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.launch
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** One entry's page, and the three forms its actions open (iOS `WikiEntryView` over `WikiEntryPage`). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,12 +71,12 @@ internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: Director
             IconButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("wiki-entry-more")) {
                 Icon(painterResource(R.drawable.ic_more), "More actions")
             }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(WikiCopy.supersede) }, modifier = Modifier.testTag("wiki-entry-supersede"),
                     onClick = { menu = false; form = "supersede" })
                 DropdownMenuItem(text = { Text(WikiCopy.retire, color = MaterialTheme.colorScheme.error) }, modifier = Modifier.testTag("wiki-entry-retire"),
                     onClick = { menu = false; retiring = true })
-                HorizontalDivider()
+                OrbitMenuDivider()
                 DropdownMenuItem(text = { Text(WikiCopy.copyLink) }, modifier = Modifier.testTag("wiki-entry-copy-link"), onClick = {
                     menu = false
                     // The entry's page on the web — `/wiki/<space>/e/<id>` — the drawer's own Copy link.
@@ -303,7 +305,7 @@ private fun EntryAnswers(entry: WikiEntry, busy: Boolean, confirm: () -> Unit, r
             OutlinedButton(onClick = { reasons = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wiki-entry-reject"),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(WikiCopy.reject + " ▾", Modifier.semantics { contentDescription = WikiCopy.reject }) }
-            DropdownMenu(reasons, { reasons = false }) {
+            OrbitDropdownMenu(reasons, { reasons = false }) {
                 // The four reasons, headed by where the reason goes.
                 Text(WikiModeCopy.rejectOnRecord, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
                 WikiCopy.rejectReasons.forEach { reason ->

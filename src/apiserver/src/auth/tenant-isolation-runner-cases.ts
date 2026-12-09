@@ -1,4 +1,5 @@
 import { evidence, type Tenant, type TenantRequest } from './tenant-isolation-cases';
+import { underEveryDrivePrefix, underEveryRunnerDrivePrefix } from '../drive/drive-routes';
 
 /**
  * The tenant isolation census, second half (docs/google-sign-in-design.md §5.6, §11 T2). The first
@@ -99,6 +100,7 @@ export interface RunnerObjects {
   allowedApprovalId: string;
   /** Of `machineSessionId`: an ended SubAgent run, which a delegate call's `resumeOf` names. */
   subagentRunId: string;
+  workflowRunId: string;
   artifactRequestId: string;
   /** An integration job, and a Codex reset operation, the machine holds the claim of (`leaseOwner`, generation 1). */
   integrationJobId: string;
@@ -155,6 +157,19 @@ export interface RunnerObjects {
   removingSecretGrantId: string;
   /** An import job of the space (server execution P5, contract `import.server`), ended, to be read back. */
   wikiImportJobId: string;
+  /**
+   * The drive door (docs/drive-technical-design.md §4.2): a staging of this machine's on the account's drive
+   * file holding chunk 0 (`driveChunkSha256`, content of this account's alone); another staging with nothing in it, which
+   * a commit names; a commit's id; and two files of the drive folder, one to move and one to delete.
+   */
+  driveStagingId: string;
+  driveCommitStagingId: string;
+  driveChunkSha256: string;
+  driveCommitId: string;
+  driveMoveFileId: string;
+  driveDeleteFileId: string;
+  /** An agent's directory sync this machine opened and is still reporting into (docs/drive-directory-sync-design.md S4). */
+  driveSyncId: string;
   /** Shared: a session link's root with a file in it; a task link's root with a run and a file; a project link's. */
   sharedSessionId: string;
   sharedSessionAttachmentId: string;
@@ -196,6 +211,10 @@ const SESSION = ['session'] as const;
 
 /** The header the runner door names its calling session in. */
 const calling = (sessionId: string) => ({ 'x-orbit-session-id': sessionId });
+
+/** Entries keyed `METHOD /runner/drive/…`, each held under /runner/drive and its /runner/documents alias (drive/drive-routes.ts). */
+const underEveryDoorPrefix = <T>(entries: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(Object.entries(entries).flatMap(([key, value]) => underEveryRunnerDrivePrefix(key).map((route) => [route, value])));
 /** Another account's session in the calling session's place on a request of the caller's own. */
 const fromTheirSession = (
   as: readonly RunnerCredential[],
@@ -338,6 +357,11 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       body: { leaseOwner: of.runner.leaseOwner, leaseGeneration: of.runner.leaseGeneration },
     }),
   },
+  // A slot return names the process that holds the session (docs/runner-update-drain-design.md §7.3).
+  'POST /runner/sessions/:id/return-slot': {
+    as: RUNNER,
+    request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { leaseOwner: of.runner.leaseOwner } }),
+  },
   'POST /runner/sessions/:id/orchestration-credential': { as: RUNNER, request: (of) => ({ params: { id: of.runner.callingSessionId } }) },
   'GET /runner/sessions/:id/inbox': {
     as: RUNNER,
@@ -408,11 +432,35 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       body: { toolUseId: 'toolu_census_delegate', type: 'general', definitionSource: 'builtin' },
     }),
   },
+  'POST /runner/sessions/:id/workflows': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.machineSessionId },
+      body: { toolUseId: 'toolu_census_workflow', name: 'review', script: 'return 1' },
+    }),
+  },
+  'PATCH /runner/sessions/:id/workflows/:workflowRunId': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.machineSessionId, workflowRunId: of.runner.workflowRunId },
+      body: { status: 'DONE' },
+    }),
+    nested: ['workflowRunId'],
+  },
   // The machine's own alert about a job of the session's (its agents' is POST /runner/notify, below): another account's
   // runner is refused it as for an id that names nothing, while the owner's is answered by the push channel.
   'POST /runner/sessions/:id/notify': {
     as: RUNNER,
     request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { message: 'from the census' } }),
+  },
+  // A turn id that names no turn of the session is answered DROPPED by the owner's runner; another account's runner
+  // is refused the session first.
+  'POST /runner/sessions/:id/reply-file-wake': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.machineSessionId },
+      body: { turnId: '00000000-0000-7000-8000-00000000c0de', message: 'from the census' },
+    }),
   },
   'POST /runner/sessions/:id/scheduled-wakeup': {
     as: RUNNER,
@@ -442,6 +490,15 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/sessions/:id/events': { as: RUNNER, request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { events: [] } }) },
   'POST /runner/sessions/:id/finalize': { as: RUNNER, request: (of) => ({ params: { id: of.runner.finalizeSessionId }, body: { status: 'CANCELLED' } }) },
+  // The release report of session-release/v1, declared as a runner declares it.
+  'POST /runner/sessions/:id/release': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.finalizeSessionId },
+      headers: { 'x-orbit-runner-capabilities': 'session-release/v1' },
+      body: {},
+    }),
+  },
   'POST /runner/sessions/:id/import-result': { as: RUNNER, request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { ok: true } }) },
   'POST /runner/sessions/:id/merge-result': {
     as: RUNNER,
@@ -454,6 +511,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
   // ── sessions, from a shell, a bridge's service token, or another session ─────────────────────────
   'GET /runner/sessions/:id': { as: ['runner', 'service', 'session'], request: (of) => ({ params: { id: of.sessionId } }) },
+  // `session_turns`: conversation text, so in-session only, as search is.
+  'GET /runner/sessions/:id/turns': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /runner/sessions/:id/turns': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: { id: of.sessionId }, body: { message: 'from the census' } }),
@@ -561,6 +620,13 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       headers: calling(mine.runner.coordinatorSessionId),
     }),
   },
+  'GET /runner/projects/:id/landings': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: of.projectId },
+      headers: calling(mine.runner.coordinatorSessionId),
+    }),
+  },
   'POST /runner/projects/:id/acceptance/merge-evidence': {
     as: RUNNER,
     request: (of) => ({ params: { id: of.projectId }, body: { requirementId: 'census', targetBranch: 'refs/heads/main', contentHash: 'd'.repeat(64) } }),
@@ -592,7 +658,27 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     request: (of, mine) => ({
       params: { id: of.projectId },
       headers: calling(mine.runner.coordinatorSessionId),
-      body: { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, why: 'the census' },
+      body: { line: 'MAIN', maxConcurrentTasks: 1, why: 'the census' },
+    }),
+  },
+  // Any session may ask (design D1): the caller's own session asks about A's project, which the door reads under the
+  // runner's owner and answers 404 before anything is filed.
+  'POST /runner/projects/:id/reopen-requests': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: of.projectId },
+      headers: calling(mine.runner.coordinatorSessionId),
+      body: { why: 'the census', plannedWork: 'the census' },
+    }),
+  },
+  // Agent-First Landing §10.3: coordinator proposes a landing policy edit for its project; another account's
+  // project answers 404 before anything is filed.
+  'POST /runner/projects/:id/landing-policy/propose-change': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: of.projectId },
+      headers: calling(mine.runner.coordinatorSessionId),
+      body: { policyText: 'the census', reason: 'the census' },
     }),
   },
   'POST /runner/projects/:id/done-requests': {
@@ -736,10 +822,71 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     nested: ['jobId'],
   },
   'GET /runner/wiki/entries/:id': { as: RUNNER, request: (of, mine) => ({ params: { id: of.wikiEntryId }, headers: calling(mine.runner.wikiSessionId) }) },
+  // ── the runner drive door (docs/drive-technical-design.md §4.2, §4.4) ───────────────
+  // A chunk only by a sha256 the caller's own versions or stagings name; a staging only of the caller's runner; a commit
+  // id only within the caller's account.
+  // Under /runner/drive and its /runner/documents alias.
+  ...underEveryDoorPrefix<RunnerCase>({
+    'GET /runner/drive/chunks/:sha256': { as: RUNNER, request: (of) => ({ params: { sha256: of.runner.driveChunkSha256 } }) },
+    'PUT /runner/drive/stagings/:id/chunks/:idx': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId, idx: '1' } }) },
+    'GET /runner/drive/stagings/:id/chunks/:idx': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId, idx: '0' } }) },
+    'POST /runner/drive/stagings/:id/keepalive': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId }, body: { dirty: false } }) },
+    // Direct chunk transfer (docs/drive-direct-s3-transfer-design.md §3.1): a grant and a confirm only for a staging of
+    // the caller's runner. The grant names content nobody holds, under 1 MiB, so its own account is answered DOOR.
+    'POST /runner/drive/stagings/:id/chunk-grants': {
+      as: RUNNER,
+      request: (of) => ({ params: { id: of.runner.driveStagingId }, body: { chunks: [{ idx: 7, sha256: 'c'.repeat(64), size: 1 }] } }),
+    },
+    // No case can hold a grant, which only the server signs: the staging's own account reaches the grant check and is
+    // answered 400 DRIVE_CHUNK_GRANT_INVALID, another account 404 for the staging before any grant is looked at.
+    'POST /runner/drive/stagings/:id/chunk-confirms': {
+      as: RUNNER,
+      request: (of) => ({
+        params: { id: of.runner.driveStagingId },
+        body: { chunks: [{ idx: 0, sha256: 'c'.repeat(64), size: 6, grant: 'c'.repeat(96) }] },
+      }),
+    },
+    'GET /runner/drive/commits/:commitId': { as: RUNNER, request: (of) => ({ params: { commitId: of.runner.driveCommitId } }) },
+    // A sync is reported into only by the runner that opened it, in the caller's account.
+    'PATCH /runner/drive/syncs/:id': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveSyncId }, body: { status: 'UPLOADING', filesDone: 1 } }) },
+  }),
 };
 
 /** Runner-gate routes the census cannot stand up, each with why and the reading that proves it. */
 export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // Agent-First Landing Phase 1 (§6, §10.3): internal POLICY_GATE and LANDING_VERIFIER submission doors.
+  // Each verifies the calling X-Orbit-Session-Id is a live POLICY_GATE / LANDING_VERIFIER session of the
+  // runner's owner and locks the candidate/step strictly under (id, project_id, owner_id), so another
+  // account's ids answer 403/404 before anything is written; covered by policy-gate-orchestration.pg.spec.ts
+  // and landing-verifier-isolation.pg.spec.ts.
+  'POST /runner/projects/:id/landings/candidates':
+    "verifies project ownership by (projectId, runner.ownerId) (projects/landing-candidate.service.ts:183), requires X-Orbit-Session-Id to match project.coordinatorSessionId and be active under runner.ownerId (projects/landing-candidate.service.ts:518), validates all referenced taskIds strictly under (id, runner.ownerId, projectId) answering 404 for another account's ids, and verifies every source commit is reachable on this project's holding/staging refs; stage-task-fluid-topology.pg.spec.ts exercises coordinator submission and boundaries",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan':
+    "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
+    "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:1098) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:1121); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
+  'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result':
+    "verifies X-Orbit-Session-Id is a live LANDING_VERIFIER session of runner.ownerId (projects/landing-verifier.service.ts:329) and locks project_landing_candidate and project_landing_plan_step strictly by (id, projectId, candidateId, runner.ownerId) (projects/landing-verifier.service.ts:346, :375); another account's ids answer 403/404 with nothing written; landing-verifier-isolation.pg.spec.ts exercises tenant and session boundaries",
+  // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'POST /runner/sandboxes/:id/wake':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/extend':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/stop':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'DELETE /runner/sandboxes/:id':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/seed/progress':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/seed/end':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
+  // landing subject with a work session of its task, so A's own request could not be answered by the route here.
+  'GET /runner/landings/:id':
+    "the calling session is read by (id, the runner's owner, this runner, a work session of a task) and the landing by "
+    + "(session id, the runner's owner, that task, its project) (sessions/sessions.service.ts:3454, 3463); anything else is "
+    + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
+    + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
     ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:224); help-ask.pg.spec.ts 6 sends them from another machine and another account',
   // ── scheduled tasks: a session's schedule_* tools (runner-api/runner-schedules.controller.ts) ─────────
@@ -772,7 +919,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'GET /runner/owner-requests/:id':
     'read by (id, the runner\'s owner) and nothing else, so another account\'s id answers 404 (owner-requests/owner-requests.service.ts:193); owner-requests.pg.spec.ts (f) sends it',
   'POST /runner/owner-requests/:id/withdraw':
-    'the calling session must be one this runner hosts for its owner (runner-api/runner-owner-requests.controller.ts:66), the request is read by (id, that owner) (owner-requests/owner-requests.service.ts:193), and only the session that filed it may withdraw it (owner-requests/owner-requests.service.ts:233)',
+    'the calling session must be one this runner hosts for its owner (runner-api/runner-owner-requests.controller.ts:100), the request is read by (id, that owner) (owner-requests/owner-requests.service.ts:193), and only the session that filed it may withdraw it (owner-requests/owner-requests.service.ts:233)',
   'PATCH /runner/sessions/:id/subagents/:runId':
     'the session must be one of the runner\'s owner that this runner hosts, else 404 as for an id that names nothing '
     + '(runner-api/runner-subagents.controller.ts:137), and the run is matched by (id, that session) only, on an end '
@@ -782,6 +929,11 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the session must be one of the runner\'s owner that this runner hosts, else 404 as for an id that names nothing '
     + '(runner-api/runner-subagents.controller.ts:137), and the run is matched by (id, that session) only '
     + '(runner-api/runner-subagents.controller.ts:303); subagent-fallback.pg.spec.ts sends another account\'s session and run',
+  'POST /runner/sessions/:id/subagents/:runId/rating':
+    'the session must be one of the runner\'s owner that this runner hosts, else 404 as for an id that names nothing '
+    + '(runner-api/runner-subagents.controller.ts:213), and the run is matched by (id, that session) only, '
+    + 'on the read and on the write (runner-api/subagent-rating.ts:52, runner-api/subagent-rating.ts:60); subagent-rating.pg.spec.ts sends '
+    + 'another session of the same runner and another account\'s runner, and finds the rating unchanged',
   'POST /runner/subagent-runs/:runId/claim':
     'the run is read by id and refused 404 unless it is a remote run of the runner\'s own account, 403 '
     + 'SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id (runner-api/subagent-remote.ts:403); '
@@ -868,6 +1020,7 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'GET /runner/sessions': () => ({ params: {} }),
   'GET /runner/sessions/search': () => ({ params: {}, query: { q: 'census' } }),
   'GET /runner/sessions/:id': (mine) => ({ params: { id: mine.sessionId } }),
+  'GET /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId } }),
   'POST /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId }, body: { message: 'from the census' } }),
   'POST /runner/session-requests/:id/reply': (mine) => ({ params: { id: mine.runner.replyRequestId }, body: { message: 'answered by the census' } }),
   'POST /runner/sessions/:id/interrupt': (mine) => ({ params: { id: mine.runner.interruptSessionId }, body: {} }),
@@ -901,7 +1054,7 @@ const coordinatorRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenan
   }),
   'POST /runner/projects/:id/start-requests': (mine) => ({
     params: { id: mine.projectId },
-    body: { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, why: 'the census' },
+    body: { line: 'MAIN', maxConcurrentTasks: 1, why: 'the census' },
   }),
   'POST /runner/projects/:id/done-requests': (mine) => ({ params: { id: mine.projectId }, body: { judgment: 'Done.', gaps: [] } }),
   'POST /runner/projects/:id/open-items/:itemId/resolve': (mine) => ({
@@ -974,6 +1127,12 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
       body: heartbeat({ sessions: [{ sessionId: of.runner.machineSessionId, isolationStatus: 'worktree', changedFiles: [], worktreeDirty: true }] }),
     }),
   },
+  // What a runner states is executing in a session is written only to a session assigned to it and leased to its process
+  // (runners/runner-executing-sets.ts): another account's session under that id matches no row and is left as it is.
+  'POST /runner/heartbeat body executing[].sessionId': {
+    as: RUNNER,
+    request: (of) => ({ params: {}, body: heartbeat({ executing: [{ sessionId: of.runner.machineSessionId, jobs: [], shells: [], subagents: [], engineTurnActive: false }] }) }),
+  },
   'POST /runner/heartbeat body expiredCommitErrors[].sessionId': {
     as: RUNNER,
     request: (of) => ({ params: {}, body: heartbeat({ expiredCommitErrors: [{ sessionId: of.runner.machineSessionId, operationId: LEASE }] }) }),
@@ -999,6 +1158,16 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     request: (of, mine) => ({
       params: { id: mine.runner.machineSessionId },
       body: { toolUseId: 'toolu_census_resume', type: 'general', definitionSource: 'builtin', resumeOf: of.runner.subagentRunId },
+    }),
+  },
+  'POST /runner/sessions/:id/subagents body workflowRunId': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: mine.runner.machineSessionId },
+      body: {
+        toolUseId: 'toolu_census_workflow_call', type: 'general', definitionSource: 'builtin',
+        workflowRunId: of.runner.workflowRunId, callIndex: 0,
+      },
     }),
   },
   // What the link gateway's Welcome says of a process's sessions: B's own process, asking after A's leased session.
@@ -1055,6 +1224,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/turn-complete body turnId': {
     as: RUNNER,
     request: (of, mine) => ({ params: { id: mine.runner.turnSessionId }, body: { turnId: of.runner.shellTurnId, status: 'SUCCEEDED' } }),
+  },
+  // Another account's turn names no turn of the caller's session: answered DROPPED, and nothing is queued.
+  'POST /runner/sessions/:id/reply-file-wake body turnId': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: mine.runner.machineSessionId },
+      body: { turnId: of.runner.shellTurnId, message: 'from the census' },
+    }),
   },
   'POST /runner/sessions/:id/events body events[].turnId': {
     as: RUNNER,
@@ -1122,6 +1299,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
       body: { claudeSessionId: of.runner.runtimeSessionId, workspaceId: mine.workspaceId, title: 'imported by the census' },
     }),
   },
+  // A page of B's own session centred on A's turn: answered as a turn that does not exist, never as A's.
+  'GET /runner/sessions/:id/turns query around': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, query: { around: of.turnId } }),
+  },
+  // The reclaim of the sessions a runner names (design runner-sync-at-scale §5.2): only the calling runner's own open rows
+  // are read, so A's session there is answered as one that names nothing, an empty page.
+  'GET /runner/sessions/reclaim query ids': { as: RUNNER, request: (of) => ({ params: {}, query: { ids: of.sessionId } }) },
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
@@ -1367,6 +1552,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     (mine) => ({ params: { id: mine.projectId } }),
     (of) => of.runner.coordinatorSessionId,
   ),
+  'GET /runner/projects/:id/landings header x-orbit-session-id': fromTheirSession(
+    RUNNER,
+    (mine) => ({ params: { id: mine.projectId } }),
+    (of) => of.runner.coordinatorSessionId,
+  ),
   'POST /runner/projects/:id/owner-questions body blocksTaskIds[]': {
     as: RUNNER,
     request: (of, mine) => ({
@@ -1460,6 +1650,8 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     }),
     (of) => of.wikiChatId,
   ),
+  // A wiki chat's read (contract `chat.read`): read as another account's chat, refused as a session this runner does not host.
+  'GET /runner/wiki/read header x-orbit-session-id': fromTheirSession(RUNNER, () => ({ params: {} }), (of) => of.wikiChatId),
   // Another account's card is no card of this chat to replace: answered WIKI_SCHEMA at replaces, as one that names nothing.
   'POST /runner/wiki/drafts body replaces': {
     as: RUNNER,
@@ -1475,6 +1667,51 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
       },
     }),
   },
+  // ── the runner drive door: an entry, a version or a staging of another account's is one that is not there ──
+  ...underEveryDoorPrefix<RunnerFieldCase>({
+    'GET /runner/drive/stat query id': { as: RUNNER, request: (of) => ({ params: {}, query: { id: of.driveFileId } }) },
+    'GET /runner/drive/list query id': { as: RUNNER, request: (of) => ({ params: {}, query: { id: of.driveFolderId } }) },
+    'GET /runner/drive/manifest query id': { as: RUNNER, request: (of) => ({ params: {}, query: { id: of.driveFileId } }) },
+    'POST /runner/drive/stagings body entryId': { as: RUNNER, request: (of) => ({ params: {}, body: { entryId: of.driveFileId } }) },
+    'POST /runner/drive/commit body entryId': {
+      as: RUNNER,
+      request: (of) => ({ params: {}, body: { commitId: 'census-commit-entry', entryId: of.driveFileId, mode: 'OVERWRITE', chunks: [] } }),
+    },
+    // An append built on another account's version, onto the caller's own file: a base that is not there.
+    'POST /runner/drive/commit body baseVersionId': {
+      as: RUNNER,
+      request: (of, mine) => ({
+        params: {},
+        body: { commitId: 'census-commit-base', entryId: mine.driveFileId, mode: 'APPEND', baseVersionId: of.driveVersionId, chunks: [] },
+      }),
+    },
+    'POST /runner/drive/commit body stagingId': {
+      as: RUNNER,
+      request: (of, mine) => ({
+        params: {},
+        body: { commitId: 'census-commit-staging', entryId: mine.driveFileId, mode: 'OVERWRITE', chunks: [], stagingId: of.runner.driveCommitStagingId },
+      }),
+    },
+    // A batch names a staging only of the caller's runner, refused before any file of it is written.
+    'POST /runner/drive/batch body stagingId': {
+      as: RUNNER,
+      request: (of) => ({
+        params: {},
+        body: { stagingId: of.runner.driveCommitStagingId, items: [{ path: '/census batch.txt', commitId: 'census-batch-staging', chunks: [] }] },
+      }),
+    },
+    'POST /runner/drive/rename body id': {
+      as: RUNNER,
+      request: (of) => ({ params: {}, body: { id: of.runner.driveMoveFileId, to: '/census moved by the runner.txt' } }),
+    },
+    'POST /runner/drive/utimens body id': {
+      as: RUNNER,
+      request: (of) => ({ params: {}, body: { id: of.driveFileId, mtime: '2020-01-02T03:04:05.000Z' } }),
+    },
+  }),
+  // A's own request deletes its file, so this is held under /runner/drive alone; its /runner/documents alias is read by
+  // hand (RUNNER_ISOLATION_FIELDS_BY_HAND).
+  'POST /runner/drive/delete body id': { as: RUNNER, request: (of) => ({ params: {}, body: { id: of.runner.driveDeleteFileId } }) },
   ...Object.fromEntries(Object.entries(wikiRequests()).map(([route, own]) => [
     `${route} header x-orbit-session-id`,
     fromTheirSession(RUNNER, own, (of) => of.runner.wikiSessionId),
@@ -1497,6 +1734,74 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  // ── model_tier_list ───────────────────────────────────────────────────────────────────────────────
+  'GET /runner/model-tiers header x-orbit-session-id':
+    "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-model-tiers.controller.ts:69), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
+  // ── model_tier_add ────────────────────────────────────────────────────────────────────────────────
+  'POST /runner/model-tiers header x-orbit-session-id':
+    "must be a session of the runner's owner that this runner hosts, else 403 before anything is written (runner-api/runner-model-tiers.controller.ts:69), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
+  'POST /runner/model-tiers body ids[]':
+    "model names (`kimi-k3`), not ids of anybody's Orbit object: they go to the one server-wide model_tier table, compared by rule key (providers/admin-model-tiers.service.ts:210)",
+  'POST /runner/sandboxes header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'GET /runner/sandboxes header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:275, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'GET /runner/sandboxes/page header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:275, callingSession); listPage scopes every count and bucket query to caller.accountId",
+  'POST /runner/sandboxes/:id/wake header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/extend header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/stop header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'DELETE /runner/sandboxes/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/seed/progress header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
+  'POST /runner/sandboxes/:id/seed/end header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
+  // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
+  'GET /runner/sessions/reclaim query after':
+    "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
+    + 'and ownerId, runner-api/runner-api.controller.ts:4670) to the ids after it, so another account\'s session id there reads '
+    + 'some of B\'s own sessions or none, never one of A\'s, and nothing is written by it',
+  // ── Push as me's credential door (docs/design/protected-branch-landing.md §5.2) ───────────────────────────
+  'POST /runner/git-credential header x-orbit-session-id':
+    "scoped strictly to (id, runner.ownerId, assignedRunnerId = runner.id, deletedAt = null) solely to refuse write/push credentials for POLICY_GATE and LANDING_VERIFIER sessions (runner-api/runner-git-credential.controller.ts:95); another account's session id matches nothing and leaks no role; landing-verifier-isolation.pg.spec.ts tests POLICY_GATE and LANDING_VERIFIER refusals",
+  'POST /runner/projects/:id/landings/candidates header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to match project.coordinatorSessionId (projects/landing-candidate.service.ts:518); another account's session answers 403 LANDING_SUBMIT_COORDINATOR_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/candidates taskIds[]':
+    "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
+  'POST /runner/projects/:id/landings/candidates commits[].taskId':
+    "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:345, :429); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:1098, :1137); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the step's active LANDING_VERIFIER session (projects/landing-verifier.service.ts:329, :383); another account's session answers 403 LANDING_VERIFIER_SESSION_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan wikiSourcesUsed[].wikiId':
+    "queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:361); another account's wiki id matches nothing and is marked unverified with nothing written across accounts",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan stages[].steps[].reusedStepId':
+    "queried strictly under ownerId = runner.ownerId and candidate.projectId (projects/policy-gate.service.ts:452); another account's step id matches nothing and is rejected 400 REUSED_STEP_INVALID",
+  'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result evidenceFileIds[]':
+    "stored as opaque evidence receipt ids on the owner's own project_landing_plan_step row after verifying the LANDING_VERIFIER session and step ownership (projects/landing-verifier.service.ts:329, :410); never reads or mutates another account's rows",
+  'POST /runner/git-credential body jobId':
+    "read only by (id, the runner's owner) and only when its source session's workspace is the named one, which is first "
+    + "read by (id, the calling runner, its owner, not deleted) (github/push-as-me.service.ts:67, :113); another account's "
+    + "job answers 403 PUSH_AS_ME_REFUSED, as an id that names nothing does, and nothing is written. pull-request-landing.pg.spec.ts "
+    + 'case 11 sends it for another runner, lease and generation',
+  'POST /runner/git-credential body sessionId':
+    "read only by (id, the runner's owner) and only when it is a session of the named workspace on the calling runner "
+    + "(github/push-as-me.service.ts:67, :136); another account's session answers 403 PUSH_AS_ME_REFUSED, as an id that names "
+    + 'nothing does, and nothing is written. pull-request-landing.pg.spec.ts case 13 sends it with another operation',
+  'POST /runner/git-credential body mergeOperationId':
+    "compared with the merge operation of a session already found as the runner owner's own (github/push-as-me.service.ts:136); "
+    + "it names nothing of its own, and one that is not that session's current operation answers 403 PUSH_AS_ME_REFUSED",
+  'GET /runner/landings/:id header x-orbit-session-id':
+    "the calling session is taken only as a work session of the runner's owner on this runner (sessions/sessions.service.ts:3454), "
+    + 'so another account\'s session there finds nothing and the read answers 404 LANDING_NOT_THIS_SESSIONS_TASK, writing nothing; '
+    + 'landing-fix-reads.pg.spec.ts case 5 sends it from another runner and as a session of no task',
   // ── the managed runner browser (docs/runner-browser-design.md §5) ─────────────────────────────────────
   'POST /runner/heartbeat body browser.holderSessionId':
     "the runner's own word about which of its sessions holds its browser, stored as text in the calling runner's own "
@@ -1554,15 +1859,49 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/owner-requests body blocksTaskIds[]':
     'counted among the runner owner\'s own tasks before anything is written; one that is not answers 404 (owner-requests/owner-requests.service.ts:128); owner-requests.pg.spec.ts (f) sends another account\'s',
   'POST /runner/owner-requests body secretSpec.runnerId':
-    'never used: the runner is the asking session\'s own (design §4.1), and any other one is refused 400 before anything is written (owner-requests/owner-secrets.service.ts:182); owner-requests.pg.spec.ts (c) sends another account\'s',
+    'never used: the runner is the asking session\'s own (design §4.1), and any other one is refused 400 before anything is written (owner-requests/owner-secrets.service.ts:187); owner-requests.pg.spec.ts (c) sends another account\'s',
   'POST /runner/owner-requests body clientRequestId':
     'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:169); it names nothing of anybody else\'s',
   'POST /runner/owner-requests body projectId':
     'counted among the runner owner\'s own projects before anything is written; one that is not answers 404 (owner-requests/owner-requests.service.ts:132); owner-requests.pg.spec.ts (f) sends another account\'s',
   'POST /runner/owner-requests header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:66); owner-requests.pg.spec.ts (f) sends another account\'s',
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:100); owner-requests.pg.spec.ts (f) sends another account\'s',
+  'POST /runner/projects/:id/reopen-requests header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:719); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:586), and the card is filed under that owner',
+  'POST /runner/projects/:id/landing-policy/propose-change header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:722); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:849), and verified against coordinator_session_id before any card is filed',
+  'GET /runner/projects/:id/landings query candidateId':
+    'filtered strictly under (projectId, runner.ownerId, id = candidateId) after verifying project ownership and X-Orbit-Session-Id project membership (projects/landing-candidate.service.ts:958); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /runner/settings-proposals header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-owner-requests.controller.ts:100); the proposal acts on that owner\'s own preferences only, and settings-proposals.pg.spec.ts (t) sends another account\'s session',
+  'GET /runner/settings header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read (runner-api/runner-owner-requests.controller.ts:100); the answer is that owner\'s own preferences, read by the runner\'s owner, never by the header, and settings-cli.pg.spec.ts sends another account\'s session',
   'POST /runner/owner-requests/:id/withdraw header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:66), and must be the session that filed the request (owner-requests/owner-requests.service.ts:233)',
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:100), and must be the session that filed the request (owner-requests/owner-requests.service.ts:233)',
+  // ── the Orbit Cloud browser's agent tools ─────────────────────────────────────────────────────────
+  'POST /runner/browser/sign-in-requests body clientRequestId':
+    'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:505, read at :309); it names nothing of anybody else\'s',
+  'GET /runner/browser header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
+    + 'and what is read is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts accountStatus); '
+    + 'runner-browser-status.pg.spec.ts (3) sends another account\'s session both ways',
+  'POST /runner/browser/clear header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
+    + 'and what is cleared is that owner\'s own managed runner, found by the owner (runner-api/runner-browser-clear-approval.ts '
+    + 'accountBrowserRunner); runner-browser-clear-logins.pg.spec.ts (4) sends another account\'s session',
+  'POST /runner/browser/clear body approvalId':
+    'spent only when it names a card filed by the asking session, under orbit_browser_clear_logins, ALLOWED by a person, about '
+    + 'that owner\'s managed runner and not spent before (runner-api/runner-browser-clear-approval.ts:86, the WHERE of claimBrowserClearApproval); '
+    + 'anything else is 403 and nothing is sent; runner-browser-clear-logins.pg.spec.ts (4) sends another session\'s card',
+  'POST /runner/browser/open header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
+    + 'and what is opened is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts open); '
+    + 'runner-browser-open.pg.spec.ts (3) sends another account\'s session both ways',
+  'POST /runner/browser/sign-in-requests header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
+    + 'and the runner must be that owner\'s own managed runner, else 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD (runner-browser.controller.ts:138); '
+    + 'the card is filed for that owner and session only (owner-requests/owner-requests.service.ts:467); '
+    + 'runner-browser-sign-in.pg.spec.ts (3) sends another account\'s session both ways',
   // ── the wiki's import on the server ──────────────────────────────────────────────────────────────
   'POST /runner/wiki/spaces/:id/import-jobs body id':
     'the id the command names for the job it is making: the insert does nothing when the id is taken, and the job '
@@ -1618,6 +1957,32 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/sessions/:id/approvals body backgroundJobId':
     'the id the machine gave one of its own processes, stored on the approval of the session the path names '
     + '(runner-api.controller.ts:3900)',
+  // A remote SubAgent's runner keeping files under the parent session it does not host (5bc9c25f00): the run it names is
+  // looked up only among the RUNNING runs of the session the path names that belong to the calling runner's account
+  // and were handed to that runner, and the session is then read under the same account (sessionOfRemoteSubagent,
+  // runner-api/subagent-remote.ts:659). Another account's run, or another account's session, is the same 403 as
+  // naming no run. files/file-tools.pg.spec.ts (11) sends a run of another session, a runner it was not handed to and
+  // an ended run.
+  'POST /runner/sessions/:id/files query subagentRunId':
+    'a SubAgent run looked up only among the calling account\'s RUNNING runs of the session the path names that were '
+    + 'handed to this runner (runner-api/subagent-remote.ts:659); any other id, another account\'s run included, is '
+    + 'the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/attachments/:attId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the attachment is read within '
+    + 'that session (FilesService.readableInSession); any other id, another account\'s run included, falls to the runner\'s '
+    + 'own session check and is the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/files/:fileId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), run by hostedSession '
+    + '(runner-api/runner-files.controller.ts:98), then the file is read within that session; files/file-tools.pg.spec.ts (11)',
+  'PUT /runner/sessions/:id/files/:fileId/pin query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the file is read within '
+    + 'that session; files/file-tools.pg.spec.ts (11)',
+  'DELETE /runner/sessions/:id/files/:fileId/pin query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the file is read within '
+    + 'that session; files/file-tools.pg.spec.ts (11)',
+  'POST /runner/sessions/:id/file-bundles query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659); the bundle\'s files are read '
+    + 'within that session; files/file-tools.pg.spec.ts (11)',
   'POST /runner/sessions/:id/approvals body subagentRunId':
     'a SubAgent run, looked up only among the runs of the session the path names, whose ownership the door checked '
     + 'first; any other id, another account\'s run included, is 404 (runner-api.controller.ts:5509); '
@@ -1625,6 +1990,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/sessions/:id/subagents body toolUseId':
     'the engine\'s id for the delegate call, a key only within the session the path names '
     + '(runner-api/runner-subagents.controller.ts:110)',
+  'POST /runner/sessions/:id/workflows body toolUseId':
+    'the engine id for a workflow call, keyed only by the session in the path (runner-api/runner-subagents.controller.ts:225)',
   'POST /runner/sessions/:id/background-wake body wakeId':
     'the machine\'s key for one wake of one of its jobs, made into a turn key of the session the path names '
     + '(runner-api.controller.ts:4094)',
@@ -1639,6 +2006,12 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + '(runner-api.controller.ts:6151)',
   'POST /runner/sessions/:id/finalize body runtimeSessionId':
     'the engine\'s own id for its conversation, stored on the session the path names (runner-api.controller.ts:6151)',
+  'POST /runner/sessions/:id/release body claudeSessionId':
+    'the release report is the finalize with no status word, and reads this as the finalize reads it: the engine\'s own '
+    + 'id for its conversation, under its older name, stored on the session the path names (runner-api.controller.ts:10308)',
+  'POST /runner/sessions/:id/release body runtimeSessionId':
+    'the release report is the finalize with no status word, and reads this as the finalize reads it: the engine\'s own '
+    + 'id for its conversation, stored on the session the path names (runner-api.controller.ts:10308)',
   'POST /runner/sessions/:id/merge-result body operationId':
     'the merge attempt token the server minted for the session the path names, compared only with that locked row '
     + '(runner-api.controller.ts:6554)',
@@ -1702,6 +2075,64 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/projects/:id/owner-questions body clientQuestionId':
     'the coordinator\'s own key for one question, a dedupe key within the project the path names '
     + '(project-open-item.service.ts:686)',
+  // ── the runner drive door: the writer's own keys ─────────────────────────────────────────────
+  ...underEveryDoorPrefix({
+    'POST /runner/drive/create body handleId':
+      "the writer's own key for the handle that fills the new file, stored on its first version and compared only with a "
+      + "later commit's handleId on that same entry of the caller's account (drive/drive.service.ts:703); nothing is looked up by it",
+    'POST /runner/drive/commit body handleId':
+      "compared only with the handle_id of the current version of the entry the commit names, an entry already found by "
+      + "(id, the runner's owner) under FOR UPDATE (drive/drive.service.ts:703); nothing is looked up by it",
+    'POST /runner/drive/commit body commitId':
+      "the writer's own retry key, looked up and stored only by (the runner's owner, commitId) (drive/drive.service.ts:690), "
+      + "so another account's commit id names nothing of anybody's here",
+    'POST /runner/drive/batch body items[].commitId':
+      "each file's retry key, passed to the same commit as the commit route's commitId and looked up and stored only by "
+      + "(the runner's owner, commitId) (drive/drive.service.ts:690), so another account's commit id names nothing of anybody's here",
+    'POST /runner/drive/batch body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6), passed to the same mkdir, create, commit and "
+      + "setMtime as the routes above: kept only when it is a session of the runner's owner assigned to the calling runner, "
+      + "read by (id, owner, runner) in the write's own transaction, and stored as null otherwise (drive/drive.service.ts:1226)",
+    // ── the runner drive door: who a write is recorded as coming from ─────────────────────────────
+    'POST /runner/drive/create body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+    'POST /runner/drive/mkdir body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+    'POST /runner/drive/commit body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+    'POST /runner/drive/rename body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+    'POST /runner/drive/delete body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+    'POST /runner/drive/utimens body writer.sessionId':
+      "a drive write's attribution (docs/drive-technical-design.md §3.6): kept only when it is a session of the "
+      + "runner's owner assigned to the calling runner, read by (id, owner, runner) in the write's own transaction, and "
+      + "stored as null otherwise (drive/drive.service.ts:1226); no session is read beyond that, written or authorized by it",
+  }),
+  // ── an agent's directory sync, reported for the owner's upload tray (docs/drive-directory-sync-design.md S4) ──
+  ...underEveryDoorPrefix({
+    'POST /runner/drive/syncs body sessionId':
+      "the session a sync is shown under: kept only when it is a session of the runner's owner, read by (id, owner), and "
+      + "stored as null otherwise (drive/drive-syncs.service.ts:95); only its title is shown back, to that owner",
+    'PATCH /runner/drive/syncs/:id body destEntryId':
+      "the destination folder's id, stored on the caller's own sync row and never looked up (drive/drive-syncs.service.ts:132); "
+      + "it is shown only to the runner's owner, whose own read of another account's entry by that id is not found",
+  }),
+  'POST /runner/documents/delete body id':
+    'the same handler as POST /runner/drive/delete, whose case above holds it across accounts: RunnerDriveController '
+    + 'is one class mounted under both prefixes (drive/runner-drive.controller.ts:103, '
+    + '@Controller(RUNNER_DRIVE_ROUTE_PREFIXES)), so the alias reaches the same lookup by (id, the runner\'s owner); the '
+    + "case's own request deletes A's file, which a second run under /runner/documents would find already gone",
   // The skip door's `approvalId` is sent by the census itself (RUNNER_ISOLATION_FIELD_CASES above): a real case is
   // the stronger registration, and the census refuses a key registered both ways.
 };
@@ -1712,6 +2143,30 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
  * any other — and the reading, with file:line, of what it reads.
  */
 export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly string[]; reading: string }>> = {
+  ...underEveryDoorPrefix({
+    'PUT /runner/drive/stagings/:id/chunks/:idx request': {
+      reads: [],
+      reading: 'the raw bytes of one drive chunk, streamed into a temporary file and hashed; read only after the staging the '
+        + 'path names is found by (id, the runner\'s owner, this runner) (drive/runner-drive.controller.ts:213), and never '
+        + 'parsed for anything',
+    },
+  }),
+  'POST /runner/projects/:id/landings/candidates body *': {
+    reads: ['taskIds[]', 'commits[].taskId'],
+    reading: 'validated SubmitLandingCandidateBody { taskIds?, commits?, note? } (projects/landing-candidate.service.ts:210): taskIds[] and commits[].taskId are queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310) answering 404 for another account\'s ids, and commits[].sha/ref are validated against this project\'s own holding/staging refs',
+  },
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan body *': {
+    reads: ['wikiSourcesUsed[].wikiId', 'stages[].steps[].reusedStepId'],
+    reading: 'validated InspectionPlan JSON (projects/policy-gate.ts:validateSubmittedInspectionPlan): wikiSourcesUsed[].wikiId is queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:361), and reusedStepId is queried strictly under ownerId = runner.ownerId and candidate.projectId (projects/policy-gate.service.ts:452); another account\'s ids match nothing and are rejected as unverified or REUSED_STEP_INVALID',
+  },
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict body *': {
+    reads: [],
+    reading: 'validated GateVerdict payload { verdict, summary } (projects/policy-gate.ts:897); carries no object ids',
+  },
+  'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result body *': {
+    reads: ['evidenceFileIds[]'],
+    reading: 'validated VerifierStepReportInput { result, summary, evidenceFileIds, checkMutatedTree } (projects/landing-verifier.service.ts:95); evidenceFileIds are stored as opaque receipt references on the owner\'s own step row and never read across accounts',
+  },
   'POST /runner/link-token request': {
     reads: [],
     reading: 'the whole request, for how it arrived: X-Orbit-Request-Host, X-Orbit-Request-Proto, X-Forwarded-For and '
@@ -1893,6 +2348,10 @@ export const SHARED_BY_HAND: Readonly<Record<string, string>> = {
     'a document slug of the link\'s own wiki space, not an object a caller can name: the space is the link\'s '
     + '(share-links.service.ts:378), and the slug is looked up among that space\'s own written documents — any '
     + 'other is the one 404 (public-wiki.ts:155)',
+  'GET /shared/:token/content':
+    'names nothing but its link: the bytes are those of the version the link was pinned to, read for the link\'s own '
+    + 'owner and entry (share-links.service.ts:480), and a Range is a window on them — nothing in the request names '
+    + 'another object',
   'GET /shared/:token/card':
     'names nothing but its link: the token is resolved as `GET /shared/:token` resolves it, and the answer is that '
     + 'link\'s own kind and root title (share-links.service.ts:359)',
@@ -1904,6 +2363,14 @@ export const SHARED_BY_HAND: Readonly<Record<string, string>> = {
  * answered alike whoever made the one that does.
  */
 export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
+  // The same handler under /drive and its /documents alias (drive/drive-routes.ts).
+  ...Object.fromEntries(underEveryDrivePrefix('GET /drive/dl/:token').map((route) => [route,
+    'a download URL the owner\'s Files page minted (POST /drive/entries/:id/download-link, behind the owner\'s login): the '
+    + 'token is the credential, signed with a key of its own and expiring in five minutes (six hours for a video\'s play '
+    + 'URL, which answers with the video\'s type), and it names its owner, file '
+    + 'and version itself; the version is read WHERE id, owner and file are the token\'s, and a forged, expired or stale '
+    + 'one is the one 404 — drive-download-links.ts:78, :84; nothing in the request but the token names an object — '
+    + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
   'ALL /gw/codex':
@@ -1944,15 +2411,41 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'POST /access-tokens/device/poll':
     'the device code is the credential, found by its hash; it hands over only the token the request\'s own '
     + 'approver decided — pat-device-login.service.ts:93',
+  'POST /integrations/feishu/setup-sessions':
+    'opens a secret-free Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): writes a new '
+    + 'feishu_setup_session row of its own with zero outbound Feishu I/O and names no existing account object — '
+    + 'feishu/feishu-setup-sessions.service.ts:95',
+  'POST /integrations/feishu/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
+    + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
+    + 'feishu/feishu-setup-sessions.service.ts:138',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':
     'Google\'s return: the state is found by its hash and must match the browser cookie the start set — '
     + 'google-login.service.ts:390',
+  'POST /integrations/github/webhook':
+    'GitHub\'s webhook deliveries (docs/design/protected-branch-landing.md §4.7): no session and no token; the credential '
+    + 'is the HMAC-SHA256 of the raw bytes under the deployment\'s saved secret, compared in constant time before '
+    + 'anything is read. It names no Orbit id: a delivery about a repository or installation no workspace was cloned '
+    + 'through is dropped, and the one row it writes is the delivery\'s own, keyed by GitHub\'s delivery id. The pull '
+    + 'requests it is about are read again from GitHub, never changed from the payload — github-webhook.ts:107, :125',
   'GET /integrations/github/callback':
     'GitHub\'s return: the flow is taken by its state\'s hash with one DELETE … RETURNING and must match the browser '
     + 'cookie /integrations/github/start set; it writes only the connection of the account that started that flow. '
     + 'Without a state it only redirects — github-connection.service.ts:151',
+  'POST /auth/apple':
+    'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
+    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:171',
+  'GET /auth/apple/start':
+    'opens a web Sign in with Apple OAuth flow of its own: writes a new oauth_login_flow row naming no account — '
+    + 'apple-login.service.ts:190',
+  'POST /auth/apple/callback':
+    'Apple\'s form_post return: the state is found by its hash, must match the browser cookie /start set, and the '
+    + 'identity token must be signed by Apple for this Services ID with the flow\'s nonce — apple-login.service.ts:224',
+  'POST /auth/apple/exchange':
+    'the one-time ticket is found by its hash for provider=apple and must come with the PKCE verifier of the browser '
+    + 'tab that started the flow — apple-login.service.ts:259',
   'POST /auth/google/exchange':
     'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
     + 'google-login.service.ts:455',

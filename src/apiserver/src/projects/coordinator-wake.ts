@@ -134,6 +134,17 @@ export const COORDINATOR_WAKE_EVENTS = [
    * waiting for a decision. Nothing else moves that task (`task-run-stopped.producer.ts`).
    */
   'TASK_RUN_STOPPED',
+  /**
+   * A promotion of this project's work reached MERGED: its branch is on the upstream. Every merge is
+   * told, whether or not it finished the project (`project-merged.producer.ts`).
+   */
+  'PROJECT_MERGED_INTO_UPSTREAM',
+  /**
+   * Staged code tasks have settled with unlanded commits and no live `ProjectLandingCandidate` covers
+   * them (agent-first-landing.md §5.1). Deduped by `(projectId, stagedDigest)` so the coordinator
+   * wakes to decide whether to wait for parallel siblings or call `landing_submit_candidate`.
+   */
+  'LANDING_WORK_READY',
 ] as const;
 
 export type CoordinatorWakeEvent = (typeof COORDINATOR_WAKE_EVENTS)[number];
@@ -433,6 +444,118 @@ export function taskRunStoppedFact(stopped: {
       title: stopped.taskTitle,
       sessionId: stopped.sessionId,
       ...(stopped.lastWords ? { lastWords: stopped.lastWords } : {}),
+    },
+  };
+}
+
+/**
+ * `TASK_RUN_STOPPED`, the timed form (`task-run-idle.ts`): a run has sat parked, with no evidence and
+ * no progress, for longer than the idle threshold. Keyed on when its idle period began, so one period
+ * is one fact and any activity that moves `idleSince` starts a new one. The event is the stop's, so
+ * no migration is needed; `detail.idle` is what the message is rendered from.
+ */
+export function taskRunIdleFact(idle: {
+  projectId: string;
+  taskId: string;
+  taskTitle: string;
+  sessionId: string;
+  idleSince: Date;
+  lastProgress: string | null;
+  lastWords: string | null;
+}): WakeFact {
+  return {
+    event: 'TASK_RUN_STOPPED',
+    projectId: idle.projectId,
+    subjectType: 'TASK',
+    subjectId: idle.taskId,
+    subjectVersion: `${idle.sessionId}:idle:${idle.idleSince.getTime()}`,
+    detail: {
+      title: idle.taskTitle,
+      sessionId: idle.sessionId,
+      idleSince: idle.idleSince.toISOString(),
+      lastProgress: idle.lastProgress,
+      ...(idle.lastWords ? { lastWords: idle.lastWords } : {}),
+    },
+  };
+}
+
+/**
+ * `TASK_RUN_STOPPED`, the blocked-line form (`project-line-blocked.ts`): an open integration item has
+ * held other tasks' queued landings, and the run that must act on it has sat idle, for longer than the
+ * blocked-line threshold. Keyed on the item and the run's idle period, so one period is one notice per
+ * item, and a run that moved and went idle again is a new one. `detail.blockedLine` is what the message
+ * is rendered from.
+ */
+export function lineBlockedFact(
+  idle: {
+    projectId: string;
+    taskId: string;
+    taskTitle: string;
+    sessionId: string;
+    idleSince: Date;
+    lastProgress: string | null;
+    lastWords: string | null;
+    /** The line-sync item with no sync task filed: the task and session are the conflict's, and no run is idle. */
+    awaitingSyncTask?: boolean;
+  },
+  line: {
+    itemId: string;
+    itemTitle: string;
+    heldSince: Date;
+    held: ReadonlyArray<{ taskId: string; title: string }>;
+    escalationSeconds: number;
+  },
+): WakeFact {
+  return {
+    event: 'TASK_RUN_STOPPED',
+    projectId: idle.projectId,
+    subjectType: 'TASK',
+    subjectId: idle.taskId,
+    subjectVersion: `${idle.sessionId}:line:${line.itemId}:${idle.idleSince.getTime()}`,
+    detail: {
+      title: idle.taskTitle,
+      sessionId: idle.sessionId,
+      idleSince: idle.idleSince.toISOString(),
+      lastProgress: idle.lastProgress,
+      ...(idle.lastWords ? { lastWords: idle.lastWords } : {}),
+      ...(idle.awaitingSyncTask ? { awaitingSyncTask: true } : {}),
+      blockedLine: {
+        itemId: line.itemId,
+        itemTitle: line.itemTitle,
+        heldSince: line.heldSince.toISOString(),
+        held: line.held.map((task) => ({ taskId: task.taskId, title: task.title })),
+        escalationSeconds: line.escalationSeconds,
+      },
+    },
+  };
+}
+
+/**
+ * `PROJECT_MERGED_INTO_UPSTREAM` — one promotion of this project reached MERGED.
+ *
+ * Keyed on the promotion: a promotion merges once, and the next merge is the next promotion. What the
+ * message says rides in `detail`; the project's state after the merge is the coordinator's to read.
+ */
+export function projectMergedIntoUpstreamFact(merged: {
+  projectId: string;
+  promotionId: string;
+  upstreamRef: string;
+  mergedSha: string;
+  taskCount: number;
+  automatic: boolean;
+}): WakeFact {
+  return {
+    event: 'PROJECT_MERGED_INTO_UPSTREAM',
+    projectId: merged.projectId,
+    subjectType: 'PROJECT',
+    subjectId: merged.projectId,
+    subjectVersion: merged.promotionId,
+    detail: {
+      promotionId: merged.promotionId,
+      upstreamRef: merged.upstreamRef,
+      mergedSha: merged.mergedSha,
+      taskCount: merged.taskCount,
+      automatic: merged.automatic,
     },
   };
 }
@@ -862,6 +985,57 @@ export function projectSettledUnmergedFact(
       taskCount: work.length,
       commits,
       tasks: work.map((entry) => ({ taskId: entry.taskId, title: entry.title, sha: entry.sha })),
+    },
+  };
+}
+
+/** One staged code task whose commits are ready to be submitted in a `ProjectLandingCandidate`. */
+export interface StagedLandingTask {
+  taskId: string;
+  title: string;
+  sha: string;
+  targetRef?: string;
+}
+
+/**
+ * §2's digest for `LANDING_WORK_READY`: sha256 over the sorted `(taskId, sha)` pairs, and nothing
+ * else — so retitling a task does not re-wake the coordinator, while a newly staged task or commit
+ * moves the digest (agent-first-landing.md §5.1).
+ */
+export function landingWorkReadyVersion(tasks: readonly StagedLandingTask[]): string {
+  const pairs = tasks
+    .map((entry): [string, string] => [entry.taskId, entry.sha])
+    .sort((left, right) => compare(left[0], right[0]) || compare(left[1], right[1]));
+  return createHash('sha256').update(canonicalJson(pairs)).digest('hex');
+}
+
+/**
+ * `LANDING_WORK_READY` — staged code tasks have settled with commits not yet covered by any live
+ * `ProjectLandingCandidate` (agent-first-landing.md §5.1).
+ *
+ * `null` when there are no unlanded staged tasks to consider.
+ */
+export function landingWorkReadyFact(
+  projectId: string,
+  staged: readonly StagedLandingTask[],
+): WakeFact | null {
+  if (staged.length === 0) return null;
+  const commits = [...new Set(staged.map((entry) => entry.sha))].sort();
+  return {
+    event: 'LANDING_WORK_READY',
+    projectId,
+    subjectType: 'PROJECT',
+    subjectId: projectId,
+    subjectVersion: landingWorkReadyVersion(staged),
+    detail: {
+      taskCount: staged.length,
+      commits,
+      tasks: staged.map((entry) => ({
+        taskId: entry.taskId,
+        title: entry.title,
+        sha: entry.sha,
+        ...(entry.targetRef ? { targetRef: entry.targetRef } : {}),
+      })),
     },
   };
 }

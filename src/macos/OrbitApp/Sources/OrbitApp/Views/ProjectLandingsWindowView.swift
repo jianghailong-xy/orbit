@@ -14,10 +14,17 @@ final class ProjectLandingsModel {
     private let api: APIClient
     private(set) var rows: [Session] = []
     private(set) var merges: [ProjectPromotionView] = []
+    /// Agent-First Landing candidates for this project (`GET /projects/:id/landings`, §10.3).
+    private(set) var candidates: [ProjectLandingCandidate] = []
+    private(set) var candidateActing: Set<String> = []
+    private(set) var candidateRefusals: [String: String] = [:]
     private(set) var coordinatorID: String?
     private(set) var projectTitle: String?
     private(set) var integration: ProjectIntegrationView?
     private(set) var promotion: ProjectPromotionView?
+    /// The project's open items, read while a landing in hand is with its task's session or handed back
+    /// from it: the failure item's files are what its card's failure line counts (revision 42).
+    private(set) var openItems: ProjectOpenItemsView?
     /// Each landing's own view (`GET /sessions/:id`), when this device last got one, and whether its
     /// last read failed.
     private(set) var details: [String: SessionLandingView] = [:]
@@ -54,6 +61,7 @@ final class ProjectLandingsModel {
     /// a minute's safety read while the stream is live, every 15 s while it is down.
     var cardRunning: Bool {
         window.now.contains { details[$0.sessionId]?.currentAttempt?.state == "RUNNING" }
+            || candidates.contains { !$0.state.isTerminal }
     }
 
     /// One read of the window: its two lists, its merges, the coordinator and — while a landing is
@@ -61,6 +69,9 @@ final class ProjectLandingsModel {
     func refresh(app: AppModel, focusID: String?) async {
         await readLists()
         if let merged = try? await api.mergedPromotions(projectID: projectID) { merges = merged }
+        if let landingResp = try? await api.projectLandingCandidates(projectID) {
+            candidates = landingResp.candidates
+        }
         if let status = try? await api.projectCoordinatorStatus(projectID) {
             coordinatorID = status.coordination.sessionId
         }
@@ -83,6 +94,10 @@ final class ProjectLandingsModel {
         }
         if cards.contains(where: { $0.subject == "PROMOTION" }) {
             promotion = try? await api.currentPromotion(projectID: projectID)
+        }
+        if cards.contains(where: { LandingFix.isFixing(details[$0.sessionId]) || LandingFix.handBack(details[$0.sessionId]) != nil }),
+           let items = try? await api.projectOpenItems(projectID: projectID) {
+            openItems = items
         }
         // A card whose own read says it settled moves into its day now, not at the next read.
         if cards.contains(where: { details[$0.sessionId]?.settledAt != nil }) {
@@ -214,6 +229,60 @@ final class ProjectLandingsModel {
         // The landing and the project reads are what its card was drawn from; read again.
         await read(sessionID)
         acting.remove(sessionID)
+    }
+
+    // MARK: Agent-First Landing candidate owner actions (§9.3, §10.3)
+
+    func approveCandidate(_ candidate: ProjectLandingCandidate) async {
+        guard let tree = candidate.candidateTreeSha, !candidateActing.contains(candidate.id) else { return }
+        candidateActing.insert(candidate.id)
+        defer { candidateActing.remove(candidate.id) }
+        do {
+            _ = try await api.approveLandingCandidate(
+                projectID: candidate.projectId.isEmpty ? projectID : candidate.projectId,
+                candidateID: candidate.id,
+                ApproveLandingCandidateBody(candidateTreeSha: tree, policyRevision: candidate.policyRevision))
+            candidateRefusals[candidate.id] = nil
+        } catch {
+            candidateRefusals[candidate.id] = APIClient.failureReason(error)
+        }
+        if let resp = try? await api.projectLandingCandidates(projectID) {
+            candidates = resp.candidates
+        }
+    }
+
+    func declineCandidate(_ candidate: ProjectLandingCandidate) async {
+        guard !candidateActing.contains(candidate.id) else { return }
+        candidateActing.insert(candidate.id)
+        defer { candidateActing.remove(candidate.id) }
+        do {
+            _ = try await api.declineLandingCandidate(
+                projectID: candidate.projectId.isEmpty ? projectID : candidate.projectId,
+                candidateID: candidate.id)
+            candidateRefusals[candidate.id] = nil
+        } catch {
+            candidateRefusals[candidate.id] = APIClient.failureReason(error)
+        }
+        if let resp = try? await api.projectLandingCandidates(projectID) {
+            candidates = resp.candidates
+        }
+    }
+
+    func cancelCandidate(_ candidate: ProjectLandingCandidate) async {
+        guard !candidateActing.contains(candidate.id) else { return }
+        candidateActing.insert(candidate.id)
+        defer { candidateActing.remove(candidate.id) }
+        do {
+            _ = try await api.cancelLandingCandidate(
+                projectID: candidate.projectId.isEmpty ? projectID : candidate.projectId,
+                candidateID: candidate.id)
+            candidateRefusals[candidate.id] = nil
+        } catch {
+            candidateRefusals[candidate.id] = APIClient.failureReason(error)
+        }
+        if let resp = try? await api.projectLandingCandidates(projectID) {
+            candidates = resp.candidates
+        }
     }
 }
 
@@ -369,28 +438,24 @@ struct ProjectLandingsWindowView: View {
     }
 
     private var windowMenu: some View {
-        Menu {
+        OrbitMenu(align: .trailing, minWidth: 200) {
             if let coordinator = model?.coordinatorID {
-                Button(LandingPageCopy.openCoordinator) { open("orbit-session", coordinator) }
+                OrbitMenuAction(LandingPageCopy.openCoordinator, systemImage: "bubble.left") {
+                    open("orbit-session", coordinator)
+                }
             }
             if let projectID = model?.projectID ?? projectID {
-                Button(SessionProjectCopy.openProject) { open("orbit-project", projectID) }
+                OrbitMenuAction(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") {
+                    open("orbit-project", projectID)
+                }
             }
-        } label: {
+        } label: { isOpen in
             #if os(iOS)
             Image(systemName: "ellipsis")
             #else
-            Image(systemName: "ellipsis.circle")
-                .font(.orbitGlyph)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8)
             #endif
         }
-        // The board's plain ⋯ rather than macOS's pull-down bezel (iOS's Menu already draws one).
-        #if os(macOS)
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 28)
-        #endif
         .accessibilityIdentifier("landings-more")
         .accessibilityLabel("More actions")
     }
@@ -398,7 +463,52 @@ struct ProjectLandingsWindowView: View {
     /// What this window is and the way to who decides, read only — nothing to type here (LS6): a lock
     /// and the sentence's first half, `Open coordinator` at the trailing edge. One line, on the bar's
     /// own colour, pinned to the bottom edge (owner 2026-11-10, docs/mocks/landings-ui-polish ③).
-    private var footer: some View {
+    @ViewBuilder private var footer: some View {
+        // While a landing is with its task's own session, the ruled sentence whole (board
+        // landing-fix-own-session 02 c ③, after the 11-10 one-line polish): over two lines, the way to the
+        // coordinator under it. Today's one line otherwise.
+        if let model, LandingFix.sessionFirst(model.window, details: model.details) {
+            sessionFirstFooter
+        } else {
+            oneLineFooter
+        }
+    }
+
+    private var sessionFirstFooter: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(LandingFixCopy.footerSessionFirst, systemImage: "lock")
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                // Wraps, but never `fixedSize`: see the one-line footer below (probe run 41370339640).
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let coordinator = model?.coordinatorID {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button { open("orbit-session", coordinator) } label: {
+                        Label(LandingPageCopy.openCoordinatorLink, systemImage: "person")
+                            .font(.orbitLabel.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .accessibilityHint(LandingFixCopy.decisionsTheTasksSessionFirst)
+                    .accessibilityIdentifier("landings-open-coordinator")
+                }
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 8)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) { Divider() }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("landings-footer-session-first")
+    }
+
+    private var oneLineFooter: some View {
         let words = SessionLandingsCopy.orbitRunsTheseLandings.components(separatedBy: " — ").first ?? ""
         return HStack(spacing: 10) {
             Label(words, systemImage: "lock")
@@ -459,6 +569,38 @@ struct ProjectLandingsWindowView: View {
                 cardView(card, ends: index == window.now.count - 1, model: model)
             }
         }
+        // Agent-First Landing candidates (`GET /projects/:id/landings`, §11.4): show live and settled
+        // candidates with mixed SHELL/AGENT step receipts, Intentionally skipped, evidence thumbnails,
+        // Smart Catch-Up banner, and Not now / Merge into main / Cancel doors.
+        let shownCandidateIds = Set(
+            model.details.values.compactMap { $0.candidate?.id }
+        )
+        let standaloneCandidates = model.candidates.filter { !shownCandidateIds.contains($0.id) }
+        if !standaloneCandidates.isEmpty {
+            if window.now.isEmpty {
+                dayChip(SessionLandingsCopy.now, now: true)
+            }
+            ForEach(standaloneCandidates) { candidate in
+                candidateCard(candidate, model: model)
+                    .padding(.bottom, 12)
+            }
+        }
+    }
+
+    private func candidateCard(_ candidate: ProjectLandingCandidate,
+                               model: ProjectLandingsModel) -> some View {
+        LandingCandidateReceiptView(
+            candidate: candidate,
+            now: Date(),
+            acting: model.candidateActing.contains(candidate.id),
+            actionError: model.candidateRefusals[candidate.id],
+            showStageStrip: !candidate.state.isTerminal,
+            onApprove: candidate.state == .awaitingOwner
+                ? { Task { await model.approveCandidate(candidate) } } : nil,
+            onDecline: candidate.state == .awaitingOwner
+                ? { Task { await model.declineCandidate(candidate) } } : nil,
+            onCancel: candidate.state.isCancellable
+                ? { Task { await model.cancelCandidate(candidate) } } : nil)
     }
 
     /// A day of the session list's sections, or `Now`, as a chat's day chip: the word on a capsule in
@@ -547,6 +689,9 @@ struct ProjectLandingsWindowView: View {
                 }
                 if let sessionID = row.sessionId {
                     if let landing {
+                        if let candidate = landing.candidate {
+                            candidateCard(candidate, model: model)
+                        }
                         LandingTimelineView(sessionID: sessionID, landing: landing, now: Date())
                         entryLinks(landing)
                     } else {
@@ -612,7 +757,9 @@ struct ProjectLandingsWindowView: View {
         let settled = landing?.settledAt != nil
         let running = !settled && attempt?.state == "RUNNING" && attempt?.timedOut == false
         let timedOut = !settled && attempt?.timedOut == true
-        let waiting = !settled && card.state == "AWAITING_DECISION"
+        // A landing its task's own session is fixing (revision 42) stays open as a waiting one does.
+        let waiting = !settled && (card.state == "AWAITING_DECISION" || card.state == "FIXING"
+                                   || LandingFix.isFixing(landing))
         // What needs a look stays open: a landing that runs, waits for a decision or timed out
         // (docs/mocks/landings-chat-tools-native d).
         let open = expanded.contains(id) || running || waiting || timedOut
@@ -632,6 +779,7 @@ struct ProjectLandingsWindowView: View {
                             waitDoors: waitDoors(card, landing: landing, promotion: promotion, model: model),
                             acting: model.acting.contains(id),
                             act: { action in press(action, sessionID: id, landing: landing, row: nil, model: model) },
+                            failureFiles: LandingFix.failedFiles(landing, in: model.openItems),
                             open: open)
                     }
                 }
@@ -646,6 +794,9 @@ struct ProjectLandingsWindowView: View {
                 if open, let landing {
                     recordPanel {
                         VStack(alignment: .leading, spacing: 12) {
+                            if let candidate = landing.candidate {
+                                candidateCard(candidate, model: model)
+                            }
                             LandingTimelineView(sessionID: id, landing: landing, now: Date())
                             entryLinks(landing)
                         }
@@ -666,6 +817,8 @@ struct ProjectLandingsWindowView: View {
         }
         var doors: [LandingMenuAction] = []
         if model.coordinatorID != nil { doors.append(.openCoordinator) }
+        // Handed back by the task's own session (board landing-fix-own-session 02 d): that session too.
+        if LandingFix.handBack(landing) != nil { doors.append(.openSourceSession) }
         if landing.subject == "TASK", let taskID = landing.taskId, !taskID.isEmpty { doors.append(.openTask) }
         if landing.subject == "PROMOTION", promotion != nil { doors.append(.reviewCard) }
         return doors
@@ -730,7 +883,9 @@ struct ProjectLandingsWindowView: View {
         case .openTask:
             if let taskID = landing?.taskId { open("orbit-task", taskID) }
         case .openSourceSession:
-            if let source = landing?.currentAttempt?.sourceSessionId { open("orbit-session", source) }
+            // The session fixing the failure, or the one that handed it back (revision 42), first.
+            if let source = LandingFix.workSessionId(landing) ?? LandingFix.handBack(landing)?.sessionId
+                ?? landing?.currentAttempt?.sourceSessionId { open("orbit-session", source) }
         case .openCoordinator:
             if let coordinator = model.coordinatorID { open("orbit-session", coordinator) }
         case .reviewCard:

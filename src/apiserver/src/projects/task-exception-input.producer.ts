@@ -6,17 +6,11 @@ import type { CompletionInputConsumer } from './completion-input';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { WakeFact, attemptEndedUnsettledFact } from './coordinator-wake';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
+import { sessionReleasedSql } from '../common/session-release';
+import { legacySessionStatusSql } from '../sessions/session-legacy-words';
 
 /** The project disappeared between the committed task read and the wake's authorization. */
 export const EXCEPTION_WAKE_PROJECT_GONE = 'PROJECT_GONE';
-
-/**
- * The project still exists and its automation switch is off at authorization time.
- *
- * Spelled as the two sibling producers spell it, because it is the same refusal about the same
- * column: a refusal of automation, not a claim that the committed task fact was false.
- */
-export const EXCEPTION_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
 
 /**
  * Who this fact is recorded FOR when it is recorded rather than judged.
@@ -60,7 +54,7 @@ interface EndedAttemptRow {
  * =============================================================
  * `CompletionInputRouter.route`'s default authorizer allows every committed input. That is right
  * for a revision an agent chose to submit — no switch governs it. It is wrong here: an exception is
- * derived from the project's rows and answers to the project's coordinator switch. What bounds
+ * derived from the project's rows and answers to the project as it is at authorization (still there). What bounds
  * "failed → open a successor → fail again → open another" is the coordinator fuse on the
  * successors themselves, not a refusal of the facts that report each failure. Hence `authorize`
  * below, composed cheapest refusal first with `convergence.authorizeWake` LAST — that records a
@@ -98,16 +92,17 @@ export class TaskExceptionInputProducer {
     const rows = await this.prisma.$queryRaw<EndedAttemptRow[]>(Prisma.sql`
       SELECT t."id" AS "taskId", t."status"::text AS "taskStatus",
              t."project_id" AS "projectId",
-             a."id" AS "sessionId", a."status"::text AS "sessionStatus"
+             a."id" AS "sessionId", a."word" AS "sessionStatus"
         FROM "task" t
         JOIN LATERAL (
-          SELECT s."id", s."status"
+          -- The word derived from the facts (plan §3.1, §3.4), not the stored one.
+          SELECT s."id", ${legacySessionStatusSql('s')} AS "word"
             FROM "session" s
            WHERE s."task_id" = t."id"
              AND s."starts_task_work" = true
              AND s."deleted_at" IS NULL
              AND s."retry_at" IS NULL
-             AND s."status" IN ('SUCCEEDED', 'FAILED', 'CANCELLED')
+             AND ${sessionReleasedSql('s')}
            ORDER BY s."updated_at" DESC, s."id" DESC
            LIMIT 1
         ) a ON true
@@ -140,12 +135,9 @@ export class TaskExceptionInputProducer {
     // hoisting it would make permission decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: EXCEPTION_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: EXCEPTION_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

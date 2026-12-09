@@ -55,7 +55,7 @@ func TestTheClaimLoopLooksAgainForALateClaim(t *testing.T) {
 	block = block[:strings.Index(block, "\n\t\t}\n")]
 	for _, want := range []string{
 		"lateClaimCheckAt = time.Time{}",
-		"reclaimMissingSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)",
+		"reclaimClaimedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)",
 		"startSession(pending.job, pending.initiallyActive)",
 		"pending.endTakeover()",
 	} {

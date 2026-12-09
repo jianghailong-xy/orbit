@@ -25,8 +25,9 @@
     <script src="/theme-boot.js"></script>
     <style>
       /* First-paint boot splash: rendered before the JS bundle loads and removed
-         by the app once the first-screen data (tasks + runners) has resolved, so
-         the UI appears in one shot instead of filling in piecemeal. */
+         by the app (components/BootGate.tsx) once the first screen is ready — its
+         data, and on a session link the chat's messages — so the UI appears in one
+         shot instead of filling in piecemeal. */
       #boot {
         position: fixed;
         inset: 0;

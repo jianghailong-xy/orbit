@@ -14,7 +14,7 @@
  *   (6) the window: frozen at the request, and counted once it runs out (N4, T1);
  *   (7) a reviewer that read it and stopped with nothing to wake it — unless something will (T5);
  *   (8) "not reviewed" never goes back: the reviewer's end is written by the trigger, a retry armed is
- *       not an end, and a review turn taken away unread stops it; Automatic switched off mid-review
+ *       not an end, and a review turn taken away unread stops it; a reviewer that ends mid-review
  *       falls back (§16 F2);
  *   (9) a recorded review is counted and drawn with Orbit's first line (§3.5, H2);
  *  (10) outdated: the branch moved, or a newer report came (T1, T3);
@@ -38,7 +38,6 @@ import {
 } from '@nestjs/common';
 import {
   CreatorType,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
@@ -46,6 +45,7 @@ import {
 } from '@prisma/client';
 import { Client } from 'pg';
 import { RunEventType, RunStatus as SharedRunStatus, uuidToBase62 } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
@@ -69,6 +69,9 @@ import { TaskOwnerConfirmationController } from './task-owner-confirmation.contr
 import { TaskOwnerConfirmationService } from './task-owner-confirmation.service';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { type SessionFixture, wordOf } from '../test-support/session-word';
+import { RunStatus } from '@orbit/shared';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -125,7 +128,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   const alerts: Array<{ payload: any; collapseId: string }> = [];
   const feishuCards: any[] = [];
   const raisedPush = new PushService(prisma, { get: () => undefined } as unknown as ConfigService, {
-    target: async () => ({ ownerId }),
+    // The account's Feishu target says it takes alerts: PushService.channels drops one that does not (45fdc528a4).
+    target: async () => ({ ownerId, alertsInFeishu: true }),
     post: async (_target: unknown, card: unknown) => { feishuCards.push(card); return true; },
   } as never);
   (raisedPush as any).deliver = async (_tokens: unknown, body: string, _type: string, _priority: string, collapseId: string) => {
@@ -186,8 +190,9 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   const decide = (dto: Record<string, unknown>) => dto as unknown as DecideOwnerConfirmationDto;
 
   /** A conversation of this account that runs no task: a coordinator, the session a task was filed from. */
-  async function conversation(title: string, over: Partial<Prisma.SessionUncheckedCreateInput> = {}) {
+  async function conversation(title: string, over: SessionFixture = {}) {
     const id = randomUUID();
+    const { status = RunStatus.AWAITING_INPUT, ...overFacts } = over;
     await db.session.create({
       data: {
         id,
@@ -199,14 +204,17 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
         title,
         prompt: title,
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: turnStateOfWord(status),
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: false,
         // A conversation that has run: it can be resumed, as a reviewer that failed is by its retry.
         numTurns: 1,
         startedAt: new Date(),
         runtimeSessionId: randomUUID(),
-        ...over,
+        ...overFacts,
+        ...(isReleasedStatus(status) ? { finishedAt: over.finishedAt ?? new Date()} : {}),
+        // A failure release carries FAILED on its turn (removal step R2), which is what reads it as one since R7.
+        ...(status === RunStatus.FAILED && over.lastTurnOutcome === undefined ? { lastTurnOutcome: 'FAILED' } : {}),
       },
     });
     return id;
@@ -250,7 +258,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
         title,
         prompt: title,
         provider: 'claude',
-        status: RunStatus.RUNNING,
+        turnState: 'IN_FLIGHT',
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
         startedAt: new Date(),
@@ -283,7 +291,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
         deliveredAt: new Date(),
       },
     });
-    await db.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+    await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT', finishedAt: null} });
     await say(sessionId, turnId, words);
     return turnId;
   }
@@ -322,7 +330,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   }
   /** What the runner's claim does: the next queued turn of a session, handed out. */
   async function handOut(sessionId: string) {
-    await db.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+    await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT', finishedAt: null} });
     return (runnerApi as unknown as {
       dequeueTurn(sessionId: string, runnerId: string, leaseGeneration: null): Promise<{ turnId: string; content?: string } | null>;
     }).dequeueTurn(sessionId, runnerId, null);
@@ -377,7 +385,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('§13 A1–A7: coordinator holds, raises once, sends back, and cannot confirm', async () => {
     const coordinator = await conversation('confirmation coordinator');
-    const automatic = await project('held confirmations', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const automatic = await project('held confirmations', { coordinatorSessionId: coordinator });
     const run = await runOf('owner-created Automatic task', { projectId: automatic, creatorSessionId: null });
     const requestId = await declare(run, 'Ready for review.');
     assert.equal((await card(run.taskId)).waiting, null);
@@ -397,7 +405,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.deepEqual(view.review?.lead?.points, view.review?.review?.needsYou);
     assert.equal(view.review?.reviewer.title, 'Coordinator');
     assert.equal(await waitingOn(run.sessionId), 1);
-    assert.ok(!(await badgePush.needsYouSessions(ownerId)).includes(run.sessionId), 'N6: confirmation cards do not enter push badges');
+    // N6 as amended on 2026-11-27: a confirmation waiting on its owner is a decision card the badge counts (owner-cards.ts).
+    assert.ok((await badgePush.needsYouSessions(ownerId)).includes(run.sessionId), 'N6: the raised confirmation counts in the badge');
     assert.deepEqual(raised, [receipt.recordId]);
     await raisedPush.feishuIdle();
     assert.equal(alerts.length, 1);
@@ -439,20 +448,20 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('§16 F3 / D5: paused coordinators hold until deadline and recover unread deliveries', async () => {
     const coordinator = await conversation('paused confirmation coordinator', { status: RunStatus.FAILED });
-    const automatic = await project('pause recovery', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const automatic = await project('pause recovery', { coordinatorSessionId: coordinator });
     const run = await runOf('wait through coordinator pause', { projectId: automatic, creatorSessionId: null });
     const requestId = await declare(run, 'Done.');
     assert.equal((await reviewRow(requestId))?.delivery, 'PENDING');
     assert.equal((await card(run.taskId)).waiting, null);
     assert.equal(await waitingOn(run.sessionId), 0);
-    await db.session.update({ where: { id: coordinator }, data: { status: RunStatus.AWAITING_INPUT } });
+    await db.session.update({ where: { id: coordinator }, data: { turnState: null, finishedAt: null} });
     await reviews.deliverPendingFor(coordinator);
     const delivered = (await reviewRow(requestId))!;
     assert.equal(delivered.delivery, 'DELIVERED');
     await db.conversationTurn.updateMany({ where: { sessionId: coordinator }, data: { status: 'ANSWERED', answeredAt: new Date() } });
-    await db.session.update({ where: { id: coordinator }, data: { status: RunStatus.FAILED } });
+    await db.session.update({ where: { id: coordinator }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
     assert.equal((await card(run.taskId)).waiting, null, 'a drained delivery is still held during pause');
-    await db.session.update({ where: { id: coordinator }, data: { status: RunStatus.AWAITING_INPUT } });
+    await db.session.update({ where: { id: coordinator }, data: { turnState: null, finishedAt: null} });
     await Promise.all([reviews.deliverPendingFor(coordinator), reviews.deliverPendingFor(coordinator)]);
     const recovered = (await reviewRow(requestId))!;
     assert.notEqual(recovered.deliveryTurnClientId, delivered.deliveryTurnClientId);
@@ -461,7 +470,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     await db.taskOwnerConfirmationReview.update({ where: { requestId }, data: { dueAt: new Date(Date.now() - 1000) } });
     assert.equal((await card(run.taskId)).waiting?.review?.notReviewedReason, 'TIMED_OUT');
     assert.equal(await waitingOn(run.sessionId), 1);
-    assert.ok(!(await badgePush.needsYouSessions(ownerId)).includes(run.sessionId));
+    assert.ok((await badgePush.needsYouSessions(ownerId)).includes(run.sessionId), 'N6: the timed-out confirmation counts in the badge');
     assert.deepEqual(raised, []);
     await handOut(coordinator);
     await runnerDoor.review(runner, run.taskId, coordinator, reviewInput(requestId));
@@ -471,7 +480,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('Automatic holds expire from creation before pickup and fall back when taken away unread', async () => {
     const coordinator = await conversation('unread hold coordinator');
-    const projectId = await project('creation clock', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const projectId = await project('creation clock', { coordinatorSessionId: coordinator });
     const run = await runOf('unread hold', { projectId, creatorSessionId: null });
     const requestId = await declare(run, 'Done.');
     const request = await latestRequest(run.taskId);
@@ -485,7 +494,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal((await read(due)).dueAt?.getTime(), due.getTime());
     await db.conversationTurn.updateMany({ where: { sessionId: coordinator }, data: { status: 'ANSWERED', answeredAt: new Date() } });
     assert.equal((await read(request.requestedAt)).notReviewedReason, 'REVIEWER_STOPPED');
-    await db.session.update({ where: { id: coordinator }, data: { status: RunStatus.FAILED } });
+    await db.session.update({ where: { id: coordinator }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date()} });
     assert.equal((await read(new Date(due.getTime() - 1))).state, 'UNDER_REVIEW');
     assert.equal((await read(due)).notReviewedReason, 'TIMED_OUT');
   });
@@ -520,7 +529,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   // (2) ------------------------------------------------------------------------------------------
   const coordinator = await conversation('the automatic project\'s coordinator');
   const automatic = await project('automatic', {
-    coordinatorEnabled: true, coordinatorSessionId: coordinator, exceptionEscalationSeconds: 3_600,
+    coordinatorSessionId: coordinator, exceptionEscalationSeconds: 3_600,
   });
   let outside: Run & { reviewer: string };
   let outsideRequest = '';
@@ -569,13 +578,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal((await card(ownersOwn.taskId)).waiting?.review, null);
     assert.equal(await waitingOn(ownersOwn.sessionId), 1, 'no reviewer: counted at once');
 
-    // A project that is not Automatic: the owner reviews it themselves.
-    const manual = await project('manual', { coordinatorEnabled: false });
-    const manualRun = await runOf('a manual project task', { projectId: manual, creatorSessionId: await conversation('filer') });
-    assert.equal(await reviewRow(await declare(manualRun, 'Done.')), null);
-
     // Refused at once or at delivery, and then the owner's: no coordinator, an ended reviewer, a pause.
-    const headless = await project('automatic, no coordinator', { coordinatorEnabled: true });
+    const headless = await project('automatic, no coordinator', {});
     const noCoordinator = await runOf('nobody coordinates', { projectId: headless, creatorSessionId: await conversation('filer 2') });
     const refused = await reviewRow(await declare(noCoordinator, 'Done.'));
     assert.deepEqual([refused?.delivery, refused?.deliveryRefusal], ['REFUSED', 'NO_COORDINATOR']);
@@ -591,7 +595,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal(await turnsKeyed(ended, REVIEW_PREFIX).then((turns) => turns.length), 0, 'an ended session is not revived for it');
 
     const pausedCoordinator = await conversation('a paused coordinator');
-    const paused = await project('paused', { coordinatorEnabled: true, coordinatorSessionId: pausedCoordinator });
+    const paused = await project('paused', { coordinatorSessionId: pausedCoordinator });
     await db.projectFuseEpisode.create({
       data: {
         projectId: paused, ownerId, generation: 1, dimension: 'SELF_STARTED_TURNS', observed: 31, limitValue: 30,
@@ -713,7 +717,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
       numTurns: 1, costUsd: 0, error: OVERLOADED,
     } as never);
     const failed = await db.session.findUniqueOrThrow({ where: { id: retried.reviewer } });
-    assert.equal(failed.status, RunStatus.FAILED);
+    assert.equal(wordOf(failed), RunStatus.FAILED);
     assert.ok(failed.retryAt, 'an overload arms a retry');
     assert.equal((await card(retried.taskId)).waiting?.review?.state, 'UNDER_REVIEW', 'a failure with a retry armed has not ended the reviewer');
     await db.session.update({ where: { id: retried.reviewer }, data: { retryAt: new Date(Date.now() - 60_000) } });
@@ -729,7 +733,9 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
       const reviewer = await conversation(`creator waiting: ${outage}`);
       const waiting = { ...(await runOf(`reviewer waiting: ${outage}`, { creatorSessionId: reviewer })), reviewer };
       await db.session.update({ where: { id: waiting.reviewer }, data: {
-        status: outage === 'FAILED' ? RunStatus.FAILED : outage === 'PENDING' ? RunStatus.PENDING : RunStatus.AWAITING_INPUT,
+        turnState: turnStateOfWord(outage === 'FAILED' ? RunStatus.FAILED : outage === 'PENDING' ? RunStatus.PENDING : RunStatus.AWAITING_INPUT),
+        finishedAt: outage === 'FAILED' ? new Date() : null,
+        lastTurnOutcome: outage === 'FAILED' ? 'FAILED' : null,
         retryAt: outage === 'RETRY' ? new Date(Date.now() + 3_600_000) : null,
       } });
       const requestId = await declare(waiting, 'Done.');
@@ -745,7 +751,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
       assert.equal((await read(farFuture)).state, 'UNDER_REVIEW');
       assert.equal((await read(farFuture)).dueAt, null);
       if (outage !== 'PENDING') assert.equal((await turnsKeyed(waiting.reviewer, REVIEW_PREFIX)).length, 0);
-      await db.session.update({ where: { id: waiting.reviewer }, data: { status: RunStatus.AWAITING_INPUT, retryAt: null } });
+      await db.session.update({ where: { id: waiting.reviewer }, data: { turnState: null, finishedAt: null, retryAt: null } });
       await Promise.all([reviews.deliverPendingFor(), reviews.deliverPendingFor(waiting.reviewer)]);
       assert.equal((await turnsKeyed(waiting.reviewer, REVIEW_PREFIX)).length, 1);
       assert.equal((await read(farFuture)).state, 'UNDER_REVIEW', 'queued is still unread');
@@ -809,18 +815,18 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   await t.test('(8) temporary outages and unread turns wait; genuine ends and Automatic retain their behavior', async () => {
     const failing = await filedRun('the reviewer failed for good');
     const failingRequest = await declare(failing, 'Done.');
-    await sql.query(`UPDATE "session" SET "status" = 'FAILED' WHERE "id" = $1`, [failing.reviewer]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL, "last_turn_outcome" = 'FAILED', "finished_at" = COALESCE("finished_at", now()) WHERE "id" = $1`, [failing.reviewer]);
     assert.equal((await reviewRow(failingRequest))?.reviewerEndedAt, null, 'a failed open conversation has not ended');
     assert.equal((await card(failing.taskId)).waiting?.review?.state, 'UNDER_REVIEW');
     assert.equal(await waitingOn(failing.sessionId), 0);
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1`, [failing.reviewer]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = NULL WHERE "id" = $1`, [failing.reviewer]);
     assert.equal((await card(failing.taskId)).waiting?.review?.state, 'UNDER_REVIEW', 'recovery keeps the review');
     assert.equal(await waitingOn(failing.sessionId), 0);
 
     const retrying = await filedRun('the reviewer has a retry armed');
     const retryingRequest = await declare(retrying, 'Done.');
     await sql.query(
-      `UPDATE "session" SET "status" = 'FAILED', "retry_at" = now() + interval '1 hour' WHERE "id" = $1`,
+      `UPDATE "session" SET "turn_state" = NULL, "last_turn_outcome" = 'FAILED', "finished_at" = COALESCE("finished_at", now()), "retry_at" = now() + interval '1 hour' WHERE "id" = $1`,
       [retrying.reviewer],
     );
     assert.equal((await reviewRow(retryingRequest))?.reviewerEndedAt, null, 'a retry armed is not an end');
@@ -834,7 +840,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     await sql.query(`DELETE FROM "conversation_turn" WHERE "session_id" = $1 AND "client_turn_id" LIKE $2`,
       [withdrawn.reviewer, `${REVIEW_PREFIX}%`]);
     assert.equal((await card(withdrawn.taskId)).waiting?.review?.state, 'UNDER_REVIEW');
-    await db.session.update({ where: { id: withdrawn.reviewer }, data: { status: RunStatus.AWAITING_INPUT } });
+    await db.session.update({ where: { id: withdrawn.reviewer }, data: { turnState: null, finishedAt: null} });
     await Promise.all([reviews.deliverPendingFor(withdrawn.reviewer), reviews.deliverPendingFor(withdrawn.reviewer)]);
     const replacements = await turnsKeyed(withdrawn.reviewer, REVIEW_PREFIX);
     assert.equal(replacements.length, 1, 'one replacement for a deleted unread turn');
@@ -845,7 +851,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     await sql.query(`UPDATE "conversation_turn" SET "status" = 'ANSWERED', "answered_at" = now()
                       WHERE "session_id" = $1 AND "client_turn_id" LIKE $2`, [drained.reviewer, `${REVIEW_PREFIX}%`]);
     assert.equal((await card(drained.taskId)).waiting?.review?.state, 'UNDER_REVIEW');
-    await db.session.update({ where: { id: drained.reviewer }, data: { status: RunStatus.AWAITING_INPUT } });
+    await db.session.update({ where: { id: drained.reviewer }, data: { turnState: null, finishedAt: null} });
     await Promise.all([reviews.deliverPendingFor(drained.reviewer), reviews.deliverPendingFor(drained.reviewer)]);
     assert.equal((await turnsKeyed(drained.reviewer, REVIEW_PREFIX)).length, 2, 'one replacement for an unread drained turn');
 
@@ -855,16 +861,14 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.ok((await reviewRow(trashedRequest))?.reviewerEndedAt);
     assert.equal((await card(trashed.taskId)).waiting?.review?.notReviewedReason, 'REVIEWER_ENDED');
 
-    // §16 F2: switching Automatic off ends the hold; a late review can still be recorded.
-    const switching = await conversation('a coordinator whose project is switched off');
-    const switched = await project('switched off mid-review', { coordinatorEnabled: true, coordinatorSessionId: switching });
-    const switchedRun = await runOf('reviewed across the switch', { projectId: switched, creatorSessionId: switching });
-    const switchedRequest = await declare(switchedRun, 'Done.');
-    await db.project.update({ where: { id: switched }, data: { coordinatorEnabled: false } });
-    assert.equal((await card(switchedRun.taskId)).waiting?.review?.notReviewedReason, 'AUTOMATIC_OFF');
-    await handOut(switching);
-    const receipt = await runnerDoor.review(runner, switchedRun.taskId, switching, reviewInput(switchedRequest, { needsYou: [] }));
-    assert.equal(receipt.state, 'REVIEWED');
+    // §16 F2, as the rules now read it: every project is Automatic, so a reviewer that ends mid-review
+    // (its project has no live coordinator to review it) hands the review to the owner, with the reason.
+    const ending = await filedRun('the reviewer ends mid-review');
+    await declare(ending, 'Done.');
+    await db.session.update({ where: { id: ending.reviewer }, data: { turnState: turnStateOfWord(RunStatus.SUCCEEDED), finishedAt: new Date(), completedAt: new Date() } });
+    const endingReview = (await card(ending.taskId)).waiting?.review;
+    assert.equal(endingReview?.state, 'NOT_REVIEWED');
+    assert.equal(endingReview?.notReviewedReason, 'REVIEWER_ENDED');
   });
 
   // (9) ------------------------------------------------------------------------------------------
@@ -1076,6 +1080,74 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal((await db.taskOwnerDecision.findUniqueOrThrow({ where: { id: sentBackReceipt.id } })).reviewState, 'UNDER_REVIEW');
   });
 
+  await t.test('returns and owner answers survive recipient outages and unread drains exactly once', async () => {
+    for (const outage of ['FAILED', 'RETRY', 'PENDING', 'ENDED'] as const) {
+      const paused = {
+        turnState: turnStateOfWord(outage === 'FAILED' ? RunStatus.FAILED : outage === 'PENDING' ? RunStatus.PENDING : RunStatus.AWAITING_INPUT),
+        finishedAt: outage === 'FAILED' ? new Date() : null,
+        lastTurnOutcome: outage === 'FAILED' ? 'FAILED' : null,
+        retryAt: outage === 'RETRY' ? new Date(Date.now() + 3_600_000) : null,
+        completedAt: outage === 'ENDED' ? new Date() : null,
+      };
+      const back = await filedRun(`return outage ${outage}`);
+      const requestId = await declare(back, 'Done.');
+      await handOut(back.reviewer);
+      await db.session.update({ where: { id: back.sessionId }, data: paused });
+      const call = runnerDoor.returnToRun(runner, back.taskId, back.reviewer, {
+        requestId, reason: 'Fix the migration.', problems: [{ text: 'missing column' }],
+      });
+      if (outage === 'ENDED') {
+        assert.equal((await refusedWith(call, ConflictException)).code, 'CONFIRMATION_RETURN_RUN_ENDED');
+        assert.equal((await turnsKeyed(back.sessionId, RETURN_PREFIX)).length, 0);
+      } else {
+        const returned = await call;
+        assert.equal(returned.state, 'RETURNED');
+        assert.equal(await waitingOn(back.sessionId), 0, 'an outage does not ask the owner');
+        assert.equal((await db.task.findUniqueOrThrow({ where: { id: back.taskId } })).status, 'OPEN');
+        await recover(back.sessionId, `${RETURN_PREFIX}${returned.recordId}`);
+      }
+
+      const reviewed = await filedRun(`answers outage ${outage}`);
+      const reviewedRequest = await declare(reviewed, 'Done.');
+      await handOut(reviewed.reviewer);
+      const record = await runnerDoor.review(runner, reviewed.taskId, reviewed.reviewer, reviewInput(reviewedRequest));
+      await db.session.update({ where: { id: reviewed.reviewer }, data: paused });
+      const decision = await userDoor.decide(owner, reviewed.taskId, undefined, decide({
+        decision: 'CONFIRM', requestId: reviewedRequest, reviewRecordId: record.recordId,
+        answers: [{ key: 'n1', option: 0 }],
+      }));
+      const key = `owner-confirmation-answers:v1:${decision.id}`;
+      if (outage === 'ENDED') {
+        await reviews.deliverOwedTo(reviewed.reviewer);
+        assert.equal((await turnsKeyed(reviewed.reviewer, key)).length, 0);
+      } else {
+        assert.equal((await db.task.findUniqueOrThrow({ where: { id: reviewed.taskId } })).status, 'DONE');
+        await recover(reviewed.reviewer, key);
+      }
+    }
+
+    async function recover(sessionId: string, key: string) {
+      const before = await turnsKeyed(sessionId, key);
+      if (before.length) assert.equal(before[0].deliveredAt, null);
+      const retry = (await db.session.findUniqueOrThrow({ where: { id: sessionId } })).retryAt;
+      await reviews.deliverOwedTo(sessionId);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).retryAt?.getTime(), retry?.getTime());
+      await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: null, retryAt: null } });
+      await Promise.all([reviews.deliverOwedTo(sessionId), reviews.deliverOwedTo()]);
+      const [first] = await turnsKeyed(sessionId, key);
+      assert.ok(first);
+      assert.equal((await turnsKeyed(sessionId, key)).length, 1);
+      await db.conversationTurn.update({ where: { id: first.id }, data: { status: 'ANSWERED', answeredAt: new Date(), deliveredAt: null } });
+      await Promise.all([reviews.deliverOwedTo(), reviews.deliverOwedTo(sessionId)]);
+      const turns = await turnsKeyed(sessionId, key);
+      assert.equal(turns.length, 2, 'exactly one replacement for the unread drained turn');
+      assert.equal(turns[1].clientTurnId, `${key}:retry:${first.id}`);
+      await db.conversationTurn.update({ where: { id: turns[1].id }, data: { status: 'ANSWERED', deliveredAt: new Date(), answeredAt: new Date() } });
+      await reviews.deliverOwedTo(sessionId);
+      assert.equal((await turnsKeyed(sessionId, key)).length, 2, 'a read turn is never sent again');
+    }
+  });
+
   // (14) -----------------------------------------------------------------------------------------
   await t.test('(14) the reviewer returns it to the run: the run is told, the owner is not asked (B3, B5, B7, B8)', async () => {
     const back = await filedRun('returned by its reviewer');
@@ -1200,7 +1272,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
     // A coordinator paused for its spend does not send work back: the card goes to the owner instead.
     const pausingCoordinator = await conversation('a coordinator paused mid-review');
-    const pausing = await project('paused before the return', { coordinatorEnabled: true, coordinatorSessionId: pausingCoordinator });
+    const pausing = await project('paused before the return', { coordinatorSessionId: pausingCoordinator });
     const pausingRun = await runOf('returned while paused', { projectId: pausing, creatorSessionId: pausingCoordinator });
     const pausingRequest = await declare(pausingRun, 'Done.');
     await db.projectFuseEpisode.create({
@@ -1217,16 +1289,6 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     }), ConflictException);
     assert.deepEqual([body.code, body.requiredAction], ['PROJECT_FUSE_PAUSED', 'RECORD_A_REVIEW_FOR_THE_OWNER']);
 
-    const offCoordinator = await conversation('a coordinator about to be switched off');
-    const off = await project('switched off before the return', { coordinatorEnabled: true, coordinatorSessionId: offCoordinator });
-    const offRun = await runOf('returned after the switch', { projectId: off, creatorSessionId: offCoordinator });
-    const offRequest = await declare(offRun, 'Done.');
-    await db.project.update({ where: { id: off }, data: { coordinatorEnabled: false } });
-    await handOut(offCoordinator);
-    body = await refusedWith(runnerDoor.returnToRun(runner, offRun.taskId, offCoordinator, {
-      requestId: offRequest, reason: 'Fix it.', problems: [{ text: 'broken' }],
-    }), ConflictException);
-    assert.equal(body.code, 'COORDINATOR_DISABLED');
   });
 
   // (15) -----------------------------------------------------------------------------------------

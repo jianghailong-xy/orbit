@@ -23,7 +23,7 @@ import { TerminalRoute } from '../auth/terminal-credentials';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { FileUploadCleanupInterceptor } from '../files/file-upload-cleanup.interceptor';
 import { FILE_UPLOAD_STORAGE, type FileUpload } from '../files/file-upload-storage';
-import { streamable, type FileView, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
+import { streamable, type FileView, type FolderView, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
 import { AttachmentsService } from './attachments.service';
 import { MAX_UPLOAD_BYTES } from './attachments.media';
 
@@ -37,13 +37,14 @@ export class AttachmentsController {
   // multipart also avoids base64's ~33% inflation. The file streams to a temporary file on disk
   // and is hashed on the way (FILE_UPLOAD_STORAGE), never held in memory whole; `limits.fileSize`
   // bounds what it may write, and FileUploadCleanupInterceptor removes it however the request ends.
+  // `defParamCharset: 'utf8'`: a browser sends the file name as raw UTF-8, which busboy otherwise reads as Latin-1.
   @PatScope('tasks:write', { workspaceConfinable: false })
   // A terminal attaches a file to a session on its own machine, and to nothing else (no task inputs).
   @TerminalRoute('SESSION_UPLOAD')
   @Post()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   upload(
     @CurrentUser() user: AuthUser,
@@ -76,7 +77,7 @@ export class AttachmentsController {
     return this.attachments.usage(user.userId);
   }
 
-  // The files one row of Settings → Storage counts (docs/orbit-files-design.md §2.10). Ahead of `:id`, as `usage` is.
+  // The files one row of Settings → Storage counts (docs/drive-design.md §2.10). Ahead of `:id`, as `usage` is.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/projects/:id/files')
   projectFiles(
@@ -127,7 +128,7 @@ export class AttachmentsController {
     return this.attachments.deleteEverywhere(user.userId, id);
   }
 
-  // A pin keeps a file past its date (docs/orbit-files-design.md §2.8), and brings an expired one back while its bytes remain.
+  // A pin keeps a file past its date (docs/drive-design.md §2.8), and brings an expired one back while its bytes remain.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Put(':id/pin')
   pin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
@@ -138,6 +139,13 @@ export class AttachmentsController {
   @Delete(':id/pin')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
     return this.attachments.setPinned(user.userId, id, false);
+  }
+
+  // Whether a link to a file opens a folder, and what is in it: a transcript draws a folder bundle's pictures.
+  @PatScope('tasks:read', { workspaceConfinable: false })
+  @Get(':id/folder')
+  folder(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ folder: FolderView | null }> {
+    return this.attachments.folderForOwner(user.userId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })

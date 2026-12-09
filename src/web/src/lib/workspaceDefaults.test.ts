@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AgentProvider, type RunnerModelCatalog } from '@orbit/shared';
 import {
-  clampPermissionModeForModel,
+  clampPermissionModeForEngine,
   CLAUDE_EFFORT_OPTIONS,
   CODEX_EFFORT_OPTIONS,
   contextWindowFor,
@@ -135,10 +135,10 @@ describe('Claude model capabilities', () => {
     expect(supportsAuto('gpt-5.6-sol', CODEX, 'codex')).toBe(true);
   });
 
-  it('clamps Auto when the effective Runtime default cannot run it', () => {
-    expect(clampPermissionModeForModel('auto', 'claude-haiku-4-5', CLAUDE, 'claude')).toBe('default');
-    expect(clampPermissionModeForModel('auto', 'claude-opus-5', CLAUDE, 'claude')).toBe('auto');
-    expect(clampPermissionModeForModel('plan', 'claude-haiku-4-5', CLAUDE, 'claude')).toBe('plan');
+  it('sends the intent as picked on Claude Code, a model with no Auto included', () => {
+    expect(supportsAuto('claude-haiku-4-5', CLAUDE, 'claude')).toBe(false);
+    expect(clampPermissionModeForEngine('auto', CLAUDE)).toBe('auto');
+    expect(clampPermissionModeForEngine('plan', CLAUDE)).toBe('plan');
   });
 
   it('takes Auto from the assigned runner’s catalog rather than a list in the repo', () => {
@@ -152,14 +152,8 @@ describe('Claude model capabilities', () => {
       ],
     };
     expect(supportsAuto('claude-opus-5-5', CLAUDE, 'claude', null, catalog)).toBe(true);
-    expect(clampPermissionModeForModel('auto', 'claude-opus-5-5', CLAUDE, 'claude', null, catalog)).toBe(
-      'auto',
-    );
     // And a row that withholds Auto wins over the fallback list, which still lists Opus 5.
     expect(supportsAuto('claude-opus-5', CLAUDE, 'claude', null, catalog)).toBe(false);
-    expect(clampPermissionModeForModel('auto', 'claude-opus-5', CLAUDE, 'claude', null, catalog)).toBe(
-      'default',
-    );
     // A model the runner has not reported keeps the fallback answer — silence is not "no".
     expect(supportsAuto('claude-sonnet-5', CLAUDE, 'claude', null, catalog)).toBe(true);
   });
@@ -253,7 +247,7 @@ describe('effort, permission and Auto by the engine, never the provider’s slug
     expect(permissionModeSupported('plan', DSH)).toBe(false);
     expect(permissionModeSupported('auto', DSH)).toBe(true);
     expect(permissionModeSupported('plan', CLAUDE)).toBe(true);
-    expect(clampPermissionModeForModel('plan', 'acp-pro', DSH, 'deepseek', configured, catalog)).toBe('default');
+    expect(clampPermissionModeForEngine('plan', DSH)).toBe('default');
   });
 
   it('leaves Auto to a key’s own model space on Claude Code', () => {
@@ -538,8 +532,8 @@ describe('Retired models', () => {
       'anthropic/claude-sonnet-4',
     );
     expect(livePinnedModel('claude-opus-5', OPENCODE, 'anthropic', catalog, byok)).toBe('claude-opus-5');
-    // A blank model is OpenCode's "you pick" sentinel, not a stale id.
-    expect(livePinnedModel('', OPENCODE, 'opencode', catalog)).toBe('');
+    // A blank model on OpenCode's own config is shown as the model dispatch runs it on (the default).
+    expect(livePinnedModel('', OPENCODE, 'opencode', catalog)).toBeUndefined();
   });
 
   it('falls through a retired session pin AND a retired workspace pin to the current default', () => {
@@ -566,22 +560,28 @@ describe('OpenCode defaults', () => {
     ],
   };
 
-  it('is a distinct engine whose empty default never falls back to Claude', () => {
-    expect(defaultModelFor(OPENCODE, 'opencode', catalog)).toBe('');
-    expect(modelOptionsFor(OPENCODE, 'opencode')).toEqual([{ value: '', label: 'Managed by OpenCode' }]);
+  it('is a distinct engine whose default is a named model, never Claude\'s and never blank', () => {
+    expect(defaultModelFor(OPENCODE, 'opencode', catalog)).toBe('anthropic/claude-sonnet-4');
+    // No catalogue yet: the free trial's default, pinned (board docs/mocks/free-model-trial/03-opencode-picker.png).
+    expect(defaultModelFor(OPENCODE, 'opencode')).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(modelOptionsFor(OPENCODE, 'opencode').map((option) => option.value)).toEqual(['opencode/deepseek-v4.1-flash-free']);
     expect(modelOptionsFor(OPENCODE, 'opencode', catalog)).toEqual([
-      { value: '', label: 'Managed by OpenCode' },
-      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
+      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'own' },
     ]);
     expect(supportsAuto('', OPENCODE, 'opencode')).toBe(true);
     expect(supportsAuto('anthropic/claude-sonnet-4', OPENCODE, 'opencode')).toBe(true);
   });
 
-  it('resolves a null session model through its workspace while preserving an explicit empty value', () => {
+  it('resolves a null session model through its workspace, and a blank one to the model dispatch runs it on', () => {
     expect(effectiveSessionModel(OPENCODE, 'opencode', null, 'anthropic/claude-sonnet-4', catalog)).toBe(
       'anthropic/claude-sonnet-4',
     );
-    expect(effectiveSessionModel(OPENCODE, 'opencode', '', 'anthropic/claude-sonnet-4', catalog)).toBe('');
+    const free: RunnerModelCatalog = {
+      opencode: [{ value: 'opencode/deepseek-v4.1-flash-free', label: 'opencode · DeepSeek V4.1 Flash Free' }],
+    };
+    expect(effectiveSessionModel(OPENCODE, 'opencode', '', 'anthropic/claude-sonnet-4', free)).toBe(
+      'opencode/deepseek-v4.1-flash-free',
+    );
   });
 
   it('resolves a null session effort through its workspace while preserving an explicit empty value', () => {
@@ -863,7 +863,7 @@ describe('one DeepSeek key on each engine that runs it (contract §2.2)', () => 
     presetSlug: 'deepseek',
     models: [
       { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
-      { value: 'deepseek-flash', label: 'DeepSeek Flash' },
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
     ],
     defaultModel: 'deepseek-v4-pro',
     runsOnOpenCode: true,
@@ -881,7 +881,7 @@ describe('one DeepSeek key on each engine that runs it (contract §2.2)', () => 
   it('brings its own models to Claude Code and to OpenCode, bare — nothing names the key in a model any more', () => {
     const own = [
       { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
-      { value: 'deepseek-flash', label: 'DeepSeek Flash' },
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
     ];
     expect(modelOptionsFor(CLAUDE, 'deepseek', catalog, [deepseekKey])).toEqual(own);
     expect(modelOptionsFor(OPENCODE, 'deepseek', catalog, [deepseekKey])).toEqual(own);

@@ -46,6 +46,51 @@ extension WikiChatSeeChanges {
     }
 }
 
+/// Where a chat is docked, which decides its words, where its chats are read and made, what a message carries beside
+/// the words and which cards it draws (the web's `ChatOrigin`, board drive-chat 02): the Wiki, whose scope is a space,
+/// Drive, which has one scope (`DriveChatLogic.scope`), or the Scheduled page, which has one too
+/// (`ScheduledChatLogic.scope`, board scheduled-chat 01 part 4). The panel, the composer and the history are the same.
+enum ChatOrigin: Equatable {
+    case wiki
+    case drive
+    case scheduled
+
+    /// The words that differ by origin.
+    struct Copy {
+        let history: String
+        let noHistory: String
+        /// A new chat's empty state; Drive's panel has none (its examples alone, board drive-chat 03 ②).
+        let emptyHint: String?
+        let emptyNote: String?
+        let placeholder: String
+        /// Runs in's question, and what stands where nothing can run a new chat: the Wiki's, unless an origin says its own
+        /// (the Scheduled chat's, docs/scheduled-chat-design.md §5).
+        var chooseWorkspace: String = WikiChatCopy.chooseWorkspace
+        var noWorkspace: String = WikiChatCopy.noWorktree
+        /// Under a new chat's empty state while its box is empty (the Scheduled chat's opening, §4.1).
+        var examples: [String] = []
+        /// After the examples: what applies at once and what needs Allow (the Scheduled chat's opening, §4.1).
+        var closing: String = ""
+    }
+
+    var copy: Copy {
+        switch self {
+        case .wiki:
+            return Copy(history: WikiChatCopy.history, noHistory: WikiChatCopy.noHistory, emptyHint: WikiChatCopy.emptyHint,
+                        emptyNote: WikiChatCopy.emptyNote, placeholder: WikiChatCopy.placeholder)
+        case .drive:
+            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: nil,
+                        emptyNote: nil, placeholder: DriveChatCopy.placeholder)
+        case .scheduled:
+            // The opening's own words come from the server (`WikiChatModel.copy`); these stand until it is read.
+            return Copy(history: ScheduledChatCopy.history, noHistory: ScheduledChatCopy.noHistory, emptyHint: "",
+                        emptyNote: "", placeholder: ScheduledChatCopy.placeholder,
+                        chooseWorkspace: ScheduledChatCopy.chooseWorkspace, noWorkspace: ScheduledChatCopy.noWorkspace,
+                        examples: [])
+        }
+    }
+}
+
 /// The wiki chat on iOS and macOS (docs/wiki-chat-design.md §9, board 42 ⑤): the space's chats and the round button's
 /// counts, the chat the panel shows and its attachments, the cards a chat's transcript draws, and the owner's presses
 /// on them. Owned by `AppModel` beside `WikiModel`. Refetched rather than patched: `wiki.changed` names a space and
@@ -104,13 +149,65 @@ final class WikiChatModel {
     /// The history the title opens over the whole panel (board 45 ④), nil while the chat shows.
     var history: WikiChatHistory?
 
+    /// Where this chat is docked: the Wiki's spaces, or Drive.
+    let origin: ChatOrigin
+
+    // Drive's own (board drive-chat 02): its chats read as the server answered, where a new chat may run, each chat's
+    // change groups and overwrite questions, the green check, and the account the device keeps ✕ and the seen marks for.
+    /// `GET /drive/chats`, as answered.
+    private(set) var driveRead: DriveChatList?
+    /// A chat's change groups, by the storage key of its session id.
+    private(set) var driveGroups: [String: [DriveChatChangeGroup]] = [:]
+    /// A chat's overwrite questions, by the storage key of its session id.
+    private(set) var driveQuestions: [String: [DriveChatQuestion]] = [:]
+    /// A chat's work finished while the panel was closed: the button's green check until it is pressed.
+    private(set) var driveUpdated = false
+    /// The signed-in account: ✕ and the seen marks are kept per account on this device.
+    var account: String?
+    /// The mark keys the owner has seen (`DriveChatLogic.remember`), read from this device.
+    private(set) var seenMarks: [String] = []
+    /// Mark keys shown in each open folder during the current visit, persisted to storage without hiding them until left.
+    @ObservationIgnored private var shownMarks: [String: [String]] = [:]
+    /// The window's width where the panel is a Mac's column: at 1760 or wider a file's details stand beside the chat,
+    /// narrower they overlay the list (board drive-chat 02 ③).
+    var windowWidth: CGFloat = 0
+
+    // Scheduled's own (board scheduled-chat 01 part 4, docs/scheduled-chat-design.md §3-§5): the opening and the
+    // account's open chat as `GET /schedules/chat` answered, the page chats of the Open list, the cards waiting in them,
+    // and the page's workspace filter, which a message carries and Runs in starts on.
+    /// `GET /schedules/chat`, as answered.
+    private(set) var scheduledRead: SchedulePageChatResponse?
+    /// The Open list's page chats (`chatOrigin == SCHEDULE_CHAT`), as the host hands them over.
+    private(set) var scheduledSessions: [Session] = []
+    /// The schedule cards waiting on the owner in each open page chat, by the storage key of its session id.
+    private(set) var scheduledWaiting: [String: Int] = [:]
+    /// The Scheduled page's workspace filter.
+    private(set) var scheduledFilter: String?
+    /// On a Mac under 1200 points the chat slides over the inspector instead of standing beside it (design §6).
+    var scheduledOverlay = false
+    /// The owner's workspaces, which Runs in offers beside the server's default (the host lists them).
+    private(set) var workspaceChoices: [WikiChatWorkspace] = []
+
     private let api: APIClient
     @ObservationIgnored private var nudgeTask: Task<Void, Never>?
     /// The cards on screen, by how many views show each: what a nudge re-reads beyond the open chat's.
     @ObservationIgnored private var cardsOnScreen: [String: Int] = [:]
 
-    init(baseURL: URL, tokenStore: TokenStore) {
-        api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    init(baseURL: URL, tokenStore: TokenStore, origin: ChatOrigin = .wiki, session: URLSession = .orbitREST) {
+        api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
+        self.origin = origin
+    }
+
+    /// The words this chat says where they differ by origin.
+    var copy: ChatOrigin.Copy {
+        guard origin == .scheduled, let opening = scheduledRead?.opening else { return origin.copy }
+        // Orbit's opening (§4.1): the counts and the next run, then the examples, then what applies at once.
+        let base = origin.copy
+        return ChatOrigin.Copy(history: base.history, noHistory: base.noHistory,
+                               emptyHint: [opening.summary, opening.nextText].compactMap { $0 }.joined(separator: " "),
+                               emptyNote: opening.examplesLead, placeholder: base.placeholder,
+                               chooseWorkspace: base.chooseWorkspace, noWorkspace: base.noWorkspace,
+                               examples: opening.examples, closing: opening.closing)
     }
 
     // MARK: what is read off the server
@@ -124,9 +221,14 @@ final class WikiChatModel {
         spaceID.flatMap { lists[$0] }
     }
 
-    /// The round button's look, from the space's chats read; at rest before it is read.
+    /// The round button's look, from the space's chats read; at rest before it is read. Drive's counts the held groups
+    /// and the open questions beside the approvals, and its check is the drive's (`driveChatFab`).
     func fab(_ spaceID: String?) -> WikiChatLogic.FabLook {
-        WikiChatLogic.fab(list(spaceID)?.fab)
+        guard origin == .drive else { return WikiChatLogic.fab(list(spaceID)?.fab) }
+        guard let read = driveRead else { return DriveChatLogic.fab(nil) }
+        let waiting = DriveChatLogic.needYou(groups: driveGroups.values.flatMap { $0 }, questions: driveQuestions.values.flatMap { $0 })
+        return DriveChatLogic.fab(WikiChatFabCounts(needsYou: read.fab.needsYou + waiting, working: read.fab.working,
+                                                    updated: driveUpdated ? 1 : 0))
     }
 
     func card(_ id: String) -> WikiChatDraftView? {
@@ -148,7 +250,7 @@ final class WikiChatModel {
     /// over the page once the chat is folded away (board 42 ⑤, third phone).
     var updatedCard: WikiChatDraftView? {
         cards.values
-            .filter { $0.state == .applied && $0.rewrite?.result == .updated && $0.rewrite?.seen == false }
+            .filter { ($0.state == .applied || $0.state == .rewritten) && $0.rewrite?.result == .updated && $0.rewrite?.seen == false }
             .max { ($0.rewrite?.settledAt ?? "") < ($1.rewrite?.settledAt ?? "") }
     }
 
@@ -160,7 +262,8 @@ final class WikiChatModel {
 
     /// The composer's placeholder: a chat with an open card is asked what to change in it (board 42 ②).
     var placeholder: String {
-        openChatCards.contains { $0.state == .draft || $0.state == .changed }
+        guard origin == .wiki else { return copy.placeholder }
+        return openChatCards.contains { $0.state == .draft || $0.state == .changed }
             ? WikiChatCopy.placeholderDraft : WikiChatCopy.placeholder
     }
 
@@ -169,6 +272,8 @@ final class WikiChatModel {
     /// The space's chats, the button's counts and where a new chat runs. A server without chats (404) leaves the
     /// button at rest.
     func load(spaceID: String) async {
+        if origin == .drive { return await loadDrive() }
+        if origin == .scheduled { return await loadScheduled() }
         guard let read = try? await api.wikiChats(spaceID: spaceID) else { return }
         if lists[spaceID] != read { lists[spaceID] = read }
         // The button says a rewrite came out updated: read the chats that hold cards until the card is found.
@@ -182,6 +287,9 @@ final class WikiChatModel {
 
     /// Every card of a chat.
     func loadCards(chat sessionID: String) async {
+        if origin == .drive { return await loadDriveCards(chat: sessionID) }
+        // A page chat's cards and change lines are its console's own (`ConsoleModel.refreshScheduleCards`).
+        if origin == .scheduled { return }
         guard sessionID != WikiChatLogic.newChat,
               let read = try? await api.wikiChatDrafts(sessionID: sessionID) else { return }
         var ids: [String] = []
@@ -251,7 +359,16 @@ final class WikiChatModel {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self else { return }
             self.nudgeTask = nil
-            await self.reloadLoaded()
+            // Hidden since it was asked: owed, one read when the app is shown (§4 R3).
+            if origin == .scheduled {
+                VisibilityGate.app.read("scheduled-chat.loaded") { [weak self] in
+                    Task { await self?.reloadLoaded() }
+                }
+                return
+            }
+            VisibilityGate.app.read(origin == .drive ? "drive-chat.loaded" : "wiki-chat.loaded") { [weak self] in
+                Task { await self?.reloadLoaded() }
+            }
         }
     }
 
@@ -283,10 +400,18 @@ final class WikiChatModel {
         setHiddenByOwner(spaceID, false)
         openedByDefault = false
         enter(spaceID: spaceID)
-        chat = WikiChatLogic.toOpen(list(spaceID)?.chats)
+        chat = toOpen(list(spaceID)?.chats)
         focusCard = nil
         presented = true
+        // The button has seen what finished while the panel was closed.
+        driveUpdated = false
         Task { await focusFirstCardThatNeedsYou() }
+    }
+
+    /// Which chat the panel opens on: Drive's leaves a completed chat be (`driveChatToOpen`).
+    private func toOpen(_ chats: [WikiChatRow]?) -> String {
+        if origin == .scheduled { return ScheduledChatLogic.toOpen(chats, openID: scheduledRead?.sessionId) }
+        return origin == .drive ? DriveChatLogic.toOpen(chats) : WikiChatLogic.toOpen(chats)
     }
 
     /// Open the panel on the chat holding `card` — the floating line's press, Activity's banner.
@@ -311,10 +436,26 @@ final class WikiChatModel {
     private static let hiddenKey = "orbit.wikiChat.hidden"
 
     func hiddenByOwner(_ spaceID: String) -> Bool {
-        (UserDefaults.standard.dictionary(forKey: Self.hiddenKey)?[PublicID.storageKey(spaceID)] as? Bool) == true
+        // Drive's ✕ is kept per account on this device (board drive-chat 02 ① note 5).
+        if origin == .drive { return account.map { UserDefaults.standard.bool(forKey: DriveChatLogic.closedKey(account: $0)) } ?? false }
+        // Scheduled keeps the opposite: whether it was left open, never open the first time (D3 A).
+        if origin == .scheduled { return !scheduledRemembered }
+        return (UserDefaults.standard.dictionary(forKey: Self.hiddenKey)?[PublicID.storageKey(spaceID)] as? Bool) == true
     }
 
     private func setHiddenByOwner(_ spaceID: String, _ hidden: Bool) {
+        if origin == .drive {
+            guard let account else { return }
+            if hidden { UserDefaults.standard.set(true, forKey: DriveChatLogic.closedKey(account: account)) }
+            else { UserDefaults.standard.removeObject(forKey: DriveChatLogic.closedKey(account: account)) }
+            return
+        }
+        if origin == .scheduled {
+            guard let account else { return }
+            if hidden { UserDefaults.standard.removeObject(forKey: ScheduledChatLogic.shownKey(account: account)) }
+            else { UserDefaults.standard.set(true, forKey: ScheduledChatLogic.shownKey(account: account)) }
+            return
+        }
         var all = UserDefaults.standard.dictionary(forKey: Self.hiddenKey) ?? [:]
         if hidden { all[PublicID.storageKey(spaceID)] = true } else { all.removeValue(forKey: PublicID.storageKey(spaceID)) }
         UserDefaults.standard.set(all, forKey: Self.hiddenKey)
@@ -331,6 +472,8 @@ final class WikiChatModel {
     /// unless the owner hid it (`WikiChatLogic.opensByDefault`). Called once the chats are read and whenever the
     /// width or the page changes; a panel already open is left as it is.
     func openByDefault(spaceID: String, settingsOnTop: Bool) {
+        // The Scheduled page never opens the chat by itself: it only shows it again where it was left open.
+        if origin == .scheduled { return restoreScheduled() }
         let fits = WikiChatLogic.opensByDefault(sheet: asSheet, settingsOnTop: settingsOnTop, hiddenByOwner: hiddenByOwner(spaceID))
         if presented {
             // Narrowed to a phone's width, or turned to Settings: a panel the page opened folds away with it.
@@ -341,7 +484,7 @@ final class WikiChatModel {
         // Widened again after a narrow window folded it: the same chat comes back. Otherwise the button's choice.
         let returning = openedByDefault && self.spaceID == spaceID
         enter(spaceID: spaceID)
-        if !returning { chat = WikiChatLogic.toOpen(read.chats) }
+        if !returning { chat = toOpen(read.chats) }
         focusCard = nil
         openedByDefault = true
         presented = true
@@ -386,6 +529,11 @@ final class WikiChatModel {
     private func focusFirstCardThatNeedsYou() async {
         guard chat != WikiChatLogic.newChat else { return }
         await loadCards(chat: chat)
+        if origin == .drive {
+            focusCard = driveCards(chat).first { $0.needsYou }?.id
+            return
+        }
+        if origin == .scheduled { return }
         focusCard = openChatCards.first { WikiChatLogic.cardNeedsYou($0.card) }.map { PublicID.storageKey($0.id) }
     }
 
@@ -414,7 +562,20 @@ final class WikiChatModel {
     func loadHistory(offset: Int = 0) async {
         guard let spaceID, let asked = history?.query else { return }
         history?.loading = true
-        let read = try? await api.wikiChats(spaceID: spaceID, q: asked, offset: offset)
+        let read: WikiChatList?
+        if origin == .scheduled {
+            // Open from the list the host keeps, Completed one page of the session list's (design §3).
+            let open = scheduledSessions
+            let fab = lists[spaceID]?.fab ?? WikiChatFabCounts()
+            read = (try? await api.listSessions(view: .completed)).map { completed in
+                WikiChatList(spaceId: spaceID, fab: fab,
+                             chats: ScheduledChatLogic.history(open: open, completed: completed, query: asked))
+            }
+        } else if origin == .drive {
+            read = (try? await api.driveChats(q: asked, offset: offset)).map(DriveChatLogic.hostList)
+        } else {
+            read = try? await api.wikiChats(spaceID: spaceID, q: asked, offset: offset)
+        }
         // A newer search, or the history closed, while this was read: drop it.
         guard history?.query == asked else { return }
         history?.loading = false
@@ -434,8 +595,8 @@ final class WikiChatModel {
         await act { try await self.api.renameSession(sessionID, title: title) }
     }
 
-    func completeChat(_ sessionID: String) async -> Error? {
-        await act { try await self.api.completeSession(sessionID) }
+    func completeChat(_ sessionID: String, withdrawPendingQuestions: Bool) async -> Error? {
+        await act { try await self.api.completeSession(sessionID, withdrawPendingQuestions: withdrawPendingQuestions) }
     }
 
     func trashChat(_ sessionID: String) async -> Error? {
@@ -480,7 +641,7 @@ final class WikiChatModel {
     func ask(_ request: WikiChatAskRequest, spaceID: String) {
         enter(spaceID: spaceID)
         if !presented {
-            if chat == WikiChatLogic.newChat { chat = WikiChatLogic.toOpen(list(spaceID)?.chats) }
+            if chat == WikiChatLogic.newChat { chat = toOpen(list(spaceID)?.chats) }
             presented = true
         }
         asking = request
@@ -492,6 +653,11 @@ final class WikiChatModel {
         asking = nil
     }
 
+    /// An example pressed (board drive-chat 02 ①): it fills the new chat's box and sends nothing.
+    func fillDraft(_ text: String) {
+        draftText = text
+    }
+
     /// The message went: what it carried stays with it, and the next starts with the page and no quote.
     func sent() {
         attachments = WikiChatLogic.attach(attachments, .sent)
@@ -499,7 +665,28 @@ final class WikiChatModel {
 
     /// What the message about to go carries (contract `chat.notes.wikiContext`).
     var context: WikiChatContext? {
-        WikiChatLogic.context(attachments)
+        origin == .wiki ? WikiChatLogic.context(attachments) : nil
+    }
+
+    /// What a Drive chat's message carries: the folder and the files its chips show (`driveChatContext`).
+    var driveContext: DriveChatContext? {
+        origin == .drive ? DriveChatLogic.context(attachments) : nil
+    }
+
+    /// What a Scheduled page chat's message carries: the page's workspace filter and the schedule chip
+    /// (`scheduledChatContext`).
+    var scheduleContext: SchedulePageChatContext? {
+        origin == .scheduled ? ScheduledChatLogic.context(filter: scheduledFilter, attachments: attachments) : nil
+    }
+
+    /// Drive: the files the chip names beside the folder (the selection, or the file open).
+    func files(_ files: WikiChatLogic.Files?) {
+        attachments = WikiChatLogic.attach(attachments, .files(files))
+    }
+
+    /// Scheduled: the schedule chip's ✕ (the selected row rides no further).
+    func crossFiles() {
+        attachments = WikiChatLogic.attach(attachments, .crossFiles)
     }
 
     // MARK: a new chat (contract `chat.create`)
@@ -512,19 +699,47 @@ final class WikiChatModel {
     /// Make the chat in `workspaceID` with the composer's first message — the owner's words, the page and the
     /// selection, the files and the toolbar's picks (`WikiChatLogic.createRequest`) — and show it. False when it was
     /// refused, which the panel says.
-    func create(spaceID: String, workspaceID: String, _ first: WikiChatLogic.FirstMessage) async -> Bool {
-        guard !creating, let request = WikiChatLogic.createRequest(
-            first, workspaceId: workspaceID, context: context, clientTurnId: UUID().uuidString.lowercased()) else { return false }
+    func create(spaceID: String, workspaceID: String?, _ first: WikiChatLogic.FirstMessage) async -> Bool {
+        guard !creating else { return false }
+        let turn = UUID().uuidString.lowercased()
+        let made: String
         creating = true
         defer { creating = false }
         do {
-            let made = try await api.createWikiChat(spaceID: spaceID, request)
+            if origin == .scheduled {
+                // The door takes the words and the workspace alone: the chat starts as any new session there (§4.3).
+                let words = first.words.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let workspaceID, !words.isEmpty else { return false }
+                made = try await api.openScheduledChat(workspaceID: workspaceID, text: words).sessionId
+            } else if origin == .drive {
+                // What is not shown is not sent: no chip shown goes as `noFolder` (`createDriveChat`).
+                guard let request = DriveChatLogic.createRequest(first, context: driveContext,
+                                                                 clientTurnId: turn) else { return false }
+                let answer = try await api.createDriveChat(request)
+                made = answer.sessionId
+                if let read = driveRead, let row = answer.chat {
+                    storeDrive(DriveChatList(workspace: answer.workspace ?? read.workspace, cloud: read.cloud,
+                                             fab: read.fab, chats: [row] + read.chats.filter { $0.sessionId != made },
+                                             more: read.more))
+                }
+            } else {
+                guard let workspaceID, let request = WikiChatLogic.createRequest(first, workspaceId: workspaceID, context: context,
+                                                                clientTurnId: turn) else { return false }
+                made = try await api.createWikiChat(spaceID: spaceID, request).sessionId
+            }
             sent()
             draftText = ""
             pickedWorkspace = nil
-            chat = made.sessionId
+            chat = made
             await load(spaceID: spaceID)
             return true
+        } catch APIError.http(let status, _) where origin == .drive && status == 409 {
+            refusal = nil
+            await loadDrive()
+            if DriveChatLogic.composerSeed(driveRead?.cloud) != nil {
+                refusal = WikiChatCopy.sendFailed
+            }
+            return false
         } catch {
             refusal = WikiChatCopy.sendFailed
             return false
@@ -574,6 +789,222 @@ final class WikiChatModel {
     func markSeen(_ card: WikiChatDraftView) {
         guard WikiChatLogic.needsSeen(card) else { return }
         Task { await press(card, .seen) }
+    }
+}
+
+// MARK: - Drive (board drive-chat 02; the web's driveChat.ts, driveChanges.ts, useDriveChanges.ts)
+
+extension WikiChatModel {
+    /// Where a new Scheduled chat may run besides the server's default: the owner's workspaces, as the host lists them.
+    /// Drive's chat runs on Orbit Cloud and lists none.
+    func setWorkspaceChoices(_ choices: [WikiChatWorkspace]) {
+        guard origin == .scheduled, choices != workspaceChoices else { return }
+        workspaceChoices = choices
+        storeScheduled()
+    }
+
+    private func storeDrive(_ read: DriveChatList) {
+        if driveRead != read { driveRead = read }
+        let host = DriveChatLogic.hostList(read)
+        if lists[DriveChatLogic.scope] != host { lists[DriveChatLogic.scope] = host }
+    }
+
+    /// `GET /drive/chats`, then the changes and questions of the open chats (the button's count and the marks). Work that
+    /// finished while the panel was closed lights the check.
+    fileprivate func loadDrive() async {
+        guard let read = try? await api.driveChats() else { return }
+        let wasWorking = driveRead?.fab.working ?? false
+        storeDrive(read)
+        if presented { driveUpdated = false } else if wasWorking && !read.fab.working { driveUpdated = true }
+        for row in read.chats.filter(\.open).prefix(DriveChatLogic.chatsRead) {
+            await loadDriveCards(chat: row.sessionId)
+        }
+    }
+
+    /// A chat's change groups and questions.
+    fileprivate func loadDriveCards(chat sessionID: String) async {
+        guard sessionID != WikiChatLogic.newChat else { return }
+        let key = PublicID.storageKey(sessionID)
+        if let groups = try? await api.driveChatGroups(sessionID: sessionID), driveGroups[key] != groups { driveGroups[key] = groups }
+        if let questions = try? await api.driveChatQuestions(sessionID: sessionID), driveQuestions[key] != questions {
+            driveQuestions[key] = questions
+        }
+    }
+
+    /// A chat's cards, oldest first, each with its turn.
+    func driveCards(_ sessionID: String) -> [DriveChatLogic.Card] {
+        let key = PublicID.storageKey(sessionID)
+        return DriveChatLogic.cards(groups: driveGroups[key] ?? [], questions: driveQuestions[key] ?? [])
+    }
+
+    func driveCard(_ id: String) -> DriveChatLogic.Card? {
+        driveCards(chat).first { $0.id == id }
+    }
+
+    /// Undo or Apply on a change card. What a press that did not go says stays in its card until the next press.
+    func press(_ group: DriveChatChangeGroup, apply: Bool) async {
+        let key = "group:\(group.id)"
+        guard !pressing.contains(key) else { return }
+        pressing.insert(key)
+        defer { pressing.remove(key) }
+        pressFailures[key] = nil
+        do {
+            let answer = try await api.pressDriveChatGroup(sessionID: group.sessionId, groupID: group.id, apply: apply)
+            let chatKey = PublicID.storageKey(group.sessionId)
+            driveGroups[chatKey] = (driveGroups[chatKey] ?? []).map { $0.id == answer.id ? answer : $0 }
+        } catch {
+            pressFailures[key] = WikiChatLogic.pressError(error)
+        }
+        await loadDrive()
+    }
+
+    /// Keep both or Replace on an overwrite card.
+    func answer(_ question: DriveChatQuestion, _ choice: DriveChatQuestion.Choice) async {
+        let key = "question:\(question.id)"
+        guard !pressing.contains(key) else { return }
+        pressing.insert(key)
+        defer { pressing.remove(key) }
+        pressFailures[key] = nil
+        do {
+            let answer = try await api.answerDriveChatQuestion(sessionID: question.sessionId, questionID: question.id, choice)
+            let chatKey = PublicID.storageKey(question.sessionId)
+            driveQuestions[chatKey] = (driveQuestions[chatKey] ?? []).map { $0.id == answer.id ? answer : $0 }
+        } catch {
+            pressFailures[key] = WikiChatLogic.pressError(error)
+        }
+        await loadDrive()
+    }
+
+    func pressFailed(card id: String) -> String? { pressFailures[id] }
+
+    // MARK: the marks (board ② ⑤)
+
+    /// The mark a row carries, shown once (and cleared right away if opened): what the open chats' made groups did to it.
+    func mark(_ entryID: String) -> DriveChatLogic.Mark? {
+        guard account != nil, let found = marks[PublicID.storageKey(entryID)], !seenMarks.contains(found.key) else { return nil }
+        return found.mark
+    }
+
+    /// Unseen mark keys among `entryIDs`, in order: changes whenever a new or updated mark appears in the folder.
+    func markedKeys(for entryIDs: [String]) -> [String] {
+        guard account != nil else { return [] }
+        let current = marks
+        return entryIDs.compactMap { id in
+            guard let found = current[PublicID.storageKey(id)], !seenMarks.contains(found.key) else { return nil }
+            return found.key
+        }
+    }
+
+    private var marks: [String: (mark: DriveChatLogic.Mark, key: String)] {
+        DriveChatLogic.marks(driveGroups.values.flatMap { $0 })
+    }
+
+    /// Rows a folder showed: persist their marks once so a return or relaunch does not show them again, while leaving
+    /// them visible for this visit.
+    func shown(in scope: String, keys: [String]) {
+        guard let account else { return }
+        let existing = shownMarks[scope] ?? []
+        let added = keys.filter { !seenMarks.contains($0) && !existing.contains($0) }
+        guard !added.isEmpty else { return }
+        shownMarks[scope] = DriveChatLogic.remember(added, in: existing)
+        let stored = UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: account)) ?? seenMarks
+        UserDefaults.standard.set(DriveChatLogic.remember(added, in: stored), forKey: DriveChatLogic.seenKey(account: account))
+    }
+
+    /// The owner left `scope`: the marks shown there are now seen in memory too.
+    func commitShown(in scope: String) {
+        guard let keys = shownMarks.removeValue(forKey: scope), !keys.isEmpty else { return }
+        seenMarks = DriveChatLogic.remember(keys, in: seenMarks)
+    }
+
+    /// A marked row was opened: its mark clears right away, on this device, for this account.
+    func opened(_ entryID: String) {
+        guard let found = marks[PublicID.storageKey(entryID)], !seenMarks.contains(found.key) else { return }
+        for scope in shownMarks.keys { shownMarks[scope]?.removeAll { $0 == found.key } }
+        seenMarks = DriveChatLogic.remember(found.key, in: seenMarks)
+        if let account {
+            let stored = UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: account)) ?? seenMarks
+            UserDefaults.standard.set(DriveChatLogic.remember(found.key, in: stored), forKey: DriveChatLogic.seenKey(account: account))
+        }
+    }
+
+    /// The account signed in: its ✕ and its seen marks.
+    func signedIn(_ account: String?) {
+        guard origin != .wiki, account != self.account else { return }
+        self.account = account
+        shownMarks = [:]
+        seenMarks = account.flatMap { UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: $0)) } ?? []
+    }
+}
+
+// MARK: - Scheduled (board scheduled-chat 01 part 4; the web's scheduledChat.ts and ScheduledChatPanel.tsx)
+
+extension WikiChatModel {
+    /// Whether the page chat was left open on this device for the signed-in account (D3 A: never the first time).
+    var scheduledRemembered: Bool {
+        account.map { UserDefaults.standard.bool(forKey: ScheduledChatLogic.shownKey(account: $0)) } ?? false
+    }
+
+    /// What the Scheduled page hands over: its Open list's sessions and its workspace filter.
+    func setScheduledPage(sessions: [Session], filter: String?) {
+        guard origin == .scheduled else { return }
+        let chats = sessions.filter(ScheduledChatLogic.isScheduledChat)
+        if chats != scheduledSessions { scheduledSessions = chats }
+        if filter != scheduledFilter { scheduledFilter = filter }
+        storeScheduled()
+    }
+
+    fileprivate func storeScheduled() {
+        let workspace = ScheduledChatLogic.defaultWorkspace(filter: scheduledFilter, choices: workspaceChoices)
+        let host = ScheduledChatLogic.hostList(sessions: scheduledSessions, workspace: workspace, choices: workspaceChoices,
+                                               waitingCards: scheduledWaiting.values.reduce(0, +))
+        if lists[ScheduledChatLogic.scope] != host { lists[ScheduledChatLogic.scope] = host }
+    }
+
+    /// `GET /schedules/chat` (the opening and the account's open chat), then the cards waiting in each open chat:
+    /// the button's amber count, read from the chats and never stored (design §3).
+    fileprivate func loadScheduled() async {
+        if let read = try? await api.scheduledChat(timezone: TimeZone.current.identifier), scheduledRead != read {
+            scheduledRead = read
+        }
+        var waiting: [String: Int] = [:]
+        for row in (lists[ScheduledChatLogic.scope]?.chats ?? []).prefix(DriveChatLogic.chatsRead) {
+            guard let cards = try? await api.sessionScheduleCards(sessionID: row.sessionId) else { continue }
+            waiting[PublicID.storageKey(row.sessionId)] = cards.cards.filter { $0.state == "PENDING" }.count
+        }
+        if waiting != scheduledWaiting { scheduledWaiting = waiting }
+        storeScheduled()
+    }
+
+    /// Where the chat is a column, the page shows it again if it was left open there; a sheet never opens by itself.
+    fileprivate func restoreScheduled() {
+        let scope = ScheduledChatLogic.scope
+        guard !presented, ScheduledChatLogic.opensOnPage(sheet: asSheet, remembered: scheduledRemembered) else { return }
+        if spaceID != scope { follow(spaceID: scope, page: nil) }
+        chat = toOpenScheduled()
+        focusCard = nil
+        presented = true
+    }
+
+    private func toOpenScheduled() -> String {
+        ScheduledChatLogic.toOpen(list(ScheduledChatLogic.scope)?.chats, openID: scheduledRead?.sessionId)
+    }
+
+    /// The toolbar's Chat button (board 4 ①): opens the chat — the one with a card waiting, else the open one, else a
+    /// new one — or, pressed while it is open, closes it. Open or closed is kept on this device.
+    func toggleScheduled() {
+        if presented { closeByOwner() } else { openFromButton(spaceID: ScheduledChatLogic.scope) }
+    }
+
+    /// The row selected in the list follows into the composer as its chip, until another is selected (§2.4).
+    func followSchedule(_ schedule: (id: String, title: String)?) {
+        follow(spaceID: ScheduledChatLogic.scope, page: nil)
+        files(schedule.map { ScheduledChatLogic.chip(scheduleID: $0.id, title: $0.title) })
+    }
+
+    /// ‹ Chat: the chat sheet comes back on the chat it showed.
+    func reopenScheduled() {
+        presented = true
     }
 }
 

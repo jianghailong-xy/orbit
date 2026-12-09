@@ -9,11 +9,15 @@ public enum RunnerPageCopy {
     public static let RUNNER_ENGINE_NO_PROVIDER_KEY = "no provider key found"
 
     public static func runnerOfflineLastSeen(when: String) -> String { "Offline · last seen \(when)" }
+    /// The country a machine's IP is in, first in the line under a machine page's title: `📍 Japan`.
+    public static func runnerLocation(place: String) -> String { "📍 \(place)" }
+    /// The same, when the check went through a proxy: the country is the proxy's, not the machine's.
+    public static func runnerLocationViaProxy(place: String) -> String { "📍 \(place) (via proxy)" }
     public static func runnerVersionTag(version: String) -> String { "v\(version)" }
     public static func runnerRunningOf(active: Int, max: Int) -> String { "\(active) of \(max) running" }
     public static func runnerSlots(active: Int, max: Int) -> String { "\(active)/\(max)" }
 
-    public static let RUNNER_ADD = "Add Runner"
+    public static let RUNNER_ADD = "Add a machine"
     public static let RUNNER_ADD_FOOTER =
         "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
 
@@ -26,6 +30,8 @@ public enum RunnerPageCopy {
     // MARK: Resources
 
     public static let RUNNER_RESOURCES = "Resources"
+    /// A managed runner that has not reported yet (preparing, waiting): its Resources and Engines say only this.
+    public static let MANAGED_RUNNER_NOT_REPORTED = "Available once the runner is ready."
     public static let RUNNER_RESOURCES_CPU = "CPU"
     public static let RUNNER_RESOURCES_MEMORY = "Memory"
     public static let RUNNER_RESOURCES_LIVE = "Live · every 30 s · last hour"
@@ -34,8 +40,6 @@ public enum RunnerPageCopy {
     public static let RUNNER_RESOURCES_UPDATE = "Update runner"
     public static let RUNNER_RESOURCES_NO_READING = "No reading yet"
     public static let RUNNER_RESOURCES_MEMORY_FULL = "Nearly full — new sessions may be slow to start."
-    /// A managed runner that has not reported yet: its Resources and Engines say only this.
-    public static let MANAGED_RUNNER_NOT_REPORTED = "Available once the runner is ready."
 
     /// The header of an offline machine's Resources: when its last reading came, as `ago` says it (`14m ago`).
     public static func runnerResourcesLastReading(ago: String) -> String { "Offline · last reading \(ago)" }
@@ -150,18 +154,51 @@ public enum RunnerPageCopy {
     }
     public static let RUNNER_VERSION_NOT_ROLLED_OUT = "not rolled out to it yet"
     /// A managed runner — the machine Orbit runs for the account — wherever its name is shown, unless the
-    /// owner renamed it. Its stored name (`orbit-managed`) is the server's, not a word for anyone to read.
+    /// owner renamed it. Its stored name (`orbit-managed` on a server before migration 1250) is the server's, not a word for anyone to read.
     public static let MANAGED_RUNNER_LABEL = "Orbit Cloud"
     /// A managed runner's version, when it reports none that is a release (its image is `managed-<sha>`).
     public static let MANAGED_RUNNER_KEPT_UP_TO_DATE = "Kept up to date by Orbit"
     /// About's Version note on a managed runner: Orbit rolls its image, so it neither updates itself nor needs to.
-    public static let MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit updates this machine for you."
+    public static let MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit moves it to each new build."
     public static let RUNNER_RUNS_AS_ROOT = "root"
     public static let RUNNER_RUNS_AS_REGULAR_USER = "regular user"
     public static let RUNNER_ROOT_NO_BYPASS =
         "Runs as root, so sessions here can’t use Bypass permissions."
     public static func runnerUpdatedFromTo(from: String, to: String) -> String { "\(from) → \(to)" }
     public static func runnerVersionUpdatingTo(version: String) -> String { "updating to \(version)" }
+
+    // MARK: Orbit Cloud's Update card (docs/managed-runner-update-now-design.md), the web's managed* sentences
+
+    /// About's Version on Orbit Cloud: the build it runs, with the day it was built when known.
+    public static func managedBuildLine(sha: String) -> String { "Build \(sha)" }
+    public static func managedBuildLineBuilt(sha: String, built: String) -> String { "Build \(sha) · \(built)" }
+    /// A build named by the day it was built: `the Nov 18 build`.
+    public static func managedBuildNamed(name: String) -> String { "the \(name) build" }
+    /// `build` is the build's name with its first letter capital: `The Nov 18 build`.
+    public static func managedUpdateAvailableTitle(build: String) -> String { "\(build) is available" }
+    /// Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip.
+    public static let MANAGED_UPDATE_ROW_LABEL = "Update"
+    public static let MANAGED_UPDATE_ROW_TITLE = "A new build is available"
+    public static let MANAGED_UPDATE_AVAILABLE_BODY =
+        "It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay."
+    public static func managedUpdateRestartingTitle(build: String) -> String { "Restarting on \(build)…" }
+    public static func managedUpdateUpdatedTitle(build: String) -> String { "Updated to \(build)" }
+    public static let MANAGED_UPDATE_TAG_UPDATED = "Updated"
+    public static func managedUpdateNowBodyNone(build: String) -> String {
+        "No turn is running. It restarts on \(build) — usually under a minute. Your files, sign-ins and sessions stay."
+    }
+    public static func managedUpdateNowBodyOne(build: String) -> String {
+        "It stops this turn and restarts on \(build) — usually under a minute. It then continues where it stopped, with a note that the update interrupted it."
+    }
+    public static func managedUpdateNowBodyMany(build: String) -> String {
+        "It stops these turns and restarts on \(build) — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it."
+    }
+    /// Below the turns: a new container ends background jobs and the services they started.
+    public static func managedUpdateNowJobs(jobs: Int, noun: String) -> String {
+        "\(jobs) \(noun) in these sessions stop, and so do the services they started. Waiting work starts once it is back."
+    }
+    public static let MANAGED_UPDATE_NOW_SERVICES =
+        "Services started in these sessions stop. Waiting work starts once it is back."
 
     // MARK: the Update card (docs/runner-update-drain-design.md, board 4)
 
@@ -273,6 +310,12 @@ public enum RunnerPageCopy {
     public static let RUNNER_REMOVE_FOOTER =
         "Removes it and its workspaces from your account. Register the machine again to add it back."
 
+    /// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and
+    /// Copy prompt are `WelcomeCopy`'s.
+    public static let RUNNER_ASK_AGENT = "Ask the agent on that machine"
+    public static let RUNNER_ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    public static let RUNNER_RUN_YOURSELF = "Or run the command yourself"
     public static let RUNNER_ADD_LEAD =
         "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the "
         + "machine is yours."
@@ -310,12 +353,28 @@ public enum RunnerPageCopy {
         "Approving gives it a new credential and the old one stops working; its workspaces and history "
         + "stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
 
+    // The request a register link opened, drawn as the web /enroll page draws it: its title, the
+    // lines under it, and the page a link past its ten minutes opens on.
+    public static let RUNNER_ENROLL_TITLE = "Approve this machine?"
+    public static let RUNNER_ENROLL_REREGISTER_TITLE = "Re-register this machine?"
+    public static let RUNNER_ENROLL_LEAD =
+        "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
+    public static let RUNNER_ENROLL_CODE_HINT = "It should match the code in your terminal."
+    public static let RUNNER_ENROLL_NOTE =
+        "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any "
+        + "time in Settings → Machines & models."
+    public static let RUNNER_ENROLL_EXPIRED = "This link has expired"
+    public static let RUNNER_ENROLL_EXPIRED_DETAIL =
+        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
+
     public static func runnerInstallCommandUnix(origin: String) -> String {
         "curl -fsSL \(origin)/install.sh | bash"
     }
     public static func runnerInstallCommandWindows(origin: String) -> String {
         "irm \(origin)/install.ps1 | iex"
     }
+    /// Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement.
+    public static let RUNNER_WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
 
     public static let RUNNER_LOGIN_CLAUDE = "Claude"
     public static let RUNNER_LOGIN_CODEX = "Codex"
@@ -463,6 +522,8 @@ public enum RunnerPageCopy {
     public static let AGENT_FIX_BUTTON = "Fix with an agent"
     /// In place of the button while that session is open; the link after it opens it.
     public static func agentFixFixing(workspace: String) -> String { "An agent is fixing this in \(workspace) · " }
+    /// A transcript's history row, after the agent it was handed to finished; the link opens it.
+    public static func agentFixFixed(workspace: String) -> String { "Fixed by an agent in \(workspace) · " }
     public static let AGENT_FIX_OPEN_SESSION = "Open session"
     /// Under the button on an Install failed panel: where the session would run.
     public static func agentFixStartsIn(workspace: String, engine: String) -> String {
@@ -472,6 +533,10 @@ public enum RunnerPageCopy {
     public static func agentFixSignInAbove(engine: String) -> String { " Sign in to \(engine) above to use this." }
     /// The same, after a signed-out reason on the web's Update engines report, which sits above its engine rows.
     public static func agentFixSignInBelow(engine: String) -> String { " Sign in to \(engine) below to use this." }
+    /// The same, after a signed-out reason in a transcript, which has no engine list of its own.
+    public static func agentFixSignInOnMachinePage(engine: String) -> String {
+        " Sign in to \(engine) on the machine page to use this."
+    }
     /// The head of what a press that didn't start a session says, before the server's own sentence.
     public static let AGENT_FIX_FAILED = "Couldn’t start the agent"
     /// The Needs Attention card's second action, beside Update Engines Now; `engine` is the CLI's own name.

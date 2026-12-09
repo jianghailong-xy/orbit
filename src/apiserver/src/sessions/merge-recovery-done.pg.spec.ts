@@ -25,7 +25,8 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { BadRequestException, HttpException } from '@nestjs/common';
-import { Prisma, PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import {
   type IntegrationCheckResult,
   type IntegrationJobCommand,
@@ -50,7 +51,7 @@ import {
   taskLanding,
   taskLandingSql,
 } from '../projects/project-criterion-landing';
-import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND } from '../projects/project-integration-job';
+import { INTEGRATION_JOB_CLAIM } from '../projects/project-integration-job';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
@@ -65,6 +66,7 @@ import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 import '../test-support/dequeue-under-lease';
+import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -85,7 +87,8 @@ const CHECK_MERGE = '6'.repeat(40);
 const CHECKED_TREE = '7'.repeat(40);
 const MERGE_COMMIT = '8'.repeat(40);
 
-const CAPABLE = [SESSION_MERGE_RECOVERY_V1, INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND];
+// From before promotion-automatic-land/v1: on this runner a clean check still leaves the merge into main to the owner.
+const CAPABLE = [SESSION_MERGE_RECOVERY_V1, INTEGRATION_JOB_CLAIM];
 /** The runner process that claims merges in this file. */
 const LEASE = randomUUID();
 
@@ -232,7 +235,7 @@ async function finishedSession(
     data: {
       id, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
       title: label, prompt: 'ship the feature', provider: 'claude', providerBuiltin: true,
-      dispatchOrigin: SessionDispatchOrigin.USER, status: RunStatus.SUCCEEDED, startedAt: new Date(Date.now() - 7_200_000),
+      dispatchOrigin: SessionDispatchOrigin.USER, turnState: null, startedAt: new Date(Date.now() - 7_200_000),
       finishedAt: new Date(Date.now() - 3_600_000), numTurns: 1, branch: `orbit/${label}-${id.slice(0, 8)}`,
       isolationStatus: 'worktree', ...row,
     },
@@ -289,14 +292,14 @@ async function refused(call: () => Promise<unknown>, message: RegExp) {
 
 interface ProjectWorld extends World { projectId: string }
 
-/** A project integrating on a project branch, in a repository its workspace has, the owner's Automatic off. */
+/** A project integrating on a project branch, in a repository its workspace has; its merge into main is the owner's. */
 async function projectWorld(s: Stack, label: string): Promise<ProjectWorld> {
   const w = await world(s.db, label);
   const projectId = randomUUID();
   await s.db.project.create({
     data: {
       id: projectId, ownerId: w.ownerId, title: `${label} project`, goal: 'a landing ends the recovery it makes stale',
-      coordinatorEnabled: false, coordinatorWorkspaceId: w.workspaceId,
+      coordinatorWorkspaceId: w.workspaceId,
     },
   });
   await s.db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -320,9 +323,9 @@ async function doneCodeTask(s: Stack, w: ProjectWorld, label: string): Promise<{
   await s.db.session.create({
     data: {
       id: sessionId, ownerId: w.ownerId, creatorId: w.ownerId, taskId: declared.id, workspaceId: w.workspaceId,
-      assignedRunnerId: w.runnerId, title, prompt: title, provider: 'claude', status: RunStatus.RUNNING,
+      assignedRunnerId: w.runnerId, title, prompt: title, provider: 'claude', turnState: 'IN_FLIGHT',
       dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true, startedAt: new Date(),
-      finishedAt: new Date(Date.now() - 60_000), branch: `orbit/${label}-${sessionId.slice(0, 8)}`,
+      branch: `orbit/${label}-${sessionId.slice(0, 8)}`,
       worktreeBranch: `orbit/${label}-${sessionId.slice(0, 8)}`, worktreeDirty: false, isolationStatus: 'worktree',
       baseSha: '0'.repeat(40),
     },
@@ -347,6 +350,19 @@ async function doneCodeTask(s: Stack, w: ProjectWorld, label: string): Promise<{
   });
   const task = await s.db.task.findUniqueOrThrow({ where: { id: declared.id }, select: { status: true } });
   assert.equal(task.status, TaskStatus.DONE, 'the acceptance command agreed');
+  // The DONE asks its idle work session to end (`endIdleWorkOfDoneTask`), and the runner's finalize is that end —
+  // in production within a second. Until then the session is ending, and a merge of it waits for the turn.
+  const ending = await s.db.session.findUniqueOrThrow({
+    where: { id: sessionId }, select: { cancelRequestedAt: true, ...WORD_SELECT, inboxLeaseOwner: true },
+  });
+  const { cancelRequestedAt, inboxLeaseOwner } = ending;
+  const status = wordOf(ending);
+  if (cancelRequestedAt && status === RunStatus.AWAITING_INPUT) {
+    await s.api.finalize({ id: w.runnerId }, sessionId, {
+      status: SharedRunStatus.SUCCEEDED, subtype: 'success', numTurns: 2, costUsd: 0,
+      ...(inboxLeaseOwner ? { leaseOwner: inboxLeaseOwner } : {}),
+    } as never);
+  }
   return { taskId: declared.id, sessionId };
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,23 @@ import (
 //   - life after `result`: result is only a turn boundary, so the process keeps running
 //     until stdin closes or the script says eof
 const fakeClaudeDirEnv = "ORBIT_FAKE_CLAUDE_DIR"
+
+// fakeClaudeExeDirFile is the file beside the fake claude.exe on Windows that names its recordings, as
+// fakeClaudeDirEnv does for the shim elsewhere.
+const fakeClaudeExeDirFile = "claude.fake-dir"
+
+// fakeClaudeExeDir is the recordings directory of this binary running as a fake claude.exe, "" when it is not one.
+func fakeClaudeExeDir() string {
+	exe, err := os.Executable()
+	if err != nil || !strings.EqualFold(filepath.Base(exe), "claude.exe") {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), fakeClaudeExeDirFile))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
 
 // testOrbitMCPEnv makes this test binary serve as `orbit mcp` (TestMain), so a real engine that starts the
 // orbit server a test's MCP config names gets the real one, with the real tool list.
@@ -61,6 +79,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
 	}
+	// This binary as a background job's keeper on Windows, which the runner starts as its own executable
+	// (background_job_keeper_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
+	}
+	// This binary as the host of a sign-in's terminal on Windows, which the runner starts as its own executable
+	// (pty_host_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == ptyHostCommand {
+		os.Exit(runPTYHost(os.Args[2:]))
+	}
 	// This binary as the read-only credential helper every network git command names by the runner's own
 	// executable (network_git.go), which under test is this one.
 	if len(os.Args) > 1 && os.Args[1] == gitCredentialReadOnlyCommand {
@@ -71,6 +99,9 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeCursorScopeProcess(mode))
 	}
 	if dir := os.Getenv(fakeClaudeDirEnv); dir != "" {
+		os.Exit(runFakeClaude(dir))
+	}
+	if dir := fakeClaudeExeDir(); dir != "" {
 		os.Exit(runFakeClaude(dir))
 	}
 	if dir := os.Getenv(fakeCodexDirEnv); dir != "" {
@@ -117,10 +148,21 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	clearCallingSession()
+	// The suite's many create fixtures predate D3 and say nothing of autoRunWhenReady; the processes above, which the
+	// eval's engines run as `orbit`, keep the refusal, and task_create_autorun_test.go turns it on where it is the subject.
+	autoRunDeclarationRequired = false
+	// A spawn under test would record its temp folder as trusted in the real ~/.claude.json or in the account
+	// CLAUDE_CONFIG_DIR names (claude_workspace_trust.go); claude_workspace_trust_test.go tests it on files of its own.
+	recordClaudeWorkspaceTrust = func([]string, string) error { return nil }
 	// The PATH the runner service runs with (resolveRunnerEnv): the engine installers' own
 	// directories, which a bare shell need not have. The probes of a real engine run in parallel,
 	// and a parallel test may not set PATH itself.
 	_ = os.Setenv("PATH", runnerEnginePath(userHome(), os.Getenv("PATH")))
+	// The temp area by the path the runner sees from inside it: macOS's /tmp and /var/folders are links
+	// into /private, which a launched engine's cwd reports and dsh's launch canonicalizes to.
+	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		_ = os.Setenv("TMPDIR", tmp)
+	}
 	os.Exit(m.Run())
 }
 
@@ -133,8 +175,8 @@ func TestMain(m *testing.M) {
 // a `!` shell inherits too, and which passes over the login the CLI tests save.
 var callingSessionEnv = []string{
 	"ORBIT_SESSION_ID", "ORBIT_AGENT_ID", "ORBIT_TASK_ID", envSpawnDepth, envMCPOrchestration,
-	envOrchestrationToken, envMCPPermissionPrompt, envWatches, envWiki, envScheduleRun, envScheduledCheckOnly, envBgSocket, envBgToken, envBgJobID,
-	envRunnerChild,
+	envOrchestrationToken, envMCPPermissionPrompt, envWatches, envWiki, envWorkflows, envScheduleRun, envScheduledCheckOnly, envBgSocket,
+	envBgToken, envBgJobID, envRunnerChild,
 }
 
 // suiteSessionClearedEnv marks a process tree the calling session was already cleared from. A test
@@ -192,6 +234,9 @@ type fakeStep struct {
 	// Omitted leaves the key out entirely, which is a real shape too: it is what a runner
 	// sees from a process that has emitted an init handshake with nothing in it to gate on.
 	Version string `json:"version,omitempty"`
+	// PermissionMode is the mode a system_init or system_status frame names (`permissionMode`): the mode
+	// the CLI settled on, which need not be the one it was spawned with. Omitted leaves the key out.
+	PermissionMode string `json:"permissionMode,omitempty"`
 	// RequestID of a control_request to emit, or of the control_response to await. Empty
 	// on an emitted control_response means "answer the last control_request awaited".
 	RequestID string                 `json:"requestId,omitempty"`
@@ -443,13 +488,20 @@ func fakeFrame(s fakeStep, sessionID, lastReqID, model string) (string, error) {
 		if s.Version != "" {
 			init["claude_code_version"] = s.Version
 		}
+		if s.PermissionMode != "" {
+			init["permissionMode"] = s.PermissionMode
+		}
 		return marshalFrame(init), nil
 	case "system_status":
 		subtype := s.Subtype
 		if subtype == "" {
 			subtype = "status"
 		}
-		return marshalFrame(map[string]interface{}{"type": "system", "subtype": subtype, "session_id": sessionID, "model": model}), nil
+		status := map[string]interface{}{"type": "system", "subtype": subtype, "session_id": sessionID, "model": model}
+		if s.PermissionMode != "" {
+			status["permissionMode"] = s.PermissionMode
+		}
+		return marshalFrame(status), nil
 	case "assistant":
 		return assistantFrame(sessionID, map[string]interface{}{"type": "text", "text": s.Text}), nil
 	case "text_delta":
@@ -629,6 +681,20 @@ func newFakeClaude(t *testing.T, steps ...fakeStep) *fakeClaude {
 	shim := "#!/bin/sh\n" + fakeClaudeDirEnv + "='" + rec + "' exec '" + self + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows runs no script as a program. The fake is this binary itself as claude.exe, and the file beside it
+		// names its recordings where the shim's variable does (fakeClaudeExeDir).
+		exe := filepath.Join(binDir, "claude.exe")
+		if err := os.Link(self, exe); err != nil {
+			data, readErr := os.ReadFile(self)
+			if readErr != nil || os.WriteFile(exe, data, 0o755) != nil {
+				t.Fatalf("could not put the fake claude.exe in place: %v", err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(binDir, fakeClaudeExeDirFile), []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return &fakeClaude{t: t, Dir: binDir, rec: rec}
 }

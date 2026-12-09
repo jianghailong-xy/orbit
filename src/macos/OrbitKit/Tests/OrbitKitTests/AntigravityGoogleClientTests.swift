@@ -27,12 +27,12 @@ final class AntigravityGoogleClientTests: XCTestCase {
                        "a Google sign-in is signed in, in the words Claude Code's and Codex's rows use")
         XCTAssertTrue(RunnerPageFormat.antigravityCanSignIn(runner))
         // The row carries the bucket closest to its limit; the engine page every bucket.
-        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity").map(\.groupLabel), ["3p-5h"])
+        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity", now: ISO8601DateFormatter().date(from: "2026-10-04T03:00:00Z")!).map(\.groupLabel), ["3p-5h"])
         let rows = RunnerPageFormat.accountWindows(runner, engine: "antigravity", account: "default")
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour"])
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "3p-5h"])
-        XCTAssertEqual(rows.map(\.percent), [72, 18])
-        XCTAssertTrue(rows.allSatisfy(\.remaining))
+        XCTAssertEqual(rows.map(\.percent), [28, 82])
+        XCTAssertFalse(rows.contains(where: \.remaining))
         XCTAssertEqual(rows.map { $0.window.resetsAt }, ["2026-10-09T03:00:00Z", "2026-10-04T08:00:00Z"])
     }
 
@@ -43,13 +43,16 @@ final class AntigravityGoogleClientTests: XCTestCase {
             XCTAssertTrue(RunnerPageFormat.antigravityCanSignIn(runner), state)
             XCTAssertEqual(EngineAuth.remedy(forProvider: "antigravity", googleLogin: runner.antigravity?.googleLogin), .signIn(.antigravity))
         }
-        for state in ["macos", "old"] {
+        // `older-server` is a Windows runner as a server from before the Windows sign-in still describes it
+        // (`unsupported_platform`): a runner an update fixes, like `old`.
+        for state in ["older-server", "old"] {
             let runner = try XCTUnwrap(data[state])
+            XCTAssertEqual(runner.antigravity?.googleLogin, .needsUpdate, state)
             XCTAssertFalse(RunnerPageFormat.antigravityCanSignIn(runner), state)
             XCTAssertEqual(EngineAuth.remedy(forProvider: "antigravity", googleLogin: runner.antigravity?.googleLogin), .connectGemini)
-            XCTAssertNotNil(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin))
+            XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Update this runner to sign in with Google.", state)
+            XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(runner.engines?.first), runner: runner)?.text, "Update runner", state)
         }
-        XCTAssertEqual(EngineAuth.antigravityLoginHint(.unsupportedPlatform), "Google sign-in is not supported on macOS runners yet. Use a Gemini API key.")
         XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(data["unknown"]?.engines?.first))?.text,
                        "Couldn’t check")
         XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(data["env-key"]?.engines?.first))?.text, "env key")
@@ -95,12 +98,12 @@ final class AntigravityGoogleClientTests: XCTestCase {
         }
     }
 
-    func testMacOSRunnerWithAnEnvironmentKeyKeepsTheKeyAndUnsupportedLoginHint() throws {
-        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"mac","name":"Mac runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],"antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"unsupported_platform"}}"#.utf8))
+    func testRunnerThatNeedsAnUpdateKeepsItsEnvironmentKeyAndTheUpdateHint() throws {
+        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"windows","name":"Windows runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],"antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"needs_update"}}"#.utf8))
         let health = try XCTUnwrap(RunnerPageFormat.engines(runner).first)
         XCTAssertEqual(RunnerPageFormat.engineStatus(health, runner: runner)?.text, "env key")
         XCTAssertFalse(RunnerPageFormat.antigravityCanSignIn(runner))
-        XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Google sign-in is not supported on macOS runners yet. Use a Gemini API key.")
+        XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Update this runner to sign in with Google.")
         XCTAssertTrue(RunnerPageFormat.engineWindows(runner, engine: "antigravity").isEmpty)
         let choice = try XCTUnwrap(SessionProviderChoices.providers(for: "antigravity", sources: ChoiceSources(configured: [], engines: runner.engines,
             antigravity: runner.antigravity)).first { $0.slug == "antigravity" })
@@ -123,10 +126,10 @@ final class AntigravityGoogleClientTests: XCTestCase {
     func testZeroRemainingIsSpentAndSignedOutHasNoQuota() throws {
         let snapshot = PlanUsageSnapshot(provider: "antigravity", buckets: [PlanUsageBucket(id: "3p-5h", window: "5h", remainingFraction: 0, resetTime: "2026-10-04T08:00:00Z")])
         let row = try XCTUnwrap(snapshot.rows.first)
-        XCTAssertEqual(row.percent, 0)
+        XCTAssertEqual(row.percent, 100)
         XCTAssertEqual(row.window.utilization, 100)
         XCTAssertTrue(row.nearLimit)
-        XCTAssertTrue(row.remaining)
+        XCTAssertFalse(row.remaining)
         let runner = try XCTUnwrap(fixtures()["expired"])
         XCTAssertTrue(RunnerPageFormat.engineWindows(runner, engine: "antigravity").isEmpty)
     }

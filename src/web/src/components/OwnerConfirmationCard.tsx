@@ -43,6 +43,8 @@ import {
   type ReviewChoices,
 } from './OwnerConfirmationReview';
 import { streamPoll } from '../lib/listBudget';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { MD } from './Transcript';
 
 /**
  * The card that asks the account owner whether an OWNER_CONFIRMED task is done.
@@ -475,6 +477,25 @@ export function whatTheRunReported(report: OwnerConfirmationReport | null, now?:
   return report ? `${WHAT_THE_RUN_REPORTED} · ${decisionReceiptTime(report.reportedAt, now)}` : WHAT_THE_RUN_REPORTED;
 }
 
+/** A Drive file or an upload an agent named by its bare id — `(orbit-drive:<id>)` in a sentence
+ *  rather than as a link — made the link it means, so the box draws the file instead of the id. An
+ *  id that is already a link's destination, or sits in code, is left as written. */
+export function linkBareOrbitIds(text: string): string {
+  return text.replace(
+    /(?<!\]\(\s*)(?<![\w`<[/:-])(orbit-(?:drive|document|attachment):[0-9A-Za-z-]+)/g,
+    '[]($1)',
+  );
+}
+
+/** A box's words as the Markdown they were written in, with the files they name drawn. */
+function OwnerConfirmationMarkdown({ text }: { text: string }): JSX.Element {
+  return (
+    <div className="owner-confirmation-value is-markdown">
+      <MD>{linkBareOrbitIds(text)}</MD>
+    </div>
+  );
+}
+
 /** The two things a person decides from, each in its own box. */
 function OwnerConfirmationBoxes({
   acceptanceCriteria,
@@ -510,26 +531,27 @@ function OwnerConfirmationBoxes({
           <div className="owner-confirmation-key">{WHAT_SETTLES_IT}</div>
         )}
         {items === null || criteriaOpen ? (
-          <div className="owner-confirmation-value">
-            {criteria === '' ? (
+          criteria === '' ? (
+            <div className="owner-confirmation-value">
               <span className="decision-ask-quiet">{OWNER_CONFIRMATION_NO_CRITERIA}</span>
-            ) : (
-              criteria
-            )}
-          </div>
+            </div>
+          ) : (
+            <OwnerConfirmationMarkdown text={acceptanceCriteria ?? ''} />
+          )
         ) : null}
       </div>
       <div className="owner-confirmation-box">
         <div className="owner-confirmation-key">{whatTheRunReported(report)}</div>
-        <div className="owner-confirmation-value">
-          {said === '' ? (
+        {said === '' ? (
+          <div className="owner-confirmation-value">
             <span className="decision-ask-quiet">{OWNER_CONFIRMATION_NO_REPORT}</span>
-          ) : long && !open ? (
-            `${said.slice(0, REPORT_CLAMP).trimEnd()}…`
-          ) : (
-            said
-          )}
-        </div>
+          </div>
+        ) : long && !open ? (
+          // Folded, a preview in plain lines; opened, the document with its files.
+          <div className="owner-confirmation-value">{`${said.slice(0, REPORT_CLAMP).trimEnd()}…`}</div>
+        ) : (
+          <OwnerConfirmationMarkdown text={report?.text ?? ''} />
+        )}
         {long && (
           <button
             type="button"
@@ -579,7 +601,9 @@ function OwnerConfirmationIfYouConfirm({
               ) : null}
             </div>
             {row.detail !== null ? (
-              <div className="owner-confirmation-if-detail" title={row.detail}>{row.detail}</div>
+              <Tooltip content={row.detail} truncatedOnly>
+                <div className="owner-confirmation-if-detail">{row.detail}</div>
+              </Tooltip>
             ) : null}
           </div>
         </div>
@@ -689,9 +713,11 @@ export function OwnerConfirmationCard({
     >
       <div className="approval-head decision-ask-head">
         <span className="evidence-decision-heading">{OWNER_CONFIRMATION_HEADING}</span>
-        <span className="criteria-provenance" title={OWNER_CONFIRMATION_AUTHORSHIP_TITLE}>
-          {PROVENANCE_LABEL}
-        </span>
+        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance">
+            {PROVENANCE_LABEL}
+          </span>
+        </Tooltip>
       </div>
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">
@@ -884,9 +910,11 @@ export function OwnerDecisionReceipt({
         <span className="evidence-decision-heading">
           {confirmed ? OWNER_CONFIRMED_HEADING : OWNER_SENT_BACK_HEADING}
         </span>
-        <span className="criteria-provenance" title={OWNER_CONFIRMATION_AUTHORSHIP_TITLE}>
-          {PROVENANCE_LABEL}
-        </span>
+        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance">
+            {PROVENANCE_LABEL}
+          </span>
+        </Tooltip>
       </div>
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">
@@ -941,9 +969,11 @@ export function ReviewerReturnRecord({
     >
       <div className="approval-head decision-ask-head">
         <span className="evidence-decision-heading">{OWNER_CONFIRMATION_HEADING}</span>
-        <span className="criteria-provenance" title={OWNER_CONFIRMATION_AUTHORSHIP_TITLE}>
-          {PROVENANCE_LABEL}
-        </span>
+        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance">
+            {PROVENANCE_LABEL}
+          </span>
+        </Tooltip>
       </div>
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">

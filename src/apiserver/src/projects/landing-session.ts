@@ -3,15 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import {
   Prisma,
-  RunStatus,
   SessionDispatchOrigin,
   SessionRunSource,
 } from '@prisma/client';
-import { uuidToBase62 } from '@orbit/shared';
+import { RunStatus, uuidToBase62 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { INTEGRATION_ITEM_KINDS } from './project-open-item';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
+import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { branchName } from './project-criterion-landing';
+import { candidateSettledAs, isTerminalCandidateState } from './landing-candidate';
 
 /**
  * The landing subject and the LANDING session it addresses
@@ -32,7 +34,7 @@ import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 
 const logger = new Logger('LandingSession');
 
-export type LandingSubject = 'TASK' | 'PROMOTION';
+export type LandingSubject = 'TASK' | 'PROMOTION' | 'CANDIDATE';
 
 export type LandingSettledAs =
   | 'LANDED'
@@ -57,6 +59,19 @@ const LANDED_JOB_STATES: ReadonlySet<string> = new Set(['LANDED', 'ALREADY_LANDE
 const SUCCESSFUL_SETTLEMENTS: ReadonlySet<LandingSettledAs> = new Set([
   'LANDED', 'ALREADY_LANDED', 'NOTHING_TO_LAND', 'MERGED',
 ]);
+
+/**
+ * The status a LANDING container is written with: AWAITING_INPUT while its subject is open, and once the landing
+ * settled SUCCEEDED for a settlement that reached the line and CANCELLED for any other. The two writers below write
+ * it with `finished_at`, and the detail a LANDING link answers with before its row exists
+ * (SessionsService.landingOnlyDetail) shows the status the row would have from it.
+ */
+export function landingContainerStatus(landing: { settledAt: Date | string | null; settledAs: string | null }): RunStatus {
+  if (landing.settledAt === null) return RunStatus.AWAITING_INPUT;
+  return landing.settledAs && SUCCESSFUL_SETTLEMENTS.has(landing.settledAs as LandingSettledAs)
+    ? RunStatus.SUCCEEDED
+    : RunStatus.CANCELLED;
+}
 
 /** What a database door needs, without dragging the Nest provider into the signature. */
 export type LandingDb = Pick<Prisma.TransactionClient, '$transaction'>;
@@ -166,6 +181,41 @@ export async function openPromotionRound(
 }
 
 /**
+ * Open a CANDIDATE landing container (Agent-First Landing §10.2, migration 2230).
+ *
+ * Each `ProjectLandingCandidate` owns its own `ProjectLanding` row (`subject = 'CANDIDATE'`,
+ * `taskId = null`, `promotionId = null`), pre-allocating `sessionId` inside the rank-60
+ * transaction so the LANDING container session is addressable immediately and settles strictly
+ * on terminal `ProjectLandingCandidate.state`.
+ */
+export async function openCandidateLanding(
+  tx: Prisma.TransactionClient,
+  input: { ownerId: string; projectId: string; codebaseId: string },
+): Promise<OpenedLanding> {
+  const previous = await tx.projectLanding.aggregate({
+    where: { subject: 'CANDIDATE', projectId: input.projectId, codebaseId: input.codebaseId },
+    _max: { episode: true },
+  });
+  const id = randomUUID();
+  const sessionId = randomUUID();
+  const created = await tx.projectLanding.create({
+    data: {
+      id,
+      projectId: input.projectId,
+      ownerId: input.ownerId,
+      codebaseId: input.codebaseId,
+      subject: 'CANDIDATE',
+      taskId: null,
+      promotionId: null,
+      episode: (previous._max.episode ?? 0) + 1,
+      sessionId,
+    },
+    select: { id: true, sessionId: true },
+  });
+  return { ...created, created: true };
+}
+
+/**
  * Undo a subject this same transaction opened when the attempt it was opened for was not written
  * (a duplicate idempotency key or the one-inflight landing index won a race). The row is invisible
  * to every other transaction until this one commits, so nothing can have attached to it.
@@ -238,24 +288,26 @@ export async function ensureLandingSession(
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { id: true, sessionId: true, claimGeneration: true },
         });
-    if (!job || job.claimGeneration === 0n) return null;
+    if (landing.subject !== 'CANDIDATE' && (!job || job.claimGeneration === 0n)) return null;
+    if (landing.subject === 'CANDIDATE' && (!job || job.claimGeneration === 0n)) {
+      const candidate = await tx.projectLandingCandidate.findFirst({
+        where: { landingId },
+        select: { id: true },
+      });
+      if (!candidate) return null;
+    }
 
     const title = await landingTitle(tx, landing);
-    const workspaceId = landing.subject === 'PROMOTION'
+    const workspaceId = landing.subject === 'PROMOTION' || landing.subject === 'CANDIDATE'
       ? (await tx.project.findFirst({
           where: { id: landing.projectId, ownerId: landing.ownerId },
           select: { coordinatorWorkspaceId: true },
         }))?.coordinatorWorkspaceId ?? null
-      : job.sessionId
+      : job?.sessionId
         ? (await tx.session.findFirst({ where: { id: job.sessionId }, select: { workspaceId: true } }))?.workspaceId ?? null
         : null;
 
     const settled = landing.settledAt !== null;
-    const status = settled
-      ? (landing.settledAs && SUCCESSFUL_SETTLEMENTS.has(landing.settledAs as LandingSettledAs)
-          ? RunStatus.SUCCEEDED
-          : RunStatus.CANCELLED)
-      : RunStatus.AWAITING_INPUT;
 
     const [created] = await tx.session.createManyAndReturn({
       data: [{
@@ -266,7 +318,8 @@ export async function ensureLandingSession(
         titleManagedByProject: true,
         prompt: LANDING_PROMPT,
         sessionKind: 'LANDING',
-        status,
+        // A container never holds a turn: parked while its subject is open, released once it settled (plan §2.2 #2).
+        turnState: null,
         startsTaskWork: false,
         assignedRunnerId: null,
         taskId: null,
@@ -281,7 +334,10 @@ export async function ensureLandingSession(
         providerBuiltin: true,
         engine: null,
         mergeTargets: [],
-        ...(settled ? { completedAt: landing.settledAt } : {}),
+        // A settled subject starts released, at the moment it settled (design §4.2).
+        ...(settled
+          ? { completedAt: landing.settledAt, finishedAt: landing.settledAt }
+          : {}),
       }],
       skipDuplicates: true,
       select: { id: true },
@@ -291,13 +347,30 @@ export async function ensureLandingSession(
 }
 
 /** The server-generated title: `Land · <task>` (with `(#n)` from the second episode) or
- *  `Merge project/<id> → main · #<n>`. */
+ *  `Merge <project branch> → main · #<n>`, the branch the one the project's binding stores. */
 async function landingTitle(
   tx: Prisma.TransactionClient,
   landing: { subject: string; taskId: string | null; projectId: string; episode: number },
 ): Promise<string> {
+  if (landing.subject === 'CANDIDATE') {
+    const line = await tx.projectCodebase.findFirst({
+      where: { projectId: landing.projectId },
+      select: { upstreamRef: true },
+    });
+    const target = line ? branchName(line.upstreamRef) : 'main';
+    return `Land into ${target} · #${landing.episode}`;
+  }
   if (landing.subject === 'PROMOTION') {
-    return `Merge project/${uuidToBase62(landing.projectId)} → main · #${landing.episode}`;
+    // The stored ref, never one rebuilt from the id: a branch keeps the name it was given (a
+    // project's name is chosen once, from its title then). A merge into main has a binding.
+    const line = await tx.projectCodebase.findFirst({
+      where: { projectId: landing.projectId },
+      select: { integrationRef: true },
+    });
+    const branch = line
+      ? branchName(line.integrationRef)
+      : `project/${uuidToBase62(landing.projectId)}`;
+    return `Merge ${branch} → main · #${landing.episode}`;
   }
   const task = landing.taskId
     ? await tx.task.findFirst({ where: { id: landing.taskId }, select: { title: true } })
@@ -345,14 +418,20 @@ async function settleLanding(
        FOR UPDATE`);
     if (!locked || locked.settledAt) return false;
 
-    // A newer attempt that could still change where the work is going is the segment's outstanding
-    // work: settle when it is terminal, not before. A CHECK_PROMOTION is not one — a check never
-    // pushes, so it cannot move this fact — and M-T13's receipt retirement stops one in the very
-    // transaction that writes the receipt, which settles here.
-    const inFlight = await tx.projectIntegrationJob.count({
-      where: { landingId, state: { in: ['QUEUED', 'RUNNING'] }, kind: { not: 'CHECK_PROMOTION' } },
-    });
-    if (inFlight > 0) return false;
+    // Agent-First Landing §10.2: `subject = 'CANDIDATE'` settles strictly on terminal
+    // `ProjectLandingCandidate.state` (enforced by `stillHolds`), never on `projectIntegrationJob.count`:
+    // a candidate can have zero remaining jobs while in PLANNING/VERIFYING/JUDGING/AWAITING_OWNER, or
+    // still have a stopping job while already terminal CANCELLED/SUPERSEDED.
+    if (locked.subject !== 'CANDIDATE') {
+      // A newer attempt that could still change where the work is going is the segment's outstanding
+      // work: settle when it is terminal, not before. A CHECK_PROMOTION is not one — a check never
+      // pushes, so it cannot move this fact — and M-T13's receipt retirement stops one in the very
+      // transaction that writes the receipt, which settles here.
+      const inFlight = await tx.projectIntegrationJob.count({
+        where: { landingId, state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'CHECK_PROMOTION' } },
+      });
+      if (inFlight > 0) return false;
+    }
     if (!(await stillHolds(tx, locked))) return false;
 
     const settledAt = new Date();
@@ -370,8 +449,11 @@ async function settleLanding(
       await tx.session.update({
         where: { id: locked.sessionId },
         data: {
-          status: SUCCESSFUL_SETTLEMENTS.has(settledAs) ? RunStatus.SUCCEEDED : RunStatus.CANCELLED,
+          // Released: no turn (plan §2.2 #3).
+          turnState: null,
           completedAt: settledAt,
+          // Released with the status (design §4.2).
+          finishedAt: settledAt,
         },
       });
     }
@@ -403,7 +485,7 @@ interface LandingLockedRow {
 export async function settleLandingAfterJobResult(
   db: LandingDb & Pick<
     Prisma.TransactionClient,
-    'projectIntegrationJob' | 'projectPromotion' | 'projectLanding' | 'sessionMergeReceipt'
+    'projectIntegrationJob' | 'projectPromotion' | 'projectLanding' | 'projectLandingCandidate' | 'sessionMergeReceipt'
   >,
   jobId: string,
 ): Promise<boolean> {
@@ -444,8 +526,40 @@ export async function settleLandingAfterJobResult(
     return closed || settled;
   }
 
+  if (landing.subject === 'CANDIDATE') {
+    return (await settleCandidateLanding(db, job.landingId)) || settled;
+  }
+
   if (!job.promotionId) return settled;
   return (await settleRoundForPromotion(db, job.promotionId, job.landingId)) || settled;
+}
+
+/**
+ * Settle a `CANDIDATE` landing container strictly when its `ProjectLandingCandidate` is in a
+ * terminal state (`LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED`).
+ *
+ * Non-terminal candidate states (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`,
+ * `AWAITING_OWNER`, `LANDING`, `PULL_REQUEST`) never settle the landing container even when no
+ * `ProjectIntegrationJob` is currently running.
+ */
+export async function settleCandidateLanding(
+  db: LandingDb & Pick<Prisma.TransactionClient, 'projectLandingCandidate'>,
+  landingId: string,
+): Promise<boolean> {
+  const candidate = await db.projectLandingCandidate.findFirst({
+    where: { landingId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, state: true },
+  });
+  if (!candidate || !isTerminalCandidateState(candidate.state)) return false;
+  return settleLanding(db, landingId, candidateSettledAs(candidate.state), async (tx, locked) => {
+    if (locked.subject !== 'CANDIDATE') return false;
+    const still = await tx.projectLandingCandidate.findUnique({
+      where: { id: candidate.id },
+      select: { state: true },
+    });
+    return still !== null && isTerminalCandidateState(still.state);
+  });
 }
 
 /** The edge the owner's decline / cancel door commits (and a confirmation, which settles nothing). */

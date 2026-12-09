@@ -167,7 +167,7 @@ func TestSystemdStateTellsARunningUnitFromOneThatKeepsExiting(t *testing.T) {
 				}
 				return tc.show, nil
 			})
-			st, ok := systemdState("orbit-runner-c2b.service", tc.before)
+			st, ok := systemdState("orbit-runner-c2b.service", false, tc.before)
 			if !ok || st.down != tc.down || st.summary != tc.summary {
 				t.Fatalf("systemdState = %+v, %v; want down %v, %q", st, ok, tc.down, tc.summary)
 			}
@@ -175,7 +175,7 @@ func TestSystemdStateTellsARunningUnitFromOneThatKeepsExiting(t *testing.T) {
 	}
 
 	answerServiceQueries(t, func(string) (string, error) { return "", errors.New("no systemctl") })
-	if _, ok := systemdState("orbit-runner-c2b.service", 0); ok {
+	if _, ok := systemdState("orbit-runner-c2b.service", false, 0); ok {
 		t.Fatal("systemdState read a unit with no systemctl to ask")
 	}
 }

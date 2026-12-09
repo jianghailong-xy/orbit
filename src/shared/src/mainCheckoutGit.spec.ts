@@ -6,8 +6,11 @@ import {
   MAIN_CHECKOUT_ACTION_KINDS,
   MAIN_CHECKOUT_CARD_HANDLED_COPY,
   MAIN_CHECKOUT_CARD_HEALTH_LAG_SECONDS,
+  MAIN_CHECKOUT_COMMITS_MAX,
   MAIN_CHECKOUT_FILE_LIMIT,
   MAIN_CHECKOUT_GIT_CAPABILITY,
+  MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY,
+  MAIN_CHECKOUT_IDENTITY_COPY,
   MAIN_CHECKOUT_LINK_ACTIONS,
   MAIN_CHECKOUT_NOTICE_KINDS,
   MAIN_CHECKOUT_REFUSAL_CODES,
@@ -21,8 +24,13 @@ import {
   mainCheckoutDiscardBody,
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
+  mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityFieldError,
+  mainCheckoutIdentityNote,
+  mainCheckoutMoveFiles,
   mainCheckoutMoveHint,
   mainCheckoutResultLine,
+  mainCheckoutSaveAllAndClean,
   mainCheckoutReviewAndCommit,
   mainCheckoutTruncatedNote,
   worktreeIsolationDirtyBody,
@@ -37,6 +45,7 @@ import {
   type MainCheckoutFile,
   type MainCheckoutLineView,
   type MainCheckoutRepoHealth,
+  type MainCheckoutRunnerRequest,
   type MainCheckoutSnapshot,
 } from './mainCheckoutGit';
 import * as shared from './index';
@@ -64,7 +73,10 @@ const fixture = JSON.parse(readFileSync(path.join(__dirname, 'main-checkout-git.
   refusalCodes: string[];
   noticeKinds: Record<string, string>;
   snapshot: MainCheckoutSnapshot;
+  commitsMax: number;
   truncatedSnapshot: MainCheckoutSnapshot;
+  unpushedSnapshot: MainCheckoutSnapshot;
+  snapshotRequest: Extract<MainCheckoutRunnerRequest, { op: 'snapshot' }>;
   fingerprints: Array<{ head?: string; files: MainCheckoutFile[]; fingerprint: string }>;
   heartbeatRepo: MainCheckoutRepoHealth;
   requests: MainCheckoutActionRequest[];
@@ -126,6 +138,21 @@ describe('main checkout Git contract', () => {
     expect(fixture.snapshot.fingerprint.startsWith(`mc1:${head}:`)).toBe(true);
   });
 
+  it('lists the commits not pushed on the snapshot, and reads one of them by sha', () => {
+    expect(MAIN_CHECKOUT_COMMITS_MAX).toBe(20);
+    expect(fixture.commitsMax).toBe(MAIN_CHECKOUT_COMMITS_MAX);
+    const { commits, commitsTruncated, ahead, fingerprint: fp, head } = fixture.unpushedSnapshot;
+    expect(commits![0].sha).toBe(head);
+    expect(commits!.map((c) => Date.parse(c.committedAt))).toEqual(
+      commits!.map((c) => Date.parse(c.committedAt)).sort((a, b) => b - a),
+    );
+    expect(commitsTruncated).toBe(true);
+    expect(ahead).toBeGreaterThan(MAIN_CHECKOUT_COMMITS_MAX);
+    expect(fingerprint(head, [])).toBe(fp);
+    expect(fixture.snapshotRequest.commit).toBe(commits![0].sha);
+    expect(fixture.snapshot.commits).toBeUndefined();
+  });
+
   it('keeps the heartbeat to counts and the fingerprint', () => {
     expect(Object.keys(fixture.heartbeatRepo).sort()).toEqual(
       ['agentIds', 'ahead', 'behind', 'branch', 'fileCount', 'fingerprint', 'head', 'paths', 'root', 'state', 'truncated', 'upstream'],
@@ -137,12 +164,13 @@ describe('main checkout Git contract', () => {
     expect(fixture.requests.map((r) => r.kind)).toEqual([...MAIN_CHECKOUT_ACTION_KINDS]);
     const fields = (r: MainCheckoutActionRequest) => Object.keys(r).sort();
     const base = ['fingerprint', 'kind', 'requestId', 'root'];
-    const [move, commit, push, rescue, discard] = fixture.requests;
+    const [move, commit, push, rescue, discard, setIdentity] = fixture.requests;
     expect(fields(move)).toEqual([...base, 'files', 'targetSessionId'].sort());
     expect(fields(commit)).toEqual([...base, 'files', 'message'].sort());
     expect(fields(push)).toEqual(base);
     expect(fields(rescue)).toEqual(base);
     expect(fields(discard)).toEqual([...base, 'files'].sort());
+    expect(fields(setIdentity)).toEqual([...base, 'email', 'name'].sort());
     expect(Date.parse(fixture.command.expiresAt)).toBeGreaterThan(Date.parse(fixture.command.requestedAt));
   });
 
@@ -218,8 +246,64 @@ describe('main checkout Git contract', () => {
     );
   });
 
+  it('says a missing git identity in plain English, naming the repository and runner, for every action that commits', () => {
+    expect(MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY).toBe('git-identity/v1');
+    const missing = fixture.results.filter((r) => r.result.code === 'GIT_IDENTITY_MISSING');
+    expect(missing.map((r) => r.result.kind).sort()).toEqual(['commit', 'discard', 'move', 'rescue']);
+    for (const r of missing) {
+      const { text, tone, link } = mainCheckoutResultLine(r.result, r.view);
+      expect(tone, r.name).toBe('refused');
+      expect(link, r.name).toBeUndefined();
+      expect(text, r.name).toContain(r.result.root);
+      expect(text, r.name).toContain(r.result.runnerName!);
+      expect(text, r.name).toContain('Nothing was changed.');
+      expect(text, r.name).not.toMatch(/identity unknown/i);
+    }
+    expect(missing.find((r) => r.result.kind === 'move')!.text).toBe(
+      "Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. " +
+        'Nothing was changed. Add a name and email to continue.',
+    );
+    // Without the runner's name the line still reads.
+    const { runnerName: _, ...anonymous } = missing[0].result;
+    expect(mainCheckoutResultLine(anonymous).text).toContain('git on the runner has no name or email for /root/orbit');
+  });
+
+  it('writes set_identity\'s lines, and asks for a name and email of one non-blank line each', () => {
+    const done = fixture.results.find((r) => r.name === 'set_identity done')!;
+    expect(done.text).toBe("Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only.");
+    const refused = fixture.results.find((r) => r.name === 'set_identity ACTION_FAILED')!;
+    expect(refused.text).toBe(
+      'Nothing set: git couldn\'t set the name and email (“the git email must be one line”). The main checkout was left as it was.',
+    );
+    expect(MAIN_CHECKOUT_IDENTITY_COPY).toEqual({ name: 'Name', email: 'Email', submit: 'Save and try again', saving: 'Saving…' });
+    expect(mainCheckoutIdentityNote('/root/orbit')).toBe(
+      'Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.',
+    );
+    expect(mainCheckoutIdentityFieldError('name', 'Ada Lovelace')).toBeNull();
+    expect(mainCheckoutIdentityFieldError('email', 'ada@example.com')).toBeNull();
+    expect(mainCheckoutIdentityFieldError('name', '  ')).toBe('Enter a name.');
+    expect(mainCheckoutIdentityFieldError('email', '')).toBe('Enter an email.');
+    expect(mainCheckoutIdentityFieldError('name', 'Ada\nLovelace')).toBe('The name must be one line.');
+    expect(mainCheckoutIdentityFieldError('email', 'ada@example.com\r')).toBe('The email must be one line.');
+    const refusal = fixture.results.find((r) => r.name === 'GIT_IDENTITY_MISSING commit')!.result;
+    expect(refusal.identityName).toBe('Ada Lovelace');
+    expect(mainCheckoutIdentityAnswered(refusal, [])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [refused.result])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [{ ...done.result, root: '/elsewhere' }])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [done.result])).toBe(true);
+  });
+
   it('names a commit after its files', () => {
     for (const c of fixture.defaultCommitMessages.cases) expect(mainCheckoutDefaultCommitMessage(c.files)).toBe(c.message);
+  });
+
+  it("names the ⋯ menu's Move by the chosen files and its Save by every file", () => {
+    expect(mainCheckoutMoveFiles(2)).toBe('Move 2 files to a worktree');
+    expect(mainCheckoutMoveFiles(1)).toBe('Move 1 file to a worktree');
+    expect(mainCheckoutMoveFiles(0)).toBe('Move to a worktree');
+    expect(mainCheckoutSaveAllAndClean(3, false)).toBe('Save all 3 files to a rescue branch and clean');
+    expect(mainCheckoutSaveAllAndClean(1, false)).toBe('Save 1 file to a rescue branch and clean');
+    expect(mainCheckoutSaveAllAndClean(200, true)).toBe('Save to a rescue branch and clean');
   });
 
   it('asks before a discard, saying where the copy goes', () => {

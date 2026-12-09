@@ -63,7 +63,8 @@ test("reads the caller's own account, in the web list's order, and never a crede
   const args = seen.findMany!;
   assert.deepEqual(args.where, { ownerId: 'o1' });
   assert.deepEqual(args.orderBy, [{ position: { sort: 'asc', nulls: 'last' } }, { enrolledAt: 'asc' }, { id: 'asc' }]);
-  assert.deepEqual(args.select._count, { select: { workspaces: { where: { ownerId: 'o1', deletedAt: null } } } });
+  // Counted as the workspace list lists them: not the owner's Drive-chat workspace (visible-workspace.ts).
+  assert.deepEqual(args.select._count, { select: { workspaces: { where: { ownerId: 'o1', deletedAt: null, systemPurpose: null } } } });
   for (const column of Object.keys(args.select)) {
     assert.doesNotMatch(column, /token|secret|hash|env$|key/i, `${column} is not read`);
   }

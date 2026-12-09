@@ -45,7 +45,7 @@ public enum ReviewRecords {
     /// (`OwnerConfirmations.receiptTime`), in the reader's locale.
     public static func time(_ at: Date, now: Date = Date(), calendar: Calendar = .current,
                             timeZone: TimeZone = .current, locale: Locale = .current) -> String? {
-        OwnerConfirmations.receiptTime(ISO8601DateFormatter().string(from: at), now: now,
+        OwnerConfirmations.receiptTime(RelativeTime.isoString(from: at), now: now,
                                        calendar: calendar, timeZone: timeZone, locale: locale)
     }
 

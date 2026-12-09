@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.orbitd.android",
+      "sha256_cert_fingerprints": ["15:35:CC:47:8F:09:A4:20:95:85:51:85:69:42:8C:9A:0F:12:BD:14:AD:D7:30:9F:BA:35:47:60:9C:A8:23:10"]
+    }
+  }
+]

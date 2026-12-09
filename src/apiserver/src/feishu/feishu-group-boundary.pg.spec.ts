@@ -12,7 +12,13 @@
  *   (3) the reply that comes back into the group's topic is the turn's last words and nothing else, its request body
  *       pinned field by field: no tool input or output, no sub-agent's words, no earlier text, no file, no Orbit link
  *       (no Open in Orbit, no session URL);
- *   (4) after the group's route is removed, a later turn's reply into the topic still carries no Orbit link.
+ *   (4) after the group's route is removed, a later turn's reply into the topic still carries no Orbit link;
+ *   (5) who started it (§6.1, task O5): the approval and question cards of a session a group member started say
+ *       `Started by <name> in <group>`, and of a session someone else started in a direct message (made here as O3's
+ *       door would make it: a first turn with the outside sender, its chain in a chat no route connects) say
+ *       `Started by <name> in a direct message` — in TITLES_ONLY too, and kept in the alert the closed card is drawn
+ *       from; each card goes to the owner's open_id alone, none to whoever started the session; the owner's own
+ *       session's card has no such line.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group-boundary.pg.spec.ts
  */
@@ -21,7 +27,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { RunnerStatus, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -36,6 +43,7 @@ import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { feishuDedupeUuid } from './feishu-outbound';
 import { FEISHU_TEST_TIME_SCALE_ENV } from './feishu-timing';
 import { FakeOpenPlatform, type FakeConnection, type FakeRequest } from './test-support/fake-open-platform';
+import { WORD_SELECT } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY = `feishu-group-boundary-${randomUUID()}`;
@@ -49,6 +57,9 @@ const X = { platform: 'FEISHU' as const, appId: `cli_${randomBytes(8).toString('
 const ALICE = 'ou_alice_boundary';
 const BOB = 'ou_bob_boundary';
 const TEAM = `oc_team_${RUN}`;
+/** Someone who started a session in a direct message (O3's door, made here by hand), and that chat. */
+const CAROL = 'ou_carol_boundary';
+const CAROL_CHAT = `oc_p2p_carol_${RUN}`;
 
 const QUESTION = {
   questions: [{
@@ -103,7 +114,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',
-      botName: X.botName, defaultWorkspaceId: personal.id, messageDetail: 'FULL',
+      botName: X.botName, defaultWorkspaceId: personal.id, messageDetail: 'FULL', alertsInFeishu: true,
     },
   });
   const route = await db.feishuChatRoute.create({
@@ -113,6 +124,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     },
   });
 
+  fake.userNames.set(BOB, 'Bob Chen');
   server = await startApiserver(url, `feishu-group-boundary-${randomUUID()}`, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, [FEISHU_TEST_TIME_SCALE_ENV]: SCALE });
   const said = () => server!.output().slice(-4000);
   const connection: FakeConnection = await until('X connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
@@ -174,7 +186,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     try {
       await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
       await sql.query(
-        `UPDATE "session" SET "status" = 'RUNNING', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+        `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
                 "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now()),
                 "engine_turn_active" = $5, "runtime_session_id" = coalesce("runtime_session_id", $6)
           WHERE "id" = $1::uuid`,
@@ -199,7 +211,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     const approvalId = filed.json.id as string;
     const row = await until(`the card of approval ${approvalId} SENT`, () =>
       db.feishuMessage.findFirst({ where: { appId: X.appId, approvalId, status: 'SENT' } })).catch(async (error) => {
-      throw new Error(`${(error as Error).message}; session ${JSON.stringify(await db.session.findUnique({ where: { id: sessionId }, select: { status: true, engineTurnActive: true, assignedRunnerId: true } }))}`
+      throw new Error(`${(error as Error).message}; session ${JSON.stringify(await db.session.findUnique({ where: { id: sessionId }, select: { ...WORD_SELECT, engineTurnActive: true, assignedRunnerId: true } }))}`
         + `; approvals ${JSON.stringify(await db.approval.findMany({ where: { sessionId }, select: { status: true } }))}`
         + `; feishu_message ${JSON.stringify(await db.feishuMessage.findMany({ where: { appId: X.appId } }))}`
         + `; requests ${JSON.stringify(fake.messages.slice(from).map((m) => m.path))}; the apiserver said:\n${said()}`);
@@ -207,6 +219,9 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     await sleep(500); // anything else this approval would send has had its chance
     return { approvalId, row, requests: messageRequests(from) };
   }
+
+  /** The card a request sent, as text. */
+  const cardText = (r: FakeRequest): string => String((r.body as { content?: unknown }).content ?? '');
 
   /** Where every request went: (1) and (2) hold each request to the owner's direct messages. */
   function assertOnlyToOwner(requests: FakeRequest[], what: string) {
@@ -218,6 +233,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
       assert.equal(r.query.get('receive_id_type'), 'open_id', `${what}: addressed to a person`);
       assert.equal(body.receive_id, ALICE, `${what}: the owner's open_id`);
       assert.notEqual(body.receive_id, TEAM, `${what}: not the group's chat_id`);
+      assert.ok(![BOB, CAROL].includes(body.receive_id as string), `${what}: not whoever started the session`);
       assert.ok(!JSON.stringify({ query: r.query.toString(), body }).includes(TEAM), `${what}: the group is not named anywhere in the request`);
     }
   }
@@ -232,6 +248,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     assert.equal(row.receiveId, ALICE, 'the card\'s row is addressed to the owner');
     assert.equal(row.sessionId, opened.sessionId, 'it is the group session\'s card');
     assert.equal(repliesTo(opened.messageId).length, groupRepliesBefore, 'nothing more in the group\'s topic');
+    assert.ok(cardText(requests[0]!).includes('Started by Bob Chen in Team'), 'the card says who started it, and in which group');
   });
 
   await t.test('(2) the agent\'s question of a group session goes to the owner\'s open_id, never into the group', async () => {
@@ -243,6 +260,61 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     assert.equal(row.receiveId, ALICE);
     assert.ok(JSON.parse((requests[0]!.body as { content: string }).content), 'a card');
     assert.equal(repliesTo(opened.messageId).length, groupRepliesBefore, 'nothing more in the group\'s topic');
+    assert.ok(cardText(requests[0]!).includes('Started by Bob Chen in Team'), 'the question card says who started it, and in which group');
+  });
+
+  await t.test('(5) who started it: in a group, in a direct message, in TITLES_ONLY too; the owner\'s own session says nothing', async () => {
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { messageDetail: 'TITLES_ONLY' } });
+    try {
+      // A session someone else started in a direct message, as O3's door will open it: the first turn carries the outside
+      // sender, and its chain is in a chat no route connects.
+      const made = async (title: string, sender: { name: string | null } | null) => {
+        const session = await db.session.create({
+          data: {
+            ownerId, creatorId: ownerId, workspaceId: personal.id, assignedRunnerId: runnerId, title, prompt: title, provider: 'claude',
+            turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER,
+          },
+        });
+        await db.conversationTurn.create({
+          data: {
+            sessionId: session.id, seq: 1, clientTurnId: `initial-${session.id}`, kind: 'message', status: 'ANSWERED', content: title,
+            ...(sender ? { externalSenderSource: 'FEISHU', externalSenderId: CAROL, externalSenderName: sender.name } : {}),
+          },
+        });
+        if (sender) {
+          await db.feishuThread.create({ data: { ownerId, appId: X.appId, chatId: CAROL_CHAT, rootMessageId: `om_root_${session.id}`, sessionId: session.id } });
+        }
+        return session.id;
+      };
+      const cases: Array<{ what: string; sessionId: string; line: string | null }> = [
+        { what: 'a group member\'s session', sessionId: (await openGroupSession('Rotate the logs')).sessionId, line: 'Started by Bob Chen in Team' },
+        { what: 'a direct message\'s session', sessionId: await made('Check the disk', { name: 'Carol Wu' }), line: 'Started by Carol Wu in a direct message' },
+        { what: 'the owner\'s own session', sessionId: await made('My own work', null), line: null },
+      ];
+      for (const c of cases) {
+        for (const [toolName, input] of [['Bash', { command: 'df -h' }], ['AskUserQuestion', QUESTION]] as const) {
+          const what = `${c.what}, ${toolName}`;
+          const { requests, row } = await fileApproval(c.sessionId, toolName, input);
+          assertOnlyToOwner(requests, what);
+          assert.equal(requests.length, 1, `${what}: one card`);
+          assert.equal(row.receiveId, ALICE, `${what}: the card's row is addressed to the owner`);
+          const card = JSON.parse((requests[0]!.body as { content: string }).content) as { body: { elements: unknown[] } };
+          const stored = row.alert as { startedBy?: string } | null;
+          if (c.line === null) {
+            assert.ok(!cardText(requests[0]!).includes('Started by'), `${what}: no line`);
+            assert.equal(stored?.startedBy, undefined, `${what}: nothing stored`);
+          } else {
+            assert.deepEqual(card.body.elements[0], { tag: 'div', text: { tag: 'plain_text', content: c.line, text_size: 'notation', text_color: 'grey' } },
+              `${what}: the card's first line says who started it, in TITLES_ONLY`);
+            assert.equal(stored?.startedBy, c.line, `${what}: the alert the closed card is drawn from keeps the line`);
+          }
+          // Settle it, so the next approval of the session opens a card of its own.
+          await db.approval.update({ where: { id: row.approvalId! }, data: { status: 'DENIED', decidedAt: new Date() } });
+        }
+      }
+    } finally {
+      await db.feishuApp.update({ where: { appId: X.appId }, data: { messageDetail: 'FULL' } });
+    }
   });
 
   // ── the runner's half of a turn, with tool calls, a sub-agent and words before the last ──────────────────────────
@@ -263,7 +335,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
       turnId, leaseOwner: lease.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
     });
     assert.equal(done.status, 200, done.text);
-    await sql.query(`UPDATE "session" SET "status" = 'AWAITING_INPUT' WHERE "id" = $1::uuid`, [sessionId]);
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [sessionId]);
   }
   const sentOutbox = (turnId: string) => until(`the reply of turn ${turnId} sent`, async () => {
     const row = await db.feishuOutbox.findUnique({ where: { turnId } });

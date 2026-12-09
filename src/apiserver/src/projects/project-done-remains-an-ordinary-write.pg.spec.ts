@@ -104,10 +104,10 @@ const PROJECT_TRIGGERS: Record<string, string> = {
   project_open_list_epoch_update:
     'AFTER UPDATE, per statement — bumps the owner\'s Open list version counter (0484/0487)',
   zz_project_completion_contract_project:
-    'AFTER INSERT OR UPDATE OF the authorization set (goal, instructions, coordinator_enabled, '
+    'AFTER INSERT OR UPDATE OF the authorization set (goal, instructions, '
     + 'max_concurrent_tasks, session_budget_per_day, config_revision, '
     + 'convergence_thresholds, attempt_budget, unbounded_authorized_by) — the completion contract '
-    + '(rebuilt without automation_policy in 0292)',
+    + '(rebuilt without automation_policy in 0292, and without the Automatic switch in 2225)',
 };
 
 /** The verification method every criterion here states; never the thing under test. */

@@ -1,0 +1,56 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+.lanes { display: grid; grid-template-columns: 190px 1fr; row-gap: 18px; }
+.lane-name { font-size: 15px; font-weight: 700; color: #6b6b70; text-transform: uppercase; letter-spacing: .06em; padding-top: 22px; }
+.lane { display: flex; gap: 22px; align-items: stretch; background: #fff; border: 1px solid #e0dfda; border-radius: 14px; padding: 18px; min-height: 120px; }
+.box { border: 1.5px solid #1d1d1f; border-radius: 12px; padding: 12px 14px; font-size: 14.5px; line-height: 1.45; width: 300px; background: #fff; }
+.box h3 { font-size: 15px; margin-bottom: 4px; }
+.box.you { border-color: #1d1d1f; background: #fffbe9; }
+.box.oc { border-color: #3d5a9e; background: #eef2fb; }
+.box.yes { border-color: #2e7d48; background: #eef7f0; }
+.box.cond { border-color: #a86b12; background: #fdf5e7; }
+.box.no { border-color: #b3261e; background: #fdf3f2; }
+.box.now { border-style: dashed; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 1px 7px; margin-bottom: 6px; background: #1d1d1f; color: #fff; }
+.a { align-self: center; font-size: 28px; color: #9a9aa0; }
+.spacer { width: 300px; }
+</style></head>
+<body><div class="board">
+<h1>Asking OpenCode for written approval: what happens next</h1>
+<p class="sub">OpenCode's terms allow use for "your own internal use" only. Making the service available to third parties needs their approval in writing. A user's own runner is their own use and needs nothing. Orbit Cloud serves many users from Orbit's machines, so it waits for OpenCode's answer. The draft request is <b>docs/opencode-free-model-approval-request.md</b>, to be sent by the account owner to help@anoma.ly.</p>
+
+<div class="lanes">
+  <div class="lane-name">You</div>
+  <div class="lane">
+    <div class="box you"><span class="tag">1</span><h3>Send the request</h3>Fill in the bracketed details in the draft, then email it to help@anoma.ly (Anomaly Innovations, Inc.) from the company's address.</div>
+    <div class="a">→</div>
+    <div class="box you"><span class="tag">4</span><h3>File the answer</h3>Save the reply in Drive. Record its date and any conditions in the plan doc. An approval only counts in writing.</div>
+    <div class="a">→</div>
+    <div class="box you"><span class="tag">6</span><h3>Turn Cloud on</h3>The Cloud trial ships switched off (upgrades never turn a feature on). You switch it on when you're ready.</div>
+  </div>
+
+  <div class="lane-name">OpenCode</div>
+  <div class="lane">
+    <div class="spacer"></div>
+    <div class="a">↘</div>
+    <div class="box yes"><span class="tag">3a</span><h3>Yes, in writing</h3>Cloud can offer the free trial as planned.</div>
+    <div class="box cond"><span class="tag">3b</span><h3>Yes, with conditions</h3>For example a rate cap, an identifying header, a model list, or each user signing in to their own OpenCode account. The build follows the conditions.</div>
+    <div class="box no"><span class="tag">3c</span><h3>No, or no answer</h3>After about 4 weeks with no reply, treat it as no. Nothing on Cloud changes.</div>
+  </div>
+
+  <div class="lane-name">Orbit (us)</div>
+  <div class="lane">
+    <div class="box now"><span class="tag">2</span><h3>Don't wait: build the own-runner trial</h3>The one-tap card (board 01), the trial list and fixes to the model picker. None of this needs OpenCode's approval.</div>
+    <div class="a">→</div>
+    <div class="box yes"><span class="tag">5</span><h3>After 3a or 3b: build the Cloud trial</h3>Count OpenCode as enough for a Cloud runner to be ready, for trial sessions only. Behind a server switch, off by default.</div>
+    <div class="box no"><span class="tag">5c</span><h3>After 3c: Cloud stays as it is</h3>The "no model" screen points to the two ways forward: sign in an engine or add a key. A trial on a key Orbit pays for is a separate cost decision.</div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note"><h4>Why ask at all</h4>The 2026-11-25 terms bar "making the Services available to any third party" without written approval. Every Cloud user would run OpenCode from Orbit's machines and IPs.</div>
+  <div class="note"><h4>What we offer them</h4>The unmodified OpenCode CLI, zero-retention free models only, explicit user consent, per-account caps, an identifying header if they want one, and stopping the same day on request.</div>
+  <div class="note"><h4>If they withdraw it later</h4>The server switch turns the Cloud trial off with no release. Users who already started keep their sessions, but new ones see the connect options.</div>
+</div>
+</div></body></html>

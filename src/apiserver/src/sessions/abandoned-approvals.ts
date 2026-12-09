@@ -2,6 +2,7 @@ import { visibleQuestions } from './run-question';
 import { Prisma, PrismaClient } from '@prisma/client';
 
 import { isSessionGenerating } from '../common/session-generating';
+import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
 import { eraseEnvValuesOfCollectedCards } from './workspace-write-card-values';
 
 /**
@@ -78,9 +79,10 @@ import { eraseEnvValuesOfCollectedCards } from './workspace-write-card-values';
  * hides this one on the very fact the pass below collects it by.
  *
  * That fact is the card's own and no one else's: the tool call it was raised for already has a
- * result. `tool_call.finished_at` is written by the same ingest that finishes every call, it is
- * what the engine leaving a call behind leaves there, and `SessionsService.stillBeingAsked` already
- * reads it to stop offering the card. Whatever the opener is, the loop that would consume an answer
+ * result. That result is a `tool_result` event, stored by the same ingest that stores every call
+ * (read through `returnedToolCalls`, common/run-event-tool-calls.ts), it is what the engine leaving
+ * a call behind leaves there, and `SessionsService.stillBeingAsked` already reads it to stop
+ * offering the card. Whatever the opener is, the loop that would consume an answer
  * runs INSIDE the call, and a call that has returned is not running. So a card that names neither
  * a turn nor a job is collected on it, and a card that names a job is not — that reader outlives
  * its own call by construction and is settled by its job alone.
@@ -237,9 +239,10 @@ export async function reapApprovalsOfEndedTurns(
   // The third reader, and the one both passes above are blind to by construction: a card raised
   // where the engine was running with no turn in flight names no opener (the turn rule declines to
   // guess, and rightly) and no job (so the job rule cannot see it). Its reader is its own call, and
-  // `tool_call.finished_at` — the fact `SessionsService.stillBeingAsked` stops offering the card on
-  // — is what says that call has returned. Read then written, because the pairing is a row in
-  // another table: which card has a returned call is not a predicate `updateMany` can carry.
+  // the call's result event (`returnedToolCalls`) — the fact `SessionsService.stillBeingAsked` stops
+  // offering the card on — is what says that call has returned. Read then written, because the
+  // pairing is a row in another table: which card has a returned call is not a predicate
+  // `updateMany` can carry.
   const turnless = await tx.approval.findMany({
     where: {
       sessionId,
@@ -254,18 +257,8 @@ export async function reapApprovalsOfEndedTurns(
   const paired = turnless
     .map((a) => a.toolUseId)
     .filter((id): id is string => id !== null);
-  const returned =
-    paired.length === 0
-      ? new Set<string>()
-      : new Set(
-          (
-            await tx.toolCall.findMany({
-              where: { sessionId, toolUseId: { in: paired }, finishedAt: { not: null } },
-              select: { toolUseId: true },
-            })
-          ).map((call) => call.toolUseId),
-        );
-  const collected = turnless.filter((a) => a.toolUseId !== null && returned.has(a.toolUseId));
+  const returned = await returnedToolCalls(tx, paired.map((toolUseId) => ({ sessionId, toolUseId })));
+  const collected = turnless.filter((a) => a.toolUseId !== null && returned.has(toolCallKey(sessionId, a.toolUseId)));
   const lostItsCall =
     collected.length === 0
       ? { count: 0 }
@@ -462,6 +455,62 @@ export async function countLiveApprovals(
   const subagentQuestions = subagentCards.filter((card) => card.toolName === 'AskUserQuestion');
   return count - (questions.length - (await visibleQuestions(db, questions)).length)
     - (subagentQuestions.length - (await visibleQuestions(db, subagentQuestions)).length);
+}
+
+/** The session columns `countLiveApprovals` reads. */
+export type LiveApprovalReader = {
+  id: string;
+  taskId?: string | null;
+  runningBgShells: readonly string[];
+  /** The delegate calls of SubAgents still running: a parked conversation can be holding their cards too.
+   *  Every caller selects it; absent reads as none. */
+  runningSubagents?: readonly string[] | null;
+} & Parameters<typeof isSessionGenerating>[0];
+
+/**
+ * `countLiveApprovals` for many sessions at once, by id, in a number of statements that does not grow with them: one
+ * read of the turn and job cards, one of the SubAgent cards (and their runs), and one of the question holds. A
+ * session whose cards nothing could be holding reads nothing. The rule is the one above, read for a page: the PG specs
+ * that count with `countLiveApprovals` (abandoned-approvals, subagent-approvals, run-question, session-search-statements)
+ * hold the two equal on every shape they build.
+ */
+export async function countLiveApprovalsBySession(
+  db: Prisma.TransactionClient,
+  sessions: readonly LiveApprovalReader[],
+): Promise<Map<string, number>> {
+  const counts = new Map(sessions.map((session) => [session.id, 0]));
+  const generating = new Set(sessions.filter((session) => isSessionGenerating(session)).map((session) => session.id));
+  const shellsOf = new Map(sessions.map((session) => [session.id, session.runningBgShells]));
+  const taskRuns = new Set(sessions.filter((session) => !!session.taskId).map((session) => session.id));
+  // A generating session holds every pending card of its turn, and a job's only while its job is up; any other
+  // holds only the cards of a runner-hosted job still up. A job's card counts on that fact alone, generating or not:
+  // its reader is the job, and the card listing (`SessionsService.stillBeingAsked`) shows it the same way.
+  const askers = sessions
+    .filter((session) => generating.has(session.id) || session.runningBgShells.length > 0)
+    .map((session) => session.id);
+  const asked = askers.length === 0 ? [] : await db.approval.findMany({
+    where: { sessionId: { in: askers }, status: 'PENDING' },
+    select: { id: true, toolName: true, sessionId: true, backgroundJobId: true },
+  });
+  const held = asked.filter((card) => (card.backgroundJobId === null
+    ? generating.has(card.sessionId)
+    : readByLiveBackgroundJob(card, shellsOf.get(card.sessionId) ?? [])));
+  // A conversation that is not generating holds the cards a reader outside its turn is still polling for: a running
+  // SubAgent's too (docs/subagent-design.md §5.3).
+  const withSubagents = sessions
+    .filter((session) => !generating.has(session.id) && (session.runningSubagents?.length ?? 0) > 0)
+    .map((session) => session.id);
+  const subagentCards = withSubagents.length === 0 ? [] : await liveSubagentCards(db, { sessionId: { in: withSubagents } });
+  const cards = [...held, ...subagentCards];
+  // A task run's question a coordinator holds is not asked of the person: of those, only the visible ones count.
+  const questions = cards.filter((card) => taskRuns.has(card.sessionId) && card.toolName === 'AskUserQuestion');
+  const visible = questions.length === 0 ? new Set<string>()
+    : new Set((await visibleQuestions(db, questions)).map((card) => card.id));
+  for (const card of cards) {
+    if (questions.includes(card) && !visible.has(card.id)) continue;
+    counts.set(card.sessionId, (counts.get(card.sessionId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /**

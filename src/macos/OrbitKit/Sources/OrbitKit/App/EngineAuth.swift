@@ -8,6 +8,7 @@ public enum LoginEngine: String, Codable, Equatable, Sendable, CaseIterable, Ide
     case kimi
     case antigravity
     case cursor
+    case grok
 
     public var id: String { rawValue }
 
@@ -20,6 +21,7 @@ public enum LoginEngine: String, Codable, Equatable, Sendable, CaseIterable, Ide
         case .kimi:   return "Kimi Code"
         case .antigravity: return "Antigravity"
         case .cursor: return CursorRuntime.name
+        case .grok: return ProviderEngines.cliName("grok")
         }
     }
 }
@@ -36,7 +38,6 @@ public enum EngineAuth {
     public static func antigravityLoginHint(_ login: AntigravityGoogleLogin?) -> String? {
         switch login {
         case .available: return nil
-        case .unsupportedPlatform: return "Google sign-in is not supported on macOS runners yet. Use a Gemini API key."
         default: return "Update this runner to sign in with Google."
         }
     }

@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="12dp" android:height="12dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- A filled circle with the exclamation cut out (SF Symbol exclamationmark.circle.fill): the workspace row's low-disk badge. -->
+    <path android:fillType="evenOdd" android:fillColor="#FF000000"
+        android:pathData="M12,1A11,11 0,1 1,12 23A11,11 0,1 1,12 1Z M10.6,5.5H13.4L13,14.2H11Z M12,15.8A1.6,1.6 0,1 1,12 19A1.6,1.6 0,1 1,12 15.8Z" />
+</vector>

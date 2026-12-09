@@ -274,16 +274,17 @@ class OwnerCardTranslationViewsTest {
         val reads = startReads("""{"lang":"zh-Hans","why":"B 和 C 建立在 A 之上"}""")
         val card = CardCatalog.project("s1", project, reads).single { it.family == CardFamily.START }
         val sent = mutableListOf<CardVerb>()
-        show { CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(), open = {}, discuss = {}) { verb, _ -> sent += verb } }
+        // The review fills its sheet: drawn in a bounded page, not a scrolling column.
+        showPage { CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(), open = {}, discuss = {}) { verb, _ -> sent += verb } }
         flips(listOf("B 和 C 建立在 A 之上"), listOf("B and C build on A"))
-        compose.onNodeWithTag("start:item-1:START").performScrollTo().performClick()
+        compose.onNodeWithTag("start:item-1:START").performClick()
         assertEquals("the translation changes no press", listOf(CardVerb.START), sent)
     }
 
     @Test fun aStartRequestWithAFailedTranslationIsDrawnAsWritten() {
         val reads = startReads("""{"lang":"zh-Hans","failed":true}""")
         val card = CardCatalog.project("s1", project, reads).single { it.family == CardFamily.START }
-        show { CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(), open = {}, discuss = {}) { _, _ -> } }
+        showPage { CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(), open = {}, discuss = {}) { _, _ -> } }
         assertTrue(has("B and C build on A")); noFoot()
     }
 
