@@ -914,7 +914,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
                 kind: 'AGENT_CHECK',
                 id: 'verifier-stage-1',
                 name: 'Stage 1 verifier',
-                mode: 'CODE_REVIEW',
+                mode: 'CUSTOM',
                 instructions: 'Review the candidate diff.',
                 expectedEvidence: 'Review notes',
                 why: 'Runs only after Stage 0 passes',
