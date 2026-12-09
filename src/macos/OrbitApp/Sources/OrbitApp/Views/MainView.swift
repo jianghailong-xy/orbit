@@ -222,8 +222,11 @@ struct MainView: View {
         .environment(\.opensTasksOverPage, true)
         // A task opened over a page belongs to that page: choosing another page from the sidebar
         // takes it down with it (owner decision 2026-11-12). The shell's own write, so the model's
-        // section setter stays a plain section switch.
-        .onChange(of: model.selectedSection) { _, _ in model.closeTaskOverPage() }
+        // section setter stays a plain section switch. A task opened together with its own section (a task's
+        // address on the Mac, over its project's page) was opened on the section now showing, so it stays.
+        .onChange(of: model.selectedSection) { _, now in
+            if model.taskOverPageSection != now { model.closeTaskOverPage() }
+        }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.size.width < $0.size.height } action: { now in
             portrait = now

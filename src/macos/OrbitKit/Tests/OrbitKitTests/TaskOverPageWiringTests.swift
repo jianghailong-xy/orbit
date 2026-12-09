@@ -76,7 +76,7 @@ final class TaskOverPageWiringTests: XCTestCase {
         let reset = try slice(app, from: "private func resetNavigation() {", to: "\n    }")
         XCTAssertTrue(reset.contains("taskOverPageID = nil"), "signing out takes the overlay with it")
         let main = code(try source("Views/MainView.swift"))
-        XCTAssertTrue(main.contains(".onChange(of: model.selectedSection) { _, _ in model.closeTaskOverPage() }"),
+        XCTAssertTrue(main.contains(".onChange(of: model.selectedSection) { _, now in\n            if model.taskOverPageSection != now { model.closeTaskOverPage() }"),
                       "choosing another page from the sidebar takes the overlay down with it")
         let missing = try slice(app, from: "tasksModel.onSelectedDetailMissing = {", to: "\n        }")
         XCTAssertTrue(missing.contains("if self?.taskOverPageID == id { self?.closeTaskOverPage() }"),

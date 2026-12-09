@@ -165,6 +165,10 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The section the task over the page was opened on. The shell's section-switch close reads it, so a
+    /// panel opened together with its own section (a task's address rehomed to its project's page,
+    /// owner ruling 2026-12-04 J) stays up while one left behind by a switch goes down.
+    private(set) var taskOverPageSection: AppSection?
     #if os(macOS)
     /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
     /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
@@ -5265,6 +5269,7 @@ final class AppModel {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
         taskOverPageID = id
+        taskOverPageSection = selectedSection
         tasks?.setSelectedDetailID(id)
     }
 
