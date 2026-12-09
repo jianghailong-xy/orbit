@@ -56,6 +56,12 @@ enum ApprovalMetrics {
     static let rowRadius: CGFloat = 8
     static let rowMinHeight: CGFloat = 0
     #endif
+    /// A review sheet's footer: full-width bars on a phone; on macOS the buttons sit left, as web's.
+    #if os(iOS)
+    static let footerAlignment: HorizontalAlignment = .center
+    #else
+    static let footerAlignment: HorizontalAlignment = .leading
+    #endif
 }
 
 extension View {
@@ -839,6 +845,7 @@ struct QuestionCard: View {
     @Environment(\.dismissApprovalReview) private var dismissReview
     /// Answered in this review: the question is drawn as its record, with what it sent ticked.
     @Environment(\.reviewRecord) private var record
+    @Environment(\.inApprovalReview) private var inReview
     private var draft: QuestionReviewDraft { drafts.question(approval.id) }
 
     private var questions: [AskQuestion] {
@@ -853,14 +860,47 @@ struct QuestionCard: View {
     var body: some View {
         ApprovalReviewLayout(title: "A question for you", symbol: "questionmark.circle.fill", tone: .blue,
                              summary: "\(questions.count) question\(questions.count == 1 ? "" : "s")\n\(questions.first?.question ?? "")") {
+            #if os(macOS)
+            if inReview {
+                questionList
+            } else {
+                // In the conversation, a long form scrolls inside the card past web's
+                // `.approval-body` cap instead of pushing its buttons a screen away.
+                CappedScroll(maxHeight: 360) { questionList }
+            }
+            #else
             ForEach(questions) { q in questionBlock(q) }
+            #endif
         } actions: {
             ApprovalActions {
                 submitButton
                 chatButton
             }
         }
+        #if os(macOS)
+        // Drawn whole in the conversation and answered there, as web's desktop card is: no preview
+        // and no sheet (board docs/mocks/macos-question-card, ④). The phone keeps the review sheet.
+        .transformEnvironment(\.approvalReviewTarget) { target in
+            if !inReview { target = nil }
+        }
+        #endif
     }
+
+    #if os(macOS)
+    /// One box per question, web's `.chat-q`, so two questions on one card read as two.
+    private var questionList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(questions) { q in
+                questionBlock(q)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.10))
+                    }
+            }
+        }
+    }
+    #endif
 
     private func questionBlock(_ q: AskQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -974,6 +1014,24 @@ struct QuestionCard: View {
         )
     }
 }
+
+#if os(macOS)
+/// Its content at its own height up to `maxHeight`, and scrolling inside that past it. A bare
+/// ScrollView in the transcript would take whatever height it is offered, not its content's.
+private struct CappedScroll<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .frame(height: height > 0 ? min(height, maxHeight) : nil)
+    }
+}
+#endif
 
 /// One pickable answer. A real target: the whole row takes the tap, it is 44pt tall on a phone, and
 /// being picked is legible from across the room (tinted fill + accented border, web's `.is-picked`).
