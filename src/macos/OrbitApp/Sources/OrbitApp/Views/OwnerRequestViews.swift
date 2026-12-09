@@ -464,7 +464,9 @@ struct OwnerRequestCard: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(key.name).font(.orbitSubtext.weight(.semibold))
+                // One line: an identifier hyphenated mid-word reads as two names. Shrinks a little, then elides its middle.
                 Text(key.envVar ?? key.filePath ?? "").font(.orbitMono).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if draft.wrappedValue.body != nil {
                     Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.green)
