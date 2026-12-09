@@ -388,8 +388,9 @@ struct ApprovalReviewSheet: View {
                 reviewStatusMessage = console.statusMessage
             }
             #if os(macOS)
-            // A desktop start review's one header holds its Close (`StartProjectCard`), so its
-            // sheet draws no bar of its own under the footer; every other review keeps this one.
+            // A page that draws its own header holds its Close (`StartProjectCard`, and every
+            // `ApprovalReviewLayout`), so the sheet adds no ✕ bar under the footer; the pages
+            // without one (a record, "Request closed") keep it.
             .toolbar { if !isStartReview && !ownHeader { ApprovalReviewCloseButton { dismiss() } } }
             .onPreferenceChange(ApprovalReviewOwnHeaderKey.self) { ownHeader = $0 }
             #else
