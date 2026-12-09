@@ -904,6 +904,10 @@ final class AppModel {
         }
         #if os(macOS)
         runnerControl = RunnerControl(baseURL: url, tokenStore: tokenStore)
+        runnerControl?.onRunnerChanged = { [weak self] in
+            self?.scheduleLibraryRefresh(.agents)
+            Task { await self?.runners?.load() }
+        }
         #endif
     }
 

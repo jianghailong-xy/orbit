@@ -410,11 +410,13 @@ struct MenuBarRunnerSnapshot {
     let running: Bool
     let installing: Bool
     let tooltip: String
+    var stageText: String? = nil
 }
 
 /// The local-runner card in the Mission Control popover: status + context-aware controls (Restart
-/// and Stop while running; Start Runner when stopped; Set up runner… when unenrolled) plus Manage ›
-/// for logs and enrollment. Refreshes its launchd/server state each time the menu opens.
+/// and Stop while running; one-click Start Runner when stopped or not yet set up — using the Mac's
+/// default name and opening Manage › only on a name conflict or failure) plus Manage › for logs and
+/// settings. Refreshes its launchd/server state each time the menu opens.
 private struct RunnerTraySection: View {
     let control: RunnerControl
     @Environment(\.openWindow) private var openWindow
@@ -425,16 +427,25 @@ private struct RunnerTraySection: View {
         RunnerTrayCard(
             snapshot: MenuBarRunnerSnapshot(
                 hasLocalRunner: control.hasLocalRunner,
-                name: control.config?.name ?? "Runner",
+                name: control.config?.name ?? control.defaultRunnerName,
                 serviceInstalled: control.serviceInstalled,
                 running: control.status.running,
-                installing: control.installing,
+                installing: control.isStarting,
                 tooltip: LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
                                                 installed: control.serviceInstalled,
-                                                status: control.status)
+                                                status: control.status),
+                stageText: control.enrollStage
             ),
             busy: actionBusy,
-            onStart: { runAction { await control.start() } },
+            onStart: {
+                runAction {
+                    await control.start()
+                    if control.nameConflict != nil || control.installError != nil
+                        || (control.message != nil && !control.status.running) {
+                        openManager()
+                    }
+                }
+            },
             onStop: { runAction { await control.stop() } },
             onRestart: { runAction { await control.restart() } },
             onManage: openManager
@@ -471,16 +482,14 @@ private struct RunnerTrayCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 statusDot
-                Text(snapshot.hasLocalRunner ? snapshot.name : "No runner on this Mac")
+                Text(snapshot.name)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
-                if snapshot.hasLocalRunner {
-                    Text(statusWord)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(statusColor)
-                        .lineLimit(1)
-                }
+                Text(statusWord)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 Button(action: onManage) {
                     HStack(spacing: 2) {
@@ -496,28 +505,28 @@ private struct RunnerTrayCard: View {
             }
             .help(snapshot.tooltip)
 
-            if snapshot.hasLocalRunner {
-                if snapshot.running {
-                    HStack(spacing: 6) {
-                        Button(action: onRestart) {
-                            Label("Restart", systemImage: "arrow.clockwise")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                        }
-                        .buttonStyle(MenuCardActionButtonStyle())
-                        .disabled(busy)
-
-                        Button(action: onStop) {
-                            Label("Stop", systemImage: "stop.fill")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                        }
-                        .buttonStyle(MenuCardActionButtonStyle())
-                        .disabled(busy)
+            if snapshot.hasLocalRunner && snapshot.running {
+                HStack(spacing: 6) {
+                    Button(action: onRestart) {
+                        Label("Restart", systemImage: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
                     }
-                } else {
+                    .buttonStyle(MenuCardActionButtonStyle())
+                    .disabled(busy)
+
+                    Button(action: onStop) {
+                        Label("Stop", systemImage: "stop.fill")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(MenuCardActionButtonStyle())
+                    .disabled(busy)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
                     Button(action: onStart) {
                         HStack(spacing: 5) {
                             if snapshot.installing || busy {
@@ -525,7 +534,7 @@ private struct RunnerTrayCard: View {
                             } else {
                                 Image(systemName: "play.fill").font(.system(size: 10))
                             }
-                            Text(snapshot.installing ? "Installing…" : "Start Runner")
+                            Text(snapshot.installing ? "Starting…" : "Start Runner")
                                 .font(.system(size: 11.5, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
@@ -533,15 +542,14 @@ private struct RunnerTrayCard: View {
                     }
                     .buttonStyle(MenuCardActionButtonStyle(prominent: true))
                     .disabled(snapshot.installing || busy)
+
+                    if snapshot.installing, let stage = snapshot.stageText, !stage.isEmpty {
+                        Text(stage)
+                            .font(.caption2)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineLimit(1)
+                    }
                 }
-            } else {
-                Button(action: onManage) {
-                    Label("Set up runner…", systemImage: "desktopcomputer")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                }
-                .buttonStyle(MenuCardActionButtonStyle())
             }
         }
         .padding(.horizontal, 11)
@@ -569,13 +577,15 @@ private struct RunnerTrayCard: View {
     }
 
     private var statusWord: String {
-        if snapshot.installing { return "Installing…" }
+        if snapshot.installing { return "Starting…" }
         if snapshot.running { return "Running" }
+        if !snapshot.hasLocalRunner { return "Not started" }
         return snapshot.serviceInstalled ? "Stopped" : "Not installed"
     }
 
     private var statusColor: Color {
-        snapshot.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
+        if snapshot.installing { return Color.accentColor }
+        return snapshot.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
     }
 }
 
