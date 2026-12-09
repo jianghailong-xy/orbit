@@ -248,22 +248,29 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		return nil, e
 	}
 	var child *mountNode
+	made := false // the reply named the new object's id
 	_, e = d.request(k, op, b, rpcOptions{chunk: func(r *replyBody) {
-		if op != opCreate {
-			return
-		}
-		entry := mountProtoEntry{Kind: entryServed, Type: objTypeFile, Attrs: *r.Attrs, Gen: *r.Gen}
-		child = d.cache.put(path, entry, true, false)
-		if child != nil {
-			child.createTrunc = k.op == fCreate && b.Truncate && child.Attrs.Size == 0
-			child.createEcho = false
+		switch {
+		case op == opCreate:
+			entry := mountProtoEntry{Kind: entryServed, Type: objTypeFile, Attrs: *r.Attrs, Gen: *r.Gen}
+			child = d.cache.put(path, entry, true, false)
+			if child != nil {
+				child.createTrunc = k.op == fCreate && b.Truncate && child.Attrs.Size == 0
+				child.createEcho = false
+			}
+		case r.Gen != nil: // MKDIR or SYMLINK from a runner that sends the generation: the entry LOOKUP would give
+			entry := mountProtoEntry{Kind: entryServed, Type: objTypeDir, Attrs: *r.Attrs, Gen: *r.Gen}
+			if op == opSymlink {
+				entry.Type, entry.Target = objTypeLink, b.Target
+			}
+			child, made = d.cache.put(path, entry, false, false), true
 		}
 	}})
 	if e != 0 {
 		return nil, e
 	}
-	if op != opCreate {
-		// P's MKDIR and SYMLINK return attrs only. Get the id before issuing a kernel reference.
+	if op != opCreate && !made {
+		// An older runner's MKDIR and SYMLINK return attrs only. Get the id before issuing a kernel reference.
 		child, e = d.remoteLookup(k, path)
 		if e != 0 {
 			if e == unix.EINTR {

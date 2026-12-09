@@ -1262,6 +1262,15 @@ func decodeReplyBody(c *cursor, op uint16) (*replyBody, error) {
 			return nil, err
 		}
 		b.Attrs = &a
+		// Contract amendment 2026-12-10: a runner told `mkdir-generation` adds the new object's
+		// generation, so the daemon needs no LOOKUP for its id. An older runner sends attributes only.
+		if c.off < len(c.b) {
+			g, err := c.generation()
+			if err != nil {
+				return nil, err
+			}
+			b.Gen = &g
+		}
 	case opUnlink, opRmdir, opRename, opFsync, opFsyncdir:
 		// empty success bodies
 	case opStatfs:
@@ -1580,6 +1589,9 @@ func encodeReplyBody(w *writer, op uint16, b *replyBody) error {
 			return fmt.Errorf("a reply of op %d carries no attributes", op)
 		}
 		w.attrs(*b.Attrs)
+		if b.Gen != nil {
+			w.generation(*b.Gen)
+		}
 	case opUnlink, opRmdir, opRename, opFsync, opFsyncdir:
 	case opStatfs:
 		if b.Statfs == nil {

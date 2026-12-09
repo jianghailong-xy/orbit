@@ -141,6 +141,8 @@ type flight struct {
 
 // A Server serves one mount of one worktree.
 type Server struct {
+	mkdirGen atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
+
 	cfg    Config
 	clk    *clock
 	root   *root
@@ -339,6 +341,21 @@ func newGitConfig(root string, env []string) *gitConfig {
 }
 
 // ---- the mount's life ----
+
+// FeatureMkdirGeneration is the daemon's word that it reads a MKDIR or SYMLINK reply carrying the new
+// object's generation after its attributes, and so asks no LOOKUP for its id (contract v1, amendment
+// 2026-12-10). A daemon from before it announces nothing and gets attributes only.
+const FeatureMkdirGeneration = "mkdir-generation"
+
+// PeerFeatures takes the additions to contract v1 the daemon announced in its `mounted` control
+// message. A reattach announces nothing, so what a mount learned holds for its life.
+func (s *Server) PeerFeatures(features []string) {
+	for _, f := range features {
+		if f == FeatureMkdirGeneration {
+			s.mkdirGen.Store(true)
+		}
+	}
+}
 
 // Done is closed when the mount has ended.
 func (s *Server) Done() <-chan struct{} { return s.done }
@@ -640,6 +657,11 @@ func (s *Server) send(epoch uint64, wire []byte) {
 }
 
 func (s *Server) encodeReply(req *Message, body *ReplyBody, more bool) []byte {
+	if (req.Op == OpMkdir || req.Op == OpSymlink) && body.Gen != nil && !s.mkdirGen.Load() {
+		b := *body // a daemon that has not named FeatureMkdirGeneration reads attributes only
+		b.Gen = nil
+		body = &b
+	}
 	m := &Message{Type: MsgTypeReply, Op: req.Op, ID: req.ID, Body: body}
 	if more {
 		m.Flags = FlagMore

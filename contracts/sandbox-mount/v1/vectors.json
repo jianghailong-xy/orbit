@@ -440,6 +440,22 @@
       }
     },
     {
+      "name": "reply-mkdir-generation",
+      "note": "REPLY MKDIR to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new directory's (unsettled) generation.",
+      "wire": "BAEACwAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEHtAAAAAgAAAAAAABAAF5edFX6g6AAXl50sxxfQABeXnRV+oOgAAAAAAAAACAEAAAAAAAAD8BeXnP42KgAAAAAAAAAAEAAXl50VfqDoABeXnRV+oOgAAA==",
+      "header": {
+        "type": "REPLY",
+        "op": "MKDIR",
+        "flags": null,
+        "id": 14,
+        "floor": 0,
+        "seq": 0
+      },
+      "expect": {
+        "settled": false
+      }
+    },
+    {
       "name": "request-symlink",
       "note": "REQUEST SYMLINK: parent, name, target.",
       "wire": "AwEADAAAAAAAAAAAAAAADwAAAAAAAAAPAAAAAAAAAAAAAAAAAAAAAAEDcGtnBWFsaWFzAAdtYWluLmdv",
@@ -463,6 +479,22 @@
         "id": 15,
         "floor": 0,
         "seq": 0
+      }
+    },
+    {
+      "name": "reply-symlink-generation",
+      "note": "REPLY SYMLINK to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new link's (unsettled) generation.",
+      "wire": "BAEADAAAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKH/AAAAAQAAAAAAAAAHF5edFX6g6AAXl50sxxfQABeXnRV+oOgAAAAAAAAACAEAAAAAAAAD8ReXnP42KgAAAAAAAAAAAAcXl50VfqDoABeXnRV+oOgAAA==",
+      "header": {
+        "type": "REPLY",
+        "op": "SYMLINK",
+        "flags": null,
+        "id": 15,
+        "floor": 0,
+        "seq": 0
+      },
+      "expect": {
+        "settled": false
       }
     },
     {

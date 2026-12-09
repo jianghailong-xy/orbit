@@ -35,7 +35,7 @@ func requestedMountEnd(err error) bool {
 type mountLink struct {
 	ctx     context.Context
 	conn    *websocket.Conn
-	mounted func()
+	mounted func(features []string)
 	mu      sync.Mutex
 	failure error
 }
@@ -57,13 +57,16 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 		case sandboxKindMount:
 			return p[1:], nil
 		case sandboxKindControl:
-			var c struct{ Type, Reason, Message, Code string }
+			var c struct {
+				Type, Reason, Message, Code string
+				Features                    []string
+			}
 			if json.Unmarshal(p[1:], &c) != nil {
 				return nil, l.remember(&mountEnd{reason: "protocol", message: "The mount relay sent an invalid control message."})
 			}
 			switch c.Type {
 			case "mounted":
-				l.mounted()
+				l.mounted(c.Features)
 			case "end":
 				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message})
 			case "error":
@@ -163,7 +166,10 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 		return nil, nil, err
 	}
 	ws.SetReadLimit(mountfs.MaxFragmentData + 2)
-	l := &mountLink{ctx: ctx, conn: ws, mounted: func() { c.readyOnce.Do(func() { close(c.ready) }) }}
+	l := &mountLink{ctx: ctx, conn: ws, mounted: func(features []string) {
+		c.server.PeerFeatures(features)
+		c.readyOnce.Do(func() { close(c.ready) })
+	}}
 	stop := context.AfterFunc(attempt, func() { l.Close() })
 	var lost <-chan struct{}
 	if reattach {
@@ -179,7 +185,7 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 	} else if reattach {
 		// ctl mount-attach sends no `mounted`, and ctl mount's can be lost with its relay. The handshake
 		// reached the daemon that holds K, which ctl leaves running only once its mount and binds are in place.
-		l.mounted()
+		l.mounted(nil)
 	}
 	return l, lost, err
 }

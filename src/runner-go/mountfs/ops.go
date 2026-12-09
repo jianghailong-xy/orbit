@@ -554,8 +554,8 @@ func (s *Server) opMkdir(b *RequestBody, computed [][]string) *ReplyBody {
 		s.lim.release(0, 1)
 		return fail(e)
 	}
-	a := attrsOf(st)
-	return &ReplyBody{Attrs: &a}
+	a, g := attrsOf(st), s.genOf(st)
+	return &ReplyBody{Attrs: &a, Gen: &g}
 }
 
 // linkTarget resolves a symlink's target lexically from the directory that holds the link (E36).
@@ -629,8 +629,8 @@ func (s *Server) opSymlink(b *RequestBody, computed [][]string) *ReplyBody {
 		s.lim.release(0, 1)
 		return fail(e)
 	}
-	a := attrsOf(st)
-	return &ReplyBody{Attrs: &a}
+	a, g := attrsOf(st), s.genOf(st)
+	return &ReplyBody{Attrs: &a, Gen: &g}
 }
 
 // freed is what removing an object gives back to the mount's counts (§6.7.5).

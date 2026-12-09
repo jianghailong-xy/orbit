@@ -1260,6 +1260,14 @@ func decodeReplyBody(c *cursor, op uint16) (*ReplyBody, error) {
 			return nil, err
 		}
 		b.Attrs = &a
+		// Contract amendment 2026-12-10: the new object's generation may follow (FeatureMkdirGeneration).
+		if c.off < len(c.b) {
+			g, err := c.generation()
+			if err != nil {
+				return nil, err
+			}
+			b.Gen = &g
+		}
 	case OpUnlink, OpRmdir, OpRename, OpFsync, OpFsyncdir:
 		// empty success bodies
 	case OpStatfs:
@@ -1578,6 +1586,9 @@ func encodeReplyBody(w *writer, op uint16, b *ReplyBody) error {
 			return fmt.Errorf("a reply of op %d carries no attributes", op)
 		}
 		w.attrs(*b.Attrs)
+		if b.Gen != nil {
+			w.generation(*b.Gen)
+		}
 	case OpUnlink, OpRmdir, OpRename, OpFsync, OpFsyncdir:
 	case OpStatfs:
 		if b.Statfs == nil {

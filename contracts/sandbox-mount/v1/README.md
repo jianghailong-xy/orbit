@@ -17,6 +17,15 @@ carried an explicit parent-directory index per record, which v1 dropped). §6.4'
 its path from the root, in CHANGE's record shape. LISTDIR replies are unchanged: their request names the
 directory. The vectors and both codecs were regenerated together; every other layout is byte-identical.
 
+**Amendment 2026-12-10 (fuse-optimization plan A3): MKDIR and SYMLINK may carry the generation.** A MKDIR or
+SYMLINK reply was attributes only, so the daemon sent a LOOKUP for the new object's file id before it could answer
+the kernel: two round trips per directory made. The reply may now carry the new object's generation (§5.3) after its
+attributes. The daemon announces that it reads it by naming `mkdir-generation` in the `features` list of the
+`mounted` control message `ctl mount` sends (§10); a runner adds the generation only on a mount whose daemon named
+it, and a daemon takes a reply with or without it. An older daemon announces nothing and is sent attributes only; an
+older runner sends attributes only and the daemon falls back to the LOOKUP. Two vectors were added
+(`reply-mkdir-generation`, `reply-symlink-generation`); every other layout is byte-identical.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -225,7 +234,7 @@ name empty), so the daemon can refresh the node (§6.3.7); on every other op EST
 | BULKREAD | count u16, then per name: name, outcome u8 (0 served, 1 changed or vanished, 2 over 256 KiB, 3 not a regular file the mount serves, 4 the prefetch bucket is empty, §6.3.5); served: generation, length u32, the bytes |
 | WRITE | count u32; the generation before; the generation after |
 | CREATE | attributes; generation |
-| MKDIR, SYMLINK | attributes |
+| MKDIR, SYMLINK | attributes; then, to a daemon that announced `mkdir-generation`, the new object's generation (amendment 2026-12-10) |
 | UNLINK, RMDIR, RENAME | empty |
 | SETATTR | attributes; generation |
 | FSYNC, FSYNCDIR | empty |
