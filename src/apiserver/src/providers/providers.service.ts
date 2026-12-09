@@ -70,6 +70,7 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.OPENCODE,
   AgentProvider.ANTIGRAVITY,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
 ];
@@ -1198,7 +1199,7 @@ export class ProvidersService {
     // would pass an endpoint — Gemini's OpenAI-compatible one is exactly this — that every session
     // on it then fails against.
     const isGemini = dto.runtime === 'antigravity';
-    const isResponses = dto.runtime === 'codex';
+    const isResponses = dto.runtime === 'codex' || dto.runtime === 'grok';
     const isOpenAIDialect = isResponses || dto.runtime === 'kimi';
     const isAnthropic = !isGemini && !isOpenAIDialect;
     const endpointOf = (root: string) =>

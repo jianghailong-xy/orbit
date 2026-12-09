@@ -357,18 +357,22 @@ const PICTURES: Record<string, string> = {
 /** The picture type a name says, for the preview; the store answers every file as bytes. */
 export const pictureType = (name: string): string | null => PICTURES[extension(name)] ?? null;
 
-export const isMarkdown = (name: string): boolean => ['md', 'markdown'].includes(extension(name));
+export const isMarkdown = (name: string): boolean => ['md', 'markdown', 'mdown', 'mkd'].includes(extension(name));
 
 const TEXT = new Set(
   (
-    'txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 ' +
-    'py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl ' +
-    'diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt'
+    'txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh fish ps1 ' +
+    'bat cmd py rb go mod sum rs ts tsx js jsx mjs cjs css scss less vue svelte swift kt kts java c h cc cpp hpp cs ' +
+    'php lua r pl dart ex exs erl hs ml zig tf hcl nix gradle groovy cmake mk mdx plist xcconfig pbxproj podspec ' +
+    'entitlements lock diff patch gitignore editorconfig npmrc dockerfile makefile graphql proto tex rst srt vtt'
   ).split(' '),
 );
 
 /** Plain text or code, shown as it is written. */
-export const isText = (name: string): boolean => TEXT.has(extension(name)) || TEXT.has(name.toLowerCase());
+export const isText = (name: string): boolean => {
+  const base = name.split(/[\\/]/).pop() ?? name;
+  return TEXT.has(extension(base)) || TEXT.has(base.replace(/^\.+/, '').toLowerCase());
+};
 
 /** A web page, drawn in a frame that runs nothing it carries. */
 export const isHtml = (name: string): boolean => ['html', 'htm'].includes(extension(name));

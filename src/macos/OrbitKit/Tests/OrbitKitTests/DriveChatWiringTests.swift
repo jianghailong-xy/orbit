@@ -169,19 +169,24 @@ final class DriveChatWiringTests: XCTestCase {
                               "if stacked {", "VStack(spacing: 8) { keep; replace }"], "the overwrite card")
     }
 
-    /// What a chat made, moved in or renamed carries its mark after the name, on a light green row, until the row is
-    /// opened — on the iPhone's and iPad's folder page and in the Mac's table.
+    /// What a chat made, moved in or renamed carries its mark after the name, on a light green row, shown once (and
+    /// cleared right away if opened) — on the iPhone's and iPad's folder page and in the Mac's table.
     func testTheListsCarryTheMarksUntilOpened() throws {
         let phone = code(try source("Views/DrivePhoneViews.swift"))
         assertOrder(phone, ["let mark = app.driveChat?.mark(entry.id)", "mark: mark, activity: path.flatMap(model.activity(atPath:)),", ".listRowBackground(mark != nil ? Color.driveMarkedRow : nil)"],
                     "the folder page's rows")
         XCTAssertTrue(phone.contains("if let mark { DriveMarkPill(mark: mark) }"))
         XCTAssertTrue(phone.contains("app.driveChat?.opened(entry.id)"))
+        XCTAssertTrue(phone.contains("app.driveChat?.shown(in: markScope, keys: keys)"))
+        XCTAssertTrue(phone.contains("app.driveChat?.commitShown(in: markScope)"))
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }"))
         XCTAssertEqual(mac.components(separatedBy: ".modifier(MarkedCell(marked: marked(entry)))").count - 1, 4,
                        "every column of a marked row is green")
         XCTAssertTrue(mac.contains("if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }"))
+        XCTAssertTrue(mac.contains("app.driveChat?.shown(in: markScope, keys: keys)"))
+        XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: old ?? \"root\")"))
+        XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: markScope)"))
     }
 
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,

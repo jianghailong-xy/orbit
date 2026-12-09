@@ -81,6 +81,7 @@ private struct SettingsPageView: View {
         case .notifications:  NotificationSettingsPage()
         // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
         case .storage:        DriveStoragePage()
+        case .sandboxes:      SandboxesSettingsPage()
         case .profile:        ProfileSettingsPage()
         case .github:         GithubSettingsPage()
         case .sharedLinks:    SharedLinksSettingsPage()
@@ -125,9 +126,12 @@ struct SettingsHomeView: View {
                     SettingsMachinesSection()
                 } else {
                     Section {
-                        // Storage only while the server has Drive on, as the web's nav leaves it out.
-                        ForEach(SettingsHome.rows(group).filter { $0 != .storage || model.drive?.shown == true },
-                                id: \.self) { row in
+                        // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
+                        ForEach(SettingsHome.rows(group).filter { row in
+                            if row == .storage { return model.drive?.shown == true }
+                            if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                            return true
+                        }, id: \.self) { row in
                             self.row(row)
                         }
                     } header: {
@@ -183,6 +187,9 @@ struct SettingsHomeView: View {
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.sharedPools?.load() }
         .task { await model.drive?.loadUsage() }
+        .task(id: model.user?.sandboxesAvailable) {
+            if model.user?.sandboxesAvailable == true { await model.sandboxes?.load() }
+        }
         .task(id: MachinesAndModelsLists.codexPoolIDs(model)) {
             for id in MachinesAndModelsLists.codexPoolIDs(model) { await model.sharedPools?.loadAccess(id) }
         }
@@ -271,6 +278,15 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
+        case .sandboxes:
+            NavigationLink(value: NavNode.settingsPage(.sandboxes)) {
+                LabeledContent {
+                    if let value = sandboxesValue {
+                        Text(value.text)
+                            .foregroundStyle(value.active ? RunnerInk.green : Color.secondary)
+                    }
+                } label: { label }
+            }
         case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
                 NavigationLink(value: NavNode.settingsPage(page)) {
@@ -286,6 +302,12 @@ struct SettingsHomeView: View {
         guard lists.settled,
               let text = SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count) else { return nil }
         return (text, true)
+    }
+
+    /// Settings → Sandboxes row value: "Off" when disabled, active running/queued count in green, else nil.
+    private var sandboxesValue: (text: String, active: Bool)? {
+        AccountSandboxes.homeRowValue(enabled: model.user?.preferences?.sandboxesOn ?? true,
+                                      rows: model.sandboxes?.loadedSandboxes)
     }
 
     private func value(of row: SettingsHome.Row) -> String? {
@@ -1303,11 +1325,12 @@ struct AccountPoolSettingsPage: View {
     }
 }
 
-/// A DeepSeek key's page, read-only: the key as the account's own list last read it, and the balance of
-/// its DeepSeek account — read with the list, and asked of DeepSeek again by Refresh or Retry. Pushed from
-/// Machines & models' API keys, on Settings' stack or the Machines & models section's own.
+/// A DeepSeek key's page: the key as the account's own list last read it, and the balance of its DeepSeek
+/// account — read with the list, and asked of DeepSeek again by Refresh or Retry — with Edit key and Delete
+/// key. Pushed from Machines & models' API keys, on Settings' stack or the Machines & models section's own.
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let providerID: String
 
     var body: some View {
@@ -1321,7 +1344,13 @@ struct ProviderDetailSettingsPage: View {
                                   checkAgain: { await agents.recheckCursorKey(providerID) })
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
-                                    refresh: { await agents.refreshDeepSeekBalance(providerID) })
+                                    refresh: { await agents.refreshDeepSeekBalance(providerID) },
+                                    save: { await agents.updateKey(providerID, $0) },
+                                    delete: {
+                                        if let failure = await agents.deleteKey(providerID) { return failure }
+                                        dismiss()
+                                        return nil
+                                    })
             }
         } else {
             ContentUnavailableView(ProvidersOverview.keyGone, systemImage: "key")

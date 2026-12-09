@@ -63,7 +63,7 @@ object CardRequests {
                     put("requestId", card.objectId)
                     // A request with no line (§12.15 P-M2) is answered with none: the line is decided when the first task commits.
                     settings.line?.let { put("line", it) }
-                    put("automatic", settings.automatic); put("maxConcurrentTasks", settings.maxConcurrentTasks)
+                    put("maxConcurrentTasks", settings.maxConcurrentTasks)
                     put("mergeCheckCommand", settings.mergeCheckCommand?.trim()?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
                     if (settings.line == "PROJECT_BRANCH") settings.projectBranchName?.trim()?.takeIf { it.isNotBlank() }?.let { put("projectBranchName", it) }
                     if (settings.line == "PROJECT_BRANCH") {
@@ -77,6 +77,7 @@ object CardRequests {
                     // How the work reaches main, the same way, and with a main line only: the door refuses AGENT_PUSH anywhere else
                     // (409 DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
                     if (settings.line == "MAIN") input.settings?.deliveryMode?.let { put("deliveryMode", it) }
+                    settings.landingPolicy?.let { put("landingPolicy", it.toJson()) }
                 }
                 request(projectPath("start"), body)
             }

@@ -1815,7 +1815,7 @@ func checkedProjectBranch(t *testing.T, r *integrationRepo) (sourceSha string, c
 	return sourceSha, checked
 }
 
-// automaticLanding is the LAND_PROMOTION the project's Automatic setting queues for that check
+// automaticLanding is the LAND_PROMOTION the platform queues for that check
 // (§3.3 M-T11): the same frozen facts an owner-confirmed landing carries, plus the mark.
 func automaticLanding(r *integrationRepo, sourceSha string, checked integrationResult) IntegrationJobCommand {
 	land := r.promotionCommand("LAND_PROMOTION", "project/p", "PROJECT_BRANCH")
@@ -2391,153 +2391,6 @@ func TestPromotionPreparesTheTreeBeforeTheChecks(t *testing.T) {
 	}
 }
 
-func TestIntegrationLandingPathsExempt(t *testing.T) {
-	for _, scenario := range []string{"exempt", "bare-directory", "missing", "empty", "partial", "policy-edit", "candidate-policy", "upstream-absorbed", "promotion"} {
-		t.Run(scenario, func(t *testing.T) {
-			r := newIntegrationRepo(t)
-			if scenario != "missing" {
-				r.writeIn(".orbit/landing-check-exempt", "# upstream policy\n\ndocs/**\n!docs/private.txt\n")
-				if scenario == "bare-directory" {
-					r.writeIn(".orbit/landing-check-exempt", "docs/\n")
-				}
-				r.commit("upstream policy")
-				r.push("main")
-			}
-			r.checkoutNew("project/line", "main")
-			if scenario == "candidate-policy" {
-				// T0 and C have a broader policy, but U still only exempts docs/.
-				r.writeIn(".orbit/landing-check-exempt", "*\n")
-				r.commit("unlanded policy")
-			}
-			r.push("project/line")
-			r.checkoutNew("task/exempt", "project/line")
-			r.writeIn("docs/guide.md", "guide\n")
-			if scenario == "partial" {
-				r.writeIn("docs/private.txt", "private\n")
-			}
-			if scenario == "candidate-policy" {
-				r.write("code.go", "code\n")
-			}
-			if scenario == "policy-edit" {
-				r.writeIn(".orbit/landing-check-exempt", "*\n")
-			}
-			if scenario == "empty" {
-				mustRun(t, r.work, "git", "restore", "--staged", ".")
-				mustRun(t, r.work, "git", "clean", "-fd")
-				mustRun(t, r.work, "git", "commit", "--allow-empty", "-m", "empty")
-			} else {
-				r.commit("task docs")
-			}
-			r.push("task/exempt")
-			r.checkout("main")
-			if scenario == "upstream-absorbed" {
-				r.write("upstream.txt", "upstream\n")
-				r.commit("new upstream")
-				r.push("main")
-			}
-			acceptance := IntegrationCheckSpec{Name: "TASK_ACCEPTANCE", Command: "echo acceptance-ran", ExpectedExitCode: 0, TimeoutSeconds: 10}
-			landing := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: "exit 7", ExpectedExitCode: 0, TimeoutSeconds: 10}
-			cmd := r.command("task/exempt", "project/line", acceptance, landing)
-			if scenario == "promotion" {
-				cmd = r.promotionCommand("CHECK_PROMOTION", "task/exempt", "TASK_BRANCH")
-				landing.Name = "MERGE_CHECK"
-				cmd.Checks = []IntegrationCheckSpec{acceptance, landing}
-			}
-			result := runIntegrationJob(cmd, silent)
-			expectedChecks := 2
-			if scenario != "exempt" && scenario != "bare-directory" && scenario != "promotion" {
-				// K3 attributes every red landing check: on M after an absorb, on T0 otherwise. "exit 7"
-				// is red there too.
-				expectedChecks = 3
-				if !result.BaselineRed || len(result.Checks) != 3 || result.Checks[2].Scope != "BASELINE" {
-					t.Fatalf("red landing check not attributed: %+v", result)
-				}
-			}
-			if len(result.Checks) != expectedChecks || !strings.Contains(result.Checks[0].OutputTail, "acceptance-ran") {
-				t.Fatalf("acceptance did not run: %+v", result)
-			}
-			check := result.Checks[1]
-			if scenario == "exempt" || scenario == "bare-directory" {
-				if result.State != "LANDED" || check.Skipped != "PATHS_EXEMPT" || !slices.Equal(check.Files, []string{"docs/guide.md"}) || check.ExitCode != nil {
-					t.Fatalf("skip result: %+v", result)
-				}
-				encoded, _ := json.Marshal(check)
-				if !strings.Contains(string(encoded), `"skipped":"PATHS_EXEMPT"`) || !strings.Contains(string(encoded), `"files":["docs/guide.md"]`) {
-					t.Fatalf("wire result: %s", encoded)
-				}
-			} else if result.State != "CHECK_FAILED" || check.Skipped != "" || check.ExitCode == nil || *check.ExitCode != 7 {
-				t.Fatalf("check must run: %+v", result)
-			}
-		})
-	}
-}
-
-// §12.15 P-C2: an exempt task's landing is handed its acceptance alone (the control plane leaves the
-// landing check out of the command) and the reason. The acceptance runs on the combined tree; the
-// landing check is recorded skipped as TASK_EXEMPT with that reason, and nothing else is skipped.
-func TestIntegrationLandingTaskExempt(t *testing.T) {
-	const reason = "Docs-only change; the landing build has nothing to say about it."
-	for _, scenario := range []string{"exempt", "acceptance-red", "older-command"} {
-		t.Run(scenario, func(t *testing.T) {
-			r := newIntegrationRepo(t)
-			r.checkoutNew("project/line", "main")
-			r.write("line.txt", "line\n")
-			r.commit("line work")
-			r.push("project/line")
-			r.checkoutNew("task/exempt", "main")
-			r.write("task.txt", "task\n")
-			r.commit("task work")
-			r.push("task/exempt")
-			r.checkout("main")
-			lineBefore := r.originRev("refs/heads/project/line")
-			// The acceptance sees the combined tree: the task's file and the line's together.
-			script := "test -f task.txt && test -f line.txt && echo acceptance-ran"
-			if scenario == "acceptance-red" {
-				script = "echo acceptance-ran; exit 3"
-			}
-			acceptance := IntegrationCheckSpec{Name: "TASK_ACCEPTANCE", Command: script, ExpectedExitCode: 0, TimeoutSeconds: 10}
-			cmd := r.command("task/exempt", "project/line", acceptance)
-			if scenario != "older-command" {
-				cmd.LandingCheckExemptReason = reason
-			}
-			result := runIntegrationJob(cmd, silent)
-			if len(result.Checks) == 0 || result.Checks[0].Name != "TASK_ACCEPTANCE" || !strings.Contains(result.Checks[0].OutputTail, "acceptance-ran") {
-				t.Fatalf("the acceptance did not run: %+v", result)
-			}
-			switch scenario {
-			case "exempt":
-				if result.State != "LANDED" || len(result.Checks) != 2 || result.Checks[0].ExitCode == nil || *result.Checks[0].ExitCode != 0 {
-					t.Fatalf("exempt landing: %+v", result)
-				}
-				skipped := result.Checks[1]
-				if skipped.Name != "LANDING_CHECK" || skipped.Skipped != "TASK_EXEMPT" || skipped.Reason != reason || skipped.ExitCode != nil || len(skipped.Files) != 0 {
-					t.Fatalf("skip record: %+v", skipped)
-				}
-				encoded, _ := json.Marshal(skipped)
-				if !strings.Contains(string(encoded), `"skipped":"TASK_EXEMPT"`) || !strings.Contains(string(encoded), `"reason":"`+reason+`"`) {
-					t.Fatalf("wire result: %s", encoded)
-				}
-				if r.originRev("refs/heads/project/line") == lineBefore {
-					t.Fatalf("the exempt task did not land on the line")
-				}
-			case "acceptance-red":
-				// The exemption covers the project's landing check only: a red acceptance still stops the landing.
-				if result.State != "CHECK_FAILED" || len(result.Checks) != 1 || result.Checks[0].ExitCode == nil || *result.Checks[0].ExitCode != 3 {
-					t.Fatalf("a red acceptance must stop an exempt landing: %+v", result)
-				}
-				if r.originRev("refs/heads/project/line") != lineBefore {
-					t.Fatalf("a red acceptance pushed")
-				}
-			case "older-command":
-				// A command without the reason (what a runner without TASK_EXEMPT reads too) runs what it holds.
-				if result.State != "LANDED" || len(result.Checks) != 1 {
-					t.Fatalf("plain landing: %+v", result)
-				}
-			}
-		})
-	}
-}
-
 // K3: a red landing check is run again on the tree without the task, whether or not this generation
 // absorbed upstream. "no-absorb*" land on a line already at upstream's tip; "fresh-line*" on a line
 // that does not exist on origin yet, whose T0 is main's own tip (task 352ZEtmx7cOXY91yIodUk: a red
@@ -2636,5 +2489,255 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// ── Phase 2: Check-free ~2s STAGE_TASK tests (agent-first-landing.md §5.1, D4) ────────────────
+
+func (r *integrationRepo) stageCommand(sourceBranch, sourceSha, targetRef string, checks ...IntegrationCheckSpec) IntegrationJobCommand {
+	cmd := IntegrationJobCommand{
+		JobID:        strings.ReplaceAll(r.t.Name(), "/", "-"),
+		Kind:         "STAGE_TASK",
+		WorkDir:      r.work,
+		RemoteName:   "origin",
+		RefAuthority: "REMOTE",
+		TargetRef:    targetRef,
+		UpstreamRef:  "refs/heads/main",
+		SourceSha:    sourceSha,
+		Checks:       checks,
+		scratchRoot:  r.scratch,
+	}
+	if sourceBranch != "" {
+		cmd.SourceRef = "refs/heads/" + sourceBranch
+	}
+	return cmd
+}
+
+// TestStageTaskProjectBranchCleanAndSkipsChecks verifies STAGE_TASK fast-rebases delivered_sha onto
+// refs/heads/project/<slug> (D4) with zero project checks even if Checks are populated, and makes
+// the staged commit fetchable from origin by another runner.
+func TestStageTaskProjectBranchCleanAndSkipsChecks(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+	r.checkoutNew("orbit/task-a", "main")
+	r.write("a.txt", "from task a\n")
+	deliveredSha := r.commit("task a")
+	r.checkout("main")
+
+	// Even with a failing check attached, STAGE_TASK must skip checks completely (zero CI wait).
+	failingCheck := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: "exit 42", ExpectedExitCode: 0, TimeoutSeconds: 5}
+	cmd := r.stageCommand("orbit/task-a", deliveredSha, "refs/heads/project/demo-12345678", failingCheck)
+	cmd.SessionBaseSha = baseSha
+
+	var phases []string
+	result := runIntegrationJob(cmd, func(phase string, _ *IntegrationUpstreamMoved) {
+		phases = append(phases, phase)
+	})
+	if result.State != "LANDED" || result.Phase != "VERIFY" {
+		t.Fatalf("state=%s phase=%s err=%s detail=%v, want LANDED/VERIFY", result.State, result.Phase, result.ErrorCode, result.ErrorDetail)
+	}
+	if len(result.Checks) != 0 {
+		t.Fatalf("STAGE_TASK must run zero checks, got %+v", result.Checks)
+	}
+	if slices.Contains(phases, "CHECK") {
+		t.Fatalf("STAGE_TASK must not enter CHECK phase, got phases=%v", phases)
+	}
+	if got := r.originRev("refs/heads/project/demo-12345678"); got != result.LandedSha || got == "" {
+		t.Fatalf("origin project branch = %q, want %q", got, result.LandedSha)
+	}
+	if result.LandedTreeSha != result.TestedTreeSha || result.LandedTreeSha == "" {
+		t.Fatalf("tree mismatch: tested=%q landed=%q", result.TestedTreeSha, result.LandedTreeSha)
+	}
+}
+
+// TestStageTaskProjectBranchMainSyncClean verifies STAGE_TASK cleanly absorbs upstream main
+// movement into refs/heads/project/<slug> before rebasing delivered_sha.
+func TestStageTaskProjectBranchMainSyncClean(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+
+	// Seed project/<slug> with an earlier staged task.
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("first.txt", "first task\n")
+	r.commit("first staged task")
+	r.push("project/demo-12345678")
+
+	// Advance main independently on a disjoint file.
+	r.checkout("main")
+	r.write("upstream.txt", "from main\n")
+	r.commit("main advance")
+	r.push("main")
+
+	// Author a new task off project/<slug> touching its own file.
+	r.checkoutNew("orbit/task-b", "project/demo-12345678")
+	baseSha := r.rev("HEAD")
+	r.write("second.txt", "second task\n")
+	deliveredSha := r.commit("task b")
+	r.checkout("main")
+
+	cmd := r.stageCommand("", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "LANDED" {
+		t.Fatalf("state=%s phase=%s err=%s conflicts=%v, want LANDED", result.State, result.Phase, result.ErrorCode, result.Conflicts)
+	}
+	if result.MainSyncSha == "" {
+		t.Fatalf("expected clean MAIN_SYNC to record MainSyncSha, got empty: %+v", result)
+	}
+	// Verify all three files exist on the staged project branch tip on origin.
+	for _, path := range []string{"first.txt", "upstream.txt", "second.txt"} {
+		if _, err := git(r.origin, "cat-file", "-e", result.LandedSha+":"+path); err != nil {
+			t.Fatalf("staged project branch missing %s: %v", path, err)
+		}
+	}
+}
+
+// TestStageTaskProjectBranchMainSyncConflict verifies conflicting MAIN_SYNC reports
+// State=CONFLICT, Phase=MAIN_SYNC with conflicting file paths so rev 45 line-sync hold engages.
+func TestStageTaskProjectBranchMainSyncConflict(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("shared.txt", "project branch line\n")
+	r.commit("project change")
+	r.push("project/demo-12345678")
+
+	r.checkout("main")
+	r.write("shared.txt", "main conflicting line\n")
+	r.commit("main conflicting change")
+	r.push("main")
+
+	r.checkoutNew("orbit/task-c", "project/demo-12345678")
+	baseSha := r.rev("HEAD")
+	r.write("unrelated.txt", "task c work\n")
+	deliveredSha := r.commit("task c")
+	r.checkout("main")
+
+	cmd := r.stageCommand("orbit/task-c", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "CONFLICT" || result.Phase != "MAIN_SYNC" {
+		t.Fatalf("state=%s phase=%s err=%s, want CONFLICT/MAIN_SYNC", result.State, result.Phase, result.ErrorCode)
+	}
+	if !slices.Contains(result.Conflicts, "shared.txt") {
+		t.Fatalf("conflicts=%v, want shared.txt", result.Conflicts)
+	}
+}
+
+// TestStageTaskProjectBranchTaskConflict verifies a task conflict against refs/heads/project/<slug>
+// reports State=CONFLICT, Phase=REBASE with conflicting paths for author-session routing.
+func TestStageTaskProjectBranchTaskConflict(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	// Task 1 stages cleanly onto project/<slug> touching conflict.txt.
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("conflict.txt", "task 1 content\n")
+	r.commit("task 1")
+	r.push("project/demo-12345678")
+
+	// Task 2 forked from main and edits conflict.txt differently.
+	r.checkoutNew("orbit/task-2", "main")
+	r.write("conflict.txt", "task 2 conflicting content\n")
+	deliveredSha := r.commit("task 2")
+	r.checkout("main")
+
+	cmd := r.stageCommand("orbit/task-2", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "CONFLICT" || result.Phase != "REBASE" {
+		t.Fatalf("state=%s phase=%s err=%s, want CONFLICT/REBASE", result.State, result.Phase, result.ErrorCode)
+	}
+	if !slices.Contains(result.Conflicts, "conflict.txt") {
+		t.Fatalf("conflicts=%v, want conflict.txt", result.Conflicts)
+	}
+}
+
+// TestStageTaskHoldingRefDirectPush verifies independent STAGE_TASK pushes delivered_sha directly
+// to refs/heads/orbit/task/<taskId> (without rebase/merge or checks), making it fetchable across
+// runners and allowing re-staging after a task reopen.
+func TestStageTaskHoldingRefDirectPush(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	// Advance main on origin so a rebase would have rewritten the SHA; holding-ref staging must
+	// push delivered_sha verbatim without rebasing.
+	r.write("main-only.txt", "main moved\n")
+	r.commit("main moved")
+	r.push("main")
+
+	// Author task off the older baseSha without pushing its local branch to origin.
+	r.checkoutNew("orbit/local-only", baseSha)
+	r.write("feature.txt", "attempt 1\n")
+	attempt1Sha := r.commit("attempt 1")
+	r.checkout("main")
+
+	holdingRef := "refs/heads/orbit/task/task-independent-1"
+	failingCheck := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: "exit 1", ExpectedExitCode: 0, TimeoutSeconds: 5}
+	cmd := r.stageCommand("orbit/local-only", attempt1Sha, holdingRef, failingCheck)
+	cmd.SessionBaseSha = baseSha
+
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "LANDED" || result.Phase != "VERIFY" {
+		t.Fatalf("attempt 1: state=%s phase=%s err=%s detail=%v, want LANDED/VERIFY", result.State, result.Phase, result.ErrorCode, result.ErrorDetail)
+	}
+	if len(result.Checks) != 0 {
+		t.Fatalf("STAGE_TASK holding ref must run zero checks, got %+v", result.Checks)
+	}
+	if result.LandedSha != attempt1Sha {
+		t.Fatalf("holding ref landedSha=%s, want verbatim delivered_sha %s", result.LandedSha, attempt1Sha)
+	}
+	if got := r.originRev(holdingRef); got != attempt1Sha {
+		t.Fatalf("origin %s = %q, want %q", holdingRef, got, attempt1Sha)
+	}
+
+	// Simulate a second runner cloning origin and fetching the holding ref by name.
+	secondRunner := filepath.Join(t.TempDir(), "runner-b")
+	mustRun(t, filepath.Dir(secondRunner), "git", "clone", "--quiet", r.origin, secondRunner)
+	mustRun(t, secondRunner, "git", "fetch", "--quiet", "origin", holdingRef)
+	fetched, err := git(secondRunner, "rev-parse", "FETCH_HEAD")
+	if err != nil || strings.TrimSpace(fetched) != attempt1Sha {
+		t.Fatalf("second runner fetch got %q (err=%v), want %s", fetched, err, attempt1Sha)
+	}
+
+	// Simulate task reopen + reworked non-FF commit: re-staging replaces the task's holding ref.
+	r.checkoutNew("orbit/local-rework", baseSha)
+	r.write("feature.txt", "attempt 2 rework\n")
+	attempt2Sha := r.commit("attempt 2")
+	r.checkout("main")
+
+	cmd2 := r.stageCommand("", attempt2Sha, holdingRef)
+	cmd2.SessionBaseSha = baseSha
+	result2 := runIntegrationJob(cmd2, silent)
+	if result2.State != "LANDED" || result2.LandedSha != attempt2Sha {
+		t.Fatalf("attempt 2: state=%s landed=%s err=%s detail=%v, want LANDED/%s",
+			result2.State, result2.LandedSha, result2.ErrorCode, result2.ErrorDetail, attempt2Sha)
+	}
+	if got := r.originRev(holdingRef); got != attempt2Sha {
+		t.Fatalf("origin %s after rework = %q, want %q", holdingRef, got, attempt2Sha)
+	}
+}
+
+// TestStageTaskEmptyBranchNothingToLand verifies P-M1 zero-commit skip works for both
+// refs/heads/project/<slug> and refs/heads/orbit/task/<taskId>.
+func TestStageTaskEmptyBranchNothingToLand(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	for _, targetRef := range []string{"refs/heads/project/empty-12345678", "refs/heads/orbit/task/task-empty-1"} {
+		cmd := r.stageCommand("main", baseSha, targetRef)
+		cmd.SessionBaseSha = baseSha
+		result := runIntegrationJob(cmd, silent)
+		if result.State != "NOTHING_TO_LAND" {
+			t.Fatalf("target=%s: state=%s err=%s, want NOTHING_TO_LAND", targetRef, result.State, result.ErrorCode)
+		}
+		if got := r.originRev(targetRef); got != "" {
+			t.Fatalf("target=%s: empty branch must not push ref, got %s", targetRef, got)
+		}
 	}
 }

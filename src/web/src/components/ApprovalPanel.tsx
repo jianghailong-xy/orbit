@@ -1,4 +1,4 @@
-import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
+import { LANDING_CHECK_COPY } from '../lib/landingCheck';
 import { useRef, useState, type JSX } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
@@ -8,9 +8,9 @@ import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
-import { buildBatchGraph, describeShape } from '../lib/batchGraph';
+import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { mainBranchName } from '../lib/projectStart';
 import { RUNNER_OFFLINE, RUNNER_ONLINE, runnerOfflineLastSeen } from '../lib/runnerCopy';
@@ -598,7 +598,12 @@ function batchPreview(input: unknown, shown?: ApprovalTranslation): BatchPreview
   const obj = (input ?? {}) as { preview?: BatchPreview };
   const preview = obj.preview ?? {};
   if (!shown?.tasks || !preview.tasks) return preview;
-  return { ...preview, tasks: preview.tasks.map((t, i) => ({ ...t, title: shown.tasks?.[i]?.title || t.title })) };
+  return {
+    ...preview,
+    tasks: preview.tasks.map((t, i) =>
+      t && typeof t === 'object' ? { ...t, title: shown.tasks?.[i]?.title || t.title } : t,
+    ),
+  };
 }
 
 function dagInput(input: unknown, shown?: ApprovalTranslation): { preview: DagPreview; note: string } {
@@ -919,8 +924,8 @@ export function ApprovalPanel({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {plan}
           </Markdown>
@@ -1041,8 +1046,8 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.requiredAction}
       </Markdown>
@@ -1050,8 +1055,8 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.reason}
       </Markdown>
@@ -1083,8 +1088,8 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.reason}
       </Markdown>
@@ -1189,16 +1194,12 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
         {(['landing', 'merge'] as const).map((layer) => (
           <section key={layer}>
             <h4>{layer === 'landing' ? LANDING_CHECK_COPY.LABEL : 'Merge check'}</h4>
-            <p className="dag-approval-caption">{layer === 'landing' ? LANDING_CHECK_COPY.HINT : 'Runs before merging into main.'}</p>
             {[false, true].map((after) => {
               const check = command(value(`${layer}CheckCommand`, after));
               const timeout = seconds(value(`${layer}CheckTimeoutSeconds`, after));
               return <div key={String(after)}>
-                <Command label={after ? 'after' : 'now'} command={check ?? (layer === 'landing'
-                  ? inheritedLandingCommand(command(value('mergeCheckCommand', after))) : 'no check configured')} />
-                <p className="dag-approval-caption">{LANDING_CHECK_COPY.TIMEOUT}: {timeout === null
-                  ? layer === 'landing' ? inheritedLandingTimeout(seconds(value('mergeCheckTimeoutSeconds', after))) : '3600 seconds'
-                  : `${timeout} seconds`}</p>
+                <Command label={after ? 'after' : 'now'} command={check ?? 'no check configured'} />
+                {timeout !== null ? <p className="dag-approval-caption">{`${timeout} seconds`}</p> : null}
               </div>;
             })}
           </section>
@@ -1303,8 +1304,8 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {input.prose}
           </Markdown>
@@ -1318,8 +1319,8 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
               <Markdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeCodeWords]}
-                urlTransform={referenceUrlTransform}
-                components={{ a: ReferenceLink }}
+                urlTransform={transcriptUrlTransform}
+                components={{ a: MarkdownLink, img: MarkdownImage }}
               >
                 {input.criteria}
               </Markdown>
@@ -1424,7 +1425,7 @@ function ImpactPills({ preview, withZeroStarting }: {
  */
 function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
   const edges = (preview.internalEdges ?? 0) + (preview.externalEdges ?? 0);
-  const tasks = preview.tasks ?? [];
+  const tasks = validBatchTasks(preview.tasks);
   // Described from the window the card draws, not the whole batch — so the sentence says what the
   // picture shows, and the "+N more" below says what it does not.
   const graph = buildBatchGraph(tasks);

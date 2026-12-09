@@ -13,6 +13,8 @@
 
 import {
   GIT_IDENTITY_KIND,
+  LANDING_POLICY_CHANGE_KIND,
+  LANDING_POLICY_CHANGE_NOTES,
   OWNER_REQUEST_CHANGE_REPLACED_NOTE,
   PROJECT_REOPEN_KIND,
   PROJECT_REOPEN_NOTES,
@@ -44,8 +46,20 @@ export const PROJECT_REOPEN = PROJECT_REOPEN_KIND;
  * 1911). Filed only by the server from the runner's result, answered by `POST /owner-requests/:id/git-identity`.
  */
 export const GIT_IDENTITY = GIT_IDENTITY_KIND;
+/**
+ * A project coordinator proposing an edit to a project's sealed landing policy
+ * (docs/design/agent-first-landing.md §9.3, §10.3, migration 2230). Filed only by
+ * `POST /runner/projects/:id/landing-policy/propose-change` and answered by
+ * `POST /owner-requests/:id/apply-landing-policy`.
+ */
+export const LANDING_POLICY_CHANGE = LANDING_POLICY_CHANGE_KIND;
 /** Every kind a session files and the owner is alerted to. */
-export type FiledOwnerRequestKind = OwnerRequestKind | typeof SETTINGS_CHANGE | typeof PROJECT_REOPEN | typeof GIT_IDENTITY;
+export type FiledOwnerRequestKind =
+  | OwnerRequestKind
+  | typeof SETTINGS_CHANGE
+  | typeof PROJECT_REOPEN
+  | typeof GIT_IDENTITY
+  | typeof LANDING_POLICY_CHANGE;
 
 export const OWNER_REQUEST_STATES = ['PENDING', 'DONE', 'DECLINED', 'EXPIRED', 'WITHDRAWN'] as const;
 export type OwnerRequestState = (typeof OWNER_REQUEST_STATES)[number];
@@ -397,6 +411,7 @@ const ALERT_TITLES: Readonly<Record<FiledOwnerRequestKind, string>> = {
   CHANGE: 'Setting change',
   PROJECT_REOPEN: 'Reopen project?',
   GIT_IDENTITY: 'Git name and email needed',
+  LANDING_POLICY_CHANGE: 'Landing policy change',
 };
 
 /** Longest body a lock screen shows without cutting it. */
@@ -492,6 +507,23 @@ function projectReopenMeaning(request: EndedOwnerRequest): string | undefined {
   return undefined;
 }
 
+function landingPolicyChangeMeaning(request: EndedOwnerRequest): string | undefined {
+  if (request.kind !== LANDING_POLICY_CHANGE) return undefined;
+  if (request.state === 'DONE') {
+    return 'The owner confirmed and applied the updated landing policy.';
+  }
+  if (request.state === 'DECLINED') {
+    return 'The owner declined the proposed landing policy change; their reason is in the payload.';
+  }
+  if (request.state === 'WITHDRAWN' && request.resolutionNote === LANDING_POLICY_CHANGE_NOTES.editedDirectly) {
+    return 'The owner updated the landing policy directly in Project Settings while this proposal waited.';
+  }
+  if (request.state === 'WITHDRAWN' && request.resolutionNote === LANDING_POLICY_CHANGE_NOTES.projectDeleted) {
+    return 'The project was deleted while this landing policy proposal waited.';
+  }
+  return undefined;
+}
+
 /** What each ending means, in the turn's first line. */
 const ENDING_MEANING: Readonly<Record<Exclude<OwnerRequestState, 'PENDING'>, string>> = {
   DONE: 'the owner did what was asked',
@@ -560,6 +592,16 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
     payload.project = { projectId: asked.projectId ?? null, statusAtAsk: asked.statusAtAsk ?? null };
     return payload;
   }
+  if (request.kind === LANDING_POLICY_CHANGE) {
+    const asked = (request.payload ?? {}) as { projectId?: string; basePolicyRevision?: number };
+    const applied = (request.answer ?? {}) as { policyRevision?: number };
+    payload.landingPolicy = {
+      projectId: asked.projectId ?? null,
+      basePolicyRevision: asked.basePolicyRevision ?? null,
+      ...(typeof applied.policyRevision === 'number' ? { policyRevision: applied.policyRevision } : {}),
+    };
+    return payload;
+  }
   if (request.kind === 'DECISION' && answer.option !== undefined) {
     const options = (request.options ?? []) as OwnerRequestOption[];
     payload.chosenOption = { index: answer.option, label: options[answer.option]?.label ?? null };
@@ -594,7 +636,11 @@ export function ownerRequestChangeOutcome(request: Pick<EndedOwnerRequest, 'stat
  * delivery writes the same bytes and a retry replays the turn already queued.
  */
 export function ownerRequestResolutionTurn(request: EndedOwnerRequest): string {
-  const special = wikiCreateMeaning(request) ?? changeReplacedMeaning(request) ?? projectReopenMeaning(request);
+  const special =
+    wikiCreateMeaning(request)
+    ?? changeReplacedMeaning(request)
+    ?? projectReopenMeaning(request)
+    ?? landingPolicyChangeMeaning(request);
   const meaning = ENDING_MEANING[request.state as Exclude<OwnerRequestState, 'PENDING'>] ?? 'it ended';
   const header = [
     special

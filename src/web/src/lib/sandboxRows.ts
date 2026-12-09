@@ -22,9 +22,10 @@ const STATE_WORDS: Record<SandboxView['state'], string> = {
   WAKING: 'Waking',
   FAILED: 'Failed',
   PURGED: 'Deleted',
+  QUEUED: 'Queued',
 };
 
-const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
+export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   AGENT: 'stopped by an agent',
   OWNER: 'stopped by you',
   ADMIN: 'stopped by an administrator',
@@ -48,6 +49,16 @@ const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
   ACCOUNT_DELETED: 'the account was deleted',
   RECYCLED: 'recycled to make room for a new sandbox',
 };
+
+/** The folded Sandboxes header's count while any sandbox waits for room, which it counts apart from those running or on
+ *  their way (§16.8): "1 running · 1 queued", "1 queued" with none running. Null with none queued: the Background row's
+ *  own count then stands. */
+export function queuedCountLine(rows: ReadonlyArray<Pick<SandboxView, 'state'>>): string | null {
+  const queued = rows.filter((row) => row.state === 'QUEUED').length;
+  if (queued === 0) return null;
+  const running = rows.filter((row) => !['QUEUED', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state)).length;
+  return [running > 0 && `${running} running`, `${queued} queued`].filter(Boolean).join(' · ');
+}
 
 /** Running first (those still coming up with them), then stopped and failed, then deleted; each group newest first. */
 export function orderSandboxes(rows: readonly SandboxView[]): SandboxView[] {
@@ -90,14 +101,33 @@ export function imageLine(row: SandboxView): { image: string; digest: string | n
   return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
 }
 
+export function androidLabel(row: SandboxView): string | null {
+  if (row.kind !== 'ANDROID') return null;
+  return row.profile ? `Android · ${row.profile}` : 'Android';
+}
+
+export const ANDROID_STOP_COPY = 'The Android device and its data are discarded. It cannot be woken.';
+
 export function stateLine(row: SandboxView): string {
+  if (row.kind === 'ANDROID' && row.state === 'PURGED') {
+    return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Device discarded` : 'Device discarded';
+  }
   const word = STATE_WORDS[row.state];
   if (row.state === 'STOPPED' && row.stopReason) return `${word}: ${STOP_WORDS[row.stopReason]}`;
   return word;
 }
 
-/** "1h 50m left" for a running one; "Disk kept until Jan 3, 2027" for a stopped one; null when it has neither. */
+/** "14:32", in the reader's own time zone. */
+const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35
+ *  no time it stops waiting); "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(row: SandboxView, now: number): string | null {
+  if (row.state === 'QUEUED') {
+    return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queuedAt && `since ${clock(row.queuedAt)}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
   if (row.state === 'RUNNING' && row.stopsAt) {
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
     if (minutes < 1) return 'Stops now';
@@ -105,7 +135,7 @@ export function timeLine(row: SandboxView, now: number): string | null {
     const m = minutes % 60;
     return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
   }
-  if (row.state === 'STOPPED' && row.purgeAt) {
+  if (row.kind !== 'ANDROID' && row.state === 'STOPPED' && row.purgeAt) {
     return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
   return null;
@@ -128,6 +158,51 @@ export function historyTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { ...DAY, hour: 'numeric', minute: '2-digit' });
 }
 
+/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
+export function queuedLine(row: SandboxView): string {
+  const since = row.queuedAt ? ` since ${clock(row.queuedAt)}` : '';
+  return `${STATE_WORDS.QUEUED}: waiting for room${since}`;
+}
+
+/** A queued sandbox on this month's by-sandbox list: "Queued · position 2". */
+export function queuedPlaceLine(row: SandboxView): string {
+  return row.queuePosition ? `${STATE_WORDS.QUEUED} · position ${row.queuePosition}` : STATE_WORDS.QUEUED;
+}
+
+/**
+ * "45 s", "12 min", "12 min 5 s", and hours where it waited hours, "2 h 10 min": a wait as the server's notices say it
+ * (apiserver sandbox-queue.ts `spokenWait`).
+ */
+export function waitLine(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes === 0) return `${seconds} s`;
+  if (minutes >= 60) {
+    const rest = minutes % 60;
+    return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  }
+  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+}
+
+/** How a request's wait for room ended, on its history's QUEUE_ENDED line (§16.8). */
+function queueEndLine(event: SandboxEventView): string {
+  const after = typeof event.waitedMs === 'number' ? ` after ${waitLine(event.waitedMs)}` : '';
+  switch (event.queueOutcome) {
+    case 'STARTED':
+      return `Started${after} in the queue`;
+    // Written only before S35, when the queue had a limit; such a line keeps its words.
+    case 'TIMED_OUT':
+      return `Left the queue${after}: no room`;
+    case 'CANCELLED':
+      return 'Left the queue: stopped';
+    case 'CANNOT_FIT':
+      return 'Left the queue: too large to fit';
+    default:
+      return 'Left the queue';
+  }
+}
+
 /**
  * What one line of a sandbox's history says happened, before the session it names (Settings → Sandboxes): "Created",
  * "Stopped: idle for 15 minutes", "Woken", "Failed: …", "Deleted: 30 days after its last stop".
@@ -144,6 +219,10 @@ export function historyLine(event: SandboxEventView): string {
       return event.detail ? `Failed: ${event.detail}` : 'Failed';
     case 'PURGED':
       return event.purgeReason ? `Deleted: ${PURGE_WORDS[event.purgeReason] ?? event.purgeReason}` : 'Deleted';
+    case 'QUEUED':
+      return 'Queued for room';
+    case 'QUEUE_ENDED':
+      return queueEndLine(event);
     default:
       return event.kind;
   }
@@ -153,11 +232,15 @@ export function historyLine(event: SandboxEventView): string {
 export function deletedLine(row: AccountSandboxView): string | null {
   if (row.state !== 'PURGED') return null;
   const on = row.purgedAt ? ` on ${new Date(row.purgedAt).toLocaleDateString('en-US', DAY)}` : '';
+  if (row.kind === 'ANDROID') {
+    return `${stateLine(row)}${on}`;
+  }
   return `Deleted${on}${row.purgeReason ? `: ${PURGE_WORDS[row.purgeReason] ?? row.purgeReason}` : ''}`;
 }
 
 /** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
-export function accountDiskLine(row: SandboxView): string {
+export function accountDiskLine(row: SandboxView): string | null {
+  if (row.kind === 'ANDROID') return null;
   return row.state === 'PURGED' ? `${row.diskGiB} GB disk` : diskLine(row);
 }
 
@@ -179,16 +262,19 @@ export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: 
 }
 
 /** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
-export function turnOffQuestion(running: number): { title: string; description: string } {
+export function turnOffQuestion(running: number, android = 0): { title: string; description: string } {
   const stops =
-    running === 0
+    android > 0
+      ? `${running === 1 ? '1 sandbox' : `${running} sandboxes`} will stop. Android devices are discarded.${running > android ? ' Linux disks are kept for 30 days.' : ''}`
+      : running === 0
       ? 'No sandbox is running.'
       : running === 1
         ? '1 running sandbox will stop. It keeps its disk for 30 days.'
         : `${running} running sandboxes will stop. Each keeps its disk for 30 days.`;
+  const actions = android > 0 ? 'create a sandbox or wake a Linux sandbox' : 'create or wake a sandbox';
   return {
     title: 'Turn sandboxes off?',
-    description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
+    description: `${stops} Agents cannot ${actions} until you turn this on again.`,
   };
 }
 
@@ -213,13 +299,19 @@ export function billName(row: SandboxView): string {
   const purpose = purposeLine(row);
   if (purpose) return purpose;
   const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${imageLine(row).image}, made ${day}`;
+  return `${androidLabel(row) ?? imageLine(row).image}, made ${day}`;
 }
 
-/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour". */
-export function runningNowLine(count: number, cores: number): string {
+/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running
+ *  now". A queued sandbox adds nothing and is not counted as running; with any queued the line ends " · 1 waiting for
+ *  room" (§16.8). */
+export function runningNowLine(count: number, cores: number, queued = 0): string {
   const n = cores.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  return `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+  const running =
+    count === 0
+      ? 'Nothing running now'
+      : `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+  return queued > 0 ? `${running} · ${queued} waiting for room` : running;
 }
 
 /** The large figure's number, "7.23": coreHoursLine's number without its unit. */
@@ -253,17 +345,58 @@ export function daysInMonth(month: string): number {
   return new Date(Date.UTC(year, index, 0)).getUTCDate();
 }
 
+/** Shift a UTC calendar month "YYYY-MM" by `delta` months (negative for earlier, positive for later). */
+export function shiftMonth(month: string, delta: number): string {
+  const [year, index] = month.split('-').map(Number);
+  const at = year * 12 + (index - 1) + delta;
+  const nextYear = Math.floor(at / 12);
+  const nextMonth = ((at % 12) + 12) % 12 + 1;
+  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
+}
+
+/** Disk at or above this share turns amber (matching MachineResources). */
+const RESOURCE_WARN_PERCENT = 90;
+
+const fmtOneDecimal = (n: number): string => (Math.round(n * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** A sandbox's requested size on a starting/waking row: "2 cores · 8 GB · 20 GB disk". */
+export function sandboxSizeLine(row: Pick<SandboxView, 'kind' | 'cpuMillis' | 'memoryMiB' | 'diskGiB'>): string {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  return `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'} · ${fmtOneDecimal(memGB)} GB${row.kind === 'ANDROID' ? '' : ` · ${row.diskGiB} GB disk`}`;
+}
+
+export interface SandboxResourceStrip {
+  cpu: string;
+  memory: string;
+  disk: {
+    detail: string;
+    percent: number | null;
+    warn: boolean;
+  };
+}
+
 /**
- * The months the month chart draws, oldest first and ending at `current`: from the first month with any usage, at
- * least six and at most twelve, so a new account is not a row of empty slots and an old one shows its last year.
+ * The resources a running sandbox currently holds (Settings → Sandboxes, Option A without extra k8s polling):
+ * requested CPU and memory from the row, plus disk used of its volume size from the sweep's persisted reading.
  */
-export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: number }>, current: string): string[] {
-  const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
-  const used = months.filter((m) => m.coreHours > 0).map((m) => index(m.month));
-  const span = index(current) - Math.min(index(current), ...used) + 1;
-  const count = Math.min(12, Math.max(6, span));
-  return Array.from({ length: count }, (_, i) => {
-    const at = index(current) - count + 1 + i;
-    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
-  });
+export function sandboxResourceStrip(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB' | 'diskUsedBytes'>): SandboxResourceStrip {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  const diskTotalBytes = row.diskGiB * GIB;
+  const diskUsed = row.diskUsedBytes !== null ? Number(row.diskUsedBytes) : null;
+  const diskPercent =
+    diskUsed !== null && Number.isFinite(diskUsed) && diskTotalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((diskUsed / diskTotalBytes) * 100)))
+      : null;
+
+  return {
+    cpu: `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'}`,
+    memory: `${fmtOneDecimal(memGB)} GB`,
+    disk: {
+      detail: diskPercent !== null && diskUsed !== null ? `${fmtOneDecimal(diskUsed / GIB)} / ${row.diskGiB} GB` : `${row.diskGiB} GB`,
+      percent: diskPercent,
+      warn: diskPercent !== null && diskPercent >= RESOURCE_WARN_PERCENT,
+    },
+  };
 }

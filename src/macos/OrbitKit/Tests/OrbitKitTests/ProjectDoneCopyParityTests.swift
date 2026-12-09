@@ -148,28 +148,6 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         ("DONE_DECLINE_HEADING", ProjectDone.declineHeading),
         ("DONE_DECLINE_HINT", ProjectDone.declineHint),
         // The done card's follow-ups (`ProjectDoneFollowUps.swift`).
-        ("NON_CODE_BADGE", ProjectDone.nonCodeBadge),
-        ("NON_CODE_LEAD", ProjectDone.nonCodeLead),
-        ("NON_CODE_BODY", ProjectDone.nonCodeBody),
-        ("NON_CODE_PROJECT_LINE", ProjectDone.nonCodeProjectLine),
-        ("NON_CODE_MARKED_BY_COORDINATOR", ProjectDone.nonCodeMarkedByCoordinator),
-        ("NON_CODE_MARKED_BY_YOU", ProjectDone.nonCodeMarkedByYou),
-        ("NON_CODE_CHANGE", ProjectDone.nonCodeChange),
-        ("NON_CODE_ANCHOR", ProjectDone.nonCodeAnchor),
-        ("RUN_DELIVERS", ProjectDone.runDelivers),
-        ("RUN_DELIVERS_CODE", ProjectDone.runDeliversCode),
-        ("RUN_DELIVERS_CODE_HINT", ProjectDone.runDeliversCodeHint),
-        ("RUN_DELIVERS_NOT_CODE", ProjectDone.runDeliversNotCode),
-        ("RUN_DELIVERS_NOT_CODE_HINT", ProjectDone.runDeliversNotCodeHint),
-        ("RUN_LANDING", ProjectDone.runLanding),
-        ("RUN_LANDING_OFF_HINT", ProjectDone.runLandingOffHint),
-        ("RUN_TO_NOT_CODE", ProjectDone.runToNotCode),
-        ("RUN_TO_CODE", ProjectDone.runToCode),
-        ("RUN_TO_NOT_CODE_TITLE", ProjectDone.runToNotCodeTitle),
-        ("RUN_TO_NOT_CODE_ACTION", ProjectDone.runToNotCodeAction),
-        ("RUN_TO_CODE_TITLE", ProjectDone.runToCodeTitle),
-        ("RUN_TO_CODE_ACTION", ProjectDone.runToCodeAction),
-        ("NON_CODE_REASON", ProjectDone.nonCodeReasonTemplate),
         ("MOVED_OUT_CRITERION", ProjectDone.movedOutCriterion),
         ("MOVED_OUT_UNNUMBERED", ProjectDone.movedOutUnnumbered),
         ("MOVED_FROM", ProjectDone.movedFrom),
@@ -205,7 +183,6 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         ("DONE_CARD_MOVE_TO_FOLLOW_UP", ProjectDone.moveToFollowUp),
         ("DONE_CARD_MOVE_HINT", ProjectDone.moveHint),
         ("DONE_CARD_ANYWAY_KEEPS", ProjectDone.anywayKeeps),
-        ("DONE_CARD_TALLY_OF", ProjectDone.cardTallyOf),
         ("DONE_CARD_WAIT_CONFIRMATION", ProjectDone.cardWaitConfirmation),
         ("LANDING_RAN_WITHOUT_BRANCH", ProjectDone.landingRanWithoutBranch),
         ("LANDING_NO_CODE_TO_LAND", ProjectDone.landingNoCodeToLand),
@@ -423,10 +400,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
             "const notMet = Math.max(0, notMetCount(counts) - waiting);",
             "return Math.max(0, counts.criteria - counts.met);",
             "return derivedDone?.criteria.filter((criterion) => criterion.landingReason === 'IN_FLIGHT').length ?? 0;",
-            "DONE_CARD_TALLY_OF.replace('{met}', String(counts.met)).replace('{n}', String(counts.criteria)),\n      ...waitPart,",
             "const waitPart = waiting > 0 ? [DONE_CARD_WAIT_CONFIRMATION.replace('{n}', String(waiting))] : [];",
-            "return [`${counts.criteria} criteria met`, `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`].join(' · ');",
-            "`${derivedDone.criteria.length} criteria`,\n      `${met.length} met`,\n      ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),",
             "if (!counts) return `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`;",
             "`${counts.criteria} criteria met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    `${nothingToLandCount(counts)} ${PROJECT_DONE_COPY.nothingToLand}`,\n    `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`,",
             "const met = derivedDone.criteria.filter((criterion) => criterion.satisfied);\n  const notMet = derivedDone.criteria.length - met.length;",
@@ -502,7 +476,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectDone.checkedLine(AcceptedGap(criterionKey: "c", coordinatorChecked: "main has it",
                                                            evidenceRefs: ["a", "b"])),
                        "main has it · evidence a, b")
-        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { nonCode, main });"))
+        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main });"))
         // Anyway while a criterion is unmet — and, unasked, while the check found something or
         // has not answered (board 02 ⑤ H).
         XCTAssertTrue(card.contains("{(counts && counts.met < counts.criteria)"))
@@ -547,7 +521,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                       "the owner's receipt line drifted")
         XCTAssertTrue(card.contains(": `${PROJECT_DONE_COPY.thisProjectIsDone} · ${PROJECT_DONE_COPY.recordedByOrbit}`}"),
                       "Orbit's receipt line drifted")
-        XCTAssertTrue(card.contains("{projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef), nonCode)}"))
+        XCTAssertTrue(card.contains("{projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef))}"))
         XCTAssertTrue(card.contains("<summary>{DONE_CARD_SEE_ACCEPTED}</summary>"))
         XCTAssertTrue(card.contains("{DONE_CARD_REOPEN}"))
 

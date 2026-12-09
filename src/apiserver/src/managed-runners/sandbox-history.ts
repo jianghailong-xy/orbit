@@ -1,4 +1,11 @@
-import type { ManagedSandboxEventKind, ManagedSandboxPurgeReason, ManagedSandboxStopReason, Prisma } from '@prisma/client';
+import type {
+  ManagedSandboxEventKind,
+  ManagedSandboxPurgeReason,
+  ManagedSandboxQueueCause,
+  ManagedSandboxQueueOutcome,
+  ManagedSandboxStopReason,
+  Prisma,
+} from '@prisma/client';
 
 /**
  * A sandbox's history and its runs (docs/sandbox-design.md §9, §10; migration 2200), written by the lifecycle in the
@@ -6,7 +13,9 @@ import type { ManagedSandboxEventKind, ManagedSandboxPurgeReason, ManagedSandbox
  *
  *   managed_sandbox_event  append-only: CREATED, STOPPED (with the stop reason), WOKEN, FAILED (with the failure) and
  *                          PURGED (with the purge reason). A stop's line is written when the stop is recorded (the
- *                          sandbox goes STOPPING), not when its Pod is gone;
+ *                          sandbox goes STOPPING), not when its Pod is gone. A request that waits for room (§16.1)
+ *                          gets QUEUED the first time it is queued, with why (§16.11), and QUEUE_ENDED when its
+ *                          waiting is over, with how it ended and how long it waited in all;
  *   managed_sandbox_run    one row per run: opened when the sandbox is RUNNING or SEEDING, with the millicores this
  *                          run asked for, and ended when its stop, or a delete of it while it runs, is recorded.
  *                          Core-hours are summed from these (sandbox-usage.ts).
@@ -22,6 +31,11 @@ export interface SandboxEventInput {
   sessionId?: string | null;
   /** A failure's words. */
   detail?: string;
+  /** A QUEUE_ENDED line's: how the wait ended, and the milliseconds the request waited in all. */
+  queueOutcome?: ManagedSandboxQueueOutcome;
+  waitedMs?: number;
+  /** A QUEUED line's: why that request first entered the queue (§16.11). */
+  queueCause?: ManagedSandboxQueueCause;
 }
 
 export async function recordSandboxEvent(tx: Prisma.TransactionClient, event: SandboxEventInput): Promise<void> {

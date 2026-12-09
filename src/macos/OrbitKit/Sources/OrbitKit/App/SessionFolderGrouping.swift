@@ -116,18 +116,3 @@ public enum SessionFolderGrouping {
         }
     }
 }
-
-public enum ScheduledRunsFolder {
-    public struct Summary: Equatable, Sendable {
-        public let sessionCount: Int
-        public let needsYou: Int
-        public let running: Bool
-    }
-
-    /// The caller passes the run sessions for this workspace and view.
-    public static func summary(_ runs: [Session], view: SessionView, byTag: Bool) -> Summary? {
-        guard SessionFolderGrouping.listShowsFolders(view: view, byTag: byTag), !runs.isEmpty else { return nil }
-        return Summary(sessionCount: runs.count, needsYou: runs.filter(NeedsYouLogic.isCounted).count,
-                       running: runs.contains { $0.status == .running })
-    }
-}

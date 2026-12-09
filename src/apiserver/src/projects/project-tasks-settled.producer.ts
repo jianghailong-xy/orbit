@@ -29,14 +29,6 @@ import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-ev
 import { conversationIsOver } from './project-open-item';
 import { criterionCoverage } from './wake-disposition';
 
-/**
- * The project's automation switch is off at the authorization read which follows a won claim.
- *
- * Kept as the same spelling T2's ledger examples already use: this is a refusal of automation,
- * not a statement that the committed task fact was false. The refused wake releases its key.
- */
-export const SETTLED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /** The project disappeared after its task rows were read and before the won wake was authorized. */
 export const SETTLED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
@@ -160,7 +152,7 @@ export class ProjectTasksSettledProducer {
     try {
       const projects = await this.prisma.project.findMany({
         where: {
-          status: 'OPEN', coordinatorEnabled: true,
+          status: 'OPEN',
           ...(sessionId ? { coordinatorSessionId: sessionId } : {}),
           coordinatorSession: {
             // Idle and still held: no turn queued or running, not released.
@@ -216,10 +208,10 @@ export class ProjectTasksSettledProducer {
       if (turn && (turn.deliveredAt || turn.status !== 'ANSWERED')) return { outcome: 'ALREADY_AWAKE', idempotencyKey };
       const project = await this.prisma.project.findUnique({
         where: { id: fact.projectId },
-        select: { coordinatorEnabled: true, coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
+        select: { coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
       });
       const session = project?.coordinatorSession;
-      if (!project?.coordinatorEnabled || !session || conversationIsOver(session) || conversationIsPaused(session)) {
+      if (!session || conversationIsOver(session) || conversationIsPaused(session)) {
         return { outcome: 'ALREADY_AWAKE', idempotencyKey };
       }
       await this.deliveries.requeue(fact, { wakeId: previous.id, idempotencyKey, clientTurnId: record.clientTurnId });
@@ -303,13 +295,10 @@ export class ProjectTasksSettledProducer {
         // doing so would make permission participate in who wins the idempotency key.
         const project = await this.prisma.project.findUnique({
           where: { id: projectId },
-          select: { coordinatorEnabled: true },
+          select: { id: true },
         });
         if (!project) {
           return { allowed: false as const, refusalCode: SETTLED_WAKE_PROJECT_GONE };
-        }
-        if (!project.coordinatorEnabled) {
-          return { allowed: false as const, refusalCode: SETTLED_WAKE_COORDINATOR_DISABLED };
         }
         // T4 is deliberately last: it records a judgment, so no refusal may run after it and
         // leave a record of a wake whose terminal will never be reached.

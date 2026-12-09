@@ -1331,6 +1331,10 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		return nil, fmt.Errorf("this session runs on Cursor CLI, which orbit resume cannot open in a terminal: "+
 			"Orbit drives Cursor CLI over ACP, and the session's credential reaches it only with each run Orbit "+
 			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
+	case providerGrok:
+		return nil, fmt.Errorf("this session runs on Grok Build, which orbit resume cannot open in a terminal: "+
+			"Orbit drives Grok Build over ACP (`grok agent stdio`), and any configured API key reaches it only with each run Orbit "+
+			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
 	default:
 		cmd = engineCommand("claude", "--resume", meta.SessionUUID)
 	}

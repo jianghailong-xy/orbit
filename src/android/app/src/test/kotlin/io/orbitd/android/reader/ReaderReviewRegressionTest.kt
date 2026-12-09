@@ -204,4 +204,14 @@ class ReaderReviewRegressionTest {
         assertTrue(copy.await().exceptionOrNull() is CancellationException)
         assertWithdrawn(reader, "late full response cannot copy")
     }
+    @Test fun newerOnlyRepinsWhenHeadIsTrimmed() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.openRecord("record"); runCurrent()
+        reader.position(250, 42, false)
+        val tickBefore = reader.state.value.targetTick
+        reader.newer(); runCurrent()
+        assertEquals("appending without head trim leaves scroll target untouched", tickBefore, reader.state.value.targetTick)
+        assertNull("no spurious targetSeq when head was not trimmed", reader.state.value.targetSeq)
+        reader.close(); rig.store.close()
+    }
 }

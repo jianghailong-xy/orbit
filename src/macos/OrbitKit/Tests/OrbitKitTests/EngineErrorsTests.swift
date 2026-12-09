@@ -139,8 +139,14 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertTrue(EngineErrors.isUsageLimitErrorText("You've hit your weekly limit · resets 1pm (UTC)"))
         XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
             "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage"))
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
+            "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."))
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(
+            "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"))
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
             "I checked the logs and the run failed because the account had hit your usage limit yesterday."))
+        XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
+            "The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /// Three spaced attempts, then the session goes back to the user rather than spending more of

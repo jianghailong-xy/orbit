@@ -490,10 +490,10 @@ final class OwnerItemCardsTests: XCTestCase {
         XCTAssertNil(PromotionCards.revertLine(merged))
     }
 
-    /// C when nobody pressed Merge (§3.3 M-T11): the Automatic setting merged a clean project
-    /// branch, and the receipt is the only place the owner learns it — so it says it was the setting,
-    /// not them, and gives the one command that takes the merge back out of main. The same words as
-    /// web's `MERGED_AUTOMATICALLY_HEADING` / `UNDER_AUTOMATIC`.
+    /// C when nobody pressed Merge (§3.3 M-T11): Orbit merged a clean project branch, and the
+    /// receipt is the only place the owner learns it — so it says it was Orbit, not them, and gives
+    /// the one command that takes the merge back out of main. The same words as web's
+    /// `MERGED_AUTOMATICALLY_HEADING` / `BY_ORBIT` (docs/mocks/all-projects-automatic ⑤).
     func testAnAutomaticMergeSaysSoAndHowToUndoIt() {
         let now = RelativeTime.parse("2026-09-13T12:02:00Z")!
         let merged = candidate(.merged, merged: .init(
@@ -501,7 +501,7 @@ final class OwnerItemCardsTests: XCTestCase {
             automatic: true, revert: "git revert -m 1 324cf0031a"))
         XCTAssertEqual(PromotionCards.title(merged), "✓ Merged into main automatically")
         XCTAssertEqual(PromotionCards.mergedLine(merged, now: now),
-                       "324cf00 · merge of project/bg-jobs · under your Automatic setting · 2m")
+                       "324cf00 · merge of project/bg-jobs · by Orbit · 2m")
         XCTAssertEqual(PromotionCards.revertLine(merged), "git revert -m 1 324cf0031a")
     }
 

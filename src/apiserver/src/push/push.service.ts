@@ -32,6 +32,7 @@ import {
   readCoordinatorReach,
   type SessionEnding,
 } from '../projects/project-open-item';
+import { deadMansSwitchOf } from '../projects/coordinator-health';
 import { agentAlert } from './agent-alert';
 import { badgeDiff, BadgeState } from './badge-diff';
 import { ownerItemAlert } from './owner-item-alert';
@@ -94,6 +95,7 @@ const ENGINE_LABELS: Record<LoginEngine, string> = {
   codex: 'Codex',
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
 };
 
@@ -159,6 +161,7 @@ const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
   'wiki-maintenance-failing': 'Wiki maintenance needs attention',
   'project-orphan': 'Nobody has this',
   'held-message': 'Message not sent',
+  'landing-awaiting-owner': 'Merge approval needed',
   schedule: 'Scheduled task',
   condition: 'Condition',
 };
@@ -723,7 +726,7 @@ export class PushService {
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
-          task: { select: { project: { select: { coordinatorEnabled: true } } } },
+          task: { select: { projectId: true } },
         },
       });
       if (!session) return;
@@ -875,7 +878,7 @@ export class PushService {
         });
         if (!session) return { delivered: false, reason: 'session not found' };
         const project = session.task?.project;
-        if (!alreadyClaimed && project?.coordinatorEnabled && project.coordinatorSessionId !== input.sessionId) {
+        if (!alreadyClaimed && project && project.coordinatorSessionId !== input.sessionId) {
           const now = new Date();
           const wait = agentNotifyWait(session.agentNotifiedAt ?? null, now);
           if (wait !== null) return { delivered: false, reason: `rate limited — try again in ${wait}s` };
@@ -887,7 +890,7 @@ export class PushService {
           const dueAt = new Date(now.getTime() + project.exceptionEscalationSeconds * 1000);
           const fused = await openFuseEpisodeId(this.prisma, project.id);
           const hold = runItemHold({
-            kind: 'NOTIFY', project: { automatic: true, coordinatorEnabled: true },
+            kind: 'NOTIFY',
             coordinatorSessionId: project.coordinatorSessionId, coordinatorSession: coordinator,
             answered: false, delivery: fused ? 'REFUSED' : 'PENDING', deliveryRefusal: fused ? 'COORDINATOR_PAUSED' : null,
             deliveredTurn: null, stoppedWithoutAnswer: false, dueAt,
@@ -1163,6 +1166,7 @@ export class PushService {
         }
       }
 
+      const dms = deadMansSwitchOf(item.payload);
       const body = JSON.stringify({
         aps: {
           alert: { title: alert.title, body: alert.body },
@@ -1186,6 +1190,10 @@ export class PushService {
         ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
         projectID: item.projectId,
         openItemID: itemId,
+        ...(dms ? {
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
       });
 
       // Collapse on the item: an item can be pushed twice — handed to the owner and then escalated
@@ -1205,6 +1213,72 @@ export class PushService {
       await this.deliver(tokens, body, 'alert', '10', `owner-item-${itemId}`);
     } catch (err) {
       this.log.warn(`owner item notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Agent-First Landing §7.2, §12 Phase 1: notify the owner when a `ProjectLandingCandidate`
+   * enters `AWAITING_OWNER` (`ASK_OWNER`, `requiresOwnerReview`, or `gateVerdict === 'NEEDS_OWNER'`),
+   * carrying the authoritative `needsYouSessions` badge count.
+   */
+  async notifyLandingCandidateAwaitingOwner(candidateId: string): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const candidate = await this.prisma.projectLandingCandidate.findUnique({
+        where: { id: candidateId },
+        select: {
+          id: true,
+          ownerId: true,
+          projectId: true,
+          state: true,
+          upstreamRef: true,
+          gateVerdict: true,
+          gateSummary: true,
+          sourceTaskIds: true,
+        },
+      });
+      if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
+      const project = await this.prisma.project.findFirst({
+        where: { id: candidate.projectId, ownerId: candidate.ownerId },
+        select: { title: true, coordinatorSessionId: true },
+      });
+      if (!project) return;
+      const { tokens, feishu } = await this.channels(candidate.ownerId);
+      if (tokens.length === 0 && !feishu) return;
+
+      const ids = await this.needsYouSessions(candidate.ownerId);
+      this.badgeState.set(candidate.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const targetBranch = candidate.upstreamRef.startsWith('refs/heads/')
+        ? candidate.upstreamRef.slice('refs/heads/'.length)
+        : candidate.upstreamRef;
+      const title = project.title || 'Orbit';
+      const bodyText = candidate.gateVerdict === 'NEEDS_OWNER'
+        ? `Policy Gate flagged a landing into ${targetBranch} for your review`
+        : `Ready to approve landing into ${targetBranch} (${candidate.sourceTaskIds.length} task${candidate.sourceTaskIds.length === 1 ? '' : 's'})`;
+      const payload = JSON.stringify({
+        aps: {
+          alert: { title, body: bodyText },
+          sound: 'default',
+          badge: ids.length,
+          category: 'ORBIT_OWNER_ITEM',
+          'thread-id': candidate.projectId,
+        },
+        kind: 'landing-awaiting-owner',
+        ...(project.coordinatorSessionId ? { sessionID: project.coordinatorSessionId } : {}),
+        projectID: candidate.projectId,
+        candidateID: candidate.id,
+      });
+      this.background(this.feishuOther(feishu, {
+        kind: 'landing-awaiting-owner',
+        title,
+        body: candidate.gateSummary ? `${bodyText}\n\n${candidate.gateSummary}` : bodyText,
+        collapseId: `landing-candidate-${candidate.id}`,
+        sessionId: project.coordinatorSessionId ?? null,
+        projectId: candidate.projectId,
+      }));
+      await this.deliver(tokens, payload, 'alert', '10', `landing-candidate-${candidate.id}`);
+    } catch (err) {
+      this.log.warn(`landing candidate notify failed: ${(err as Error).message}`);
     }
   }
 

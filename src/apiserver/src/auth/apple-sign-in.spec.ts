@@ -5,15 +5,19 @@ import { test } from 'node:test';
 import { Logger } from '@nestjs/common';
 
 import {
+  APPLE_AUTHORIZATION_URL,
   APPLE_ISSUER,
   APPLE_KEYS_URL,
   APPLE_REVOKE_URL,
   APPLE_TOKEN_URL,
   AppleSignInClient,
+  appleAuthorizationUrl,
   appleClientSecret,
   appleIsAuthoritative,
   appleNonceHash,
+  appleRedirectUri,
   appleSignInConfig,
+  parseAppleCallbackName,
   verifyAppleIdentityToken,
 } from './apple-sign-in';
 
@@ -104,11 +108,18 @@ test('Apple is authoritative only for a verified address it hosts, Hide My Email
   assert.equal(appleIsAuthoritative({ email: null, emailVerified: true }), false);
 });
 
-test('the configuration: off without client ids, signup only when open, a signing key only with all three parts', () => {
+test('the configuration: off without client ids or web client id, signup only when open, a signing key only with all three parts', () => {
   assert.equal(appleSignInConfig({}), null);
   assert.equal(appleSignInConfig({ APPLE_SIGN_IN_CLIENT_IDS: ' , ' }), null);
+  assert.equal(appleSignInConfig({ APPLE_SIGN_IN_WEB_CLIENT_ID: '   ' }), null);
   assert.deepEqual(appleSignInConfig({ APPLE_SIGN_IN_CLIENT_IDS: 'io.orbitd.app, io.orbitd.mac' }), {
-    clientIds: ['io.orbitd.app', 'io.orbitd.mac'], signup: false, signingKey: null,
+    clientIds: ['io.orbitd.app', 'io.orbitd.mac'], webClientId: null, signup: false, signingKey: null,
+  });
+  assert.deepEqual(appleSignInConfig({ APPLE_SIGN_IN_WEB_CLIENT_ID: ' io.orbitd.web ' }), {
+    clientIds: [], webClientId: 'io.orbitd.web', signup: false, signingKey: null,
+  });
+  assert.deepEqual(appleSignInConfig({ APPLE_SIGN_IN_CLIENT_IDS: 'io.orbitd.app', APPLE_SIGN_IN_WEB_CLIENT_ID: 'io.orbitd.web', APPLE_SIGN_IN_SIGNUP: 'OPEN' }), {
+    clientIds: ['io.orbitd.app'], webClientId: 'io.orbitd.web', signup: true, signingKey: null,
   });
   assert.equal(appleSignInConfig({ APPLE_SIGN_IN_CLIENT_IDS: 'a', APPLE_SIGN_IN_SIGNUP: 'OPEN' })?.signup, true);
   assert.equal(appleSignInConfig({ APPLE_SIGN_IN_CLIENT_IDS: 'a', APPLE_SIGN_IN_TEAM_ID: 'T', APPLE_SIGN_IN_KEY_ID: 'K' })?.signingKey, null);
@@ -119,6 +130,32 @@ test('the configuration: off without client ids, signup only when open, a signin
     })?.signingKey,
     { teamId: 'T', keyId: 'K', privateKeyPem: pem },
   );
+});
+
+test('the web authorization URL, redirect URI, and first-sign-in user name parser', () => {
+  assert.equal(appleRedirectUri({ PUBLIC_ORIGIN: 'https://orbit.example.test///' }), 'https://orbit.example.test/api/auth/apple/callback');
+  assert.equal(appleRedirectUri({}), 'http://localhost:2086/api/auth/apple/callback');
+
+  const url = new URL(appleAuthorizationUrl({
+    clientId: 'io.orbitd.web',
+    redirectUri: 'https://orbit.example.test/api/auth/apple/callback',
+    state: 'state-1',
+    nonceHash: appleNonceHash(RAW_NONCE),
+  }));
+  assert.equal(`${url.origin}${url.pathname}`, APPLE_AUTHORIZATION_URL);
+  assert.equal(url.searchParams.get('response_type'), 'code id_token');
+  assert.equal(url.searchParams.get('response_mode'), 'form_post');
+  assert.equal(url.searchParams.get('client_id'), 'io.orbitd.web');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://orbit.example.test/api/auth/apple/callback');
+  assert.equal(url.searchParams.get('scope'), 'name email');
+  assert.equal(url.searchParams.get('state'), 'state-1');
+  assert.equal(url.searchParams.get('nonce'), appleNonceHash(RAW_NONCE));
+
+  assert.equal(parseAppleCallbackName('{"name":{"firstName":" Ada ","lastName":"Lovelace"},"email":"a@icloud.com"}'), 'Ada Lovelace');
+  assert.equal(parseAppleCallbackName('{"name":{"firstName":"Ada"}}'), 'Ada');
+  assert.equal(parseAppleCallbackName('{"name":{"firstName":" ","lastName":""}}'), undefined);
+  assert.equal(parseAppleCallbackName('not-json'), undefined);
+  assert.equal(parseAppleCallbackName(undefined), undefined);
 });
 
 const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -159,7 +196,16 @@ test("the client reads Apple's keys once, trades a code for a refresh token, and
   const exchange = calls.find((c) => c.url === APPLE_TOKEN_URL)!.body!;
   assert.equal(exchange.get('client_id'), CLIENT_ID);
   assert.equal(exchange.get('grant_type'), 'authorization_code');
+  assert.equal(exchange.get('redirect_uri'), null);
   assert.equal(exchange.get('client_secret')?.split('.').length, 3);
+
+  assert.equal(
+    await client.refreshTokenFor('good-code', 'io.orbitd.web', SIGNING_KEY, 'https://orbit.example.test/api/auth/apple/callback'),
+    'r-1',
+  );
+  const webExchange = calls.filter((c) => c.url === APPLE_TOKEN_URL).at(-1)!.body!;
+  assert.equal(webExchange.get('client_id'), 'io.orbitd.web');
+  assert.equal(webExchange.get('redirect_uri'), 'https://orbit.example.test/api/auth/apple/callback');
 
   assert.equal(await client.revoke('r-1', CLIENT_ID, SIGNING_KEY), true);
   const revoke = calls.find((c) => c.url === APPLE_REVOKE_URL)!.body!;

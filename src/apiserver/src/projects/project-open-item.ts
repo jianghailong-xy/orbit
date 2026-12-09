@@ -44,6 +44,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
+import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { runLastWords } from './run-last-words';
 
 /** Nest token for the post-commit delivery edge, kept structural to avoid a service import cycle. */
@@ -937,8 +938,7 @@ export function openItemDeliveredAt(alias: string): Prisma.Sql {
 
 /**
  * Whether the project's coordinator conversation can still take this item's ITEM turn: it is
- * switched on, not filed, trashed or completed, and either live or FAILED with an auto-retry
- * pending. Only then does an undelivered item wait for its receipt with no deadline.
+ * not filed, trashed or completed, and either live or FAILED with an auto-retry pending. Only then does an undelivered item wait for its receipt with no deadline.
  *
  * A coordinator that is down with no retry coming (`conversationIsDown`, nobody scheduled one) never
  * takes the turn. Without this, its item had no deadline and no owner card for ever, and an
@@ -953,8 +953,8 @@ export function openItemCoordinatorCanTake(alias: string): Prisma.Sql {
 
 /**
  * `openItemCoordinatorCanTake`'s rule for any project, named by the SQL expression `projectId`: its
- * coordinator conversation is switched on, not filed, trashed or completed, and live or released by a
- * failure with an auto-retry pending. Parameter-free when `projectId` is. Live is the release column
+ * coordinator conversation is not filed, trashed or completed, and live or released by a failure with
+ * an auto-retry pending. Parameter-free when `projectId` is. Live is the release column
  * (plan step 4.3) and the failure the release module's question (common/session-release.ts, design §12.3).
  */
 export function projectCoordinatorCanTake(projectId: Prisma.Sql): Prisma.Sql {
@@ -963,7 +963,6 @@ export function projectCoordinatorCanTake(projectId: Prisma.Sql): Prisma.Sql {
       FROM "project" taker_project
       JOIN "session" taker ON taker."id" = taker_project."coordinator_session_id"
      WHERE taker_project."id" = ${projectId}
-       AND taker_project."coordinator_enabled" = true
        AND taker."deleted_at" IS NULL
        AND taker."completed_at" IS NULL
        AND taker."archived_at" IS NULL
@@ -1147,9 +1146,8 @@ export async function recordTaskFailure(
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1160,9 +1158,7 @@ export async function recordTaskFailure(
   const dedupeKey = failure.sessionId
     ? `TF:${failure.taskId}:${failure.sessionId}`
     : `TF:${failure.taskId}:write:${chain.writes + 1}`;
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     failuresInChain >= TASK_FAILURE_CHAIN_LIMIT ? ['OWNER', 'CHAIN_LIMIT']
       : !coordinator ? ['OWNER', 'NO_COORDINATOR']
@@ -1180,6 +1176,7 @@ export async function recordTaskFailure(
       limit: TASK_FAILURE_CHAIN_LIMIT,
     },
   };
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1196,7 +1193,7 @@ export async function recordTaskFailure(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1367,7 +1364,7 @@ export interface LandingFixHandBack {
  */
 export async function landingFixHandBackOf(
   tx: Prisma.TransactionClient,
-  input: { sessionId: string; integrationJobId: string | null; landingId?: string | null },
+  input: { sessionId: string; integrationJobId: string | null; landingId?: string | null; candidateId?: string | null },
 ): Promise<LandingFixHandBack> {
   const failed = input.landingId === undefined && input.integrationJobId
     ? await tx.projectIntegrationJob.findUnique({ where: { id: input.integrationJobId }, select: { landingId: true } })
@@ -1376,11 +1373,12 @@ export async function landingFixHandBackOf(
   const rounds = await tx.projectIntegrationJob.count({
     where: { retryRequestedBySessionId: input.sessionId, ...(landingId ? { landingId } : {}) },
   });
-  const turn = input.integrationJobId
+  const turnKeySubject = input.integrationJobId ?? input.candidateId ?? null;
+  const turn = turnKeySubject
     ? await tx.conversationTurn.findUnique({
         where: {
           sessionId_clientTurnId: {
-            sessionId: input.sessionId, clientTurnId: `${LANDING_FIX_TURN_KEY_PREFIX}${input.integrationJobId}`,
+            sessionId: input.sessionId, clientTurnId: `${LANDING_FIX_TURN_KEY_PREFIX}${turnKeySubject}`,
           },
         },
         select: { session: { select: { lastAssistantText: true } } },
@@ -1408,17 +1406,22 @@ export async function handBackLandingFix(
     where: { id: input.itemId },
     select: {
       state: true, assignee: true, workSessionId: true, workSessionOfferedAt: true, workSessionReturnedAt: true,
-      integrationJobId: true, project: { select: { exceptionEscalationSeconds: true } },
+      integrationJobId: true, payload: true, project: { select: { owner: { select: { preferences: true } } } },
     },
   });
   if (!item || item.state !== 'OPEN' || !item.workSessionId || !item.workSessionOfferedAt
     || item.workSessionReturnedAt) return false;
+  const rawCandidateId = item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload)
+    ? (item.payload as { candidateId?: unknown }).candidateId
+    : null;
+  const candidateId = typeof rawCandidateId === 'string' ? rawCandidateId : null;
   const handBack = await landingFixHandBackOf(tx, {
-    sessionId: item.workSessionId, integrationJobId: item.integrationJobId,
+    sessionId: item.workSessionId, integrationJobId: item.integrationJobId, candidateId,
   });
   const now = input.now ?? new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(item.project.owner?.preferences);
   const escalateAt = input.reason !== 'TASK_MOVED_ON' && item.assignee === 'COORDINATOR'
-    ? new Date(now.getTime() + item.project.exceptionEscalationSeconds * 1_000)
+    ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
     : null;
   const written = await tx.$executeRaw(Prisma.sql`
     UPDATE "project_open_item"
@@ -1512,17 +1515,14 @@ export async function recordIntegrationFailure(
   const project = await tx.project.findUnique({
     where: { id: failure.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
@@ -1534,6 +1534,7 @@ export async function recordIntegrationFailure(
   const exhausted = workSessionId ? null : failure.roundsExhausted ?? null;
   const [holder, holderBecause]: [OpenItemAssignee, OpenItemAssigneeReason] =
     held ? ['OWNER', held.assigneeReason] : [assignee, assigneeReason];
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: failure.projectId,
@@ -1558,7 +1559,7 @@ export async function recordIntegrationFailure(
       escalatedAt: held?.escalatedAt ?? null,
       // W5: nobody owes an item the work session holds, so no clock runs for it.
       escalateAt: holder === 'COORDINATOR' && !workSessionId
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
       // W8: handed back the moment it opens, when the work session's rounds are used up.
       workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
@@ -1771,22 +1772,20 @@ export async function recordDeliveryReview(
   const project = await tx.project.findUnique({
     where: { id: review.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: review.projectId,
@@ -1809,7 +1808,7 @@ export async function recordDeliveryReview(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1878,9 +1877,8 @@ export function landingLineOf(payload: unknown): string | null {
  * so (§10.7): the observation's result (O-R4, O-R2 / O-L7) or the DONE that could not freeze the
  * identity (O-T1).
  *
- * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project is Automatic and has a
- * conversation that is not over (`conversationIsOver` — one that is only down keeps it); otherwise the
- * owner, from birth. A coordinator's item escalates on the project's window like every other; the
+ * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project has a conversation that
+ * is not over (`conversationIsOver` — one that is only down keeps it); otherwise the owner, from birth. A coordinator's item escalates on the project's window like every other; the
  * caller delivers it after the commit (`ProjectOpenItemService.deliverForTasks`), which is also what
  * tells the owner when it is theirs.
  *
@@ -1901,9 +1899,8 @@ export async function recordLandingUnobserved(
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1913,14 +1910,13 @@ export async function recordLandingUnobserved(
   });
   if (!project || !codebase) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1948,7 +1944,7 @@ export async function recordLandingUnobserved(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -2928,7 +2924,7 @@ function workAlreadyOnUpstream(doors: Pick<OpenItemDoorMessageNames, 'mergeRecei
  * by a project branch that changed, and a red that is not the work's is checked again through
  * `integration_retry` with the candidate's id. What that door brings back is the QUESTION — a
  * candidate that passed its checks — and never the answer: the merge stays the account owner's card,
- * or the Automatic setting's own rule over a clean result, exactly as it was before the red.
+ * or the platform's own rule over a clean result, exactly as it was before the red.
  *
  * That is a PROJECT_BRANCH candidate. A TASK_BRANCH one, on a MAIN line, is said differently once its
  * payload names that source (§10.5 O-L8): no project branch can change there, and its merge always asks.
@@ -2969,7 +2965,7 @@ function promotionNextStep(
   const candidate = promotionId ? uuidToBase62(promotionId) : 'this candidate’s id';
   const retry = ` (projectId: ${projectId}, promotionId: ${candidate}, reason: why this time will be different)`;
   const afterPass = 'Once the check passes, the merge is still confirmed by the account owner on the card, '
-    + (taskBranch ? 'whatever the Automatic setting says' : 'or done automatically by the Automatic setting under its usual rule')
+    + (taskBranch ? 'as every merge into main from a MAIN line is' : 'or done by the platform itself under its usual rule')
     + ': this door only brings the candidate back to a state where it can be merged, and merges nothing for anybody.';
   const timedOut = stoppedAtItsLimit(payload);
   const rerun = timedOut
@@ -3393,6 +3389,55 @@ function openItemBody(item: OpenItemMessageSource): string {
   if (item.kind === 'INTEGRATION_CONFLICT' && !item.taskId && !item.promotionId && payload.phase === 'MAIN_SYNC') {
     return lineSyncMessage(item, projectId, payload, notice, doorNames);
   }
+  if ((INTEGRATION_ITEM_KINDS as readonly string[]).includes(item.kind) && typeof (payload as { candidateId?: unknown }).candidateId === 'string') {
+    const candidatePayload = payload as {
+      candidateId: string;
+      failureCode?: string;
+      failureMode?: string;
+      detail?: string;
+      upstreamRef?: string;
+      sourceTaskIds?: string[];
+      conflicts?: string[];
+      stepReceipts?: Array<{
+        stageIndex?: number;
+        kind?: string;
+        name?: string;
+        status?: string;
+        exitCode?: number | null;
+        summary?: string | null;
+        outputTail?: string | null;
+        evidenceFileIds?: string[];
+      }>;
+    };
+    const receiptLines: string[] = [];
+    for (const step of candidatePayload.stepReceipts ?? []) {
+      const exitPart = step.exitCode != null ? `, exit ${step.exitCode}` : '';
+      const evPart = Array.isArray(step.evidenceFileIds) && step.evidenceFileIds.length > 0
+        ? `, evidence: ${step.evidenceFileIds.join(', ')}`
+        : '';
+      receiptLines.push(
+        `- Stage ${step.stageIndex ?? 0} [${step.kind ?? 'STEP'}] ${step.name ?? 'step'}: ${step.status ?? 'UNKNOWN'}${exitPart}${evPart}`
+        + (step.summary ? ` — ${step.summary}` : ''),
+      );
+      if (step.outputTail) {
+        receiptLines.push(`  Output tail: ${step.outputTail.slice(-600)}`);
+      }
+    }
+    const conflictLine = Array.isArray(candidatePayload.conflicts) && candidatePayload.conflicts.length > 0
+      ? `Conflicts: ${candidatePayload.conflicts.join(', ')}\n`
+      : '';
+    const tasksLine = Array.isArray(candidatePayload.sourceTaskIds) && candidatePayload.sourceTaskIds.length > 0
+      ? `Source tasks: ${candidatePayload.sourceTaskIds.map((id) => uuidToBase62(id)).join(', ')}\n`
+      : '';
+    return `From Orbit · exception item: ${item.title}\n\n`
+      + `Landing candidate ${uuidToBase62(candidatePayload.candidateId)} in project ${projectId} failed`
+      + `${candidatePayload.failureCode ? ` (${candidatePayload.failureCode})` : ''}.\n`
+      + (candidatePayload.detail ? `${candidatePayload.detail}\n` : '')
+      + tasksLine
+      + conflictLine
+      + (receiptLines.length > 0 ? `\nStep receipts:\n${receiptLines.join('\n')}\n` : '')
+      + `\nThis item is yours. Spawn a fix task, adjust the batch, or close it with ${doorNames.resolveMcp} once handled.\n\n${notice}`;
+  }
   if ((INTEGRATION_ITEM_KINDS as readonly string[]).includes(item.kind)) {
     const taskId = item.taskId ? uuidToBase62(item.taskId) : null;
     // §4.7 H1–H3, said once for both scopes: a rerun does not close this item, its result does.
@@ -3624,7 +3669,7 @@ function deliveryReviewMessage(
         ];
   return `From Orbit · exception item: ${item.title}\n\n`
     + `${observed}\n`
-    + 'This project has Automatic on: whether this delivery lands is yours to judge, and it does not go to the account owner first. '
+    + 'Whether this delivery lands is yours to judge, and it does not go to the account owner first. '
     + `Read the task’s declaration (${doors.taskGetMcp}, taskId: ${taskId}), the criterion it serves (acceptanceCriteriaItems in `
     + `project_get) and ${exemption ? 'the evidence it was judged on' : 'its actual changes'}, then choose one:\n`
     + `${answers.map((line) => `- ${line}`).join('\n')}\n`

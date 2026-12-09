@@ -21,7 +21,6 @@ import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
 import { TaskInputs } from './TaskInputs';
-import { TaskLandingExempt } from './TaskLandingExempt';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
@@ -71,7 +70,6 @@ import { currentProviderChoice, engineProviders, engineTitleFor, type ChoiceSour
 import { BrandMark } from './NewSessionProviderHero';
 import { encodeId, routeId } from '../lib/idCodec';
 import { revealOwnerConfirmationCard } from './DecisionRail';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { supersessionNote, taskOutcomeChip } from '../lib/taskOutcome';
 import { taskStartOwnedByCompletionDeclaration, type FilterableTask } from '../lib/taskFilters';
 import type { ProjectTaskVerificationState } from '../lib/projectDependencyGraph';
@@ -102,7 +100,7 @@ import { QUEUED_LABEL } from '../lib/runnerSlots';
 import { sessionDisplayState, sessionDisplayText, sessionMarks } from '../lib/sessionDisplay';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
-import { MD } from './Transcript';
+import { MD, MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { LandingLink } from './LandingLink';
 import { ModelOptionName } from './ModelOptionName';
 import { TaskAttributionNotice } from './TaskAttributionCard';
@@ -857,7 +855,7 @@ export function TaskDetailPanel({
   /** The conversation the panel sits beside: its run row says so instead of linking to itself. */
   hereSessionId?: string | null;
   /** The project column the docked panel stands in for (docs/mocks/right-panel-stack): its head leads back
-   *  to it, and Esc goes back there rather than closing the right side. */
+   *  to it. */
   backTo?: { label: string; onBack: () => void } | null;
 }) {
   const qc = useQueryClient();
@@ -1198,15 +1196,15 @@ export function TaskDetailPanel({
   // The run whose Why is open, if any.
   const [whyOpen, setWhyOpen] = useState<string | null>(null);
 
-  // Esc closes the panel; over a project column it goes back to that column, one level at a time.
-  const onEscape = backTo?.onBack ?? onClose;
+  // Esc closes the overlay panel; docked in the right sidebar it does not respond to Esc.
   useEffect(() => {
+    if (docked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onEscape();
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onEscape]);
+  }, [docked, onClose]);
 
   // Tell the user which mentioned workspaces got triggered (those bound to a runner can
   // actually run; the rest are recorded on the comment but not started).
@@ -1807,8 +1805,8 @@ export function TaskDetailPanel({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeHighlight, mentionPlugin]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {c.body}
           </Markdown>
@@ -2863,11 +2861,10 @@ export function TaskDetailPanel({
               </div>
             </section>
           )}
-          {landing || q.data?.landingCheckExempt === true ? (
+          {landing ? (
             <section className="tdp-section" aria-label="Task landing">
               <div className="tdp-section-title">Landing</div>
-              {landing ? <LandTaskStatus integration={q.data.integration} taskStatus={q.data.status} main={mainBranch} /> : null}
-              <TaskLandingExempt task={q.data} />
+              <LandTaskStatus integration={q.data.integration} taskStatus={q.data.status} main={mainBranch} />
               {landingSessionId ? (
                 <div className="tdp-landing-open">
                   <LandingLink className="tdp-landing-link" sessionId={landingSessionId} />

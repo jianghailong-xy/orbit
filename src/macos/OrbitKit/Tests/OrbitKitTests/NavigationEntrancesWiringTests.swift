@@ -76,14 +76,14 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         // session it named, and that tail is not the entry any more.
         let entries: [(entry: String, end: String, frame: String)] = [
             ("func newSessionInCurrentAgent() {", "\n    }",
-             "show(.compose(agentID: id, folderID: nil), agent: id)"),
+             "show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)"),
             ("func composeWithAgent(_ id: String) {", "\n    }",
              "show(.compose(agentID: id, folderID: nil), agent: id)"),
             ("func openNeedsYouSession(_ s: Session) {", "\n    }",
              "show(.console(sessionID: s.id, origin: .banner), agent: s.agent?.id ?? s.agentId)"),
             // Its cold fetch is a function of its own now (`refreshUnlistedSession`, shared with a
             // console a phone's conversation pushes over itself), so the entry ends where it does.
-            ("func openSession(_ id: String, inScheduledRuns: Bool) {", "\n    }",
+            ("func openSession(_ id: String) {", "\n    }",
              "show(.console(sessionID: id, origin: .deepLink), agent: agentID(for: id), folder: folder)"),
         ]
         for (entry, end, frame) in entries {
@@ -127,7 +127,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         // And it is where they land: every entry calls it.
         for entry in ["func newSessionInCurrentAgent() {", "func composeWithAgent(_ id: String) {",
                       "func openNeedsYouSession(_ s: Session) {",
-                      "func openSession(_ id: String, inScheduledRuns: Bool) {"] {
+                      "func openSession(_ id: String) {"] {
             let end = entry.hasPrefix("func openSession") ? "guard !sessions.contains(where:" : "\n    }"
             XCTAssertTrue(code(try slice(app, from: entry, to: end)).contains("show("),
                           "\(entry) goes through the one transition")
@@ -180,7 +180,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
     /// `FollowingRunnersAdminWiringTests`, `AgentsStackWiringTests`).
     func testEveryRouteLandsSomewhere() throws {
         let app = try appSource("AppModel.swift")
-        let route = code(try slice(app, from: "func route(to route: Route,",
+        let route = code(try slice(app, from: "func route(to route: Route) {",
                                    to: "private func openSession("))
         for label in ["case .active:", "case .session(let id):", "case .task(let id):",
                       "case .list(let id):", "case .runner(let id):", "case .watch(let id):"] {
@@ -194,9 +194,9 @@ final class NavigationEntrancesWiringTests: XCTestCase {
     /// that spelling, the banner check has to compare the push's id as an id, not as a string.
     func testASessionRouteOpensTheListsSpellingOfItsID() throws {
         let app = try appSource("AppModel.swift")
-        let route = code(try slice(app, from: "func route(to route: Route,",
+        let route = code(try slice(app, from: "func route(to route: Route) {",
                                    to: "private func openSession("))
-        XCTAssertTrue(route.contains("case .session(let id): openSession(PublicID.toPublic(id), inScheduledRuns: inScheduledRuns)"),
+        XCTAssertTrue(route.contains("case .session(let id): openSession(PublicID.toPublic(id))"),
                       "a session route opens the lists' spelling of its id")
 
         let manager = code(try appSource("NotificationManager.swift"))
@@ -213,7 +213,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
     func testScheduleRunUsesTheWorkspaceSessionRoute() throws {
         let app = try appSource("AppModel.swift")
         let open = code(try slice(app, from: "func openScheduleRun(", to: "\n    }"))
-        XCTAssertTrue(open.contains("route(to: .session(sessionID), inScheduledRuns: true)"))
+        XCTAssertTrue(open.contains("route(to: .session(sessionID))"))
         let history = code(try appSource("Views/ScheduledPage.swift"))
         XCTAssertEqual(history.components(separatedBy: "model.openScheduleRun(sessionID: session)").count - 1, 2)
         let cards = code(try appSource("Views/ScheduleCards.swift"))

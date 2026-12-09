@@ -6,8 +6,9 @@ Owner decisions of 2026-11-14, all kept:
 
 - no deploy level in v1;
 - repeated failures notify and never pause the schedule by themselves;
-- run sessions stay out of the session list, and a run that finds nothing new completes its session (amended
-  2026-11-18: they are listed in their workspace's built-in **Scheduled runs** folder, and nowhere else; §7.4);
+- run sessions stay out of the session list, and a run that finds nothing new completes its session (on
+  2026-11-18 a built-in **Scheduled runs** folder was added at the top of the workspace's list; on 2026-12-07 it was
+  removed from all clients — §7.4);
 - scheduled tasks live in the left drawer, next to Projects, Tasks, Waiting on you and Wiki, across every workspace;
   nothing about them appears in a workspace's session list;
 - there is no form: a person says what they want and an agent fills in the schedule;
@@ -569,6 +570,16 @@ first turn carries a block written by the control plane, then the prompt:
 A fresh session per run keeps each run's context small. What carries over is on the schedule: the intent, the
 findings and the note.
 
+Nobody typed this turn, so a conversation draws it as a card rather than as the owner's own message (board
+docs/mocks/scheduled-run-opening-card, owner 2026-12-05): **Scheduled run started** (**Condition run started** for a
+firing) with the run's number, the title, what the person asked, then what carries over — the firing, the last
+run, the keys already reported (the newest three, then a count) and the last run's note, folded — and the prompt,
+folded. Show details opens all of it; the sentences written for the agent are not drawn, and the turn is one
+disclosure away verbatim. The card is read off the turn's own text by `parseScheduledRunBlock` (@orbit/shared), so
+it says what the run was handed even after the note or the findings move on; the echo records it as `scheduledRun`
+with the schedule it belongs to (`readScheduledRunCard`), and a turn echoed before that is read off its text with
+no schedule to link. Web only so far; the native clients still draw the bubble.
+
 After a `LAND` turn settles and has reported `CHANGED` or `NO_CHANGE`, Orbit lands commits ahead of its base through
 SessionsService’s ordinary Merge-to-main path and the same merge check. It waits for the runner’s receipt before
 recording the landed SHA (`landedSha`) and appending it to the run summary. No commits means no merge. A FAILED run,
@@ -683,11 +694,11 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
 
 ### 7.4 The run's session afterwards
 
-- Run sessions do not appear among a workspace's own sessions. They are reached from the schedule's history, from
-  the notification, and (owner 2026-11-18, board `docs/mocks/scheduled-run-sessions-group/`) from the workspace's
-  built-in **Scheduled runs** folder: a folder row at the top of the workspace's list, shown while the view has a run,
-  whose page lists that workspace's run sessions in the view it was opened from (`GET /sessions?scheduled=1`, the
-  only read that includes them). Search, counts, `session_list` and `session.created` still leave them out.
+- Run sessions do not appear among a workspace's own sessions, and no **Scheduled runs** folder is shown at the top
+  of the workspace's session list (owner 2026-12-07, superseding the 2026-11-18 built-in folder across all clients).
+  They are reached from the schedule's history, from the notification, or by direct session link. Search, counts,
+  `session_list` and `session.created` still leave them out (`GET /sessions?scheduled=1` remains on the server for
+  older shipped clients).
 - Every run on Claude Code runs in Auto, whatever its access level (owner 2026-11-18), and so do the SubAgents it
   starts: a run waits on no card nobody is there to answer. The level's deny lists still apply in Auto. Other
   engines keep the level's mode: their Auto has no classifier. The one exception is a run its schedule's condition

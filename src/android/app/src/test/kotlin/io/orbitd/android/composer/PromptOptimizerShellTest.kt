@@ -136,24 +136,25 @@ class PromptOptimizerShellTest : ComposerShellTest() {
         PromptOptimizerFixture.install()
         signIn(); openSession()
         suggestion()
-        // Frame 4: the card's words, its chips (an unknown kind drawn as nothing) and the gloss's toggle; the box untouched.
+        // Frame 4: the sheet leads with the gloss, notes what the agent gets, lists what was used in one line, and leaves the box untouched.
         await { shows(PromptOptimizerCopy.CARD_TITLE) }
-        // D2: it opens in the owner's language, and says what the agent gets.
         assertTrue(has(hasTestTag("composer-optimization-text") and hasText(PromptOptimizerFixture.GLOSS)))
-        compose.onNodeWithTag("composer-optimization-agent-note").assertTextEquals("The agent receives the English version.")
-        assertEquals(listOf("this session's last 6 turns", "session recap", "project \"Auth cleanup\" goal", "2 wiki entries"),
-            compose.onAllNodesWithTag("composer-optimization-chip").fetchSemanticsNodes().map {
-                it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { t -> t.text } })
-        assertTrue(shows(PromptOptimizerCopy.USED))
-        // However long the words, the toggle and the actions stay on screen (they scroll; these do not).
-        for (tag in listOf("composer-optimization-gloss", "composer-optimization-use", "composer-optimization-edit", "composer-optimization-retry"))
+        compose.onNodeWithTag("composer-optimization-agent-note").assertTextEquals("Sent to the agent in English ·")
+        compose.onNodeWithTag("composer-optimization-used").assertTextEquals(
+            "Used this session's last 6 turns · session recap · project \"Auth cleanup\" goal · 2 wiki entries")
+        // Header buttons and full-width bottom actions stay in view; Show expands the agent-language prompt beneath the gloss.
+        for (tag in listOf("composer-optimization-dismiss", "composer-optimization-retry", "composer-optimization-gloss",
+            "composer-optimization-use", "composer-optimization-edit"))
             compose.onNodeWithTag(tag).assertIsDisplayed()
+        compose.onNodeWithTag("composer-optimization-edit").assertTextEquals(PromptOptimizerCopy.EDIT)
+        assertFalse(has(hasTestTag("composer-optimization-prompt")))
         assertEquals(PromptOptimizerFixture.DRAFT, boxText())
-        // The prompt in its own language — named, not assumed — then back to the gloss.
-        compose.onNodeWithTag("composer-optimization-gloss").assertTextEquals("Show in English").performClick()
-        await { has(hasTestTag("composer-optimization-text") and hasText("After signing in", substring = true)) }
-        compose.onNodeWithTag("composer-optimization-gloss").assertTextEquals("Show in Chinese").performClick()
-        await { has(hasTestTag("composer-optimization-text") and hasText(PromptOptimizerFixture.GLOSS)) }
+        // Show reveals the agent-language prompt beneath the gloss; Hide collapses it back.
+        compose.onNodeWithTag("composer-optimization-gloss").assertTextEquals(PromptOptimizerCopy.SHOW).performClick()
+        await { has(hasTestTag("composer-optimization-prompt") and hasText("After signing in", substring = true)) }
+        assertTrue("gloss stays above the revealed prompt", has(hasTestTag("composer-optimization-text") and hasText(PromptOptimizerFixture.GLOSS)))
+        compose.onNodeWithTag("composer-optimization-gloss").assertTextEquals(PromptOptimizerCopy.HIDE).performClick()
+        await { !has(hasTestTag("composer-optimization-prompt")) }
         assertEquals(PromptOptimizerFixture.DRAFT, boxText())
         // Use: the box takes the gloss, the sheet goes, and Undo is offered (frame 5).
         compose.onNodeWithTag("composer-optimization-use").performClick()

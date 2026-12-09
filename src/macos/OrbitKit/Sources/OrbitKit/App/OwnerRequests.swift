@@ -21,6 +21,7 @@ public enum OwnerRequests {
         case .change: return ChangeCopy.tag
         case .projectReopen: return "REOPEN"
         case .gitIdentity: return GitIdentityCopy.tag
+        case .landingPolicyChange: return LandingPolicyChangeCopy.tag
         }
     }
 
@@ -37,6 +38,7 @@ public enum OwnerRequests {
         case .change: return ChangeCopy.primary
         case .projectReopen: return ProjectReopenCopy.reopen
         case .gitIdentity: return GitIdentityCopy.primary
+        case .landingPolicyChange: return LandingPolicyChangeCopy.apply
         }
     }
 
@@ -232,7 +234,7 @@ public enum OwnerRequests {
         switch request.kind {
         case .secret:   return draft.body != nil
         case .decision: return option != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen: return true
+        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen, .landingPolicyChange: return true
         case .gitIdentity: return identity != nil
         }
     }
@@ -257,6 +259,7 @@ public enum OwnerRequests {
     public static func outcomeLine(_ request: OwnerRequest, runner: String) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
         if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
+        if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request) }
         if request.kind == .browserSignIn, request.state == .declined { return BrowserSignInCopy.notNow }
         switch request.state {
         case .declined:  return note.map { $0.isEmpty ? "Declined" : "Declined: “\($0)”" } ?? "Declined"
@@ -418,7 +421,7 @@ public enum OwnerRequests {
 
     /// "Reminder 11:58" on a folded card.
     public static func reminderLine(_ until: Date, now: Date = Date()) -> String {
-        "Reminder \(EvidenceDecisions.receiptTime(ISO8601DateFormatter().string(from: until), now: now))"
+        "Reminder \(EvidenceDecisions.receiptTime(RelativeTime.isoString(from: until), now: now))"
     }
 }
 

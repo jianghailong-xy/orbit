@@ -292,6 +292,10 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 		envScheduledCheckOnly+"="+scheduledCheckOnlyEnv(job.Agent.ScheduledCheckOnly),
 		"ORBIT_SPAWN_DEPTH="+strconv.Itoa(job.SpawnDepth),
 	)
+	if isLandingReadOnlySession(job) {
+		cmd.Env = append(cmd.Env, envSessionRole+"="+job.OpenedBy)
+		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), readOnlySessionGitEnv()...)
+	}
 	// Where `orbit mcp` (a child of this process) reaches the runner to start a
 	// background job the runner will own (bgJobEnvPairs).
 	cmd.Env = append(cmd.Env, bgJobEnvPairs(job.SessionID)...)

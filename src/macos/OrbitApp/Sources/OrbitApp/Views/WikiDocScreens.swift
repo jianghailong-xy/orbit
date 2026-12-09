@@ -149,6 +149,7 @@ struct WikiDocScreen: View {
             ask: ask,
             seeChanges: seeChanges,
             sectionInView: { key in
+                if let wiki = model.wiki { wiki.activeDocSection = (slug: doc.slug, key: key) }
                 guard let chat, let space, let section = doc.sections?.first(where: { $0.key == key }) else { return }
                 let place = WikiChatLogic.place(doc: doc.number ?? doc.slug, section: "\(section.number ?? 0)")
                 chat.follow(spaceID: space.id, page: .doc(docSlug: doc.slug, sectionKey: key, label: place))
@@ -174,6 +175,7 @@ struct WikiDocScreen: View {
     }
 
     private func leaveSeen(_ wiki: WikiModel) {
+        if wiki.activeDocSection?.slug == address.slug { wiki.activeDocSection = nil }
         guard let slug = wiki.currentSpace?.slug else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: WikiChatLogic.seenKey(space: slug, doc: address.slug))
     }

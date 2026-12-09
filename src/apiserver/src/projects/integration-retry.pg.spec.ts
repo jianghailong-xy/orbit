@@ -177,9 +177,10 @@ interface World {
 
 /**
  * One project integrating on a branch of its own (§1.2), with the conversation it is coordinated
- * from parked between turns. `automatic` is the owner's switch (`coordinator_enabled`).
+ * from parked between turns. `coordinated: false` binds no coordinator conversation (the session is
+ * opened all the same, and nothing names it), so a failed landing is the owner's from birth.
  */
-async function world(stack: Stack, label: string, automatic = true): Promise<World> {
+async function world(stack: Stack, label: string, coordinated = true): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -246,9 +247,8 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId,
+      coordinatorSessionId: coordinated ? coordinatorSessionId : null,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -258,6 +258,11 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
     settings: { line: 'PROJECT_BRANCH' },
   }));
   return { ownerId, runnerId, workspaceId, projectId, coordinatorSessionId };
+}
+
+/** Name the world's conversation as the project's coordinator: one opened after the fact. */
+async function bindCoordinator(stack: Stack, w: World): Promise<void> {
+  await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
 }
 
 interface Attempt {
@@ -1216,15 +1221,17 @@ test('the coordinator closed the item by hand: an Automatic project still reruns
     }
   });
 
-test('not Automatic: the failure is the owner\'s and the coordinator is refused — until the owner hands it back',
+test('with no coordinator the failure is the owner\'s, and a coordinator opened later is refused — until the owner hands it over',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'retry-manual', false);
-      const { task } = await failedLanding(stack, w, 'retry-manual');
+      const w = await world(stack, 'retry-uncoordinated', false);
+      const { task } = await failedLanding(stack, w, 'retry-uncoordinated');
       const [item] = await itemsOf(stack.db, task.taskId);
-      assert.equal(item?.assignee, 'OWNER', 'without the switch a failed landing is the owner\'s from birth');
+      assert.equal(item?.assignee, 'OWNER', 'with no coordinator a failed landing is the owner\'s from birth');
       assert.equal(item?.assigneeReason, 'NO_COORDINATOR');
+      // The project gets its coordinator conversation after the item opened: the item stays the owner's.
+      await bindCoordinator(stack, w);
 
       const refused = await denied(() => retry(stack, w, task.taskId, REASON));
       assert.equal(refused.status, 409);
@@ -1238,18 +1245,18 @@ test('not Automatic: the failure is the owner\'s and the coordinator is refused 
       assert.equal(retried.generation, 2);
       assert.deepEqual(retried.handlingItemIds, [item!.id]);
 
-      // And a failure nobody handed over, in a project that is not Automatic, stays the owner's even
-      // once its item is closed: the switch is the only standing grant, and it is off.
-      const quiet = await world(stack, 'retry-manual-closed', false);
-      const other = await failedLanding(stack, quiet, 'retry-manual-closed');
+      // And once the owner closes such an item nothing of theirs stands on the failure, so the
+      // coordinator may run it again with a reason (design §2.5 item 7: no switch is asked first).
+      const quiet = await world(stack, 'retry-uncoordinated-closed', false);
+      const other = await failedLanding(stack, quiet, 'retry-uncoordinated-closed');
       const [otherItem] = await itemsOf(stack.db, other.task.taskId);
       await stack.openItems.resolveOpenItem(quiet.ownerId, quiet.projectId, otherItem!.id, {
         note: 'looked at it; leaving it for later',
       }, { kind: 'OWNER' });
-      const manual = await denied(() => retry(stack, quiet, other.task.taskId, REASON));
-      assert.equal(manual.status, 403);
-      assert.equal(manual.code, 'INTEGRATION_RETRY_NOT_AUTOMATIC');
-      assert.equal((await landings(stack.db, other.task.taskId)).length, 1);
+      await bindCoordinator(stack, quiet);
+      const again = await retry(stack, quiet, other.task.taskId, REASON);
+      assert.equal(again.generation, 2);
+      assert.equal((await landings(stack.db, other.task.taskId)).length, 2);
     } finally {
       await stack.db.$disconnect();
     }
@@ -1487,7 +1494,7 @@ test('owner task retry uses the shared refusal codes',
 
       const wrongProjectId = randomUUID();
       await stack.db.project.create({
-        data: { id: wrongProjectId, ownerId: reasonWorld.ownerId, title: 'another owner project', coordinatorEnabled: false },
+        data: { id: wrongProjectId, ownerId: reasonWorld.ownerId, title: 'another owner project' },
       });
       const foreign = await stack.tasks.create(reasonWorld.ownerId, {
         title: 'another project\'s task',
@@ -1635,7 +1642,7 @@ test('a task of another project is refused, as is one that is not DONE, one that
       // names under its own project.
       const otherProjectId = randomUUID();
       await stack.db.project.create({
-        data: { id: otherProjectId, ownerId: w.ownerId, title: 'another goal', coordinatorEnabled: true },
+        data: { id: otherProjectId, ownerId: w.ownerId, title: 'another goal' },
       });
       const foreign = await stack.tasks.create(w.ownerId, {
         title: 'another project\'s task',

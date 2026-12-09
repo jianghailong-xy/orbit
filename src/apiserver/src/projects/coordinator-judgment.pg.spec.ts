@@ -144,7 +144,7 @@ async function deliveryWorld(db: PrismaClient, label: string) {
   });
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: `${label} 项目`, coordinatorEnabled: true,
+      id: projectId, ownerId, title: `${label} 项目`,
       coordinatorSessionId, coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -238,7 +238,7 @@ async function fixture(db: PrismaClient, label: string, landed = true): Promise<
   });
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: `${label} 项目`, coordinatorEnabled: true,
+      id: projectId, ownerId, title: `${label} 项目`,
       ...(landed ? { coordinatorWorkspaceId: workspaceId } : {}),
     },
   });

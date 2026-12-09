@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bilingualPairs, type BilingualPair } from './translation';
+import { bilingualEnglish, bilingualPairs, type BilingualPair } from './translation';
 
 /**
  * `bilingual-pairs.fixture.json` is how a reply and its translation pair block by block ("Show both
@@ -25,4 +25,29 @@ describe('bilingualPairs', () => {
       expect(bilingualPairs(c.translation, c.original)).toEqual(c.pairs);
     });
   }
+});
+
+describe('bilingualEnglish', () => {
+  it('drops images while keeping prose and inline code spans intact', () => {
+    const input = [
+      '- **iOS Simulator (iPhone 17 Pro):**',
+      '  ![ios-chinese-light.png](orbit-attachment:aaa)',
+      '  ![ios-chinese-dark.png](orbit-attachment:bbb)',
+      '',
+      '- ![only-image.png](orbit-attachment:ccc)',
+      '- Light mode: ![inline.png](orbit-attachment:ddd)',
+      '',
+      'Use `![alt](url)` for pictures.',
+    ].join('\n');
+    expect(bilingualEnglish(input)).toBe(
+      [
+        '- **iOS Simulator (iPhone 17 Pro):**',
+        '',
+        '- Light mode:',
+        '',
+        'Use `![alt](url)` for pictures.',
+      ].join('\n'),
+    );
+    expect(bilingualEnglish('![only.png](orbit-attachment:aaa)')).toBe('');
+  });
 });

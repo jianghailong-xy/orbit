@@ -177,7 +177,6 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       id: project,
       ownerId: ids.ownerId,
       title: `${label} project`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId: coord,
     },

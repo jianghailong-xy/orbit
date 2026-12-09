@@ -1,0 +1,833 @@
+import Foundation
+
+// Agent-First Landing models (docs/design/agent-first-landing.md §6, §7, §10.1, §10.3).
+// Decoded tolerantly so forward-compatible server fields or unknown enum values never fail a list.
+
+/// Authority governing whether verified candidates merge automatically or wait for owner approval.
+public enum LandingAuthority: String, Codable, Equatable, Sendable, CaseIterable {
+    case automatic = "AUTOMATIC"
+    case askOwner = "ASK_OWNER"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingAuthority(rawValue: raw) ?? .askOwner
+    }
+}
+
+/// Optional non-negotiable guardrail floor pinned by the owner (D1).
+public enum HardGuardrailSpec: Codable, Equatable, Sendable, Identifiable {
+    case shell(name: String, command: String, cwd: String? = nil, expectedExitCode: Int? = nil)
+    case requireGithubPr
+
+    public var id: String {
+        switch self {
+        case .requireGithubPr:
+            return "REQUIRE_GITHUB_PR"
+        case let .shell(name, command, cwd, expectedExitCode):
+            return "SHELL:\(name):\(command):\(cwd ?? ""):\(expectedExitCode.map(String.init) ?? "")"
+        }
+    }
+
+    public var kind: String {
+        switch self {
+        case .shell: return "SHELL"
+        case .requireGithubPr: return "REQUIRE_GITHUB_PR"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, name, command, cwd, expectedExitCode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(String.self, forKey: .kind)
+        switch kind {
+        case "REQUIRE_GITHUB_PR":
+            self = .requireGithubPr
+        case "SHELL":
+            let name = try c.decode(String.self, forKey: .name)
+            let command = try c.decode(String.self, forKey: .command)
+            let cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+            let expectedExitCode = try c.decodeIfPresent(Int.self, forKey: .expectedExitCode)
+            self = .shell(name: name, command: command, cwd: cwd, expectedExitCode: expectedExitCode)
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind, in: c, debugDescription: "Unsupported hard guardrail kind: \(kind)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .requireGithubPr:
+            try c.encode("REQUIRE_GITHUB_PR", forKey: .kind)
+        case let .shell(name, command, cwd, expectedExitCode):
+            try c.encode("SHELL", forKey: .kind)
+            try c.encode(name, forKey: .name)
+            try c.encode(command, forKey: .command)
+            try c.encodeIfPresent(cwd, forKey: .cwd)
+            try c.encodeIfPresent(expectedExitCode, forKey: .expectedExitCode)
+        }
+    }
+
+    public static func parse(_ value: JSONValue) -> HardGuardrailSpec? {
+        guard case .object(let obj) = value, let kind = obj["kind"]?.stringValue else { return nil }
+        switch kind {
+        case "REQUIRE_GITHUB_PR":
+            return .requireGithubPr
+        case "SHELL":
+            guard let name = obj["name"]?.stringValue, let command = obj["command"]?.stringValue else { return nil }
+            return .shell(name: name, command: command, cwd: obj["cwd"]?.stringValue,
+                          expectedExitCode: obj["expectedExitCode"]?.intValue)
+        default:
+            return nil
+        }
+    }
+}
+
+/// Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3).
+public struct ProjectLandingPolicyInput: Codable, Equatable, Sendable {
+    public let upstreamRef: String?
+    public let authority: LandingAuthority?
+    public let policyText: String
+    public let hardGuardrails: [HardGuardrailSpec]?
+    /// Optional count of verified Repo Wiki guides cited when the coordinator proposed this policy.
+    public let verifiedWikiCount: Int?
+
+    public init(upstreamRef: String? = nil, authority: LandingAuthority? = nil,
+                policyText: String, hardGuardrails: [HardGuardrailSpec]? = nil,
+                verifiedWikiCount: Int? = nil) {
+        self.upstreamRef = upstreamRef
+        self.authority = authority
+        self.policyText = policyText
+        self.hardGuardrails = hardGuardrails
+        self.verifiedWikiCount = verifiedWikiCount
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case upstreamRef, authority, policyText, hardGuardrails, verifiedWikiCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        upstreamRef = try? c.decodeIfPresent(String.self, forKey: .upstreamRef)
+        authority = try? c.decodeIfPresent(LandingAuthority.self, forKey: .authority)
+        policyText = try c.decodeIfPresent(String.self, forKey: .policyText) ?? ""
+        hardGuardrails = try? c.decodeIfPresent([HardGuardrailSpec].self, forKey: .hardGuardrails)
+        verifiedWikiCount = try? c.decodeIfPresent(Int.self, forKey: .verifiedWikiCount)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(upstreamRef, forKey: .upstreamRef)
+        try c.encodeIfPresent(authority, forKey: .authority)
+        try c.encode(policyText, forKey: .policyText)
+        try c.encodeIfPresent(hardGuardrails, forKey: .hardGuardrails)
+    }
+
+    public static func parse(_ value: JSONValue?) -> ProjectLandingPolicyInput? {
+        guard case .object(let obj)? = value,
+              let policyText = obj["policyText"]?.stringValue else { return nil }
+        let authority = obj["authority"]?.stringValue.flatMap(LandingAuthority.init(rawValue:))
+        let guardrails: [HardGuardrailSpec]?
+        if case .array(let items)? = obj["hardGuardrails"] {
+            guardrails = items.compactMap(HardGuardrailSpec.parse)
+        } else {
+            guardrails = nil
+        }
+        return ProjectLandingPolicyInput(
+            upstreamRef: obj["upstreamRef"]?.stringValue,
+            authority: authority,
+            policyText: policyText,
+            hardGuardrails: guardrails,
+            verifiedWikiCount: obj["verifiedWikiCount"]?.intValue)
+    }
+}
+
+/// Body of `PATCH /projects/:id/landing-policy` (owner-interactive only, §9.3, §10.3).
+public struct UpdateProjectLandingPolicyBody: Encodable, Equatable, Sendable {
+    public let upstreamRef: String?
+    public let authority: LandingAuthority?
+    public let policyText: String?
+    public let hardGuardrails: [HardGuardrailSpec]?
+
+    public init(upstreamRef: String? = nil, authority: LandingAuthority? = nil,
+                policyText: String? = nil, hardGuardrails: [HardGuardrailSpec]? = nil) {
+        self.upstreamRef = upstreamRef
+        self.authority = authority
+        self.policyText = policyText
+        self.hardGuardrails = hardGuardrails
+    }
+
+    public var isEmpty: Bool {
+        upstreamRef == nil && authority == nil && policyText == nil && hardGuardrails == nil
+    }
+}
+
+/// Owner-confirmed landing ruler for a project (`GET` / `PATCH /projects/:id/landing-policy`).
+public struct ProjectLandingPolicy: Codable, Equatable, Sendable {
+    public let id: String?
+    public let projectId: String
+    /// Effective upstream ref (`ProjectCodebase.upstreamRef` once bound, else `pendingUpstreamRef` or `refs/heads/main`).
+    public let upstreamRef: String
+    public let pendingUpstreamRef: String?
+    public let authority: LandingAuthority
+    public let policyText: String
+    public let hardGuardrails: [HardGuardrailSpec]
+    /// Read-only synthesized guardrail from legacy `ProjectCodebase.mergeCheckCommand` on unmigrated v1 projects (D6).
+    public let legacyMergeCheckGuardrail: HardGuardrailSpec?
+    public let policyRevision: Int
+    public let confirmedAt: String?
+    public let confirmedByUserId: String?
+    public let updatedAt: String?
+
+    public var isConfirmed: Bool { confirmedAt != nil }
+
+    public var effectiveHardGuardrails: [HardGuardrailSpec] {
+        if let legacy = legacyMergeCheckGuardrail {
+            return [legacy] + hardGuardrails
+        }
+        return hardGuardrails
+    }
+
+    public init(id: String? = nil, projectId: String, upstreamRef: String = "refs/heads/main",
+                pendingUpstreamRef: String? = nil, authority: LandingAuthority = .askOwner,
+                policyText: String = "", hardGuardrails: [HardGuardrailSpec] = [],
+                legacyMergeCheckGuardrail: HardGuardrailSpec? = nil, policyRevision: Int = 0,
+                confirmedAt: String? = nil, confirmedByUserId: String? = nil, updatedAt: String? = nil) {
+        self.id = id
+        self.projectId = projectId
+        self.upstreamRef = upstreamRef
+        self.pendingUpstreamRef = pendingUpstreamRef
+        self.authority = authority
+        self.policyText = policyText
+        self.hardGuardrails = hardGuardrails
+        self.legacyMergeCheckGuardrail = legacyMergeCheckGuardrail
+        self.policyRevision = policyRevision
+        self.confirmedAt = confirmedAt
+        self.confirmedByUserId = confirmedByUserId
+        self.updatedAt = updatedAt
+    }
+
+    private struct LenientGuardrail: Decodable {
+        let value: HardGuardrailSpec?
+        init(from decoder: Decoder) throws { value = try? HardGuardrailSpec(from: decoder) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        projectId = try c.decodeIfPresent(String.self, forKey: .projectId) ?? ""
+        upstreamRef = try c.decodeIfPresent(String.self, forKey: .upstreamRef) ?? "refs/heads/main"
+        pendingUpstreamRef = try? c.decodeIfPresent(String.self, forKey: .pendingUpstreamRef)
+        authority = (try? c.decodeIfPresent(LandingAuthority.self, forKey: .authority)) ?? .askOwner
+        policyText = try c.decodeIfPresent(String.self, forKey: .policyText) ?? ""
+        hardGuardrails = ((try? c.decodeIfPresent([LenientGuardrail].self, forKey: .hardGuardrails)) ?? [])
+            .compactMap(\.value)
+        legacyMergeCheckGuardrail = try? c.decodeIfPresent(HardGuardrailSpec.self, forKey: .legacyMergeCheckGuardrail)
+        policyRevision = try c.decodeIfPresent(Int.self, forKey: .policyRevision) ?? 0
+        confirmedAt = try? c.decodeIfPresent(String.self, forKey: .confirmedAt)
+        confirmedByUserId = try? c.decodeIfPresent(String.self, forKey: .confirmedByUserId)
+        updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
+    }
+}
+
+/// Closed state machine for `ProjectLandingCandidate` (§7.2).
+public enum ProjectLandingCandidateState: String, Codable, Equatable, Sendable, CaseIterable {
+    case preparing = "PREPARING"
+    case planning = "PLANNING"
+    case verifying = "VERIFYING"
+    case judging = "JUDGING"
+    case awaitingOwner = "AWAITING_OWNER"
+    case landing = "LANDING"
+    case pullRequest = "PULL_REQUEST"
+    case landed = "LANDED"
+    case conflict = "CONFLICT"
+    case failed = "FAILED"
+    case declined = "DECLINED"
+    case cancelled = "CANCELLED"
+    case superseded = "SUPERSEDED"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ProjectLandingCandidateState(rawValue: raw) ?? .unknown
+    }
+
+    public var isTerminal: Bool {
+        switch self {
+        case .landed, .conflict, .failed, .declined, .cancelled, .superseded:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var isCancellable: Bool {
+        switch self {
+        case .preparing, .planning, .verifying, .judging, .awaitingOwner, .landing, .pullRequest:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// Verdict signed by the Policy Agent during Turn 2 `JUDGING` (D2).
+public enum GateVerdict: String, Codable, Equatable, Sendable {
+    case pass = "PASS"
+    case fail = "FAIL"
+    case needsOwner = "NEEDS_OWNER"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = GateVerdict(rawValue: raw) ?? .unknown
+    }
+}
+
+/// Risk level emitted by Policy Agent Turn 1 (`PLANNING`).
+public enum LandingPlanRiskLevel: String, Codable, Equatable, Sendable {
+    case low = "LOW"
+    case medium = "MEDIUM"
+    case high = "HIGH"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingPlanRiskLevel(rawValue: raw) ?? .unknown
+    }
+}
+
+/// Step modality in an InspectionPlan (§6.4).
+public enum LandingPlanStepKind: String, Codable, Equatable, Sendable {
+    case shell = "SHELL"
+    case agentCheck = "AGENT_CHECK"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingPlanStepKind(rawValue: raw) ?? .unknown
+    }
+}
+
+/// Execution status of one `ProjectLandingPlanStep`.
+public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
+    case pending = "PENDING"
+    case running = "RUNNING"
+    case passed = "PASSED"
+    case failed = "FAILED"
+    case inconclusive = "INCONCLUSIVE"
+    case needsOwner = "NEEDS_OWNER"
+    case reused = "REUSED"
+    case skippedUpstreamFail = "SKIPPED_UPSTREAM_FAIL"
+    case cancelled = "CANCELLED"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingPlanStepStatus(rawValue: raw) ?? .unknown
+    }
+
+    public var isGreen: Bool { self == .passed || self == .reused }
+    public var isRed: Bool { self == .failed || self == .inconclusive }
+}
+
+/// Step spec inside `ProjectLandingPlanStep` (unifies `ShellInspectionStep` and `AgentInspectionStep`).
+public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
+    public let kind: String?
+    public let id: String?
+    public let name: String?
+    public let why: String?
+    // SHELL fields
+    public let command: String?
+    public let cwd: String?
+    public let expectedExitCode: Int?
+    public let fromHardGuardrail: Bool?
+    // AGENT_CHECK fields
+    public let mode: String?
+    public let instructions: String?
+    public let focusPaths: [String]?
+    public let expectedEvidence: String?
+
+    public init(kind: String? = nil, id: String? = nil, name: String? = nil, why: String? = nil,
+                command: String? = nil, cwd: String? = nil, expectedExitCode: Int? = nil,
+                fromHardGuardrail: Bool? = nil, mode: String? = nil, instructions: String? = nil,
+                focusPaths: [String]? = nil, expectedEvidence: String? = nil) {
+        self.kind = kind
+        self.id = id
+        self.name = name
+        self.why = why
+        self.command = command
+        self.cwd = cwd
+        self.expectedExitCode = expectedExitCode
+        self.fromHardGuardrail = fromHardGuardrail
+        self.mode = mode
+        self.instructions = instructions
+        self.focusPaths = focusPaths
+        self.expectedEvidence = expectedEvidence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        why = try? c.decodeIfPresent(String.self, forKey: .why)
+        command = try? c.decodeIfPresent(String.self, forKey: .command)
+        cwd = try? c.decodeIfPresent(String.self, forKey: .cwd)
+        expectedExitCode = try? c.decodeIfPresent(Int.self, forKey: .expectedExitCode)
+        fromHardGuardrail = try? c.decodeIfPresent(Bool.self, forKey: .fromHardGuardrail)
+        mode = try? c.decodeIfPresent(String.self, forKey: .mode)
+        instructions = try? c.decodeIfPresent(String.self, forKey: .instructions)
+        focusPaths = try? c.decodeIfPresent([String].self, forKey: .focusPaths)
+        expectedEvidence = try? c.decodeIfPresent(String.self, forKey: .expectedEvidence)
+    }
+}
+
+/// Repo Wiki source cited by Policy Agent Turn 1.
+public struct LandingWikiSource: Codable, Equatable, Sendable, Identifiable {
+    public let wikiId: String
+    public let title: String
+    public let verified: Bool
+
+    public var id: String { wikiId }
+
+    public init(wikiId: String, title: String, verified: Bool) {
+        self.wikiId = wikiId
+        self.title = title
+        self.verified = verified
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wikiId = try c.decodeIfPresent(String.self, forKey: .wikiId) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
+    }
+}
+
+/// Major repo check intentionally omitted by the Policy Agent with diff-based rationale.
+public struct LandingSkippedCheck: Codable, Equatable, Sendable, Identifiable {
+    public let checkName: String
+    public let reason: String
+
+    public var id: String { "\(checkName)|\(reason)" }
+
+    public init(checkName: String, reason: String) {
+        self.checkName = checkName
+        self.reason = reason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        checkName = try c.decodeIfPresent(String.self, forKey: .checkName) ?? ""
+        reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
+    }
+}
+
+/// Source commit included in a `ProjectLandingCandidate`.
+public struct LandingSourceCommit: Codable, Equatable, Sendable {
+    public let taskId: String?
+    public let sha: String
+    public let ref: String?
+
+    public init(taskId: String? = nil, sha: String, ref: String? = nil) {
+        self.taskId = taskId
+        self.sha = sha
+        self.ref = ref
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        taskId = try? c.decodeIfPresent(String.self, forKey: .taskId)
+        sha = try c.decodeIfPresent(String.self, forKey: .sha) ?? ""
+        ref = try? c.decodeIfPresent(String.self, forKey: .ref)
+    }
+}
+
+/// One persisted plan step and its immutable Verification Receipt (`project_landing_plan_step`).
+public struct ProjectLandingPlanStep: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let planId: String
+    public let candidateId: String
+    public let stageIndex: Int
+    public let kind: LandingPlanStepKind
+    public let name: String
+    public let why: String
+    public let spec: LandingPlanStepSpec?
+    public let fromHardGuardrail: Bool
+    public let status: LandingPlanStepStatus
+    public let integrationJobId: String?
+    public let verifierSessionId: String?
+    public let verifierRetryCount: Int
+    public let reusedStepId: String?
+    public let originalReceiptBaseSha: String?
+    public let exitCode: Int?
+    public let summary: String?
+    public let evidenceFileIds: [String]
+    public let outputMovedAt: String?
+    /// Read-derived liveness (§7.3): true when step is RUNNING and `outputMovedAt` is > 15m old.
+    public let quiet: Bool
+    /// Read-derived seconds since `outputMovedAt` when `quiet` is true, else nil.
+    public let quietSeconds: Int?
+    public let startedAt: String?
+    public let finishedAt: String?
+
+    public init(id: String, planId: String = "", candidateId: String = "", stageIndex: Int = 0,
+                kind: LandingPlanStepKind = .shell, name: String, why: String = "",
+                spec: LandingPlanStepSpec? = nil, fromHardGuardrail: Bool = false,
+                status: LandingPlanStepStatus = .pending, integrationJobId: String? = nil,
+                verifierSessionId: String? = nil, verifierRetryCount: Int = 0,
+                reusedStepId: String? = nil, originalReceiptBaseSha: String? = nil,
+                exitCode: Int? = nil, summary: String? = nil, evidenceFileIds: [String] = [],
+                outputMovedAt: String? = nil, quiet: Bool = false, quietSeconds: Int? = nil,
+                startedAt: String? = nil, finishedAt: String? = nil) {
+        self.id = id
+        self.planId = planId
+        self.candidateId = candidateId
+        self.stageIndex = stageIndex
+        self.kind = kind
+        self.name = name
+        self.why = why
+        self.spec = spec
+        self.fromHardGuardrail = fromHardGuardrail
+        self.status = status
+        self.integrationJobId = integrationJobId
+        self.verifierSessionId = verifierSessionId
+        self.verifierRetryCount = verifierRetryCount
+        self.reusedStepId = reusedStepId
+        self.originalReceiptBaseSha = originalReceiptBaseSha
+        self.exitCode = exitCode
+        self.summary = summary
+        self.evidenceFileIds = evidenceFileIds
+        self.outputMovedAt = outputMovedAt
+        self.quiet = quiet
+        self.quietSeconds = quietSeconds
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        planId = try c.decodeIfPresent(String.self, forKey: .planId) ?? ""
+        candidateId = try c.decodeIfPresent(String.self, forKey: .candidateId) ?? ""
+        stageIndex = try c.decodeIfPresent(Int.self, forKey: .stageIndex) ?? 0
+        kind = (try? c.decodeIfPresent(LandingPlanStepKind.self, forKey: .kind)) ?? .unknown
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
+        spec = try? c.decodeIfPresent(LandingPlanStepSpec.self, forKey: .spec)
+        fromHardGuardrail = try c.decodeIfPresent(Bool.self, forKey: .fromHardGuardrail) ?? false
+        status = (try? c.decodeIfPresent(LandingPlanStepStatus.self, forKey: .status)) ?? .unknown
+        integrationJobId = try? c.decodeIfPresent(String.self, forKey: .integrationJobId)
+        verifierSessionId = try? c.decodeIfPresent(String.self, forKey: .verifierSessionId)
+        verifierRetryCount = try c.decodeIfPresent(Int.self, forKey: .verifierRetryCount) ?? 0
+        reusedStepId = try? c.decodeIfPresent(String.self, forKey: .reusedStepId)
+        originalReceiptBaseSha = try? c.decodeIfPresent(String.self, forKey: .originalReceiptBaseSha)
+        exitCode = try? c.decodeIfPresent(Int.self, forKey: .exitCode)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+        evidenceFileIds = (try? c.decodeIfPresent([String].self, forKey: .evidenceFileIds)) ?? []
+        outputMovedAt = try? c.decodeIfPresent(String.self, forKey: .outputMovedAt)
+        quiet = (try? c.decodeIfPresent(Bool.self, forKey: .quiet)) ?? false
+        quietSeconds = try? c.decodeIfPresent(Int.self, forKey: .quietSeconds)
+        startedAt = try? c.decodeIfPresent(String.self, forKey: .startedAt)
+        finishedAt = try? c.decodeIfPresent(String.self, forKey: .finishedAt)
+    }
+}
+
+/// Immutable InspectionPlan emitted by Policy Agent Turn 1 (`project_landing_plan`).
+public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let candidateId: String
+    public let candidateCommitSha: String
+    public let candidateTreeSha: String
+    public let riskLevel: LandingPlanRiskLevel
+    public let rationale: String
+    public let staticDiffFindings: [String]
+    public let wikiSourcesUsed: [LandingWikiSource]
+    public let explicitlySkipped: [LandingSkippedCheck]
+    public let requiresOwnerNote: String?
+    public let createdAt: String
+    public let steps: [ProjectLandingPlanStep]
+
+    public init(id: String, candidateId: String = "", candidateCommitSha: String = "",
+                candidateTreeSha: String = "", riskLevel: LandingPlanRiskLevel = .low,
+                rationale: String = "", staticDiffFindings: [String] = [],
+                wikiSourcesUsed: [LandingWikiSource] = [],
+                explicitlySkipped: [LandingSkippedCheck] = [],
+                requiresOwnerNote: String? = nil, createdAt: String = "",
+                steps: [ProjectLandingPlanStep] = []) {
+        self.id = id
+        self.candidateId = candidateId
+        self.candidateCommitSha = candidateCommitSha
+        self.candidateTreeSha = candidateTreeSha
+        self.riskLevel = riskLevel
+        self.rationale = rationale
+        self.staticDiffFindings = staticDiffFindings
+        self.wikiSourcesUsed = wikiSourcesUsed
+        self.explicitlySkipped = explicitlySkipped
+        self.requiresOwnerNote = requiresOwnerNote
+        self.createdAt = createdAt
+        self.steps = steps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        candidateId = try c.decodeIfPresent(String.self, forKey: .candidateId) ?? ""
+        candidateCommitSha = try c.decodeIfPresent(String.self, forKey: .candidateCommitSha) ?? ""
+        candidateTreeSha = try c.decodeIfPresent(String.self, forKey: .candidateTreeSha) ?? ""
+        riskLevel = (try? c.decodeIfPresent(LandingPlanRiskLevel.self, forKey: .riskLevel)) ?? .unknown
+        rationale = try c.decodeIfPresent(String.self, forKey: .rationale) ?? ""
+        staticDiffFindings = (try? c.decodeIfPresent([String].self, forKey: .staticDiffFindings)) ?? []
+        wikiSourcesUsed = (try? c.decodeIfPresent([LandingWikiSource].self, forKey: .wikiSourcesUsed)) ?? []
+        explicitlySkipped = (try? c.decodeIfPresent([LandingSkippedCheck].self, forKey: .explicitlySkipped)) ?? []
+        requiresOwnerNote = try? c.decodeIfPresent(String.self, forKey: .requiresOwnerNote)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+        steps = (try? c.decodeIfPresent([ProjectLandingPlanStep].self, forKey: .steps)) ?? []
+    }
+}
+
+/// One candidate tree submitted to land into `upstreamRef` (`project_landing_candidate`).
+public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let projectId: String
+    public let codebaseId: String
+    public let landingId: String
+    public let landingSessionId: String?
+    public let serialKey: String
+    public let policyRevision: Int
+    public let upstreamRef: String
+    public let sourceTaskIds: [String]
+    public let sourceCommits: [LandingSourceCommit]
+    public let baseSha: String?
+    public let candidateCommitSha: String?
+    public let candidateTreeSha: String?
+    public let candidateRef: String?
+    public let state: ProjectLandingCandidateState
+    public let failureCode: String?
+    public let catchUpFromId: String?
+    public let catchUpAttempt: Int
+    public let policySessionId: String?
+    public let policyRetryCount: Int
+    public let gateVerdict: GateVerdict?
+    public let gateSummary: String?
+    public let pullRequestId: String?
+    public let pullRequest: LandingPullRequestView?
+    public let landedSha: String?
+    /// Read-derived liveness (§7.3): true when any running step has `outputMovedAt` > 15 minutes old.
+    public let quiet: Bool
+    /// Maximum `quietSeconds` among quiet running steps, else nil.
+    public let quietSeconds: Int?
+    public let createdAt: String
+    public let settledAt: String?
+    public let plan: ProjectLandingPlan?
+
+    public init(id: String, projectId: String = "", codebaseId: String = "", landingId: String = "",
+                landingSessionId: String? = nil, serialKey: String = "", policyRevision: Int = 1,
+                upstreamRef: String = "refs/heads/main", sourceTaskIds: [String] = [],
+                sourceCommits: [LandingSourceCommit] = [], baseSha: String? = nil,
+                candidateCommitSha: String? = nil, candidateTreeSha: String? = nil,
+                candidateRef: String? = nil, state: ProjectLandingCandidateState = .preparing,
+                failureCode: String? = nil, catchUpFromId: String? = nil, catchUpAttempt: Int = 0,
+                policySessionId: String? = nil, policyRetryCount: Int = 0,
+                gateVerdict: GateVerdict? = nil, gateSummary: String? = nil,
+                pullRequestId: String? = nil, pullRequest: LandingPullRequestView? = nil,
+                landedSha: String? = nil, quiet: Bool = false, quietSeconds: Int? = nil,
+                createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil) {
+        self.id = id
+        self.projectId = projectId
+        self.codebaseId = codebaseId
+        self.landingId = landingId
+        self.landingSessionId = landingSessionId
+        self.serialKey = serialKey
+        self.policyRevision = policyRevision
+        self.upstreamRef = upstreamRef
+        self.sourceTaskIds = sourceTaskIds
+        self.sourceCommits = sourceCommits
+        self.baseSha = baseSha
+        self.candidateCommitSha = candidateCommitSha
+        self.candidateTreeSha = candidateTreeSha
+        self.candidateRef = candidateRef
+        self.state = state
+        self.failureCode = failureCode
+        self.catchUpFromId = catchUpFromId
+        self.catchUpAttempt = catchUpAttempt
+        self.policySessionId = policySessionId
+        self.policyRetryCount = policyRetryCount
+        self.gateVerdict = gateVerdict
+        self.gateSummary = gateSummary
+        self.pullRequestId = pullRequestId
+        self.pullRequest = pullRequest
+        self.landedSha = landedSha
+        self.quiet = quiet
+        self.quietSeconds = quietSeconds
+        self.createdAt = createdAt
+        self.settledAt = settledAt
+        self.plan = plan
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        projectId = try c.decodeIfPresent(String.self, forKey: .projectId) ?? ""
+        codebaseId = try c.decodeIfPresent(String.self, forKey: .codebaseId) ?? ""
+        landingId = try c.decodeIfPresent(String.self, forKey: .landingId) ?? ""
+        landingSessionId = try? c.decodeIfPresent(String.self, forKey: .landingSessionId)
+        serialKey = try c.decodeIfPresent(String.self, forKey: .serialKey) ?? ""
+        policyRevision = try c.decodeIfPresent(Int.self, forKey: .policyRevision) ?? 1
+        upstreamRef = try c.decodeIfPresent(String.self, forKey: .upstreamRef) ?? "refs/heads/main"
+        sourceTaskIds = (try? c.decodeIfPresent([String].self, forKey: .sourceTaskIds)) ?? []
+        sourceCommits = (try? c.decodeIfPresent([LandingSourceCommit].self, forKey: .sourceCommits)) ?? []
+        baseSha = try? c.decodeIfPresent(String.self, forKey: .baseSha)
+        candidateCommitSha = try? c.decodeIfPresent(String.self, forKey: .candidateCommitSha)
+        candidateTreeSha = try? c.decodeIfPresent(String.self, forKey: .candidateTreeSha)
+        candidateRef = try? c.decodeIfPresent(String.self, forKey: .candidateRef)
+        state = (try? c.decodeIfPresent(ProjectLandingCandidateState.self, forKey: .state)) ?? .unknown
+        failureCode = try? c.decodeIfPresent(String.self, forKey: .failureCode)
+        catchUpFromId = try? c.decodeIfPresent(String.self, forKey: .catchUpFromId)
+        catchUpAttempt = try c.decodeIfPresent(Int.self, forKey: .catchUpAttempt) ?? 0
+        policySessionId = try? c.decodeIfPresent(String.self, forKey: .policySessionId)
+        policyRetryCount = try c.decodeIfPresent(Int.self, forKey: .policyRetryCount) ?? 0
+        gateVerdict = try? c.decodeIfPresent(GateVerdict.self, forKey: .gateVerdict)
+        gateSummary = try? c.decodeIfPresent(String.self, forKey: .gateSummary)
+        pullRequestId = try? c.decodeIfPresent(String.self, forKey: .pullRequestId)
+        pullRequest = try? c.decodeIfPresent(LandingPullRequestView.self, forKey: .pullRequest)
+        landedSha = try? c.decodeIfPresent(String.self, forKey: .landedSha)
+        quiet = (try? c.decodeIfPresent(Bool.self, forKey: .quiet)) ?? false
+        quietSeconds = try? c.decodeIfPresent(Int.self, forKey: .quietSeconds)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+        settledAt = try? c.decodeIfPresent(String.self, forKey: .settledAt)
+        plan = try? c.decodeIfPresent(ProjectLandingPlan.self, forKey: .plan)
+    }
+}
+
+/// Response of `GET /projects/:id/landings` (§10.3).
+public struct ProjectLandingsResponse: Codable, Equatable, Sendable {
+    public let projectId: String
+    public let candidates: [ProjectLandingCandidate]
+
+    public init(projectId: String, candidates: [ProjectLandingCandidate]) {
+        self.projectId = projectId
+        self.candidates = candidates
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        projectId = try c.decodeIfPresent(String.self, forKey: .projectId) ?? ""
+        candidates = (try? c.decodeIfPresent([ProjectLandingCandidate].self, forKey: .candidates)) ?? []
+    }
+}
+
+/// Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3).
+public struct ApproveLandingCandidateBody: Encodable, Equatable, Sendable {
+    public let candidateTreeSha: String
+    public let policyRevision: Int
+
+    public init(candidateTreeSha: String, policyRevision: Int) {
+        self.candidateTreeSha = candidateTreeSha
+        self.policyRevision = policyRevision
+    }
+}
+
+/// Response of `POST /projects/:id/landings/:candidateId/approve`.
+public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
+    public let candidateId: String
+    public let state: String
+    public let landJobId: String
+    public let candidateTreeSha: String
+    public let policyRevision: Int
+
+    public init(candidateId: String, state: String = "LANDING", landJobId: String = "",
+                candidateTreeSha: String = "", policyRevision: Int = 1) {
+        self.candidateId = candidateId
+        self.state = state
+        self.landJobId = landJobId
+        self.candidateTreeSha = candidateTreeSha
+        self.policyRevision = policyRevision
+    }
+}
+
+/// Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3).
+public struct DeclineOrCancelLandingCandidateBody: Encodable, Equatable, Sendable {
+    public let reason: String?
+
+    public init(reason: String? = nil) {
+        self.reason = reason
+    }
+}
+
+/// Response of `POST /projects/:id/landings/:candidateId/decline`.
+public struct DeclineLandingCandidateResponse: Codable, Equatable, Sendable {
+    public let candidateId: String
+    public let state: String
+    public let landingSettled: Bool
+    public let cleanedHoldingRef: String?
+
+    public init(candidateId: String, state: String = "DECLINED", landingSettled: Bool = true,
+                cleanedHoldingRef: String? = nil) {
+        self.candidateId = candidateId
+        self.state = state
+        self.landingSettled = landingSettled
+        self.cleanedHoldingRef = cleanedHoldingRef
+    }
+}
+
+/// Response of `POST /projects/:id/landings/:candidateId/cancel`.
+public struct CancelLandingCandidateResponse: Codable, Equatable, Sendable {
+    public let candidateId: String
+    public let state: String
+    public let alreadyTerminal: Bool?
+
+    public init(candidateId: String, state: String = "CANCELLED", alreadyTerminal: Bool? = nil) {
+        self.candidateId = candidateId
+        self.state = state
+        self.alreadyTerminal = alreadyTerminal
+    }
+}
+
+/// `owner_request.payload` of a `LANDING_POLICY_CHANGE` card (§9.3, §10.3).
+public struct LandingPolicyChangePayload: Equatable, Sendable {
+    public let projectId: String
+    public let basePolicyRevision: Int
+    public let previousPolicyText: String
+    public let proposedPolicyText: String
+    public let proposedAuthority: LandingAuthority?
+    public let proposedHardGuardrails: [HardGuardrailSpec]?
+    public let reason: String
+
+    public init(projectId: String, basePolicyRevision: Int, previousPolicyText: String,
+                proposedPolicyText: String, proposedAuthority: LandingAuthority? = nil,
+                proposedHardGuardrails: [HardGuardrailSpec]? = nil, reason: String) {
+        self.projectId = projectId
+        self.basePolicyRevision = basePolicyRevision
+        self.previousPolicyText = previousPolicyText
+        self.proposedPolicyText = proposedPolicyText
+        self.proposedAuthority = proposedAuthority
+        self.proposedHardGuardrails = proposedHardGuardrails
+        self.reason = reason
+    }
+
+    public static func parse(_ payload: JSONValue?) -> LandingPolicyChangePayload? {
+        guard case .object(let obj)? = payload,
+              let projectId = obj["projectId"]?.stringValue,
+              let proposedPolicyText = obj["proposedPolicyText"]?.stringValue else { return nil }
+        let proposedAuthority = obj["proposedAuthority"]?.stringValue.flatMap(LandingAuthority.init(rawValue:))
+        let proposedHardGuardrails: [HardGuardrailSpec]?
+        if case .array(let arr)? = obj["proposedHardGuardrails"] {
+            proposedHardGuardrails = arr.compactMap(HardGuardrailSpec.parse)
+        } else {
+            proposedHardGuardrails = nil
+        }
+        return LandingPolicyChangePayload(
+            projectId: projectId,
+            basePolicyRevision: obj["basePolicyRevision"]?.intValue ?? 0,
+            previousPolicyText: obj["previousPolicyText"]?.stringValue ?? "",
+            proposedPolicyText: proposedPolicyText,
+            proposedAuthority: proposedAuthority,
+            proposedHardGuardrails: proposedHardGuardrails,
+            reason: obj["reason"]?.stringValue ?? "")
+    }
+}

@@ -28,7 +28,6 @@ import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
 import {
   ProjectTasksSettledProducer,
-  SETTLED_WAKE_COORDINATOR_DISABLED,
   type SettledProjectDelivery,
 } from '../projects/project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from '../projects/task-exception-input.producer';
@@ -151,7 +150,6 @@ async function fixture(
   db: PrismaClient,
   label: string,
   taskCount: number,
-  coordinatorEnabled = true,
 ): Promise<Fixture> {
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -184,7 +182,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 唤醒项目`,
-      coordinatorEnabled,
       coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -373,37 +370,6 @@ test('delivering the same settled task set again adds no second row',
         { projectId: target.projectId, outcome: 'OPENED' },
         { projectId: target.projectId, outcome: 'ALREADY_AWAKE' },
       ]);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a project whose coordinator is switched off wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const target = await fixture(stack.db, 'settled-disabled', 2, false);
-      await completeHumanTaskForPgTest(
-        stack.db, target.ownerId, target.taskIds[0]!, 'settled-disabled:sibling',
-      );
-
-      await stack.tasksWith(stack.router).update(
-        target.ownerId, target.taskIds[1]!, { status: DeclaredTaskStatus.CANCELLED },
-      );
-
-      // No judgment session, and no wake holding the fact's key. What IS written is the refusal
-      // itself: T2 claims before it authorizes, so the row exists and says why it was released —
-      // "it silently did nothing" is not a state this ledger can be in. The switch is read from
-      // the project, so this is the same delivery as the case above with one column changed.
-      assert.deepEqual(await judgmentSessions(stack.db, target.ownerId), []);
-      const wakes = await settledWakes(stack.db, target.projectId);
-      assert.equal(wakes.length, 1);
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, SETTLED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.deepEqual(
-        stack.deliveries, [{ projectId: target.projectId, outcome: 'REFUSED' }],
-      );
     } finally {
       await stack.db.$disconnect();
     }

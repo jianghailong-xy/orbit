@@ -151,8 +151,8 @@ test('a task none of a settled project\'s criteria count leaves it by a confirme
   async function coordinated(title: string): Promise<{ id: string; coordinator: string }> {
     const id = randomUUID();
     await admin.query(
-      `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-       VALUES ($1,$2,$3,true,now())`,
+      `INSERT INTO "project" ("id","owner_id","title","updated_at")
+       VALUES ($1,$2,$3,now())`,
       [id, ownerId, title],
     );
     await admin.query(

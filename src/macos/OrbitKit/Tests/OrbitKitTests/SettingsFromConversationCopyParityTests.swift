@@ -109,9 +109,10 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         for key in ["defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"] {
             assertSays(tiers, "'\(SettingsFromConversation.title(key))'", in: Self.tiers)
         }
-        // The account's sandbox switch has a page on the web only: the card names it by the web row's title, with no place.
+        // Settings → Sandboxes is now a page on iOS too: the card names it `Settings › Sandboxes`, and Open in Settings opens it.
         assertSays(index, "'sandboxesEnabled', '/settings/sandboxes', '\(SettingsFromConversation.title("sandboxesEnabled"))'", in: Self.index)
-        XCTAssertNil(SettingsFromConversation.place("sandboxesEnabled"))
+        XCTAssertEqual(SettingsFromConversation.place("sandboxesEnabled")?.page, .sandboxes)
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "sandboxesEnabled"), "Settings › Sandboxes")
     }
 
     func testValueNamesAreTheWebs() throws {

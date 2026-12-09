@@ -1154,7 +1154,7 @@ public struct TranscriptReducer: Sendable, Codable {
             // `queuedTurnsOutsideTranscript`; Android `queuedTail`, `acceptedHeads`).
             if CoordinatorContextActions.isHandoffPrompt(turn.content) { continue }
             let incomingAttachments = turn.attachments?.map {
-                TurnAttachment(id: $0.id, mime: $0.mimeType)
+                TurnAttachment(id: $0.id, mime: $0.mimeType, name: $0.name)
             }
             let incomingAttachmentIDs = incomingAttachments?.map(\.id)
             func untaggedSend(_ bubble: UserBubble) -> Bool {
@@ -1277,7 +1277,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 ?? UserBubble(id: "receipt-\(turn.turnId)", text: turn.content, pending: false)
             bubble.text = turn.content
             if let attachments = turn.attachments {
-                bubble.attachments = attachments.map { TurnAttachment(id: $0.id, mime: $0.mimeType) }
+                bubble.attachments = attachments.map { TurnAttachment(id: $0.id, mime: $0.mimeType, name: $0.name) }
             }
             bubble.turnId = turn.turnId
             bubble.ts = turn.createdAt ?? bubble.ts
@@ -1341,12 +1341,12 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         if EngineErrors.isUsageLimitErrorText(settled) {
             dropOpenAssistant()
-            appendAutoRetry(settled, variant: .quota, seq: seq)
+            appendAutoRetry(settled, variant: .quota, seq: seq, ts: ts)
             return
         }
         if EngineErrors.isRetryableApiErrorText(settled) {
             dropOpenAssistant()
-            appendAutoRetry(settled, variant: .apiError, seq: seq)
+            appendAutoRetry(settled, variant: .apiError, seq: seq, ts: ts)
             return
         }
         if EngineErrors.isApiErrorText(settled) {
@@ -1880,6 +1880,9 @@ public struct TranscriptReducer: Sendable, Codable {
         // And when somebody outside Orbit sent it — a Feishu group's member (`externalSender`,
         // `ExternalSender.parse`), by the same rule.
         let externalSender = ExternalSender.parse(ev.payload["externalSender"])
+        // And that Orbit wrote it (`authoredByOrbit`, apiserver runner-api ingest, by the turn's key):
+        // a turn no card or line of its own knows is then Orbit's line, never the reader's bubble.
+        let echoedByOrbit = ev.payload["authoredByOrbit"] == .bool(true)
         // And the outcomes of this session's own requests a turn handed back (`sessionReplies`,
         // `SessionReply.parse`), by the same rule.
         let sessionReplies = SessionReply.parse(ev.payload)
@@ -1894,7 +1897,10 @@ public struct TranscriptReducer: Sendable, Codable {
         let evidenceSendBack = EvidenceSendBackCard.parse(ev.payload)
         let runQuestion = RunQuestionCard.parse(ev.payload)
         let runNotice = RunNoticeCard.parse(ev.payload)
+        let taskFailure = TaskFailureCard.parse(ev.payload)
         let sessionOpening = SessionOpeningCard.parse(ev.payload)
+        // And a scheduled run's opening turn (`scheduledRun`, `ScheduledRunCard.parse`), by the same rule.
+        let scheduledRun = ScheduledRunCard.parse(ev.payload)
         // The runner echoes `attachments` (an array of `{id, mime, name}`) on the durable user
         // event, NOT `attachmentIds` — parse those so the bubble can render images / file chips
         // after a reload (web reads the same field).
@@ -1989,7 +1995,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.evidenceSendBack = evidenceSendBack
                 b.runQuestion = runQuestion
                 b.runNotice = runNotice
+                b.taskFailure = taskFailure
                 b.sessionOpening = sessionOpening
+                b.scheduledRun = scheduledRun
+                b.authoredByOrbit = b.authoredByOrbit || echoedByOrbit
                 b.translation = translation
                 if !atts.isEmpty { b.attachments = atts }   // durable refs carry mime; keep ids if absent
                 b.ts = ev.ts ?? b.ts
@@ -2033,10 +2042,12 @@ public struct TranscriptReducer: Sendable, Codable {
                                 sessionMessage: sessionMessage,
                                 externalSender: externalSender,
                                 sessionReplies: sessionReplies,
+                                authoredByOrbit: echoedByOrbit || acceptedHead?.authoredByOrbit == true,
                                 reviewRequest: reviewRequest,
                                 reviewReturn: reviewReturn,
                                 reviewAnswers: reviewAnswers,
-                                evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, sessionOpening: sessionOpening,
+                                evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, taskFailure: taskFailure, sessionOpening: sessionOpening,
+                                scheduledRun: scheduledRun,
                                 opensTurn: steer ? nil : opening, translation: translation)
         // A steer of the reader's that nothing has read yet is not part of the conversation: it
         // waits in the tray — the row it was drawn as while queued, under the same id — until its
@@ -2090,13 +2101,13 @@ public struct TranscriptReducer: Sendable, Codable {
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry (web parity).
         if EngineErrors.isUsageLimitErrorText(msg) {
-            appendAutoRetry(msg, variant: .quota, seq: ev.seq)
+            appendAutoRetry(msg, variant: .quota, seq: ev.seq, ts: ev.ts)
             return
         }
         // A provider too busy to answer is the same pause here as in a reply (Codex reports it as
         // the turn's error): the server has armed the re-send, so it earns the card that says so.
         if EngineErrors.isRetryableApiErrorText(msg) {
-            appendAutoRetry(msg, variant: .apiError, seq: ev.seq)
+            appendAutoRetry(msg, variant: .apiError, seq: ev.seq, ts: ev.ts)
             return
         }
         state.items.append(.error(id: nextID(), message: msg))
@@ -2192,7 +2203,7 @@ public struct TranscriptReducer: Sendable, Codable {
     /// A failure that fixes itself, raised as a card carrying the pending retry rather than a bare
     /// error line: nothing is being asked of the reader, and the message will go out again on its
     /// own (web parity: `autoRetry`).
-    private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int) {
+    private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int, ts: String? = nil) {
         markOutageOver()
         // A quota is usually spent on the message that just went out, which puts that bubble
         // directly above the card — quoting it there is the same sentence twice, and it is the
@@ -2204,7 +2215,8 @@ public struct TranscriptReducer: Sendable, Codable {
             afterUserMsg = true
         }
         state.items.append(.autoRetry(AutoRetryNotice(id: nextID(), message: message, variant: variant,
-                                                      seq: seq, afterUserMsg: afterUserMsg)))
+                                                      seq: seq, afterUserMsg: afterUserMsg,
+                                                      ts: ts.flatMap(RelativeTime.parse))))
     }
 
     /// The outage the newest card describes is over — decided by the next user message, whoever

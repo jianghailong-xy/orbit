@@ -75,4 +75,44 @@ final class RelativeTimeTests: XCTestCase {
         XCTAssertNil(RelativeTime.parse("not a date"))
         XCTAssertNil(RelativeTime.parse("not a date"))
     }
+
+    /// Fast ASCII ISO-8601 path must match `ISO8601DateFormatter` across leap years, epoch
+    /// boundaries, fractional precision, and timezone offsets, and reject invalid calendar dates.
+    func testFastASCIIParseMatchesISO8601DateFormatter() throws {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        whole.formatOptions = [.withInternetDateTime]
+
+        let validCases = [
+            "1970-01-01T00:00:00Z",
+            "1969-12-31T23:59:59Z",
+            "2000-02-29T12:34:56Z",
+            "2024-02-29T23:59:59.999Z",
+            "2026-06-26T00:00:00.5Z",
+            "2026-06-26T00:00:00.05Z",
+            "2026-06-26T00:00:00.123Z",
+            "2026-09-15T17:51:52.123456Z",
+            "2026-12-09T08:16:47+08:00",
+            "2026-12-09T08:16:47.250-05:30",
+        ]
+        for iso in validCases {
+            let expected = try XCTUnwrap(fractional.date(from: iso) ?? whole.date(from: iso),
+                                         "Reference formatter should parse \(iso)")
+            let actual = try XCTUnwrap(RelativeTime.parse(iso), "RelativeTime.parse should parse \(iso)")
+            XCTAssertEqual(actual, expected, "Mismatch for \(iso)")
+        }
+
+        // Invalid timestamps rejected by ISO8601DateFormatter must still return nil.
+        for bad in [
+            "2026-13-01T00:00:00Z",
+            "2026-00-10T00:00:00Z",
+            "2026-06-26T12:60:00Z",
+            "2026-06-26T12:00:60Z",
+            "2026-06-26T12:00:00.Z",
+            "not-a-date",
+        ] {
+            XCTAssertNil(RelativeTime.parse(bad), "Expected nil for invalid timestamp \(bad)")
+        }
+    }
 }

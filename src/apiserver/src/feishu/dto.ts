@@ -1,4 +1,19 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import {
   FEISHU_ACCESS_MODES,
   FEISHU_APP_ID_MAX_LENGTH,
@@ -8,6 +23,7 @@ import {
   FEISHU_APP_SECRET_MAX_LENGTH,
   FEISHU_MESSAGE_DETAILS,
   FEISHU_PLATFORMS,
+  FEISHU_SDK_APP_ID_RE,
   type FeishuAccessChange,
   type FeishuAccessMode,
   type FeishuAdminChange,
@@ -17,6 +33,8 @@ import {
   type FeishuChatConfirm,
   type FeishuMessageDetail,
   type FeishuPlatform,
+  type FeishuSetupApproveRequest,
+  type FeishuSetupStartRequest,
   PermissionMode,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
@@ -169,4 +187,34 @@ export class ChangeFeishuChatDto implements FeishuChatChange {
   @Min(1)
   @Max(FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)
   sessionsPerDay?: number;
+}
+
+/** `POST /integrations/feishu/setup-sessions`: secret-free staging by an agent (docs/design/feishu-agent-setup.md). */
+export class StartFeishuSetupDto implements FeishuSetupStartRequest {
+  @IsIn(FEISHU_PLATFORMS)
+  platform!: FeishuPlatform;
+
+  @IsString()
+  @Matches(FEISHU_SDK_APP_ID_RE, { message: 'App ID must match cli_ followed by 16 hex digits' })
+  appId!: string;
+}
+
+/** `POST /integrations/feishu/setup-sessions/poll`: scoped read-only status poll. */
+export class PollFeishuSetupDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  pollToken!: string;
+}
+
+/** `POST /integrations/feishu/setup-sessions/:userCode/approve`: owner enters App Secret and approves. */
+export class ApproveFeishuSetupDto implements FeishuSetupApproveRequest {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(FEISHU_APP_SECRET_MAX_LENGTH)
+  appSecret!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmReplace?: boolean;
 }

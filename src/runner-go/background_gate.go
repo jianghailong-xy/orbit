@@ -133,6 +133,9 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 			"runsOn":  "sandbox " + spec.Sandbox,
 			"sandbox": spec.Sandbox,
 		}
+		if spec.Mount != "" {
+			input["mount"] = spec.Mount
+		}
 		if spec.Description != "" {
 			input["description"] = spec.Description
 		}
@@ -364,8 +367,10 @@ func (b *bgTailer) gatedJobAnswer(g *bgGatedJob) (bgJobStatus, error) {
 // The live permission mode of a session, for the goroutines that serve its socket. job.Agent.PermissionMode is
 // the supervisor's own, written on its goroutine and re-read there; this holder is what crosses over.
 type sessionLiveMode struct {
-	mu   sync.RWMutex
-	mode string
+	mu                    sync.RWMutex
+	mode                  string
+	orbitMode, engineMode string
+	orbitKnown            bool
 }
 
 // notePermissionMode publishes the mode this session is now in: where the supervisor wrote a new mode to
@@ -376,6 +381,7 @@ func (j *ClaimedSession) notePermissionMode(mode string) {
 	}
 	j.liveMode.mu.Lock()
 	j.liveMode.mode = mode
+	j.liveMode.orbitMode, j.liveMode.orbitKnown = mode, true
 	j.liveMode.mu.Unlock()
 }
 
@@ -395,6 +401,33 @@ func (m *sessionLiveMode) current() string {
 	return m.mode
 }
 
+// Both sources must permit unattended edits. An explicitly unset Orbit mode
+// means Auto. A reclaim whose configuration has not yet arrived is unknown.
+func (m *sessionLiveMode) mountRefusal() string {
+	if m == nil {
+		return "an unknown mode"
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.orbitKnown {
+		return "an unknown mode"
+	}
+	for _, mode := range []string{m.orbitMode, m.engineMode} {
+		switch mode {
+		case "", "acceptEdits", "auto", "bypassPermissions":
+		case "plan":
+			return "Plan mode"
+		case "default":
+			return "Default mode"
+		case "dontAsk":
+			return "Don't Ask mode"
+		default:
+			return "an unknown mode"
+		}
+	}
+	return ""
+}
+
 // claudeNoteEngineMode takes a session's mode from what the CLI says it is in. Claude Code changes it by
 // itself as well: an approved plan leaves Plan, and a model can enter it. Nothing else reports either,
 // and job.Agent keeps the mode the next process is to be started with, so this goes to the holder alone.
@@ -402,8 +435,10 @@ func claudeNoteEngineMode(job *ClaimedSession, msg map[string]interface{}) {
 	if msg["type"] != "system" || (msg["subtype"] != "init" && msg["subtype"] != "status") || msg["parent_tool_use_id"] != nil {
 		return
 	}
-	if mode, _ := msg["permissionMode"].(string); mode != "" {
-		job.notePermissionMode(mode)
+	if mode, _ := msg["permissionMode"].(string); mode != "" && job.liveMode != nil {
+		job.liveMode.mu.Lock()
+		job.liveMode.mode, job.liveMode.engineMode = mode, mode
+		job.liveMode.mu.Unlock()
 	}
 }
 

@@ -1019,6 +1019,30 @@ public struct WikiSearchHit: Codable, Equatable, Sendable, Identifiable {
     public let anchorCheckedAt: String?
 }
 
+/// `GET /wiki/search?q=...&include=topics,space`: cross-space entry search for the ⌘K search palette.
+public struct WikiGlobalSearchResponse: Codable, Equatable, Sendable {
+    public let q: String?
+    public let hits: [WikiGlobalSearchHit]?
+    public let unavailable: String?
+}
+
+/// One cross-space search hit (carries `spaceSlug` from `include=topics,space`, matching web `WikiSearchRow`).
+public struct WikiGlobalSearchHit: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let kind: WikiEntryKind?
+    public let title: String?
+    public let summary: String?
+    public let trust: WikiTrust?
+    public let anchorState: WikiAnchorState?
+    public let match: [String]?
+    public let topics: [String]?
+    public let recordedAt: String?
+    public let changedAt: String?
+    public let anchorCheckedRef: String?
+    public let anchorCheckedAt: String?
+    public let spaceSlug: String?
+}
+
 // MARK: - writes
 
 /// What the owner's edit changes: each key given replaces that key whole, each key left out carries

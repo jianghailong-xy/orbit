@@ -420,6 +420,8 @@ model User {
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Its sessions' replies on their way back to Feishu (migration 0501).
   feishuOutbox     FeishuOutbox[]
+  /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
+  feishuSetupSessions FeishuSetupSession[]
   /// What Orbit has learned about its accounts from the runs it sent there (migration 1494).
   accountHealth         AccountHealth[]
   /// Its agents' directory syncs into Drive, as the upload tray shows them (migration 1560).
@@ -744,7 +746,7 @@ model UserIdentity {
 /// names its user) and `oauth_login_flow_status_chk` (AUTHENTICATED ⇔ claims and a ticket).
 model OAuthLoginFlow {
   id                   String    @id @default(uuid(7)) @db.Uuid
-  /// `google`.
+  /// `google` or `apple`.
   provider             String
   /// `LOGIN` | `LINK` (§5.3).
   intent               String
@@ -986,8 +988,8 @@ model Runner {
   // One knob per machine, but evaluated against each workspace's own measured filesystem —
   // "keep this much headroom wherever you are writing" is the same policy on every mount.
   minFreeDiskMb     Int?         @default(10240) @map("min_free_disk_mb")
-  // Extra sessions on demand (migration 1465): how many turns past maxConcurrent its owner's Run now may start
-  // at once. 0 turns Run now off on this machine. Only an overflow claim reads it.
+  // Unused: Extra sessions on demand (migration 1465), withdrawn on 2026-12-05; Run now has no ceiling over
+  // maxConcurrent. It stays so an apiserver still reading it keeps working while a deploy rolls over.
   burstConcurrent   Int          @default(2) @map("burst_concurrent")
   // Unused: the background job limits these held were withdrawn on 2026-11-20. They stay because
   // migration 1260 already added them to production's database; nothing reads or writes them.
@@ -1373,6 +1375,9 @@ model RunnerPresence {
   /// named them (migration 0780, RunnerHeartbeatRequest.backgroundJobSessionIds): replaced on every beat, empty for a
   /// beat that names none. The runners list counts them as running while the runner is online.
   backgroundJobSessionIds String[] @default([]) @map("background_job_session_ids") @db.Uuid
+  /// How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner) currently hold
+  /// beyond active session turns, as its last beat reported (migration 2254, RunnerHeartbeatRequest.subagentSlots).
+  subagentSlots           Int      @default(0) @map("subagent_slots")
 
   @@map("runner_presence")
 }
@@ -1588,6 +1593,8 @@ model Workspace {
   // SubAgents (docs/subagent-design.md §6.2): whether this Agent's sessions may delegate, and how
   // many of one session's SubAgents may run at once. On by default (§9 B).
   subagentsEnabled    Boolean   @default(true) @map("subagents_enabled")
+  // Unused: per-session SubAgent cap retired in favor of the runner's shared maxConcurrent pool.
+  // Kept so an apiserver still reading it keeps working while a deploy rolls over.
   subagentsMaxRunning Int       @default(8) @map("subagents_max_running")
   // Workflows (docs/subagent-workflow-design.md §6, §9 D2): whether this Agent's sessions may start a workflow, whose
   // every call is a SubAgent, so it takes SubAgents on as well (workflowsOn). On by default, as SubAgents is.
@@ -2154,8 +2161,8 @@ model Session {
   batchId              String?   @map("batch_id") @db.Uuid
   batchMaxConcurrent   Int?      @map("batch_max_concurrent")
   // Run now (migration 1465, docs/mocks/queued-run-now): the one queued turn its owner let start over the runner's
-  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, up to the runner's
-  // max_concurrent + burst_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
+  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, with no ceiling
+  // over the runner's max_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
   // session's next message queues normally. Kept through an overflow claim, so a RUNNING session with it set is
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
@@ -2857,6 +2864,11 @@ model Session {
   changeSchedule        Schedule? @relation("ScheduleChangeConversations", fields: [changeScheduleId], references: [id], onDelete: SetNull, map: "session_change_schedule_id_fkey")
   /// The opening Orbit drew for it, as the schedule was when the conversation was opened (`ScheduleChangeOpening`).
   scheduleChangeOpening Json?     @map("schedule_change_opening")
+  /// When the Scheduled page's chat was opened (migration 2246, docs/scheduled-chat-design.md §4.3): a session is the
+  /// page chat exactly when it is set. Written by `POST /api/schedules/chat` in this row's own INSERT and never
+  /// afterwards (a trigger refuses the UPDATE). An ordinary MANUAL session otherwise, listed in its workspace with
+  /// `chatOrigin: SCHEDULE_CHAT` (From Scheduled). Its partial index over (owner_id, created_at) is migration 2247's.
+  scheduleChatAt        DateTime? @map("schedule_chat_at")
 
   // "what did this workspace last run on", the derived seed a new session inherits when the
   // caller names no provider (workspaces/workspace-provider.ts).
@@ -3417,6 +3429,9 @@ model ConversationTurn {
   /// migration 1680), as ids. Delivery reads what they name and appends it as `<orbit_drive_chat>`, so `content` stays
   /// the owner's words. Null for every other turn.
   driveContext    Json?     @map("drive_context")
+  /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
+  /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
+  scheduleContext Json?     @map("schedule_context")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -3919,6 +3934,27 @@ model DriveStagingChunk {
   @@map("drive_staging_chunk")
 }
 
+/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2222,
+/// docs/drive-direct-s3-transfer-design.md §3.1 and §4.3). The row is written before the grant's URL is answered and
+/// goes when a confirm keeps the chunk; one whose URL closed unconfirmed is settled by the retention sweep
+/// (files/file-retention-sweep.ts), which gives what the PUT left a file_blob row and removes this one. While
+/// `expires_at` is ahead, `size_bytes` counts in the account's quota check at a grant. No foreign key: the row is the
+/// sweep's only pointer to bytes no file_blob row names yet, so it outlives its account, whose purge clears
+/// `owner_id` (users/account-purge.ts).
+model DriveDirectGrant {
+  /// The grant's 128 random bits in hex: the first 32 characters of the grant a writer confirms with.
+  grant     String   @id
+  ownerId   String?  @map("owner_id") @db.Uuid
+  sha256    String
+  sizeBytes Int      @map("size_bytes")
+  /// When the grant's URL closes.
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([ownerId, expiresAt], map: "drive_direct_grant_owner_expires_idx")
+  @@index([expiresAt], map: "drive_direct_grant_expires_idx")
+  @@map("drive_direct_grant")
+}
+
 /// The ordered chunks of one drive version (1283, docs/drive-technical-design.md §1.2): a file's bytes are
 /// their concatenation in `idx` order, and `offset` finds the chunk for any byte. The name layer's migration adds the
 /// foreign key (version_id, owner_id) -> drive_version ON DELETE CASCADE.
@@ -4347,18 +4383,6 @@ model Project {
   /// The gaps the owner accepted when recording it done, as the card sent them (`AcceptedGap[]`).
   acceptedGaps       Json      @default("[]") @map("accepted_gaps")
 
-  /// Non-code by an explicit mark, never inferred (migration 0535, owner decision 2026-11-11): the
-  /// coordinator sets it through project_update, the owner on the project page. A marked project
-  /// reads no landing (`project-done-derived.ts`, `project-done-request.ts`). The three columns
-  /// after it say who wrote it last, set or cleared — OWNER, or COORDINATOR with the conversation
-  /// it was written from — and when; null while nobody has.
-  nonCode                Boolean   @default(false) @map("non_code")
-  nonCodeSetBy           String?   @map("non_code_set_by")
-  nonCodeSetBySessionId  String?   @map("non_code_set_by_session_id") @db.Uuid
-  nonCodeSetAt           DateTime? @map("non_code_set_at") @db.Timestamptz(3)
-  /// The short reason given with the mark's last write (migration 0555); null when none was.
-  nonCodeReason          String?   @map("non_code_reason")
-
   /// The account owner's Reopen project (migration 0469): when they pressed it, and what it was
   /// pressed over, the seal of the criteria and each task serving one by a digest of its facts
   /// (`project-done-derived.ts`). While those have not moved, the projection does not store DONE over
@@ -4407,31 +4431,6 @@ model Project {
   coordinatorWorkspaceId String?    @map("coordinator_workspace_id") @db.Uuid
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
-  /// Whether this project's coordinator may act at all. The off switch. It was kept separate from
-  /// `automationPolicy` — "stop for now" and "how far may it go when it runs" were two decisions a
-  /// user changed independently, and one column would have let a pause overwrite the level they
-  /// chose. `automationPolicy` is gone (0292); the switch stays, because whether there is a
-  /// coordinator at all is a different question from which acts one may perform.
-  ///
-  /// FALSE at the database, which is what makes the migration safe: every project that existed
-  /// before this column stays exactly as silent as it was. A project created AFTER it lands on the
-  /// same false, and is turned on by the one act that says what would settle it — the owner
-  /// confirming its acceptance standard set (`ProjectAcceptanceService.confirmStandardSet`). So
-  /// the two populations differ by a decision rather than by when they happened to be created, and
-  /// the decision is a person's: a project nobody has answered "what is done" for coordinates
-  /// nothing.
-  ///
-  /// IT IS ALSO THE AUTHORIZATION TO MERGE INTO MAIN BY ITSELF (owner decision 2026-09-23,
-  /// integration contract §3.3 M7/M-T11). On a project that integrates on a branch of its own
-  /// (`PROJECT_BRANCH`), this switch being on at the moment a promotion's check comes back clean is
-  /// what lets the platform merge that branch into the upstream without putting a card in front of
-  /// the owner — it leaves a receipt instead (`project_promotion.confirmed_automatically`). So the
-  /// one switch now answers two questions: "may the platform hand this project's exceptions to its
-  /// coordinator on its own" and "may the platform land this project's branch on main on its own".
-  /// A project turned on for the first reason gets the second with it; the owner chose that over a
-  /// second switch, and the Automatic control says so where it is flipped. A `MAIN`-line project is
-  /// unaffected: its merges into main always ask, whatever this says.
-  coordinatorEnabled  Boolean                 @default(false) @map("coordinator_enabled")
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
@@ -4477,7 +4476,7 @@ model Project {
   /// transaction that also confirms the criteria and writes the settings the owner chose, as a
   /// compare-and-set on this column still being null. So a second press is refused rather than
   /// counted, and "started" is a fact about the project rather than something read off
-  /// `coordinatorEnabled`, which is the Automatic switch and says how the project runs, not whether.
+  /// `coordinatorEnabled`, the Automatic switch (dropped in 2225), which said how the project ran, not whether.
   /// Projects started before the column existed carry the earliest of their first confirmation,
   /// their first task-work session, or — switched on with neither — their creation.
   startedAt DateTime? @map("started_at") @db.Timestamptz(3)
@@ -4487,10 +4486,10 @@ model Project {
   /// an agent's `task_start` is refused, and nothing is merged into main by the Automatic setting
   /// (`tasks/project-pause-dispatch.ts`). The owner's own Run is not held.
   pausedAt DateTime? @map("paused_at") @db.Timestamptz(3)
-  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or
-  /// 'LEGACY_AUTOMATIC_OFF' (a client that only knows the Automatic switch turned it off, and whose
-  /// switching it back on lifts this pause and no other). 0334's CHECK holds the set, and holds a
-  /// pause to a started project.
+  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or 'COORDINATOR_ENDED'
+  /// (the orphan sweep, migration 2195). The older Automatic switch's 'LEGACY_AUTOMATIC_OFF' became
+  /// 'OWNER' in 2210, and 2225 took it out of the CHECK.
+  /// The CHECK holds the set, and holds a pause to a started project.
   pausedReason String? @map("paused_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -4620,27 +4619,11 @@ model ProjectCodebase {
   /// Who decided `integrationRef`: `EXPLICIT` when the account owner chose the line, `DEFAULT_RULE`
   /// when the platform decided it at the project's first integration (`project-integration-line.ts`).
   integrationRefSource     String    @default("DEFAULT_RULE") @map("integration_ref_source")
-  /// When the platform started landing work on the line. Non-null locks it: from then on a trigger
-  /// refuses moving either ref or the repository's identity (0270).
+  /// When the platform started landing work on the line. Non-null locks repository identity
+  /// (`canonicalRepoUrl`, non-null `rootCommitSha`), authority (`refAuthority`, `remoteName`,
+  /// `authorityRunnerId`), and clearing this timestamp (0270; relaxed in 2235 so `integrationRef`
+  /// is mutable while active-candidate `upstreamRef` protection remains enforced).
   integrationStartedAt     DateTime? @map("integration_started_at") @db.Timestamptz(3)
-  /// The project landing check; null falls back to mergeCheckCommand (0508). Not locked by 0270.
-  landingCheckCommand        String? @map("landing_check_command")
-  /// Landing check budget; null falls back to mergeCheckTimeoutSeconds.
-  landingCheckTimeoutSeconds Int?    @map("landing_check_timeout_seconds")
-  /// True: run no project landing check; a landing runs only the task's own acceptance (1310, P-C1).
-  /// Distinct from a null command, which falls back to the merge check.
-  landingCheckNone           Boolean   @default(false) @map("landing_check_none")
-  /// Who last wrote the landing check: OWNER and CARD lock it; START (the owner's Start press on the
-  /// coordinator's proposal) and COORDINATOR (a cardless write, P-C1) do not (1310). Null: nobody.
-  landingCheckSetBy          String?   @map("landing_check_set_by")
-  /// The coordinator session behind a COORDINATOR write; cleared by every other writer.
-  landingCheckSetBySessionId String?   @map("landing_check_set_by_session_id") @db.Uuid
-  /// When the last write happened, whoever wrote it.
-  landingCheckSetAt          DateTime? @map("landing_check_set_at") @db.Timestamptz(3)
-  /// The project-level check run before promotion into upstream. Null: none.
-  mergeCheckCommand        String?   @map("merge_check_command")
-  /// That check's budget in seconds. Null: the one-hour default an acceptance command gets.
-  mergeCheckTimeoutSeconds Int?      @map("merge_check_timeout_seconds")
   /// How a finished task's work reaches the upstream (0453, contract §10.4, O4): `PLATFORM` — Orbit
   /// lands it and the agent does not touch the target branch — or `AGENT_PUSH` — the agent pushes its
   /// commits to the upstream itself. A CHECK closes the set, and a second one allows `AGENT_PUSH` only
@@ -5020,7 +5003,7 @@ model ProjectLanding {
   projectId   String    @map("project_id") @db.Uuid
   ownerId     String    @map("owner_id") @db.Uuid
   codebaseId  String    @map("codebase_id") @db.Uuid
-  /// TASK | PROMOTION (`project_landing_subject_check`).
+  /// TASK | PROMOTION | CANDIDATE (`project_landing_subject_check`, widened in 2230).
   subject     String
   taskId      String?   @map("task_id") @db.Uuid
   promotionId String?   @map("promotion_id") @db.Uuid
@@ -5040,6 +5023,131 @@ model ProjectLanding {
   @@index([promotionId], map: "project_landing_promotion_idx")
   @@index([projectId, openedAt], map: "project_landing_project_idx")
   @@map("project_landing")
+}
+
+/// Owner-confirmed landing ruler for a project (one active row per project;
+/// docs/design/agent-first-landing.md §10.1, migration 2230).
+model ProjectLandingPolicy {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  projectId          String    @unique @map("project_id") @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  /// Only used before a ProjectCodebase row exists; once bound, ProjectCodebase.upstreamRef is authoritative (L6).
+  pendingUpstreamRef String?   @map("pending_upstream_ref")
+  /// AUTOMATIC | ASK_OWNER (defaults to ASK_OWNER until owner confirms at Start).
+  authority          String    @default("ASK_OWNER")
+  /// Plain-English verification & integration rules sealed at Start.
+  policyText         String    @map("policy_text")
+  /// Optional non-negotiable floor (D1): [{ kind: 'SHELL', command, name } | { kind: 'REQUIRE_GITHUB_PR' }]
+  hardGuardrails     Json      @default("[]") @map("hard_guardrails")
+  /// Bumped on every owner-confirmed edit; candidates bind to the revision they were judged against.
+  policyRevision     Int       @default(1) @map("policy_revision")
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  confirmedByUserId  String?   @map("confirmed_by_user_id") @db.Uuid
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("project_landing_policy")
+}
+
+/// One candidate tree submitted to land into upstreamRef (1 task or a batch of N tasks;
+/// docs/design/agent-first-landing.md §10.1, migration 2230).
+///
+/// `landingId`, `catchUpFromId`, `policySessionId`, and `pullRequestId` are FK-free UUID history
+/// references (0423/0424) so Trash purge and task deletion never collide with the terminal-immutability
+/// trigger (`project_landing_candidate_terminal_guard`, J4).
+model ProjectLandingCandidate {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  projectId          String    @map("project_id") @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  codebaseId         String    @map("codebase_id") @db.Uuid
+  /// FK-free history reference to ProjectLanding (LANDING session container).
+  landingId          String    @map("landing_id") @db.Uuid
+  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique index WHERE state = 'LANDING'.
+  serialKey          String    @map("serial_key")
+  policyRevision     Int       @map("policy_revision")
+  upstreamRef        String    @map("upstream_ref")
+  /// Native uuid[] (matching ProjectPromotion.includedTaskIds) for indexed ANY() queries.
+  sourceTaskIds      String[]  @default([]) @map("source_task_ids") @db.Uuid
+  sourceCommits      Json      @default("[]") @map("source_commits")
+  baseSha            String?   @map("base_sha") @db.Char(40)
+  candidateCommitSha String?   @map("candidate_commit_sha") @db.Char(40)
+  candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
+  /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
+  candidateRef       String?   @map("candidate_ref")
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  state              String
+  failureCode        String?   @map("failure_code")
+  /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
+  catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
+  catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
+  policySessionId    String?   @map("policy_session_id") @db.Uuid
+  policyRetryCount   Int       @default(0) @map("policy_retry_count")
+  /// PASS | FAIL | NEEDS_OWNER (signed by Policy Agent in JUDGING, D2).
+  gateVerdict        String?   @map("gate_verdict")
+  gateSummary        String?   @map("gate_summary")
+  /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
+  pullRequestId      String?   @map("pull_request_id") @db.Uuid
+  landedSha          String?   @map("landed_sha") @db.Char(40)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  settledAt          DateTime? @map("settled_at") @db.Timestamptz(3)
+
+  @@index([projectId, createdAt], map: "project_landing_candidate_project_idx")
+  @@map("project_landing_candidate")
+}
+
+/// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
+/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+model ProjectLandingPlan {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  candidateId        String   @unique @map("candidate_id") @db.Uuid
+  ownerId            String   @map("owner_id") @db.Uuid
+  candidateCommitSha String   @map("candidate_commit_sha") @db.Char(40)
+  candidateTreeSha   String   @map("candidate_tree_sha") @db.Char(40)
+  /// LOW | MEDIUM | HIGH
+  riskLevel          String   @map("risk_level")
+  rationale          String
+  staticDiffFindings Json     @default("[]") @map("static_diff_findings")
+  wikiSourcesUsed    Json     @default("[]") @map("wiki_sources_used")
+  explicitlySkipped  Json     @default("[]") @map("explicitly_skipped")
+  requiresOwnerNote  String?  @map("requires_owner_note")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("project_landing_plan")
+}
+
+/// One executable step in a ProjectLandingPlan and its immutable Verification Receipt
+/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+///
+/// `integrationJobId`, `verifierSessionId`, and `reusedStepId` are FK-free UUID history references.
+model ProjectLandingPlanStep {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  planId                 String    @map("plan_id") @db.Uuid
+  candidateId            String    @map("candidate_id") @db.Uuid
+  ownerId                String    @map("owner_id") @db.Uuid
+  stageIndex             Int       @default(0) @map("stage_index")
+  /// SHELL | AGENT_CHECK
+  kind                   String
+  name                   String
+  why                    String
+  spec                   Json
+  fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
+  /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
+  status                 String    @default("PENDING")
+  /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
+  integrationJobId       String?   @map("integration_job_id") @db.Uuid
+  verifierSessionId      String?   @map("verifier_session_id") @db.Uuid
+  verifierRetryCount     Int       @default(0) @map("verifier_retry_count")
+  reusedStepId           String?   @map("reused_step_id") @db.Uuid
+  originalReceiptBaseSha String?   @map("original_receipt_base_sha") @db.Char(40)
+  exitCode               Int?      @map("exit_code")
+  summary                String?
+  evidenceFileIds        Json      @default("[]") @map("evidence_file_ids")
+  outputMovedAt          DateTime? @map("output_moved_at") @db.Timestamptz(3)
+  startedAt              DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt             DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@index([planId, stageIndex], map: "project_landing_plan_step_plan_idx")
+  @@map("project_landing_plan_step")
 }
 
 /// One candidate for merging into a project's upstream, and what its owner did with it
@@ -7085,16 +7193,6 @@ model Task {
   /// declaration takes the task out of its criterion's landing conjunction. NULL on a task that is
   /// not codeless, and on one created codeless — creating it so is the first statement, not a change.
   codelessReason     String?  @map("codeless_reason")
-  /// True: when this task lands on its project's branch, the project's landing check is not run; its
-  /// own acceptance still is, and the merge check before upstream is untouched (1350, §12.15 P-C2).
-  landingCheckExempt            Boolean @default(false) @map("landing_check_exempt")
-  /// Why, at most 280 characters; set exactly when `landingCheckExempt` is.
-  landingCheckExemptReason      String? @map("landing_check_exempt_reason")
-  /// The coordinator conversation that wrote the exemption; NULL when the owner did.
-  landingCheckExemptBySessionId String? @map("landing_check_exempt_by_session_id") @db.Uuid
-  /// When the owner last wrote or reverted this task's exemption (migration 1390); the coordinator's
-  /// next cardless write of it is refused while set. NULL when the owner never has.
-  landingCheckExemptOwnerSetAt  DateTime? @map("landing_check_exempt_owner_set_at")
   /// The session this task was forked from (migration 0615, SOURCE row PF, SR55): the session whose
   /// create call filed it, on that call's runner credential. The five fork columns are all NULL or
   /// all set, written by the create doors in the task's own INSERT and never afterwards (0615's
@@ -8342,6 +8440,10 @@ model TaskDependency {
   task            Task     @relation("DependencyFromTask", fields: [taskId], references: [id], onDelete: Cascade)
   dependsOnTaskId String   @map("depends_on_task_id") @db.Uuid
   dependsOnTask   Task     @relation("DependencyToTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+  /// When false (default), J9 satisfies this edge once the prerequisite has a receipt on
+  /// `integration_ref` (`refs/heads/project/<slug>`) or `upstream_ref`. When true, J9 requires a
+  /// merge receipt on `upstream_ref` (`main`) before dispatching the dependent (2235).
+  waitForUpstream Boolean  @default(false) @map("wait_for_upstream")
   createdAt       DateTime @default(now()) @map("created_at")
 
   @@unique([taskId, dependsOnTaskId])
@@ -9411,20 +9513,25 @@ model WikiSpaceWorkspace {
 /// 0317, contract `articles.membership`) an entry is in exactly one topic: its anchors' paths decide
 /// first, the slug it names second, and the words of its title and summary last.
 model WikiTopic {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  spaceId      String    @map("space_id") @db.Uuid
-  ownerId      String    @map("owner_id") @db.Uuid
-  space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  spaceId       String    @map("space_id") @db.Uuid
+  ownerId       String    @map("owner_id") @db.Uuid
+  space         WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
   /// Same shape as a space's slug; unique within the space.
-  slug         String
+  slug          String
   /// The topic's display name.
-  title        String
-  description  String?
-  pathPrefixes String[]  @default([]) @map("path_prefixes")
-  /// One of the contract's six categories (`articles.categories`), or NULL for a topic nothing has
-  /// filed yet (0317).
-  category     String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  title         String
+  description   String?
+  pathPrefixes  String[]  @default([]) @map("path_prefixes")
+  /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2232).
+  category      String?
+  /// The category's display name: NULL exactly when `category` is (2232).
+  categoryTitle String?   @map("category_title")
+  /// Written by the articles job's derivation from the slugs the space's entries name (2232).
+  /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
+  derived       Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   summaries WikiTopicSummary[]
 
@@ -10526,6 +10633,7 @@ model WikiRepoOpFragment {
 /// hold it. ONE ROW PER SPACE: a newer snapshot replaces the last one whole, which is what "only the
 /// most recent one is kept" means (design §7, §9), and the rows are deleted with the space.
 model WikiRepoSnapshot {
+  defaultBranch String @default("main") @map("default_branch")
   spaceId String    @id @map("space_id") @db.Uuid
   ownerId String    @map("owner_id") @db.Uuid
   space   WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_snapshot_space_fkey")
@@ -10537,6 +10645,10 @@ model WikiRepoSnapshot {
   /// What the index was read from (migration 0521): `git`, or `folder`, a working directory that is not a git checkout,
   /// whose sha is its tree hash (docs/wiki-repo-tiers-design.md §4.2).
   source        String   @default("git")
+  /// What built the index (migration 2253, contract repoOps.indexVersion): the version the runner reported with the snapshot,
+  /// 0 for one kept before the column or reported by a runner that names none. Below WIKI_REPO_INDEX_VERSION, the snapshot
+  /// is not held for skipping, and the next job rebuilds it (wikiRepoSnapshotSkipSha).
+  indexVersion  Int      @default(0) @map("index_version")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -10839,6 +10951,41 @@ model FeishuOutbox {
   @@index([ownerId], map: "feishu_outbox_owner_id_idx")
   @@index([appId], map: "feishu_outbox_app_id_idx")
   @@map("feishu_outbox")
+}
+
+/// Secret-free Agent-First Feishu setup handoffs (docs/design/feishu-agent-setup.md, migration 2265):
+/// an agent stages `{ platform, appId }` with no Orbit credential and receives an approval URL (`?setup=XXXXX-XXXXX`)
+/// plus a scoped read-only `pollToken` (stored only as SHA-256). The signed-in owner verifies the code, requester IP
+/// and App ID, enters App Secret directly on the `OWNER_INTERACTIVE` approval card, and clicks Approve & connect.
+/// Two CHECKs carry the closed sets: `feishu_setup_session_platform_chk` and `feishu_setup_session_status_chk`.
+model FeishuSetupSession {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  /// 10-char `XXXXX-XXXXX` verification code from `generateUserCode()`, stored with hyphen.
+  userCode          String    @unique(map: "feishu_setup_session_user_code_key") @map("user_code")
+  /// Hex SHA-256 of the 32-byte random `pollToken` the staging agent polls with.
+  pollTokenHash     String    @unique(map: "feishu_setup_session_poll_token_hash_key") @map("poll_token_hash")
+  /// `FEISHU` (open.feishu.cn) | `LARK` (open.larksuite.com).
+  platform          String
+  /// Feishu App ID (`cli_` + 16 hex chars).
+  appId             String    @map("app_id")
+  /// Caller IP (`visitorAddress(req)`), for multi-replica Postgres pending caps and anti-phishing origin display.
+  requesterIp       String?   @map("requester_ip")
+  /// `PENDING` | `APPROVED` | `DENIED` | `EXPIRED`.
+  status            String    @default("PENDING")
+  /// Who approved or denied this setup session.
+  decidedById       String?   @map("decided_by_id") @db.Uuid
+  decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "feishu_setup_session_decided_by_id_fkey")
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// Deadline to approve or deny (10 minutes after creation).
+  approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)
+  /// Deadline for the read-only poll handle after approval (30 minutes after creation).
+  pollExpiresAt     DateTime  @map("poll_expires_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([requesterIp, status, approvalExpiresAt], map: "feishu_setup_session_ip_pending_idx")
+  @@index([pollExpiresAt], map: "feishu_setup_session_poll_expires_at_idx")
+  @@index([decidedById], map: "feishu_setup_session_decided_by_id_idx")
+  @@map("feishu_setup_session")
 }
 
 /// The inbound inbox of the Feishu bot integration (docs/feishu-bot-design.md §7.1, migration 0492): every event an
@@ -11667,6 +11814,13 @@ model DriveSync {
   @@map("drive_sync")
 }
 
+enum ManagedSandboxKind {
+  LINUX
+  ANDROID
+
+  @@map("managed_sandbox_kind")
+}
+
 /// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxState {
   RESOLVING
@@ -11680,6 +11834,9 @@ enum ManagedSandboxState {
   WAKING
   FAILED
   PURGED
+  /// Waiting for room: the namespace's ResourceQuota refused its volume or a Pod, or an earlier request it may not pass
+  /// is waiting (docs/sandbox-design.md §16). `queuedFrom` is the state it goes back to (migration 2215).
+  QUEUED
 
   @@map("managed_sandbox_state")
 }
@@ -11732,8 +11889,35 @@ enum ManagedSandboxEventKind {
   WOKEN
   FAILED
   PURGED
+  /// A create or a wake joined the queue for room, written the first time that request is queued (§16.1).
+  QUEUED
+  /// That request's waiting is over, with how (`queueOutcome`) and how long it waited in all (`waitedMs`).
+  QUEUE_ENDED
 
   @@map("managed_sandbox_event_kind")
+}
+
+/// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215). Nothing writes TIMED_OUT since
+/// the queue lost its limit (S35, migration 2223); lines written before keep it.
+enum ManagedSandboxQueueOutcome {
+  STARTED
+  TIMED_OUT
+  CANCELLED
+  CANNOT_FIT
+
+  @@map("managed_sandbox_queue_outcome")
+}
+
+/// Why a sandbox is queued (docs/sandbox-design.md §16.11; migration 2223): the operator's remedy differs by cause.
+enum ManagedSandboxQueueCause {
+  /// The namespace's ResourceQuota refused its volume or a Pod.
+  QUOTA
+  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  SCHEDULER
+  /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
+  BEHIND
+
+  @@map("managed_sandbox_queue_cause")
 }
 
 /// How one command of a sandbox ended, or that it has not (§8, §10).
@@ -11777,7 +11961,9 @@ model ManagedSandbox {
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
-  pvcName               String                     @map("pvc_name")
+  kind                  ManagedSandboxKind         @default(LINUX)
+  androidProfile        String?                    @map("android_profile")
+  pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
   memoryMiB             Int                        @map("memory_mib")
@@ -11819,6 +12005,21 @@ model ManagedSandbox {
   /// When a command last started, a client last attached or left, or an attached relay last beat, on any apiserver
   /// (§8; migration 2074).
   lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
+  /// When this request was asked for: the create call's time, or the latest wake call's. The queue's order (§16.2;
+  /// migration 2215, which gave existing rows `createdAt`).
+  requestedAt           DateTime                   @default(now()) @map("requested_at") @db.Timestamptz(3)
+  /// The state a queued sandbox goes back to when room is found; null unless QUEUED.
+  queuedFrom            ManagedSandboxState?       @map("queued_from")
+  /// When it last entered the queue; null unless QUEUED.
+  queuedAt              DateTime?                  @map("queued_at") @db.Timestamptz(3)
+  /// Milliseconds this request has already spent queued, 0 at each create and wake call: the running notice's wait and
+  /// the histogram's figure. It bounds nothing since S35 (migration 2223).
+  queuedMs              Int                        @default(0) @map("queued_ms")
+  /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
+  queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
+  /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
+  /// cleared by any other outcome.
+  queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
@@ -11829,7 +12030,22 @@ model ManagedSandbox {
   /// The sweep's deadline, TTL and purge scans.
   @@index([state, stateDeadlineAt])
   @@index([runsForSessionId])
+  /// The queue's order: every QUEUED sandbox of a deployment by the time it was asked for (§16.2).
+  @@index([deploymentId, state, requestedAt], map: "managed_sandbox_queue_order_idx")
   @@map("managed_sandbox")
+}
+
+/// The no-room queue's retry state, one row per deployment (docs/sandbox-design.md §16.3; migration 2215): when the
+/// next pass over the queued sandboxes is due, and which apiserver is making one. A release of compute or disk sets
+/// `retryAt` in its own transaction; a pass takes the lease with one conditional UPDATE. It names no account.
+model ManagedSandboxQueue {
+  deploymentId   String    @id @map("deployment_id")
+  retryAt        DateTime  @map("retry_at") @db.Timestamptz(3)
+  passLeaseUntil DateTime? @map("pass_lease_until") @db.Timestamptz(3)
+  /// The lifecycle (one per apiserver process) holding the lease.
+  passBy         String?   @map("pass_by")
+
+  @@map("managed_sandbox_queue")
 }
 
 /// The administrators' "Largest sandbox (CPU cores)" (docs/sandbox-design.md §5, migration 2202): at most one row,
@@ -11848,7 +12064,15 @@ model SandboxDeploymentSetting {
   @@map("sandbox_deployment_setting")
 }
 
-/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).
+/// How a sandbox's worktree mount was asked for (docs/sandbox-worktree-mount-plan.md §6.2.3); fixed for its life.
+enum ManagedSandboxMountMode {
+  READ_WRITE
+  READ_ONLY
+
+  @@map("managed_sandbox_mount_mode")
+}
+
+/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10), or one worktree mount (`mountMode`).
 model ManagedSandboxExec {
   id            String                  @id @default(uuid(7)) @db.Uuid
   sandboxId     String                  @map("sandbox_id") @db.Uuid
@@ -11865,6 +12089,20 @@ model ManagedSandboxExec {
   exitCode      Int?                    @map("exit_code")
   startedAt     DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt       DateTime?               @map("ended_at") @db.Timestamptz(3)
+  /// Set: the row is a worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3), its `commandId` the mount's id and
+  /// its `sessionId` the session that mounted. `managed_sandbox_exec_live_mount_key`, a unique index on `sandbox_id`
+  /// WHERE `mount_mode` IS NOT NULL AND `state` = 'RUNNING', holds a sandbox to one live mount; it lives only in
+  /// migration 2224, since Prisma models no partial index.
+  mountMode     ManagedSandboxMountMode? @map("mount_mode")
+  /// Which attach holds a mount's row: each `op=mount-attach` raises it, and the relay it replaced sees so (§6.5).
+  mountHolder   Int                     @default(0) @map("mount_holder")
+  /// Directories the mounting runner does not watch, as it last reported (§4).
+  mountUnwatched Int?                   @map("mount_unwatched")
+  /// What the mount's daemon may take of the Pod's memory, and holds now, as `ctl status` last said (§6.6.6).
+  mountMemoryBudgetBytes BigInt?        @map("mount_memory_budget_bytes")
+  mountMemoryHeldBytes   BigInt?        @map("mount_memory_held_bytes")
+  /// For a mount that ended by itself, why, in English.
+  mountEndReason String?                @map("mount_end_reason")
 
   @@unique([sandboxId, commandId], map: "managed_sandbox_exec_command_key")
   @@index([sandboxId, state])
@@ -11887,6 +12125,11 @@ model ManagedSandboxEvent {
   session     Session?                   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// A failure's words, in English, as the sandbox's `failure` has them.
   detail      String?
+  /// A QUEUE_ENDED line's: how the wait ended, and how long the request waited in all (migration 2215).
+  queueOutcome ManagedSandboxQueueOutcome? @map("queue_outcome")
+  waitedMs    Int?                       @map("waited_ms")
+  /// A QUEUED line's: the cause of that request's first entry (migration 2223). Null on lines written before, read as QUOTA.
+  queueCause  ManagedSandboxQueueCause?  @map("queue_cause")
   at          DateTime                   @default(now()) @db.Timestamptz(3)
 
   @@index([sandboxId, at])

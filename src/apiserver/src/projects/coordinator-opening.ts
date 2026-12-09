@@ -42,20 +42,21 @@ const READ_FIRST_FROM_DIGEST =
  *
  * A coordinator is driven by user interaction. The control loop that used to open turns on its
  * own is gone, so this says what the project is, where to read its real state, and which tools are
- * in reach. It also says whether the project's Automatic switch (`coordinatorEnabled`) is on,
- * because the switch still acts: facts are delivered to this conversation as queued turns
- * (`CoordinatorDeliveryService`), auto-run tasks are started for it, and a clean promotion of the
- * project's own branch lands on main without the owner's card (`project-promotion.ts`). Saying
- * nothing about it was read as "the owner decides everything": the sentence about DONE, which
- * meant the project's, was generalised to its tasks, and the coordinator of an Automatic project
- * declared OWNER_CONFIRMED on a mock-up task and waited for the owner (seen 2026-09-29). So with
- * the switch on, the text divides the work — the platform judges EXECUTABLE and VERIFICATION, the
+ * in reach. It also says that the project moves forward by itself, because the platform acts: facts
+ * are delivered to this conversation as queued turns (`CoordinatorDeliveryService`), auto-run tasks
+ * are started for it, and a clean promotion of the project's own branch lands on main without the
+ * owner's card (`project-promotion.ts`). Saying nothing about it was read as "the owner decides
+ * everything": the sentence about DONE, which meant the project's, was generalised to its tasks, and
+ * a coordinator declared OWNER_CONFIRMED on a mock-up task and waited for the owner (seen
+ * 2026-09-29). So the text divides the work — the platform judges EXECUTABLE and VERIFICATION, the
  * coordinator judges EVIDENCE_JUDGMENT, and the owner is needed only for the criteria, advance
- * authorization of launches and irreversible steps, and genuine trade-offs. With it off, the text
- * is the conversational one it was, and in both the DONE sentence names the project. The mode is
- * part of the rendered text and therefore of `buildCoordinatorDeliveryContextKey`, so flipping the
- * switch re-delivers the instructions on the next turn. The authenticated channel is useful
- * provenance, but is not by itself proof that a human rather than a credential holder is present.
+ * authorization of launches and irreversible steps, and genuine trade-offs — and the DONE sentence
+ * names the project. There is one text: every project is Automatic (owner, 2026-12-04;
+ * docs/all-projects-automatic-design.md §2), and the conversational text a project with its
+ * Automatic switch off was given went with the switch. The text is part of
+ * `buildCoordinatorDeliveryContextKey`, so a coordinator that was opened with the other one is sent
+ * this one on its next turn. The authenticated channel is useful provenance, but is not by itself
+ * proof that a human rather than a credential holder is present.
  *
  * Unit T6 took two claims out of it. This used to say `project_update` was for the acceptance
  * criteria and for recording `status = DONE`, and both are routed to owner review: the criteria
@@ -91,14 +92,12 @@ const READ_FIRST_FROM_DIGEST =
  *
  * The paragraph asking for a `modelHint` on every task is there only while the project owner has
  * smart model selection on (`modelRouting`, common/model-routing-switch.ts): off, the feature is
- * as if it did not exist. Like the Automatic switch it is part of the rendered text, and so of the
- * delivery context key — every reader passes the same owner's switch, so turning it on or off
+ * as if it did not exist. It is part of the rendered text, and so of the delivery context key — every reader passes the same owner's switch, so turning it on or off
  * re-delivers the instructions on the coordinator's next turn, and an opening rendered under the
  * other value is not current (`coordinatorOpeningIsCurrent`). Absent is off.
  */
 function renderCoordinatorInstructions(
   projectIdentity: string,
-  coordinatorEnabled: boolean,
   modelRouting: boolean,
   readFirst: string = READ_FIRST,
 ): string {
@@ -107,18 +106,14 @@ function renderCoordinatorInstructions(
     + 'This session is for following the project’s progress and coordinating its tasks, not for doing their work '
     + 'yourself — the implementation is left to each task’s own session.\n\n'
     + readFirst
-    + (coordinatorEnabled
-      ? 'This project has Automatic on: the account owner has authorized it to move forward by itself. Tasks set to '
-        + 'auto-run are started by Orbit itself; when the project has an integration branch of its own, work on that '
-        + 'branch is offered for promotion only when every criterion is satisfied and derivedDone.withheld contains '
-        + 'only CRITERION_UNLANDED, or when you explicitly request it with integration_request_promotion '
-        + '{ projectId, reason }. Give a nonblank reason of at most 2000 characters; a request is consumed only '
-        + 'when a candidate is created. A clean candidate is merged into main by the platform itself; anything '
-        + 'on a task that needs you is delivered to this session as a message. Moving forward rests on your own '
-        + 'judgment, not on asking the account owner one question at a time — which kinds of matter do need the account '
-        + 'owner is written below.\n\n'
-      : 'Progress comes from talking with people: say clearly where things stand, ask what needs asking, agree on the '
-        + 'next step, then act. No automatic loop decides for you when to act.\n\n')
+    + 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
+    + 'Orbit itself; when the project has an integration branch of its own, work on that branch is offered for '
+    + 'promotion only when every criterion is satisfied and derivedDone.withheld contains only CRITERION_UNLANDED, or '
+    + 'when you explicitly request it with integration_request_promotion { projectId, reason }. Give a nonblank '
+    + 'reason of at most 2000 characters; a request is consumed only when a candidate is created. A clean candidate '
+    + 'is merged into main by the platform itself; anything on a task that needs you is delivered to this session as '
+    + 'a message. Moving forward rests on your own judgment, not on asking the account owner one question at a time '
+    + '— which kinds of matter do need the account owner is written below.\n\n'
     + 'When it is time to act, you have tools: project_update changes this project’s title, goal and instructions; '
     + 'task_create, task_update and task_start manage its tasks.\n\n'
     + 'When you split the work into tasks, a task’s acceptance criteria may only require what its own work and its '
@@ -186,53 +181,51 @@ function renderCoordinatorInstructions(
     + 'stand. The words are for whoever judges the work, so words that no longer describe it hold nothing up: this '
     + 'project can be recorded DONE against a sentence nobody met. When the words and the work part, file the change. '
     + 'When this project is finished and Orbit cannot prove it, ask with project_request_done.\n\n'
-    + (coordinatorEnabled
-      ? 'This project has Automatic on, so whether a task is done is yours to judge, not something the account owner '
-        + 'confirms card by card: the platform judges EXECUTABLE and VERIFICATION by itself; for EVIDENCE_JUDGMENT you '
-        + 'read the evidence and decide CONFIRM or SEND_BACK with task_evidence_decide, and a SEND_BACK says what the '
-        + 'next revision has to prove. Do not declare OWNER_CONFIRMED on a task unless the project criterion it serves '
-        + 'itself says the account owner confirms it (its verificationMethod starts with OWNER_CONFIRMED).\n\n'
-        + 'Once a task under this project is DONE, the platform lands it on the project’s integration line; when a '
-        + 'landing’s check fails, times out or errors, an integration open item is delivered here. By then the task '
-        + 'itself is finished, and task_start does not queue the landing again: when you are sure a rerun will come out '
-        + 'differently (the baseline was repaired, the integration machinery failed), queue it once more with '
-        + 'integration_retry and a reason. A check that timed out takes about as long again and stops at the same limit: '
-        + 'rerun it only when you can name why the next run will be shorter, and otherwise ask the account owner with '
-        + 'ask_owner (raise the check’s time limit, change the merge-check command, or file a fix task for the slow part). '
-        + 'A problem in the delivery itself is sent back for rework with '
-        + 'task_reopen; when a separate code fix is needed, use task_create and attach it to the open item with '
-        + 'fixesOpenItemId; do not use a task that has already ended as the place for a new fix. '
-        + 'A delivery that changed files its declaration did not mention, that git refused to merge, or whose task kept '
-        + 'a completion criterion Orbit questioned with a written reason, is also delivered here, as a delivery-review '
-        + 'open item: compare the task’s declaration, the criterion it serves and the actual changes or evidence, then '
-        + 'accept it (open_item_resolve, with your reason), send it back (task_reopen), or supersede it (cancel it, '
-        + 'then task_create with supersedesTaskId). '
-        + 'Whether such a landing goes ahead is yours to judge, not a question for the account owner; the platform reruns '
-        + 'nothing by itself. Once you take up an open item it stays yours, '
-        + 'and the platform does not hand it to the account owner because time ran out; only when this session has not '
-        + 'taken it up (it is stuck, down or ended) for longer than the project’s exceptionEscalationSeconds does it go '
-        + 'to the account owner. After a fix task attached to an open item lands, the platform delivers the item again, '
-        + 'for you to check whether the original task’s work is live and then close it (open_item_resolve) or requeue '
-        + 'it (integration_retry). '
-        + 'When the check on merging the project branch into main is red (that open item has no task), '
-        + 'use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is '
-        + 'still confirmed by the account owner or the Automatic setting. '
-        + 'For a code problem, file a fix task with fixesOpenItemId set to that open item; use integration_retry only for '
-        + 'an environment or one-off problem. '
-        + 'When the merge-check command or its time limit has to change, or there is another trade-off only the account '
-        + 'owner can decide, ask with ask_owner, giving at least two options and the reason in the recommended one; anything that '
-        + 'needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays '
-        + 'with you. '
-        + 'Only what the account owner must handle in person (their device, account or keys) is handed to the account '
-        + 'owner with open_item_hand_over, with an explanation. '
-        + 'After a requeue or rerun the item shows as being handled, and only when the result is in is it marked handled '
-        + '(HANDLED) or superseded by a new failure.\n\n'
-        + 'Only three kinds of matter need the account owner: changing or confirming the acceptance criteria; authorizing '
-        + 'a launch or an irreversible step in advance; and a trade-off that truly needs the account owner’s decision. '
-        + 'Send each decision as a question with ask_owner, each with the default you recommend; where you can move '
-        + 'forward on the default, move forward on it rather than stopping to wait. '
-        + 'A change to the criteria is the exception: file it with project_update, and its card is the question.\n\n'
-      : '')
+    + 'Whether a task is done is yours to judge, not something the account owner '
+    + 'confirms card by card: the platform judges EXECUTABLE and VERIFICATION by itself; for EVIDENCE_JUDGMENT you '
+    + 'read the evidence and decide CONFIRM or SEND_BACK with task_evidence_decide, and a SEND_BACK says what the '
+    + 'next revision has to prove. Do not declare OWNER_CONFIRMED on a task unless the project criterion it serves '
+    + 'itself says the account owner confirms it (its verificationMethod starts with OWNER_CONFIRMED).\n\n'
+    + 'Once a task under this project is DONE, the platform lands it on the project’s integration line; when a '
+    + 'landing’s check fails, times out or errors, an integration open item is delivered here. By then the task '
+    + 'itself is finished, and task_start does not queue the landing again: when you are sure a rerun will come out '
+    + 'differently (the baseline was repaired, the integration machinery failed), queue it once more with '
+    + 'integration_retry and a reason. A check that timed out takes about as long again and stops at the same limit: '
+    + 'rerun it only when you can name why the next run will be shorter, and otherwise ask the account owner with '
+    + 'ask_owner (raise the check’s time limit, change the merge-check command, or file a fix task for the slow part). '
+    + 'A problem in the delivery itself is sent back for rework with '
+    + 'task_reopen; when a separate code fix is needed, use task_create and attach it to the open item with '
+    + 'fixesOpenItemId; do not use a task that has already ended as the place for a new fix. '
+    + 'A delivery that changed files its declaration did not mention, that git refused to merge, or whose task kept '
+    + 'a completion criterion Orbit questioned with a written reason, is also delivered here, as a delivery-review '
+    + 'open item: compare the task’s declaration, the criterion it serves and the actual changes or evidence, then '
+    + 'accept it (open_item_resolve, with your reason), send it back (task_reopen), or supersede it (cancel it, '
+    + 'then task_create with supersedesTaskId). '
+    + 'Whether such a landing goes ahead is yours to judge, not a question for the account owner; the platform reruns '
+    + 'nothing by itself. Once you take up an open item it stays yours, '
+    + 'and the platform does not hand it to the account owner because time ran out; only when this session has not '
+    + 'taken it up (it is stuck, down or ended) for longer than the project’s exceptionEscalationSeconds does it go '
+    + 'to the account owner. After a fix task attached to an open item lands, the platform delivers the item again, '
+    + 'for you to check whether the original task’s work is live and then close it (open_item_resolve) or requeue '
+    + 'it (integration_retry). '
+    + 'When the check on merging the project branch into main is red (that open item has no task), '
+    + 'use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is '
+    + 'still confirmed by the account owner or by Orbit. '
+    + 'For a code problem, file a fix task with fixesOpenItemId set to that open item; use integration_retry only for '
+    + 'an environment or one-off problem. '
+    + 'When the merge-check command or its time limit has to change, or there is another trade-off only the account '
+    + 'owner can decide, ask with ask_owner, giving at least two options and the reason in the recommended one; anything that '
+    + 'needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays '
+    + 'with you. '
+    + 'Only what the account owner must handle in person (their device, account or keys) is handed to the account '
+    + 'owner with open_item_hand_over, with an explanation. '
+    + 'After a requeue or rerun the item shows as being handled, and only when the result is in is it marked handled '
+    + '(HANDLED) or superseded by a new failure.\n\n'
+    + 'Only three kinds of matter need the account owner: changing or confirming the acceptance criteria; authorizing '
+    + 'a launch or an irreversible step in advance; and a trade-off that truly needs the account owner’s decision. '
+    + 'Send each decision as a question with ask_owner, each with the default you recommend; where you can move '
+    + 'forward on the default, move forward on it rather than stopping to wait. '
+    + 'A change to the criteria is the exception: file it with project_update, and its card is the question.\n\n'
     + 'Do not go looking for tools you were not given: listing or deleting projects, opening another coordinator '
     + 'session and directing a runner directly are not in your hands.'
   );
@@ -241,13 +234,11 @@ function renderCoordinatorInstructions(
 export function buildCoordinatorInstructions(
   title: string,
   projectId: string,
-  coordinatorEnabled: boolean,
   modelRouting = false,
   successor = false,
 ): string {
   return renderCoordinatorInstructions(
     `project “${title}” (id: ${uuidToBase62(projectId)})`,
-    coordinatorEnabled,
     modelRouting,
     successor ? READ_FIRST_FROM_DIGEST : READ_FIRST,
   );
@@ -324,18 +315,17 @@ export function buildChildCoordinatorPrompt(
 /** The repeatable delivery form carries only server-derived identity, never agent-written title. */
 export function buildCoordinatorDeliveryInstructions(
   projectId: string,
-  coordinatorEnabled: boolean,
   modelRouting = false,
 ): string {
-  return renderCoordinatorInstructions(`the project (id: ${uuidToBase62(projectId)})`, coordinatorEnabled, modelRouting);
+  return renderCoordinatorInstructions(`the project (id: ${uuidToBase62(projectId)})`, modelRouting);
 }
 
 /**
  * Identity of one coordinator context inside one live engine context.
  *
  * Binding the exact rendered instructions means an instruction edit automatically invalidates an
- * old acknowledgement — and so does flipping the project's Automatic switch or its owner's smart
- * model selection, since the text depends on both. The lease generation invalidates it on process
+ * old acknowledgement — and so does flipping its owner's smart model selection, since the text
+ * depends on it. The lease generation invalidates it on process
  * restart, and the durable compaction event seq invalidates it when the provider drops history
  * without restarting.
  */
@@ -343,7 +333,6 @@ export function buildCoordinatorDeliveryContextKey(
   projectId: string,
   leaseGeneration: string,
   contextEpoch: number,
-  coordinatorEnabled: boolean,
   modelRouting = false,
 ): string {
   return createHash('sha256')
@@ -352,7 +341,7 @@ export function buildCoordinatorDeliveryContextKey(
       projectId,
       leaseGeneration,
       String(contextEpoch),
-      buildCoordinatorDeliveryInstructions(projectId, coordinatorEnabled, modelRouting),
+      buildCoordinatorDeliveryInstructions(projectId, modelRouting),
     ].join('\0'))
     .digest('hex');
 }
@@ -375,12 +364,11 @@ export interface CoordinatorOpeningHandoff {
 export function buildCoordinatorOpening(
   title: string,
   projectId: string,
-  coordinatorEnabled: boolean,
   modelRouting = false,
   handoff?: CoordinatorOpeningHandoff | null,
 ): string {
-  if (!handoff) return buildCoordinatorInstructions(title, projectId, coordinatorEnabled, modelRouting);
-  const instructions = buildCoordinatorInstructions(title, projectId, coordinatorEnabled, modelRouting, true);
+  if (!handoff) return buildCoordinatorInstructions(title, projectId, modelRouting);
+  const instructions = buildCoordinatorInstructions(title, projectId, modelRouting, true);
   return [instructions, handoff.digest, ...(handoff.note ? [renderHandoffNote(handoff.note)] : [])].join('\n\n');
 }
 
@@ -423,16 +411,16 @@ export function hasCoordinatorOpening(prompt: string, projectId: string): boolea
  * The opening is rendered once, when the session is created, and on the initial turn it stands in
  * for the delivery block that the turn's context key says was delivered. That holds only while its
  * body — everything after the identity line, the one part a title changes — is the current
- * rendering: an opening written before the Automatic switch or the owner's smart model selection
- * flipped is not that context.
+ * rendering: an opening written before the owner's smart model selection flipped, or with the
+ * instructions a project with its Automatic switch off was given before every project was Automatic,
+ * is not that context.
  */
 export function coordinatorOpeningIsCurrent(
   prompt: string,
   projectId: string,
-  coordinatorEnabled: boolean,
   modelRouting = false,
 ): boolean {
-  const delivered = buildCoordinatorDeliveryInstructions(projectId, coordinatorEnabled, modelRouting);
+  const delivered = buildCoordinatorDeliveryInstructions(projectId, modelRouting);
   // The body either side of the read-first paragraph: a successor's opening says that paragraph
   // differently (it reports from its digest), and is current all the same.
   const readFirst = delivered.indexOf(READ_FIRST);
@@ -447,10 +435,9 @@ export function coordinatorOpeningIsCurrent(
 export function wrapCoordinatorDeliveryContext(
   content: string | undefined,
   projectId: string,
-  coordinatorEnabled: boolean,
   modelRouting = false,
 ): string {
-  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, coordinatorEnabled, modelRouting);
+  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, modelRouting);
   // This deliberately remains user-level context, matching the project-page opening. Project
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   return (
@@ -464,7 +451,7 @@ export function appendCoordinatorDeliveryContext(
   content: string | undefined,
   sessionPrompt: string,
   titleBeforeProjectManagement: string | null | undefined,
-  project: { id: string; coordinatorEnabled: boolean } | null | undefined,
+  project: { id: string } | null | undefined,
   modelRouting = false,
 ): string | undefined {
   if (
@@ -477,5 +464,5 @@ export function appendCoordinatorDeliveryContext(
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   // The stored ConversationTurn remains exactly what the person typed; this expansion is the same
   // delivery-time pattern used for #references and pending list events.
-  return wrapCoordinatorDeliveryContext(content, project.id, project.coordinatorEnabled, modelRouting);
+  return wrapCoordinatorDeliveryContext(content, project.id, modelRouting);
 }

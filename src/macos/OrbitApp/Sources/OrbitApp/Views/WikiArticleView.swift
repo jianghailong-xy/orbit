@@ -78,42 +78,137 @@ struct WikiContentsRows: View {
     /// What of the plan waits on the owner (`WikiPlanLogic.pending`).
     var planPending = 0
     /// The Mac's column, drawn as the web's contents column (32 pt rows, grey line icons, the brand tint on the row on
-    /// show) with its Activity row — red dot and count — after the Plan, and the categories' heads and rows on the web's
-    /// lines (`MacContentsColumnRow`). The phone's sheet and the iPad's column keep theirs.
+    /// show) with its Activity row — maintenance alarm dot and amber waiting count — after the Plan. The phone's sheet
+    /// and the iPad's column keep theirs.
     var macColumn = false
+    var activityLit = false
+    var activityAlarm: WikiStatusPart.Tone? = nil
+    var activityAlarmHelp = ""
     var activityWaiting = 0
+    var activeDocSection: (slug: String, key: String)? = nil
     var openActivity: () -> Void = {}
     let pick: (WikiContentsPick) -> Void
 
     var body: some View {
-        Section {
-            row(WikiArticleCopy.home, glyph: "house", lit: at == .home) { pick(.home) }
-            row(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse) { pick(.browse) }
-            row(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index) { pick(.index) }
-            planRow
-            #if os(macOS)
-            if macColumn { activityRow }
-            #endif
+        #if os(macOS)
+        if macColumn {
+            macBody
+        } else {
+            phoneBody
         }
-        if !docGroups.isEmpty {
-            WikiDocContentsRows(groups: docGroups, open: openDoc) { destination in pick(destination) }
-        }
-        // The topic articles' groups, before a plan is confirmed; the screen passes none after.
-        ForEach(groups) { group in
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
+        Group {
             Section {
-                // The category's name as the section's first row: a plain list pins its
-                // headers, and on iOS 26 a pinned header has no backing.
-                Text(group.title)
-                    .font(.orbitSubtext.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .listRowSeparator(.hidden)
-                    .modifier(MacContentsColumnRow(on: macColumn, head: true))
-                ForEach(group.topics) { topic in
-                    topicRow(topic)
+                row(WikiArticleCopy.home, glyph: "house", lit: at == .home) { pick(.home) }
+                row(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse) { pick(.browse) }
+                row(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index) { pick(.index) }
+                planRow
+            }
+            if !docGroups.isEmpty {
+                WikiDocContentsRows(groups: docGroups, open: openDoc) { destination in pick(destination) }
+            }
+            // The topic articles' groups, before a plan is confirmed; the screen passes none after.
+            ForEach(groups) { group in
+                Section {
+                    // The category's name as the section's first row: a plain list pins its
+                    // headers, and on iOS 26 a pinned header has no backing.
+                    Text(group.title)
+                        .font(.orbitSubtext.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                    ForEach(group.topics) { topic in
+                        topicRow(topic)
+                    }
                 }
             }
         }
     }
+
+    #if os(macOS)
+    private var macBody: some View {
+        Group {
+            webRow(WikiArticleCopy.home, glyph: "house", lit: at == .home, count: 0, alarm: nil) { pick(.home) }
+            webRow(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse, count: 0, alarm: nil) { pick(.browse) }
+            webRow(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index, count: 0, alarm: nil) { pick(.index) }
+            webRow(WikiDocCopy.plan, glyph: "list.bullet.rectangle", lit: at == .plan, count: planPending, alarm: nil) { pick(.plan) }
+            activityRow
+            Rectangle()
+                .fill(OrbitTokens.Palette.borderSubtle)
+                .frame(height: 1)
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            if !docGroups.isEmpty {
+                WikiDocContentsRows(groups: docGroups, open: openDoc, macColumn: true, activeSection: activeDocSection) { destination in
+                    pick(destination)
+                }
+            }
+            ForEach(groups) { group in
+                macTopicGroup(group)
+            }
+        }
+    }
+
+    private func macTopicGroup(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(group.title)
+                .font(.orbitLabel.weight(.semibold))
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 8)
+                .padding(.top, 14)
+                .padding(.bottom, 3)
+            ForEach(group.topics) { topic in
+                macTopicRow(topic)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func macTopicRow(_ topic: WikiArticleLogic.DirectoryTopic) -> some View {
+        let open: Int? = {
+            if case .article(let slug, let part)? = at, slug == topic.slug { return part }
+            return nil
+        }()
+        MacWikiTocButton(active: open == 0) {
+            pick(.article(topic: topic.slug, part: 0))
+        } label: {
+            HStack(spacing: 6) {
+                Text(topic.title)
+                    .font(.orbitWikiTocLabel.weight(open != nil ? .semibold : .regular))
+                    .foregroundStyle(open == 0 ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let count = topic.count {
+                    Text(WikiArticleCopy.count(count))
+                        .font(.orbitLabel.monospacedDigit())
+                        .foregroundStyle(open == 0 ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                }
+                if open != nil && !topic.parts.isEmpty {
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevronFine)
+                        .foregroundStyle(OrbitTokens.Palette.text4)
+                }
+            }
+        }
+        if let open {
+            ForEach(topic.parts) { part in
+                let subActive = part.part == open
+                MacWikiTocButton(active: subActive, height: 28, leadingPadding: 26, trailingPadding: 8) {
+                    pick(.article(topic: topic.slug, part: part.part))
+                } label: {
+                    Text(part.title)
+                        .font(.orbitWikiTocSub.weight(subActive ? .semibold : .regular))
+                        .foregroundStyle(subActive ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+    #endif
 
     /// The document whose page is on show.
     private var openDoc: String? {
@@ -126,7 +221,7 @@ struct WikiContentsRows: View {
         #if os(macOS)
         if macColumn {
             return AnyView(webRow(WikiDocCopy.plan, glyph: "list.bullet.rectangle", lit: at == .plan,
-                                  count: planPending, dot: false) { pick(.plan) })
+                                  count: planPending, alarm: nil) { pick(.plan) })
         }
         #endif
         return AnyView(phonePlanRow)
@@ -203,53 +298,46 @@ struct WikiContentsRows: View {
 
     private func row(_ title: String, glyph: String, lit: Bool, _ action: @escaping () -> Void) -> AnyView {
         #if os(macOS)
-        if macColumn { return AnyView(webRow(title, glyph: glyph, lit: lit, count: 0, dot: false, action)) }
+        if macColumn { return AnyView(webRow(title, glyph: glyph, lit: lit, count: 0, alarm: nil, action)) }
         #endif
         return AnyView(phoneRow(title, glyph: glyph, lit: lit, action: action))
     }
 
     #if os(macOS)
     private var activityRow: some View {
-        webRow(WikiCopy.activity, glyph: "clock.arrow.circlepath", lit: false, count: activityWaiting,
-               dot: activityWaiting > 0, openActivity)
+        webRow(WikiCopy.activity, glyph: "clock.arrow.circlepath", lit: activityLit, count: activityWaiting,
+               alarm: activityAlarm, alarmHelp: activityAlarmHelp, openActivity)
     }
 
-    /// A row of the web's contents column (`.wk-toc-item`): 32 pt tall, 14 pt, a 16 pt grey line icon, the brand
-    /// tint and the brand colour while lit, an amber count pill on the right and a red dot before it for Activity.
-    private func webRow(_ title: String, glyph: String, lit: Bool, count: Int, dot: Bool,
-                        _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+    /// A row of the web's contents column (`.wk-toc-item`): 32 pt tall, 13.5 pt, a 15 pt grey line icon, the brand
+    /// tint and the brand colour while lit, an amber count pill on the right and an optional maintenance health alarm dot.
+    private func webRow(_ title: String, glyph: String, lit: Bool, count: Int, alarm: WikiStatusPart.Tone?,
+                        alarmHelp: String = "", _ action: @escaping () -> Void) -> some View {
+        MacWikiTocButton(active: lit) {
+            action()
+        } label: {
+            HStack(spacing: 9) {
                 Image(systemName: glyph)
-                    .font(.orbitSidebarIcon)
+                    .font(.orbitWikiTocIcon)
                     .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
-                    .frame(width: 20)
+                    .frame(width: 18)
                 Text(title)
-                    .font(.orbitSidebarLabel)
+                    .font(.orbitWikiTocLabel.weight(lit ? .semibold : .regular))
                     .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
-                Spacer(minLength: 0)
-                if dot {
-                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let alarm, alarm == .error || alarm == .warn {
+                    Circle()
+                        .fill(alarm == .error ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.warningSolid)
+                        .frame(width: 7, height: 7)
+                        .help(alarmHelp)
                 }
                 if count > 0 {
-                    Text("\(count)")
-                        .font(.orbitLabel.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(OrbitTokens.Palette.warningSolid)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(OrbitTokens.Palette.warningSolid.opacity(0.14), in: Capsule())
+                    MacWikiCountPill(count: count)
+                        .help(WikiCopy.waitingOnYou(count))
                 }
             }
-            .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-            .frame(height: MacContentsColumnRow.rowHeight)
-            .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
-                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 0, leading: OrbitTokens.Space.sidebarInset, bottom: 0, trailing: OrbitTokens.Space.sidebarInset))
     }
     #endif
 
@@ -344,6 +432,14 @@ struct WikiArticlePage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiArticlePage(article: article, entries: entries, detail: detail, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             ForEach(WikiArticleLogic.Section.allCases, id: \.self) { section in
                 self.section(section)
@@ -760,8 +856,16 @@ struct WikiBrowsePage: View {
     @State private var all: Set<String> = []
 
     var body: some View {
+        #if os(macOS)
+        MacWikiArticlesBrowsePage(categories: categories, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         let totals = WikiArticleLogic.browseTotals(categories)
-        List {
+        return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(WikiArticleCopy.browse)
@@ -895,6 +999,14 @@ struct WikiIndexPage: View {
     var actions = WikiArticleActions()
 
     var body: some View {
+        #if os(macOS)
+        MacWikiArticlesIndexPage(groups: groups, count: count, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {

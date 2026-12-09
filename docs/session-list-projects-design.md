@@ -20,7 +20,8 @@
 | `TASK` | `s.task_id → task.project_id` |
 | `CONTEXT`（@ 任务发起的对话） | `s.context_task_id → task.project_id` |
 | `JUDGMENT`（coordinator 的一次性判断会话） | `project_coordinator_wake.session_id`，`status = 'SESSION_OPENED'` |
-| `CHILD` | 自己不属于任何项目、但根会话（`root_session_id`）属于某个项目的子会话，跟根会话走 |
+
+- **不再通过 `root_session_id` 继承项目（owner 2026-12-08）**：原表格中的 `CHILD` 角色已移除。由项目会话（含 coordinator）通过 `session_create` 创建的新会话不属于原项目，保留为普通顶层会话，不进入原项目右侧栏，也不随已完成项目的批量 Complete 一起归档。类型定义里暂保留 `'CHILD'` 以兼容老服务端。
 
 - 一个会话同时命中多条时按表格顺序取第一条（正常不会发生：coordinator 不执行任务，`task_id` 和 `context_task_id` 有 CHECK 互斥）。
 - 被 `/coordinator/replace` 换掉的旧 coordinator 认不回来（项目不再指向它），它留在 Completed 里平铺。本期不处理。

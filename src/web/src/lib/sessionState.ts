@@ -322,6 +322,13 @@ export function sessionLifecycleStateOf(
   return 'OPEN';
 }
 
+/** Whether a list in `view` lists a session in `state`: All is Open and Completed together, never Trash. */
+export const listedInView = (state: SessionLifecycleState, view: string): boolean =>
+  view === 'all' ? state !== 'TRASH' : state.toLowerCase() === view;
+
+/** All is drawn as Open is: Pinned first, Needs you and Working above the days, every folder. */
+export const drawnAsOpen = (view: string): boolean => view === 'open' || view === 'all';
+
 export const sessionLifecycleLabel = (state: SessionLifecycleState): string =>
   state === 'COMPLETED' ? 'Completed' : state === 'TRASH' ? 'Trash' : 'Open';
 

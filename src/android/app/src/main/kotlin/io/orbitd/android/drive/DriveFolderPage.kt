@@ -59,6 +59,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /**
  * A folder of Drive (board 04-android frames 2, 3, 5, 7 and 13; docs/mocks/drive-mac-android-files-native ⑤-⑦): full-width Material
@@ -126,7 +128,12 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
     var movingSelected by remember { mutableStateOf<List<DriveEntry>?>(null) }
     val selecting = store.selecting
     fun endSelect() { store.selecting = false; selected = emptySet() }
-    DisposableEffect(folderId) { onDispose { store.selecting = false } }
+    DisposableEffect(folderId) {
+        onDispose {
+            store.selecting = false
+            store.chat.commitShown(folderId ?: "root")
+        }
+    }
     BackHandler(selecting) { endSelect() }
     // The chat's sheet at its full height takes the screen, the bar with it (board frames 11, 12); so does the selection's own bar.
     LaunchedEffect(folderId, title) { store.chat.here = DriveChatHere(folderId, title) }
@@ -134,10 +141,10 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
         IconButton(onClick = { naming = true }, Modifier.testTag("drive-new-folder")) { Icon(painterResource(R.drawable.ic_folder_plus), DriveLogic.NEW_FOLDER) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-menu")) { Icon(painterResource(R.drawable.ic_more), "More") }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(DriveLogic.SELECT) }, modifier = Modifier.testTag("drive-select"),
                     onClick = { menu = false; selected = emptySet(); store.selecting = true })
-                HorizontalDivider()
+                OrbitMenuDivider()
                 Text(DriveLogic.SORT_BY, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DriveLogic.SortKey.entries.forEach { key ->
@@ -145,7 +152,7 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                         trailingIcon = if (store.sort.key == key) { { Text(if (store.sort.ascending) "↑" else "↓") } } else null,
                         onClick = { menu = false; store.sortBy(key) })
                 }
-                HorizontalDivider()
+                OrbitMenuDivider()
                 // Uploads only while something goes up, waits or failed, or a sync runs or left files behind.
                 if (uploads.any { it.state != DriveUploadState.DONE } || store.syncs.any { it.running || it.needsHandling })
                     DropdownMenuItem(text = { Text(DriveLogic.UPLOADS) }, onClick = { menu = false; uploadsSheet = true })
@@ -174,6 +181,11 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
 
     val list = rememberLazyListState()
     val entries = remember(listing, store.sort) { DriveLogic.sorted(listing?.entries.orEmpty(), store.sort) }
+    val markScope = folderId ?: "root"
+    val visibleMarkKeys = if (found != null || listing == null) emptyList() else store.chat.markedKeys(entries.map { it.id })
+    LaunchedEffect(markScope, visibleMarkKeys) {
+        if (visibleMarkKeys.isNotEmpty()) store.chat.shown(markScope, visibleMarkKeys)
+    }
     // A folder row's path, for what goes on in it: the root's rows are "/name"; a subfolder's once its path is read.
     val here = if (root) "/" else path
     fun pathOf(entry: DriveEntry): String? = if (!entry.isFolder) null else here?.let { (if (it == "/") "" else it.trimEnd('/')) + "/" + entry.name }

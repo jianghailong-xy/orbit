@@ -17,10 +17,10 @@ final class ProviderEnginesTests: XCTestCase {
     // MARK: engines
 
     func testListsEveryEngineOnceEachUnderItsCLIName() throws {
-        XCTAssertEqual(ProviderEngines.all, ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor"])
+        XCTAssertEqual(ProviderEngines.all, ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"])
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: ProviderEngines.names.map { ($0.engine, $0.name) }), [
             "claude": "Claude Code", "codex": "Codex", "kimi": "Kimi Code", "antigravity": "Antigravity CLI",
-            "opencode": "OpenCode", "dsh": "DeepSeek Harness", "cursor": "Cursor CLI",
+            "opencode": "OpenCode", "dsh": "DeepSeek Harness", "cursor": "Cursor CLI", "grok": "Grok Build",
         ])
         for engine in ProviderEngines.all { XCTAssertTrue(ProviderEngines.isEngine(engine)) }
         XCTAssertFalse(ProviderEngines.isEngine("deepseek-harness"))
@@ -36,7 +36,7 @@ final class ProviderEnginesTests: XCTestCase {
     // MARK: credentialEngines
 
     func testRunsASignInAPoolAndOpenCodeConfigOnTheirOwnEngineOnly() {
-        for engine in ["claude", "codex", "kimi", "antigravity"] {
+        for engine in ["claude", "codex", "kimi", "antigravity", "grok"] {
             XCTAssertEqual(ProviderEngines.credentialEngines(.login(engine: engine)), [engine])
         }
         XCTAssertEqual(ProviderEngines.credentialEngines(.pool(engine: "claude")), ["claude"])
@@ -53,6 +53,17 @@ final class ProviderEnginesTests: XCTestCase {
         XCTAssertEqual(ProviderEngines.credentialEngines(key("antigravity", "gemini",
                                                              "https://generativelanguage.googleapis.com")),
                        ["antigravity", "opencode"])
+        let xai = key("grok", "xai", "https://api.x.ai/v1")
+        XCTAssertEqual(ProviderEngines.credentialEngines(xai), ["grok", "codex", "opencode"])
+        XCTAssertEqual(ProviderEngines.defaultEngine(of: xai), "grok")
+        XCTAssertEqual(OpenCodeKeys.dialect("grok"), .openai)
+        XCTAssertEqual(AgentDefaults.defaultModel(for: "grok"), "default")
+        XCTAssertEqual(AgentDefaults.runtime(for: "grok"), "grok")
+        XCTAssertTrue(ProviderEngines.isLoginProvider("grok"))
+        XCTAssertEqual(ProviderEngines.engines(ofProvider: "grok", configured: []), ["grok"])
+        XCTAssertEqual(SessionProviderChoices.enginePreset["grok"], "xai")
+        XCTAssertEqual(SessionProviderChoices.runtimeSummary("grok"), "OpenAI-compatible")
+        XCTAssertEqual(LoginEngine.grok.displayName, "Grok Build")
     }
 
     func testAddsDeepSeekHarnessForADeepSeekKeyPresetOrCustomHostAlike() {

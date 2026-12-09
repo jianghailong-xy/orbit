@@ -368,6 +368,26 @@ describe('isUsageLimitErrorText', () => {
       true,
     );
   });
+  it('flags Antigravity individual quota and Gemini API-key 429 quota limits, not mid-paragraph quotes', () => {
+    const individual =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+    const apiKey429 =
+      'agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, ' +
+      'Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]';
+    expect(isUsageLimitErrorText(individual)).toBe(true);
+    expect(isUsageLimitErrorText('⚠ ' + individual)).toBe(true);
+    expect(isUsageLimitErrorText(apiKey429)).toBe(true);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + individual + '"',
+      ),
+    ).toBe(false);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + apiKey429 + '"',
+      ),
+    ).toBe(false);
+  });
 });
 
 // Verbatim from a Claude Code session on 2026-12-04: a limit on one model, not on the account.
@@ -379,6 +399,8 @@ describe('quotaLimitModel', () => {
   // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
   it('reads a model’s own limit as a spent quota and names the model', () => {
     expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    // A quote past the opening window is an ordinary reply.
+    expect(isUsageLimitErrorText(`The run stopped, and the last thing the CLI printed was: "${fableLimit}"`)).toBe(false);
     expect(quotaLimitModel(fableLimit)).toBe('Fable');
     expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
   });

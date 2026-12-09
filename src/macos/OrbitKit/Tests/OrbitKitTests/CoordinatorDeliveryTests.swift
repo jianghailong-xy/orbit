@@ -210,6 +210,8 @@ final class CoordinatorDeliveryTests: XCTestCase {
             (.init(kind: .mergedIntoMain, count: 1, deliveredAt: at), "Merged into main: 1 task"),
             (.init(kind: .criteriaApproved, deliveredAt: at), "Criteria proposal approved"),
             (.init(kind: .criteriaRejected, deliveredAt: at), "Criteria proposal rejected"),
+            (.init(kind: .nobodyHasThis, task: task, deliveredAt: at), "Nobody has this: Fix the claim"),
+            (.init(kind: .evidenceUndecided, task: task, deliveredAt: at), "Evidence still undecided: Fix the claim"),
         ]
         for (card, sentence) in cases {
             XCTAssertEqual(CoordinatorDeliveryCard.sentence(card), sentence, card.kind.rawValue)

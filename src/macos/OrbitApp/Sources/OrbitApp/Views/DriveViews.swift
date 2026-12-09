@@ -103,6 +103,13 @@ private struct DriveListColumn: View {
             // A row's details open: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
         }
+        .onChange(of: visibleMarkKeys, initial: true) { _, keys in
+            app.driveChat?.shown(in: markScope, keys: keys)
+        }
+        .onChange(of: model.folderID) { old, _ in
+            app.driveChat?.commitShown(in: old ?? "root")
+        }
+        .onDisappear { app.driveChat?.commitShown(in: markScope) }
         .overlay {
             if let error = model.loadError, model.listing == nil {
                 ContentUnavailableView("Couldn't read this folder", systemImage: "exclamationmark.triangle",
@@ -140,7 +147,13 @@ private struct DriveListColumn: View {
 
     private var selectedEntries: [DriveEntry] { model.rows.filter { model.selection.contains($0.id) } }
 
-    /// A row a Drive chat left a mark on: light green across the row, until it is opened (board drive-chat 02 ②).
+    private var markScope: String { model.folderID ?? "root" }
+
+    private var visibleMarkKeys: [String] {
+        model.searching ? [] : (app.driveChat?.markedKeys(for: model.rows.map(\.id)) ?? [])
+    }
+
+    /// A row a Drive chat left a mark on: light green across the row, shown once (board drive-chat 02 ②).
     private func marked(_ entry: DriveEntry) -> Bool {
         app.driveChat?.mark(entry.id) != nil && !model.selection.contains(entry.id)
     }
@@ -2299,6 +2312,271 @@ struct DriveStoragePane: View {
                 .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2).monospacedDigit()
         }
         .padding(.vertical, 12)
+    }
+}
+
+// MARK: - composer Drive picker popover (web parity: DriveFilePicker.tsx)
+
+/// Add from Drive: popover anchored to the composer's `+` button. Opens on the session's project
+/// folder when one exists (`DriveLogic.projectFolder`), browses or searches Drive, and inserts the
+/// picked `/home/orbit/Drive/…` paths into the composer without re-uploading.
+struct DrivePickerPopover: View {
+    @Environment(AppModel.self) private var app
+    let project: (id: String, title: String)?
+    let onClose: () -> Void
+    let onPick: ([String]) -> Void
+
+    @State private var trail: [DriveEntry] = []
+    @State private var entries: [DriveEntry] = []
+    @State private var picked: [String: String] = [:]
+    @State private var order: [String] = []
+    @State private var searchText = ""
+    @State private var found: [DriveEntry]?
+    @State private var loading = true
+    @State private var searchingPending = false
+    @State private var loadError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(DriveLogic.pickerTitle)
+                    .font(.orbitSubtext.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                    TextField(DriveLogic.searchPrompt, text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.orbitListSubtitle)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.orbitLabel)
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(OrbitTokens.Palette.borderSubtle))
+            }
+            .padding(12)
+
+            if !searching && !trail.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(trail.enumerated()), id: \.element.id) { index, crumb in
+                            if index > 0 {
+                                Text("›")
+                                    .font(.orbitLabel)
+                                    .foregroundStyle(OrbitTokens.Palette.text3)
+                            }
+                            let isCurrent = index == trail.count - 1
+                            Button(DriveLogic.folderTitle(crumb)) {
+                                Task { await jump(to: index) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.orbitLabel.weight(isCurrent ? .semibold : .regular))
+                            .foregroundStyle(isCurrent ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                            .disabled(isCurrent)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                }
+            }
+
+            Divider()
+
+            ZStack {
+                if let loadError {
+                    Text(loadError)
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if loading || (searching && searchingPending) {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if rows.isEmpty {
+                    Text(searching ? "Nothing matches." : "This folder is empty.")
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(rows) { entry in
+                                pickerRow(entry)
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+            }
+            .frame(height: 240)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(DriveLogic.pickerFoot)
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: onClose)
+                        .keyboardShortcut(.cancelAction)
+                    Button(DriveLogic.pickerAdd(order.count)) {
+                        onPick(order.compactMap { picked[$0] })
+                        onClose()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(order.isEmpty)
+                    .accessibilityIdentifier("drive-picker-add")
+                }
+            }
+            .padding(12)
+        }
+        .frame(width: 360)
+        .task { await start() }
+        .task(id: searchText) { await search() }
+        .accessibilityIdentifier("drive-picker-popover")
+    }
+
+    private var searching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var rows: [DriveEntry] { searching ? (found ?? []).filter(\.isFile) : entries }
+
+    private func pickerRow(_ entry: DriveEntry) -> some View {
+        let chosen = picked[entry.id] != nil
+        return Button {
+            if entry.isFolder {
+                Task { await open(entry) }
+            } else if chosen {
+                picked[entry.id] = nil
+                order.removeAll { $0 == entry.id }
+            } else {
+                picked[entry.id] = searching
+                    ? DriveLogic.agentPath(entryPath: entry.path, name: entry.name)
+                    : DriveLogic.agentPath(folders: trail.dropFirst().map(\.name), name: entry.name)
+                order.append(entry.id)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: chosen ? "checkmark" : DriveLogic.systemImage(entry))
+                    .font(.orbitListTitle)
+                    .foregroundStyle(chosen ? Color.accentColor : (entry.isFolder ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2))
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.name)
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if searching && entry.isFile {
+                        Text(DriveLogic.searchFolder(entry.folderPath))
+                            .font(.orbitMeta)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 8)
+                if entry.isFolder {
+                    Image(systemName: "chevron.right")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                } else {
+                    Text(DriveLogic.sizeColumn(entry, folderCount: nil))
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(chosen ? OrbitTokens.Palette.brandTint : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func start() async {
+        guard let model = app.drive else {
+            loading = false
+            return
+        }
+        do {
+            let root = try await model.read(folder: nil)
+            trail = [root.folder]
+            entries = DriveLogic.sorted(root.entries)
+            loadError = nil
+            loading = false
+            if let project, let folder = DriveLogic.projectFolder(root.entries, projectID: project.id, title: project.title) {
+                await open(folder)
+            }
+        } catch {
+            loadError = APIClient.failureReason(error)
+            loading = false
+        }
+    }
+
+    private func open(_ folder: DriveEntry) async {
+        guard let model = app.drive else { return }
+        loading = true
+        loadError = nil
+        defer { loading = false }
+        do {
+            let read = try await model.read(folder: folder.parentId == nil ? nil : folder.id)
+            searchText = ""
+            trail.append(read.folder)
+            entries = DriveLogic.sorted(read.entries)
+        } catch {
+            loadError = APIClient.failureReason(error)
+        }
+    }
+
+    private func jump(to index: Int) async {
+        guard let model = app.drive, trail.indices.contains(index) else { return }
+        let target = trail[index]
+        loading = true
+        loadError = nil
+        defer { loading = false }
+        do {
+            let read = try await model.read(folder: target.parentId == nil ? nil : target.id)
+            trail = Array(trail.prefix(index)) + [read.folder]
+            entries = DriveLogic.sorted(read.entries)
+        } catch {
+            loadError = APIClient.failureReason(error)
+        }
+    }
+
+    private func search() async {
+        let words = searchText.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty, let model = app.drive else {
+            found = nil
+            searchingPending = false
+            return
+        }
+        searchingPending = true
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        guard !Task.isCancelled else { return }
+        do {
+            found = try await model.search(words)
+            loadError = nil
+        } catch {
+            loadError = APIClient.failureReason(error)
+        }
+        searchingPending = false
     }
 }
 

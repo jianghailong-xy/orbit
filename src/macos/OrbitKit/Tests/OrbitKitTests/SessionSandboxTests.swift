@@ -4,10 +4,10 @@ import FoundationNetworking
 #endif
 @testable import OrbitKit
 
-private func captureData() throws -> Data {
+private func captureData(_ name: String = "sandboxPayloads") throws -> Data {
     var root = URL(fileURLWithPath: #filePath)
     for _ in 0..<5 { root.deleteLastPathComponent() }
-    let file = root.appendingPathComponent("web/src/test/sandboxPayloads.json")
+    let file = root.appendingPathComponent("web/src/test/\(name).json")
     return try Data(contentsOf: file)
 }
 
@@ -110,6 +110,51 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertTrue(deleted.deleted)
         let api = client()
         try await api.stopSandbox(data.stopReply.id)
+    }
+    /// A sandbox waiting for room (docs/sandbox-design.md §16.8), as a real apiserver answered it
+    /// (sandbox-queue-wire.pg.spec.ts): a smaller one running beside a queued wake.
+    func testQueuedRowSaysItsPlaceAndSinceWhen() throws {
+        struct Queue: Decodable { let listQueued, listRunningAndQueued: [SessionSandbox]; let stopWaitingReply: SessionSandbox }
+        let queue = try JSONDecoder().decode(Queue.self, from: captureData("sandboxQueuePayloads"))
+        let waiting = try XCTUnwrap(queue.listRunningAndQueued.first { $0.state == "QUEUED" })
+        let since = try XCTUnwrap(waiting.queuedAt.flatMap(RelativeTime.parse))
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "HH:mm"
+        XCTAssertEqual(waiting.stateLine(now: .now), "Queued")
+        XCTAssertEqual(waiting.timeLine(now: .now), "Waiting for room · position 2 · since \(format.string(from: since))")
+        XCTAssertTrue(waiting.transitioning)
+        XCTAssertEqual(queue.listQueued.compactMap(\.queuePosition).sorted(), [2, 3])
+        // Listed with the running one, ahead of anything settled.
+        let session = try XCTUnwrap(waiting.runsForSessionId)
+        XCTAssertEqual(SessionSandbox.ordered(queue.listRunningAndQueued, for: session).prefix(3).map(\.state), ["RUNNING", "QUEUED", "FAILED"])
+        // A create stopped while it waited is failed, with no place and no time.
+        XCTAssertEqual(queue.stopWaitingReply.stateLine(now: .now), "Failed")
+        XCTAssertNil(queue.stopWaitingReply.timeLine(now: .now))
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
+        XCTAssertTrue(band.contains("row.state == \"QUEUED\" { stopWaitingButton(row).layoutPriority(1) }"))
+        XCTAssertTrue(band.contains("Button(\"Stop waiting\") { Task { await stop(row) } }"))
+    }
+    func testFoldCountsQueuedApartFromRunning() throws {
+        struct Queue: Decodable { let listQueued, listRunningAndQueued: [SessionSandbox] }
+        let queue = try JSONDecoder().decode(Queue.self, from: captureData("sandboxQueuePayloads"))
+        let mixed = queue.listRunningAndQueued
+        let session = try XCTUnwrap(mixed.first { $0.state == "QUEUED" }?.runsForSessionId)
+        func fold(_ rows: [SessionSandbox]) throws -> BackgroundRowRule.Row {
+            try XCTUnwrap(SessionSandbox.fold(SessionSandbox.ordered(rows, for: session)))
+        }
+        XCTAssertEqual(try fold(mixed).countLine, "1 running · 1 queued")
+        XCTAssertEqual(try fold(mixed).countParts.map(\.text), ["1 running", "1 queued"])
+        XCTAssertEqual(try fold(mixed).accessibilityLabel, "Sandboxes, 1 running · 1 queued")
+        XCTAssertEqual(try fold(mixed.filter { $0.state != "RUNNING" }).countLine, "1 queued")
+        // Alone too, still marked as the running ones are.
+        let alone = try fold(mixed.filter { $0.state == "QUEUED" })
+        XCTAssertEqual(alone.countLine, "1 queued")
+        guard case .one(let item) = alone.name else { return XCTFail("Expected one name") }
+        XCTAssertEqual(item.mark, .running)
+        XCTAssertEqual(try fold(queue.listQueued).countLine, "2 queued")
     }
     func testNoRowOffersDelete() throws {
         var root = URL(fileURLWithPath: #filePath)

@@ -101,7 +101,8 @@ Module._load = function (request) {
       const images = { resolve: async () => { throw new Error('no registry in this spec'); } };
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
-      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
+      profile.sandbox.android = require(build + '/test-support/android-sandbox-profile.fixture.js').testAndroidProfile();
+      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet, readiness: { refusal: async () => null, androidRefusal: async () => null } });
       return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
@@ -232,6 +233,25 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
   const stopped = (id: string) => setState(id, `state = 'STOPPED', has_run = true, reserved_disk_gib = disk_gib, reserved_pods = 0, reserved_cpu = 0, reserved_memory_mib = 0, reserved_ephemeral_mib = 0, reserved_attachments = 0, stopped_at = now(), purge_at = now() + interval '30 days'`);
   const running = (id: string, minutesIn = 10) => setState(id, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '${minutesIn} minutes', stops_at = now() + interval '${120 - minutesIn} minutes', ttl_minutes = 120`);
 
+  await t.test('Android receipts, account list and Linux-only HTTP actions', async () => {
+    const body = { purpose: PURPOSE, kind: 'ANDROID', profile: 'api36-tablet' };
+    const reply = await ocall(on, ownerA, 'POST', '', body);
+    assert.equal(reply.status, 202, reply.text);
+    const { id, kind, profile, state } = reply.json;
+    assert.deepEqual([kind, profile, state], ['ANDROID', 'api36-tablet', 'STARTING']);
+    const list = await ocall(on, ownerA, 'GET', '');
+    assert.ok(list.text.includes('api36-tablet'));
+    for (const refused of [
+      await ocall(on, ownerA, 'POST', '/' + id + '/wake', {}),
+      await rcall(on, r1, 'POST', '', spelled(sAuto), { ...body, seed: 'checkout' }),
+      await rcall(on, r1, 'POST', '/' + id + '/seed/progress', spelled(sAuto)),
+      await rcall(on, r1, 'POST', '/' + id + '/seed/end', spelled(sAuto), { failure: null }),
+    ]) assert.deepEqual([refused.status, code(refused)], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED'], refused.text);
+    const fixed = await ocall(on, ownerA, 'POST', '', { ...body, cpu: 2 });
+    assert.deepEqual([fixed.status, code(fixed)], [400, 'ANDROID_PROFILE_FIXED']);
+    await park(toUuid(id));
+  });
+
   await t.test('1. switch off: every route 404s at both doors', async () => {
     const before = await count();
     for (const reply of [
@@ -352,9 +372,9 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal(bigger.status, 400, bigger.text);
     assert.equal(code(bigger), 'SANDBOX_MEMORY_FOLLOWS_CPU');
     assert.equal(bigger.json.message, 'Memory follows CPU at 4 GiB per core; set cpu instead.');
-    // The disk keeps its ceiling.
+    // Nor is disk: an older runner's diskGiB that is not what its cpu gives is refused, in those words.
     const disk = await rcall(on, r1, 'POST', '', undefined, { purpose: PURPOSE, diskGiB: 21 });
-    assert.deepEqual([disk.status, code(disk)], [409, 'SANDBOX_SIZE_OVER_CEILING'], disk.text);
+    assert.deepEqual([disk.status, code(disk), disk.json.message], [400, 'SANDBOX_DISK_FOLLOWS_CPU', 'Disk follows CPU at 10 GiB per core; set cpu instead.'], disk.text);
   });
 
   await t.test('6. another account gets 404 on every route, at both doors, and nothing of A\'s changes', async () => {
@@ -636,7 +656,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Nothing set: 16 cores, and the server's ratio beside it.
     const first = await acall(on, adminToken, 'GET');
-    assert.deepEqual([first.status, first.json], [200, { largestCpu: 16, memoryGiBPerCore: 4 }], first.text);
+    assert.deepEqual([first.status, first.json], [200, { largestCpu: 16, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], first.text);
     assert.deepEqual(await setting(), [], 'the default is no row');
     await admitted(16);
     await refused(16.5, '16 cores');
@@ -666,7 +686,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Lowered to 4: the next create and the next wake, in the server that has been running since case 1, are held to it.
     const lowered = await acall(on, adminToken, 'PUT', { largestCpu: 4 });
-    assert.deepEqual([lowered.status, lowered.json], [200, { largestCpu: 4, memoryGiBPerCore: 4 }], lowered.text);
+    assert.deepEqual([lowered.status, lowered.json], [200, { largestCpu: 4, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], lowered.text);
     assert.deepEqual(await setting(), [{ largest_cpu_millis: 4000, updated_by_id: admin.id }]);
     await admitted(4);
     await refused(4.5, '4 cores');
@@ -685,7 +705,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Raised to 32.
     const raised = await acall(on, adminToken, 'PUT', { largestCpu: 32 });
-    assert.deepEqual([raised.status, raised.json], [200, { largestCpu: 32, memoryGiBPerCore: 4 }], raised.text);
+    assert.deepEqual([raised.status, raised.json], [200, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], raised.text);
     await admitted(32);
     await refused(32.5, '32 cores');
 
@@ -695,7 +715,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     invalid.push(await acall(on, adminToken, 'PUT', {}));
     for (const reply of invalid) assert.equal(reply.status, 400, reply.text);
     assert.equal(invalid[2].json.message, 'The largest sandbox is a positive number of CPU cores in steps of 0.5, or empty for no limit.');
-    assert.deepEqual((await acall(on, adminToken, 'GET')).json, { largestCpu: 32, memoryGiBPerCore: 4 });
+    assert.deepEqual((await acall(on, adminToken, 'GET')).json, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10 });
     // Asking for what it is writes nothing: the row keeps its time.
     const [{ updated_at: writtenAt }] = (await sql.query(`SELECT updated_at FROM sandbox_deployment_setting`)).rows;
     await acall(on, adminToken, 'PUT', { largestCpu: 32 });
@@ -703,12 +723,12 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Cleared: no limit of Orbit's, so any cpu is admitted (whether the cluster has room is its quota's to say).
     const cleared = await acall(on, adminToken, 'PUT', { largestCpu: null });
-    assert.deepEqual([cleared.status, cleared.json], [200, { largestCpu: null, memoryGiBPerCore: 4 }], cleared.text);
+    assert.deepEqual([cleared.status, cleared.json], [200, { largestCpu: null, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], cleared.text);
     assert.deepEqual(await setting(), [{ largest_cpu_millis: null, updated_by_id: admin.id }]);
     await admitted(64);
     await admitted(500);
     const halfStep = await acall(on, adminToken, 'PUT', { largestCpu: 2.5 });
-    assert.deepEqual(halfStep.json, { largestCpu: 2.5, memoryGiBPerCore: 4 });
+    assert.deepEqual(halfStep.json, { largestCpu: 2.5, memoryGiBPerCore: 4, diskGiBPerCore: 10 });
     await admitted(2.5);
     await refused(3, '2.5 cores');
 

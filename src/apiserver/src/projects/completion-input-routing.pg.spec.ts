@@ -135,7 +135,6 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
         id: projectId,
         ownerId,
         title: 'N7 fact-driven completion',
-        coordinatorEnabled: true,
         coordinatorSessionId,
       },
     });

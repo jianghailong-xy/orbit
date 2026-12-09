@@ -17,6 +17,7 @@ import {
   FileTextOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
+  FolderOutlined,
   GlobalOutlined,
   LoadingOutlined,
   MessageFilled,
@@ -38,6 +39,7 @@ import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
+import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
   apiErrorRetryAt,
@@ -76,14 +78,14 @@ import {
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchSessionArtifactObjectUrl } from '../api';
+import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { saveUserFile } from '../lib/userFile';
+import { isRasterImage, saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -95,12 +97,18 @@ import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
-import { buildBatchGraph, describeShape, type BatchTaskInput } from '../lib/batchGraph';
+import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
 import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
-import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import {
+  FilePreviewBody,
+  previewFileKind,
+  savePreviewFile,
+  usePreviewFile,
+  type FilePreviewKind,
+} from './HtmlFileView';
 import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
@@ -124,8 +132,13 @@ import {
   type SubagentWakeSeen,
   SubagentWakesCtx,
 } from './SubagentCardEnd';
-import { OrbitEventLine } from './OrbitEventLine';
+import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
+import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { routeId } from '../lib/idCodec';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
+import { InlineLandingCard } from './InlineLandingCard';
+import { isLandingSubmitCandidateTool, parseLandingSubmitCandidateCall } from '../lib/landingPolicy';
 import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
 import { foldsAtLength, parseRunNotice, replyGist, type OrbitExchangeSummary } from '../lib/orbitExchangeFold';
@@ -158,7 +171,10 @@ import { CoordinatorDeliveryLine } from './CoordinatorDeliveryLine';
 import { coordinatorDeliverySentence } from '../lib/coordinatorDelivery';
 import { parseTaskStartCard } from '../lib/taskStartCard';
 import type { TaskStartCard as TaskStart } from '@orbit/shared';
+import type { ScheduledRunCard as ScheduledRunCardData } from '@orbit/shared';
 import { TaskStartCard } from './TaskStartCard';
+import { ScheduledRunCard } from './ScheduledRunCard';
+import { parseScheduledRunOpening } from '../lib/scheduledRunOpening';
 import { parseProjectStarted } from '../lib/projectStarted';
 import { ProjectStartedCard } from './ProjectStartedCard';
 import { parseSessionMessage, parseSessionMessageNarrower } from '../lib/sessionMessage';
@@ -177,6 +193,7 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
 } from '@orbit/shared';
 import { ReviewRequestedCard, SentBackByReviewerCard, YouConfirmedCard } from './ConfirmationReviewTurnCards';
 import {
@@ -185,6 +202,7 @@ import {
   RunNoticeTurnCard,
   RunQuestionTurnCard,
   SessionOpeningLine,
+  TaskFailureTurnCard,
 } from './OrbitTurnCards';
 import {
   parseEvidenceReview,
@@ -192,6 +210,7 @@ import {
   parseRunNotice as parseRunNoticeCard,
   parseRunQuestion,
   parseSessionOpening,
+  parseTaskFailure,
 } from '../lib/orbitTurnCards';
 import type { ExternalMessageFrom, SessionMessageCard as SessionMessage, SessionReplyCard as SessionReply } from '@orbit/shared';
 import { SessionMessageCard } from './SessionMessageCard';
@@ -201,8 +220,8 @@ import { SessionReplyCards } from './SessionReplyCard';
 // How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
 // cards that draw attachments need not import the transcript. Re-exported here because the pages
 // and tests import it with the transcript's other contexts.
-import { AttachmentResolverContext } from '../lib/attachmentResolver';
-export { AttachmentResolverContext };
+import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
+export { AttachmentFolderContext, AttachmentResolverContext };
 
 export const ArtifactResolverContext =
   createContext<((artifactPath: string) => Promise<string>) | null>(null);
@@ -380,6 +399,61 @@ export interface SandboxFixHelp {
 }
 export const SandboxFixCtx = createContext<SandboxFixHelp | null>(null);
 
+const NO_SESSION_SANDBOXES: ReadonlyMap<string, SandboxLiveStatus> = new Map();
+/** The session's live sandboxes by public id, used so a "Sandbox running" notice reflects when it stopped. */
+export const SessionSandboxesCtx = createContext<ReadonlyMap<string, SandboxLiveStatus>>(NO_SESSION_SANDBOXES);
+
+function OrbitWrittenNoticeLine({
+  text,
+  note,
+  seq,
+  ts,
+  undelivered,
+  steer,
+  queued,
+}: {
+  text: string;
+  note?: string;
+  seq?: number;
+  ts?: string;
+  undelivered?: boolean;
+  steer?: string;
+  queued?: ReactNode;
+}) {
+  const sandboxes = useContext(SessionSandboxesCtx);
+  const parsed = parseOrbitWrittenNotice(
+    text,
+    (iso) => {
+      const at = new Date(iso);
+      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+    },
+    sandboxes.size > 0
+      ? (id) => {
+          const direct = sandboxes.get(id);
+          if (direct) return direct;
+          const normalized = routeId(id);
+          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+        }
+      : undefined,
+  );
+  const fallbackName = parsed ? undefined : orbitWrittenName(text);
+  return (
+    <OrbitEventLine
+      note={note ? `${text}${note}` : text}
+      title={parsed?.title}
+      name={parsed ? parsed.summary : fallbackName}
+      tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
+      kind={parsed ? parsed.kind : 'orbit'}
+      facts={parsed?.facts}
+      seq={seq}
+      ts={ts}
+      undelivered={undelivered}
+      steer={steer}
+      queued={queued}
+    />
+  );
+}
+
 /** The action under the sandbox warning: the agent at work, the one that finished, or the button. */
 function SandboxFixAction({ seq }: { seq: number }) {
   const help = useContext(SandboxFixCtx);
@@ -448,7 +522,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -744,6 +818,9 @@ type TextNode = {
   // exact retry. Drawn as the task instead of a bubble, with `text` — the brief written for the
   // agent — folded inside it.
   taskStart?: TaskStart;
+  // A scheduled run's opening turn: the control plane's `<scheduled-run>` block, then the schedule's
+  // prompt (lib/scheduledRunOpening). Drawn as the run it starts, with `text` folded inside it.
+  scheduledRun?: ScheduledRunCardData;
   // The message telling the coordinator its project was started, when the control plane recorded
   // the facts beside the echo (`projectStarted`, lib/projectStarted). Nobody's message either.
   startedCard?: Started;
@@ -772,7 +849,12 @@ type TextNode = {
   evidenceSendBack?: EvidenceSendBackCard;
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
+  taskFailure?: TaskFailureCard;
   sessionOpening?: SessionOpeningCard;
+  /** Orbit wrote this turn (apiserver orbit-message.ts `orbitMessageOf`, stored on the echo; the queue's
+   *  `authoredByOrbit`): when nothing above draws it as a card or a line of its own, it is still nobody's
+   *  message, so it is the From Orbit line (OrbitEventLine), never the reader's bubble. */
+  authoredByOrbit?: true;
   // This message opens a turn, so the turn's head row (TurnHead) is drawn under it and over
   // whatever the turn goes on to write — with the `turn_end` that closed the turn once it has one.
   // Only a top-level message opens one: a steer joins the turn already running, and a message
@@ -848,6 +930,8 @@ type AutoRetryNode = {
   // The message a retry would re-send is the bubble directly above this card, so the card
   // needn't quote it back.
   afterUserMsg?: boolean;
+  /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
+  ts?: string;
 };
 /** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
  *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
@@ -1127,6 +1211,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.ownerAnswer
   && !node.coordinatorDelivery
   && !node.taskStart
+  && !node.scheduledRun
   && !node.startedCard
   && !node.reviewRequest
   && !node.reviewReturn
@@ -1135,6 +1220,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.evidenceSendBack
   && !node.runQuestion
   && !node.runNotice
+  && !node.taskFailure
   && !node.sessionOpening
   && !parseWatchWake(node.text)
   && !resolutionTurnLabel(node.text)
@@ -1143,13 +1229,23 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !parseBackgroundWake(node.note)
   && !parseSubagentFinished(node.note)
   && !parseWorkflowFinished(node.note)
-  && !orbitOnlyTurn(node);
+  && !orbitOnlyTurn(node)
+  && !orbitWrittenTurn(node);
 
 // A turn whose typed text is empty and whose recorded note holds Orbit's blocks, with nothing the
 // person attached: Orbit opened it, so it never draws as the person's bubble (OrbitEventLine).
 const orbitOnlyTurn = (node: TextNode): boolean =>
   node.text.trim() === ''
   && !!node.note?.trim()
+  && !node.images?.length
+  && !node.attachmentRefs?.length;
+
+// A turn Orbit wrote, words and all, that nothing the reader attached rides on: no card or line of its
+// own knows it, and it is still not the reader's message (owner 2026-12-05: a platform notice, a
+// sandbox's state, a file the reply could not attach — never on the reader's side).
+const orbitWrittenTurn = (node: TextNode): boolean =>
+  node.authoredByOrbit === true
+  && node.text.trim() !== ''
   && !node.images?.length
   && !node.attachmentRefs?.length;
 
@@ -1292,6 +1388,7 @@ function buildTranscript(
     seq: number,
     message: string,
     variant: AutoRetryVariant,
+    ts?: string,
   ) => {
     armTaskStartRetry(parentId);
     if (liveRetry) liveRetry.stale = true;
@@ -1302,7 +1399,7 @@ function buildTranscript(
     // `lastUserMessageText` would re-send, so it doesn't count as the message being above.
     const prev = list[list.length - 1];
     const afterUserMsg = prev?.kind === 'user' && !!prev.text.trim();
-    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg };
+    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg, ...(ts ? { ts } : {}) };
     list.push(liveRetry);
   };
   // The latest free-model failure still offering the next model.
@@ -1539,6 +1636,7 @@ function buildTranscript(
         const taskStartFromPayload = parseTaskStartCard(p);
         const retriedTaskStart = taskStartForRetry(parent, text);
         const taskStart = taskStartFromPayload ?? retriedTaskStart;
+        const scheduledRun = !parent && !taskStart ? parseScheduledRunOpening(p, text) ?? undefined : undefined;
         const startedCard = parseProjectStarted(p) ?? undefined;
         const sessionMessage = parseSessionMessage(p) ?? undefined;
         const externalSender = parseExternalSender(p.externalSender) ?? undefined;
@@ -1550,6 +1648,7 @@ function buildTranscript(
         const evidenceSendBack = parseEvidenceSendBack(p) ?? undefined;
         const runQuestion = parseRunQuestion(p) ?? undefined;
         const runNotice = parseRunNoticeCard(p) ?? undefined;
+        const taskFailure = parseTaskFailure(p) ?? undefined;
         const sessionOpening = parseSessionOpening(p) ?? undefined;
         const priorSteer = ev.turnId ? userByTurn.get(ev.turnId) : undefined;
         if (priorSteer?.steer && p.steer !== true) {
@@ -1588,6 +1687,7 @@ function buildTranscript(
             ownerAnswer,
             coordinatorDelivery,
             taskStart,
+            scheduledRun,
             startedCard,
             sessionMessage,
             externalSender,
@@ -1600,7 +1700,9 @@ function buildTranscript(
             evidenceSendBack,
             runQuestion,
             runNotice,
+            taskFailure,
             sessionOpening,
+            authoredByOrbit: p.authoredByOrbit === true || undefined,
             ts: ev.ts,
             images: imgs,
             attachmentRefs: refs,
@@ -1665,8 +1767,8 @@ function buildTranscript(
           // being unable to answer right now. Those two fix themselves: their card carries the
           // pending auto-retry rather than an action for the user. Everything else keeps the
           // bare error line — an API error we cannot place is one a re-send would reproduce.
-          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota');
-          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError');
+          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota', ev.ts);
+          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError', ev.ts);
           else if (isApiErrorText(text)) into(parent).push({ kind: 'error', seq: ev.seq, message: text });
           else {
             const siblings = into(parent);
@@ -1846,10 +1948,10 @@ function buildTranscript(
         else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg);
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry.
-        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota');
+        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota', ev.ts);
         // A provider too busy to answer is the same pause here as in a reply (Codex reports it as
         // the turn's error): the server has armed the re-send, so it earns the card that says so.
-        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError');
+        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError', ev.ts);
         else into(parent).push({ kind: 'error', seq: ev.seq, message: msg });
         break;
       }
@@ -2385,8 +2487,8 @@ function orbitTurnOf(
 ): Omit<OrbitExchangeSummary, 'seq' | 'lastSeq' | 'reply'> | null {
   if (node.kind !== 'user' || !node.turnHead || node.steer) return null;
   if (node.delivery === 'failed' || node.delivery === 'unconfirmed') return null;
-  if (node.itemCard || node.ownerAnswer || node.taskStart || node.startedCard) return null;
-  if (node.reviewRequest || node.reviewReturn) return null;
+  if (node.itemCard || node.ownerAnswer || node.taskStart || node.scheduledRun || node.startedCard) return null;
+  if (node.reviewRequest || node.reviewReturn || node.taskFailure) return null;
   const ts = node.ts;
   // Another session's message: a task's run reporting to its coordinator, folded under that task.
   // The agent's answer under it says what it did; anything the owner must decide comes as a card.
@@ -2613,6 +2715,7 @@ function isGroupableTool(node: Node, chat = false): node is ToolNode {
     !isBackgroundTaskCall(node.name) &&
     node.name !== BG_RUN_TOOL &&
     !isDriveSyncTool(node.name) &&
+    !isLandingSubmitCandidateTool(node.name) &&
     !ownerChatReplyOf(node)
   );
 }
@@ -2853,6 +2956,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           />
         );
       }
+      // A scheduled run's opening turn: the control plane's block and the schedule's prompt, nobody's
+      // typing either (lib/scheduledRunOpening). Drawn as the run it starts.
+      if (node.scheduledRun) {
+        return (
+          <ScheduledRunCard
+            card={node.scheduledRun}
+            text={node.text}
+            seq={seq}
+            ts={node.ts}
+            undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
+            queued={queued}
+          />
+        );
+      }
       // The message telling the coordinator its project was started: prose for the agent, drawn as
       // the card the payload recorded beside it (lib/projectStarted). No payload, the old reading.
       if (node.startedCard) {
@@ -2907,7 +3024,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // run's question and its notify, and the opening of a session Orbit opened. Each is drawn as
       // what happened; the block the agent read — the turn's words, or its note when the turn has
       // none — folds at the card's foot.
-      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice) {
+      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice || node.taskFailure) {
         const hasWords = node.text.trim() !== '';
         const told = hasWords ? node.text : node.note ?? '';
         const props = {
@@ -2920,6 +3037,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         if (node.evidenceReview) return <EvidenceToReviewCard card={node.evidenceReview} {...props} />;
         if (node.evidenceSendBack) return <EvidenceSentBackCard card={node.evidenceSendBack} {...props} />;
         if (node.runQuestion) return <RunQuestionTurnCard card={node.runQuestion} {...props} />;
+        if (node.taskFailure) return <TaskFailureTurnCard card={node.taskFailure} {...props} />;
         return <RunNoticeTurnCard card={node.runNotice!} {...props} />;
       }
       if (node.sessionOpening) {
@@ -3009,6 +3127,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return (
           <OrbitEventLine
             note={node.note!}
+            seq={seq}
+            ts={node.ts}
+            undelivered={undelivered}
+            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+            queued={queued}
+          />
+        );
+      }
+      if (orbitWrittenTurn(node)) {
+        const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
+        return (
+          <OrbitWrittenNoticeLine
+            text={node.text}
+            note={node.note}
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}
@@ -3133,6 +3265,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          ts={node.ts}
           variant={node.variant}
         />
       );
@@ -3519,12 +3652,14 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  ts,
   variant,
 }: {
   afterUserMsg?: boolean;
   message: string;
   seq?: number;
   stale?: boolean;
+  ts?: string;
   variant: AutoRetryVariant;
 }) {
   const help = useContext(AutoRetryCtx);
@@ -3571,8 +3706,14 @@ function AutoRetryCard({
   // when it armed the first one: the reply's own "resets 8:20pm" (quota) or the next step of the
   // backoff ladder (provider error). Null when the runtime named no time — Codex quota messages
   // don't — and then the switch is not offered rather than offered dead.
-  const rearmAt = (): Date | null =>
-    quota ? parseQuotaResetAt(message, new Date()) : apiErrorRetryAt(help?.attempts ?? 0, new Date());
+  const rearmAt = (): Date | null => {
+    if (!quota) return apiErrorRetryAt(help?.attempts ?? 0, new Date());
+    const current = new Date();
+    const parsedTs = ts ? new Date(ts) : null;
+    const anchor = parsedTs && !Number.isNaN(parsedTs.getTime()) ? parsedTs : current;
+    const at = parseQuotaResetAt(message, anchor);
+    return at && at.getTime() > current.getTime() ? at : null;
+  };
   // Off, but flippable: the row stays so the click has a visible result, and so the state the
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
@@ -4017,7 +4158,7 @@ function TurnAttachments({ node }: { node: TextNode }) {
       {fileRefs.length > 0 && (
         <div className="chat-files">
           {fileRefs.map((r) => (
-            <AttachmentFile key={r.id} id={r.id} name={r.name} />
+            <AttachmentFile key={r.id} id={r.id} name={r.name} mime={r.mime} card />
           ))}
         </div>
       )}
@@ -4251,22 +4392,36 @@ function ResolvedAttachmentImage({
 
 // A non-image file the user sent: a chip that downloads the blob on click (the download
 // endpoint is bearer-guarded, so a plain <a href> would 401 — fetch with the token, then
-// trigger a download from the object URL). The bytes are fetched only when clicked.
-export function AttachmentFile({ id, name }: { id: string; name?: string }) {
+// trigger a download from the object URL). The bytes are fetched only when clicked. Sent with a
+// message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
+// kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
+// text keeps the inline chip.
+export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const label = name || 'file';
+  const label = name || (card ? UNTITLED_FILE : 'file');
+  const kind = card ? fileKind(name, mime) : null;
+  // The card's face: its badge, then the name over `line` (the kind, or what is happening to it).
+  const cardFace = (line: ReactNode): ReactNode => kind && (
+    <>
+      <span className={`chat-file-icon is-${kind.tone}`} aria-hidden>{kind.badge}</span>
+      <span className="chat-file-text">
+        <span className="chat-file-name">{label}</span>
+        <span className="chat-file-kind">{line}</span>
+      </span>
+    </>
+  );
+  const cardClass = kind ? ' is-card' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className="chat-file" title={label}>
-        <PaperClipOutlined />
-        <span className="chat-file-name">{label}</span>
+      <span className={`chat-file${cardClass}`} title={label}>
+        {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
   }
@@ -4274,21 +4429,30 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className="chat-file is-expired">
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
-          <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+        <span className={`chat-file is-expired${cardClass}`}>
+          {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+              <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+            </>
+          )}
         </span>
       </Tooltip>
     );
   }
-  if (looksLikeHtmlPath(label)) {
+  const previewKind = previewFileKind(label, mime);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`attachment:${id}`}
         name={label}
         label={label}
         path={null}
+        mime={mime}
+        previewKind={previewKind}
+        face={kind ? cardFace(kind.kind) : undefined}
+        cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, id)}
@@ -4323,15 +4487,93 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
     <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
         onClick={download}
         aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
-        {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
-        <span className="chat-file-name">{label}</span>
+        {kind ? cardFace(
+          busy ? <><LoadingOutlined spin />Downloading…</> : failed ? <><CloseCircleFilled />Couldn't download · Click to retry</> : kind.kind,
+        ) : (
+          <>
+            {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
+            <span className="chat-file-name">{label}</span>
+          </>
+        )}
       </button>
     </Tooltip>
+  );
+}
+
+// How many of a folder's pictures show before "Show all": two rows of the grid at its widest.
+const FOLDER_PICTURES_SHOWN = 8;
+
+// A link to an attachment that is not a picture. A folder bundle draws what is in it, its pictures in a grid that joins
+// the transcript's preview pager, because a reader who linked a folder of screenshots meant them to be seen: downloading
+// it gives only its manifest. Until the read says it is a folder, and wherever it cannot be read, it is the file chip.
+function AttachmentLink({ id, name }: { id: string; name?: string }) {
+  const readFolder = useContext(AttachmentFolderContext);
+  const exp = useContext(ExportCtx);
+  const [folder, setFolder] = useState<AttachmentFolder | null>(null);
+  useEffect(() => {
+    if (!readFolder || exp) return;
+    let active = true;
+    readFolder(id)
+      .then((read) => {
+        if (active) setFolder(read);
+      })
+      .catch(() => {}); // the chip stays, and a click still downloads
+    return () => {
+      active = false;
+    };
+  }, [id, readFolder, exp]);
+  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
+}
+
+function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; title: string }) {
+  const [all, setAll] = useState(false);
+  const pictures = folder.files.filter((file) => !file.expiredAt && isRasterImage(file.mimeType));
+  const others = folder.files.filter((file) => !pictures.includes(file));
+  const shown = all ? pictures : pictures.slice(0, FOLDER_PICTURES_SHOWN);
+  const count = folder.files.length;
+  return (
+    <span className="md-folder" data-folder-id={folder.id}>
+      <span className="md-folder-head">
+        <FolderOutlined />
+        <span className="md-folder-title">{title}</span>
+        <span className="md-folder-count">{count === 1 ? '1 file' : `${count} files`}</span>
+      </span>
+      {shown.length > 0 && (
+        <span className="md-folder-grid">
+          {shown.map((file) => (
+            <span key={file.id} className="md-folder-cell">
+              <ResolvedAttachmentImage
+                id={file.id}
+                className="md-folder-image"
+                alt={file.path}
+                loadingClassName="md-folder-image md-image-loading"
+              />
+              <Tooltip content={file.path} truncatedOnly>
+                <span className="md-folder-path">{file.path}</span>
+              </Tooltip>
+            </span>
+          ))}
+        </span>
+      )}
+      {pictures.length > shown.length && (
+        <button type="button" className="md-folder-more" onClick={() => setAll(true)}>
+          {`Show all ${pictures.length} pictures`}
+        </button>
+      )}
+      {others.length > 0 && (
+        <span className="md-folder-files">
+          {others.map((file) => (
+            <AttachmentFile key={file.id} id={file.id} name={file.path} />
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -4467,7 +4709,7 @@ function attachmentIdFromSrc(src: unknown): string | null {
 // those through untouched and defer every other URL to referenceUrlTransform,
 // which keeps `#`-references and hands the rest to the default (XSS-safe)
 // transform so javascript:/data: links stay neutralized.
-function transcriptUrlTransform(url: string): string {
+export function transcriptUrlTransform(url: string): string {
   const trimmed = url.trim();
   if (trimmed.startsWith(ORBIT_ATTACHMENT_PREFIX)) return trimmed;
   if (driveIdFromHref(trimmed)) return trimmed;
@@ -4509,12 +4751,6 @@ function isCheckoutRelativeImageSrc(src: string): boolean {
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
 }
 
-// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
-// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
-function looksLikeHtmlPath(name: string): boolean {
-  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
-}
-
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
 // reader, but the artifact route and the runner need the path without that location hint.
 function artifactPathFromLink(src: string): string {
@@ -4549,7 +4785,7 @@ function fileLabel(src: string): string {
   }
 }
 
-function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
+export function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(src) : null;
   if (driveId) return <DriveFileCard id={driveId} label={typeof alt === 'string' ? alt : undefined} />;
@@ -4668,13 +4904,15 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
-  if (looksLikeHtmlPath(filename)) {
+  const previewKind = previewFileKind(filename);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`artifact:${artifactPath}`}
         name={filename}
         label={shown}
         path={artifactPath}
+        previewKind={previewKind}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -4697,16 +4935,20 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
-// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
-// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
-// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
-// says so itself (an attachment whose bytes have gone).
-function HtmlFileChip({
+// A previewable file's chip (HTML, Markdown, PDF, or text/code). Beside a conversation it opens the file
+// in the right panel (HtmlFilePanel, drawn by WorkspaceView; docs/mocks/html-preview-panel), and the chip
+// of the file open there reads as pressed. Where no panel is drawn (a phone, the public shared page) it
+// opens in a dialog, with Download. The bytes are read when it opens, and again on Try again. `onError`
+// hears why a read failed, for a chip that says so itself (an attachment whose bytes have gone).
+function PreviewFileChip({
   fileKey,
   name,
   label,
   path,
+  mime,
+  previewKind,
+  face,
+  cardClass = '',
   open,
   onOpenChange,
   load,
@@ -4716,6 +4958,10 @@ function HtmlFileChip({
   name: string;
   label: string;
   path: string | null;
+  mime?: string;
+  previewKind: FilePreviewKind;
+  face?: ReactNode;
+  cardClass?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load: () => Promise<string>;
@@ -4725,19 +4971,23 @@ function HtmlFileChip({
   const shown = useOpenHtmlFile();
   const inPanel = panel && shown?.key === fileKey;
   const dialogOpen = open && !panel;
-  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const { data, failed, retry } = usePreviewFile(fileKey, previewKind, load, onError, dialogOpen);
   const press = (): void => {
     if (!panel) return onOpenChange(true);
     if (inPanel) return closeHtmlFile();
-    openHtmlFile({ key: fileKey, name, path, load, onError });
+    openHtmlFile({ key: fileKey, name, path, mime, load, onError });
   };
   return (
     <>
       <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
-        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}${cardClass}`} onClick={press}
           aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
+          {face ?? (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+            </>
+          )}
         </button>
       </Tooltip>
       <Dialog
@@ -4747,13 +4997,19 @@ function HtmlFileChip({
         width="min(1100px, 94vw)"
         className="chat-html-preview"
         footer={
-          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
+          <Button icon={<DownloadOutlined />} disabled={data == null} onClick={() => data != null && savePreviewFile(data.blob, name)}>
             Download
           </Button>
         }
       >
-        {html != null ? (
-          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        {data != null ? (
+          <FilePreviewBody
+            name={name}
+            data={data}
+            frameClassName="chat-html-preview-page"
+            docClassName="chat-file-preview-doc"
+            stateClassName="chat-html-preview-state"
+          />
         ) : failed ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
@@ -4777,7 +5033,7 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;
@@ -4798,7 +5054,7 @@ function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
         />
       );
     }
-    return <AttachmentFile id={id} name={name} />;
+    return <AttachmentLink id={id} name={name} />;
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image
@@ -5218,8 +5474,8 @@ const BATCH_AUTO_OPEN_MAX = 12;
 /** The batch tool's own input, when it named tasks to draw. */
 function batchTasks(node: ToolNode): BatchTaskInput[] | null {
   if (node.name !== 'mcp__orbit__task_create_batch') return null;
-  const tasks = node.input?.tasks;
-  return Array.isArray(tasks) && tasks.length > 0 ? tasks : null;
+  const tasks = validBatchTasks(node.input?.tasks);
+  return tasks.length > 0 ? tasks : null;
 }
 
 /**
@@ -5311,7 +5567,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // question's record.
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply;
+  const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
+  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
@@ -5394,6 +5651,21 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   if (isDriveSyncTool(node.name) && node.result && !node.result.isError) {
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
+  }
+  if (landingSubmitCall && !node.result?.isError) {
+    if (node.result?.truncated && !fullResult) return null;
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    if (!node.result || (parsed.candidateId && parsed.projectId)) {
+      return (
+        <InlineLandingCard
+          projectId={parsed.projectId}
+          candidateId={parsed.candidateId}
+          landingSessionId={parsed.landingSessionId}
+          initialTaskCount={parsed.taskCount}
+          initialUpstreamRef={parsed.upstreamRef}
+        />
+      );
+    }
   }
   if (node.name === 'mcp__orbit__session_create' && node.result && !node.result.isError) {
     // Nothing to render until the untrimmed result lands (see needsWholeResult).
@@ -6118,14 +6390,15 @@ function describeTool(
       };
     }
     case 'mcp__orbit__task_create_batch': {
-      const tasks: BatchTaskInput[] = Array.isArray(i.tasks) ? i.tasks : [];
+      const rawTasks = Array.isArray(i.tasks) ? i.tasks : [];
+      const tasks = validBatchTasks(rawTasks);
       const graph = buildBatchGraph(tasks);
       const shape = describeShape(graph);
       return {
         label: 'Create tasks',
         icon: <ApartmentOutlined />,
         tone: 'agent',
-        meta: `${tasks.length}`,
+        meta: `${rawTasks.length}`,
         summary: shape || undefined,
         body: tasks.length ? (
           <div className="tool-batch">
@@ -6136,7 +6409,7 @@ function describeTool(
               {tasks.map((t, n) => (
                 <li key={n} className="dag-op">
                   <span className="dag-op-verb">+</span>
-                  <span className="dag-op-text">{t.title}</span>
+                  <span className="dag-op-text">{typeof t.title === 'string' ? t.title : ''}</span>
                 </li>
               ))}
             </ul>

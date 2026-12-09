@@ -21,6 +21,7 @@ vi.mock('../lib/transcriptStore', () => ({
 const apiModule = await import('../api');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
+const { closeHtmlFile, openHtmlFile } = await import('../lib/htmlFilePanel');
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const RUNNER_ID = uuid(961);
 const WORKSPACE_ID = encodeId(uuid(962));
@@ -414,7 +415,7 @@ describe('Rename… on a session row', () => {
   });
 
   // docs/mocks/session-settings-column ②③: the title opens the settings beside the conversation, and closes them.
-  it('a click on the title opens the settings column, a second closes it, and so does Esc', async () => {
+  it('a click on the title opens the settings column, a second closes it, and Esc leaves it open', async () => {
     await mount();
     const title = () => container!.querySelector<HTMLButtonElement>('.workspace-header .workspace-name-button')!;
     const column = () => document.querySelector('aside[aria-label="Session settings"]');
@@ -430,6 +431,21 @@ describe('Rename… on a session row', () => {
     await click(title());
     await until(() => expect(column()).not.toBeNull());
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    await until(() => expect(column()).toBeNull());
+    expect(column()).not.toBeNull();
+  });
+
+  it('leaves an HTML preview column in the right sidebar open on Esc', async () => {
+    await mount();
+    const htmlColumn = () => document.querySelector('aside.session-html-column');
+    try {
+      await act(async () => {
+        openHtmlFile({ key: 'artifact:board.html', name: 'board.html', path: 'board.html', load: async () => 'blob:board' });
+      });
+      await until(() => expect(htmlColumn()).not.toBeNull());
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(htmlColumn()).not.toBeNull();
+    } finally {
+      await act(async () => { closeHtmlFile(); });
+    }
   });
 });

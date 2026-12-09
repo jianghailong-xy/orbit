@@ -7,6 +7,7 @@
 //	init canary                                the readiness canary (canary.go): its targets and resolvers from the env
 //	init ctl run|attach|kill|status|tar-in|tar-out|df ...
 //	                                           act through PID 1 (what pods/exec runs); see ctl.go
+//	init ctl mount|mount-attach|unmount ...     manage the worktree mount in the pods/exec process itself
 package main
 
 import (
@@ -44,6 +45,17 @@ func main() {
 		os.Exit(serveMain(args))
 	case "canary":
 		os.Exit(canaryMain(args))
+	case "__mount-launch", "__mountd":
+		var err error
+		if os.Args[1] == "__mount-launch" {
+			err = launchMountDaemon(args)
+		} else {
+			err = mountDaemonMain(args)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "ctl":
 		os.Exit(ctlMain(args))
 	case execHelperArg:

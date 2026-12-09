@@ -64,6 +64,8 @@ object ManagementFixture {
     val bodies = CopyOnWriteArrayList<String>()
     /** GET tasks/:id for [TASK]. */
     @Volatile var task = "{}"
+    /** GET attachments/:id raw bytes by id. */
+    val attachments = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     /** GET tasks/:id/evidence for [TASK]: its evidence versions, oldest first. */
     @Volatile var evidence = "[]"
     /** GET projects/P1: the task's project, as the page reads it for an exempt task's settingChanges. */
@@ -96,6 +98,8 @@ object ManagementFixture {
     /** The runner's engines as GET /runners reports them, and more of its members (`,"capabilities":[…],"antigravity":{…}`). */
     @Volatile var runnerEngines = "[]"
     @Volatile var runnerExtra = ""
+    /** More of the managed runner's row's members, as [runnerExtra] is the first's: its slots and engines among them. */
+    @Volatile var cloudRunnerExtra = ""
     /** More of the second runner's members, as [runnerExtra] is the first's: its engines and capabilities among them. */
     @Volatile var runnerTwoExtra = ""
     /** The sign-in relay as GET runners/:id/login reads it. POST login answers [loginStarted] and POST login/code [codeSent],
@@ -168,14 +172,14 @@ object ManagementFixture {
         wikiLinks = false
         viewerRole = "ADMIN"; viewerCreates = true; membersCanAdd = false; membersCanAddAccounts = false; loginState = "ACTIVE"
         secondRunner = false; runnerOnline = true; runnerTwoOnline = true; runnerOrder = listOf(RUNNER, RUNNER_TWO); removedRunners = emptySet(); selfUpdate = null
-        reorderRequests.clear(); runnerEngines = "[]"; runnerExtra = ""; runnerTwoExtra = ""; loginRelay = """{"status":null}"""; loginStarted = """{"status":"pending"}"""
+        reorderRequests.clear(); runnerEngines = "[]"; runnerExtra = ""; cloudRunnerExtra = ""; runnerTwoExtra = ""; loginRelay = """{"status":null}"""; loginStarted = """{"status":"pending"}"""
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
         defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
         deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
         queries.clear(); modelRouting = null; optimizeFor = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; terminals = emptyList(); terminalRequests = emptyList(); terminalRefusal = null; TerminalRequestStore.reset(); providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
-        balances.clear(); balanceGates.clear(); task = "{}"; evidence = "[]"; project = "{}"
+        balances.clear(); balanceGates.clear(); task = "{}"; attachments.clear(); evidence = "[]"; project = "{}"
         keyCheckAnswer = """{"ok":true,"keyCheck":"VALID","message":"Cursor accepted this key.","recorded":true,"keyCheckState":"VALID","keyCheckedAt":null}"""
         onKeyCheck = {}
         subagentTiers = """{"providers":[]}"""; subagentBlocked = null; workspaceExtra = ""; bodies.clear()
@@ -222,7 +226,7 @@ object ManagementFixture {
     private fun runners() = runnerOrder.filter { (it == RUNNER || secondRunner) && it !in removedRunners }.joinToString(",", "[", "]") {
         when (it) {
             RUNNER -> runner()
-            CLOUD_RUNNER -> """{"id":"$CLOUD_RUNNER","name":"orbit-cloud","managed":true,"online":true,"lastHeartbeatAt":"$now"}"""
+            CLOUD_RUNNER -> """{"id":"$CLOUD_RUNNER","name":"orbit-cloud","managed":true,"online":true,"lastHeartbeatAt":"$now"$cloudRunnerExtra}"""
             else -> runnerTwo()
         }
     }
@@ -390,6 +394,10 @@ object ManagementFixture {
                     val id = path.removePrefix("providers/mine/").removeSuffix("/balance")
                     balanceGates[id]?.await()
                     balances[id]?.let(::ok) ?: fail(404, "Not Found")
+                }
+                path.startsWith("attachments/") && api.method == HttpMethod.GET -> {
+                    val id = path.removePrefix("attachments/")
+                    attachments[id]?.let { ApiResponse(200, it) } ?: fail(404, "attachment not found")
                 }
                 else -> ok("[]")
             }

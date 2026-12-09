@@ -453,6 +453,8 @@ public struct SessionLandingView: Codable, Equatable, Sendable {
     public let timeline: SessionLandingTimeline?
     /// The pull request this landing waits on or ended in (design §8); nil from a server that predates it.
     public var pullRequest: LandingPullRequestView? = nil
+    /// The Agent-First Landing candidate when `subject == "CANDIDATE"` (§10.1, §10.3); nil otherwise.
+    public var candidate: ProjectLandingCandidate? = nil
 
     public init(sessionId: String = "", projectId: String = "", subject: String = "",
                 taskId: String? = nil, promotionId: String? = nil, episode: Int = 0,
@@ -462,7 +464,9 @@ public struct SessionLandingView: Codable, Equatable, Sendable {
                 blockingReason: LandTaskBlockingReason? = nil,
                 currentAttempt: SessionLandingAttempt? = nil,
                 todos: [SessionLandingTodo] = [], generations: [SessionLandingGeneration] = [],
-                timeline: SessionLandingTimeline? = nil) {
+                timeline: SessionLandingTimeline? = nil,
+                pullRequest: LandingPullRequestView? = nil,
+                candidate: ProjectLandingCandidate? = nil) {
         self.sessionId = sessionId
         self.projectId = projectId
         self.subject = subject
@@ -482,6 +486,8 @@ public struct SessionLandingView: Codable, Equatable, Sendable {
         self.todos = todos
         self.generations = generations
         self.timeline = timeline
+        self.pullRequest = pullRequest
+        self.candidate = candidate
     }
 
     public init(from decoder: Decoder) throws {
@@ -506,6 +512,7 @@ public struct SessionLandingView: Codable, Equatable, Sendable {
         generations = try c.decodeIfPresent([SessionLandingGeneration].self, forKey: .generations) ?? []
         timeline = try? c.decodeIfPresent(SessionLandingTimeline.self, forKey: .timeline)
         pullRequest = try? c.decodeIfPresent(LandingPullRequestView.self, forKey: .pullRequest)
+        candidate = try? c.decodeIfPresent(ProjectLandingCandidate.self, forKey: .candidate)
     }
 
     /// Whether this is the list row's summary rather than the detail page's view.

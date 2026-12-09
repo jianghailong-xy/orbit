@@ -3,7 +3,7 @@
 // contracts/session-list-order.fixtures.json. The time sections order each section by listedAt
 // themselves, except where the caller keeps the server's order (Completed, the landings window).
 
-import { sessionPhaseOf, sessionRunStateOf } from './sessionState';
+import { drawnAsOpen, sessionPhaseOf, sessionRunStateOf } from './sessionState';
 
 /** A tag as the session list payload carries it (server-ordered: system first, then position). */
 export interface SessionTagRef {
@@ -122,11 +122,11 @@ const bucketIndex = (s: GroupableSession, today: number): number => {
   return 4;
 };
 
-/** The section options a list view draws with (contracts/session-list-order.fixtures.json): Pinned only in Open with
- *  no tag filter, Needs you and Working in Open, and every view but Completed ordered by listedAt. */
+/** The section options a list view draws with (contracts/session-list-order.fixtures.json): Pinned only in Open (and
+ *  All, drawn as Open) with no tag filter, Needs you and Working there too, and every view but Completed ordered by listedAt. */
 export const sessionListSectionOptions = (view: string, tagFiltered: boolean) => ({
-  pinnedFirst: view === 'open' && !tagFiltered,
-  attention: view === 'open',
+  pinnedFirst: drawnAsOpen(view) && !tagFiltered,
+  attention: drawnAsOpen(view),
   keepOrder: view === 'completed',
 });
 

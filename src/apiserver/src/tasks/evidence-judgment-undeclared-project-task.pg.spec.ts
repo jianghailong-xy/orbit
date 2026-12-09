@@ -19,7 +19,8 @@
  * Both shapes a task in a project can have, through the doors a run and a coordinator use:
  *
  *  - declaring none: evidence quoting the task's own criteria is reported live at submission,
- *    offered to the project's coordinator conversation as decidable, and that conversation records
+ *    waits for the project's coordinator conversation as decidable (every project is Automatic, so
+ *    the evidence queue hands it to that conversation and asks nobody else), and that conversation records
  *    CONFIRM (which derives DONE) or SEND_BACK (which writes its note and leaves the task OPEN);
  *    the run that did the work is still refused as not independent; criteria rewritten after
  *    submission refuse the old revision as moved; and a quote of the project's criterion is
@@ -59,6 +60,7 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { readEvidenceWaitingForCoordinator } from './pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { TasksService } from './tasks.service';
 import { seedToolCalls } from '../test-support/tool-call-events';
@@ -277,12 +279,15 @@ suite('a project task is decided against the standard it declares, or its own', 
       assert.equal(submitted.criterionMatch?.matchesLive, true,
         'the receipt told the run its own criteria are not the standard it is held to');
 
-      // The queue the coordinator reads offers it, as decidable, before anybody presses anything.
-      const queue = await evidence.pending(ownerId, coordinatorSessionId);
-      const offered = queue.pending.find((row) => row.taskId === task.id);
-      assert.ok(offered, 'the coordinator was not offered the revision to decide');
-      assert.equal(offered.decidability.decidable, true);
-      assert.equal(offered.independence.independent, true);
+      // Before anybody presses anything, it waits for the project's coordinator conversation, which
+      // the evidence queue hands it to. A revision waits only for a coordinator the door would take
+      // the decision from (`coordinatorHolds`): one that took no part in the work, on a live standard.
+      const waiting = await readEvidenceWaitingForCoordinator(db, ownerId, projectId);
+      assert.deepEqual(
+        waiting.map((row) => [row.taskId, row.place.coordinatorSessionId]),
+        [[task.id, coordinatorSessionId]],
+        'the revision does not wait for the project\'s coordinator to decide it',
+      );
 
       // The run that did the work still may not settle it: the independence rule is not what moved.
       await refusal(

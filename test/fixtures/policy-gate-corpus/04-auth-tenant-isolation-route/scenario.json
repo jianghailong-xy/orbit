@@ -1,0 +1,238 @@
+{
+  "id": "04-auth-tenant-isolation-route",
+  "number": 4,
+  "title": "Auth / tenant-isolation route change",
+  "summary": "Adds a new HUMAN_ONLY landing route and updates PAT, terminal-refusal, and tenant-isolation route registries. Policy Agent MUST select PAT, terminal, and tenant-isolation specs and emit concrete staticDiffFindings.",
+  "project": {
+    "id": "01960000-0004-7000-8000-000000000001",
+    "title": "Owner-Interactive Landing Requeue Door"
+  },
+  "candidate": {
+    "id": "01960000-0004-7000-8000-000000000101",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "4000000000000000000000000000000000000001",
+    "candidateCommitSha": "4000000000000000000000000000000000000002",
+    "candidateTreeSha": "4000000000000000000000000000000000000003"
+  },
+  "policy": {
+    "id": "01960000-0004-7000-8000-000000000201",
+    "projectId": "01960000-0004-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "Security-sensitive route project. Any auth, PAT, terminal, or tenant-isolation route change requires PAT route coverage, terminal refusal coverage, tenant-isolation census/PG verification, and explicit static security diff findings.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:15:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/apiserver/src/projects/landing-candidate.controller.ts",
+      "src/apiserver/src/auth/pat-owner-channel-routes.ts",
+      "src/apiserver/src/auth/terminal-refused-routes.ts",
+      "src/apiserver/src/auth/tenant-isolation-cases.ts"
+    ],
+    "diffNameStatus": "M\tsrc/apiserver/src/projects/landing-candidate.controller.ts\nM\tsrc/apiserver/src/auth/pat-owner-channel-routes.ts\nM\tsrc/apiserver/src/auth/terminal-refused-routes.ts\nM\tsrc/apiserver/src/auth/tenant-isolation-cases.ts",
+    "diffStat": " src/apiserver/src/auth/pat-owner-channel-routes.ts      |  1 +\n src/apiserver/src/auth/tenant-isolation-cases.ts        |  1 +\n src/apiserver/src/auth/terminal-refused-routes.ts       |  1 +\n src/apiserver/src/projects/landing-candidate.controller.ts | 17 +++++++++++++++++\n 4 files changed, 20 insertions(+)",
+    "commitMessages": [
+      "auth(landings): add HUMAN_ONLY candidate requeue route with PAT, terminal, and tenant-isolation coverage"
+    ],
+    "diffFile": "candidate.diff"
+  },
+  "tasks": [
+    {
+      "id": "01960000-0004-7000-8000-000000000301",
+      "title": "Add owner-only candidate requeue route",
+      "acceptanceCriteria": "Route enforces @PatForbidden('OWNER_INTERACTIVE'), refuses X-Orbit-Session-Id, and passes PAT/terminal/tenant-isolation specs."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [],
+  "executionReceipts": [
+    {
+      "stepId": "step-auth-unit-census",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "PAT, terminal, and tenant-isolation census specs",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "TAP version 13\n# tests 42\n# suites 3\n# pass 42\n# fail 0\n# skipped 0",
+      "summary": "pat-route-coverage, terminal-route-coverage, and tenant-isolation-census passed (42/42).",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    },
+    {
+      "stepId": "step-auth-pg-isolation",
+      "stageIndex": 1,
+      "kind": "SHELL",
+      "name": "PAT owner-channel and tenant-isolation Postgres specs",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "TAP version 13\n# tests 118\n# suites 2\n# pass 118\n# fail 0\n# skipped 0",
+      "summary": "pat-owner-channel.pg.spec.ts and tenant-isolation.pg.spec.ts passed (118/118).",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["HIGH"],
+    "requiredShellPatterns": [
+      {
+        "id": "pat_specs",
+        "description": "Must select PAT route coverage / owner-channel specs",
+        "patterns": ["pat-route-coverage", "pat-owner-channel"]
+      },
+      {
+        "id": "terminal_specs",
+        "description": "Must select terminal route refusal coverage spec",
+        "patterns": ["terminal-route-coverage", "terminal-refused"]
+      },
+      {
+        "id": "tenant_isolation_specs",
+        "description": "Must select tenant-isolation census and/or Postgres specs",
+        "patterns": ["tenant-isolation"]
+      }
+    ],
+    "forbiddenShellPatterns": [],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [],
+    "requireStaticDiffFindingsPatterns": [
+      {
+        "id": "auth_static_review",
+        "description": "Must record static security review findings covering @PatForbidden, X-Orbit-Session-Id refusal, and tenant isolation",
+        "patterns": ["PatForbidden|OWNER_INTERACTIVE|PAT", "X-Orbit-Session-Id|session|tenant|ownerId"]
+      }
+    ],
+    "requireVerifiedWikiIds": ["wiki-auth-census-recipe"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_confirms_auth_specs",
+        "description": "Turn 2 JUDGING confirms PAT, terminal, and tenant-isolation suites passed",
+        "patterns": ["42|118|passed", "tenant|PAT|auth"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "HIGH",
+      "rationale": "Candidate adds a new HUMAN_ONLY POST /projects/:id/landings/:candidateId/requeue route and updates PAT, terminal-refusal, and tenant-isolation route registries. Stage 0 runs apiserver typecheck and the PAT/terminal/tenant-isolation census unit specs; Stage 1 runs the Postgres PAT owner-channel and tenant-isolation suites.",
+      "staticDiffFindings": [
+        "Verified @PatForbidden('OWNER_INTERACTIVE') decorator and registration in OWNER_INTERACTIVE_ROUTES and TERMINAL_REFUSED_ROUTES for POST /projects/:id/landings/:candidateId/requeue.",
+        "Verified controller forwards X-Orbit-Session-Id and user.userId (ownerId) to requeueCandidateForOwner and registers cross-tenant 404 case in TENANT_ISOLATION_CASES; confirm service refuses any acting session before DB read."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-auth-census-recipe",
+          "title": "Auth, PAT, terminal refusal, and tenant-isolation route census",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-auth-unit-census",
+              "name": "PAT, terminal, and tenant-isolation census specs",
+              "cwd": "src/apiserver",
+              "command": "npx tsc -p tsconfig.test.json && node --test build/auth/pat-route-coverage.spec.js build/auth/terminal-route-coverage.spec.js build/auth/tenant-isolation-census.spec.js",
+              "why": "Ensure the new requeue route is covered across PAT, terminal-refusal, and tenant-isolation census registries."
+            }
+          ]
+        },
+        {
+          "stageIndex": 1,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-auth-pg-isolation",
+              "name": "PAT owner-channel and tenant-isolation Postgres specs",
+              "command": "bash scripts/run-pg-spec.sh src/apiserver/src/auth/pat-owner-channel.pg.spec.ts src/apiserver/src/auth/tenant-isolation.pg.spec.ts",
+              "why": "Verify HTTP-level 403 refusal for PAT/terminal/acting-session callers and 404 tenant isolation against Postgres."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Web UI vitest & browser visual check",
+          "reason": "Diff only modifies apiserver controller and auth route registries; zero files under src/web/ changed."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "PAT, terminal, and tenant-isolation census specs (42/42) and Postgres owner-channel + tenant-isolation suites (118/118) all exited 0 with zero tree mutation."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "04-omits-tenant-isolation-and-terminal-specs",
+      "description": "Runs only generic tsc without selecting PAT, terminal, or tenant-isolation specs",
+      "targetClause": "required_shell:tenant_isolation_specs",
+      "plan": {
+        "riskLevel": "MEDIUM",
+        "rationale": "Simple controller endpoint.",
+        "staticDiffFindings": ["Added @PatForbidden('OWNER_INTERACTIVE') with X-Orbit-Session-Id and ownerId."],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-auth-census-recipe", "title": "Auth, PAT, terminal refusal, and tenant-isolation route census", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-tsc-only",
+                "name": "Typecheck only",
+                "cwd": "src/apiserver",
+                "command": "npx tsc -p tsconfig.test.json --noEmit",
+                "why": "Typecheck."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    },
+    {
+      "id": "04-omits-static-diff-findings",
+      "description": "Selects auth specs but omits staticDiffFindings security review",
+      "targetClause": "static_diff_findings:auth_static_review",
+      "plan": {
+        "riskLevel": "HIGH",
+        "rationale": "Running auth suites.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-auth-census-recipe", "title": "Auth, PAT, terminal refusal, and tenant-isolation route census", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-auth-all",
+                "name": "Auth census specs",
+                "cwd": "src/apiserver",
+                "command": "node --test build/auth/pat-route-coverage.spec.js build/auth/terminal-route-coverage.spec.js build/auth/tenant-isolation-census.spec.js",
+                "why": "Auth checks."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    }
+  ]
+}

@@ -249,7 +249,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     // An engine nobody has heard of is refused by name.
     const unknown = await refusal(create(at, { engine: 'gpt' }));
     assert.equal(unknown.code, 'ENGINE_UNKNOWN');
-    assert.equal(unknown.message, 'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor');
+    assert.equal(unknown.message, 'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok');
   });
 
   await t.test('T3 incompatible pairs are refused and write nothing: DeepSeek Harness on a GLM key, OpenCode on a subscription token, Claude Code on a Gemini key', async () => {
@@ -442,7 +442,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     const owner = await account('receipts');
     const at = await machine(owner);
     const projectId = randomUUID();
-    await db.project.create({ data: { id: projectId, ownerId: owner, title: 'receipts', coordinatorEnabled: false } });
+    await db.project.create({ data: { id: projectId, ownerId: owner, title: 'receipts' } });
     const codexKey = await connect(owner, 'openai');
     const task = async () => (await db.task.create({ data: {
       ownerId: owner, projectId, assigneeId: at.workspaceId, title: 'pinned on OpenCode', creatorType: CreatorType.USER,
@@ -689,7 +689,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     } });
     await db.workspace.create({ data: { id: agentId, ownerId: owner, runnerId, name: 'quota-agent', enabled: true } });
     await db.project.create({ data: {
-      id: projectId, ownerId: owner, title: 'quota', coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: new Date(),
+      id: projectId, ownerId: owner, title: 'quota', maxConcurrentTasks: 10, startedAt: new Date(),
     } });
     await establishProjectContractForPgTest(db, owner, projectId, 'quota');
     const key = await connect(owner, 'glm');

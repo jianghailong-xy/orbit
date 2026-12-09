@@ -277,6 +277,10 @@ export class MergeReceiptService {
       ownerItemIds?: ReadonlyArray<string> | null;
       /** The promotion this commit moved to MERGED, when it did: its coordinator is told of the merge. */
       mergedPromotionId?: string | null;
+      /** The landing candidate this commit moved to LANDED, when it did: emits rev 47 PROJECT_MERGED_INTO_UPSTREAM. */
+      mergedCandidateId?: string | null;
+      /** Set when a Phase 2 check-free STAGE_TASK just settled so LANDING_WORK_READY is evaluated. */
+      staged?: boolean;
     } = {},
   ): Promise<void> {
     // FIRST, and once per item: §7.6 V12's push of an owner item this commit opened (owner 2026-10-28).
@@ -294,6 +298,11 @@ export class MergeReceiptService {
         this.logger.warn(`merge delivery failed after a promotion merged: ${e?.message ?? e}`),
       );
     }
+    if (options.mergedCandidateId) {
+      await this.completionInputs?.routeMergedCandidate(options.mergedCandidateId).catch((e) =>
+        this.logger.warn(`merge delivery failed after a landing candidate landed: ${e?.message ?? e}`),
+      );
+    }
     const landed = [...new Set(typeof landedTaskIds === 'string' ? [landedTaskIds] : landedTaskIds ?? [])];
     await this.deliverCompletionInputs(projectId);
     // LAST, and outside the router's own guard: this one is not a delivery to a coordinator, it is
@@ -308,6 +317,13 @@ export class MergeReceiptService {
     if (undecided.length > 0) {
       await this.completionInputs?.routeReadyDependents(undecided).catch((e) =>
         this.logger.warn(`ready-dependent delivery failed after a merge receipt: ${e?.message ?? e}`),
+      );
+    }
+    // Agent-First Landing §5.1: when a STAGE_TASK settles (or a candidate lands a partial batch),
+    // wake the standing Coordinator via deduped LANDING_WORK_READY if uncovered staged tasks await.
+    if (options.staged || options.mergedCandidateId) {
+      await this.completionInputs?.routeLandingWorkReady?.([projectId]).catch((e) =>
+        this.logger.warn(`landing-work-ready delivery failed after staging/landing: ${e?.message ?? e}`),
       );
     }
     // O-T3 (§10.6), at the very end: a landing receipt committed, so the line may have moved, and the

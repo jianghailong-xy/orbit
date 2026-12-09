@@ -38,6 +38,8 @@ public struct CoordinatorDelivery: Sendable, Equatable, Codable {
         case mergedIntoMain = "MERGED_INTO_MAIN"
         case criteriaApproved = "CRITERIA_APPROVED"
         case criteriaRejected = "CRITERIA_REJECTED"
+        case nobodyHasThis = "NOBODY_HAS_THIS"
+        case evidenceUndecided = "EVIDENCE_UNDECIDED"
     }
 
     /// The task a fact names, by the title the coordinator was told.
@@ -197,6 +199,8 @@ public enum CoordinatorDeliveryCard {
         case .mergedIntoMain: return "Merged into main: {count}"
         case .criteriaApproved: return "Criteria proposal approved"
         case .criteriaRejected: return "Criteria proposal rejected"
+        case .nobodyHasThis: return "Nobody has this: {task}"
+        case .evidenceUndecided: return "Evidence still undecided: {task}"
         }
     }
 

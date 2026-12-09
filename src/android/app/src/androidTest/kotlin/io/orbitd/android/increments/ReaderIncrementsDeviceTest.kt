@@ -36,8 +36,9 @@ class ReaderIncrementsDeviceTest : IncrementDeviceTest() {
     private val interrupts = "34A15cReaderInterrupt1"
     private val repair = "34A15cReaderRepair0001"
     private val gap = "34A15cReaderGap0000001"
+    private val recapSuggestion = "34A15cReaderRecapSugg1"
     private val repairSession = "01a0cca7-8609-70ed-a0e2-d4b55b83a15c"
-    override val ids get() = listOf(workspace, runner, sticky, coordinator, thinking, live, pinned, gate, asked, agents, interrupts, repair, gap)
+    override val ids get() = listOf(workspace, runner, sticky, coordinator, thinking, live, pinned, gate, asked, agents, interrupts, repair, gap, recapSuggestion)
 
     /** The session this test reads, its detail's fields, events, /background rows, and what its stream sends as it opens. */
     @Volatile private var session = ""
@@ -457,5 +458,37 @@ class ReaderIncrementsDeviceTest : IncrementDeviceTest() {
         await("the missed events are drawn") { exists(hasText("Export finished."), unmerged = true) }
         verify("each once", listOf("Three quarters done.", "Export finished.").all { count(hasText(it) and hasAnyAncestor(hasTestTag("transcript-list")), unmerged = true) == 1 })
         capture("01-gap-filled")
+    }
+
+    /** A prompt_suggestion is offered in the composer without drawing a transcript row, and Recap sits directly above the tail fade and parking bar. */
+    @Test fun promptSuggestionStaysOutOfTranscriptAndRecapSitsAboveParkingBar() = journey {
+        overlay = mapOf(
+            "recapText" to "\"Client CI still red on a pre-existing Navigation gate at ProjectsView.swift:138.\"",
+            "recapAt" to "\"2026-11-16T07:18:00.000Z\"",
+            "isolationStatus" to "\"worktree\"",
+            "branch" to "\"orbit/task-prompt-optimizer-0812c1\"",
+            "mergeTarget" to "\"main\"",
+            "worktreeDirty" to "false",
+            "changedFiles" to """[{"path":"TranscriptRows.kt","additions":4,"deletions":3,"status":"M"}]""",
+        )
+        events = (1..26).map { event(it, if (it % 2 == 1) "user" else "assistant", """{"text":"Message $it"}""") } + listOf(
+            event(27, "turn_end", """{"subtype":"success"}"""),
+            event(28, "prompt_suggestion", """{"text":"file a task for the frames test gloss timeout","source":"engine","translation":{"lang":"zh-Hans","text":"为 frames 测试 gloss 超时提交一个任务"}}"""),
+        )
+        openSession(recapSuggestion)
+        await("recap, parking bar, and composer suggestion") {
+            exists(hasTestTag("recap-card")) && exists(hasTestTag("worktree-bar")) && exists(hasTestTag("composer-suggestion-hint"), unmerged = true)
+        }
+        settle()
+        verify("prompt_suggestion draws no transcript row",
+            !exists(hasTestTag("event:28"), unmerged = true) && !exists(hasText("Prompt suggestion"), unmerged = true))
+        val recapBottom = bottom("recap-card")!!
+        val barTop = top("worktree-bar")!!
+        val density = app.resources.displayMetrics.density
+        val gapDp = (barTop - recapBottom) / density
+        note("recapBottom=$recapBottom barTop=$barTop gapDp=$gapDp")
+        verify("recap sits directly above the tail fade and parking bar (got ${"%.1f".format(gapDp)} dp, expected ~21 dp)",
+            gapDp in 19f..23f)
+        capture("01-recap-and-suggestion")
     }
 }

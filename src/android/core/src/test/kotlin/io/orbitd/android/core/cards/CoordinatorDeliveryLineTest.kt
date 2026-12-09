@@ -47,6 +47,8 @@ class CoordinatorDeliveryLineTest {
             "MERGED_INTO_MAIN" to "Merged into main: 3 tasks",
             "CRITERIA_APPROVED" to "Criteria proposal approved",
             "CRITERIA_REJECTED" to "Criteria proposal rejected",
+            "NOBODY_HAS_THIS" to "Nobody has this: $title",
+            "EVIDENCE_UNDECIDED" to "Evidence still undecided: $title",
         )
         assertEquals("every kind has a sentence, in the shared order", CoordinatorDeliveryLine.kinds, expected.keys.toList())
         expected.forEach { (kind, sentence) ->

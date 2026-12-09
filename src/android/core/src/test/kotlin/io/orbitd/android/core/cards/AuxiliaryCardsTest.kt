@@ -68,6 +68,9 @@ class AuxiliaryCardsTest {
         val event = RunEvent("user", 1, buildJsonObject { put("controlPlaneNote", note) })
         assertEquals(CardFamily.BACKGROUND, transcriptCards(event).single().family)
         assertTrue(transcriptCards(event.copy(type = "assistant")).isEmpty())
+        assertTrue(transcriptCards(RunEvent("background_task", 2, buildJsonObject {
+            put("shellId", "bgj_1"); put("status", "running"); put("command", "gh run watch 47785865536")
+        })).isEmpty())
         assertNull(backgroundWake("<background-job-wake>\nunknown words\n</background-job-wake>"))
     }
     @Test fun wikiUnknownOperationAndMissingQuestionFieldsCannotBecomeApproval() {

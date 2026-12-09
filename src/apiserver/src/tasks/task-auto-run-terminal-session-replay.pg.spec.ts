@@ -117,12 +117,11 @@ async function project(
   db: PrismaClient,
   ids: World,
   label: string,
-  coordinatorEnabled: boolean,
 ): Promise<string> {
   const projectId = randomUUID();
   await db.project.create({
     data: {
-      id: projectId, ownerId: ids.ownerId, title: label, coordinatorEnabled,
+      id: projectId, ownerId: ids.ownerId, title: label,
       maxConcurrentTasks: 3,
       // Started: only a started, unpaused project moves by itself (project-pause-dispatch.ts).
       startedAt: new Date(),
@@ -256,7 +255,7 @@ test('an auto-run whose session was CANCELLED is not replayed by the next reconc
     // The typical production shape (34MzF6KKYFp47FGmRTrFP): an independent task under a coordinated
     // project. Created a day apart because the independent scan dispatches oldest first, and which
     // of the two gets the one slot is the comparison this case turns on.
-    const projectId = await project(s.db, ids, 'replay-cancelled', true);
+    const projectId = await project(s.db, ids, 'replay-cancelled');
     const stopped = await seedTask(s.db, ids, projectId, 'stopped', {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
     });
@@ -335,7 +334,7 @@ test('the dependency scan stops offering a task whose moment\'s run was filed aw
   try {
     const ids = await world(s.db, 'replay-filed');
     // The other five production tasks: a DONE prerequisite, in a project with no coordinator.
-    const legacy = await project(s.db, ids, 'replay-filed-legacy', false);
+    const legacy = await project(s.db, ids, 'replay-filed-legacy');
     const prerequisite = await seedTask(s.db, ids, legacy, 'prerequisite', {
       status: TaskStatus.DONE, autoRunWhenReady: false,
     });
@@ -343,7 +342,7 @@ test('the dependency scan stops offering a task whose moment\'s run was filed aw
     await s.db.taskDependency.create({ data: { taskId: filed, dependsOnTaskId: prerequisite } });
     // The task the slot should go to instead. Independent and under a coordinated project, so the
     // sweep reaches it only after the dependency scan's rows: a replay, if there is one, comes first.
-    const coordinated = await project(s.db, ids, 'replay-filed-coordinated', true);
+    const coordinated = await project(s.db, ids, 'replay-filed-coordinated');
     const waiting = await seedTask(s.db, ids, coordinated, 'waiting');
 
     const first = await sweep(s);

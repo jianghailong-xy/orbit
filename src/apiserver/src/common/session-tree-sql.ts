@@ -114,6 +114,19 @@ export function runnerBackgroundHeldSessions(runnerIdSql: Prisma.Sql, exceptSess
   )`;
 }
 
+/**
+ * Runner slots occupied by executing SubAgents beyond active session turns (local non-exempt and
+ * remote SubAgents hosted on this runner), reported on each beat into runner_presence.subagent_slots
+ * (migration 2254; src/runner-go/session_pool.go subagentSlotsLocked).
+ */
+export function runnerSubagentSlots(runnerIdSql: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`COALESCE(
+    (SELECT p."subagent_slots" FROM "runner_presence" p
+      WHERE p."runner_id" = ${runnerIdSql}),
+    0
+  )`;
+}
+
 /** Active turns already held by a batch run. Same active-turn semantics, user-chosen cap. */
 export function batchActiveTurns(sessionAlias: string): Prisma.Sql {
   const s = Prisma.raw(sessionAlias);

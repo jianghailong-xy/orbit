@@ -31,7 +31,9 @@ type releaseManifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision"`
 	ContractDigest            string `json:"contractDigest"`
-	// Keyed by platform, as the runner's platformKey names it: "linux-x64", "darwin-arm64", ….
+	// Keyed by platform, as the runner's platformKey names it: "linux-x64", "darwin-arm64",
+	// "windows-x64", …; the Windows launcher beside orbit.exe (orbit-launcher-windows-<arch>.gz) is
+	// "launcher-windows-<arch>", which no runner's platformKey names.
 	Assets map[string]releaseAsset `json:"assets"`
 	// A runner built from this tree runs the release its control plane assigns it, so this release
 	// can be rolled back to (runner-go Manifest.RunsAssignedRelease).

@@ -289,13 +289,20 @@ Besides the version and the runner-write contract, it carries one entry per plat
   "assets": {
     "darwin-arm64": { "file": "orbit-darwin-arm64.gz", "sha256": "<64 lowercase hex digits>" },
     "darwin-x64": { "file": "orbit-darwin-x64.gz", "sha256": "…" },
+    "launcher-windows-arm64": { "file": "orbit-launcher-windows-arm64.gz", "sha256": "…" },
+    "launcher-windows-x64": { "file": "orbit-launcher-windows-x64.gz", "sha256": "…" },
     "linux-arm64": { "file": "orbit-linux-arm64.gz", "sha256": "…" },
-    "linux-x64": { "file": "orbit-linux-x64.gz", "sha256": "…" }
+    "linux-x64": { "file": "orbit-linux-x64.gz", "sha256": "…" },
+    "windows-arm64": { "file": "orbit-windows-arm64.gz", "sha256": "…" },
+    "windows-x64": { "file": "orbit-windows-x64.gz", "sha256": "…" }
   }
 }
 ```
 
-- The key is the platform, `<darwin|linux>-<x64|arm64>`, as the runner's `platformKey` names it.
+- The key is the platform, `<darwin|linux|windows>-<x64|arm64>`, as the runner's `platformKey` names it.
+  `launcher-windows-<x64|arm64>` is the Windows runner's second file, `orbit-launcher.exe`: the GUI program the
+  logon task starts the runner through, so no console window opens. `install.ps1` installs it beside `orbit.exe`
+  and `orbit register` refuses without it; a self-update replaces only `orbit.exe`.
 - `file` is the asset's name under `<origin>/dl/`. `sha256` is the lowercase hex SHA-256 of that file's bytes
   exactly as served: the `.gz` itself, not the binary inside it. Check the download before decompressing it.
 - Anything that installs a runner from `/dl` checks the digest, and on a mismatch installs nothing and keeps the
@@ -304,12 +311,33 @@ Besides the version and the runner-write contract, it carries one entry per plat
 - The macOS app bundles no runner. Enrolling a Mac downloads `orbit-darwin-<arm64|x64>.gz` from the signed-in
   server's `/dl` and installs it to `~/.orbit/bin/orbit` only if it matches its digest. A manifest without one
   installs nothing there, since an enrollment has no current binary to fall back on: update the server first.
+- `install.ps1` (`irm <origin>/install.ps1 | iex`) downloads `orbit-windows-<arch>.gz` and
+  `orbit-launcher-windows-<arch>.gz`, checks each against its digest before decompressing it, and installs
+  `orbit.exe` and `orbit-launcher.exe` to `%LOCALAPPDATA%\orbit\bin`. A manifest without both digests installs
+  nothing.
 - The digest ties a download to the manifest that announces it. It is not a signature: whoever can rewrite
   `version.json` can rewrite the digests too.
 
 Check a build against its manifest with
 `(cd dist-bin && jq -r '.assets[] | "\(.sha256)  \(.file)"' version.json | sha256sum -c)`
 (`shasum -a 256 -c` on macOS).
+
+### Windows runner signature
+
+The Windows binaries (`orbit.exe` and `orbit-launcher.exe`, both arches) ship unsigned for now, by the owner's
+decision of 2026-12-04; the digests in `version.json` are their only integrity check. Signing slots in at the
+marked place in `scripts/build-binaries.sh`, before the binaries are compressed, so `version.json` would then
+carry the digests of the signed files, as it does for the darwin binaries.
+
+What unsigned means on a Windows machine:
+
+- `install.ps1` fetched with `irm` writes its downloads without a Mark of the Web, so SmartScreen does not
+  assess them. An `orbit.exe` downloaded in a browser does carry one, and SmartScreen warns before it runs.
+- Smart App Control (Windows 11 only), when it is On, blocks unsigned programs it has no reputation for.
+  `install.ps1` then says so and stops; the person decides whether to turn it off in Windows Security → App &
+  browser control → Smart App Control.
+- Microsoft Defender may hold or remove a new, unknown binary while it scans it. `install.ps1` reports a file
+  that disappeared or could not be started.
 
 ### macOS runner signature
 

@@ -9,8 +9,10 @@ import { isDerivedUuid } from './project-dispatch-identity';
 /**
  * The card a turn telling a session about a committed fact is drawn as (`CoordinatorDeliveryCard`):
  * a project's coordinator told of a fact (`CoordinatorDeliveryService`, the words
- * `buildCoordinatorDeliveryMessage` writes), and a session told the owner's answer to its criteria
- * proposal (`sendCriteriaDecisionReply`).
+ * `buildCoordinatorDeliveryMessage` writes), a coordinator told by the orphan sweep of an item nobody
+ * has or reminded of evidence it holds (`ProjectOrphanSweepService`, the `project_orphan_notice` row
+ * naming the turn), and a session told the owner's answer to its criteria proposal
+ * (`sendCriteriaDecisionReply`).
  *
  * Both turns are keyed by `derivedUuid`, which no client mints, so only those keys are looked up and
  * a batch of ordinary messages reads nothing. And a key is not taken at its word: each card is read
@@ -38,7 +40,8 @@ import { isDerivedUuid } from './project-dispatch-identity';
 export async function readCoordinatorDeliveryCards(
   db: Pick<
     Prisma.TransactionClient,
-    'projectCoordinatorWake' | 'projectRatifiedActionIntent' | 'projectCriteriaDecision' | 'conversationTurn' | 'project'
+    | 'projectCoordinatorWake' | 'projectRatifiedActionIntent' | 'projectCriteriaDecision' | 'conversationTurn' | 'project'
+    | 'projectOrphanNotice' | 'task'
   >,
   sessionId: string,
   turns: ReadonlyArray<{ id: string; clientTurnId: string; content: string | null }>,
@@ -63,6 +66,36 @@ export async function readCoordinatorDeliveryCards(
     if (!turn) continue;
     const card = coordinatorDeliveryCardOf(wake, turn.content);
     if (card) cards.set(turn.id, card);
+  }
+
+  // The orphan sweep's notices to this conversation (project-orphan-sweep.service.ts): a pending item
+  // nobody has, and a reminder of a revision it holds undecided. Each is read off the sweep's own ledger
+  // row, which names the turn's key and this conversation; the task by its title as it reads now.
+  const unread = derived.filter((turn) => !cards.has(turn.id));
+  if (unread.length > 0) {
+    const notices = await db.projectOrphanNotice.findMany({
+      where: { sessionId, recipient: 'COORDINATOR', clientTurnId: { in: unread.map((turn) => turn.clientTurnId) } },
+      select: { taskId: true, orphanKey: true, clientTurnId: true, createdAt: true },
+    });
+    if (notices.length > 0) {
+      const titles = new Map((await db.task.findMany({
+        where: { id: { in: [...new Set(notices.map((notice) => notice.taskId))] } },
+        select: { id: true, title: true },
+      })).map((task) => [task.id, task.title]));
+      for (const notice of notices) {
+        const turn = notice.clientTurnId ? byKey.get(notice.clientTurnId) : undefined;
+        const title = titles.get(notice.taskId);
+        if (!turn || !title || title.trim() === '') continue;
+        cards.set(turn.id, {
+          kind: notice.orphanKey.startsWith('EVIDENCE_REMIND:') ? 'EVIDENCE_UNDECIDED' : 'NOBODY_HAS_THIS',
+          task: { id: notice.taskId, title },
+          revision: null,
+          count: null,
+          deliveredAt: notice.createdAt.toISOString(),
+          toCoordinator: true,
+        });
+      }
+    }
   }
 
   // The replies: the proposal each one's words name, held to the key derived from it.

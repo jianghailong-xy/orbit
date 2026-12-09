@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -223,6 +224,25 @@ func engineSpecsFor(goos string) []engineSpec {
 			// No sign-in argv: the Default account signs in under Orbit's own directory, never the user's
 			// ~/.config/cursor (docs/cursor-runtime-contract.md §16.2).
 			loginHeadless: cursorLoginHint(),
+		},
+		{
+			name: "Grok Build",
+			bin:  providerGrok,
+			exe:  grokExecutable,
+			installCmd: pick(
+				"curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+				"irm https://x.ai/cli/unified/install.ps1 | iex",
+			),
+			updateCmd: pick(
+				"curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+				"irm https://x.ai/cli/unified/install.ps1 | iex",
+			),
+			installAlt:    "npm install -g @xai-official/grok",
+			npmPackage:    "@xai-official/grok",
+			latestURL:     "https://registry.npmjs.org/@xai-official%2fgrok/latest",
+			latestField:   "version",
+			loginArgs:     []string{"login", "--device-auth"},
+			loginHeadless: "grok login --device-auth",
 		},
 	}
 }
@@ -510,6 +530,8 @@ func probeAuthIn(ctx context.Context, bin, binPath string, env []string) authSta
 	case providerAntigravity:
 		auth, _, _ := probeAntigravityAuth(ctx, binPath, env)
 		return auth
+	case providerGrok:
+		return probeGrokAuth(ctx, binPath, env)
 	}
 	return authUnknown
 }
@@ -578,7 +600,8 @@ func codexLoginStatus(ctx context.Context, binPath string, env []string) authSta
 type kimiACPResponse struct {
 	ID    json.RawMessage `json:"id"`
 	Error *struct {
-		Code int `json:"code"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	} `json:"error"`
 }
 
@@ -661,6 +684,114 @@ func probeKimiACPAuth(ctx context.Context, binPath string, env []string) authSta
 		return authNo
 	}
 	return authUnknown
+}
+
+// kimiACPLogout signs Kimi Code out through its non-interactive ACP endpoint (`logout` RPC) in env
+// (nil: this process's own). Kimi Code CLI has no `kimi logout` subcommand; ACP's `logout` acquires
+// the OAuth refresh lock, removes the stored token file, and deprovisions `managed:kimi-code` and
+// its models and services from config.toml.
+//
+// `authenticate` is sent before `logout` even though we are signing out: Kimi Code's
+// OAuthService.logout reads provider config without calling config.reload(), whereas
+// authenticate's ensureReady() reloads config.toml first. Without that reload, a non-default
+// region login (kimi.ai, stored under credentials/kimi-code-env-<hash>.json) resolves the default
+// slot name instead and leaves its token file behind.
+func kimiACPLogout(ctx context.Context, binPath string, env []string) error {
+	cmd := engineCommandContext(ctx, binPath, "acp")
+	cmd.Env = env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		return err
+	}
+	defer func() {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	readErr := func(err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if detail := firstLine(strings.TrimSpace(stderr.String())); detail != "" {
+			return errors.New(detail)
+		}
+		return err
+	}
+	rpcErr := func(method string, code int, message string) error {
+		if msg := firstLine(strings.TrimSpace(message)); msg != "" {
+			return fmt.Errorf("%s failed (%d): %s", method, code, msg)
+		}
+		return fmt.Errorf("%s failed (%d)", method, code)
+	}
+
+	enc, dec := json.NewEncoder(stdin), json.NewDecoder(stdout)
+	if err := enc.Encode(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+		"params": map[string]any{
+			"protocolVersion": 1,
+			"clientCapabilities": map[string]any{
+				"fs": map[string]bool{"readTextFile": false, "writeTextFile": false},
+			},
+		},
+	}); err != nil {
+		return err
+	}
+	initialized, err := readKimiACPResponse(dec, 1)
+	if err != nil {
+		return readErr(err)
+	}
+	if initialized.Error != nil {
+		return rpcErr("initialize", initialized.Error.Code, initialized.Error.Message)
+	}
+
+	if err := enc.Encode(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "authenticate",
+		"params":  map[string]string{"methodId": "login"},
+	}); err != nil {
+		return err
+	}
+	authenticated, err := readKimiACPResponse(dec, 2)
+	if err != nil {
+		return readErr(err)
+	}
+	// -32000 (Authentication required) is expected when already signed out; ensureReady() still
+	// reloaded config.toml before failing, so continue to `logout` to clear any stale state.
+	if authenticated.Error != nil && authenticated.Error.Code != -32000 {
+		return rpcErr("authenticate", authenticated.Error.Code, authenticated.Error.Message)
+	}
+
+	if err := enc.Encode(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      3,
+		"method":  "logout",
+		"params":  map[string]any{},
+	}); err != nil {
+		return err
+	}
+	loggedOut, err := readKimiACPResponse(dec, 3)
+	if err != nil {
+		return readErr(err)
+	}
+	if loggedOut.Error != nil {
+		return rpcErr("logout", loggedOut.Error.Code, loggedOut.Error.Message)
+	}
+	return nil
 }
 
 // installEngine asks for consent, then runs the recommended installer.

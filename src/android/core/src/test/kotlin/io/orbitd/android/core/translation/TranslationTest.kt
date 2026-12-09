@@ -234,5 +234,26 @@ class TranslationTest {
         assertEquals(2, Translation.bilingualLineCount("Found it: Safari blocks popups that aren't opened directly by a click."))
         assertEquals(4, Translation.bilingualLineCount("a".repeat(121) + "\n\n\nb"))
         assertEquals("a\n```\nb", Translation.bilingualEnglish("a\n```\nb"))
+        val withImages = listOf(
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "  ![ios-chinese-light.png](orbit-attachment:aaa)",
+            "  ![ios-chinese-dark.png](orbit-attachment:bbb)",
+            "",
+            "- ![only-image.png](orbit-attachment:ccc)",
+            "- Light mode: ![inline.png](orbit-attachment:ddd)",
+            "",
+            "Use `![alt](url)` for pictures.",
+        ).joinToString("\n")
+        assertEquals(
+            listOf(
+                "- **iOS Simulator (iPhone 17 Pro):**",
+                "",
+                "- Light mode:",
+                "",
+                "Use `![alt](url)` for pictures.",
+            ).joinToString("\n"),
+            Translation.bilingualEnglish(withImages),
+        )
+        assertEquals("", Translation.bilingualEnglish("![only.png](orbit-attachment:aaa)"))
     }
 }

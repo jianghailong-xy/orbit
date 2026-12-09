@@ -10,6 +10,8 @@ import {
   type WikiArticlePlan,
   type WikiArticleWriteRequest,
   type WikiArticleWriteResult,
+  type WikiDerivedTopic,
+  type WikiTopicDerivation,
 } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -17,7 +19,7 @@ import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import type { WikiArticles } from '../wiki/wiki-articles';
 import { WikiRefusalError, type WikiPrincipal } from '../wiki/wiki.service';
 import { runWikiArticlesJob, type WikiArticlesJobDeps, type WikiArticlesReport } from './wiki-articles-job';
-import type { WikiArticleWriterEntry } from './wiki-articles-writer';
+import { WIKI_TOPIC_DERIVE_SYSTEM_PROMPT, type WikiArticleWriterEntry } from './wiki-articles-writer';
 import { WikiJobContentError, WikiJobInfraError, type WikiJobContext } from './wiki-job-executor';
 import type { WikiModelRequestCall, WikiModelRequestRead } from './wiki-model-queue';
 import { WikiModelWaitCancelled } from './wiki-model-queue.service';
@@ -38,7 +40,11 @@ import { WikiRepoOpRefused, type WikiRepoOps } from './wiki-repo-ops';
  *   - a failure that is the platform's ends the attempt with nothing written;
  *   - the ref is the space's snapshot's, and with none to be had the articles are written without one;
  *   - a replay folds in what the attempt before it finished (contract `jobs.carry`): the topic written before a stop
- *     is in its report, written, once, and every call of both attempts is counted once.
+ *     is in its report, written, once, and every call of both attempts is counted once;
+ *   - derivation (contract `articles.derivation`): a space that is not derived, or has no slug without a topic, asks
+ *     the model nothing for it; one that has asks once a batch, hands what the model named to `deriveTopics`, and
+ *     reports the topics written; a derivation call that ends in a way that is the work's leaves the slugs for the
+ *     next job and the articles are still written.
  *
  * The end-to-end run — the executor, the queue, a fake System model and the real write path — is
  * `wiki-articles-job.pg.spec.ts`.
@@ -108,21 +114,34 @@ function context(answer: (prompt: string, unit: string) => string | Error, jobId
 
 interface Door {
   articles: WikiArticles;
+  /** What each `deriveTopics` was handed. */
+  derived: WikiDerivedTopic[][];
   inputs: string[];
   writes: Map<string, WikiArticleWriteRequest>;
   principals: WikiPrincipal[];
 }
 
 /** WikiArticles, as it answers the job: the fixture's topics, every one changed unless `unchanged` names it. */
-function door(options: { unchanged?: string[]; refuse?: (slug: string) => Error | null } = {}): Door {
+function door(options: { unchanged?: string[]; refuse?: (slug: string) => Error | null; derivation?: WikiTopicDerivation | null } = {}): Door {
   const inputs: string[] = [];
+  const derived: WikiDerivedTopic[][] = [];
   const writes = new Map<string, WikiArticleWriteRequest>();
   const principals: WikiPrincipal[] = [];
   const articles = {
+    derivation: async (principal: WikiPrincipal): Promise<WikiTopicDerivation | null> => {
+      principals.push(principal);
+      return options.derivation ?? null;
+    },
+    deriveTopics: async (principal: WikiPrincipal, _spaceId: string, named: WikiDerivedTopic[]): Promise<string[]> => {
+      principals.push(principal);
+      derived.push(named);
+      const open = new Set(options.derivation?.slugs.map((one) => one.slug) ?? []);
+      return named.filter((topic) => open.has(topic.slug) && topic.title !== '').map((topic) => topic.slug);
+    },
     plan: async (principal: WikiPrincipal, spaceId: string): Promise<WikiArticlePlan> => {
       principals.push(principal);
       return {
-        spaceId, seeded: 0, entries: 0, unassigned: 0,
+        spaceId, entries: 0, unassigned: 0,
         topics: FIXTURE.topics.map((topic) => ({
           slug: topic.slug, title: topic.title, category: 'platform', entryCount: topic.entries.length,
           entrySetSha256: topic.entrySetSha256, articleSha256: null, generatedAt: null,
@@ -156,7 +175,7 @@ function door(options: { unchanged?: string[]; refuse?: (slug: string) => Error 
       };
     },
   } as unknown as WikiArticles;
-  return { articles, inputs, writes, principals };
+  return { articles, inputs, writes, principals, derived };
 }
 
 function deps(articles: WikiArticles, snapshot: { sha: string } | null = { sha: SHA }, extra: Partial<WikiArticlesJobDeps> = {}): WikiArticlesJobDeps {
@@ -370,4 +389,83 @@ test('a replay folds in what the attempt before it finished: the topic written b
   const units = new Set([...stopped.asked, ...replay.asked].filter((one) => !one.unit.startsWith(`${second}@`) || replay.asked.includes(one)).map((one) => one.unit));
   assert.equal(report.calls, units.size);
   assert.deepEqual(report.usage, { inputTokens: 100 * units.size, outputTokens: 40 * units.size });
+});
+
+// ── Derivation (contract `articles.derivation`) ──────────────────────────────────────────────────
+
+/** A space with no topics whose entries name three slugs: what `WikiArticles.derivation` gives the job. */
+const DERIVATION: WikiTopicDerivation = {
+  slugs: [
+    { slug: 'release-notes', entries: 2, titles: ['Notes are cut from the tag', 'A note names its pull requests'] },
+    { slug: 'build-cache', entries: 1, titles: ['The build cache is keyed by lockfile'] },
+    { slug: 'flaky-tests', entries: 1, titles: ['A flaky test is quarantined first'] },
+  ],
+  categories: [{ key: 'shipping', title: 'Shipping' }],
+};
+
+/** What the model names for the derivation's slugs, fenced as a model writes it: one slug it leaves without a title. */
+const NAMED = '```json\n' + JSON.stringify([
+  { slug: 'release-notes', title: 'Release notes', description: 'How release notes are written.', category: 'shipping', categoryTitle: 'Shipping' },
+  { slug: 'build-cache', title: 'Build cache', description: 'How the build cache is keyed.', category: 'build-ci', categoryTitle: 'Build & CI' },
+  { slug: 'flaky-tests', title: '', description: 'How flaky tests are handled.', category: 'build-ci', categoryTitle: 'Build & CI' },
+]) + '\n```';
+
+test('a space that is not derived, or has no slug without a topic, asks the model nothing for its topics', async () => {
+  for (const derivation of [null, { slugs: [], categories: [] }]) {
+    const d = door({ unchanged: ['database', 'wiki'], derivation });
+    const { ctx, asked } = context(fixtureModel());
+    const report = await runWikiArticlesJob(ctx, deps(d.articles));
+    assert.equal(asked.length, 0);
+    assert.deepEqual(d.derived, [], 'nothing is handed to deriveTopics');
+    assert.deepEqual(report.derived, []);
+  }
+});
+
+test('derivation asks once a batch with the slugs, their titles and the categories in use, and reports the topics written', async () => {
+  const d = door({ unchanged: ['database', 'wiki'], derivation: DERIVATION });
+  const { ctx, asked } = context((prompt) => (prompt.includes('CATEGORIES ALREADY IN USE') ? NAMED : fixtureModel()(prompt)));
+  const report = await runWikiArticlesJob(ctx, deps(d.articles));
+  assert.equal(asked.length, 1);
+  const [call] = asked;
+  assert.equal(call.step, WIKI_ARTICLES_JOB.step);
+  assert.match(call.unit, /^topics@[0-9a-f]{12}$/u);
+  assert.equal(call.call.system, WIKI_TOPIC_DERIVE_SYSTEM_PROMPT);
+  assert.equal(call.call.maxTokens, WIKI_ARTICLES_JOB.deriveMaxTokens);
+  assert.ok(call.call.prompt.includes('- release-notes (2 entries): Notes are cut from the tag | A note names its pull requests\n'), call.call.prompt);
+  assert.ok(call.call.prompt.includes('- flaky-tests (1 entry): A flaky test is quarantined first\n'));
+  assert.ok(call.call.prompt.includes('CATEGORIES ALREADY IN USE:\n- shipping: Shipping\n'));
+  // What the model named goes to deriveTopics as it named it, the fence read through; the checks are deriveTopics'.
+  assert.deepEqual(d.derived[0].map((topic) => [topic.slug, topic.category, topic.categoryTitle]), [
+    ['release-notes', 'shipping', 'Shipping'], ['build-cache', 'build-ci', 'Build & CI'], ['flaky-tests', 'build-ci', 'Build & CI'],
+  ]);
+  assert.deepEqual(report.derived, ['release-notes', 'build-cache'], 'the topics written; the slug left untitled is the next job\'s');
+  for (const principal of d.principals) assert.equal(principal.origin, 'maintenance');
+});
+
+test('a derivation call that ends in a way that is the work\'s leaves its slugs for the next job, and the articles are still written', async () => {
+  const d = door({ unchanged: ['wiki'], derivation: DERIVATION });
+  const { ctx } = context((prompt, unit) => (unit.startsWith('topics@') ? new WikiJobContentError('the call ended other: the budget ran out') : fixtureModel()(prompt)));
+  const report = await runWikiArticlesJob(ctx, deps(d.articles));
+  assert.deepEqual(d.derived, [], 'nothing was named, so nothing is handed on');
+  assert.deepEqual(report.derived, []);
+  assert.ok(d.writes.has('database'), 'the plan went on');
+  // The platform's failure is not the work's: it ends the attempt.
+  const infra = door({ unchanged: ['wiki'], derivation: DERIVATION });
+  const { ctx: down } = context((prompt, unit) => (unit.startsWith('topics@') ? new WikiJobInfraError('the worker is stopping') : fixtureModel()(prompt)));
+  await assert.rejects(runWikiArticlesJob(down, deps(infra.articles)), WikiJobInfraError);
+  assert.equal(infra.writes.size, 0);
+});
+
+test('the topics an attempt derived are carried to its replay, whose derivation no longer names them', async () => {
+  const [, second] = FIXTURE.topics.map((topic) => topic.slug);
+  const before = door({ derivation: DERIVATION });
+  const stopped = context((prompt, unit) => {
+    if (prompt.includes('CATEGORIES ALREADY IN USE')) return NAMED;
+    return unit.startsWith(`${second}@`) ? new WikiModelWaitCancelled() : fixtureModel()(prompt);
+  });
+  await assert.rejects(runWikiArticlesJob(stopped.ctx, deps(before.articles)), WikiModelWaitCancelled);
+  const after = door({ unchanged: [FIXTURE.topics[0].slug], derivation: { slugs: [DERIVATION.slugs[2]], categories: [] } });
+  const replay = context((prompt) => (prompt.includes('CATEGORIES ALREADY IN USE') ? '[]' : fixtureModel()(prompt)), stopped.ctx.job.id);
+  const report = await runWikiArticlesJob(replay.ctx, deps(after.articles));
+  assert.deepEqual(report.derived, ['release-notes', 'build-cache'], 'derived by the first attempt, and reported once');
 });

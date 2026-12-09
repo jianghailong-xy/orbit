@@ -1001,7 +1001,7 @@ are no longer needed for a rollback.
 | Setting | Where | Applies after |
 | --- | --- | --- |
 | The switch and the profile's path | The authorized apiserver's environment (`ORBIT_MANAGED_RUNNERS_ENABLED`, `ORBIT_MANAGED_RUNNERS_PROFILE`) | Its restart |
-| Cluster, context, namespace, API server, storage class, per-runner capacity, image digest, `serverUrl`, runner resources | The profile (`kubernetes`, `storage`, `runner`) | The apiserver's restart; a runner's resources and image at its next start |
+| Cluster, context, namespace, API server, storage class, per-runner capacity, image digest, `serverUrl`, `hostAliases`, runner resources | The profile (`kubernetes`, `storage`, `runner`) | The apiserver's restart; a runner's resources, image and host aliases at its next start |
 | The capacity budget the manager admits runners into | The profile, `capacity` | The apiserver's restart |
 | The floor a runner reclaims session checkouts at | Its owner's **Keep Free** on the runner's page; with none, a quarter of the claim's size | The runner's next heartbeat |
 | Idle interval, attempts, backoff, poll, lease, startup deadline, heartbeat freshness, drain | The profile, `lifecycle` | The apiserver's restart |

@@ -63,6 +63,80 @@ var networkGitEnv = []string{
 // given, or no credential is saved for the remote. errors.Is tells it from every other failure.
 var errGitAuthFailed = errors.New("git authentication failed")
 
+// errGitPushForbiddenInReadOnlySession is returned when a POLICY_GATE or LANDING_VERIFIER session
+// attempts a git write/push operation or requests a push-capable git credential
+// (docs/design/agent-first-landing.md §9.2).
+var errGitPushForbiddenInReadOnlySession = errors.New("git push and push credentials are forbidden in POLICY_GATE and LANDING_VERIFIER sessions")
+
+// isReadOnlyGitSessionRole reports whether role is a read-only landing session role whose git
+// environment must never hold push credentials or execute push commands.
+func isReadOnlyGitSessionRole(role string) bool {
+	switch strings.ToUpper(strings.TrimSpace(role)) {
+	case openedByPolicyGate, openedByLandingVerifier:
+		return true
+	default:
+		return false
+	}
+}
+
+// isGitWriteCommand reports whether git argv executes a remote write/push subcommand.
+func isGitWriteCommand(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false
+		}
+		if strings.HasPrefix(arg, "-") {
+			// Skip value-bearing top-level git flags.
+			switch arg {
+			case "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env":
+				i++
+			}
+			continue
+		}
+		switch arg {
+		case "push", "send-pack", "receive-pack":
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// networkGitReadOnly runs a network git command strictly in read-only mode (agent-first-landing.md §9.2):
+// any write/push subcommand is refused locally before git is ever started.
+func networkGitReadOnly(dir string, timeout time.Duration, args ...string) (string, error) {
+	if isGitWriteCommand(args) {
+		return "", errGitPushForbiddenInReadOnlySession
+	}
+	return networkGit(dir, timeout, args...)
+}
+
+// readOnlySessionGitEnv returns git environment overrides injected into POLICY_GATE and
+// LANDING_VERIFIER engine processes so local reads (git diff/log/show/status) work while all
+// credential helpers are cleared and push URLs are disabled (agent-first-landing.md §9.2).
+func readOnlySessionGitEnv() []string {
+	return []string{
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ASKPASS=",
+		"GCM_INTERACTIVE=never",
+		"GIT_CONFIG_COUNT=6",
+		"GIT_CONFIG_KEY_0=credential.helper",
+		"GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=remote.origin.pushurl",
+		"GIT_CONFIG_VALUE_1=disabled://orbit-read-only-session",
+		"GIT_CONFIG_KEY_2=url.disabled://orbit-read-only-session/.pushInsteadOf",
+		"GIT_CONFIG_VALUE_2=https://",
+		"GIT_CONFIG_KEY_3=url.disabled://orbit-read-only-session/.pushInsteadOf",
+		"GIT_CONFIG_VALUE_3=http://",
+		"GIT_CONFIG_KEY_4=url.disabled://orbit-read-only-session/.pushInsteadOf",
+		"GIT_CONFIG_VALUE_4=ssh://",
+		"GIT_CONFIG_KEY_5=url.disabled://orbit-read-only-session/.pushInsteadOf",
+		"GIT_CONFIG_VALUE_5=git@",
+	}
+}
+
 // networkGit is git() for a command that talks to a remote: it answers git's trimmed stdout, and on a
 // failure an error whose text carries git's stderr (gitError, and gitStderr reads it) — or, when what
 // failed was the credential, one that is errGitAuthFailed and unwraps to no *exec.ExitError, so that
@@ -239,6 +313,12 @@ func runGitCredentialReadOnly(args []string) int {
 		}
 	}
 	if len(args) == 0 || args[0] != "get" {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return 0
+	}
+	// Agent-First Landing (§9.2): POLICY_GATE and LANDING_VERIFIER sessions receive no push-capable
+	// credentials from Orbit or the machine's credential helpers.
+	if isReadOnlyGitSessionRole(os.Getenv(envSessionRole)) {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return 0
 	}

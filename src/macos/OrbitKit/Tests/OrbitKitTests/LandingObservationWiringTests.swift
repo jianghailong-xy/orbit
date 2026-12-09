@@ -157,49 +157,25 @@ final class LandingObservationWiringTests: XCTestCase {
 
     // MARK: How it runs and the project page
 
-    /// Delivery sits directly under the line, before Main branch (owner decision 2026-11-10), as on the
-    /// web; it is drawn only for a server that reads it, offers the agent's way only where the line
-    /// allows, and writes at once — except a move to the agent's way while a merge into main is
-    /// live, which asks first in the app's confirmation style.
+    /// Project Settings -> LANDING replaces legacy per-line delivery plumbing with the Agent-First
+    /// Landing Policy surface (target + transport chip, Into main, Landing policy, Hard guardrails).
     func testHowItRunsDrawsTheDelivery() throws {
         let view = try source(Self.projects)
-        let block = try section(view, from: "private func runSettingsSection(", to: "private func lineSetting(")
-        let order = ["lineSetting(", "deliverySetting(", "mainBranchSetting(", "automaticSetting("]
-            .map { block.range(of: $0)?.lowerBound }
-        XCTAssertFalse(order.contains(nil))
-        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted())
-        let delivery = try section(view, from: "private func deliverySetting(", to: "/// Automatic, moved here")
-        XCTAssertTrue(delivery.contains("if RunSettings.deliveryShown(view) {"))
-        XCTAssertTrue(delivery.contains("ForEach(RunSettings.deliveryChoices(line: view.line, main: main))"))
-        XCTAssertTrue(delivery.contains("chosen: choice.mode == current)"))
-        XCTAssertTrue(delivery.contains("notice = await store.updateIntegration(RunSettings.deliveryWrite(view, to: choice.mode))"))
-        XCTAssertTrue(delivery.contains("if RunSettings.deliveryMayAsk(view, to: choice.mode),")
-                      && delivery.contains("RunSettings.mergeLive(await store.currentPromotion())"),
-                      "the agent's way asks first while a merge into main is live")
-        XCTAssertTrue(delivery.contains(".orbitConfirmation(RunSettings.agentPushConfirmTitle(main),"))
-        XCTAssertTrue(delivery.contains("Text(RunSettings.agentPushConfirmBody(main))"))
-        XCTAssertTrue(delivery.contains("RunSettings.deliveryWrite(asked, to: .agentPush)"),
-                      "Let the agent push writes what was asked about")
-        XCTAssertTrue(delivery.contains("Button(RunSettings.agentPushCancel, role: .cancel)"), "Cancel writes nothing")
-        let mergeCheck = try section(view, from: "private func mergeCheckSetting(", to: "/// Escalate after")
-        XCTAssertTrue(mergeCheck.contains("Text(RunSettings.mergeCheckHint(view, main: main))"),
-                      "the merge check's hint follows the delivery")
-        XCTAssertTrue(delivery.contains(".disabled(store.busy || !choice.offered)"),
-                      "drawn but not offered where the line does not allow it")
-        let line = try section(view, from: "private func lineSetting(", to: "private func lineOption(")
-        XCTAssertTrue(line.contains("hint: RunSettings.lineMainHint(view, main: main))"),
-                      "Directly into main's hint follows the delivery")
-        let automatic = try section(view, from: "private func automaticSetting(", to: "private func atMostSetting(")
-        XCTAssertTrue(automatic.contains("Text(RunSettings.automaticHint(view,"), "and so does Automatic's")
+        let block = try section(view, from: "private func runSettingsSection(", to: "private func runSettingsSummary(")
+        XCTAssertTrue(block.contains("ProjectLandingSettingsView("))
+        XCTAssertTrue(block.contains("LandingSettingsCopy.sectionTitle"))
+        XCTAssertFalse(block.contains("escalationSetting("))
+        let landingView = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectLandingSettingsView.swift")
+        XCTAssertTrue(landingView.contains("LandingSettingsCopy.transportChip(policy: policy, deliveryMode: integration?.deliveryMode)"))
     }
 
-    /// The asking merge card on the project's sessions page says why it asks while Automatic is on,
-    /// off the facts the page already reads, and its press opens the project's How it runs.
+    /// The asking merge card on the project's sessions page says why it asks on a main line, off the
+    /// facts the page already reads, and its press opens the project's How it runs.
     func testTheAskingMergeCardSaysWhyAndOpensHowItRuns() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
         XCTAssertTrue(page.contains("askReason: PromotionCards.askReason("))
         XCTAssertTrue(page.contains("merge.current, line: app.projectSessionsIntegration?.line,"))
-        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode, automatic: merge.automatic),"))
+        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode),"))
         XCTAssertTrue(page.contains("onLetAgentPush: { openProject() },"))
         let asking = try section(page, from: "@ViewBuilder private func asking(", to: "@ViewBuilder private func merging(")
         let reason = try XCTUnwrap(asking.range(of: "if let askReason {")?.lowerBound)
@@ -207,8 +183,7 @@ final class LandingObservationWiringTests: XCTestCase {
         XCTAssertLessThan(reason, buttons, "the line sits above the buttons")
         XCTAssertTrue(asking.contains("Button(PromotionCards.letAgentPushInstead, action: onLetAgentPush)"))
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ProjectMergeModel.swift")
-        XCTAssertTrue(model.contains("automatic = document.coordinatorEnabled"),
-                      "Automatic comes off the criteria read the asking card already makes")
+        XCTAssertFalse(model.contains("coordinatorEnabled"), "every project is Automatic: no switch is read")
     }
 
     /// The project page's Open items row says what is handling it, as the web's row does.

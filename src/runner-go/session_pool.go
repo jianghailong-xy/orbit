@@ -210,6 +210,20 @@ type bgHold struct {
 	watch bool
 }
 
+// subagentSlot tracks one SubAgent's place in the runner's shared maxConcurrent pool: local SubAgents
+// (sessionID != "") and remote SubAgents hosted on this runner (sessionID == ""). A direct foreground
+// delegate call (foreground == true) may reuse its active parent session's turn slot so a full runner
+// (or maxConcurrent == 1) never deadlocks waiting for a child to finish; every other SubAgent (background,
+// detached, workflow, remote, or a 2nd+ parallel foreground call) takes a slot of its own and queues FIFO
+// until one frees.
+type subagentSlot struct {
+	id         string
+	sessionID  string
+	foreground bool
+	granted    bool
+	ready      chan struct{}
+}
+
 // sessionPool owns both concurrency resources:
 //   - at most max active turn permits;
 //   - at most max resident engines (active + warm).
@@ -241,7 +255,11 @@ type sessionPool struct {
 	// checkout until the start ends; what this map adds is that a RUNNING one already holds its slot
 	// (admissionIdleCapacity) and that its checkout is live (ids).
 	reclaiming map[string]bool
-	changed    chan struct{}
+	// subagents is runID → slot entry for every local or remote SubAgent queued or executing on this runner;
+	// subagentQueue holds the ones still waiting for a slot in FIFO order.
+	subagents     map[string]*subagentSlot
+	subagentQueue []*subagentSlot
+	changed       chan struct{}
 	// capacityClaims: the control plane takes a full runner's claim scope (fullScope, claimScope) and gives back a
 	// claim the runner has no slot for (return-slot reason runner_full). Set from each heartbeat answer; false for an
 	// older control plane, which gets the claims it always got.
@@ -300,6 +318,7 @@ func newSessionPoolWithClock(max int, clock poolClock) *sessionPool {
 		worktreeOps: map[string]*worktreeOperationState{},
 		bgJobs:      map[string]map[string]bgHold{},
 		reclaiming:  map[string]bool{},
+		subagents:   map[string]*subagentSlot{},
 		changed:     make(chan struct{}),
 	}
 }
@@ -472,7 +491,7 @@ func (p *sessionPool) admissionOccupancyLocked() (int, []string) {
 		}
 	}
 	sort.Strings(backgroundOnly)
-	return len(occupied), backgroundOnly
+	return len(occupied) + p.subagentSlotsLocked(), backgroundOnly
 }
 
 // canClaim says whether this runner asks for a claim at all. It reads admissionOccupancyLocked — permits, claims still
@@ -554,7 +573,7 @@ func (p *sessionPool) idleForTmpSweep() bool {
 			return false
 		}
 	}
-	return len(p.hostless) == 0
+	return len(p.hostless) == 0 && len(p.subagents) == 0
 }
 
 // setAdmissionHold sets why this runner takes no new work ("" for none) and returns what it was before.
@@ -615,7 +634,7 @@ func (p *sessionPool) reclaimSlotsTakenLocked() int {
 	for id := range p.backgroundJobCountsLocked() {
 		occupied[id] = true
 	}
-	return len(occupied)
+	return len(occupied) + p.subagentSlotsLocked()
 }
 
 // holdWorktreeForBackgroundJob records one background shell as a live writer of
@@ -912,6 +931,7 @@ func appendWorktreeReceipt(message, note string) string {
 }
 
 func (p *sessionPool) signalLocked(s *liveSession) {
+	p.drainSubagentQueueLocked()
 	p.noteCapacityLocked()
 	if s != nil {
 		p.noteColdLocked(s)
@@ -955,14 +975,179 @@ func (p *sessionPool) activeCountLocked() int {
 	return n
 }
 
-// canAdmitTurnLocked counts actual permits and background holders other than
-// this session. A pending claim or reclaim has yet to acquire its own permit.
+// canAdmitTurnLocked counts actual permits, background holders other than this session,
+// and executing SubAgents. A pending claim or reclaim has yet to acquire its own permit.
 func (p *sessionPool) canAdmitTurnLocked(job *ClaimedSession) bool {
-	occupied := p.activeCountLocked() + p.otherBackgroundHoldersLocked(job)
+	occupied := p.activeCountLocked() + p.otherBackgroundHoldersLocked(job) + p.subagentSlotsLocked()
 	if job.OverCapacity {
 		return occupied-p.max < p.burst
 	}
 	return occupied < p.max
+}
+
+// subagentSlotsLocked counts the slots executing SubAgents occupy beyond active session turns:
+// each granted SubAgent takes 1 slot, except the first granted foreground SubAgent of an active
+// parent session, which reuses its parent's turn slot while the parent blocks waiting for it.
+func (p *sessionPool) subagentSlotsLocked() int {
+	total := 0
+	exemptParent := map[string]bool{}
+	for _, sa := range p.subagents {
+		if !sa.granted {
+			continue
+		}
+		if sa.foreground && sa.sessionID != "" && !exemptParent[sa.sessionID] {
+			if s := p.sessions[sa.sessionID]; s != nil && s.active {
+				exemptParent[sa.sessionID] = true
+				continue
+			}
+		}
+		total++
+	}
+	return total
+}
+
+// subagentSlots reports how many runner slots executing SubAgents currently occupy beyond active
+// session turns, for the heartbeat's presence report.
+func (p *sessionPool) subagentSlots() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.subagentSlotsLocked()
+}
+
+// parentHasExemptForegroundSubagentLocked reports whether sessionID already has a granted foreground
+// SubAgent reusing its active turn slot.
+func (p *sessionPool) parentHasExemptForegroundSubagentLocked(sessionID string) bool {
+	for _, sa := range p.subagents {
+		if sa.granted && sa.foreground && sa.sessionID == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+// canAdmitSubagentLocked reports whether queued SubAgent sa can start now: immediately if it is a
+// foreground call whose active parent has not lent its turn slot to another foreground SubAgent yet,
+// otherwise whenever total occupied slots are below max.
+func (p *sessionPool) canAdmitSubagentLocked(sa *subagentSlot) bool {
+	if sa.foreground && sa.sessionID != "" {
+		if s := p.sessions[sa.sessionID]; s != nil && s.active && !p.parentHasExemptForegroundSubagentLocked(sa.sessionID) {
+			return true
+		}
+	}
+	occupied, _ := p.admissionOccupancyLocked()
+	return occupied < p.max
+}
+
+// drainSubagentQueueLocked grants slots in FIFO order to every queued SubAgent that can now start.
+// A foreground SubAgent eligible for its parent's exempt slot is not head-of-line blocked by an earlier
+// non-exempt SubAgent waiting for a free slot.
+func (p *sessionPool) drainSubagentQueueLocked() {
+	if len(p.subagentQueue) == 0 {
+		return
+	}
+	kept := p.subagentQueue[:0]
+	for _, sa := range p.subagentQueue {
+		if p.canAdmitSubagentLocked(sa) {
+			sa.granted = true
+			close(sa.ready)
+		} else {
+			kept = append(kept, sa)
+		}
+	}
+	for i := len(kept); i < len(p.subagentQueue); i++ {
+		p.subagentQueue[i] = nil
+	}
+	p.subagentQueue = kept
+}
+
+// acquireSubagentSlot waits until runID holds a concurrency slot in this runner's shared pool, or ctx ends.
+// A nil pool admits immediately (for unit tests without a pool).
+func (p *sessionPool) acquireSubagentSlot(ctx context.Context, runID, sessionID string, foreground bool) error {
+	if p == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if existing := p.subagents[runID]; existing != nil {
+		if existing.granted {
+			p.mu.Unlock()
+			return nil
+		}
+		ready := existing.ready
+		p.mu.Unlock()
+		select {
+		case <-ready:
+			return nil
+		case <-ctx.Done():
+			p.releaseSubagentSlot(runID)
+			return ctx.Err()
+		}
+	}
+	sa := &subagentSlot{
+		id:         runID,
+		sessionID:  sessionID,
+		foreground: foreground,
+		ready:      make(chan struct{}),
+	}
+	p.subagents[runID] = sa
+	if p.canAdmitSubagentLocked(sa) {
+		sa.granted = true
+		close(sa.ready)
+		p.mu.Unlock()
+		return nil
+	}
+	p.subagentQueue = append(p.subagentQueue, sa)
+	p.mu.Unlock()
+	select {
+	case <-sa.ready:
+		return nil
+	case <-ctx.Done():
+		p.releaseSubagentSlot(runID)
+		return ctx.Err()
+	}
+}
+
+// releaseSubagentSlot frees runID's granted or queued SubAgent slot and wakes any waiting sessions or SubAgents.
+func (p *sessionPool) releaseSubagentSlot(runID string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	sa, ok := p.subagents[runID]
+	if !ok {
+		p.mu.Unlock()
+		return
+	}
+	delete(p.subagents, runID)
+	wasGranted := sa.granted
+	for i, q := range p.subagentQueue {
+		if q == sa {
+			p.subagentQueue = append(p.subagentQueue[:i], p.subagentQueue[i+1:]...)
+			break
+		}
+	}
+	if wasGranted {
+		p.markActivityLocked()
+		p.signalLocked(nil)
+	}
+	p.mu.Unlock()
+}
+
+// detachSubagentSlot ends a foreground SubAgent's parent-slot exemption once the parent stops waiting inline
+// (subagent_detach or engine restart). Already-running SubAgents keep running and now count as their own slot;
+// queued ones wait for a regular slot.
+func (p *sessionPool) detachSubagentSlot(runID string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	if sa := p.subagents[runID]; sa != nil && sa.foreground {
+		sa.foreground = false
+		p.signalLocked(nil)
+	}
+	p.mu.Unlock()
 }
 
 // otherBackgroundHoldersLocked is how many sessions other than job's, with no permit, hold a slot through

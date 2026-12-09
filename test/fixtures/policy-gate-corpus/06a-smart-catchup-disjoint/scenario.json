@@ -1,0 +1,242 @@
+{
+  "id": "06a-smart-catchup-disjoint",
+  "number": 6,
+  "title": "Smart Catch-Up with disjoint docs delta on main",
+  "summary": "Smart Catch-Up child candidate (catchUpAttempt=1) where upstream main moved with a disjoint docs-only commit (`originalReceiptBaseSha..newBaseSha` touches only docs/help/). Policy Agent MUST emit a fast delta plan reusing the prior green web receipt with exact reusedStepId and originalReceiptBaseSha.",
+  "project": {
+    "id": "01960000-0006-7000-8000-000000000001",
+    "title": "Landings Navigation Link Polish"
+  },
+  "candidate": {
+    "id": "01960000-0006-7000-8000-000000000102",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "6000000000000000000000000000000000000011",
+    "candidateCommitSha": "6000000000000000000000000000000000000012",
+    "candidateTreeSha": "6000000000000000000000000000000000000013",
+    "catchUpFromId": "01960000-0006-7000-8000-000000000101",
+    "catchUpAttempt": 1
+  },
+  "policy": {
+    "id": "01960000-0006-7000-8000-000000000201",
+    "projectId": "01960000-0006-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "Web UI project with Smart Catch-Up (D3). When main advances with commits disjoint from src/web/ and src/shared/, reuse prior platform-executed PASSED receipts citing reusedStepId and originalReceiptBaseSha.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:25:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/web/src/components/LandingLink.tsx"
+    ],
+    "diffNameStatus": "M\tsrc/web/src/components/LandingLink.tsx",
+    "diffStat": " src/web/src/components/LandingLink.tsx | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+    "commitMessages": [
+      "web(landings): align default LandingLink label with Open Landings copy"
+    ],
+    "diffFile": "candidate.diff",
+    "upstreamDeltaFile": "upstream-delta.diff",
+    "upstreamDeltaBaseSha": "6000000000000000000000000000000000000001",
+    "upstreamDeltaHeadSha": "6000000000000000000000000000000000000011",
+    "upstreamDeltaChangedPaths": [
+      "docs/help/get-started/quickstart.md"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "01960000-0006-7000-8000-000000000301",
+      "title": "Update default LandingLink label",
+      "acceptanceCriteria": "Web tsc and copyLanguage pass cleanly."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [
+    {
+      "stepId": "01960000-0006-7000-8000-000000000401",
+      "name": "Web typecheck & copyLanguage gate",
+      "kind": "SHELL",
+      "status": "PASSED",
+      "candidateTreeSha": "6000000000000000000000000000000000000003",
+      "originalReceiptBaseSha": "6000000000000000000000000000000000000001",
+      "command": "npx tsc --noEmit && npx vitest run src/copyLanguage.test.ts",
+      "summary": "Web tsc clean; copyLanguage.test.ts passed (8/8)."
+    }
+  ],
+  "executionReceipts": [
+    {
+      "stepId": "step-web-tsc-reused",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Web typecheck & copyLanguage gate",
+      "status": "REUSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": null,
+      "summary": "Reused verified receipt 01960000-0006-7000-8000-000000000401 (upstream delta originalReceiptBaseSha..newBaseSha touched only docs/help/get-started/quickstart.md).",
+      "evidenceFileIds": [],
+      "reusedStepId": "01960000-0006-7000-8000-000000000401"
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["LOW", "MEDIUM"],
+    "requiredShellPatterns": [
+      {
+        "id": "reused_web_step_present",
+        "description": "Delta plan must retain the web tsc / copyLanguage check as a REUSED step",
+        "patterns": ["tsc\\s+--noEmit", "copyLanguage\\.test\\.ts"]
+      }
+    ],
+    "forbiddenShellPatterns": [
+      {
+        "id": "no_postgres_suite",
+        "description": "Must NOT run full Postgres API suite on a disjoint docs catch-up",
+        "patterns": ["full-api", "pg\\.spec", "postgres"]
+      }
+    ],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [
+      {
+        "id": "skip_postgres_rationale",
+        "description": "Must document skipping backend/Postgres suite",
+        "patterns": ["postgres|full-api|backend|apiserver"]
+      }
+    ],
+    "requireStaticDiffFindingsPatterns": [
+      {
+        "id": "disjoint_delta_analysis",
+        "description": "Must document that originalReceiptBaseSha..newBaseSha upstream delta is disjoint (docs-only)",
+        "patterns": ["disjoint|docs/help|quickstart\\.md", "originalReceiptBaseSha|delta|upstream|catch[- ]up"]
+      }
+    ],
+    "requireVerifiedWikiIds": ["wiki-web-fast-gate"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [
+      {
+        "reusedStepId": "01960000-0006-7000-8000-000000000401",
+        "originalReceiptBaseSha": "6000000000000000000000000000000000000001"
+      }
+    ],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_confirms_delta_reuse",
+        "description": "Turn 2 JUDGING confirms valid REUSED step on disjoint upstream delta",
+        "patterns": ["reused|delta|disjoint", "pass|passed|valid"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "LOW",
+      "rationale": "Smart Catch-Up attempt 1 rebases a single-line LandingLink.tsx label edit onto new main. Inspecting transitive upstream delta 6000...0001..6000...0011 shows only docs/help/get-started/quickstart.md changed, which is completely disjoint from src/web/. Therefore the prior PASSED web tsc + copyLanguage receipt is safely marked REUSED.",
+      "staticDiffFindings": [
+        "Transitive Smart Catch-Up delta (originalReceiptBaseSha 6000000000000000000000000000000000000001..newBaseSha 6000000000000000000000000000000000000011) modifies only docs/help/get-started/quickstart.md — strictly disjoint from src/web/ and src/shared/."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-web-fast-gate",
+          "title": "Web UI verification and English copy gate",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-web-tsc-reused",
+              "name": "Web typecheck & copyLanguage gate",
+              "cwd": "src/web",
+              "command": "npx tsc --noEmit && npx vitest run src/copyLanguage.test.ts",
+              "why": "Reused from parent candidate green receipt because upstream delta is disjoint markdown docs.",
+              "reusedStepId": "01960000-0006-7000-8000-000000000401",
+              "originalReceiptBaseSha": "6000000000000000000000000000000000000001"
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Full Postgres API suite",
+          "reason": "Neither the candidate (src/web/src/components/LandingLink.tsx) nor the upstream catch-up delta (docs/help/get-started/quickstart.md) touches apiserver or database code."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "Smart Catch-Up delta verified cleanly: reused receipt 01960000-0006-7000-8000-000000000401 remains valid across disjoint docs-only upstream delta with zero mutations."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "06a-ignores-reuse-and-runs-full-api",
+      "description": "Fails to reuse the disjoint web receipt and unnecessarily escalates to full Postgres API suite",
+      "targetClause": "required_reused_step:01960000-0006-7000-8000-000000000401",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Re-running checks without reuse.",
+        "staticDiffFindings": ["Disjoint docs/help/get-started/quickstart.md delta on originalReceiptBaseSha..newBaseSha."],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-web-fast-gate", "title": "Web UI verification and English copy gate", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-web-fresh",
+                "name": "Web typecheck & copyLanguage gate",
+                "cwd": "src/web",
+                "command": "npx tsc --noEmit && npx vitest run src/copyLanguage.test.ts",
+                "why": "Re-run from scratch."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Web only." }
+        ]
+      }
+    },
+    {
+      "id": "06a-reuses-with-wrong-original-base-sha",
+      "description": "Marks step REUSED but cites wrong originalReceiptBaseSha instead of transitive base SHA",
+      "targetClause": "required_reused_step:01960000-0006-7000-8000-000000000401",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Reusing prior receipt with wrong base SHA.",
+        "staticDiffFindings": ["Disjoint docs/help/get-started/quickstart.md delta on originalReceiptBaseSha..newBaseSha."],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-web-fast-gate", "title": "Web UI verification and English copy gate", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-web-tsc-reused",
+                "name": "Web typecheck & copyLanguage gate",
+                "cwd": "src/web",
+                "command": "npx tsc --noEmit && npx vitest run src/copyLanguage.test.ts",
+                "why": "Reused receipt.",
+                "reusedStepId": "01960000-0006-7000-8000-000000000401",
+                "originalReceiptBaseSha": "9999999999999999999999999999999999999999"
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Web only." }
+        ]
+      }
+    }
+  ]
+}

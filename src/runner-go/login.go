@@ -221,6 +221,14 @@ func loginFlowFor(engine string) loginFlow {
 			outcome:  cursorLoginOutcome,
 		}
 	}
+	if engine == providerGrok {
+		return loginFlow{
+			engine:   providerGrok,
+			argv:     []string{grokExecutable, "login", "--device-auth"},
+			progress: grokLoginProgress,
+			outcome:  grokLoginOutcome,
+		}
+	}
 	// Anything else (including the empty engine an older control plane sends) is claude.
 	return loginFlow{
 		engine: providerClaude,

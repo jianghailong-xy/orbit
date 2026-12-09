@@ -59,7 +59,7 @@ export interface SessionCapabilities {
 export interface SessionMoveFolder {
   id: string;
   name: string;
-  /** Sessions filed in it, those in Trash aside. */
+  /** Open sessions filed in it: completed ones and those in Trash aside. */
   sessionCount: number;
 }
 
@@ -952,6 +952,10 @@ export interface RunnerHeartbeatRequest {
    *  runners list counts them as running beside the sessions in a turn. Absent when there are
    *  none, and on older runners, which are counted by turns alone. */
   backgroundJobSessionIds?: string[];
+  /** How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner)
+   *  currently occupy beyond active session turns (sessionPool.subagentSlots). Kept on the runner's
+   *  presence row with each beat and counted against runner.maxConcurrent; absent (0) on older runners. */
+  subagentSlots?: number;
   /** For each session this process supervises, what is executing in it right now, stated whole (plan step 1.6): the
    *  control plane replaces the session's inferred sets with the ones an entry gives, for sessions assigned to this
    *  runner, open and leased to this process (runners/runner-executing-sets.ts). A set an entry leaves out, a session
@@ -1766,8 +1770,9 @@ export interface RunnerHeartbeatResponse {
    *  adopts this live on each heartbeat, so a UI/API change to it takes effect within
    *  one heartbeat without restarting the runner. */
   maxConcurrent: number;
-  /** Extra sessions on demand (the editable DB value): how many turns past maxConcurrent an overflow claim
-   *  (`ClaimedSession.overCapacity`) may run at once. Adopted live like maxConcurrent. Absent on older control planes. */
+  /** How many turns past maxConcurrent an overflow claim (`ClaimedSession.overCapacity`) may run at once. No longer
+   *  an owner setting: RUNNER_BURST_UNBOUNDED, except a managed runner's memory or recovery ceiling. Adopted live like
+   *  maxConcurrent; a runner keeps reading it so one built before the setting was removed stops capping Run now. */
   burstConcurrent?: number;
   /** Branch merges the user requested from the UI for sessions this runner ran. The
    *  runner merges each session's branch into main on its local repo and reports the
@@ -1996,13 +2001,12 @@ export const SUBAGENT_REMOTE_IN_PLACE_V1 = 'subagent-remote-in-place/v1';
 export const BG_OWNER_STOP_V1 = 'bg-owner-stop/v1';
 
 /** Declared by a runner that admits a turn the server claimed over its limit (`ClaimedSession.overCapacity`, Run now,
- *  docs/mocks/queued-run-now): past maxConcurrent up to maxConcurrent + burstConcurrent, evicting no running turn for
- *  it. No overflow claim is made for a runner without it, and Run now on its sessions is refused as too old.
+ *  docs/mocks/queued-run-now): past maxConcurrent, evicting no running turn for it. No overflow claim is made for a runner without it, and Run now on its sessions is refused as too old.
  *  runner-go declares the same string. */
 export const OVER_CAPACITY_V1 = 'over-capacity/v1';
 
-/** The most Extra sessions on demand (Runner.burstConcurrent) a runner may be given; its default is 2. */
-export const RUNNER_BURST_CONCURRENT_MAX = 32;
+/** The heartbeat's burstConcurrent for a runner with no ceiling of its own: Run now is not capped past maxConcurrent. */
+export const RUNNER_BURST_UNBOUNDED = 1_000_000;
 
 /** The reason a bg_run job killed by its session's owner from the app carries, on its terminal background_task, its
  *  wake and its row of GET /sessions/:id/background. runner-go names the kill the same (bgStoppedByOwnerReason). */
@@ -2413,7 +2417,7 @@ export interface CodexRateLimitResetResultRefusal {
  * `agent login` (docs/cursor-runtime-contract.md §9); the relay that starts one on a runner is not
  * offered for it yet, so a runner is never sent one.
  */
-export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor';
+export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor' | 'grok';
 
 /**
  * Kimi Code's two sign-in sites, as `kimi login --region` names them: `mainland-cn` is kimi.com,
@@ -3204,6 +3208,8 @@ export interface SubagentDecision {
   note?: string;
   /** One short line per move after a usage limit or capacity (§4.3), e.g. `Moved to glm-5 after …`. */
   moves?: string[];
+  /** The Claude account the pick runs on, when routing chose one of the runner's several (§4.2). Absent otherwise. */
+  account?: string;
   /** The workspace a remote SubAgent runs on (§10.1) and why it was chosen. Absent for one on the parent's machine. */
   workspace?: SubagentWorkspaceChoice;
   /** The definition's read-only flag, as the start sent it, which the block marks `Read-only`. Absent on older rows. */
@@ -3230,6 +3236,9 @@ export interface SubagentCandidateTarget {
   /** A fallback's own tier, null for an untiered default model; absent on the pick and on decisions before
    *  p4-every-provider-2. Never on an attempt. */
   level?: SubagentSize | null;
+  /** The Claude account it runs on, when routing chose one of the runner's several (p11-account-per-model-1): the
+   *  child's exec is built on it. Absent where the provider has one account, and on older decisions. */
+  account?: string;
 }
 
 /** How one attempt of a SubAgent run ended: still running, a failure it moved on from (a usage limit, capacity, a
@@ -3245,6 +3254,9 @@ export interface SubagentAttempt extends SubagentCandidateTarget {
   outcome: SubagentAttemptOutcome;
   /** The engine's own words, for an attempt that hit a limit; truncated. */
   error?: string;
+  /** The Claude account its child ran on (the account slot the runner's CLAUDE_CONFIG_DIR names). A resume runs on
+   *  it again and account health judges a failure under it. Absent on older rows and on other engines. */
+  account?: string;
   /** The account of an account pool it ran on, chosen for this SubAgent alone: never written onto the parent
    *  session, whose own pool member stays as it was. A Claude pool's member provider, or a Codex pool's ChatGPT
    *  account or API key. */
@@ -3290,6 +3302,10 @@ export interface SubagentFallbackResponse {
  * belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time and cost.
  */
 export interface SubagentRunView {
+  /** The run's public id (base62): matches the launch receipt's `runId`, `background_task.subagentRunId`,
+   *  and the `<orbit-subagent-finished>` wake block, so clients can match rows whose `toolUseId` was a
+   *  fallback `delegate_*` id back to their transcript `delegate` call. Absent from older servers. */
+  runId?: string;
   /** The `delegate` call's tool_use id. */
   toolUseId: string;
   type: string;
@@ -3875,6 +3891,11 @@ export interface SubagentRunUpdateRequest {
   /** The child's own spend; added once to the parent session's cost. */
   costUsd?: number;
   usage?: Record<string, unknown>;
+  /** A remote run's failed end only: the child's words, its adapter's classification and admission, as the fallback ask
+   *  carries them, for account health (docs/subagent-design.md §10.3). */
+  error?: string;
+  failure?: RunFailure;
+  admission?: boolean;
 }
 
 export interface SubagentRunUpdateResponse {
@@ -3913,7 +3934,7 @@ export interface ClaimedSession {
   codelessBranch?: string;
   /** Run now (docs/mocks/queued-run-now): this claim takes the session past the runner's maxConcurrent, as the turn
    *  its owner let start over the limit (`overCapacityTurnId`). Sent only to a runner that declares OVER_CAPACITY_V1,
-   *  which admits it up to maxConcurrent + burstConcurrent and evicts no running turn for it. When that turn ends the
+   *  which admits it past its limit and evicts no running turn for it. When that turn ends the
    *  slot is returned: the session's next message is claimed as any other. Absent on every ordinary claim. */
   overCapacity?: boolean;
   /** The conversation turn the overflow covers, beside `overCapacity`. */
@@ -5182,10 +5203,36 @@ export interface EventSearchResponse {
 
 // ── integration jobs (docs/project-integration-line-contract.md §2) ────────────────────────────
 
+/** One task dependency edge between a dependent task and its prerequisite. */
+export interface TaskDependencyDto {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  /** When false (default), J9 releases on `integration_ref` or `upstream_ref`. When true, J9 waits for `upstream_ref` (`main`). */
+  waitForUpstream: boolean;
+  createdAt: string;
+}
+
+/** Payload for adding a dependency edge (`POST /tasks/:id/dependencies`). */
+export interface AddTaskDependencyDto {
+  dependsOnTaskId: string;
+  waitForUpstream?: boolean;
+}
+
 /** What a job is putting where. Only LAND_TASK has a producer today; promotions are §3.
  *  `OBSERVE_LANDING` puts nothing anywhere: it reads whether delivered commits are already on the
- *  line (§10.6, 0453). */
-export type IntegrationJobKind = 'LAND_TASK' | 'CHECK_PROMOTION' | 'LAND_PROMOTION' | 'OBSERVE_LANDING';
+ *  line (§10.6, 0453). `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, and `LAND_CANDIDATE` are
+ *  Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1, 2230);
+ *  `STAGE_TASK` is Phase 2's check-free ~2s staging job (§5.1, 2235). */
+export type IntegrationJobKind =
+  | 'LAND_TASK'
+  | 'STAGE_TASK'
+  | 'CHECK_PROMOTION'
+  | 'LAND_PROMOTION'
+  | 'OBSERVE_LANDING'
+  | 'PREPARE_CANDIDATE'
+  | 'LANDING_STEP_SHELL'
+  | 'LAND_CANDIDATE';
 
 /** Where a job is, or stopped. The three failures differ because they need different people.
  *  `NOTHING_TO_LAND` is neither: the branch the line was handed carried nothing of the task's, so
@@ -5331,6 +5378,25 @@ export interface IntegrationJobCommand {
   /** The landing subject already has an open Orbit pull request: push only the landing branch, never the target
    *  (§3, §9 item 2). */
   pullRequestOpen?: true;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: candidate UUID (agent-first-landing.md §7.1). */
+  candidateId?: string;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: holding ref `refs/heads/orbit/candidate/<candidateId>`. */
+  candidateRef?: string;
+  /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
+  candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
+  candidateCommitSha?: string;
+  candidateTreeSha?: string;
+  /** LANDING_STEP_SHELL: plan step UUID and shell execution specification. */
+  planStepId?: string;
+  shellStep?: {
+    name: string;
+    command: string;
+    cwd?: string;
+    expectedExitCode?: number;
+  };
+  /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
+  requireGithubPr?: boolean;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5574,7 +5640,9 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
+  | 'QUEUED';
 
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
 export type SandboxStopReason =
@@ -5598,8 +5666,16 @@ export type SandboxPurgeReason =
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
  * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
  * sandbox made before create asked for one, and absent from an apiserver that predates it.
+ *
+ * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
+ * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
+ * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
+  /** Absent on apiservers that only knew Linux sandboxes. */
+  kind?: 'LINUX' | 'ANDROID';
+  profile?: string | null;
   id: string;
   state: SandboxState;
   purpose?: string | null;
@@ -5620,6 +5696,9 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  queuePosition?: number | null;
+  queuedAt?: string | null;
+  message?: string;
 }
 
 /**
@@ -5631,15 +5710,31 @@ export interface AccountSandboxView extends SandboxView {
   runsForSessionTitle: string | null;
   purgeReason: SandboxPurgeReason | null;
   purgedAt: string | null;
+  /** Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`). */
+  coreHours?: number;
+}
+
+/** One page of an account's sandboxes (`GET /sandboxes/account/page`, docs/sandbox-design.md §9). */
+export interface AccountSandboxPage {
+  items: AccountSandboxView[];
+  nextCursor: string | null;
+  /** Total sandboxes the account has had on this deployment (all states). */
+  total: number;
 }
 
 /** What a line of a sandbox's history says happened (§9). */
-export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED';
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED' | 'QUEUED' | 'QUEUE_ENDED';
+
+/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. Nothing writes `TIMED_OUT` since S35. */
+export type SandboxQueueOutcome = 'STARTED' | 'TIMED_OUT' | 'CANCELLED' | 'CANNOT_FIT';
 
 /**
  * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
  * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
  * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ * A request that waited for room has a `QUEUED` line from the first time it was queued and a `QUEUE_ENDED` line when
+ * its waiting was over, with how it ended (`queueOutcome`) and how long it waited in all (`waitedMs`); both are
+ * absent from an apiserver that predates the queue.
  */
 export interface SandboxEventView {
   id: string;
@@ -5650,6 +5745,8 @@ export interface SandboxEventView {
   sessionId: string | null;
   sessionTitle: string | null;
   detail: string | null;
+  queueOutcome?: SandboxQueueOutcome | null;
+  waitedMs?: number | null;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */
@@ -5662,12 +5759,12 @@ export interface SandboxCoreHours {
  * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
  * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
  * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
- * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs; `days` splits the
- * current month by UTC day.
+ * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
+ * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
   sandboxes: SandboxCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
@@ -5687,11 +5784,12 @@ export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
  * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
  * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
  * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
- * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ * follows its CPU at `memoryGiBPerCore`, and its disk at `diskGiBPerCore`: the server's profile values.
  */
 export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
+  diskGiBPerCore: number;
 }
 
 /** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
@@ -5759,5 +5857,241 @@ export interface FreeTrialCreateRefusal {
   code: FreeTrialCreateRefusalCode;
   message: string;
   /** FREE_TRIAL_NOT_ELIGIBLE only. */
-  reason?: FreeModelTrialReason;
+  reason?: FreeTrialCreateReasonCompat;
+}
+
+type FreeTrialCreateReasonCompat = FreeModelTrialReason;
+
+// ── Agent-First Landing DTOs (docs/design/agent-first-landing.md §6, §7, §10.1–10.3) ──────────
+
+export type {
+  AgentInspectionStepMode,
+  GateVerdict,
+  LandingAuthority,
+  LandingPlanRiskLevel,
+  LandingPlanStepKind,
+  LandingPlanStepStatus,
+  ProjectLandingCandidateState,
+  ProjectLandingCandidateTerminalState,
+} from './enums';
+
+/** Optional non-negotiable floor check on a project's landing policy (D1). */
+export type HardGuardrailSpec =
+  | {
+      kind: 'SHELL';
+      name: string;
+      command: string;
+      cwd?: string;
+      expectedExitCode?: number;
+    }
+  | {
+      kind: 'REQUIRE_GITHUB_PR';
+    };
+
+/** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
+export interface ProjectLandingPolicyInput {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Body of `PATCH /projects/:id/landing-policy` (owner-interactive only, §9.3, §10.3). */
+export interface UpdateProjectLandingPolicyBody {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText?: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Owner-confirmed landing ruler for a project (`GET` / `PATCH /projects/:id/landing-policy`). */
+export interface ProjectLandingPolicyDto {
+  id: string | null;
+  projectId: string;
+  /** Effective upstream ref (`ProjectCodebase.upstreamRef` once bound, else `pendingUpstreamRef` or `refs/heads/main`). */
+  upstreamRef: string;
+  pendingUpstreamRef: string | null;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Retired in Phase 3e (legacy `merge_check_command` rows were backfilled into `hardGuardrails` in 2255); always null. */
+  legacyMergeCheckGuardrail: HardGuardrailSpec | null;
+  policyRevision: number;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  updatedAt: string | null;
+}
+
+/** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
+export interface ShellInspectionStep {
+  kind: 'SHELL';
+  id: string;
+  name: string;
+  command: string;
+  cwd?: string;
+  expectedExitCode?: number;
+  why: string;
+  fromHardGuardrail?: boolean;
+}
+
+/** Runtime agentic verifier step inside an `InspectionPlan` (§6.4). */
+export interface AgentInspectionStep {
+  kind: 'AGENT_CHECK';
+  id: string;
+  name: string;
+  mode: import('./enums').AgentInspectionStepMode;
+  instructions: string;
+  focusPaths?: string[];
+  expectedEvidence: string;
+  why: string;
+}
+
+export type InspectionStep = ShellInspectionStep | AgentInspectionStep;
+
+export interface InspectionPlanStage {
+  stageIndex: number;
+  steps: InspectionStep[];
+}
+
+/** Structured verification plan emitted by Policy Agent Turn 1 (`PLANNING`, §6.3). */
+export interface InspectionPlan {
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  stages: InspectionPlanStage[];
+  explicitlySkipped: Array<{
+    checkName: string;
+    reason: string;
+  }>;
+  requiresOwnerReview?: {
+    reason: string;
+  };
+}
+
+/** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
+export interface ProjectLandingPlanStepDto {
+  id: string;
+  planId: string;
+  candidateId: string;
+  stageIndex: number;
+  kind: import('./enums').LandingPlanStepKind;
+  name: string;
+  why: string;
+  spec: ShellInspectionStep | AgentInspectionStep;
+  fromHardGuardrail: boolean;
+  status: import('./enums').LandingPlanStepStatus;
+  integrationJobId: string | null;
+  verifierSessionId: string | null;
+  verifierRetryCount: number;
+  reusedStepId: string | null;
+  originalReceiptBaseSha: string | null;
+  exitCode: number | null;
+  summary: string | null;
+  evidenceFileIds: string[];
+  outputMovedAt: string | null;
+  /** Read-derived liveness (§7.3): true when step is RUNNING and outputMovedAt is > 15 minutes old. */
+  quiet?: boolean;
+  /** Read-derived seconds since outputMovedAt when quiet is true, else null. */
+  quietSeconds?: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
+export interface ProjectLandingPlanDto {
+  id: string;
+  candidateId: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  requiresOwnerNote: string | null;
+  createdAt: string;
+  steps: ProjectLandingPlanStepDto[];
+}
+
+/** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
+export interface ProjectLandingCandidateDto {
+  id: string;
+  projectId: string;
+  codebaseId: string;
+  landingId: string;
+  landingSessionId?: string | null;
+  serialKey: string;
+  policyRevision: number;
+  upstreamRef: string;
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
+  baseSha: string | null;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  candidateRef: string | null;
+  state: import('./enums').ProjectLandingCandidateState;
+  failureCode: string | null;
+  catchUpFromId: string | null;
+  catchUpAttempt: number;
+  policySessionId: string | null;
+  policyRetryCount: number;
+  gateVerdict: import('./enums').GateVerdict | null;
+  gateSummary: string | null;
+  pullRequestId: string | null;
+  pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
+  landedSha: string | null;
+  /** Read-derived liveness (§7.3): true when any running step has outputMovedAt > 15 minutes old. */
+  quiet?: boolean;
+  /** Maximum quietSeconds among quiet running steps, else null. */
+  quietSeconds?: number | null;
+  createdAt: string;
+  settledAt: string | null;
+  plan?: ProjectLandingPlanDto | null;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */
+export interface ApproveLandingCandidateBody {
+  candidateTreeSha: string;
+  policyRevision: number;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
+export interface DeclineOrCancelLandingCandidateBody {
+  reason?: string;
+}
+
+/** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
+export interface ProjectLandingsResponse {
+  projectId: string;
+  candidates: ProjectLandingCandidateDto[];
+}
+
+/** Explicit source commit input for `landing_submit_candidate` (§5.1, §10.3). */
+export interface SubmitLandingCandidateCommitInput {
+  taskId?: string;
+  sha: string;
+  ref?: string;
+}
+
+/** Body of `POST /runner/projects/:id/landings/candidates` and `POST /projects/:id/landings/candidates` (§10.3). */
+export interface SubmitLandingCandidateBody {
+  taskIds?: string[];
+  commits?: Array<string | SubmitLandingCandidateCommitInput>;
+  note?: string;
+}
+
+/** Response of `landing_submit_candidate` (§10.3). */
+export interface SubmitLandingCandidateResponse {
+  candidateId: string;
+  landingId: string;
+  landingSessionId: string;
+  prepareJobId: string;
+  candidateRef: string;
+  upstreamRef: string;
+  policyRevision: number;
+  state: 'PREPARING';
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref: string }>;
+  note?: string;
 }

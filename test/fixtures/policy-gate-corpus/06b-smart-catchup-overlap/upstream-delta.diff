@@ -1,0 +1,12 @@
+diff --git a/src/apiserver/prisma/migrations/1745_landing_candidate_state_constraint/migration.sql b/src/apiserver/prisma/migrations/1745_landing_candidate_state_constraint/migration.sql
+new file mode 100644
+index 0000000000..f108bc72aa
+--- /dev/null
++++ b/src/apiserver/prisma/migrations/1745_landing_candidate_state_constraint/migration.sql
+@@ -0,0 +1,6 @@
++-- Tighten project_landing_candidate state check and add composite index on (project_id, state, created_at).
++ALTER TABLE "project_landing_candidate"
++  ADD CONSTRAINT "project_landing_candidate_state_check"
++  CHECK ("state" IN ('PREPARING','PLANNING','VERIFYING','JUDGING','AWAITING_OWNER','LANDING','PULL_REQUEST','LANDED','CONFLICT','FAILED','DECLINED','CANCELLED','SUPERSEDED'));
++CREATE INDEX "project_landing_candidate_project_state_idx"
++  ON "project_landing_candidate" ("project_id", "state", "created_at" DESC);

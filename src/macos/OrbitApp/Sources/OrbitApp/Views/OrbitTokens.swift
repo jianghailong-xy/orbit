@@ -22,6 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
+        /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
+        static let bgHoverStrong = Color(light: OrbitTokens.hex(0xE3E6EB), dark: OrbitTokens.hex(0x424246))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
         /// `--bg-sunken`: inline code's chip.
@@ -64,6 +66,8 @@ enum OrbitTokens {
         static let error = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
         /// `--bg-subtle`: a table's day heading, a quiet tag.
         static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
+        /// `--dot-idle`: an idle project or status dot.
+        static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
     }
@@ -135,6 +139,8 @@ enum OrbitTokens {
         static let pill: CGFloat = 999
         /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
+        /// `.tp-rail-item` `border-radius`: a collapsed rail icon button.
+        static let railItem: CGFloat = 8
     }
 
     // MARK: ListRow (points) — the web's px
@@ -142,6 +148,8 @@ enum OrbitTokens {
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
         static let sessionHeight: CGFloat = 64
+        /// `.session-folder-row` `height`: A session folder row.
+        static let folderHeight: CGFloat = 44
         /// `.task-row` `height`: A task row (one line in the web's table).
         static let taskHeight: CGFloat = 44
     }
@@ -159,6 +167,14 @@ enum OrbitTokens {
         static let brandHeight: CGFloat = 52
         /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
+        /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.
+        static let collapsedWidth: CGFloat = 56
+        /// `.tp-rail-item` `width`: a collapsed rail icon button.
+        static let railItemSize: CGFloat = 40
+        /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
+        static let railAvatarSize: CGFloat = 28
+        /// `.tp-rail-divider` `width`: the line between nav icons and workspaces.
+        static let railDividerWidth: CGFloat = 24
     }
 
     // END GENERATED
@@ -180,6 +196,8 @@ extension OrbitTokens.Palette {
     /// generator does not read).
     static let badgeWarning = Color(light: OrbitTokens.hex(0xFF8800), dark: OrbitTokens.hex(0xC18D35))
     static let badgeWarningBg = Color(light: OrbitTokens.hex(0xFFF7E6), dark: OrbitTokens.hex(0x271F15))
+    /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
+    static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
 }
 
 extension OrbitTokens.TypeSize {
@@ -188,6 +206,8 @@ extension OrbitTokens.TypeSize {
     /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
     /// generator does not resolve.
     static let inlineCode: CGFloat = 12.3
+    /// Monospace tool names, commands, diffs and output (`.chat-tool-row`, `.chat-pre`, `.chat-diff`): 12.5.
+    static let mono: CGFloat = 12.5
 }
 
 extension OrbitTokens.Space {
@@ -213,5 +233,70 @@ extension OrbitTokens.Sidebar {
     static let maxWidth: CGFloat = 360
     /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
     static let avatar: CGFloat = 32
+}
+
+extension OrbitTokens {
+    /// Web `.orbit-menu` tokens (`src/web/src/components/ui/Floating.css` and `foundation.css`):
+    /// rounder elevated card (`18pt`) with hairline edge, roomy rows (`38pt` min-height, `10pt` hover pill,
+    /// `16pt` leading icons), and inset hairline dividers.
+    enum Menu {
+        // MARK: Surfaces & Borders
+        /// `--orbit-bg-elevated`: elevated menu card surface.
+        static let background = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x343437))
+        /// `--border-subtle` in light; subtle hairline edge on elevated `#343437` in dark.
+        static let border = Color(light: OrbitTokens.hex(0xECEEF1), dark: Color.white.opacity(0.10))
+        /// `--orbit-border-split`: inset divider line between menu sections.
+        static let separator = Color(light: Color(red: 17 / 255, green: 42 / 255, blue: 80 / 255, opacity: 0.08),
+                                     dark: Color(red: 223 / 255, green: 223 / 255, blue: 226 / 255, opacity: 0.09))
+
+        // MARK: Row states
+        /// `--orbit-control-hover-bg`: hovered or keyboard-highlighted row fill.
+        static let itemHoverBg = Color(light: Color.black.opacity(0.04), dark: Color.white.opacity(0.08))
+        /// `--orbit-menu-selected-bg`: selected/checked row resting fill.
+        static let itemSelectedBg = Color(light: OrbitTokens.hex(0xF0F7FF), dark: OrbitTokens.hex(0x1D305B))
+        /// `--orbit-option-selected-bg`: selected/checked row hovered fill.
+        static let itemSelectedHoverBg = Color(light: OrbitTokens.hex(0xD6E8FF), dark: OrbitTokens.hex(0x223D7E))
+        /// `--orbit-control-primary` (light) / `--brand` (dark): selected/checked row ink & checkmark.
+        static let itemSelectedFg = Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x5B8CFF))
+        /// `--orbit-control-error`: destructive row icon & text ink.
+        static let dangerFg = Color(light: OrbitTokens.hex(0xF54A45), dark: OrbitTokens.hex(0xCF726C))
+        /// `--orbit-control-error-bg`: destructive row hover fill.
+        static let dangerHoverBg = Color(light: OrbitTokens.hex(0xFFF3F0), dark: OrbitTokens.hex(0x291B1B))
+        /// `--orbit-control-disabled-text`: disabled row ink.
+        static let disabledFg = Color(light: Color.black.opacity(0.25), dark: Color.white.opacity(0.25))
+
+        // MARK: Semantic tones (status dots, trailing notes, badges)
+        /// `--success`: Connected / healthy status text.
+        static let successFg = Color(light: OrbitTokens.hex(0x1A7F37), dark: OrbitTokens.hex(0x4AC26B))
+        /// `--error`: Not connected / error status text.
+        static let errorFg = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
+        /// `--warning`: Warning / amber status text.
+        static let warningFg = Color(light: OrbitTokens.hex(0xC2710C), dark: OrbitTokens.hex(0xE0A23B))
+
+        // MARK: Geometry (points = web px)
+        static let cornerRadius: CGFloat = 18
+        static let cardPadding: CGFloat = 8
+        static let itemCornerRadius: CGFloat = 10
+        static let itemMinHeight: CGFloat = 38
+        static let itemCompactMinHeight: CGFloat = 30
+        static let itemPaddingV: CGFloat = 7
+        static let itemPaddingH: CGFloat = 12
+        static let itemGap: CGFloat = 12
+        static let iconSlotWidth: CGFloat = 18
+        static let checkSlotWidth: CGFloat = 14
+        static let separatorMarginV: CGFloat = 6
+        static let separatorMarginH: CGFloat = 12
+        static let groupLabelPaddingV: CGFloat = 5
+        static let groupLabelPaddingH: CGFloat = 12
+        static let statusDotSize: CGFloat = 7
+        static let statusDotGap: CGFloat = 5
+        static let trailingGap: CGFloat = 16
+        static let chevronGap: CGFloat = 8
+        static let anchorGap: CGFloat = 6
+        static let submenuOverlap: CGFloat = 4
+        static let shadowInset: CGFloat = 24
+        static let defaultMinWidth: CGFloat = 180
+        static let sessionHeaderMinWidth: CGFloat = 240
+    }
 }
 #endif

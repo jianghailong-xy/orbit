@@ -598,6 +598,14 @@ func TestAntigravityPermissionRulesTranslateOrbitsRules(t *testing.T) {
 		t.Fatalf("deny = %q, want %q (a deny agy might not match denies the whole permission)", deny, wantDeny)
 	}
 
+	job.Agent.PermissionMode = "auto"
+	if allow, deny := antigravityPermissionRules(job, ""); !reflect.DeepEqual(allow, wantAllow) || !reflect.DeepEqual(deny, wantDeny) {
+		t.Fatalf("auto: allow %q deny %q, want %q / %q", allow, deny, wantAllow, wantDeny)
+	}
+	if allow, _ := antigravityPermissionRules(job, "/opt/orbit/bin/orbit"); !contains(allow, "command(/opt/orbit/bin/orbit task list)") {
+		t.Fatalf("auto with orbit CLI: allow = %q, want the orbit CLI's task commands", allow)
+	}
+
 	job.Agent.PermissionMode = "plan"
 	if allow, deny := antigravityPermissionRules(job, ""); !reflect.DeepEqual(allow, []string{"mcp(orbit/*)"}) || len(deny) != 4 {
 		t.Fatalf("plan: allow %q deny %q", allow, deny)
@@ -659,6 +667,12 @@ func TestAntigravityGeminiDirIsTheSessionsOwn(t *testing.T) {
 	if len(mcp.MCPServers) != 2 || mcp.MCPServers["orbit"]["command"] != "/opt/orbit/bin/orbit" ||
 		!reflect.DeepEqual(mcp.MCPServers["orbit"]["args"], []interface{}{"mcp"}) || mcp.MCPServers["docs"]["command"] != "docs-mcp" {
 		t.Fatalf("mcpServers = %v (Orbit's own server wins its name; a remote server is not passed)", mcp.MCPServers)
+	}
+	if got := mcp.MCPServers["orbit"]["timeoutSeconds"]; got != float64(600) {
+		t.Fatalf("orbit timeoutSeconds = %v, want 600", got)
+	}
+	if env := mapValue(mcp.MCPServers["orbit"]["env"]); env[envMCPCallTimeout] != "600" {
+		t.Fatalf("orbit env = %v, want %s=600", env, envMCPCallTimeout)
 	}
 	rules, err := os.ReadFile(filepath.Join(dir, "GEMINI.md"))
 	if err != nil || !strings.HasPrefix(string(rules), "Answer in haiku.") || !strings.Contains(string(rules), "call_mcp_tool") ||
@@ -839,7 +853,7 @@ func TestAntigravityEngineWiring(t *testing.T) {
 		t.Fatalf("runtimeProvider = %q", got)
 	}
 	rt := providerRuntimeFor(providerAntigravity)
-	if rt.transport != transportStreamJSON || rt.steersMidTurn || rt.steerCapability != "" {
+	if rt.transport != transportJSONRPC || !rt.steersMidTurn || rt.steerCapability != sessionAntigravitySteerV1 {
 		t.Fatalf("runtime = %+v", rt)
 	}
 	if !contains(strings.Split(runnerSupportedProviders, ","), providerAntigravity) {

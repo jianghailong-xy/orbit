@@ -64,5 +64,9 @@ func wikiRepoOpProbe(cmd WikiRepoOpCommand) wikiRepoOpOutcome {
 			break
 		}
 	}
-	return wikiRepoOpSucceeded(map[string]interface{}{"tier": "git", "origin": origin})
+	branch := wikiLocalOriginBranch(root)
+	if branch == "" {
+		branch, _ = wikiOriginDefaultBranch(root)
+	}
+	return wikiRepoOpSucceeded(map[string]interface{}{"tier": "git", "origin": origin, "defaultBranch": firstNonEmpty(branch, "main")})
 }

@@ -192,7 +192,9 @@ fail() {
 # names the container to send to, and nothing is mounted there. The deploy writes the file inside the running gateway,
 # checks the configuration and reloads. nginx reloads by starting new workers, which take every new connection, while
 # the old ones finish what they serve; a stream an old one carries ends when its apiserver stops, and the client opens it
-# again through a new worker. Only then does the running container stop, by itself, and its replacement start.
+# again through a new worker. (It is the apiserver's stop that ends the stream, never the reload; a stopping apiserver
+# lets a sandbox copy in flight finish first, up to 15 s — COPY_DRAIN_MS, src/apiserver/src/managed-runners/
+# sandbox-exec.ts.) Only then does the running container stop, by itself, and its replacement start.
 HANDOVER=/etc/nginx/handover
 # The running container of a service of this deployment, if one runs.
 running() {

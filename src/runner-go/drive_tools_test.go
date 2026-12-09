@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -115,6 +116,11 @@ func newDriveTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server
 		if r.Header.Get("Authorization") != "Bearer runner-secret" || r.Header.Get(runnerCallerHeader) == "" {
 			t.Errorf("%s %s did not carry the runner credential and caller", r.Method, r.URL.Path)
 		}
+		if strings.HasSuffix(r.URL.Path, "/chunk-grants") {
+			// A server without direct transfer: the route is not there (drive_direct_test.go has one with it).
+			http.NotFound(w, r)
+			return
+		}
 		handler(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -143,8 +149,11 @@ func TestDrivePutChunksAndRecoversCommit(t *testing.T) {
 	}
 	var createHandle, commitID string
 	var commits, chunks, status, calls int
+	var counts sync.Mutex
 	srv := newDriveTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		counts.Lock()
 		calls++
+		counts.Unlock()
 		switch r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/runner/drive") {
 		case "POST /mkdir":
 			body := driveTestBody(t, r)
@@ -172,19 +181,19 @@ func TestDrivePutChunksAndRecoversCommit(t *testing.T) {
 				t.Errorf("staging body = %v", body)
 			}
 			fmt.Fprint(w, `{"id":"s1"}`)
+		case "POST /chunks/held":
+			fmt.Fprint(w, `{"held":[]}`)
 		case "PUT /stagings/s1/chunks/0", "PUT /stagings/s1/chunks/1":
 			chunk, err := io.ReadAll(r.Body)
-			if chunks >= len(wants) {
-				t.Error("received more than two chunks")
-				http.Error(w, "too many chunks", 400)
-				return
-			}
-			want := wants[chunks]
+			// The two chunks go up together, in either order.
+			want := wants[int(r.URL.Path[len(r.URL.Path)-1]-'0')]
 			if err != nil || len(chunk) != want.Size || sha256Hex(chunk) != want.SHA256 ||
 				r.Header.Get("X-Orbit-Chunk-Sha256") != want.SHA256 || r.Header.Get("Content-Type") != "application/octet-stream" {
-				t.Errorf("chunk %d: size=%d headers=%v, error=%v", chunks, len(chunk), r.Header, err)
+				t.Errorf("chunk %d: size=%d headers=%v, error=%v", want.Index, len(chunk), r.Header, err)
 			}
+			counts.Lock()
 			chunks++
+			counts.Unlock()
 			fmt.Fprintf(w, `{"sha256":%q,"sizeBytes":%d}`, want.SHA256, want.Size)
 		case "POST /commit":
 			body := driveTestBody(t, r)
@@ -464,6 +473,8 @@ func TestDriveToolsAreListedAndTheirDocumentsNamesStillServed(t *testing.T) {
 			fmt.Fprint(w, `{"id":"e1","kind":"FILE","path":"/r.md","currentVersionId":"v0"}`)
 		case "POST /api/runner/drive/stagings":
 			fmt.Fprint(w, `{"id":"s1"}`)
+		case "POST /api/runner/drive/chunks/held":
+			fmt.Fprint(w, `{"held":[]}`)
 		case "PUT /api/runner/drive/stagings/s1/chunks/0":
 			w.WriteHeader(200)
 		case "POST /api/runner/drive/commit":
@@ -511,7 +522,7 @@ func TestDriveToolsAreListedAndTheirDocumentsNamesStillServed(t *testing.T) {
 			answer.Entity.ID != "e1" || answer.Entity.Link != "orbit-drive:e1" {
 			t.Errorf("%s answer = %v, %v", call.name, content[0]["text"], err)
 		}
-		if len(routes) != 5 {
+		if len(routes) != 6 {
 			t.Errorf("%s sent %v", call.name, routes)
 		}
 	}

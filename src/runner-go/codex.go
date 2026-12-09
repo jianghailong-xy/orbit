@@ -434,14 +434,19 @@ func codexProviderArgs(agentEnv map[string]string) []string {
 	if base == "" {
 		return nil
 	}
+	block := "model_providers." + codexOrbitProviderID
 	return []string{
-		"-c", fmt.Sprintf("model_providers.orbit.name=%q", "Orbit provider"),
-		"-c", fmt.Sprintf("model_providers.orbit.base_url=%q", base),
-		"-c", `model_providers.orbit.env_key="OPENAI_API_KEY"`,
-		"-c", `model_providers.orbit.wire_api="responses"`,
-		"-c", `model_provider="orbit"`,
+		"-c", fmt.Sprintf("%s.name=%q", block, "Orbit provider"),
+		"-c", fmt.Sprintf("%s.base_url=%q", block, base),
+		"-c", block + `.env_key="OPENAI_API_KEY"`,
+		"-c", block + `.wire_api="responses"`,
+		"-c", fmt.Sprintf("model_provider=%q", codexOrbitProviderID),
 	}
 }
+
+// codexOrbitProviderID is the id codexProviderArgs gives a configured provider. Codex records it on every thread started
+// under it, so it is also what a resume reports (codexThreadOnOtherProvider).
+const codexOrbitProviderID = "orbit"
 
 // Codex launches stdio MCP servers with a filtered environment. The Orbit MCP server reads
 // these values to attribute work to the current session/agent/task, gate orchestration tools,
@@ -459,7 +464,7 @@ func codexProviderArgs(agentEnv map[string]string) []string {
 // Codex session started by another session waits as long as a root one, and can outlast the wait above it.
 // ORBIT_RUNNER_CHILD is the runner's mark on the processes it starts (runnerChildEnv): it is how Orbit's Plan gate
 // tells a session process with no socket, whose writes it refuses, from a terminal the runner did not start.
-const codexOrbitMCPEnvVarsConfig = `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_DOCUMENTS","ORBIT_BROWSER","ORBIT_SANDBOX","ORBIT_WORKFLOWS","ORBIT_SCHEDULE_RUN","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID","ORBIT_SUBAGENT_REMOTE_MODE","ORBIT_TOOL_OOM_BASELINE"]`
+const codexOrbitMCPEnvVarsConfig = `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_DOCUMENTS","ORBIT_BROWSER","ORBIT_SANDBOX","ORBIT_WORKFLOWS","ORBIT_SCHEDULE_RUN","ORBIT_SESSION_ROLE","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID","ORBIT_SUBAGENT_REMOTE_MODE","ORBIT_TOOL_OOM_BASELINE"]`
 
 // codexOrbitSessionEnv is the session context both Codex spawn paths export, for `orbit mcp` to read: which
 // session, agent and task it acts for, what it may orchestrate, which optional tools it serves, that Claude's
@@ -467,7 +472,7 @@ const codexOrbitMCPEnvVarsConfig = `mcp_servers.orbit.env_vars=["ORBIT_HOME","OR
 // here has to be on codexOrbitMCPEnvVarsConfig too, or it never reaches `orbit mcp`
 // (TestCodexForwardsTheWholeSessionContextToOrbitMCP).
 func codexOrbitSessionEnv(job *ClaimedSession) []string {
-	return []string{
+	env := []string{
 		"ORBIT_SESSION_ID=" + publicID(job.SessionID),
 		"ORBIT_AGENT_ID=" + publicID(job.AgentID),
 		"ORBIT_TASK_ID=" + publicID(job.TaskID),
@@ -482,6 +487,11 @@ func codexOrbitSessionEnv(job *ClaimedSession) []string {
 		envMCPPermissionPrompt + "=0",
 		envSpawnDepth + "=" + strconv.Itoa(job.SpawnDepth),
 	}
+	if isLandingReadOnlySession(job) {
+		env = append(env, envSessionRole+"="+job.OpenedBy)
+		env = append(env, readOnlySessionGitEnv()...)
+	}
+	return env
 }
 
 // codexOrbitMCPServer is the name the config keys below register Orbit's own MCP server under —

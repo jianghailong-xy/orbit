@@ -6,6 +6,8 @@ import { WIKI_ARTICLE_RULES, WIKI_ARTICLES_JOB, type WikiEntryKind } from '@orbi
 
 import { splitSentences } from '../wiki/wiki-articles';
 import {
+  parseWikiTopicDeriveAnswer,
+  wikiTopicDerivePrompt,
   WIKI_ARTICLE_SYSTEM_PROMPT,
   WIKI_ARTICLE_WRITER,
   groupWikiArticleEntries,
@@ -254,4 +256,23 @@ test('the prompts carry the contract\'s numbers and the entries they were writte
   assert.ok(!first.includes('already called') && first.endsWith(' Output only the subheading.'));
   assert.match(wikiArticleNamePrompt('测试', entries, ['Migrations and UI', 'Worktrees']), /The topic's other groups are already called: Migrations and UI, Worktrees\./u);
   assert.match(WIKI_ARTICLE_SYSTEM_PROMPT, /encyclopedia-style wiki articles/u);
+});
+
+test('a derivation prompt names every slug, its entries and the categories in use; its answer is read leniently', () => {
+  const prompt = wikiTopicDerivePrompt(
+    [{ slug: 'release-notes', entries: 2, titles: ['Notes are cut\nfrom the tag', 'A note names its pull requests'] }],
+    [],
+  );
+  assert.ok(prompt.includes('CATEGORIES ALREADY IN USE:\n(none yet)\n'), prompt);
+  assert.ok(prompt.includes('- release-notes (2 entries): Notes are cut from the tag | A note names its pull requests\n'), prompt);
+  assert.doesNotMatch(prompt, /Orbit|platform|runner/u, 'the prompt names no product and none of its categories');
+
+  // Fenced or bare, with a sentence before it; an item without a slug is dropped, a missing field reads as empty.
+  assert.deepEqual(parseWikiTopicDeriveAnswer('Here you go:\n```json\n[{"slug":"a","title":"A","description":"d","category":"c","categoryTitle":"C"},{"title":"no slug"},{"slug":"b"}]\n```'), [
+    { slug: 'a', title: 'A', description: 'd', category: 'c', categoryTitle: 'C' },
+    { slug: 'b', title: '', description: '', category: '', categoryTitle: '' },
+  ]);
+  assert.deepEqual(parseWikiTopicDeriveAnswer('no array here'), []);
+  assert.deepEqual(parseWikiTopicDeriveAnswer('[not json]'), []);
+  assert.deepEqual(parseWikiTopicDeriveAnswer('{"slug":"a"}'), []);
 });

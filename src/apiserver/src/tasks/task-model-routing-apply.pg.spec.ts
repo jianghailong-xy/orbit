@@ -137,7 +137,7 @@ async function fixture(
     data: { id: agentId, ownerId, runnerId, name: `${label}-agent`, enabled: true, effort: AGENT_EFFORT },
   });
   // LEGACY dispatch authority: these presses go through `execute`, not through a Coordinator.
-  await db.project.create({ data: { id: projectId, ownerId, title: label, coordinatorEnabled: false } });
+  await db.project.create({ data: { id: projectId, ownerId, title: label } });
   const taskIds: string[] = [];
   for (const [index, seed] of tasks.entries()) {
     const task = await db.task.create({

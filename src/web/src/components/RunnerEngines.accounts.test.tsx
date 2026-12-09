@@ -169,6 +169,7 @@ describe('a runner with two Codex accounts', () => {
       'Codex',
       'Antigravity CLI',
       'Kimi Code',
+      'Grok Build',
       'DeepSeek Harness',
     ]);
     expect(tags(engineRows[0])).toEqual(['Signed in']);

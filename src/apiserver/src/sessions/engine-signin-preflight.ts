@@ -23,6 +23,7 @@ export const ENGINE_LABELS: Record<LoginEngine, string> = {
   codex: 'Codex',
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
 };
 
@@ -34,6 +35,7 @@ const LOGIN_COMMANDS: Record<Exclude<LoginEngine, 'antigravity' | 'cursor'>, str
   claude: 'claude auth login',
   codex: 'codex login --device-auth',
   kimi: 'kimi login',
+  grok: 'grok login --device-auth',
 };
 
 /**
@@ -52,6 +54,7 @@ const CREDENTIAL_ENV_KEYS: Record<LoginEngine, { any: string[] } | { all: string
   kimi: { all: ['KIMI_MODEL_NAME', 'KIMI_MODEL_API_KEY'] },
   antigravity: { any: ['GEMINI_API_KEY'] },
   // Either starts a session without any stored login (docs/cursor-runtime-contract.md §2.3).
+  grok: { any: ['XAI_API_KEY', 'GROK_CODE_XAI_API_KEY'] },
   cursor: { any: ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'] },
 };
 

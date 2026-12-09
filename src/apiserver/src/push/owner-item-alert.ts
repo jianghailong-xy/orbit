@@ -1,6 +1,7 @@
 import type { OwnerItemKind, OwnerItemPushKind } from '@orbit/shared';
 import { OWNER_ITEM_PUSH_KINDS } from '@orbit/shared';
 import { CoordinatorQuestion, ownerItemKind } from '../projects/project-open-item';
+import { coordinatorHealthAlertTitle, deadMansSwitchOf } from '../projects/coordinator-health';
 import { FusePausedPayload, fusePausedWhy } from '../projects/project-fuse';
 
 /** The item as the push reads it — the row's own columns, plus what a promotion adds. */
@@ -125,11 +126,16 @@ function escalationTitle(item: OwnerItemAlertInput): string {
       return 'Now yours — the coordinator handed it over';
     case 'NO_COORDINATOR':
       return 'Now yours — this project has no coordinator';
-    default:
-      // The clock moved it, but the reason it is the owner's now is what the card's doors say: with
-      // no coordinator to ask or message, "no one acted" would point at somebody who cannot.
+    default: {
+      // G3 Platform Dead-Man's Switch (§8.2): explicitly name the coordinator health reason that
+      // triggered escalation (crashed/failed, ended, deleted, runner offline >15m, or idle).
+      const dms = deadMansSwitchOf(item.payload);
+      if (dms) return coordinatorHealthAlertTitle(dms);
+      // Legacy fallback: with no coordinator to ask or message, "no one acted" would point at
+      // somebody who cannot.
       if (item.coordinatorUnreachable) return ESCALATED_UNREACHABLE_TITLE;
       return `Now yours — no one acted on this for ${waitedBeforeEscalation(item)}`;
+    }
   }
 }
 

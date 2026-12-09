@@ -269,12 +269,13 @@ struct ToolApprovalCard: View {
     /// plain card drew no body at all — a yes to a command nobody could see.
     private func checkLayer(_ preview: MergeCheckChangePreview, layer: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(layer == "landing" ? LandingCheckCopy.label : RunSettings.mergeCheck).font(.orbitSubtext)
-            Text(layer == "landing" ? LandingCheckCopy.hint : "Runs before merging into main.").font(.orbitLabel)
+            Text(layer == "landing" ? LandingCheckCopy.label : "Merge check").font(.orbitSubtext)
             ForEach([false, true], id: \.self) { after in
                 Text(after ? "after" : "now").font(.orbitLabel).foregroundStyle(.secondary)
                 workspaceWriteBlock(preview.commandLine(layer, after: after))
-                Text(LandingCheckCopy.timeout + ": " + preview.budgetLine(layer, after: after)).font(.orbitLabel)
+                if let budget = preview.budgetLine(layer, after: after) {
+                    Text(budget).font(.orbitLabel)
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3523,7 +3524,6 @@ private struct ProjectDoneCardView: View {
     private var followUps: ProjectDoneFollowUpActions {
         ProjectDoneFollowUpActions(
             openTask: { model.openFromConversation(.task($0), overConsole: overConsole) },
-            openDelivers: console.projectID.map { id in { model.openProjectFromConversation(id, overConsole: overConsole) } },
             move: { key, body in
                 let refused = await console.moveCriterion(key, body)
                 await rereadCheck()
@@ -3678,8 +3678,8 @@ struct StartProjectCard: View {
 
     /// Whether a coordinator asked for this card.
     private var asked: Bool { askedAt != nil }
-    /// A start that turns Automatic on for a project nobody coordinates opens its first coordinator.
-    private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }
+    /// A start for a project nobody coordinates opens its first coordinator.
+    private var opensCoordinator: Bool { !hasCoordinator }
     private var reviewLayout: StartReviewLayout { StartProject.reviewLayout(width: Double(surfaceWidth)) }
     private var compact: Bool { reviewLayout == .compact }
 
@@ -3892,7 +3892,8 @@ struct StartProjectCard: View {
                     }
                     Text(StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: plan.startsNow,
                                                  criteria: criteria.count,
-                                                 seal: CriteriaDecisions.shortSeal(request.criteriaDigest)))
+                                                 seal: CriteriaDecisions.shortSeal(request.criteriaDigest),
+                                                 sealsPolicy: draft.usesLandingPolicy))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .multilineTextAlignment(compact ? .center : .trailing)
                         .frame(maxWidth: .infinity, alignment: compact ? .center : .trailing)
@@ -4013,16 +4014,16 @@ struct StartProjectCard: View {
         }
     }
 
-    // MARK: How it runs — Automatic and what still comes to the owner, then one row per setting
+    // MARK: How it runs — what the coordinator does and what still comes to the owner, then one row per setting
 
-    /// Automatic first, with what it leaves the owner listed under it — the switch's consequence —
-    /// then one row per setting (`StartProject.settingRows`), each opening its editor in place, and
+    /// What the coordinator does first, with what still comes to the owner listed under it, then one
+    /// row per setting (`StartProject.settingRows`), each opening its editor in place, and
     /// whose settings these are (docs/design/start-card-system.md, section 5).
     @ViewBuilder
     private func howItRunsSection(editable: Bool) -> some View {
         StartSectionHead(title: StartProject.howItRuns)
         StartPanel {
-            automaticRow(editable: editable)
+            coordinatorRow
             if draft.linePending {
                 // A request that named no line (P-M2, board D1, D8): one sentence where the line, its
                 // main branch, its delivery and its landing check were, and the merge check kept.
@@ -4039,7 +4040,7 @@ struct StartProjectCard: View {
                 settingRow(row, editable: editable)
             }
         }
-        Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))
+        Text(StartProject.howItRunsNote(asked: asked))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -4050,22 +4051,15 @@ struct StartProjectCard: View {
         onDraft(next)
     }
 
-    /// Automatic, the coordinator a start opens when the project has none, and the list of what
-    /// still comes to the owner.
-    private func automaticRow(editable: Bool) -> some View {
+    /// What the coordinator does, the coordinator a start opens when the project has none, and the
+    /// list of what still comes to the owner. Every project is Automatic, so the row opens with the
+    /// coordinator's sentence and has no switch (docs/mocks/all-projects-automatic ③).
+    private var coordinatorRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The label is its own Text and the switch trails it, on both platforms: macOS draws a
-            // bare Toggle as a checkbox in front of its label.
-            HStack(spacing: 8) {
-                Text(RunSettings.automatic).font(.orbitProse)
-                Spacer(minLength: 8)
-                Toggle(RunSettings.automatic,
-                       isOn: Binding(get: { draft.automatic },
-                                     set: { on in update { $0.automatic = on } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(!editable)
-            }
+            Text(draft.automaticSays)
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if opensCoordinator {
                 Label(StartProject.opensCoordinator, systemImage: "sparkle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -4078,9 +4072,8 @@ struct StartProjectCard: View {
 
     /// What still comes to the owner once the project starts with these settings.
     private var comesToYou: some View {
-        let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,
+        let items = StartProject.comesToYou(line: draft.line,
                                             ownerConfirmed: plan.ownerConfirmed,
-                                            evidenceJudged: plan.evidenceJudged,
                                             escalationSeconds: escalationSeconds, main: draft.main,
                                             deliveryMode: draft.agentPushes ? .agentPush : .platform,
                                             linePending: draft.linePending)
@@ -4088,13 +4081,21 @@ struct StartProjectCard: View {
             Text(StartProject.comesToYou)
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.blue)
                 .textCase(.uppercase)
-            ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
-                    (Text(item.text)
-                        + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-                        .font(.orbitSubtext)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            if draft.usesLandingPolicy {
+                Text(StartPolicyCopy.comesToYouBody)
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("start-comes-to-you-policy")
+            } else {
+                ForEach(items) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
+                        (Text(item.text)
+                            + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+                            .font(.orbitSubtext)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
@@ -4156,52 +4157,43 @@ struct StartProjectCard: View {
             editorHint(draft.deliveryHint)
         case .mainBranch:
             mainBranchEditor(editable: editable)
-        case .landingCheck where draft.line == .main:
-            editorHint(LandingCheckCopy.main)
-        case .landingCheck:
-            TextField(LandingCheckCopy.commandPlaceholder, text: Binding(
-                get: { draft.landingCheckCommand }, set: { value in update { $0.landingCheckCommand = value } }), axis: .vertical)
-                .font(.orbitMono)
-                .editorField()
-                .disabled(!editable)
-            editorHint(LandingCheckCopy.hint)
-            if draft.landingCheckCommand.isEmpty {
-                editorHint(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.isEmpty ? nil : draft.mergeCheckCommand))
+        case .intoMain:
+            choice(StartPolicyCopy.automaticWhenPolicyPasses, hint: LandingSettingsCopy.authorityAutomaticHint,
+                   chosen: draft.landingAuthority == .automatic, editable: editable) {
+                update { $0.landingAuthority = .automatic }
             }
-            TextField(LandingCheckCopy.timeoutPlaceholder, value: Binding(
-                get: { draft.landingCheckTimeoutSeconds }, set: { value in update { $0.landingCheckTimeoutSeconds = value } }), format: .number)
-                .accessibilityLabel(LandingCheckCopy.timeout)
-                .editorField()
-                .disabled(!editable)
-            editorHint(draft.landingCheckTimeoutSeconds == nil
-                       ? LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds) : LandingCheckCopy.timeoutHint)
-        case .mergeCheck:
-            TextField(RunSettings.mergeCheckPlaceholder,
-                      text: Binding(get: { draft.mergeCheckCommand },
-                                    set: { command in update { $0.mergeCheckCommand = command } }),
-                      axis: .vertical)
-                .font(.orbitMono)
-                .editorField()
-                .disabled(!editable)
-            editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)
-            // The check's budget: an empty box is the platform's one-hour default.
-            HStack(spacing: 8) {
-                Text(RunSettings.mergeCheckTimeout).font(.orbitProse)
-                TextField("", value: Binding(
-                    get: { draft.mergeCheckTimeoutSeconds },
-                    set: { value in update { $0.mergeCheckTimeoutSeconds = value } }), format: .number)
-                    .accessibilityLabel(RunSettings.mergeCheckTimeout)
-                    .accessibilityIdentifier("start-merge-check-timeout")
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .editorField()
-                    .frame(maxWidth: 110)
-                    .disabled(!editable)
-                Text(RunSettings.mergeCheckTimeoutUnit).font(.orbitProse).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+            choice(StartPolicyCopy.askMeBeforeMerging, hint: LandingSettingsCopy.authorityAskMeHint,
+                   chosen: draft.landingAuthority == .askOwner, editable: editable) {
+                update { $0.landingAuthority = .askOwner }
             }
-            editorHint(RunSettings.mergeCheckTimeoutHint)
+        case .landingPolicy:
+            // Verified Repo Wiki badge lives strictly inside the expanded in-place editor
+            // (docs/design/start-card-system.md §5; agent-first-landing.md §11.2).
+            if draft.verifiedWikiCount > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkle")
+                        .font(.orbitMeta.weight(.semibold))
+                    Text(StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount))
+                        .font(.orbitMeta.weight(.semibold))
+                }
+                .foregroundStyle(Color.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.purple.opacity(0.10), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.purple.opacity(0.25), lineWidth: 1))
+                .accessibilityIdentifier("start-landing-policy-wiki-badge")
+            }
+            TextEditor(text: Binding(
+                get: { draft.landingPolicyText },
+                set: { value in update { $0.landingPolicyText = value } }))
+                .font(.orbitSubtext)
+                .frame(minHeight: 96)
+                .padding(6)
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+                .disabled(!editable)
+                .accessibilityIdentifier("start-landing-policy-editor")
+            editorHint(draft.landingPolicyIsCustom ? StartPolicyCopy.customHint : StartPolicyCopy.proposedHint)
         case .atMost:
             // How many tasks may be in flight at once, within the door's own bounds.
             Stepper(value: Binding(get: { draft.maxConcurrentTasks },
@@ -6270,20 +6262,20 @@ struct PromotionReceiptTarget: Identifiable {
 }
 
 private struct OpenPromotionReviewKey: EnvironmentKey {
-    static let defaultValue: (String) -> Void = { _ in }
+    static let defaultValue = EquatableAction<String>(id: "default") { _ in }
 }
 
 private struct OpenPromotionReceiptKey: EnvironmentKey {
-    static let defaultValue: (ProjectPromotionView) -> Void = { _ in }
+    static let defaultValue = EquatableAction<ProjectPromotionView>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
-    var openPromotionReview: (String) -> Void {
+    var openPromotionReview: EquatableAction<String> {
         get { self[OpenPromotionReviewKey.self] }
         set { self[OpenPromotionReviewKey.self] = newValue }
     }
 
-    var openPromotionReceipt: (ProjectPromotionView) -> Void {
+    var openPromotionReceipt: EquatableAction<ProjectPromotionView> {
         get { self[OpenPromotionReceiptKey.self] }
         set { self[OpenPromotionReceiptKey.self] = newValue }
     }
@@ -6486,7 +6478,7 @@ struct PromotionReviewSheet: View {
         }
     }
 
-    /// C: the receipt — and, for a merge the Automatic setting made, how to take it back.
+    /// C: the receipt — and, for a merge Orbit made by itself, how to take it back.
     private func merged(_ view: ProjectPromotionView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CardRow(label: "Commit", value: PromotionCards.mergedLine(view))

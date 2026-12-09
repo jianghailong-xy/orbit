@@ -1,47 +1,94 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="800" viewBox="0 0 1320 800">
-  <!-- Orbit DMG installer backdrop, 2x (window is 660x400 pt; Retina-crisp on 1320px).
-       Finder draws the real icons over the slots: Orbitd.app @ (350,380)px, Applications @ (970,380)px.
-       Rasterize with: rsvg-convert -w 1320 -h 800 dmg-background.svg -o dmg-background.png
-       Brand gradient #5b8bff -> #3370ff matches the app icon / favicon. -->
+  <!-- Orbitd macOS DMG installer backdrop, 2x (window is 660x400 pt; visible content pane below the
+       ~28pt Finder titlebar is 660x372 pt = 1320x744 px).
+       Finder draws the real icons over the staged slots:
+         Orbitd.app   @ (180, 181) pt -> (360, 362) px (icon-size 112 pt)
+         Applications @ (480, 181) pt -> (960, 362) px (icon-size 112 pt)
+       Keep dmg-background.png (660x400, 1x) and dmg-background@2x.png (1320x800, 2x) in sync;
+       build-dmg.sh packs both via tiffutil -cathidpicheck.
+       Brand tokens: #3370ff (brand), #5b8cff (brand-dark/highlight), #eaf1ff (brand-tint),
+                     #1f2329 (text-1), #646a73 (text-2). -->
   <defs>
+    <!-- Pure white at top blends seamlessly into the macOS Light Mode Finder titlebar -->
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#eaf1ff"/>
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="22%" stop-color="#fcfdff"/>
+      <stop offset="100%" stop-color="#eff4fc"/>
     </linearGradient>
-    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#5b8bff"/>
-      <stop offset="1" stop-color="#3370ff"/>
+    <radialGradient id="ambient" cx="50%" cy="45%" r="48%">
+      <stop offset="0%" stop-color="#3370ff" stop-opacity="0.055"/>
+      <stop offset="100%" stop-color="#3370ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5b8cff"/>
+      <stop offset="100%" stop-color="#3370ff"/>
     </linearGradient>
+    <filter id="card-shadow" x="-16%" y="-14%" width="132%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#182a52" flood-opacity="0.08"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#182a52" flood-opacity="0.04"/>
+    </filter>
+    <filter id="pill-shadow" x="-35%" y="-30%" width="170%" height="180%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#245ae0" flood-opacity="0.15"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#182a52" flood-opacity="0.06"/>
+    </filter>
   </defs>
 
-  <!-- base -->
+  <!-- Canvas -->
   <rect width="1320" height="800" fill="url(#bg)"/>
+  <rect width="1320" height="800" fill="url(#ambient)"/>
 
-  <!-- ambient orbit ring (brand motif), faint so it never competes with the arrow -->
-  <g transform="rotate(-24 660 400)">
-    <ellipse cx="660" cy="400" rx="610" ry="190" fill="none" stroke="url(#blue)" stroke-width="3" stroke-opacity="0.20"/>
-    <circle cx="1270" cy="400" r="10" fill="#3370ff" fill-opacity="0.24"/>
-  </g>
+  <!-- Whisper-light corner orbital arcs (framing only; never intersect icons or labels) -->
+  <ellipse cx="1245" cy="20" rx="290" ry="115" transform="rotate(-18 1245 20)" fill="none" stroke="#3370ff" stroke-opacity="0.095" stroke-width="2"/>
+  <ellipse cx="75" cy="725" rx="270" ry="105" transform="rotate(-18 75 725)" fill="none" stroke="#3370ff" stroke-opacity="0.08" stroke-width="2"/>
 
-  <!-- top: real logo mark (orbit + terminal >_) + wordmark, vertically centered, group-centered at x=660 -->
-  <g transform="translate(534,94)">
-    <g transform="scale(1.3)">
+  <!-- Top lockup: crisp Orbitd mark + wordmark, centered at x=660, y=92 -->
+  <g transform="translate(568, 66)">
+    <g transform="scale(0.8125)">
       <g transform="rotate(-26 32 32)">
-        <ellipse cx="32" cy="32" rx="28" ry="12.5" fill="none" stroke="url(#blue)" stroke-width="3.4" stroke-opacity="0.85"/>
-        <circle cx="56" cy="25.6" r="5.4" fill="url(#blue)"/>
+        <ellipse cx="32" cy="32" rx="28" ry="12.5" fill="none" stroke="url(#brand)" stroke-width="3.6" stroke-opacity="0.78"/>
+        <circle cx="56" cy="25.6" r="5.4" fill="url(#brand)"/>
       </g>
-      <rect x="19" y="20" width="26" height="24" rx="6" fill="url(#blue)"/>
-      <path d="M25 27.5 L30 32 L25 36.5" fill="none" stroke="#fff" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
-      <line x1="33" y1="35.8" x2="39.5" y2="35.8" stroke="#fff" stroke-width="2.9" stroke-linecap="round"/>
+      <rect x="19" y="20" width="26" height="24" rx="6" fill="url(#brand)"/>
+      <path d="M25 27.5 L30 32 L25 36.5" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="33" y1="35.8" x2="39.5" y2="35.8" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
     </g>
-    <text x="103" y="58" font-family="DejaVu Sans" font-weight="bold" font-size="48" fill="#27375a">Orbit</text>
+    <text x="64" y="38" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', 'Nimbus Sans', sans-serif" font-weight="700" font-size="38" letter-spacing="-0.6" fill="#1f2329">Orbitd</text>
   </g>
 
-  <!-- guidance arrow: Orbit -> Applications (rect shaft + triangle head; a bare <line> with an
-       objectBoundingBox gradient renders invisible — a horizontal line has zero bbox height) -->
-  <rect x="498" y="372" width="282" height="16" rx="8" fill="url(#blue)"/>
-  <path d="M772 356 L822 380 L772 404 Z" fill="url(#blue)"/>
+  <!-- Left icon pedestal behind Orbitd.app (248x248 centered at 360, 362) -->
+  <g filter="url(#card-shadow)">
+    <rect x="236" y="238" width="248" height="248" rx="50" fill="#ffffff" fill-opacity="0.96" stroke="#e2e9f5" stroke-width="2"/>
+  </g>
 
-  <!-- instruction -->
-  <text x="660" y="610" font-family="DejaVu Sans" font-size="33" fill="#3a4a6b" text-anchor="middle">Drag Orbit to Applications</text>
+  <!-- Right dashed drop well behind Applications (248x248 centered at 960, 362) -->
+  <rect x="836" y="238" width="248" height="248" rx="50" fill="#eaf1ff" fill-opacity="0.54"/>
+  <rect x="836" y="238" width="248" height="248" rx="50" fill="none" stroke="#3370ff" stroke-opacity="0.37" stroke-width="2.8" stroke-dasharray="13 11" stroke-linecap="round"/>
+
+  <!-- Subtle dotted guide track leading into the arrow pill -->
+  <g fill="#3370ff">
+    <circle cx="530" cy="362" r="2.4" fill-opacity="0.15"/>
+    <circle cx="545" cy="362" r="2.4" fill-opacity="0.21"/>
+    <circle cx="560" cy="362" r="2.4" fill-opacity="0.27"/>
+    <circle cx="575" cy="362" r="2.4" fill-opacity="0.33"/>
+    <circle cx="590" cy="362" r="2.4" fill-opacity="0.39"/>
+    <circle cx="605" cy="362" r="2.4" fill-opacity="0.45"/>
+
+    <circle cx="715" cy="362" r="2.4" fill-opacity="0.45"/>
+    <circle cx="730" cy="362" r="2.4" fill-opacity="0.51"/>
+    <circle cx="745" cy="362" r="2.4" fill-opacity="0.57"/>
+    <circle cx="760" cy="362" r="2.4" fill-opacity="0.63"/>
+    <circle cx="775" cy="362" r="2.4" fill-opacity="0.69"/>
+    <circle cx="790" cy="362" r="2.4" fill-opacity="0.75"/>
+  </g>
+
+  <!-- Elevated circular arrow badge centered at (660, 362) -->
+  <g filter="url(#pill-shadow)">
+    <circle cx="660" cy="362" r="35" fill="#ffffff" stroke="#d6e4ff" stroke-width="2"/>
+  </g>
+  <path d="M646 362 L673 362 M662 350 L674 362 L662 374" fill="none" stroke="#3370ff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Bottom instruction (y=654 sits cleanly below Finder icon labels and above the 744px fold) -->
+  <text x="660" y="654" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Nimbus Sans', sans-serif" font-weight="400" font-size="25" letter-spacing="-0.15" fill="#646a73">
+    Drag <tspan font-weight="700" fill="#1f2329">Orbitd</tspan> into <tspan font-weight="700" fill="#1f2329">Applications</tspan> to install
+  </text>
 </svg>

@@ -1,0 +1,20 @@
+diff --git a/src/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql b/src/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql
+new file mode 100644
+index 0000000000..c18d44f019
+--- /dev/null
++++ b/src/apiserver/prisma/migrations/1740_drop_completion_ack_triggers/migration.sql
+@@ -0,0 +1,14 @@
++-- Drop legacy completion-ack triggers across sessions and tasks tables.
++DROP TRIGGER IF EXISTS trg_session_completion_ack_insert ON "sessions";
++DROP TRIGGER IF EXISTS trg_session_completion_ack_update ON "sessions";
++DROP TRIGGER IF EXISTS trg_task_completion_ack_insert ON "tasks";
++DROP TRIGGER IF EXISTS trg_task_completion_ack_update ON "tasks";
++DROP TRIGGER IF EXISTS trg_runner_completion_ack_sync ON "sessions";
++DROP TRIGGER IF EXISTS trg_project_completion_ack_rollup ON "tasks";
++DROP TRIGGER IF EXISTS trg_completion_ack_audit ON "tasks";
++
++DROP FUNCTION IF EXISTS enforce_completion_ack_invariant();
++DROP FUNCTION IF EXISTS sync_runner_completion_ack();
++
++ALTER TABLE "sessions" DROP COLUMN IF EXISTS "completion_ack_revision";
++ALTER TABLE "tasks" DROP COLUMN IF EXISTS "completion_ack_revision";

@@ -423,7 +423,6 @@ export class ReferenceExpansionService {
         version: true,
         ...RUNNER_BEATS,
         maxConcurrent: true,
-        burstConcurrent: true,
         capabilities: true,
         engines: true,
         // The names the owner sees: not the Drive-chat workspace's (visible-workspace.ts).
@@ -448,7 +447,7 @@ export class ReferenceExpansionService {
         (runnerId == null ? '' : r.id === runnerId ? ' · this runner' : ' · not this runner'),
       `  State       ${online ? `${r.status === 'DRAINING' ? 'online, draining for an update' : 'online'} · last heartbeat ${beat}` : `offline since ${beat}`}` +
         ` · runner ${r.version ?? 'version unknown'}`,
-      ...(online ? [`  Slots       ${inFlight} of ${r.maxConcurrent} busy (burst ${r.burstConcurrent}) · ${queued} queued`] : []),
+      ...(online ? [`  Slots       ${inFlight} of ${r.maxConcurrent} busy · ${queued} queued`] : []),
       `  Workspaces  ${names.length}${names.length ? `: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}` : ''}`,
       `  Engines     ${engines || 'none reported'}`,
       `  Read more   runner_list for its full state; agent_list for its workspaces.`,

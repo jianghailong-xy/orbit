@@ -141,10 +141,12 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__criterion_confirm', 'mcp__orbit__criterion_confirmation_withdraw', 'mcp__orbit__file_pin',
   'mcp__orbit__file_upload', 'mcp__orbit__integration_abandon', 'mcp__orbit__integration_observe',
   'mcp__orbit__integration_request_promotion', 'mcp__orbit__integration_retry',
-  'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
-  'mcp__orbit__open_item_hand_over', 'mcp__orbit__open_item_resolve', 'mcp__orbit__project_blocker_resolve',
+  'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__landing_policy_propose_change',
+  'mcp__orbit__landing_submit_candidate', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
+  'mcp__orbit__open_item_hand_over', 'mcp__orbit__open_item_resolve', 'mcp__orbit__policy_gate_record_verdict',
+  'mcp__orbit__policy_gate_submit_plan', 'mcp__orbit__project_blocker_resolve',
   'mcp__orbit__project_create', 'mcp__orbit__project_crossings', 'mcp__orbit__project_delete',
-  'mcp__orbit__project_ensure_coordinator', 'mcp__orbit__project_integration_get',
+  'mcp__orbit__project_ensure_coordinator', 'mcp__orbit__project_integration_get', 'mcp__orbit__project_landing_get',
   'mcp__orbit__project_merge_evidence', 'mcp__orbit__project_request_done', 'mcp__orbit__project_request_reopen',
   'mcp__orbit__project_request_start',
   'mcp__orbit__project_ruling_record',
@@ -166,7 +168,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__task_progress_report', 'mcp__orbit__task_reopen', 'mcp__orbit__task_request_confirmation',
   'mcp__orbit__task_start', 'mcp__orbit__task_update', 'mcp__orbit__tasklist_create', 'mcp__orbit__tasklist_delete',
   'mcp__orbit__tasklist_get', 'mcp__orbit__tasklist_list', 'mcp__orbit__tasklist_propose_dag',
-  'mcp__orbit__tasklist_update', 'mcp__orbit__watch_cancel', 'mcp__orbit__watch_create', 'mcp__orbit__watch_get',
+  'mcp__orbit__tasklist_update', 'mcp__orbit__verifier_report_step_result', 'mcp__orbit__watch_cancel', 'mcp__orbit__watch_create', 'mcp__orbit__watch_get',
   'mcp__orbit__watch_list', 'mcp__orbit__watch_update', 'mcp__orbit__wiki_draft', 'mcp__orbit__wiki_note',
   'mcp__orbit__wiki_propose', 'mcp__orbit__withdraw_owner_request',
   // Served by `orbit mcp` beside the catalogue (runner-go subagent.go): it starts a SubAgent, work outside this check.
@@ -179,6 +181,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__browser_request_sign_in',
   // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
   'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
+  'mcp__orbit__sandbox_mount', 'mcp__orbit__sandbox_unmount',
   'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
 ];
 

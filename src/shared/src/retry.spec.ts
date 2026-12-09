@@ -111,6 +111,29 @@ describe('parseQuotaResetAt', () => {
     ).toBeNull();
   });
 
+  it('reads relative reset durations from Antigravity individual quota and Gemini RetryInfo', () => {
+    const now = new Date('2026-12-07T12:52:00Z');
+    expect(
+      parseQuotaResetAt(
+        'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.',
+        now,
+      ),
+    ).toEqual(new Date('2026-12-07T13:32:27Z'));
+    expect(parseQuotaResetAt('Individual quota reached. Resets in 1d 2h 30m.', now)).toEqual(
+      new Date('2026-12-08T15:22:00Z'),
+    );
+    expect(
+      parseQuotaResetAt(
+        'agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, ' +
+          'Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]',
+        now,
+      ),
+    ).toEqual(new Date('2026-12-07T12:52:40Z'));
+    expect(parseQuotaResetAt('Individual quota reached. Resets in 500ms.', now)).toBeNull();
+    expect(parseQuotaResetAt('Individual quota reached. Resets in 0s.', now)).toBeNull();
+    expect(parseQuotaResetAt('retryDelay:0s', now)).toBeNull();
+  });
+
   it('returns null for an unknown zone, a bad hour, and unrelated text', () => {
     const now = new Date('2026-08-03T16:00:00Z');
     expect(parseQuotaResetAt('resets 6:20pm (Mars/Olympus)', now)).toBeNull();

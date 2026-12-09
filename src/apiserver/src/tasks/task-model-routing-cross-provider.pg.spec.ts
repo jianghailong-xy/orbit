@@ -83,7 +83,7 @@ const picked = (engine: 'claude' | 'codex', left: number, both: boolean) => [
   both
     ? "2 candidates in tier M, 4 more in other tiers or untiered; ties go by the owner's provider order"
     : "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
-  `${both ? 5 : 6} candidates removed, each with its reason`,
+  `${both ? 6 : 7} candidates removed, each with its reason`,
 ];
 
 interface Services {
@@ -195,7 +195,7 @@ async function fixture(
   // LEGACY dispatch authority: no coordinator.
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10,
+      id: projectId, ownerId, title: label, maxConcurrentTasks: 10,
       startedAt: started ? new Date() : null,
     },
   });

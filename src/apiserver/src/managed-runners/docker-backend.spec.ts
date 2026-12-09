@@ -66,6 +66,7 @@ test('every Docker field is required and checked, and Kubernetes sections are re
     ['an example profile', (p) => (p.valueKind = 'example'), /valueKind must be "actual"/],
     ['a Kubernetes section', (p) => (p.kubernetes = { namespace: 'x' }), /kubernetes belongs to the kubernetes backend/],
     ['an admission section', (p) => (p.admission = {}), /admission belongs to the kubernetes backend/],
+    ['host aliases', (p) => (p.runner.hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.example.com'] }]), /runner\.hostAliases belongs to the kubernetes backend; the Docker channel gives a runner no host entries/],
     ['no channel', (p) => delete p.docker.channel, /docker\.channel must name exactly one of socketPath or url/],
     ['two channels', (p) => (p.docker.channel = { socketPath: '/run/c.sock', url: 'http://127.0.0.1:1' }), /exactly one/],
     ['Docker\'s own socket', (p) => (p.docker.channel = { socketPath: '/var/run/docker.sock' }), /never Docker's own/],

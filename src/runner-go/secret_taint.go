@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -346,14 +348,12 @@ func taintAllCheckouts(r *integrationOutputRedactor) error {
 	// record pending, and every reader refusing, for minutes. Each record write takes secretTaintMu on its own.
 	var (
 		mu     sync.Mutex
-		failed error
+		failed []error
 		wg     sync.WaitGroup
 	)
 	fail := func(err error) {
 		mu.Lock()
-		if failed == nil {
-			failed = err
-		}
+		failed = append(failed, err)
 		mu.Unlock()
 	}
 	work := make(chan os.DirEntry)
@@ -375,7 +375,24 @@ func taintAllCheckouts(r *integrationOutputRedactor) error {
 	}
 	close(work)
 	wg.Wait()
-	return failed
+	return joinTaintFailures(failed)
+}
+
+// joinTaintFailures is every checkout's failure as one line, in a stable order, so that one checkout that cannot be
+// read does not hide the others and a retry that fails the same way says the same thing.
+func joinTaintFailures(failed []error) error {
+	switch len(failed) {
+	case 0:
+		return nil
+	case 1:
+		return failed[0]
+	}
+	lines := make([]string, 0, len(failed))
+	for _, err := range failed {
+		lines = append(lines, firstLine(err.Error()))
+	}
+	sort.Strings(lines)
+	return fmt.Errorf("%d checkouts could not be scanned: %s", len(failed), strings.Join(lines, "; "))
 }
 
 // secretTaintScanWorkers is how many checkouts a removal scan reads at once.
@@ -389,6 +406,9 @@ func taintCheckout(dir, name string, r *integrationOutputRedactor) error {
 	}
 	// A checkout git cannot read is not one with nothing in it.
 	if !isGitRepo(dir) {
+		if checkoutGitDirGone(dir) {
+			return taintDeadCheckout(dir, r)
+		}
 		return errors.New("the checkout " + dir + " could not be read by git")
 	}
 	var failed error
@@ -399,13 +419,88 @@ func taintCheckout(dir, name string, r *integrationOutputRedactor) error {
 	// What is not committed yet: a file held back from a commit stays in the working tree, and the next
 	// `git add -A` after the value is forgotten would stage it.
 	objects, scanErr := uncommittedObjectsHolding(dir, r)
-	if err := recordTaintObjects(dir, objects); err != nil && failed == nil {
+	if err := recordTaintObjects(secretRepoKey(dir), objects); err != nil && failed == nil {
 		failed = err
 	}
 	if scanErr != nil && failed == nil {
 		failed = scanErr
 	}
 	return failed
+}
+
+// checkoutGitDirGone reports whether dir's .git is a file naming a git directory that does not exist: its repository
+// was deleted or moved, and no git command will ever read this checkout again. Only that: a git directory that is
+// there and still cannot be read (a fork failure under load, a corrupt index, a permission) may be read later with its
+// history, so it fails the scan instead. Lstat, so a .git naming a dangling symlink still fails it.
+func checkoutGitDirGone(dir string) bool {
+	info, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	gitDir, _ := checkoutGitDirs(dir)
+	if gitDir == "" {
+		return false
+	}
+	_, err = os.Lstat(gitDir)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// deadCheckoutTaintKey is the record's key for the files of a checkout whose git directory is gone. It is never a
+// repository's common git directory, so no git guard reads it, and never "", which per-repository readers would take
+// for a directory outside any repository; the upload door reads every entry (taintObjectsChecked("")) and finds it.
+func deadCheckoutTaintKey(dir string) string { return "checkout:" + realPath(dir) }
+
+// taintDeadCheckout records which working-tree files of dir, a checkout whose git directory is gone
+// (checkoutGitDirGone), hold one of r's values, by the raw blob ids the upload door matches (rawBlobIDs). Its history
+// is not scanned: there is none left to read, and git can publish nothing from it. If only the worktree's admin
+// directory went and the repository is still there, the commits made in this checkout since its last turn end are not
+// scanned here; the turn-end scans (recordWorktreeTaint) are what cover them, as for every checkout already swept. The
+// entry holds objects alone, which no prune removes, so the files stay refused after dir itself is removed.
+func taintDeadCheckout(dir string, r *integrationOutputRedactor) error {
+	var hits []secretTaintObject
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if entry.Name() == ".git" {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || info.Size() > secretScanFileMax {
+			return nil
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		holds, err := readerHoldsSecret(file, r)
+		file.Close()
+		if err != nil || !holds {
+			return err
+		}
+		ids, err := rawBlobIDs(path)
+		if err != nil {
+			return fmt.Errorf("%s holds the value and its blob id could not be computed: %v", path, err)
+		}
+		name, _ := filepath.Rel(dir, path)
+		for _, id := range ids {
+			hits = append(hits, secretTaintObject{ID: id, Path: name})
+		}
+		return nil
+	})
+	if recordErr := recordTaintObjects(deadCheckoutTaintKey(dir), hits); recordErr != nil {
+		return recordErr
+	}
+	return err
 }
 
 func recordCheckoutSecretHistory(dir, base string, r *integrationOutputRedactor) error {
@@ -564,13 +659,11 @@ func rawBlobIDsOf(data []byte) []string {
 // secretScanFileMax bounds the working-tree files read at a removal; a bigger one is no file a value is pasted into.
 const secretScanFileMax = 64 << 20
 
-// recordTaintObjects records objects, ids and paths only, as dir's repository's entry of objects alone.
-func recordTaintObjects(dir string, objects []secretTaintObject) error {
-	if len(objects) == 0 {
-		return nil
-	}
-	repo := secretRepoKey(dir)
-	if repo == "" {
+// recordTaintObjects records objects, ids and paths only, as the entry of objects alone under repo: a repository's
+// common git directory (secretRepoKey), or a dead checkout's own key (deadCheckoutTaintKey). An empty repo records
+// nothing: per-repository readers would take that key for every directory outside a repository.
+func recordTaintObjects(repo string, objects []secretTaintObject) error {
+	if len(objects) == 0 || repo == "" {
 		return nil
 	}
 	secretTaintMu.Lock()
@@ -724,13 +817,42 @@ func recordBeforeForget(r *integrationOutputRedactor) {
 	if !holdPendingTaint(r) {
 		return
 	}
-	logPendingTaintFailure(recordPendingTaint(r))
+	logPendingTaintFailure(r, recordPendingTaint(r))
 }
 
-func logPendingTaintFailure(err error) {
-	if err != nil {
-		logln("secret grants: what a removed secret was in could not be recorded yet; Orbit publishes nothing from this runner until it is:", firstLine(err.Error()))
+// pendingTaintLogged is, for each pending matcher, the failure last logged for it and when: a scan retried every
+// minute that fails the same way is logged again only every pendingTaintRelogEvery.
+var pendingTaintLogged struct {
+	sync.Mutex
+	last map[*integrationOutputRedactor]pendingTaintLogLine
+}
+
+type pendingTaintLogLine struct {
+	text string
+	at   time.Time
+}
+
+// pendingTaintRelogEvery is how often an unchanged failure of a pending matcher's scan is logged again.
+var pendingTaintRelogEvery = 10 * time.Minute
+
+// logPendingTaintFailure logs err, the outcome of r's scan, when its text differs from the last one logged for r or
+// that one is pendingTaintRelogEvery old. A nil err forgets r.
+func logPendingTaintFailure(r *integrationOutputRedactor, err error) {
+	pendingTaintLogged.Lock()
+	defer pendingTaintLogged.Unlock()
+	if err == nil {
+		delete(pendingTaintLogged.last, r)
+		return
 	}
+	text := firstLine(err.Error())
+	if last, ok := pendingTaintLogged.last[r]; ok && last.text == text && time.Since(last.at) < pendingTaintRelogEvery {
+		return
+	}
+	if pendingTaintLogged.last == nil {
+		pendingTaintLogged.last = map[*integrationOutputRedactor]pendingTaintLogLine{}
+	}
+	pendingTaintLogged.last[r] = pendingTaintLogLine{text: text, at: time.Now()}
+	logln("secret grants: what a removed secret was in could not be recorded yet; until it is, this runner keeps the removed value in memory only and checks uploads, merges and pushes against it directly, and a restart forgets it:", text)
 }
 
 // retryPendingTaint records again what could not be recorded, and keeps what still cannot be. A matcher whose scan is
@@ -752,7 +874,7 @@ func retryPendingTaint() {
 	}
 	secretTaintPending.Unlock()
 	for _, r := range pending {
-		_ = recordPendingTaint(r)
+		logPendingTaintFailure(r, recordPendingTaint(r))
 	}
 }
 

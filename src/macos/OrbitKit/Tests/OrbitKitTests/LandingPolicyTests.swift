@@ -1,0 +1,410 @@
+import Foundation
+import XCTest
+@testable import OrbitKit
+
+/// Agent-First Landing (Phase 3b Apple): verifies models, wire codecs, all new English copy
+/// constants (§11.1–11.4), Start Card landing policy rows, inline Coordinator chat parsing,
+/// upgraded LandingFixCard parsing (including annotated AGENT_CHECK evidence), and SwiftUI wiring.
+final class LandingPolicyTests: XCTestCase {
+
+    private func appSource(_ relative: String) throws -> String {
+        let path = "src/macos/OrbitApp/Sources/OrbitApp/\(relative)"
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        XCTFail("Missing \(path)")
+        return ""
+    }
+
+    // MARK: 1. Models & Decoding
+
+    func testProjectLandingPolicyDecodesSealedAndLegacyGuardrail() throws {
+        let json = """
+        {
+          "id": "pol-1",
+          "projectId": "proj-1",
+          "upstreamRef": "refs/heads/main",
+          "pendingUpstreamRef": null,
+          "authority": "AUTOMATIC",
+          "policyText": "Run web typecheck and visual check.",
+          "hardGuardrails": [
+            { "kind": "REQUIRE_GITHUB_PR" },
+            { "kind": "SHELL", "name": "Copy check", "command": "npx vitest run copyLanguage.test.ts", "cwd": "src/web", "expectedExitCode": 0 }
+          ],
+          "legacyMergeCheckGuardrail": { "kind": "SHELL", "name": "Legacy merge check", "command": "bash scripts/merge-check.sh" },
+          "policyRevision": 3,
+          "confirmedAt": "2026-12-07T08:00:00.000Z",
+          "confirmedByUserId": "user-1",
+          "updatedAt": "2026-12-07T09:00:00.000Z"
+        }
+        """
+        let policy = try JSONDecoder().decode(ProjectLandingPolicy.self, from: Data(json.utf8))
+        XCTAssertEqual(policy.id, "pol-1")
+        XCTAssertEqual(policy.projectId, "proj-1")
+        XCTAssertEqual(policy.upstreamRef, "refs/heads/main")
+        XCTAssertEqual(policy.authority, .automatic)
+        XCTAssertEqual(policy.policyRevision, 3)
+        XCTAssertTrue(policy.isConfirmed)
+        XCTAssertEqual(policy.hardGuardrails.count, 2)
+        XCTAssertEqual(policy.hardGuardrails[0], .requireGithubPr)
+        XCTAssertEqual(policy.hardGuardrails[1], .shell(
+            name: "Copy check",
+            command: "npx vitest run copyLanguage.test.ts",
+            cwd: "src/web",
+            expectedExitCode: 0))
+        XCTAssertEqual(policy.effectiveHardGuardrails.count, 3)
+    }
+
+    func testProjectLandingCandidateDecodesPlanStepsQuietSkippedEvidenceAndVerdict() throws {
+        let json = """
+        {
+          "projectId": "proj-1",
+          "candidates": [{
+            "id": "cand-1",
+            "projectId": "proj-1",
+            "codebaseId": "cb-1",
+            "landingId": "land-1",
+            "landingSessionId": "lsess-1",
+            "serialKey": "repo#refs/heads/main",
+            "policyRevision": 2,
+            "upstreamRef": "refs/heads/main",
+            "sourceTaskIds": ["t1", "t2", "t3", "t4"],
+            "sourceCommits": [{"taskId": "t1", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+            "baseSha": "9a21d0c000000000000000000000000000000000",
+            "candidateCommitSha": "3f1c2a9000000000000000000000000000000000",
+            "candidateTreeSha": "5e5bfca000000000000000000000000000000000",
+            "candidateRef": "refs/heads/orbit/candidate/cand-1",
+            "state": "AWAITING_OWNER",
+            "failureCode": null,
+            "catchUpFromId": "cand-0",
+            "catchUpAttempt": 1,
+            "policySessionId": "psess-1",
+            "policyRetryCount": 0,
+            "gateVerdict": "PASS",
+            "gateSummary": "Reviewed all 3 receipts on 5e5bfca: 48/48 vitest assertions ran.",
+            "pullRequestId": null,
+            "landedSha": null,
+            "quiet": true,
+            "quietSeconds": 960,
+            "createdAt": "2026-12-07T08:00:00.000Z",
+            "settledAt": null,
+            "plan": {
+              "id": "plan-1",
+              "candidateId": "cand-1",
+              "candidateCommitSha": "3f1c2a9000000000000000000000000000000000",
+              "candidateTreeSha": "5e5bfca000000000000000000000000000000000",
+              "riskLevel": "HIGH",
+              "rationale": "14 files changed in src/web/ and docs/.",
+              "staticDiffFindings": ["No table-rewrite locks."],
+              "wikiSourcesUsed": [{"wikiId": "w1", "title": "Migration pitfall", "verified": true}],
+              "explicitlySkipped": [{"checkName": "Full Postgres / API suite (~75m)", "reason": "no files touched in src/apiserver/ or prisma/."}],
+              "requiresOwnerNote": "High risk migration",
+              "createdAt": "2026-12-07T08:00:09.000Z",
+              "steps": [
+                {
+                  "id": "step-1",
+                  "planId": "plan-1",
+                  "candidateId": "cand-1",
+                  "stageIndex": 0,
+                  "kind": "SHELL",
+                  "name": "Web typecheck & affected vitest",
+                  "why": "UI changes",
+                  "spec": {"kind": "SHELL", "id": "s1", "name": "Web typecheck", "command": "npx tsc --noEmit", "why": "UI changes"},
+                  "fromHardGuardrail": true,
+                  "status": "PASSED",
+                  "integrationJobId": "job-1",
+                  "verifierSessionId": null,
+                  "verifierRetryCount": 0,
+                  "reusedStepId": null,
+                  "originalReceiptBaseSha": null,
+                  "exitCode": 0,
+                  "summary": "48/48 passed",
+                  "evidenceFileIds": [],
+                  "outputMovedAt": "2026-12-07T08:00:34.000Z",
+                  "quiet": false,
+                  "quietSeconds": null,
+                  "startedAt": "2026-12-07T08:00:00.000Z",
+                  "finishedAt": "2026-12-07T08:00:34.000Z"
+                },
+                {
+                  "id": "step-2",
+                  "planId": "plan-1",
+                  "candidateId": "cand-1",
+                  "stageIndex": 1,
+                  "kind": "AGENT_CHECK",
+                  "name": "Browser visual check · Settings & Start Card",
+                  "why": "Visual verification",
+                  "spec": {"kind": "AGENT_CHECK", "id": "s2", "name": "Browser visual check", "mode": "BROWSER_VISUAL", "instructions": "Check layout", "expectedEvidence": "screenshots", "why": "Visual verification"},
+                  "fromHardGuardrail": false,
+                  "status": "RUNNING",
+                  "integrationJobId": null,
+                  "verifierSessionId": "vsess-1",
+                  "verifierRetryCount": 0,
+                  "reusedStepId": null,
+                  "originalReceiptBaseSha": null,
+                  "exitCode": null,
+                  "summary": "Verified desktop & mobile layouts",
+                  "evidenceFileIds": ["file-1", "file-2"],
+                  "outputMovedAt": "2026-12-07T08:00:40.000Z",
+                  "quiet": true,
+                  "quietSeconds": 960,
+                  "startedAt": "2026-12-07T08:00:35.000Z",
+                  "finishedAt": null
+                }
+              ]
+            }
+          }]
+        }
+        """
+        let resp = try JSONDecoder().decode(ProjectLandingsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(resp.candidates.count, 1)
+        let c = resp.candidates[0]
+        XCTAssertEqual(c.state, .awaitingOwner)
+        XCTAssertEqual(c.gateVerdict, .pass)
+        XCTAssertEqual(c.gateSummary, "Reviewed all 3 receipts on 5e5bfca: 48/48 vitest assertions ran.")
+        XCTAssertTrue(c.quiet)
+        XCTAssertEqual(c.quietSeconds, 960)
+        XCTAssertEqual(c.catchUpFromId, "cand-0")
+        XCTAssertEqual(c.catchUpAttempt, 1)
+        XCTAssertEqual(c.plan?.riskLevel, .high)
+        XCTAssertEqual(c.plan?.explicitlySkipped.first?.checkName, "Full Postgres / API suite (~75m)")
+        XCTAssertEqual(c.plan?.steps.count, 2)
+        XCTAssertEqual(c.plan?.steps[1].kind, .agentCheck)
+        XCTAssertEqual(c.plan?.steps[1].evidenceFileIds, ["file-1", "file-2"])
+        XCTAssertTrue(c.plan?.steps[1].quiet == true)
+        XCTAssertEqual(c.plan?.steps[1].quietSeconds, 960)
+    }
+
+    func testLandingPolicyChangeOwnerRequestDecodesAndParsesPayload() throws {
+        let json = """
+        {
+          "id": "req-lp-1",
+          "kind": "LANDING_POLICY_CHANGE",
+          "state": "PENDING",
+          "title": "Update landing policy for “Orbit”?",
+          "why": "Adding migration check for schema work.",
+          "askedBySessionId": "sess-coord",
+          "projectId": "proj-1",
+          "createdAt": "2026-12-07T08:00:00.000Z",
+          "payload": {
+            "projectId": "proj-1",
+            "basePolicyRevision": 2,
+            "previousPolicyText": "Web checks only.",
+            "proposedPolicyText": "Web checks + migration dry-run.",
+            "proposedAuthority": "ASK_OWNER",
+            "reason": "Adding migration check for schema work."
+          }
+        }
+        """
+        let req = try JSONDecoder().decode(OwnerRequest.self, from: Data(json.utf8))
+        XCTAssertEqual(req.kind, .landingPolicyChange)
+        XCTAssertEqual(OwnerRequests.kindTag(req.kind), "LANDING POLICY")
+        XCTAssertEqual(OwnerRequests.primaryLabel(req.kind), "Confirm policy update")
+        let payload = try XCTUnwrap(LandingPolicyChangePayload.parse(req.payload))
+        XCTAssertEqual(payload.basePolicyRevision, 2)
+        XCTAssertEqual(payload.previousPolicyText, "Web checks only.")
+        XCTAssertEqual(payload.proposedPolicyText, "Web checks + migration dry-run.")
+        XCTAssertEqual(payload.proposedAuthority, .askOwner)
+    }
+
+    // MARK: 2. New English Copy Constants & Pure Logic
+
+    func testSettingsLandingCopyConstantsAndTransportBadge() {
+        XCTAssertEqual(LandingSettingsCopy.sectionTitle, "LANDING")
+        XCTAssertEqual(LandingSettingsCopy.target, "Target")
+        XCTAssertEqual(LandingSettingsCopy.intoTarget("main"), "Into main")
+        XCTAssertEqual(LandingSettingsCopy.authorityAutomatic, "Automatic")
+        XCTAssertEqual(LandingSettingsCopy.authorityAskMe, "Ask me")
+        XCTAssertEqual(LandingSettingsCopy.landingPolicy, "Landing policy")
+        XCTAssertEqual(LandingSettingsCopy.yourPolicyBadge, "Your policy")
+        XCTAssertEqual(LandingSettingsCopy.confirmedAtStart, "Confirmed at start")
+        XCTAssertEqual(LandingSettingsCopy.editPolicy, "Edit policy")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrails, "Hard guardrails")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsNone, "None")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsCount(0), "None")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsCount(2), "2 guardrails")
+
+        XCTAssertEqual(LandingSettingsCopy.transportChip(policy: nil, deliveryMode: .platform), "Direct push · PR fallback")
+        XCTAssertEqual(LandingSettingsCopy.transportChip(policy: nil, deliveryMode: .agentPush), "Push as me")
+        let prPolicy = ProjectLandingPolicy(projectId: "p1", hardGuardrails: [.requireGithubPr])
+        XCTAssertEqual(LandingSettingsCopy.transportChip(policy: prPolicy, deliveryMode: .platform), "GitHub PR")
+    }
+
+    func testStartCardPolicyRowsAndWikiBadgeCopy() {
+        XCTAssertEqual(StartPolicyCopy.landsInto, "Lands into")
+        XCTAssertEqual(StartPolicyCopy.intoTarget("main"), "Into main")
+        XCTAssertEqual(StartPolicyCopy.automaticWhenPolicyPasses, "Automatic when policy passes")
+        XCTAssertEqual(StartPolicyCopy.askMeBeforeMerging, "Ask me before merging")
+        XCTAssertEqual(StartPolicyCopy.landingPolicy, "Landing policy")
+        XCTAssertEqual(StartPolicyCopy.groundedInWiki(1), "Grounded in 1 verified Repo Wiki guide")
+        XCTAssertEqual(StartPolicyCopy.groundedInWiki(2), "Grounded in 2 verified Repo Wiki guides")
+
+        let lp = ProjectLandingPolicyInput(
+            upstreamRef: "refs/heads/main",
+            authority: .automatic,
+            policyText: "Run web typecheck and browser visual check.",
+            verifiedWikiCount: 2)
+        let settings = ProjectStartSettings(line: .projectBranch, maxConcurrentTasks: 3, landingPolicy: lp)
+        var draft = StartSettingsDraft(settings)
+        XCTAssertTrue(draft.usesLandingPolicy)
+        XCTAssertEqual(draft.verifiedWikiCount, 2)
+        let rows = StartProject.settingRows(draft)
+        XCTAssertEqual(rows.map(\.name), ["Lands into", "Into main", "Landing policy", "At most"])
+        XCTAssertEqual(rows.map(\.value), ["main", "Automatic when policy passes", "Proposed", "3 tasks at a time"])
+
+        draft.landingPolicyText = "Edited policy text."
+        XCTAssertEqual(draft.landingPolicyRowValue, "Custom")
+        let caption = StartProject.barCaption(opensCoordinator: false, startsNow: ["T1", "T2"],
+                                              criteria: 4, seal: "abc123", sealsPolicy: true)
+        XCTAssertEqual(caption, "Starts T1 and T2 now · confirms these 4 criteria & landing policy · seal abc123")
+
+        let req = ProjectStartRequest(settings: settings, criteriaDigest: "sha256:abc")
+        let body = StartProject.body(request: req, draft: draft, requestId: "r1")
+        XCTAssertEqual(body.landingPolicy?.policyText, "Edited policy text.")
+        XCTAssertEqual(body.landingPolicy?.authority, .automatic)
+    }
+
+    func testInlineLandingStageStripAndCopyConstants() {
+        XCTAssertEqual(InlineLandingCopy.stagePrepare, "Prepare")
+        XCTAssertEqual(InlineLandingCopy.stagePlan, "Plan")
+        XCTAssertEqual(InlineLandingCopy.stageVerify, "Verify")
+        XCTAssertEqual(InlineLandingCopy.stageJudge, "Judge")
+        XCTAssertEqual(InlineLandingCopy.stageLand, "Land")
+        XCTAssertEqual(InlineLandingCopy.notNow, "Not now")
+        XCTAssertEqual(InlineLandingCopy.mergeInto("main"), "Merge into main")
+        XCTAssertEqual(InlineLandingCopy.quietLabel(seconds: 900), "Quiet for 15m")
+        XCTAssertEqual(InlineLandingCopy.verifiedEqualsLanded("5e5bfca0000"), "verified tree 5e5bfca == landed tree 5e5bfca")
+
+        let step1 = ProjectLandingPlanStep(id: "s1", kind: .shell, name: "Typecheck", status: .passed)
+        let step2 = ProjectLandingPlanStep(id: "s2", kind: .agentCheck, name: "Visual", status: .running,
+                                           evidenceFileIds: ["f1", "f2"])
+        let plan = ProjectLandingPlan(id: "p1", steps: [step1, step2])
+        let verifying = ProjectLandingCandidate(id: "c1", state: .verifying, plan: plan)
+        let stages = InlineLandingCopy.stages(for: verifying)
+        XCTAssertEqual(stages.map(\.label), ["Prepare", "Plan", "Verify 1/2", "Judge", "Land"])
+        XCTAssertEqual(stages.map(\.state), [.done, .done, .active, .pending, .pending])
+
+        let awaiting = ProjectLandingCandidate(id: "c1", state: .awaitingOwner, gateVerdict: .pass, plan: plan)
+        let awaitingStages = InlineLandingCopy.stages(for: awaiting)
+        XCTAssertEqual(awaitingStages.map(\.label), ["Prepare", "Plan", "Verify 1/2", "Judge PASS", "Approve"])
+        XCTAssertEqual(awaitingStages.last?.state, .awaitingOwner)
+        XCTAssertEqual(InlineLandingCopy.settledSummaryLine(for: awaiting),
+                       "1 Shell ✓ · 1 Agent ✓ (2 screenshots) · Policy Agent signed PASS")
+    }
+
+    // MARK: 3. Inline Coordinator Tool Call Parsing
+
+    func testLandingSubmitCandidateToolCallParsesAndIsNeverGrouped() throws {
+        let input: JSONValue = .object([
+            "projectId": .string("proj-1"),
+            "taskIds": .array([.string("t1"), .string("t2"), .string("t3"), .string("t4")]),
+        ])
+        let result = """
+        {"candidateId":"cand-99","landingId":"land-99","landingSessionId":"lsess-99","upstreamRef":"refs/heads/main","sourceTaskIds":["t1","t2","t3","t4"],"state":"PREPARING"}
+        """
+        let call = try XCTUnwrap(LandingCandidateCall.parse(
+            name: "mcp__orbit__landing_submit_candidate", input: input, result: result))
+        XCTAssertEqual(call.projectId, "proj-1")
+        XCTAssertEqual(call.candidateId, "cand-99")
+        XCTAssertEqual(call.landingSessionId, "lsess-99")
+        XCTAssertEqual(call.taskCount, 4)
+        XCTAssertEqual(call.initialState, .preparing)
+
+        let display = ToolDisplay.describe(name: "mcp__orbit__landing_submit_candidate", input: input, status: .ok, id: "tc1")
+        XCTAssertEqual(display.label, "landing_submit_candidate")
+        XCTAssertEqual(display.summary, "4 tasks")
+    }
+
+    // MARK: 4. Upgraded LandingFixCard Parsing (AGENT_CHECK + Evidence Screenshots)
+
+    func testLandingFixParsesCandidateAgentCheckFailureWithCopiedEvidenceScreenshots() throws {
+        let text = """
+        Orbit could not land your work for "Web Settings & Start UI" into main (candidate 35candPublic).
+
+        Failing runtime verifier check(s):
+        - Browser visual check · Mobile 375px (FAILED): Horizontal overflow on policy box (+28px) in LandingPolicyCard.
+
+        Copied verifier evidence attached to this turn (readable via file_fetch):
+        - mobile-375px-overflow.png — Annotated failing element attached to fix turn (image/png, fileId: 35evFile1, step: Browser visual check · Mobile 375px)
+
+        Nothing was merged. main is unchanged.
+
+        Fix it on your own branch, in this checkout:
+        1. Address the failure above and verify your fix locally.
+        2. Commit your fix, then end your turn.
+
+        Orbit will automatically stage your new commit and create the next landing candidate generation. Do not push main.
+        If this is not yours to fix, end your turn without committing and say why; the project coordinator will take over.
+        The full record: landing 35landSess1.
+        """
+        let card = try XCTUnwrap(LandingFix.parse(clientTurnId: "landing-fix:v1:cand-1", text: text))
+        XCTAssertEqual(card.failure, .agentCheckFailed)
+        XCTAssertEqual(card.badge, "Agent check failed")
+        XCTAssertEqual(card.candidateId, "35candPublic")
+        XCTAssertEqual(card.taskTitle, "Web Settings & Start UI")
+        XCTAssertEqual(card.target, "main")
+        XCTAssertEqual(card.landingSessionId, "35landSess1")
+        XCTAssertEqual(card.agentFindings, [
+            "Browser visual check · Mobile 375px (FAILED): Horizontal overflow on policy box (+28px) in LandingPolicyCard.",
+        ])
+        XCTAssertEqual(card.evidenceFiles.count, 1)
+        XCTAssertEqual(card.evidenceFiles[0].fileId, "35evFile1")
+        XCTAssertEqual(card.evidenceFiles[0].fileName, "mobile-375px-overflow.png")
+        XCTAssertEqual(card.evidenceFiles[0].label, "Annotated failing element attached to fix turn")
+        XCTAssertEqual(card.evidenceFiles[0].mimeType, "image/png")
+        XCTAssertEqual(card.evidenceFiles[0].stepName, "Browser visual check · Mobile 375px")
+    }
+
+    // MARK: 5. SwiftUI Surface Wiring Checks
+
+    func testSettingsLandingSurfaceHasPolicyControlsAndZeroEscalateAfter() throws {
+        let settings = try appSource("Views/ProjectLandingSettingsView.swift")
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.target"))
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.intoTarget(targetBranch)"))
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAutomatic"))
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAskMe"))
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.landingPolicy"))
+        XCTAssertTrue(settings.contains("LandingSettingsCopy.hardGuardrails"))
+        XCTAssertFalse(settings.contains("escalateAfter"), "Zero Escalate after in LANDING settings")
+        XCTAssertFalse(settings.contains("Escalation"), "Zero Escalate after in LANDING settings")
+
+        let projects = try appSource("Views/ProjectsView.swift")
+        XCTAssertTrue(projects.contains("ProjectLandingSettingsView("))
+        XCTAssertTrue(projects.contains("LandingSettingsCopy.sectionTitle"))
+    }
+
+    func testStartCardWikiBadgeIsStrictlyInsideExpandedLandingPolicyEditor() throws {
+        let approval = try appSource("Views/ApprovalCards.swift")
+        let policyEditorRange = try XCTUnwrap(approval.range(of: "case .landingPolicy:"))
+        let atMostRange = try XCTUnwrap(approval.range(of: "case .atMost:", range: policyEditorRange.upperBound..<approval.endIndex))
+        let editorSlice = String(approval[policyEditorRange.lowerBound..<atMostRange.lowerBound])
+        XCTAssertTrue(editorSlice.contains("StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount)"))
+        XCTAssertEqual(approval.components(separatedBy: "StartPolicyCopy.groundedInWiki").count - 1, 1,
+                       "Verified Wiki badge must only appear inside the expanded in-place Landing policy editor")
+    }
+
+    func testInlineCoordinatorChatAndLandingsAndFixCardAreWired() throws {
+        let toolCards = try appSource("Views/Console/ToolCards.swift")
+        XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall)"))
+
+        let inlineCard = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
+        XCTAssertTrue(inlineCard.contains("LandingCandidateReceiptView("))
+        XCTAssertTrue(inlineCard.contains("compactSettledReceipt"))
+        XCTAssertTrue(inlineCard.contains("approveLandingCandidate"))
+        XCTAssertTrue(inlineCard.contains("declineLandingCandidate"))
+        XCTAssertTrue(inlineCard.contains("cancelLandingCandidate"))
+
+        let landingsWindow = try appSource("Views/ProjectLandingsWindowView.swift")
+        XCTAssertTrue(landingsWindow.contains("projectLandingCandidates("))
+        XCTAssertTrue(landingsWindow.contains("LandingCandidateReceiptView("))
+
+        let fixView = try appSource("Views/LandingFixViews.swift")
+        XCTAssertTrue(fixView.contains("LandingEvidenceThumbnailGrid("))
+        XCTAssertTrue(fixView.contains("landing-fix-evidence-screenshots"))
+    }
+}

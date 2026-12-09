@@ -81,7 +81,12 @@ final class TaskOverPageWiringTests: XCTestCase {
         let main = code(try source("Views/MainView.swift"))
         XCTAssertTrue(main.contains(".environment(\\.opensTasksOverPage, true)"),
                       "every page inside the wide shell says the same thing")
-        XCTAssertTrue(main.contains("if model.taskOverPageID != nil { TaskOverPagePanel() }"))
+        XCTAssertTrue(main.contains("if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }"))
+        XCTAssertTrue(main.contains("TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)"),
+                      "macOS docks the task as a right sidebar panel beside a roomy conversation")
+        let agents = code(try source("Views/AgentsView.swift"))
+        XCTAssertTrue(agents.contains("TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)"),
+                      "iPad docks the task in the conversation's trailing inspector")
         let detail = try slice(main, from: "} detail: {", to: "\n        }\n        .task")
         XCTAssertTrue(detail.contains("SectionDetail(section: model.selectedSection)"),
                       "the page stays mounted under the task — that is what keeps its scroll")
@@ -89,6 +94,8 @@ final class TaskOverPageWiringTests: XCTestCase {
         let panel = try slice(main, from: "struct TaskOverPagePanel: View {", to: "\n}")
         XCTAssertTrue(panel.contains("TaskDetailPage(taskID: taskID, overPage: true)"),
                       "the existing task detail page, reused")
+        XCTAssertTrue(panel.contains("TaskDetailPage(taskID: taskID, overPage: true, docked: true, hereSessionID: hereSessionID)"),
+                      "the docked right sidebar reuses the same task detail page")
         XCTAssertTrue(panel.contains("Button { model.closeTaskOverPage() }"),
                       "one way down, back onto the page as it was")
         XCTAssertFalse(panel.contains("TaskDetailView()"),

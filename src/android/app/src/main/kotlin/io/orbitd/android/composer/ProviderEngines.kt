@@ -22,13 +22,14 @@ object ProviderEngines {
     const val OPENCODE = "opencode"
     const val DSH = "dsh"
     const val CURSOR = "cursor"
+    const val GROK = "grok"
 
     /** Every engine a session can run on, in the order a picker lists them. */
-    val ALL_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR)
+    val ALL_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR, GROK)
 
     /** Each engine's CLI by its own product name: what every engine list, title and pin says. */
     val ENGINE_CLI_NAMES = mapOf(CLAUDE to "Claude Code", CODEX to "Codex", KIMI to "Kimi Code", ANTIGRAVITY to "Antigravity CLI",
-        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI")
+        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI", GROK to "Grok Build")
 
     /** The name Claude Code gives a Claude api id — `claude-opus-5-5` is "Opus 5.5", `claude-haiku-4-5` "Haiku 4.5" (web
      *  `claudeModelName`, the runner's claudeModelID in reverse) — for a model the runner's catalogue has no row for: a runner whose
@@ -47,13 +48,23 @@ object ProviderEngines {
      * engine pin, Machines & models' engine cards and a runner's Engines rows leave it out, and the app reads as it did before Cursor CLI;
      * from then on a machine that predates it says so on its row.
      */
-    fun androidShowsEngine(engine: String?, runners: List<JsonObject>?) = engine != CURSOR || runners.orEmpty().any(CursorRuntime::knows)
+    fun androidShowsEngine(engine: String?, runners: List<JsonObject>?): Boolean = when (engine) {
+        CURSOR -> runners.orEmpty().any(CursorRuntime::knows)
+        GROK -> runners.orEmpty().any { runner ->
+            "provider:grok" in runner.strings("capabilities") ||
+                runner.objects("engines").any { it.text("engine") == GROK }
+        }
+        else -> true
+    }
 
     /** The engines whose own sign-in on the runner is a credential: the provider slug is the engine's name. */
-    val LOGIN_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, CURSOR)
+    val LOGIN_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, CURSOR, GROK)
 
     /** The permission modes DeepSeek Harness enforces (@orbit/shared `DSH_PERMISSION_MODES`); the server refuses the rest. */
     val DSH_PERMISSION_MODES = listOf("default", "auto", "dontAsk")
+
+    /** The permission modes Grok Build enforces (@orbit/shared `GROK_PERMISSION_MODES`). */
+    val GROK_PERMISSION_MODES = listOf("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan")
 
     fun isEngine(value: String?) = value in ALL_ENGINES
     fun cliName(engine: String) = ENGINE_CLI_NAMES[engine] ?: engine
@@ -76,7 +87,7 @@ object ProviderEngines {
      * speaks nothing. */
     fun keyDialect(runtime: String?): String? = when (runtime ?: CLAUDE) {
         CLAUDE, DSH -> "anthropic"
-        CODEX -> "openai"
+        CODEX, GROK -> "openai"
         KIMI -> "openai-compatible"
         ANTIGRAVITY -> "gemini"
         CURSOR -> "cursor"
@@ -114,7 +125,7 @@ object ProviderEngines {
         if (dialect == "cursor") return listOf(CURSOR)
         // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
         val legacyDsh = key.runtime == DSH
-        val native = if (legacyDsh) DSH else NATIVE_ENGINE.getValue(dialect)
+        val native = if (legacyDsh) DSH else if (key.runtime == GROK) GROK else NATIVE_ENGINE.getValue(dialect)
         val runs = mutableSetOf(NATIVE_ENGINE.getValue(dialect), OPENCODE)
         if (dialect == "anthropic" && (legacyDsh || isDeepSeekKey(key.presetSlug, key.baseUrl))) runs += DSH
         return listOf(native) + ALL_ENGINES.filter { it != native && it in runs }
@@ -128,7 +139,7 @@ object ProviderEngines {
     // What a client reads: the server's answer for each key, off its payloads.
 
     /** The engine whose own protocol a row's endpoint speaks — its model table's home. */
-    fun nativeEngine(runtime: String?): String = keyDialect(runtime)?.let(NATIVE_ENGINE::getValue) ?: CLAUDE
+    fun nativeEngine(runtime: String?): String = if (runtime == GROK) GROK else keyDialect(runtime)?.let(NATIVE_ENGINE::getValue) ?: CLAUDE
 
     /**
      * The engines [provider] runs on, the one a session naming only it gets first: an engine's own sign-in its engine, OpenCode's
@@ -155,7 +166,7 @@ object ProviderEngines {
     /** A vendor's name, as its keys are called in a sentence: one key runs on several engines, so it is never named after one. */
     private val KEY_VENDORS = mapOf("anthropic" to "Anthropic", "openai" to "OpenAI", "gemini" to "Google Gemini", "deepseek" to "DeepSeek",
         "deepseek-harness" to "DeepSeek", "moonshot" to "Moonshot", CursorRuntime.KEY_PRESET to "Cursor", "glm" to "Z.AI", "minimax" to "MiniMax",
-        "qwen" to "Qwen", "qwen-coding-plan" to "Qwen")
+        "qwen" to "Qwen", "qwen-coding-plan" to "Qwen", "xai" to "xAI")
 
     /** A key as a sentence names it, for the middle of one: `the DeepSeek key “DeepSeek 2”` — its vendor and the name its owner gave
      * it, never its slug; a custom endpoint is DeepSeek's when DeepSeek Harness runs it (`engines`, which only the server can tell).

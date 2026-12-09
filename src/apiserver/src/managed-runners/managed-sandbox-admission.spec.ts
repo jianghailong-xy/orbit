@@ -1,3 +1,4 @@
+import { testAndroidProfile } from '../test-support/android-sandbox-profile.fixture';
 /**
  * The sandbox namespace's admission (docs/sandbox-design.md §4.1, §4.3; managed-runner-admission.ts,
  * `decideSandboxPodAdmission` and `decidePodExecAdmission`) and its cluster objects (deploy/managed-runner/sandbox,
@@ -26,6 +27,7 @@ import { ManagedRunnerAdmissionController } from './managed-runner-admission.con
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import {
   SANDBOX_UNPACK_COMMAND,
+  buildAndroidSandboxRunPod, buildAndroidCanaryPod,
   buildSandboxCanaryPod,
   buildSandboxRunPod,
   buildSandboxUnpackPod,
@@ -44,7 +46,10 @@ const FIXTURE = json('src/apiserver/src/managed-runners/managed-sandbox-admissio
 };
 const captured = (key: string): PodAdmissionRequest => structuredClone(FIXTURE.reviews[key].request);
 
-const profile = testManagedRunnerProfile({ sandbox: true });
+const defaultProfile = testManagedRunnerProfile({ sandbox: true });
+const profile = structuredClone(defaultProfile);
+// The captured k3s AdmissionReview fixture was recorded with requests.cpu = 1 (cpuRequestFactor: 1).
+profile.sandbox!.sizes = { ...profile.sandbox!.sizes, cpuRequestFactor: 1 };
 const sandbox = profile.sandbox!;
 const NS = sandbox.context.namespace;
 const MANAGER = sandbox.context.username;
@@ -55,6 +60,7 @@ const policy: SandboxAdmissionPolicy = { sandbox, deploymentId: profile.environm
 
 function row(state: ManagedSandboxState, over: Partial<SandboxAdmissionRow> = {}): SandboxAdmissionRow {
   return {
+    kind: 'LINUX',
     id: ID,
     deploymentId: profile.environmentId,
     imageRef: 'postgres:17',
@@ -112,6 +118,11 @@ test('each shape is admitted from the manager while its row expects it, dry runs
     assert.deepEqual(decideSandboxPodAdmission(captured('run'), row(state), policy), { allowed: true, reason: 'AUTHORIZED' }, state);
   }
   assert.deepEqual(decide(captured('canary'), 'canary'), { allowed: true, reason: 'AUTHORIZED' });
+  // With the default cpuRequestFactor (0.75), a 1-core sandbox expects requests.cpu = 750m, not 1.
+  const defaultPolicy: SandboxAdmissionPolicy = { sandbox: defaultProfile.sandbox!, deploymentId: defaultProfile.environmentId, enabled: true };
+  const overcommitted = changed('run', (pod) => { pod.spec.containers[0].resources.requests.cpu = '750m'; });
+  assert.deepEqual(decideSandboxPodAdmission(overcommitted, row('STARTING'), defaultPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.match(refusal(decideSandboxPodAdmission(captured('run'), row('STARTING'), defaultPolicy)), /requests\.cpu differs/);
   // The unpack Pod's pinned command: the image's own entrypoint never runs, only Orbit's copier.
   assert.deepEqual((captured('unpack').object!.spec.containers as any)[0].command, [...SANDBOX_UNPACK_COMMAND]);
   assert.deepEqual(SANDBOX_UNPACK_COMMAND, ['/orbit-bin/init', 'unpack', '--to', '/target/rootfs']);
@@ -143,6 +154,37 @@ test('only the manager, only under a name a row of this deployment expects, only
     assert.equal(decision.allowed, false, what);
     assert.equal(!decision.allowed && decision.code, code, `${what}: ${refusal(decision)}`);
   }
+});
+
+test('a queued row expects the Pod of the state it left, and no other (§16.3)', () => {
+  // A queue pass asks for the Pod under the row's name while the row still says QUEUED, and moves the row after.
+  const queued = (from: ManagedSandboxState | null, over: Partial<SandboxAdmissionRow> = {}) => row('QUEUED', { queuedFrom: from, ...over });
+  assert.deepEqual(decideSandboxPodAdmission(captured('unpack'), queued('UNPACKING'), policy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decideSandboxPodAdmission(captured('unpackDryRun'), queued('UNPACKING'), policy), { allowed: true, reason: 'AUTHORIZED' });
+  for (const from of ['STARTING', 'WAKING'] as const) {
+    assert.deepEqual(decideSandboxPodAdmission(captured('run'), queued(from), policy), { allowed: true, reason: 'AUTHORIZED' }, from);
+  }
+  const cases: Array<[string, PodAdmissionRequest, SandboxAdmissionRow, string]> = [
+    ['a run Pod of a row queued from UNPACKING', captured('run'), queued('UNPACKING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a row queued from STARTING', captured('unpack'), queued('STARTING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a queued wake', captured('unpack'), queued('WAKING'), 'NOT_EXPECTED_NOW'],
+    ['a run Pod of a row queued at the call, before any Pod', captured('run'), queued('RESOLVING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a row queued for its volume', captured('unpack'), queued('PROVISIONING'), 'NOT_EXPECTED_NOW'],
+    ['a run Pod of a queued row that names no state', captured('run'), queued(null), 'NOT_EXPECTED_NOW'],
+    // Queued changes when a Pod is expected and nothing else: every other rule holds as for the state it left.
+    ['a queued row holding no compute', captured('run'), queued('STARTING', { reservedPods: 0 }), 'NOT_RESERVED'],
+    ['a queued row of another deployment', captured('run'), queued('STARTING', { deploymentId: 'other-deployment' }), 'NOT_THIS_DEPLOYMENT'],
+    ['a queued row with no digest resolved', captured('unpack'), queued('UNPACKING', { imageDigest: null }), 'NO_DIGEST'],
+    ['a queued row of another size', captured('run'), queued('WAKING', { reservedMemoryMiB: 8192 }), 'NOT_THE_SANDBOX_SHAPE'],
+    ['the manager\'s name on another user', { ...captured('run'), userInfo: { username: profile.admission.managerUsername } }, queued('STARTING'), 'NOT_THE_MANAGER'],
+  ];
+  for (const [what, request, r, code] of cases) {
+    const decision = decideSandboxPodAdmission(request, r, policy);
+    assert.equal(decision.allowed, false, what);
+    assert.equal(!decision.allowed && decision.code, code, `${what}: ${refusal(decision)}`);
+  }
+  const refused = decideSandboxPodAdmission(captured('run'), queued('UNPACKING'), policy);
+  assert.match(refusal(refused), /is QUEUED \(queued from UNPACKING\): its run Pod is created only while STARTING or WAKING/);
 });
 
 /** Every §4.1 and §12.9 difference, on the run Pod and on the unpack Pod, each refused with the rule it broke. */
@@ -306,6 +348,25 @@ test('the controller sends each request to its decision, reads the row by the Po
   assert.equal((await controller.review(review(captured('canary')))).response.allowed, true);
   assert.equal(reads.length, 0, 'the canary has no row');
   assert.equal((await controller.review(review({ ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID) }))).response.allowed, true);
+  const device = Object.assign(row('STARTING', { kind: 'ANDROID' }), { podName: sandboxRunPodName(ID) });
+  found = device;
+  const execDevice = async (command: string[], options: object = {}) => {
+    const request = { ...captured('execInSandboxNamespace'), name: device.podName, object: {
+      container: 'emulator', stdout: true, stderr: true, command, ...options,
+    } as unknown as Pod };
+    return (await controller.review(review(request))).response.allowed;
+  };
+  const ctl = ['/.orbit/orbit-emu-init', 'ctl'];
+  assert.equal(await execDevice([...ctl, 'status']), true);
+  assert.equal(await execDevice([...ctl, 'status'], { tty: true }), false);
+  assert.equal(await execDevice([...ctl, 'status'], { container: 'sandbox' }), false);
+  assert.equal(await execDevice([...ctl, 'screenshot']), false);
+  device.state = 'RUNNING';
+  assert.equal(await execDevice([...ctl, 'screenshot']), true);
+  assert.equal(await execDevice(['/bin/sh']), false);
+  assert.equal(await execDevice([...ctl, 'screenshot', 'extra']), false);
+  assert.equal(await execDevice([...ctl, 'adb', 'open', 'a'.repeat(32), '0'], { stdin: true }), true);
+  assert.equal(await execDevice([...ctl, 'adb', 'resume', 'a'.repeat(32), '-1'], { stdin: true }), false);
   const outside = await controller.review(review({ ...captured('execInSandboxNamespace'), namespace: profile.kubernetes.namespace }));
   assert.equal(outside.response.allowed, false);
 
@@ -365,6 +426,8 @@ test('the manager\'s Role: Pods, claims and pods/exec get and create, in the san
     { apiGroups: [''], resources: ['pods'], verbs: ['get', 'list', 'watch', 'create', 'delete'] },
     { apiGroups: [''], resources: ['persistentvolumeclaims'], verbs: ['get', 'list', 'create', 'delete'] },
     { apiGroups: [''], resources: ['pods/exec'], verbs: ['get', 'create'] },
+    // §16.12 (S34): a stuck Pod's failure quotes its latest event; list only, no watch, get or create.
+    { apiGroups: [''], resources: ['events'], verbs: ['list'] },
   ]);
   const [cluster] = of('ClusterRole');
   for (const rule of cluster.rules) {
@@ -441,4 +504,36 @@ test('the quota, the StorageClass and the RuntimeClass are the ones the profile 
   assert.equal(rc.overhead, undefined, 'the API server would add it to every Pod, and the shape would refuse them');
   assert.equal(rc.scheduling, undefined);
   assert.equal(json(`${SANDBOX_DIR}/namespace.json`).metadata.name, NS);
+});
+
+test('Android run and canary admission binds the KVM Pod to its approved profile and reservation', () => {
+  const android = testAndroidProfile();
+  const sandboxProfile = { ...sandbox, android };
+  const profile = 'api36-tablet';
+  const imageRef = android.profiles[profile].image;
+  const device = row('STARTING', { kind: 'ANDROID', androidProfile: profile, imageRef, imageDigest: imageRef.split('@')[1],
+    pvcName: null, reservedAttachments: 0, reservedDiskGiB: 0, reservedCpu: 2000, reservedMemoryMiB: 8192, reservedEphemeralMiB: 2048 });
+  const defaults = captured('run').object!.spec;
+  for (const [owner, pod] of [[device, buildAndroidSandboxRunPod(device, sandboxProfile)],
+    [null, buildAndroidCanaryPod(CANARY, device.deploymentId, sandboxProfile, android, profile)]] as const) {
+    for (const key of ['schedulerName', 'serviceAccountName', 'serviceAccount', 'priority', 'preemptionPolicy', 'tolerations']) pod.spec[key] = defaults[key];
+    const container = (pod.spec.containers as Record<string, unknown>[])[0];
+    Object.assign(container, { terminationMessagePath: '/dev/termination-log', terminationMessagePolicy: 'File' });
+    const review = (object: Pod) => decideSandboxPodAdmission({ ...captured('run'), object }, owner, { ...policy, sandbox: sandboxProfile });
+    assert.deepEqual(review(pod), { allowed: true, reason: 'AUTHORIZED' });
+    for (const mutate of [
+      (s: any) => { s.containers[0].image += '1'; },
+      (s: any) => { s.containers[0].securityContext.privileged = true; },
+      (s: any) => { s.containers[0].securityContext.capabilities.add = ['SYS_ADMIN']; },
+      (s: any) => { s.volumes.push({ name: 'host', hostPath: { path: '/' } }); },
+      (s: any) => { delete s.containers[0].resources.requests[android.kvmResourceName]; },
+      (s: any) => { s.runtimeClassName = 'gvisor'; },
+      (s: any) => { s.dnsPolicy = 'ClusterFirst'; },
+      (s: any) => { s.containers[0].command = ['/bin/sh']; },
+    ]) {
+      const changed = structuredClone(pod);
+      mutate(changed.spec);
+      assert.equal(review(changed).allowed, false);
+    }
+  }
 });

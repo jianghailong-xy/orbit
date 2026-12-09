@@ -125,6 +125,11 @@ kotlin {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 }
 
+// Serialize debug and release Kotlin compilation within a single Gradle invocation so two
+// full-module Compose compiles never double peak heap in the shared KotlinCompileDaemon (-Xmx4g).
+tasks.matching { it.name == "compileReleaseKotlin" }.configureEach { mustRunAfter("compileDebugKotlin") }
+tasks.matching { it.name == "compileReleaseUnitTestKotlin" }.configureEach { mustRunAfter("compileDebugUnitTestKotlin") }
+
 dependencies {
     implementation(project(":core"))
     implementation(platform(libs.androidx.compose.bom))

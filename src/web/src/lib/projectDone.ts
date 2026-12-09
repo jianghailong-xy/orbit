@@ -47,34 +47,7 @@ export const DONE_CARD_BACK = 'Back';
 export const DONE_CARD_DERIVED_FROM = 'From the criteria you confirmed on';
 export const DONE_CARD_DERIVED_REOPEN_HINT = 'Not right? Reopen it.';
 
-// The non-code mark (decided board ③ A, board 01): set by the coordinator or the owner, never inferred.
-export const NON_CODE_BADGE = 'Non-code';
-export const NON_CODE_LEAD = 'Non-code project.';
-export const NON_CODE_BODY = 'Orbit checks the criteria only, not where work landed.';
-export const NON_CODE_PROJECT_LINE = 'Non-code project · Orbit checks the criteria only, not where work landed';
-export const NON_CODE_MARKED_BY_COORDINATOR = 'Marked by the coordinator';
-export const NON_CODE_MARKED_BY_YOU = 'Marked by you';
-export const NON_CODE_CHANGE = 'Change';
-/** The project page's Delivers row, which the done card's Change opens (`/projects/:id#delivers`). */
-export const NON_CODE_ANCHOR = 'delivers';
-export const RUN_DELIVERS = 'Delivers';
-export const RUN_DELIVERS_CODE = 'Code';
-export const RUN_DELIVERS_CODE_HINT = 'The default. Landing follows the commits each task delivers.';
-export const RUN_DELIVERS_NOT_CODE = 'Not code';
-export const RUN_DELIVERS_NOT_CODE_HINT = 'A label only: Orbit no longer reads it. Landing follows the commits each task delivers.';
-export const RUN_LANDING = 'Landing';
-export const RUN_LANDING_OFF_HINT = 'Off for a non-code project: Tasks land on, Delivery, Main branch and Merge check don’t apply. Switch Delivers to Code to bring them back.';
-export const RUN_TO_NOT_CODE = 'The done card stops reading where work landed. Work already on {branch} stays there.';
-export const RUN_TO_CODE = 'The done card will check where work landed again. Work that ran without a branch will show as “Ran without a branch”.';
-/** The native clients write Delivers at the press, so they ask first (board 01 ③ D): these titles and presses over RUN_TO_*. */
-export const RUN_TO_NOT_CODE_TITLE = 'Mark as not code?';
-export const RUN_TO_NOT_CODE_ACTION = 'Mark as not code';
-export const RUN_TO_CODE_TITLE = 'Treat this project as code?';
-export const RUN_TO_CODE_ACTION = 'Mark as code';
-
 // The follow-up details (boards 01 B, 02 G/I, 03 Confirm sheet and stale row).
-/** The non-code mark's reason, quoted under "Marked by … · <when>". */
-export const NON_CODE_REASON = '“{reason}”';
 /** Board 02 G: the source project's line for a criterion it moved out; the project name is a link. */
 export const MOVED_OUT_CRITERION = 'Criterion {n} moved to';
 export const MOVED_OUT_UNNUMBERED = 'A criterion moved to';
@@ -117,7 +90,6 @@ export const DONE_CARD_OPEN = 'Open';
 export const DONE_CARD_MOVE_TO_FOLLOW_UP = 'Move to a follow-up…';
 export const DONE_CARD_MOVE_HINT = 'takes criterion {n} and its open tasks out of this project';
 export const DONE_CARD_ANYWAY_KEEPS = 'If you record it done anyway, Orbit keeps {criteria} as the gap you accepted.';
-export const DONE_CARD_TALLY_OF = '{met} of {n} met';
 export const DONE_CARD_WAIT_CONFIRMATION = '{n} wait for confirmation';
 export const LANDING_RAN_WITHOUT_BRANCH = 'Ran without a branch';
 export const LANDING_NO_CODE_TO_LAND = 'No code to land';
@@ -413,8 +385,6 @@ export type ProjectDerivedDone = {
   criteria: readonly ProjectDoneCriterion[];
   confirmation: 'UNCONFIRMED' | 'CONFIRMED' | 'STALE';
   counts: ProjectDoneCounts;
-  /** The explicit non-code mark: the project reads no landing at all. */
-  nonCode?: boolean;
 };
 
 export type ProjectDoneCriterionItem = {
@@ -461,21 +431,9 @@ export type ProjectDoneDocument = {
   translation?: ProjectTextTranslation | null;
   /** The project's main branch, which the cards' "on main" names. */
   integration?: { upstreamRef?: string | null } | null;
-  /** The explicit non-code mark (migration 0535) and who set it, when. */
-  nonCode?: boolean;
-  nonCodeSetBy?: 'OWNER' | 'COORDINATOR' | null;
-  nonCodeSetAt?: string | null;
-  /** The short reason given with the mark (0555); null when none was. */
-  nonCodeReason?: string | null;
   /** The criteria this project moved out to a follow-up (board 02 G). */
   criteriaMovedOut?: readonly CriterionMovedOut[];
 };
-
-/** The mark's reason, quoted — or null when the project is unmarked or no reason was given. */
-export function nonCodeReasonLine(project: Pick<ProjectDoneDocument, 'nonCode' | 'nonCodeReason'>): string | null {
-  const reason = project.nonCodeReason?.trim();
-  return project.nonCode && reason ? NON_CODE_REASON.replace('{reason}', reason) : null;
-}
 
 /** "Criterion 4 moved to" — the words before the destination's linked name. */
 export function movedOutLead(moved: Pick<CriterionMovedOut, 'ordinal'>): string {
@@ -492,22 +450,6 @@ export function movedByLine(movedAt: string, format: (value: string | null | und
 export function screenshotCount(count: number): string | null {
   if (count <= 0) return null;
   return count === 1 ? CRITERION_ONE_SCREENSHOT : CRITERION_SCREENSHOTS.replace('{n}', String(count));
-}
-
-/** The mark's provenance — "Marked by the coordinator · Nov 11" — or null for an unmarked project. */
-export function nonCodeProvenance(
-  project: Pick<ProjectDoneDocument, 'nonCode' | 'nonCodeSetBy' | 'nonCodeSetAt'>,
-  format: (value: string | null | undefined) => string | null = formatDoneDate,
-): string | null {
-  if (!project.nonCode) return null;
-  const who = project.nonCodeSetBy === 'COORDINATOR' ? NON_CODE_MARKED_BY_COORDINATOR : NON_CODE_MARKED_BY_YOU;
-  const when = format(project.nonCodeSetAt);
-  return when ? `${who} · ${when}` : who;
-}
-
-/** Whether the document is a marked project: the mark on the project, or on its derived read. */
-export function isNonCode(project: Pick<ProjectDoneDocument, 'nonCode' | 'derivedDone'>): boolean {
-  return project.nonCode === true || project.derivedDone?.nonCode === true;
 }
 
 export type DoneRequestRow = {
@@ -581,18 +523,11 @@ export function projectDoneTally(counts: ProjectDoneCounts | undefined, main: st
 export function projectDoneCardTally(
   counts: ProjectDoneCounts | undefined,
   main: string = DEFAULT_MAIN_BRANCH,
-  options: { nonCode?: boolean; waitingConfirmation?: number } = {},
+  options: { waitingConfirmation?: number } = {},
 ): string {
   if (!counts) return '';
   const waiting = options.waitingConfirmation ?? 0;
   const waitPart = waiting > 0 ? [DONE_CARD_WAIT_CONFIRMATION.replace('{n}', String(waiting))] : [];
-  // A non-code project reads no landing: the criteria and how many are met, and nothing else.
-  if (options.nonCode) {
-    return [
-      DONE_CARD_TALLY_OF.replace('{met}', String(counts.met)).replace('{n}', String(counts.criteria)),
-      ...waitPart,
-    ].join(' · ');
-  }
   const noBranch = counts.byReason?.NO_BRANCH ?? 0;
   const nothing = nothingToLandCount(counts);
   // The unmet criteria, apart from any landing reason; those waiting for a confirmation are said by
@@ -613,12 +548,8 @@ export function projectDoneReceiptTally(
   counts: ProjectDoneCounts | undefined,
   acceptedGaps: number,
   main: string = DEFAULT_MAIN_BRANCH,
-  nonCode = false,
 ): string {
   if (!counts) return `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`;
-  if (nonCode) {
-    return [`${counts.criteria} criteria met`, `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`].join(' · ');
-  }
   return [
     `${counts.criteria} criteria met`,
     `${counts.onMain} ${landedOn(main)}`,
@@ -635,19 +566,12 @@ export function projectDoneReceiptTally(
  * criteria's own answers in the unified read (`satisfied`, `landingReason`); never off tasks.
  */
 export function projectWhyNotDoneTally(
-  derivedDone: Pick<ProjectDerivedDone, 'criteria' | 'nonCode'> | undefined,
+  derivedDone: Pick<ProjectDerivedDone, 'criteria'> | undefined,
   main: string = DEFAULT_MAIN_BRANCH,
 ): string {
   if (!derivedDone) return '';
   const met = derivedDone.criteria.filter((criterion) => criterion.satisfied);
   const notMet = derivedDone.criteria.length - met.length;
-  if (derivedDone.nonCode) {
-    return [
-      `${derivedDone.criteria.length} criteria`,
-      `${met.length} met`,
-      ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),
-    ].join(' · ');
-  }
   const byReason = Object.fromEntries(REASON_ORDER.map((reason) => [
     reason,
     met.filter((criterion) => criterion.landingReason === reason).length,
@@ -773,11 +697,11 @@ export function staleDoneRequest(view: Pick<ProjectOpenItemsView, 'doneRequest' 
  * One criterion's state on the done card's rows: met or not, then — for a criterion met by
  * confirmation — who confirmed it, or — for a criterion met by its tasks in a project that reads
  * landing — where its work is. An unmet criterion is "not met" and nothing more: its landing lane
- * describes work still to do. A non-code project's rows carry no landing at all.
+ * describes work still to do.
  */
 export function doneCriterionRowState(
   criterion: ProjectDoneCriterion,
-  options: { nonCode?: boolean; main?: string } = {},
+  options: { main?: string } = {},
 ): { text: string; warn: boolean } {
   const met = criterion.satisfied ? 'met' : 'not met';
   if (criterion.satisfiedBy === 'CONFIRMATION') {
@@ -794,7 +718,7 @@ export function doneCriterionRowState(
         : standing?.state === 'STALE' ? DONE_ROW_STALE : DONE_ROW_WAITS;
     return { text: `${met} · ${why}`, warn: standing?.state === 'STALE' };
   }
-  if (!criterion.satisfied || options.nonCode) return { text: met, warn: false };
+  if (!criterion.satisfied) return { text: met, warn: false };
   return {
     text: `${met} · ${landingReasonLabel(criterion.landingReason, options.main)}`,
     warn: criterion.landingReason === 'NO_BRANCH',

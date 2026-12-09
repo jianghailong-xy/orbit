@@ -8,6 +8,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20260226184354-913bd86fb70c
 	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.3.8
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -30,5 +31,4 @@ require (
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
-	golang.org/x/text v0.3.8 // indirect
 )

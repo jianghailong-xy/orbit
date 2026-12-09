@@ -6,6 +6,10 @@ import {
 } from '../../../apiserver/src/sessions/session-listing';
 import { sessionIsWorking, sessionNeedsOwner, sessionTimeSections } from './sessionGrouping';
 import { sessionProjectListing, type SessionProjectSession } from './sessionProjects';
+import { drawnAsOpen } from './sessionState';
+
+/** All is Open and Completed together. */
+const inView = (lifecycle: string, view: string) => (view === 'all' ? lifecycle !== 'trash' : lifecycle === view);
 
 // contracts/session-listing.fixtures.json: what GET /sessions/listing answers for each case
 // (src/apiserver/src/sessions/session-listing.pg.spec.ts reads it through the route). The same cases go
@@ -75,7 +79,7 @@ const at = (iso: string | null | undefined) => Date.parse(iso ?? '');
 /** The order GET /sessions hands the list in, then id: Open, Pinned first, then listedAt and createdAt, descending;
  *  Completed, COALESCE(completedAt, archivedAt) and createdAt, descending, with no Pinned. */
 const serverOrder = (view: string) => (a: Row, b: Row) =>
-  (view === 'open'
+  (drawnAsOpen(view)
     ? Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || at(b.listedAt ?? b.createdAt) - at(a.listedAt ?? a.createdAt)
     : at(b.completedAt ?? b.archivedAt) - at(a.completedAt ?? a.archivedAt))
   || at(b.createdAt) - at(a.createdAt)
@@ -87,14 +91,14 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
       it(`${c.name} — ${read.view}${read.folderId ? ` in ${read.folderId}` : ''}`, () => {
         const all = c.sessions.map(row);
         const listed = all
-          .filter((s, i) => (c.sessions[i].workspace ?? 'here') === 'here' && (c.sessions[i].lifecycle ?? 'open') === read.view)
+          .filter((s, i) => (c.sessions[i].workspace ?? 'here') === 'here' && inView(c.sessions[i].lifecycle ?? 'open', read.view))
           .sort(serverOrder(read.view));
         // What GET /sessions/project-placement hands the web: each project's coordinator, wherever and
         // in whichever lifecycle it is.
         const coordinators = all.filter((s) => s.projectMembership?.role === 'COORDINATOR');
         const folders: SessionFolder[] = c.folders.map((f) => ({ ...f, workspaceId: 'here' }));
         const listing = sessionProjectListing(listed, folders, [], {
-          view: read.view as 'open' | 'completed',
+          view: read.view as 'open' | 'completed' | 'all',
           byTag: false,
           folderId: read.folderId,
           coordinators,
@@ -110,8 +114,8 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
         expect(listing.folders.map((f) => ({
           folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting,
         }))).toEqual((read.expected.folders ?? []).map(merged));
-        // The order the column draws: in Open its sections flattened, in Completed the listing's own.
-        const drawn = read.view === 'open'
+        // The order the column draws: in Open (and All) its sections flattened, in Completed the listing's own.
+        const drawn = drawnAsOpen(read.view)
           ? sessionTimeSections(listing.entries, { pinnedFirst: true, attention: true }).flatMap((section) => section.sessions)
           : listing.entries;
         expect(drawn.map((entry) => entry.kind === 'project'

@@ -28,7 +28,9 @@ import {
   SandboxExtendDto,
   SandboxSeedEndDto,
   SandboxWakeDto,
+  type AccountSandboxPage,
   type AccountSandboxView,
+  type RunnerSandboxPage,
   type SandboxCaller,
   type SandboxEventView,
   type SandboxView,
@@ -55,9 +57,10 @@ export class SandboxesAvailableGuard implements CanActivate {
  * instance headers included (RunnerAuthGuard). `X-Orbit-Session-Id`, when present, must name a live session of the
  * account that this runner hosts; absent, the call is the owner's own terminal (S17). The rules are SandboxControl's.
  *
- *   POST   /runner/sandboxes            create: { purpose, image?, cpu?, diskGiB?, ttlMinutes?, seed? }, 202
+ *   POST   /runner/sandboxes            create: { purpose, kind?, profile?, image?, cpu?, ttlMinutes?, seed? }, 202
  *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu? }, 202
- *   GET    /runner/sandboxes            list
+ *   GET    /runner/sandboxes            list (legacy unbounded array for older runners)
+ *   GET    /runner/sandboxes/page       paginated, filterable list: ?query=&state=&mine=&limit=&cursor=
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }
  *   POST   /runner/sandboxes/:id/stop   stop, 202
  *   DELETE /runner/sandboxes/:id        delete, 202
@@ -82,6 +85,19 @@ export class RunnerSandboxController {
   @Get()
   list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
     return this.control.list(this.caller(runner, session));
+  }
+
+  @Get('page')
+  listPage(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('query') query?: string,
+    @Query('state') state?: string,
+    @Query('mine') mine?: string,
+  ): Promise<RunnerSandboxPage> {
+    return this.control.listPage(this.caller(runner, session), { cursor, limit, query, state, mine });
   }
 
   @Post(':id/wake')
@@ -144,6 +160,7 @@ export class RunnerSandboxController {
  * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
  *
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
+ *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
  *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
@@ -172,6 +189,17 @@ export class OwnerSandboxController {
   @Get('account')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
     return this.control.accountList(this.caller(user));
+  }
+
+  @Get('account/page')
+  accountPage(
+    @CurrentUser() user: AuthUser,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('scope') scope?: string,
+    @Query('month') month?: string,
+  ): Promise<AccountSandboxPage> {
+    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
   }
 
   @Get('usage')

@@ -51,6 +51,13 @@ const wikiRepoOpCapabilityV1 = "wiki-repo-op/v1"
 // WIKI_REPO_OP_READ_CAPABILITY in src/shared/src/wikiRepoOps.ts.
 const wikiRepoOpReadCapabilityV1 = "wiki-repo-op-read/v1"
 
+// What a snapshot's index is built by (contract `repoOps.indexVersion`): reported with every snapshot this runner builds,
+// beside its sha and digest, and kept on the space's snapshot row. The server names a held commit as `skipSha` only
+// when the snapshot it holds is at this version or later, so raising it makes every space's next job rebuild its
+// index once, unchanged commit or not. Raise it whenever what the index holds changes (1: the eight languages'
+// symbols, T13/T14). Its apiserver twin is WIKI_REPO_INDEX_VERSION in src/shared/src/wikiRepoOps.ts.
+const wikiRepoIndexVersion = 1
+
 // The contract's numbers (`repoOps.fragments`, `.read`), mirrored here as the runner applies them.
 const (
 	wikiRepoOpInlineBytes      = 4 << 20
@@ -74,14 +81,17 @@ const (
 // wikiRepoOpInput is one kind's material, all four kinds in one shape: a snapshot's skip sha, a read's
 // commit and items, a diff's two commits, an anchors op's anchors.
 type wikiRepoOpInput struct {
-	// snapshot: the commit the server already holds for this space, skipped when the fetch resolves to it.
+	// snapshot: the commit the server already holds for this space, skipped when the fetch resolves to it. The server
+	// names it only when the snapshot it holds was built at wikiRepoIndexVersion or later, so a matching sha is skipped
+	// here without asking which version built it.
 	SkipSha string `json:"skipSha,omitempty"`
 	// read: the commit to read at, and what to read of it.
 	Sha   string               `json:"sha,omitempty"`
 	Items []wikiRepoOpReadItem `json:"items,omitempty"`
 	// diff: the two commits, oldest first.
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
+	From     string   `json:"from,omitempty"`
+	To       string   `json:"to,omitempty"`
+	DocPaths []string `json:"docPaths,omitempty"`
 	// anchors: what to check, at the commit the snapshot was taken at.
 	Anchors []wikiDueAnchor `json:"anchors,omitempty"`
 	// Any kind: a working directory that is not a git checkout may be read as a folder (wiki_repo_folder.go). The server
@@ -110,7 +120,9 @@ type wikiRepoOpOutcome struct {
 	payload    string
 	payloadKey string
 	sha        string
-	err        string
+	// The index version a built snapshot reports (wikiRepoIndexVersion); 0 for every other answer.
+	indexVersion int
+	err          string
 	// Why a failure failed, in the contract's words (`repoOps.reasons`): what the server classifies it by.
 	// Empty for a failure that is none of them, which the server reads as one to try again.
 	reason string
@@ -200,8 +212,9 @@ type wikiRepoOpAnchorsAnswer struct {
 // commits, and the README's first paragraph. The pipelines read it instead of the repository, so that a
 // gate check is a lookup rather than a round trip per reference.
 type wikiRepoOpIndex struct {
-	Sha  string `json:"sha"`
-	Date string `json:"date"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	Sha           string `json:"sha"`
+	Date          string `json:"date"`
 	// "folder" for a directory that is not a git checkout, whose sha is its tree hash. Absent on git's snapshot, which
 	// is byte for byte what it was before the folder tier (wiki_plan_fixture_test.go): the server reads absent as "git".
 	Source string `json:"source,omitempty"`
@@ -263,7 +276,7 @@ func runWikiRepoOp(cmd WikiRepoOpCommand, progress func()) wikiRepoOpOutcome {
 		// The probe only looks (wiki_repo_probe.go): it fetches nothing, so it never goes through the checkout's fetch.
 		return wikiRepoOpProbe(cmd)
 	}
-	root, ref, err := wikiRepoOpCheckout(cmd, input)
+	root, ref, branch, err := wikiRepoOpCheckout(cmd, input)
 	if err != nil {
 		// A directory that is there but is not a git checkout is read as a folder, when the server allows it.
 		var reasoned *wikiRepoOpReasonError
@@ -275,7 +288,7 @@ func runWikiRepoOp(cmd WikiRepoOpCommand, progress func()) wikiRepoOpOutcome {
 	}
 	switch cmd.Kind {
 	case "snapshot":
-		return wikiRepoOpSnapshot(cmd, root, ref, input)
+		return wikiRepoOpSnapshot(branch, root, ref, input)
 	case "read":
 		return wikiRepoOpRead(root, input)
 	case "diff":
@@ -306,35 +319,35 @@ func wikiRepoOpSucceeded(result map[string]interface{}) wikiRepoOpOutcome {
 // queue for the fetch lock nor race another fetch (fetchWikiOriginRef). The first commit is then asked
 // of those commits themselves rather than of the default branch: each must start from it, or it is another
 // repository's and nothing is read. The ref answered is "" — neither kind reads the default branch.
-func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, string, error) {
+func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, string, string, error) {
 	workDir := expandTilde(strings.TrimSpace(cmd.WorkDir))
 	if workDir == "" {
-		return "", "", wikiRepoOpReasonf(wikiRepoReasonNoWorkDir, "the operation names no working directory to read the repository in")
+		return "", "", "", wikiRepoOpReasonf(wikiRepoReasonNoWorkDir, "the operation names no working directory to read the repository in")
 	}
 	if info, statErr := os.Stat(workDir); statErr != nil || !info.IsDir() {
 		if statErr == nil {
 			statErr = errors.New("not a directory")
 		}
-		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotFound, "%s was not found on this machine: %v", workDir, statErr)
+		return "", "", "", wikiRepoOpReasonf(wikiRepoReasonNotFound, "%s was not found on this machine: %v", workDir, statErr)
 	}
 	root, err := gitPathOut(wikiImportGit(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
-		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotGit, "%s is not a git checkout: %v", workDir, err)
+		return "", "", "", wikiRepoOpReasonf(wikiRepoReasonNotGit, "%s is not a git checkout: %v", workDir, err)
 	}
 	origin, _ := wikiImportGit(root, "remote", "get-url", "origin")
 	if strings.TrimSpace(origin) == "" {
 		// No origin remote (design §2.1): no fetch could succeed, so none is tried. A space with an address cannot hold
 		// the checkout to it; one without is read as a folder, when the server allows folders, and as before otherwise.
 		if want := strings.TrimSpace(cmd.RepoURLNorm); want != "" {
-			return "", "", wikiRepoNoOriginError(root, want)
+			return "", "", "", wikiRepoNoOriginError(root, want)
 		}
 		if input.AllowFolder {
-			return "", "", errWikiRepoNoOrigin
+			return "", "", "", errWikiRepoNoOrigin
 		}
 	}
 	if want := strings.TrimSpace(cmd.RepoURLNorm); want != "" {
 		if got := normalizeWikiRepoURL(origin); got != want {
-			return "", "", wikiRepoOpReasonf(wikiRepoReasonWrongRepository, "the checkout %s is a clone of %s, not of the space's repository %s: "+
+			return "", "", "", wikiRepoOpReasonf(wikiRepoReasonWrongRepository, "the checkout %s is a clone of %s, not of the space's repository %s: "+
 				"nothing was read", root, firstNonEmpty(got, "no origin"), want)
 		}
 	}
@@ -342,11 +355,11 @@ func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, s
 	if local := wikiRepoOpLocalCommits(root, cmd.Kind, input); len(local) > 0 {
 		for _, sha := range local {
 			if first != "" && !wikiRepoOpStartsFrom(root, sha, first) {
-				return "", "", wikiRepoOpReasonf(wikiRepoReasonRootMismatch, "the commit %s in the checkout %s does not start from the space's first commit %s: "+
+				return "", "", "", wikiRepoOpReasonf(wikiRepoReasonRootMismatch, "the commit %s in the checkout %s does not start from the space's first commit %s: "+
 					"it is another repository's, so nothing was read", sha, root, first)
 			}
 		}
-		return root, "", nil
+		return root, "", "", nil
 	}
 	// A failure here is read in the job's error: it says which operation, in which checkout, and what git said.
 	trackingRef, err := fetchWikiOriginRef(root)
@@ -356,20 +369,20 @@ func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, s
 		if errors.Is(err, errGitAuthFailed) {
 			reason = wikiRepoReasonFetchRefused
 		}
-		return "", "", wikiRepoOpReasonf(reason, "the %s operation could not fetch origin's default branch into the checkout %s, so nothing was read: %v",
+		return "", "", "", wikiRepoOpReasonf(reason, "the %s operation could not fetch origin's default branch into the checkout %s, so nothing was read: %v",
 			cmd.Kind, root, err)
 	}
 	out, code, stderr, err := wikiAnchorGit(root, wikiAnchorGitTimeout, "rev-parse", "--verify", "--quiet", trackingRef+"^{commit}")
 	ref := strings.TrimSpace(string(out))
 	if err != nil || code != 0 || !wikiCommitSha.MatchString(ref) {
-		return "", "", fmt.Errorf("the %s operation found no commit at %s in the checkout %s after the fetch, so "+
+		return "", "", "", fmt.Errorf("the %s operation found no commit at %s in the checkout %s after the fetch, so "+
 			"nothing was read: %s", cmd.Kind, trackingRef, root, firstNonEmpty(strings.TrimSpace(stderr), errString(err), ref))
 	}
 	if first != "" && !wikiRepoOpStartsFrom(root, ref, first) {
-		return "", "", wikiRepoOpReasonf(wikiRepoReasonRootMismatch, "the checkout %s does not start from the space's first commit %s: "+
+		return "", "", "", wikiRepoOpReasonf(wikiRepoReasonRootMismatch, "the checkout %s does not start from the space's first commit %s: "+
 			"it is another repository behind the same URL, so nothing was read", root, first)
 	}
-	return root, ref, nil
+	return root, ref, strings.TrimPrefix(trackingRef, "refs/remotes/origin/"), nil
 }
 
 // errWikiRepoNoOrigin is a checkout with no origin remote, for a space with no repository address, where the server allows
@@ -440,11 +453,11 @@ func normalizeWikiRepoURL(raw string) string {
 
 // ── snapshot ────────────────────────────────────────────────────────────────────────────────────
 
-func wikiRepoOpSnapshot(cmd WikiRepoOpCommand, root, ref string, input wikiRepoOpInput) wikiRepoOpOutcome {
+func wikiRepoOpSnapshot(branch string, root, ref string, input wikiRepoOpInput) wikiRepoOpOutcome {
 	if skip := strings.ToLower(strings.TrimSpace(input.SkipSha)); skip != "" && skip == ref {
 		// The server already holds this commit: nothing is built and nothing is sent, and the answer says
 		// which commit that is so the pipeline can go straight on.
-		return wikiRepoOpSucceeded(map[string]interface{}{"sha": ref, "skipped": true})
+		return wikiRepoOpSucceeded(map[string]interface{}{"sha": ref, "skipped": true, "defaultBranch": branch})
 	}
 	repo, err := loadWikiPlanRepo(root, ref)
 	if err != nil {
@@ -454,7 +467,9 @@ func wikiRepoOpSnapshot(cmd WikiRepoOpCommand, root, ref string, input wikiRepoO
 	if err != nil {
 		return wikiRepoOpFailed(err.Error())
 	}
-	return wikiRepoOpIndexOutcome(wikiRepoOpSnapshotIndex(repo, commits, wikiMaintainAbout(root, ref)))
+	index := wikiRepoOpSnapshotIndex(repo, commits, wikiMaintainAbout(root, ref))
+	index.DefaultBranch = branch
+	return wikiRepoOpIndexOutcome(index)
 }
 
 // wikiRepoOpSnapshotIndex is the index of one tree as a snapshot carries it, git's or a folder's.
@@ -505,18 +520,19 @@ func wikiRepoOpIndexOutcome(index wikiRepoOpIndex) wikiRepoOpOutcome {
 		return wikiRepoOpFailed(fmt.Sprintf("the snapshot could not be written: %v", err))
 	}
 	digest := sha256.Sum256(payload)
-	outcome := wikiRepoOpOutcome{state: "succeeded", sha: ref}
+	outcome := wikiRepoOpOutcome{state: "succeeded", sha: ref, indexVersion: wikiRepoIndexVersion}
 	if len(payload) > wikiRepoOpInlineBytes {
 		// Too large for one request body: the caller uploads it in fragments and the result names how many.
 		outcome.payload = string(payload)
 		return outcome
 	}
 	outcome.result = map[string]interface{}{
-		"sha":       ref,
-		"bytes":     len(payload),
-		"digest":    hex.EncodeToString(digest[:]),
-		"fragments": 1,
-		"index":     string(payload),
+		"sha":          ref,
+		"bytes":        len(payload),
+		"digest":       hex.EncodeToString(digest[:]),
+		"fragments":    1,
+		"index":        string(payload),
+		"indexVersion": wikiRepoIndexVersion,
 	}
 	return outcome
 }
@@ -821,15 +837,21 @@ func wikiRepoOpDiff(root string, input wikiRepoOpInput) wikiRepoOpOutcome {
 		}
 		answer.Files = append(answer.Files, entry)
 	}
-	docs, code, stderr, err := wikiAnchorGit(root, wikiRepoOpGitTimeout, "diff", "--diff-filter=AR", "--name-only", "-z", from, to, "--", "docs/")
-	if err != nil || code != 0 {
-		return wikiRepoOpFailed(fmt.Sprintf("git diff --diff-filter=AR -- docs/ failed: %s",
-			firstNonEmpty(strings.TrimSpace(stderr), errString(err))))
+	paths := input.DocPaths
+	if len(paths) == 0 {
+		paths = []string{"docs/"}
 	}
 	answer.Docs = []string{}
-	for _, path := range strings.Split(string(docs), "\x00") {
-		if path != "" {
-			answer.Docs = append(answer.Docs, path)
+	for _, file := range answer.Files {
+		if !(file.Status == "A" || strings.HasPrefix(file.Status, "R")) || !wikiPlanIsDoc(file.Path) {
+			continue
+		}
+		for _, scope := range paths {
+			scope = strings.TrimSuffix(scope, "/")
+			if file.Path == scope || strings.HasPrefix(file.Path, scope+"/") {
+				answer.Docs = append(answer.Docs, file.Path)
+				break
+			}
 		}
 	}
 	return wikiRepoOpSucceeded(map[string]interface{}{"diff": answer})
@@ -941,13 +963,7 @@ func runWikiRepoOpAndReport(ctx context.Context, t *Transport, cmd WikiRepoOpCom
 			body.Error = fmt.Sprintf("the %s payload (%d bytes, %d fragments) could not be uploaded: %v",
 				cmd.Kind, len(outcome.payload), len(fragments), uploadErr)
 		} else {
-			digest := sha256.Sum256([]byte(outcome.payload))
-			shape := map[string]interface{}{
-				"sha":       outcome.sha,
-				"bytes":     len(outcome.payload),
-				"digest":    hex.EncodeToString(digest[:]),
-				"fragments": len(fragments),
-			}
+			shape := wikiRepoOpUploadedShape(outcome, len(fragments))
 			if outcome.payloadKey != "" {
 				// The kind nests its answer (a read's under `read`); a snapshot's index is the result itself.
 				body.Result = map[string]interface{}{outcome.payloadKey: shape}
@@ -959,6 +975,22 @@ func runWikiRepoOpAndReport(ctx context.Context, t *Transport, cmd WikiRepoOpCom
 		}
 	}
 	reportWikiRepoOpResult(ctx, t, cmd, body, deadline)
+}
+
+// wikiRepoOpUploadedShape is what the result says of a payload uploaded in fragments: what they reassemble to and, for a
+// snapshot, the index version that built it (wikiRepoIndexVersion), as an inline snapshot's result says it.
+func wikiRepoOpUploadedShape(outcome wikiRepoOpOutcome, fragments int) map[string]interface{} {
+	digest := sha256.Sum256([]byte(outcome.payload))
+	shape := map[string]interface{}{
+		"sha":       outcome.sha,
+		"bytes":     len(outcome.payload),
+		"digest":    hex.EncodeToString(digest[:]),
+		"fragments": fragments,
+	}
+	if outcome.indexVersion > 0 {
+		shape["indexVersion"] = outcome.indexVersion
+	}
+	return shape
 }
 
 // uploadWikiRepoOpFragments sends every piece of a payload, each within the contract's fragment size and

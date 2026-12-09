@@ -264,8 +264,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         ComposerShell.runner = CapturedPayloads.runner("workstation-gpu")
         signIn(); openDraft()
         openModelMenu()
-        compose.onNode(hasText("Haiku 4.5") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText("Haiku 4.5") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
         await { has(hasTestTag("composer-mode") and hasText("Default")) }
         compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
         openModeMenu()

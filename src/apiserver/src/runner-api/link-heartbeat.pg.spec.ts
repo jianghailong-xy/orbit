@@ -36,7 +36,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { CreatorType, PrismaClient, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { RUNNER_BURST_UNBOUNDED, RunStatus } from '@orbit/shared';
 import type { HttpException } from '@nestjs/common';
 import { type PlanUsageRateLimitReset, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse, RunEventType } from '@orbit/shared';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -259,8 +259,8 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
       { ...quiet.answer, linkHints: undefined },
       {
         // A runner created without a Keep Free has the column's default: 10 GB since 0990_runner_keep_free_default.
-        // And burst_concurrent's default, 2 (1465_session_run_now_over_capacity): a Run now's room over the limit.
-        cancelSessionIds: [], leaseLostSessionIds: [], maxConcurrent: 1, burstConcurrent: 2, minFreeDiskMb: 10240,
+        // And Run now's room over the limit, which has no ceiling.
+        cancelSessionIds: [], leaseLostSessionIds: [], maxConcurrent: 1, burstConcurrent: RUNNER_BURST_UNBOUNDED, minFreeDiskMb: 10240,
         mergeRequests: [], commitRequests: [], artifactRequests: [],
         // A word about this server, said on every answer (a full runner's claim scope and its returned claims).
         capacityClaims: true, linkHints: undefined,

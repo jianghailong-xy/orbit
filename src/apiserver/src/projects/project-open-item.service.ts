@@ -43,6 +43,7 @@ import {
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { validateLandingPolicyInput } from './project-landing-policy';
 import { recordProjectRuling, writeAutoRuling } from './project-ruling';
 import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
@@ -110,10 +111,20 @@ import {
   sessionHasEnded,
 } from './project-open-item';
 import { escalatesAt } from './open-item-escalation.service';
+import {
+  coordinatorLivenessWindowSecondsOf,
+  deadMansSwitchOf,
+  type CoordinatorHealthReason,
+  type DeadMansSwitchEscalation,
+} from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { canonicalJson } from './canonical-json';
 import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
+import {
+  candidateFailurePayloadOf,
+  candidateLandingFixMessage,
+} from './landing-fix-handoff';
 import { platformTurnRevives } from '../sessions/platform-turn-revival';
 import {
   DELIVERED_IDENTITY_CLEARED,
@@ -179,6 +190,11 @@ import {
   startRequestDetailLine,
   supersedeStaleStartRequest,
 } from './project-start-request';
+import {
+  ALWAYS_AUTOMATIC_SETTING,
+  PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE,
+  refuseAutomaticOff,
+} from './project-always-automatic';
 import { doorsForOpenItem, openItemDoorMessageNames, sourceJobForOpenItem } from './open-item-doors';
 import { lineSyncDedupeKey } from './line-sync-hold';
 import { uuidToBase62 } from '@orbit/shared';
@@ -202,16 +218,6 @@ import {
 } from './project-done-request';
 import { sessionHeldSql } from '../common/session-release';
 import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL, isInFlightJobState } from './in-flight-job-states';
-
-/**
- * Who is asking for an item to be put in front of the project's coordinator conversation.
- *
- * `AUTOMATIC` is the platform: an item the coordinator owes, a drain finding one owed, an item
- * opened for a conversation. `OWNER` is the account owner's own press — `returnToCoordinator`, the
- * card's "Ask the coordinator again". The two differ in exactly one place and for one reason, the
- * coordinator switch; `deliver` is where that is spelled out.
- */
-export type DeliverAskedBy = 'AUTOMATIC' | 'OWNER';
 
 /** Only the project's coordinator conversation may put a question to the owner (§5.2 R8). */
 export const ASK_OWNER_COORDINATOR_ONLY = 'ASK_OWNER_COORDINATOR_ONLY';
@@ -416,6 +422,12 @@ export interface OpenItemRow {
    *  of "no one acted on this". False on a settled row: nothing is asked of one. Optional for
    *  rolling-version readers, which read its absence as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (§8.2, R6), when escalated by coordinator health. */
+  deadMansSwitch?: DeadMansSwitchEscalation<string> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
   /** The task's own work session the failure went to first (revision 42, §12.7), whether it still holds it or
    *  handed it back; null for an item never offered to one. */
   workSession: OpenItemWorkSession<Date> | null;
@@ -921,9 +933,9 @@ export class ProjectOpenItemService {
       await this.resolveByFact(owed.map((item) => item.taskId));
       const project = await this.prisma.project.findUnique({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
-      const sessionId = project?.coordinatorEnabled ? project.coordinatorSessionId : null;
+      const sessionId = project?.coordinatorSessionId ?? null;
       const sent = sessionId
         ? await this.prisma.projectOpenItemDelivery.findMany({
             where: {
@@ -973,7 +985,8 @@ export class ProjectOpenItemService {
       },
     });
     if (!item || item.state !== 'OPEN' || !inWorkSessionHands(item)) return;
-    if (!item.workSessionId || !item.integrationJobId) return;
+    const candidatePayload = item.integrationJobId ? null : candidateFailurePayloadOf(item.payload);
+    if (!item.workSessionId || (!item.integrationJobId && !candidatePayload)) return;
     const sessionId = item.workSessionId;
     // W7: a task reopened, cancelled, replaced or moved to another project since is TASK_MOVED_ON, whichever door
     // moved it — the task-update transaction hands back what it sees, and this read is the backstop for the rest.
@@ -981,17 +994,36 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'TASK_MOVED_ON');
       return;
     }
-    const clientTurnId = landingFixTurnId(item.integrationJobId);
+    const resolveJobTurnId = () => {
+      if (!item.integrationJobId) return null;
+      const clientTurnId = landingFixTurnId(item.integrationJobId);
+      return clientTurnId;
+    };
+    const clientTurnId = resolveJobTurnId() ?? landingFixTurnId(candidatePayload!.candidateId);
     const delivered = await this.prisma.conversationTurn.findUnique({
       where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
       select: { id: true },
     });
     if (delivered) return;
-    const facts = await readLandingFixFacts(this.prisma, {
-      integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
-    });
-    if (!facts) return;
-    const content = landingFixMessage(facts);
+    let content: string;
+    let attachmentIds: string[] = [];
+    if (item.integrationJobId) {
+      const facts = await readLandingFixFacts(this.prisma, {
+        integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
+      });
+      if (!facts) return;
+      content = landingFixMessage(facts);
+    } else {
+      content = candidateLandingFixMessage({
+        payload: candidatePayload!,
+        authorSessionId: sessionId,
+        clientTurnId,
+      });
+      // Frozen verifier evidence attachment IDs: SessionsService.assertLinkableAttachments copies each
+      // owner-scoped LANDING_VERIFIER attachment into `sessionId` under deterministic copy UUIDs
+      // (`resentAttachmentId`), keeping the verifier's original receipts immutable for G6 replay.
+      attachmentIds = candidatePayload!.evidenceFiles.map((file) => file.sourceId);
+    }
 
     // The task is the work session's (W4 held it to the job's), which a MAIN line's candidate item names
     // only through its candidate.
@@ -1013,7 +1045,12 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'SESSION_ENDED');
       return;
     }
-    const turn = { clientTurnId, content, intent: 'NEXT_TURN' as const };
+    const turn = {
+      clientTurnId,
+      content,
+      intent: 'NEXT_TURN' as const,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+    };
     const participateSendTransaction = (tx: Prisma.TransactionClient) =>
       this.acceptLandingFix(tx, { itemId: item.id, sessionId, taskId, clientTurnId });
     try {
@@ -1173,7 +1210,7 @@ export class ProjectOpenItemService {
    * gives when the item is opened, reached later. One that is only down (`conversationIsDown`)
    * keeps it, undelivered, until a turn of its own ends.
    */
-  async deliver(itemId: string, askedBy: DeliverAskedBy = 'AUTOMATIC'): Promise<void> {
+  async deliver(itemId: string): Promise<void> {
     const item = await this.prisma.projectOpenItem.findUnique({
       where: { id: itemId },
       select: {
@@ -1193,7 +1230,7 @@ export class ProjectOpenItemService {
         workSessionOfferedAt: true,
         workSessionReturnedAt: true,
         workSessionReturnReason: true,
-        project: { select: { coordinatorEnabled: true, coordinatorSessionId: true } },
+        project: { select: { coordinatorSessionId: true } },
       },
     });
     if (!item || item.state !== 'OPEN') return;
@@ -1202,7 +1239,7 @@ export class ProjectOpenItemService {
     if (item.workSessionReturnReason === 'TASK_MOVED_ON') return;
     // Revision 42 (§12.5 W5, X-D4): an item in its task's own work session's hands is that session's,
     // not the coordinator's, until it is handed back (W7) — whoever asks, and whichever assignee the
-    // item will have once it is handed back (W10: the hand-off does not read the Automatic switch).
+    // item will have once it is handed back (W10).
     if (inWorkSessionHands(item)) {
       await this.offerLandingFix(item.id);
       return;
@@ -1218,28 +1255,11 @@ export class ProjectOpenItemService {
       });
       if (handling && isInFlightJobState(handling.state)) return;
     }
-    // THE SWITCH DECIDES AUTOMATIC HAND-OVERS, AND ONLY THOSE. `coordinatorEnabled` is the owner
-    // saying the coordinator may not act on its own, and an item handed over by the platform is
-    // exactly that. The owner's own press is not: it is that same person saying "put this one in
-    // front of it", about one item, now — the authority is already theirs, and the switch stays
-    // theirs to use. So the press needs the conversation to exist and nothing else, which is what
-    // makes `ASK_COORDINATOR_AGAIN` a button rather than a treadmill: gated on the switch too, the
-    // press would land back on the owner on the next line (`handToOwner`, below) and the item would
-    // be exactly where it started — the clock the door's own comment used to refuse over.
-    const sessionId = askedBy === 'OWNER' || item.project.coordinatorEnabled
-      ? item.project.coordinatorSessionId
-      : null;
+    // Every project is Automatic (owner, 2026-12-04): the platform's hand-over and the owner's own
+    // "Ask the coordinator again" both put the item in front of the project's conversation, and a
+    // project with none hands it to the owner.
+    const sessionId = item.project.coordinatorSessionId;
     if (!sessionId) {
-      // A TURN THAT IS ALREADY WRITTEN IS NOT THE PLATFORM REACHING FOR A COORDINATOR. The switch
-      // decides THIS delivery; an item whose assignment has already been put in front of the
-      // project's conversation is not one of those — its turn exists (queued, or read and answered),
-      // and the consent that paid for it was spent when that turn was written: by the owner's own
-      // press, or by an automatic hand-over made while the switch was on. Handing it back here is a
-      // reader re-deciding an assignment nobody asked it to re-decide, and it is what made the press
-      // a treadmill with a longer stride than the one `returnToCoordinator` closed: press → the
-      // coordinator reads it → the next drain takes it back → press again (the account owner's
-      // report, 2026-09-22: the exemption held in the press's own call and nowhere else).
-      if (await this.carried(item.id, item.assignedAt, item.project.coordinatorSessionId)) return;
       await this.handToOwner(item.id, item.assignedAt, 'NO_COORDINATOR');
       return;
     }
@@ -1364,10 +1384,8 @@ export class ProjectOpenItemService {
    * own run, a coordinator of some other project — is refused rather than filed under a project it
    * does not speak for.
    *
-   * The conversation, not the Automatic switch: a question is the coordinator asking the owner, not
-   * acting for them, and the switch says how far the coordinator may act on its own. Before a
-   * project starts is when a coordinator has the most to ask, and it asked nothing while this
-   * required the switch — which a project that has not started need not have on.
+   * The conversation and nothing else: a question is the coordinator asking the owner, not acting
+   * for them. Before a project starts is when a coordinator has the most to ask.
    */
   async askOwner(
     ownerId: string,
@@ -1379,7 +1397,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        exceptionEscalationSeconds: true,
+        owner: { select: { preferences: true } },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1435,9 +1453,9 @@ export class ProjectOpenItemService {
           payload: question as unknown as Prisma.InputJsonValue,
           waitingSince: now,
           assignedAt: now,
-          // Nowhere to escalate to — it is already the owner's. The window becomes their one reminder.
+          // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },
@@ -1518,8 +1536,7 @@ export class ProjectOpenItemService {
    *
    * Filed and returned at once, like a question: the owner answers on the "Start this project?"
    * card, and the coordinator is told when the project starts (`project-started.ts`). Only the
-   * conversation the project is coordinated from may ask — the conversation, not the Automatic
-   * switch, which is one of the settings being asked for — and only before the project has started.
+   * conversation the project is coordinated from may ask, and only before the project has started.
    *
    * One transaction under the project row (FOR NO KEY UPDATE, the lock the start door takes first):
    * a request and a start of the same project are ordered, so no request is filed about a project
@@ -1534,8 +1551,9 @@ export class ProjectOpenItemService {
    * warnings the owner could do nothing about was the experience being removed. So the stored
    * payload carries none, which is also what the two clients draw from.
    *
-   * Automatic left out is on: the owner's card opens with it on whatever is sent, and a coordinator
-   * that would keep it off says so in `why`. A main branch (`upstreamRef`) is kept as suggested, and
+   * Every project is Automatic: `automatic` left out or on files the request, and an off — from a
+   * runner that still has the argument — is a 409 `PROJECT_ALWAYS_AUTOMATIC` before anything is read
+   * (`project-always-automatic.ts`). A main branch (`upstreamRef`) is kept as suggested, and
    * left out suggests none: the card then opens on this project's own choice, or this account's last
    * for the repository, or main (L6).
    */
@@ -1545,6 +1563,7 @@ export class ProjectOpenItemService {
     actingSessionId: string | undefined,
     body: ProjectStartRequestBody,
   ): Promise<ProjectStartRequestFiled> {
+    refuseAutomaticOff(body, PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE);
     if (body.line === 'MAIN' && body.projectBranchName != null) {
       throw new BadRequestException(
         'a project that lands directly into main has no project branch to name',
@@ -1559,11 +1578,14 @@ export class ProjectOpenItemService {
         'why is required: the sentence the owner reads on the card about why the plan is ready',
       );
     }
+    const landingPolicy = body.landingPolicy !== undefined
+      ? validateLandingPolicyInput(body.landingPolicy)
+      : undefined;
     const settings: ProjectStartSettings = {
       ...(body.line !== undefined ? { line: body.line } : {}),
       ...(body.projectBranchName != null ? { projectBranchName: body.projectBranchName } : {}),
       ...(body.upstreamRef != null ? { upstreamRef: body.upstreamRef } : {}),
-      automatic: body.automatic ?? true,
+      ...ALWAYS_AUTOMATIC_SETTING,
       maxConcurrentTasks: body.maxConcurrentTasks,
       ...(body.landingCheckCommand !== undefined ? { landingCheckCommand: body.landingCheckCommand } : {}),
       ...(body.landingCheckTimeoutSeconds !== undefined
@@ -1575,6 +1597,7 @@ export class ProjectOpenItemService {
       ...(body.mergeCheckTimeoutSeconds !== undefined
         ? { mergeCheckTimeoutSeconds: body.mergeCheckTimeoutSeconds }
         : {}),
+      ...(landingPolicy !== undefined ? { landingPolicy } : {}),
     };
     const asking = actingSessionId?.trim();
     const filed = await withTransactionRetry(this.prisma, async (tx): Promise<ProjectStartRequestFiled> => {
@@ -2064,14 +2087,9 @@ export class ProjectOpenItemService {
    * has nobody to put the item in front of, so the delivery would hand it straight back and the
    * press would be a circle.
    *
-   * WHAT IT NO LONGER REFUSES, AND WHY. It used to refuse when `coordinatorEnabled` was off, on the
-   * same argument. That argument is about AUTOMATIC hand-overs (`deliver` spells it out): an item
-   * nobody pressed for belongs to the owner when the coordinator may not act. This press is not
-   * that — it is the owner, who owns the switch, putting one item in front of their own
-   * conversation — so the door asks for a conversation and the delivery carries the authority. The
-   * alternative was a card whose press is refused, or a card that hides the press and leaves the
-   * owner with nothing to do about an item that is theirs precisely because nobody else will take
-   * it (the account owner's report, 2026-09-22).
+   * WHAT IT NO LONGER REFUSES. It used to refuse when the project's Automatic switch was off (until
+   * the account owner's report of 2026-09-22); every project is Automatic now (2026-12-04), so the
+   * door asks for a conversation and nothing else.
    */
   async returnToCoordinator(
     ownerId: string,
@@ -2147,12 +2165,9 @@ export class ProjectOpenItemService {
           + 'owner because nobody acted on it.',
       });
     }
-    // The conversation, not the switch: this press is the owner's own authority, so a project whose
-    // coordinator is switched off still has somewhere to put the item — what it needs is somebody to
-    // put it in front of (`deliver`, which this ends by calling with `OWNER`). What the switch does
-    // keep is every automatic hand-over: an item opened for a switched-off coordinator is the
-    // owner's from the start, and this refusal is what it was always about — a project with NO
-    // conversation at all, one that is over, or one that is permanently unreachable.
+    // What the press needs is somebody to put the item in front of (`deliver`, which this ends by
+    // calling): this refusal is about a project with NO conversation at all, one that is over, or one
+    // that is permanently unreachable.
     const reach = await readCoordinatorReach(this.sessions, ownerId, item.project);
     if (!reach.askable) {
       throw new ConflictException({
@@ -2163,21 +2178,22 @@ export class ProjectOpenItemService {
       });
     }
     const now = new Date();
-    // The new assignment has no deadline until its ITEM turn is taken.
+    // The new assignment waits under the G3 Platform Dead-Man's Switch without a legacy frozen deadline.
     const escalateAt = null;
-    const returned = await this.prisma.projectOpenItem.updateMany({
-      where: { id: itemId, state: 'OPEN', assignee: 'OWNER' },
-      data: {
-        assignee: 'COORDINATOR',
-        // Back where it started: nothing about it is anybody's exception now.
-        assigneeReason: 'DEFAULT',
-        assignedAt: now,
-        waitingSince: now,
-        escalateAt,
-        escalatedAt: null,
-      },
-    });
-    if (returned.count === 0) {
+    const returned = await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "project_open_item"
+         SET "assignee" = 'COORDINATOR',
+             "assignee_reason" = 'DEFAULT',
+             "assigned_at" = ${now},
+             "waiting_since" = ${now},
+             "escalate_at" = NULL,
+             "escalated_at" = NULL,
+             "payload" = COALESCE("payload", '{}'::jsonb) - 'deadMansSwitch',
+             "updated_at" = now()
+       WHERE "id" = ${itemId}::uuid
+         AND "state" = 'OPEN'
+         AND "assignee" = 'OWNER'`);
+    if (returned === 0) {
       // The same item somebody else moved between the read and the write — the press answered a
       // state that had already changed, so it is told to read again rather than reporting a
       // hand-back it did not make.
@@ -2189,7 +2205,7 @@ export class ProjectOpenItemService {
     // §4.4 X-D4 (1), after the commit, and guarded: the item is the coordinator's from here whether
     // or not this process manages to tell it, and a delivery that fails is re-derived from the
     // committed row at the next drain point rather than costing the owner a 500.
-    await this.guarded('returnToCoordinator', () => this.deliver(itemId, 'OWNER'));
+    await this.guarded('returnToCoordinator', () => this.deliver(itemId));
     return { itemId, assignee: 'COORDINATOR', waitingSince: now, escalateAt };
   }
 
@@ -2421,12 +2437,10 @@ export class ProjectOpenItemService {
               + 'nobody acted and it escalated to them. Closing it is their press.',
           });
         }
-        // The conversation, not the switch — the reading `returnToCoordinator` and `deliver` spell
-        // out (§4.7). An item arrives on a coordinator either by an automatic hand-over the switch
-        // authorized or by the owner's own press, and once it is its assignee's, its assignee ends
-        // it: an assignment that cannot be closed is an item with no ending but its clock. Gated on
-        // the switch, an item handed to a switched-off coordinator could only be ended by the owner
-        // — the dead end the press was made exempt from the switch to avoid.
+        // The conversation the project is coordinated from (§4.7). An item arrives on a coordinator
+        // either by the platform's hand-over or by the owner's own press, and once it is its
+        // assignee's, its assignee ends it: an assignment that cannot be closed is an item with no
+        // ending but its clock.
         if (!sessionId || sessionId !== item.project.coordinatorSessionId) {
           throw new ForbiddenException({
             code: OPEN_ITEM_COORDINATOR_ONLY,
@@ -2696,11 +2710,10 @@ export class ProjectOpenItemService {
            AND "project_id" = ${projectId}::uuid
          FOR NO KEY UPDATE`);
       if (!locked) throw new NotFoundException('task not found in this project');
-      // Read again under the lock: the pointer can rotate, and the switch can move, while the call
-      // was on its way here.
+      // Read again under the lock: the pointer can rotate while the call was on its way here.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestLanding = await tx.projectIntegrationJob.findFirst({
@@ -2751,7 +2764,6 @@ export class ProjectOpenItemService {
         : null;
       const decision = decideIntegrationRetry({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         taskStatus: locked.status,
         newestLanding: baselineFailure ?? (newestLanding && { ...newestLanding, timedOut: silent?.timedOut === true }),
         openItems,
@@ -3158,7 +3170,7 @@ export class ProjectOpenItemService {
       // on its way here, and a card answered for one coordinator is not another's to spend.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestLanding = await tx.projectIntegrationJob.findFirst({
@@ -3204,7 +3216,6 @@ export class ProjectOpenItemService {
       });
       const decision = decideIntegrationSkipCheck({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         taskStatus: locked.status,
         newestLanding,
         openItems,
@@ -3326,12 +3337,8 @@ export class ProjectOpenItemService {
     }
     // Rank 55 before the job row's rank-60 write, as the stop door takes it: this orders the stop
     // against a result or a DONE that would queue the next generation.
-    const [codebase] = await tx.$queryRaw<Array<{
-      landingCheckCommand: string | null; landingCheckNone: boolean; mergeCheckCommand: string | null;
-    }>>(Prisma.sql`
-      SELECT "landing_check_command" AS "landingCheckCommand",
-             "landing_check_none" AS "landingCheckNone",
-             "merge_check_command" AS "mergeCheckCommand"
+    await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
         FROM "project_codebase"
        WHERE "project_id" = ${projectId}::uuid AND "slot" = 'primary'
          FOR UPDATE`);
@@ -3343,12 +3350,7 @@ export class ProjectOpenItemService {
       },
     });
     if (!job) throw new NotFoundException('landing not found');
-    const refusal = inFlightSkipRefusal({
-      ...job,
-      landingCheckCommand: codebase?.landingCheckCommand ?? null,
-      landingCheckNone: codebase?.landingCheckNone ?? false,
-      mergeCheckCommand: codebase?.mergeCheckCommand ?? null,
-    });
+    const refusal = inFlightSkipRefusal(job);
     if (refusal) throw new ConflictException(refusal);
 
     const skippedCheck = { reason, approvedByUserId: ownerId, approvalId: null };
@@ -3404,10 +3406,10 @@ export class ProjectOpenItemService {
    * The same door as a task's landing, held to the same rules: a reason, the conversation the project
    * is coordinated from, refused while anything about the candidate is in flight, refused for a
    * conflict, and refused when an item about it is the account owner's — escalated, or theirs from
-   * birth in a project that is not Automatic (`decidePromotionRetry`). What it may rerun is the
-   * candidate's CHECK and nothing past it: a check that passes puts the candidate back in front of
-   * whoever confirms its merge — the owner's card, or the Automatic setting's own rule over a clean
-   * result (M-T11) — and this door is neither.
+   * birth in a project with no coordinator conversation (`decidePromotionRetry`). What it may rerun is
+   * the candidate's CHECK and nothing past it: a check that passes puts the candidate back in front of
+   * whoever confirms its merge — the owner's card, or the platform's own rule over a clean result
+   * (M-T11) — and this door is neither.
    *
    * WHAT IT WRITES. One transaction under the candidate row (FOR NO KEY UPDATE, the lock every other
    * writer of a candidate takes by updating it): the decision over the facts read under it, then the
@@ -3450,11 +3452,10 @@ export class ProjectOpenItemService {
            AND "owner_id" = ${ownerId}::uuid
          FOR NO KEY UPDATE`);
       if (!locked) throw new NotFoundException('promotion not found in this project');
-      // Read again under the lock: the pointer can rotate, and the switch can move, while the call
-      // was on its way here.
+      // Read again under the lock: the pointer can rotate while the call was on its way here.
       const current = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
-        select: { coordinatorEnabled: true, coordinatorSessionId: true },
+        select: { coordinatorSessionId: true },
       });
       if (!ownerRequester && current.coordinatorSessionId !== asking) throw rerunCoordinatorOnly();
       const newestJob = await tx.projectIntegrationJob.findFirst({
@@ -3478,7 +3479,6 @@ export class ProjectOpenItemService {
       if (openItems.some(inWorkSessionHands)) throw withWorkSession();
       const decision = decidePromotionRetry({
         requester: ownerRequester ? 'OWNER' : 'COORDINATOR',
-        coordinatorEnabled: current.coordinatorEnabled,
         promotionState: locked.state,
         newestJob: newestJob && { ...newestJob, timedOut: silent?.timedOut === true },
         openItems,
@@ -3546,9 +3546,8 @@ export class ProjectOpenItemService {
    * generation is told once, a replay of the same generation's key returns the turn already written,
    * and a project with nobody coordinating it is told nothing until it has somebody.
    *
-   * Told whether or not the project's Automatic switch is on, for the reason `askOwner` asks either
-   * way: the answer is the owner's reply to a question the coordinator put, not a hand-over the
-   * switch has to authorize.
+   * The answer is the owner's reply to a question the coordinator put, so it goes to the conversation
+   * the project is coordinated from, as `askOwner` asks from it.
    */
   private async deliverAnswer(itemId: string): Promise<{ sessionId: string; turnId: string } | null> {
     const item = await this.prisma.projectOpenItem.findUnique({
@@ -4153,6 +4152,7 @@ export class ProjectOpenItemService {
         ? (row.payload as unknown as DoneRequest)
         : null;
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4257,11 +4257,17 @@ export class ProjectOpenItemService {
           coordinator,
         }),
         coordinatorUnreachable: unreachable,
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
     const settledView = closed.map((row): OpenItemRow => {
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4325,6 +4331,11 @@ export class ProjectOpenItemService {
           resolution: row.resolution as OpenItemOutcome['resolution'],
           coordinator,
         }),
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
@@ -4502,34 +4513,6 @@ export class ProjectOpenItemService {
         createdAt: new Date(),
       },
     });
-  }
-
-  /**
-   * Whether this assignment has already been put in front of that conversation (§4.4 X-D2).
-   *
-   * The ledger's own answer to "has anybody been told", and the one `deliver` asks before it decides
-   * that an item the platform may not hand over belongs to the owner. The row is not a hope: it is
-   * written inside `createTurn`'s transaction, so a live one under this item, this conversation and
-   * this assignment is the turn itself — already queued or already read. `returnedAt: null` is the
-   * other half of it: a delivery that was taken back is a delivery that was not made, and the item
-   * goes wherever the switch says it goes.
-   */
-  private async carried(
-    itemId: string,
-    assignedAt: Date,
-    sessionId: string | null,
-  ): Promise<boolean> {
-    if (!sessionId) return false;
-    const carried = await this.prisma.projectOpenItemDelivery.count({
-      where: {
-        itemId,
-        sessionId,
-        purpose: 'ITEM',
-        returnedAt: null,
-        clientTurnId: openItemTurnId(itemId, assignedAt),
-      },
-    });
-    return carried > 0;
   }
 
   /**

@@ -413,14 +413,14 @@ describe('session project copy', () => {
   });
 
   it('says what a start request suggests directly into the main branch it names, main as before', () => {
-    const direct = { line: 'MAIN' as const, automatic: false, maxConcurrentTasks: 1 };
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · Automatic off · 1 at a time');
+    const direct = { line: 'MAIN' as const, maxConcurrentTasks: 1 };
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, upstreamRef: 'refs/heads/master' }))
-      .toBe('Directly into master · Automatic off · 1 at a time');
+      .toBe('Directly into master · 1 at a time');
     // The branch the start card opens with, when the page holds the read that says it.
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · Automatic off · 1 at a time');
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, line: 'PROJECT_BRANCH', upstreamRef: 'refs/heads/master' }))
-      .toBe('Project branch · Automatic off · 1 at a time');
+      .toBe('Project branch · 1 at a time');
   });
 
   it('keeps the progress and navigation words in the cross-client contract', () => {
@@ -730,6 +730,14 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'open')).toBe('complete');
     expect(projectStateAction(rowOf({ startedAt: started, status: 'CANCELLED' }), 'open')).toBe('complete');
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
+  });
+
+  it('in All, completes a finished project while its coordinator is still Open', () => {
+    const done = { startedAt: started, status: 'DONE' as const };
+    expect(projectStateAction(rowOf(done), 'all')).toBe('complete');
+    const closed = coordinator({ completedAt: ago(60), lifecycleState: 'COMPLETED' } as Partial<Row>);
+    expect(projectStateAction({ ...rowOf(done), coordinator: closed }, 'all')).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started }), 'all')).toBe('pause');
   });
 
   it('resumes the daily limit first when both pauses hold', () => {

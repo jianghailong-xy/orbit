@@ -253,6 +253,7 @@ describe.each(ONE_ACCOUNT)('one Codex account — %s', (_, accountsOf) => {
         're-row',
         're-row',
         're-row',
+        're-row',
       ]);
       // Pause is available inside More and adds no visible button or text to this row.
       expect(codexRow(page)).toEqual(codex);

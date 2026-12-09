@@ -160,7 +160,7 @@ export function driveMarks(groups: readonly DriveChatChangeGroup[]): Map<string,
 
 const SEEN_KEY = 'orbit.driveChat.seen';
 
-/** The marks the owner opened, kept on the device per account: an item id each. */
+/** The marks the owner has seen, kept on the device per account: an item id each. */
 export function readSeenMarks(scope: string | null): ReadonlySet<string> {
   if (!scope || typeof localStorage === 'undefined') return new Set();
   try {
@@ -171,11 +171,22 @@ export function readSeenMarks(scope: string | null): ReadonlySet<string> {
   }
 }
 
-export function writeSeenMark(scope: string | null, key: string): void {
-  if (!scope || typeof localStorage === 'undefined') return;
+export function writeSeenMarks(scope: string | null, keys: readonly string[]): void {
+  if (!scope || keys.length === 0 || typeof localStorage === 'undefined') return;
   const seen = new Set(readSeenMarks(scope));
-  seen.add(key);
+  let added = false;
+  for (const key of keys) {
+    if (!seen.has(key)) {
+      seen.add(key);
+      added = true;
+    }
+  }
+  if (!added) return;
   localStorage.setItem(`${SEEN_KEY}.${scope}`, JSON.stringify([...seen].slice(-500)));
+}
+
+export function writeSeenMark(scope: string | null, key: string): void {
+  writeSeenMarks(scope, [key]);
 }
 
 // ── The details ─────────────────────────────────────────────────────────────────────────────────

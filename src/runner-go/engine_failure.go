@@ -93,6 +93,7 @@ var engineFailureRules = map[string][]failureRule{
 	providerKimi:        kimiFailureRules,
 	providerAntigravity: antigravityFailureRules,
 	providerCursor:      cursorFailureRules,
+	providerGrok:        grokFailureRules,
 	// Nothing recorded yet for these: every failure stays unclassified.
 	providerOpenCode: {},
 	providerDsh:      {},

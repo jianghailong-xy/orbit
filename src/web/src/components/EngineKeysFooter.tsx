@@ -53,9 +53,11 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
         <span className="re-keys-text">
           <b>{ENGINE_KEYS_LEAD}</b> {ENGINE_KEYS_REST}
         </span>
-        <Button size="small" className="re-action" onClick={() => navigate('/settings/providers/new')}>
-          {ENGINE_KEYS_CONNECT}
-        </Button>
+        <div className="re-act">
+          <Button size="small" className="re-action" onClick={() => navigate('/settings/providers/new')}>
+            {ENGINE_KEYS_CONNECT}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -71,9 +73,11 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
       <span className="re-keys-text">
         <b>{summary.count}</b> {summary.rest}
       </span>
-      <Button size="small" className="re-action" onClick={() => navigate('/settings/providers')}>
-        {ENGINE_KEYS_MANAGE}
-      </Button>
+      <div className="re-act">
+        <Button size="small" className="re-action" onClick={() => navigate('/settings/providers')}>
+          {ENGINE_KEYS_MANAGE}
+        </Button>
+      </div>
     </div>
   );
 }

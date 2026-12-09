@@ -211,7 +211,8 @@ test('a mass disconnection reaps no run whose runner comes back, on a cell of tw
     const { rows } = await sql.query<{ name: string }>(
       `SELECT a.application_name AS "name"
          FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+        WHERE a.datname = current_database()
+          AND l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
           AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)`,
       [SINGLETON_SWEEPS_LOCK],
     );

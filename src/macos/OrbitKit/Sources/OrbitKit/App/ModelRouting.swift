@@ -155,9 +155,7 @@ public enum ModelRoutingPeriod: String, CaseIterable, Identifiable, Sendable {
     /// Where the period starts, as the report's `since`: none for All time.
     public func since(now: Date) -> String? {
         guard let days else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: now.addingTimeInterval(-Double(days) * 86_400))
+        return RelativeTime.isoString(from: now.addingTimeInterval(-Double(days) * 86_400), fractionalSeconds: true)
     }
 
     /// The period in a sentence's words: `in the last 30 days`, or `yet` for All time.

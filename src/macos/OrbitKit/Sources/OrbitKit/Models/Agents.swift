@@ -94,8 +94,6 @@ public struct UpdateAgentRequest: Encodable, Sendable {
     public var enableWorktree: Bool?
     /// SubAgents for this Agent's sessions (docs/subagent-design.md §7).
     public var subagentsEnabled: Bool?
-    /// How many of one session's SubAgents run at once, 1…16.
-    public var subagentsMaxRunning: Int?
     /// Workflows for this Agent's sessions (docs/subagent-workflow-design.md §6).
     public var workflowsEnabled: Bool?
     /// How finished work reaches main on GitHub: `PULL_REQUEST` or `PUSH_AS_ME`.
@@ -113,7 +111,7 @@ public struct UpdateAgentRequest: Encodable, Sendable {
                 targetRunnerId: String? = nil, targetLabels: [String]? = nil,
                 runnerId: String? = nil, workDir: String? = nil, env: [String: String]? = nil,
                 enabled: Bool? = nil, autoInitGit: Bool? = nil, enableWorktree: Bool? = nil,
-                subagentsEnabled: Bool? = nil, subagentsMaxRunning: Int? = nil, workflowsEnabled: Bool? = nil,
+                subagentsEnabled: Bool? = nil, workflowsEnabled: Bool? = nil,
                 landingMode: String? = nil, repoUrl: String? = nil) {
         self.repoUrl = repoUrl
         self.landingMode = landingMode
@@ -137,7 +135,6 @@ public struct UpdateAgentRequest: Encodable, Sendable {
         self.autoInitGit = autoInitGit
         self.enableWorktree = enableWorktree
         self.subagentsEnabled = subagentsEnabled
-        self.subagentsMaxRunning = subagentsMaxRunning
         self.workflowsEnabled = workflowsEnabled
     }
 }

@@ -182,7 +182,6 @@ async function world(
   stack: Stack,
   label: string,
   line: 'PROJECT_BRANCH' | 'MAIN' = 'PROJECT_BRANCH',
-  automatic = true,
 ): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -250,7 +249,6 @@ async function world(
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -738,8 +736,9 @@ test('one merge round: superseded candidates, the Automatic re-check and the own
       assert.equal((await subjectOfJob(stack.db, recheck.jobId)).landing.id, candidateA.id,
         'the Automatic re-check is the same subject');
 
-      // The owner's confirmed landing, and the generation its stolen push queues.
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+      // The owner's confirmed landing, and the generation its stolen push queues: a runner from before
+      // promotion-automatic-land/v1 ran the recheck, so its clean result opens the owner's card.
+      await stack.db.runner.update({ where: { id: w.runnerId }, data: { capabilities: [INTEGRATION_JOB_CLAIM] } });
       assert.equal((await report(stack, w, recheck, promotionReady('3'.repeat(40)))).accepted, true);
       await stack.promotions.confirm({ userId: w.ownerId }, w.projectId, promotionC.id);
       const ownerLanding = await claimLanding(stack, w, 'lease-c-owner', 'LAND_PROMOTION');
@@ -1011,7 +1010,7 @@ test('M-T13 receipts settle LANDED / ALREADY_LANDED; MOVE_TASK settles CANCELLED
       await stack.db.project.create({
         data: {
           id: target, ownerId: moveWorld.ownerId, title: 'target', goal: 'take the task',
-          coordinatorEnabled: false, coordinatorWorkspaceId: moveWorld.workspaceId,
+          coordinatorWorkspaceId: moveWorld.workspaceId,
           coordinatorSessionId: targetCoordinator,
         },
       });

@@ -115,7 +115,7 @@ async function fixture(db: PrismaClient, label: string, { cursorOnly = false, st
   await db.workspace.create({ data: { id: f.agentId, ownerId: f.ownerId, runnerId: f.runnerId, name: `${label}-agent`, enabled: true } });
   // Started, when a case needs the automatic door: nothing starts a task by itself in a project its owner has not started.
   await db.project.create({
-    data: { id: f.projectId, ownerId: f.ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
+    data: { id: f.projectId, ownerId: f.ownerId, title: label, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
   });
   if (started) await establishProjectContractForPgTest(db, f.ownerId, f.projectId, label);
   // The Agent's own engine: the one its owner's last conversation on it ran on.
@@ -239,7 +239,7 @@ test('the incident replayed: Cursor refuses run 1 with "Add a payment method to 
       assert.equal(features.accountFailuresSkipped, 1);
       assert.ok(decision.reasons.includes('Run 1 was refused by its account before it started — not counted'), decision.reasons.join(' | '));
       assert.ok(!decision.reasons.some((r) => r.startsWith('[escalate]')), decision.reasons.join(' | '));
-      assert.equal(decision.policyVersion, 9);
+      assert.equal(decision.policyVersion, 10);
 
       // The retry budget: the refusal is not one of the task's failures.
       assert.equal((await holdOff(s, [taskId])).has(taskId), false);

@@ -23,6 +23,7 @@ import { TURN_STATE_SELECT, turnStateFilter, turnStateOf, type TurnState } from 
 import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
 import { fileSubagentWake, fileWorkflowWake } from '../runner-api/subagent-wake';
 import { SessionsService } from '../sessions/sessions.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { fileLostJobWake, RUNNER_LIVENESS, settleLostRunnerWork, type RunnerLiveness } from './lost-runner-work';
 import {
   QUEUED_TURN_BOUNCE_AFTER_MS,
@@ -34,6 +35,7 @@ import { newTerminalResumeHandoffOwner, retireSessionInboxGeneration } from '../
 import { PrismaService } from '../prisma/prisma.service';
 import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
 import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stalled-task';
+import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
 import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
 import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
@@ -1109,6 +1111,16 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** LandingCandidateService, resolved after commit when a reaped session may be POLICY_GATE / LANDING_VERIFIER. */
+  private landingCandidatesForReap(): Pick<LandingCandidateService, 'handleSessionEnded'> | undefined {
+    try {
+      const candidate = this.moduleRef?.get(LandingCandidateService, { strict: false });
+      return candidate && typeof candidate.handleSessionEnded === 'function' ? candidate : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Whether the reaper started, or took the sweeps over, less than STARTUP_GRACE_MS ago. */
   private inStartupGrace(now: number): boolean {
     return this.startedAt !== null && now - this.startedAt < STARTUP_GRACE_MS;
@@ -1495,11 +1507,18 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
         await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
       }
+      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED)
+      // notify the standalone task's creating session after commit, independent of task status.
+      const runFailed = Boolean(
+        taskId && failed && !held && retryAt == null
+        && (resetTaskTo === TaskStatus.FAILED || opts.taskFailure != null),
+      );
       return {
         ok: true,
         word,
         held,
         taskReclaimed,
+        runFailed,
         currentWorkTerminalized,
         // Or the WORK_ELSEWHERE item an identity frozen here opened (§12.15 P-M1). The dependents of a
         // task that delivered nothing are released by the 60 s ready sweep, which asks the same predicate.
@@ -1526,6 +1545,16 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       // And the exception item this sweep opened goes to whoever is responsible for it (§4.4 X-D4 1).
       await this.openItems?.deliverForTasks([taskId]);
     }
+    if ('runFailed' in outcome && outcome.runFailed && taskId) {
+      const sessions = this.sessionsForWakes();
+      if (sessions) {
+        await deliverRunFailureToCreator(this.prisma, sessions, taskId, sessionId)
+          .catch((error) => this.log.warn(
+            `task failure of ${taskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      }
+    }
     // The item a DONE task's unknown identity opened when this finish settled its work (O-T1), or the
     // WORK_ELSEWHERE item its frozen identity opened (§12.15 P-M1).
     if ('identitySettled' in outcome && outcome.identitySettled && taskId) {
@@ -1541,6 +1570,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
     if (outcome.currentWorkTerminalized > 0) {
       this.realtime.publishQueuedTurnsChanged(sessionId);
+    }
+    const landingCandidates = this.landingCandidatesForReap();
+    if (landingCandidates) {
+      await landingCandidates.handleSessionEnded(sessionId, 'REAP').catch((error) => this.log.warn(
+        `landing candidate reap hook for ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
     }
     // A held run is not ending: nothing is cancelled. Its lease, reserved for a claim, is what tells the engine process
     // that held it to let go, at its next heartbeat (leaseLostSessionIds).
