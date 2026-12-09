@@ -327,6 +327,13 @@ func TestMountENOSYSAndAccess(t *testing.T) {
 	r.d.mu.Unlock()
 	r.call(t, fAccess, ino, words32(unix.R_OK, 0), unix.ENOSYS)
 	r.call(t, 9999, ino, nil, unix.ENOSYS)
+	// The xattr opcodes stay EOPNOTSUPP, answered here without the runner. ENOSYS is no switch for
+	// them under gVisor: it hands ENOSYS to the caller and keeps sending (fuse-optimization plan A8,
+	// scripts/mount-bench/lab/opcode-spec.sh, gVisor release-20261207.2).
+	for _, op := range []uint32{fGetxattr, fListxattr, fSetxattr, fRemovexattr} {
+		r.call(t, op, ino, words32(0, 0), unix.EOPNOTSUPP)
+	}
+	r.quiet(t)
 	w := newRig(t, testOpen(), pe)
 	ino = w.lookup(t, 1, "f")
 	for range 1000 {

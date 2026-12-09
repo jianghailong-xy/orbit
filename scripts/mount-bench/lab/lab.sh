@@ -59,7 +59,7 @@ init)
 rig)
   tmp=$(mktemp -d) && cp "$here/rig/main.go" "$here/rig/go.mod" "$here/rig/go.sum" "$tmp/"
   sed -i "s|=> .*|=> $2/src/runner-go|" "$tmp/go.mod"
-  (cd "$tmp" && GOFLAGS=-mod=mod go build -o "$3" .) && rm -rf "$tmp"
+  (cd "$tmp" && GOFLAGS=-mod=mod go build -buildvcs=false -o "$3" .) && rm -rf "$tmp"
   ;;
 up)
   (cd "$LAB/bundle" && setsid taskset -c "${SANDBOX_CPUS:-20-23}" "$RUNSC" --root "$LAB/runsc-root" --network=none run "$ID" >"$LAB/serve.log" 2>&1 </dev/null &)

@@ -160,11 +160,12 @@ func main() {
 	window := flag.Int("window", 4<<20, "bytes in flight per direction before a writer waits")
 	statsFile := flag.String("stats", "", "write the runner's mount stats here at the end")
 	excludes := flag.String("exclude", "node_modules", "comma-separated excludes")
+	readOnly := flag.Bool("read-only", false, "mount read-only")
 	flag.Parse()
 	if *root == "" || *container == "" {
 		log.Fatal("-root and -container are required")
 	}
-	cfg := mountfs.Config{Root: *root, RunnerID: "lab-rig", Logf: func(f string, a ...any) { log.Printf(f, a...) }}
+	cfg := mountfs.Config{Root: *root, RunnerID: "lab-rig", ReadOnly: *readOnly, Logf: func(f string, a ...any) { log.Printf(f, a...) }}
 	if *excludes != "" {
 		for _, e := range splitComma(*excludes) {
 			cfg.Excludes = append(cfg.Excludes, e)
@@ -181,7 +182,11 @@ func main() {
 	if *runscRoot != "" {
 		base = append(base, "--root", *runscRoot)
 	}
-	cmd := exec.Command(*runsc, append(base, "exec", *container, "/.orbit/init", "ctl", "mount", id)...)
+	args := append(base, "exec", *container, "/.orbit/init", "ctl", "mount", id)
+	if *readOnly {
+		args = append(args, "--read-only")
+	}
+	cmd := exec.Command(*runsc, args...)
 	cmd.Stderr = os.Stderr
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
