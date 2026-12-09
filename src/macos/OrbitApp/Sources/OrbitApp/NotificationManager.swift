@@ -17,11 +17,17 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     /// showing its card. `willPresent` consults this to keep those quiet.
     var focusedSessionID: String?
 
-    // UNUserNotificationCenter requires a real .app bundle (a bundle identifier). Under
-    // `swift run` the binary is unbundled and even *touching* the center throws — so every call
-    // is gated on a bundle being present. The app runs fine for dev without it (no banners);
-    // notifications light up once it's packaged as a signed .app (Phase 5).
-    private var available: Bool { Bundle.main.bundleIdentifier != nil }
+    // UNUserNotificationCenter requires a real .app bundle (a bundle identifier AND an .app
+    // bundle). Under `swift run` the bundle identifier is nil; under `swift test` the host
+    // `xctest` binary has `com.apple.dt.xctest.tool` yet is not an `.app`, so touching
+    // `.current()` still throws `bundleProxyForCurrentProcess is nil`. Gate on both on macOS.
+    private var available: Bool {
+        #if os(macOS)
+        Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
+        #else
+        Bundle.main.bundleIdentifier != nil
+        #endif
+    }
     private var center: UNUserNotificationCenter? { available ? .current() : nil }
 
     func configure() {
