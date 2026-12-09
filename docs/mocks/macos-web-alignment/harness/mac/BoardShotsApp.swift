@@ -505,11 +505,16 @@ enum Board {
     /// settings" (which leaves that row alone, first under its group's head), clicks the row, and clears the search.
     /// False when the search shows no row (the Mac has no such page); the sidebar's picture then goes to `dumpTo`.
     /// In-process accessibility answers nothing for SwiftUI's rows on a CI Mac (run 46779490674), hence the pixels.
+    /// The rows are placed from the search field itself, wherever the sidebar's header puts it: the first row sits 68 pt
+    /// under the field's middle (the group's head between them), as it did at 161/229 before main's SettingsMacSidebar
+    /// moved the field up to 122 (run 48221208646, where the fixed 161/229 missed every row).
     @MainActor
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
         guard let window = mainWindow else { log("settings: no window"); return false }
-        let searchY = CGFloat(Double(arg("-board.searchY") ?? "161") ?? 161)
-        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "229") ?? 229)
+        let fieldY = textField(placeholder: "Search settings", in: window.contentView?.superview ?? window.contentView)
+            .map { window.frame.height - $0.convert($0.bounds, to: nil).midY }
+        let searchY = arg("-board.searchY").flatMap(Double.init).map { CGFloat($0) } ?? fieldY ?? 122
+        let rowY = arg("-board.firstRowY").flatMap(Double.init).map { CGFloat($0) } ?? searchY + 68
         guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
         let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
@@ -519,7 +524,7 @@ enum Board {
             log("settings: clicked \"\(title)\" at y \(rowY)")
         } else {
             shoot(to: path)
-            log("settings: no sidebar row \"\(title)\"")
+            log("settings: no sidebar row \"\(title)\" at y \(rowY) (search field at y \(searchY))")
         }
         _ = await typeInSearch("", window: window, searchY: searchY)
         window.makeFirstResponder(nil)
