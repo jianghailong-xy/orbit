@@ -673,7 +673,7 @@ final class MacOrbitMenuController {
         maxWidth: CGFloat,
         maxHeight: CGFloat,
         compact: Bool,
-        itemMinHeight: CGFloat?,
+        itemMinHeight: CGFloat? = nil,
         wrapLabels: Bool,
         itemsProvider: @escaping () -> [OrbitMenuNode],
         onClose: @escaping () -> Void
