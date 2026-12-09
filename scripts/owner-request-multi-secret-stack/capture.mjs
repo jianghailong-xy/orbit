@@ -55,8 +55,10 @@ const ws = await call('POST', '/workspaces', owner, {
   workDir: '/srv/hpc/orbit', enableWorktree: false, defaultMergeTarget: 'main',
 });
 const runnerA = { id: runner.runnerId, ownerId: ownerUuid };
-// A saved secret the second key can use, through the owner's own door.
-const saved = await call('POST', '/account-secrets', owner, { label: 'r2-backup-secret', value: randomBytes(24).toString('base64url') });
+// Saved secrets the keys can use, through the owner's own door, as the board draws them.
+for (const label of ['r2-backup-id', 'r2-backup-secret', 'openai']) {
+  await call('POST', '/account-secrets', owner, { label, value: randomBytes(24).toString('base64url') });
+}
 
 async function session(title) {
   const made = await call('POST', '/sessions', owner, { workspaceId: ws.id, title, prompt: 'Set up the nightly R2 backup.', provider: 'claude', engine: 'claude', model: 'claude-opus-5-5' });
@@ -83,7 +85,7 @@ let [g0, g1] = await grantsOf(toUuid(failedReq.id));
 await secrets.fetch(runnerA, g0.id); await secrets.fetch(runnerA, g1.id);
 await secrets.ack(runnerA, g0.id, 'DELIVERED', undefined, undefined).catch((e) => log(`first ack waits: ${e.getResponse?.().code}`));
 await secrets.ack(runnerA, g1.id, 'FAILED', 'WRITE_FAILED', 'The runner could not hold the key.');
-log(`failed: ${(await grantsOf(toUuid(failedReq.id))).map((g) => `${g.envName}=${g.state}`).join(', ')}`);
+log(`failed: ${(await grantsOf(toUuid(failedReq.id))).map((g) => `${g.keyIndex}=${g.state}`).join(', ')}`);
 
 const delivered = await session('R2 backup: both keys delivered');
 const deliveredReq = await filePair(delivered);
@@ -92,7 +94,7 @@ await provide(deliveredReq.id);
 await secrets.fetch(runnerA, g0.id); await secrets.fetch(runnerA, g1.id);
 await secrets.ack(runnerA, g0.id, 'DELIVERED', undefined, undefined).catch((e) => log(`first ack waits: ${e.getResponse?.().code}`));
 await secrets.ack(runnerA, g1.id, 'DELIVERED', undefined, undefined);
-log(`delivered: ${(await grantsOf(toUuid(deliveredReq.id))).map((g) => `${g.envName}=${g.state}`).join(', ')}`);
+log(`delivered: ${(await grantsOf(toUuid(deliveredReq.id))).map((g) => `${g.keyIndex}=${g.state}`).join(', ')}`);
 
 const asked = await session('R2 backup: the owner provides both keys');
 const askedReq = await filePair(asked);
@@ -191,8 +193,16 @@ online = true;
 await beat();
 await prisma.runner.update({ where: { id: runner.runnerId }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
 {
-  const { context, card, answers } = await open(failed, failedReq);
-  await shoot('6-failed', 'R2_SECRET_ACCESS_KEY did not reach HPC: neither key delivered; both inputs back', card, answers);
+  const { context, page, card, answers } = await open(failed, failedReq);
+  await shoot('6a-failed-removing', 'R2_SECRET_ACCESS_KEY did not reach HPC; HPC still drops the key it received', card, answers);
+  // The runner confirms the key it fetched is gone (OwnerSecretsService.removed): the card takes both keys again.
+  const removing = (await grantsOf(toUuid(failedReq.id))).filter((g) => g.state === 'REMOVING');
+  for (const g of removing) await secrets.removed(runnerA, g.id, undefined);
+  log(`failed, removal confirmed: ${(await grantsOf(toUuid(failedReq.id))).map((g) => `${g.keyIndex}=${g.state}`).join(', ')}`);
+  await page.reload();
+  await card.locator('.owner-request-key').first().waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(1200);
+  await shoot('6b-failed', 'R2_SECRET_ACCESS_KEY did not reach HPC: neither key delivered; both inputs back', card, answers);
   await context.close();
 }
 for (const dark of [false, true]) {
