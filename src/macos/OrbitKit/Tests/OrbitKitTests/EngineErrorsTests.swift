@@ -146,7 +146,7 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
             "I checked the logs and the run failed because the account had hit your usage limit yesterday."))
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
-            "I checked the logs and saw: Individual quota reached. Please upgrade your subscription."))
+            "The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /// Three spaced attempts, then the session goes back to the user rather than spending more of
