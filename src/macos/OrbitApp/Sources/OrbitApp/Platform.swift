@@ -692,8 +692,22 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // The list's own views are attached in the same pass; look once they are.
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            // Apply synchronously first so `selectionHighlightStyle = .none` is set before
+            // SwiftUI's OutlineListCoordinator populates and selects rows — flipping the style
+            // afterwards triggers AppKit's `_reloadTableForStyleDataChange`, re-firing
+            // `outlineViewSelectionDidChange` and forcing a redundant full-graph layout pass.
+            apply()
+            if cachedTable == nil, window != nil {
+                // Fallback when the list's own table attaches later in the same pass.
+                DispatchQueue.main.async { [weak self] in self?.apply() }
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            if cachedTable == nil {
+                apply()
+            }
         }
 
         func apply() {
