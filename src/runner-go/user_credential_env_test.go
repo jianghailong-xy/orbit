@@ -107,7 +107,7 @@ func userTokenEnvCases() []userTokenEnvCase {
 			},
 		},
 		{
-			name: "opencode", sites: []string{"opencode.go runOpenCodeTurn"}, holds: inherited,
+			name: "opencode", sites: []string{"opencode.go openCodeBaseEnv"}, holds: inherited,
 			env: func(t *testing.T, job *ClaimedSession, dir string) []string {
 				capture := fakeEngineCapturingEnv(t, providerOpenCode)
 				runOpenCodeTurn(context.Background(), job, dir, dir, "work", nil, ignore)
