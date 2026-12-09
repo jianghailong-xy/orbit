@@ -235,6 +235,12 @@ public struct GuestSentTurns: Equatable, Sendable {
         return Queued(turnId: turnId, steer: turn.placement == "steer")
     }
 
+    /// The guest's Steer went through: the drawn message is on its way into the running turn.
+    public mutating func steered(turnId: String, placement: String? = nil) {
+        guard let i = turns.firstIndex(where: { $0.turnId == turnId }) else { return }
+        turns[i].placement = placement ?? "steer"
+    }
+
     /// The guest took a queued message back: it is no longer drawn, and its words are returned.
     public mutating func cancelled(turnId: String) -> String? {
         guard let i = turns.firstIndex(where: { $0.turnId == turnId }) else { return nil }
