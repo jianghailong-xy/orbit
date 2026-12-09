@@ -83,12 +83,6 @@ func bakeMain(args []string) int {
 		return 2
 	}
 	syscall.Umask(0o022) // the image build and the Pod's user read base/
-	// The baker's /tmp is a link to /scratch/run (the Dockerfile), and the Pod's /scratch starts empty: passt mounts
-	// its sandbox's empty tmpfs on /tmp, and exits without the directory, leaving the guest with no network.
-	if err := os.MkdirAll("/scratch/run", 0o700); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	b := &baker{img: image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB},

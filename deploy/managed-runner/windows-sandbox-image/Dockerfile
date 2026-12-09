@@ -16,11 +16,13 @@ COPY deploy/managed-runner/windows-sandbox-image/install-debs.sh /usr/local/sbin
 RUN install-debs deb \
  && awk '$1 == "ovmf" { print $3 "  /usr/share/OVMF/" $2 }' /opt/orbit/image.lock | sha256sum --check --strict --quiet \
  && mkdir /scratch && chown 10001:10001 /scratch
+# Temporary files go to the Pod's /scratch, its only writable place. /tmp stays an empty directory of the read-only
+# root: passt mounts its sandbox's tmpfs on it, the one path the node's orbit-win-passt profile allows, and AppArmor
+# checks the path a link resolves to, so /tmp cannot be a link.
 ENV HOME=/scratch TMPDIR=/scratch/run
 
-# Each published image ends with /tmp in the Pod's /scratch, its only writable place.
 FROM runtime AS baker
-RUN install-debs baker-deb && rmdir /tmp && ln -s /scratch/run /tmp
+RUN install-debs baker-deb
 COPY --from=build /out/orbit-win-init /out/orbit-win-agent.exe /.orbit/
 USER 10001:10001
 WORKDIR /scratch
@@ -32,7 +34,7 @@ COPY --from=build /out/orbit-win-init /.orbit/orbit-win-init
 RUN cd /opt/orbit && sha256sum /.orbit/orbit-win-init /usr/bin/qemu-system-x86_64 /usr/bin/qemu-img /usr/bin/passt \
     /usr/bin/swtpm /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.secboot.fd base/disk.qcow2 \
     base/clean.state base/vars.fd base/vm.json base/toolchain.json > build.sha256 \
- && dpkg-query -W > packages.tsv && rmdir /tmp && ln -s /scratch/run /tmp
+ && dpkg-query -W > packages.tsv
 USER 10001:10001
 WORKDIR /scratch
 ENTRYPOINT ["/.orbit/orbit-win-init"]
