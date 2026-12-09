@@ -924,12 +924,28 @@ private struct ToolResultImagePlaceholder: View {
     }
 }
 
+extension Color {
+    /// A running tool or job's spinner: the web's brand on the Mac (`OrbitTokens` is macOS-only); the iPhone
+    /// keeps the grey its `ProgressView` drew.
+    static var toolSpinner: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brand
+        #else
+        .secondary
+        #endif
+    }
+}
+
 /// A tool row's tone, as its rail and icon draw it; the Job card (`JobCardView`) draws the shell's.
 extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
+        #if os(macOS)
         case .exec:  return OrbitTokens.Palette.toneExec
+        #else
+        case .exec:  return .teal
+        #endif
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
@@ -1096,7 +1112,7 @@ struct ToolStatusGlyph: View {
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: SpinnerGlyph(color: OrbitTokens.Palette.brand).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }

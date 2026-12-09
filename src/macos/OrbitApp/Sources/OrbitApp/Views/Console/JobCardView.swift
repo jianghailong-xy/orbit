@@ -256,7 +256,7 @@ struct JobCardView: View {
     /// blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
     @ViewBuilder private func mark(_ phase: BgJobCard.Phase) -> some View {
         switch phase {
-        case .running: SpinnerGlyph(color: OrbitTokens.Palette.brand).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .done: Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .failed: Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         case .killed: Image(systemName: "stop.circle.fill").font(.orbitLabel).foregroundStyle(.gray)

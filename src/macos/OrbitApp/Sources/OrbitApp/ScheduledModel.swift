@@ -252,13 +252,16 @@ final class ScheduledModel {
     /// A run of `scheduleID` by id: the timeline's, the schedule's last, its detail's recent ones, or the one Run now
     /// just started.
     func run(_ runID: String, of scheduleID: String) -> ScheduleRunView? {
+        // Step by step: one `??` chain over these five took the type-checker past its limit (release v0.2.1).
         let key = PublicID.storageKey(runID)
-        let found = { (run: ScheduleRunView) in PublicID.storageKey(run.id) == key }
-        return timelineRuns.first(where: found)
-            ?? schedule(scheduleID)?.lastRun.flatMap { found($0) ? $0 : nil }
-            ?? detail(scheduleID)?.recentRuns.first(where: found)
-            ?? detail(scheduleID)?.lastRun.flatMap { found($0) ? $0 : nil }
-            ?? startedRun.flatMap { found($0) ? $0 : nil }
+        func found(_ run: ScheduleRunView) -> Bool { PublicID.storageKey(run.id) == key }
+        if let run = timelineRuns.first(where: found) { return run }
+        if let run = schedule(scheduleID)?.lastRun, found(run) { return run }
+        let info = detail(scheduleID)
+        if let run = info?.recentRuns.first(where: found) { return run }
+        if let run = info?.lastRun, found(run) { return run }
+        if let run = startedRun, found(run) { return run }
+        return nil
     }
 
     /// Run now from a run's session: the refusal's sentence, or the session of the run it started (web opens it).
