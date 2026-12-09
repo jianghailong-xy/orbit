@@ -3924,7 +3924,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
-      '2255_retire_v1_landing_checks'],
+      '2255_retire_v1_landing_checks',
+      // 2265 adds the new `feishu_setup_session` table and its indexes (referencing `user(id)`). No
+      // preserved relation, trigger, function, or DONE fence is named.
+      '2265_feishu_setup_session',
+      // 2266 widens `oauth_login_flow_provider_chk` on `oauth_login_flow` to include 'apple'. No
+      // preserved relation, trigger, function, or DONE fence is named.
+      '2266_apple_web_login_flow',
+      // 2267 adds the nullable `managed_runner.volume_initialized_at` TIMESTAMPTZ(3) column only
+      // (catalog-only, IF NOT EXISTS). No row is written, and no preserved relation, trigger,
+      // function, or DONE fence is named.
+      '2267_managed_runner_volume_initialized_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

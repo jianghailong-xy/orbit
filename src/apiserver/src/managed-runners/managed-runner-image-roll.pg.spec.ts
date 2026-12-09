@@ -248,13 +248,17 @@ test('a managed runner on a previous image rolls onto the new one when idle', {
 
   const containersOf = (p: Pod, key: 'initContainers' | 'containers') => (Array.isArray(p.spec[key]) ? (p.spec[key] as Array<{ name: string }>) : []);
 
-  /** The kubelet's report of a Pod whose init container's image is being pulled (`reason` PodInitializing), or failed to (ErrImagePull…). */
+  /** The kubelet's report of a Pod whose image is being pulled (`reason` PodInitializing), or failed to (ErrImagePull…). */
   function pull(w: ManagedRunnerWorld, pod: string, reason: string): void {
     w.cluster.mutate<Pod>('pods', pod, (p) => {
+      const init = containersOf(p, 'initContainers');
       p.status = {
         phase: 'Pending',
-        initContainerStatuses: containersOf(p, 'initContainers').map((c) => ({ name: c.name, state: { waiting: { reason } } })),
-        containerStatuses: containersOf(p, 'containers').map((c) => ({ name: c.name, state: { waiting: { reason: 'PodInitializing' } } })),
+        initContainerStatuses: init.map((c) => ({ name: c.name, state: { waiting: { reason } } })),
+        containerStatuses: containersOf(p, 'containers').map((c) => ({
+          name: c.name,
+          state: { waiting: { reason: init.length > 0 ? 'PodInitializing' : reason } },
+        })),
       };
     });
   }

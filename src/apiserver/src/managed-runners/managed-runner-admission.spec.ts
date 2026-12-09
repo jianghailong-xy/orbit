@@ -467,3 +467,87 @@ test('the webhook fails closed: a malformed review is 400, a database that fails
   const unavailable = new ManagedRunnerAdmissionController(prisma as never, null);
   await assert.rejects(unavailable.review(review(create(authorizedPod())) as never), (e: any) => e.getStatus() === 503);
 });
+
+test('a Pod without init-volume (omitted or empty initContainers) is admitted and enforces every invariant identically', async () => {
+  const driveProfile = testManagedRunnerProfile({ files: true });
+  const noInitPod = (generation = 3, withDrive = false) =>
+    buildManagedPod(
+      { ownerId: OWNER, runnerId: RUNNER, generation, namespace: NS },
+      PVC_UID,
+      withDrive ? driveProfile : profile,
+      { omitVolumeInit: true },
+    );
+  assert.equal('initContainers' in noInitPod().spec, false);
+  assert.deepEqual(decide(create(noInitPod())), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decide(create(noInitPod(3, true))), { allowed: true, reason: 'AUTHORIZED' });
+
+  // Explicit empty initContainers array is admitted identically.
+  const emptyInit = noInitPod(3, true);
+  emptyInit.spec.initContainers = [];
+  assert.deepEqual(decide(create(emptyInit)), { allowed: true, reason: 'AUTHORIZED' });
+
+  // Single-writer checks are unchanged without initContainers.
+  refusedWith(decide(create(noInitPod(), 'system:serviceaccount:orbit-cloud-test:default')), 'NOT_THE_MANAGER', 'non-manager without initContainers');
+  refusedWith(decide(create({ ...noInitPod(), metadata: { ...noInitPod().metadata, name: `${managedPodName(RUNNER)}-extra` } })), 'NOT_THE_FIXED_NAME', 'wrong name without initContainers');
+  refusedWith(decide(create(noInitPod(2))), 'NOT_THE_RESERVED_GENERATION', 'wrong generation without initContainers');
+  refusedWith(decide(create(noInitPod()), reserved({ managementState: 'READY', podUid: '55555555-5555-4555-8555-555555555555', resourceOperationState: 'COMPLETED' })), 'NOT_RESERVED', 'unreserved without initContainers');
+  refusedWith(decide(create(noInitPod()), reserved({ pvcUid: '66666666-6666-4666-8666-666666666666' })), 'NOT_THE_VOLUME', 'wrong PVC UID without initContainers');
+
+  // Template, image, volume, and Drive CSI invariants hold identically without initContainers.
+  const tampered = (change: (pod: Pod) => void, label: string, withDrive = false) => {
+    const pod = noInitPod(3, withDrive);
+    change(pod);
+    refusedWith(decide(create(pod)), 'NOT_THE_TEMPLATE', label);
+  };
+  tampered((pod) => void ((pod.spec.containers as Array<{ image: string }>)[0].image = 'busybox'), 'wrong runner image without initContainers');
+  tampered((pod) => void (pod.spec.containers = []), 'no containers at all');
+  tampered((pod) => void ((pod.spec.containers as Array<Record<string, unknown>>)[0].securityContext = { privileged: true }), 'privileged runner without initContainers');
+  tampered((pod) => void (pod.spec.hostNetwork = true), 'hostNetwork without initContainers');
+  tampered((pod) => void (pod.spec.automountServiceAccountToken = true), 'service account token without initContainers');
+  tampered((pod) => void (pod.spec.ephemeralContainers = [{ name: 'debug', image: profile.runner.image }]), 'ephemeral container without initContainers');
+  tampered((pod) => void pod.spec.volumes!.push({ name: 'host', hostPath: { path: '/' } }), 'hostPath without initContainers');
+  tampered((pod) => void pod.spec.volumes!.push({ name: 'other', secret: { secretName: managedSecretName(OTHER_RUNNER) } }), 'other runner Secret without initContainers');
+  tampered((pod) => {
+    const volume = pod.spec.volumes!.find((v) => v.name === 'orbit-drive') as unknown as { csi: Record<string, unknown> };
+    volume.csi.volumeAttributes = { runnerId: OTHER_RUNNER };
+  }, 'other runner Drive CSI without initContainers', true);
+  tampered((pod) => {
+    const mount = (pod.spec.containers as Array<{ volumeMounts: Array<Record<string, unknown>> }>)[0].volumeMounts.find((m) => m.name === 'orbit-drive')!;
+    mount.mountPropagation = 'Bidirectional';
+  }, 'wrong Drive CSI propagation without initContainers', true);
+
+  // runner.previousImage is admitted without initContainers, and a third image is refused.
+  const previous = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
+  const rolled = structuredClone(profile);
+  Object.assign(rolled.runner, { previousImage: previous });
+  const prisma = { managedRunner: { findMany: async () => [reserved()] } } as never;
+  const prevPod = noInitPod();
+  (prevPod.spec.containers as Array<{ image: string }>)[0].image = previous;
+  assert.deepEqual(await reviewPodAdmission(prisma, rolled, create(prevPod)), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(await reviewPodAdmission(prisma, profile, create(prevPod)), 'NOT_THE_TEMPLATE', 'previousImage when not configured');
+
+  // UPDATE immutability holds identically without initContainers.
+  const before = { ...noInitPod(), metadata: { ...noInitPod().metadata, uid: 'pod-uid' } };
+  const recorded = reserved({ podUid: 'pod-uid', managementState: 'READY', resourceOperationState: 'COMPLETED' });
+  const update = (after: Pod, subResource?: string): PodAdmissionRequest => ({
+    ...create(after, 'system:serviceaccount:kube-system:generic-garbage-collector'),
+    operation: 'UPDATE',
+    oldObject: before,
+    ...(subResource ? { subResource } : {}),
+  });
+  const relabelled = structuredClone(before);
+  relabelled.metadata.labels = { ...relabelled.metadata.labels, extra: 'x' };
+  assert.deepEqual(decide(update(relabelled), recorded), { allowed: true, reason: 'UNCHANGED' });
+  const addedInit = structuredClone(before);
+  addedInit.spec.initContainers = [{ name: 'private-volume-directories', image: profile.runner.image }];
+  refusedWith(decide(update(addedInit), recorded), 'IMMUTABLE_IDENTITY', 'adding an initContainer on update');
+  const reimaged = structuredClone(before);
+  (reimaged.spec.containers as Array<{ image: string }>)[0].image = 'busybox';
+  refusedWith(decide(update(reimaged), recorded), 'IMMUTABLE_IDENTITY', 'changing image on update without initContainers');
+  const withDrive = structuredClone(noInitPod(3, true));
+  withDrive.metadata.uid = 'pod-uid';
+  refusedWith(decide(update(withDrive), recorded), 'IMMUTABLE_IDENTITY', 'adding Drive volume on update without initContainers');
+  const debugged = structuredClone(before);
+  debugged.spec.ephemeralContainers = [{ name: 'debugger', image: profile.runner.image }];
+  refusedWith(decide(update(debugged, 'ephemeralcontainers'), recorded), 'EPHEMERAL_CONTAINER', 'adding ephemeral container without initContainers');
+});
