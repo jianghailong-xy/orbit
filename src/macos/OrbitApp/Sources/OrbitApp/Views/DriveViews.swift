@@ -60,8 +60,15 @@ private struct DriveListColumn: View {
     @State private var syncDetails: DriveSync?
     /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
     @State private var rowDrag = DriveDragState()
-    /// Only the Folder column's visibility: it shows while searching, as the web's search list adds it.
+    /// The Folder and Last written by columns' visibility: Folder while searching, as the web's search list adds it;
+    /// Last written by by `DriveLogic.showsWriterColumn`.
     @State private var columns = TableColumnCustomization<DriveEntry>()
+    /// The list's width, for whether Last written by fits (board drive-mac-web-list ②).
+    @State private var listWidth: CGFloat = 0
+    /// The row under the pointer: its Download and ⋯ show (board ①②).
+    @State private var hoveredRow: String?
+    /// The rows whose Download is under way: their button turns to a spinner.
+    @State private var downloading: Set<String> = []
     @FocusState private var renameFocused: Bool
 
     var body: some View {
@@ -161,6 +168,26 @@ private struct DriveListColumn: View {
         app.driveChat?.mark(entry.id) != nil && !model.selection.contains(entry.id)
     }
 
+    /// A file's details are on screen: the inspector column beside the list, or the details beside or over it while the
+    /// chat is open. The list then leaves Last written by to them, as the web's `no-writer`.
+    private var detailsShown: Bool {
+        guard model.inspected != nil else { return false }
+        guard let chat = app.driveChat, chat.presented else { return true }
+        if chat.asSheet { return false }
+        return overlaysDetails || !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
+    }
+
+    private var showsWriter: Bool {
+        DriveLogic.showsWriterColumn(listWidth: Double(listWidth), detailsShown: detailsShown, searching: model.searching)
+    }
+
+    /// The pointer's row, kept by every cell of it: a table row has no hover of its own.
+    private func hoverRow(_ entry: DriveEntry) -> some View {
+        Color.clear.contentShape(Rectangle()).onHover { inside in
+            if inside { hoveredRow = entry.id } else if hoveredRow == entry.id { hoveredRow = nil }
+        }
+    }
+
     private var overlaysDetails: Bool {
         guard let chat = app.driveChat, chat.presented, !chat.asSheet, model.selection.count == 1,
               overlayClosedFor != model.selection else { return false }
@@ -191,6 +218,7 @@ private struct DriveListColumn: View {
             // row up (with the compact card), and a folder's name takes the drop.
             TableColumn("Name") { entry in
                 nameCell(entry).frame(minHeight: Self.rowHeight).modifier(MarkedCell(marked: marked(entry)))
+                    .background { hoverRow(entry) }
                     .driveDragSource(rowID: entry.id, title: dragTitle(entry), ids: dragIDs(entry),
                                      drag: model.searching ? nil : rowDrag)
                     .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
@@ -198,6 +226,21 @@ private struct DriveListColumn: View {
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 160, ideal: 320)
+            // Who last wrote it, as the web's (board drive-mac-web-list ①): it gives way first.
+            TableColumn("Last written by") { entry in
+                writerCell(entry)
+                    .font(.orbitListTitle)
+                    .frame(minHeight: Self.rowHeight)
+                    .modifier(MarkedCell(marked: marked(entry)))
+                    .background { hoverRow(entry) }
+                    .opacity(dragDim(entry))
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
+            }
+            .width(min: 160, ideal: 240, max: 340)
+            .customizationID("writer")
+            .disabledCustomizationBehavior(.all)
             // The web's list has Name, Size and Modified; a search adds the folder each hit is in. The column is
             // hidden, not zero wide, outside a search: a zero-wide column still drew its dividers and pushed the
             // table past its width.
@@ -220,6 +263,7 @@ private struct DriveListColumn: View {
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .background { hoverRow(entry) }
                     .opacity(dragDim(entry))
                     .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
                                      enabled: !model.searching && entry.isFolder,
@@ -227,17 +271,27 @@ private struct DriveListColumn: View {
             }
             .width(96)
             TableColumn("Modified") { entry in
-                Text(DriveLogic.formatWhen(entry.mtime))
+                Text(DriveLogic.formatWhen(DriveLogic.modifiedAt(entry)))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .background { hoverRow(entry) }
                     .opacity(dragDim(entry))
                     .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(120)
+            // The web's row end (board ②): Download on a file and ⋯, shown on the pointer's row and the selected ones.
+            TableColumn("") { entry in
+                rowActions(entry)
+                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
+                    .modifier(MarkedCell(marked: marked(entry)))
+                    .background { hoverRow(entry) }
+                    .opacity(dragDim(entry))
+            }
+            .width(64)
         } rows: {
             ForEach(model.rows) { entry in
                 TableRow(entry)
@@ -248,6 +302,10 @@ private struct DriveListColumn: View {
         .onChange(of: model.searching, initial: true) { _, searching in
             columns[visibility: "folder"] = searching ? .visible : .hidden
         }
+        .onChange(of: showsWriter, initial: true) { _, shows in
+            columns[visibility: "writer"] = shows ? .visible : .hidden
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { listWidth = $0 }
         .contextMenu(forSelectionType: String.self) { ids in
             rowMenu(ids)
         } primaryAction: { ids in
@@ -300,6 +358,75 @@ private struct DriveListColumn: View {
             if let path = activityPath(entry), let activity = model.activity(atPath: path) {
                 Spacer(minLength: 8)
                 activityMark(activity, path: path)
+            }
+        }
+    }
+
+    /// The Last written by cell: "You", the agent glyph and the session's title (opening it), or "An agent on Orbit Cloud".
+    @ViewBuilder
+    private func writerCell(_ entry: DriveEntry) -> some View {
+        let cell = model.writerCell(entry.lastWriter)
+        if cell.agentGlyph, let session = DriveLogic.writerSession(entry.lastWriter) {
+            Button { model.openSession?(session) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.orbitMeta)
+                    Text(cell.text).lineLimit(1).truncationMode(.tail)
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open the session")
+            .accessibilityLabel(model.writerName(entry.lastWriter))
+        } else {
+            Text(cell.text).lineLimit(1).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The rows a row's ⋯ acts on: the whole pick when the row is one of them, else just it (the web's `multiRowMenu`).
+    private func menuIDs(_ entry: DriveEntry) -> Set<String> {
+        model.selection.contains(entry.id) ? model.selection : [entry.id]
+    }
+
+    @ViewBuilder
+    private func rowActions(_ entry: DriveEntry) -> some View {
+        let busy = downloading.contains(entry.id)
+        let shown = hoveredRow == entry.id || model.selection.contains(entry.id) || busy
+        HStack(spacing: 2) {
+            if entry.isFile {
+                Button { download([entry]) } label: {
+                    Group {
+                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.down.to.line") }
+                    }
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .help("Download")
+                .accessibilityLabel("Download \(entry.name)")
+            }
+            Menu { rowMenu(menuIDs(entry)) } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 26, height: 26)
+            .help("More")
+            .accessibilityLabel("More for \(entry.name)")
+        }
+        .foregroundStyle(.secondary)
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+    }
+
+    private func download(_ entries: [DriveEntry]) {
+        for entry in entries where !downloading.contains(entry.id) {
+            downloading.insert(entry.id)
+            Task {
+                await model.download(entry)
+                downloading.remove(entry.id)
             }
         }
     }
@@ -373,29 +500,49 @@ private struct DriveListColumn: View {
             .accessibilityIdentifier("drive-summary")
     }
 
+    /// The right-click and ⋯ menu, the web's items in the web's order (board drive-mac-web-list ②): Open, Download,
+    /// Share Link… | Rename, Move to…, New Folder Here | Move to Trash; a search's row has no Rename or New Folder Here,
+    /// and its Open shows it where it lives. Several rows: Download N files, Move N items to… | Move N items to Trash.
     @ViewBuilder
     private func rowMenu(_ ids: Set<String>) -> some View {
         let entries = model.rows.filter { ids.contains($0.id) }
         if entries.count == 1, let entry = entries.first {
-            if entry.isFolder {
-                Button("Open") { model.open(folder: entry.id) }
-            } else {
-                Button("Download") { Task { await model.download(entry) } }
+            Button("Open") { openFromMenu(entry) }
+            if entry.isFile {
+                Button("Download") { download([entry]) }
                 Button("Share Link…") { sharing = entry }
             }
-            if model.searching {
-                Button("Show in Folder") { model.reveal(entry) }
+            Divider()
+            if !model.searching { Button("Rename") { beginRename(entry) } }
+            Button("Move to…") { moving = [entry.id] }
+            if !model.searching { Button("New Folder Here") { Task { await newFolder() } } }
+            Divider()
+            Button("Move to Trash", role: .destructive) { Task { await model.moveToTrash([entry.id]) } }
+        } else if entries.count > 1 {
+            let files = entries.filter(\.isFile)
+            if !files.isEmpty {
+                Button("Download \(DriveLogic.files(files.count))") { download(files) }
             }
+            Button("Move \(DriveLogic.items(entries.count)) to…") { moving = entries.map(\.id) }
             Divider()
-            Button("Rename") { beginRename(entry) }
+            Button("Move \(DriveLogic.items(entries.count)) to Trash", role: .destructive) {
+                Task { await model.moveToTrash(entries.map(\.id)) }
+            }
+        } else if !model.searching {
+            Button("New Folder") { Task { await newFolder() } }
         }
-        if !entries.isEmpty {
-            Button("Move to…") { moving = entries.map(\.id) }
-        }
-        Button("New Folder") { Task { await newFolder() } }
-        if !entries.isEmpty {
-            Divider()
-            Button("Move to Trash") { Task { await model.moveToTrash(entries.map(\.id)) } }
+    }
+
+    /// The menu's Open: a folder opens; a file shows its details (the preview is there), or, from a search, where it lives.
+    private func openFromMenu(_ entry: DriveEntry) {
+        app.driveChat?.opened(entry.id)
+        if entry.isFolder {
+            model.open(folder: entry.id)
+        } else if model.searching {
+            model.reveal(entry)
+        } else {
+            overlayClosedFor = nil
+            model.selection = [entry.id]
         }
     }
 
@@ -404,11 +551,8 @@ private struct DriveListColumn: View {
     /// shortcuts ride on these buttons; Share Link and Move to Trash stay in a row's menu (⌘⌫ deletes the selection).
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Drive")
-                .font(.orbitPageTitle)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                .accessibilityAddTraits(.isHeader)
-                .fixedSize()
+            title
+                .layoutPriority(1)
             storagePill.fixedSize()
             Spacer(minLength: 12)
             HStack(spacing: 6) {
@@ -453,6 +597,55 @@ private struct DriveListColumn: View {
                 .disabled(model.selection.isEmpty)
                 .opacity(0)
                 .accessibilityHidden(true)
+        }
+    }
+
+    /// The title's path, as the web's (board drive-mac-web-list ③); before the path is known, the folder's name.
+    private var crumbs: [DriveLogic.TitleCrumb] {
+        if model.folderID != nil, model.shownFolderPath == nil {
+            return [DriveLogic.TitleCrumb(text: model.folderTitle, target: .none, current: true)]
+        }
+        return DriveLogic.titleCrumbs(model.shownFolderPath)
+    }
+
+    /// "Drive / Video / MP4"; where it does not fit, "Drive / … / Show / MP4", then the folder's name cut short.
+    private var title: some View {
+        let whole = crumbs
+        let short = DriveLogic.shortTitleCrumbs(whole)
+        return ViewThatFits(in: .horizontal) {
+            crumbRow(whole, cut: false)
+            crumbRow(short, cut: false)
+            crumbRow(short, cut: true)
+        }
+        .font(.orbitPageTitle)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("drive-title")
+    }
+
+    private func crumbRow(_ crumbs: [DriveLogic.TitleCrumb], cut: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(crumbs.enumerated()), id: \.offset) { i, crumb in
+                if i > 0 { Text(" / ").foregroundStyle(OrbitTokens.Palette.text3).fixedSize() }
+                crumbView(crumb, cut: cut)
+            }
+        }
+        .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func crumbView(_ crumb: DriveLogic.TitleCrumb, cut: Bool) -> some View {
+        let text = Text(crumb.text)
+            .foregroundStyle(crumb.current ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+        switch crumb.target {
+        case .root:
+            Button { model.open(folder: nil) } label: { text }
+                .buttonStyle(.plain).fixedSize().help("Open Drive")
+        case .parent:
+            Button { model.open(folder: model.listing?.folder.parentId) } label: { text }
+                .buttonStyle(.plain).fixedSize().help("Open \(crumb.text)")
+        case .none:
+            if crumb.current && cut { text.truncationMode(.tail) } else { text.fixedSize() }
         }
     }
 
