@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import OrbitKit
 
@@ -541,5 +542,32 @@ final class SubagentBlockTests: XCTestCase {
         XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Opus 5.5")), "Opus 5.5")
         XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "GPT-6.2-Sol")), "GPT-6.2-Sol")
         XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Qwen 235")), "Qwen 235")
+    }
+
+    func testMacOSAgentCardMatchesWebDurationBehavior() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var found: String?
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AgentBlockViews.swift")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                found = try String(contentsOf: candidate, encoding: .utf8)
+                break
+            }
+            dir.deleteLastPathComponent()
+        }
+        let source = try XCTUnwrap(found, "AgentBlockViews.swift not found above test file")
+        let start = try XCTUnwrap(source.range(of: "struct AgentBlockLines: View {"))
+        let end = try XCTUnwrap(source.range(of: "private func outcomeRow(", range: start.upperBound..<source.endIndex))
+        let blockLines = String(source[start.lowerBound..<end.lowerBound])
+        let macStart = try XCTUnwrap(blockLines.range(of: "#if os(macOS)"))
+        let macEnd = try XCTUnwrap(blockLines.range(of: "#else", range: macStart.upperBound..<blockLines.endIndex))
+        let macBranch = String(blockLines[macStart.upperBound..<macEnd.lowerBound])
+
+        XCTAssertFalse(macBranch.contains("TimelineView"),
+                       "macOS Agent card must not tick a live elapsed timer while running (web parity)")
+        XCTAssertFalse(macBranch.contains("runningNumbers"),
+                       "macOS Agent card must not render runningNumbers on a third row (web parity)")
+        XCTAssertTrue(macBranch.contains("AgentIdentityLine(block: block, trailing: block.running ? nil : block.numbers)"),
+                      "macOS Agent card must place completed duration inline on AgentIdentityLine")
     }
 }
