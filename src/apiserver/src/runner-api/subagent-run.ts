@@ -15,6 +15,7 @@ import {
   type SubagentRunUpdateRequest,
   type SubagentSize,
   type RunFailure,
+  uuidToBase62,
 } from '@orbit/shared';
 import {
   ArrayMaxSize,
@@ -32,7 +33,7 @@ import {
 } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 import { type AccountHealthSubject, subjectKey } from '../providers/account-health';
-import { subagentFitLine, type SubagentRoutingDecision } from '../tasks/model-routing';
+import { subagentBelowLine, subagentFitLine, type SubagentRoutingDecision } from '../tasks/model-routing';
 import { stripNul } from './strip-nul';
 
 /**
@@ -169,6 +170,20 @@ export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
   @IsOptional()
   @IsObject()
   usage?: Record<string, unknown>;
+
+  /** A remote run's failed end: what account health reads of it (docs/subagent-design.md §10.3). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20_000)
+  error?: string;
+
+  @IsOptional()
+  @IsObject()
+  failure?: RunFailure;
+
+  @IsOptional()
+  @IsBoolean()
+  admission?: boolean;
 }
 
 export class SubagentFallbackDto implements SubagentFallbackRequest {
@@ -254,17 +269,24 @@ export function moveReason(next: Pick<SubagentCandidateTarget, 'model' | 'provid
   return `Moved to ${next.model} on ${next.provider} after ${from}${MOVABLE_OUTCOME_TEXT[outcome].moved}`;
 }
 
+/** A move to another Claude account for the same model (§4.3): the Why line names the account, as the router does. */
+export function accountMoveReason(account: string, from: string, outcome: MovableOutcome): string {
+  return `Moved to account ${account} after ${from}${MOVABLE_OUTCOME_TEXT[outcome].moved}`;
+}
+
 /**
  * How many of a run's moves count toward SUBAGENT_MAX_MOVES, the one about to be made off its last attempt included:
  * each attempt moved off counts, except one that was its account's trial (docs/routing-account-health-design.md
- * §6.5): the run did not choose to be the test.
+ * §6.5): the run did not choose to be the test, and one moved off to another account of the same model, which has its
+ * own bound: each account is tried once.
  */
 export function countedMoves(attempts: readonly SubagentAttempt[]): number {
-  return attempts.filter((a) => !(a as TrialAttempt).trialOf).length;
+  return attempts.filter((a, i) => !(a as TrialAttempt).trialOf && !(attempts[i + 1] as TrialAttempt | undefined)?.accountMove).length;
 }
 
-/** An attempt that claimed its account's due trial (§6.5): the health subject key it claimed it by. */
-export type TrialAttempt = SubagentAttempt & { trialOf?: string };
+/** An attempt that claimed its account's due trial (§6.5): the health subject key it claimed it by. `accountMove`: it
+ *  is the same model on another Claude account, after the attempt before it failed. */
+export type TrialAttempt = SubagentAttempt & { trialOf?: string; accountMove?: boolean };
 
 /** Why a candidate whose due trial another run claimed first is passed over (§6.5), as the router says it. */
 export const TRIAL_HELD_REASON = 'The account is being tried now by another run';
@@ -310,11 +332,12 @@ export function attemptsOf(value: unknown): SubagentAttempt[] {
 
 /** The candidates a run may move to, in rank order, from the decision it opened with: the pick, then the rest of its tier. */
 export function fallbackCandidates(
-  decision: Pick<SubagentDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note'>,
+  decision: Pick<SubagentDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note' | 'account'>,
 ): SubagentCandidateTarget[] {
   const pick = decision.engine && decision.provider && decision.model
     ? [{
       engine: decision.engine, provider: decision.provider, model: decision.model, effort: decision.effort,
+      ...(decision.account ? { account: decision.account } : {}),
       ...(decision.note ? { note: decision.note } : {}),
     }]
     : [];
@@ -324,7 +347,8 @@ export function fallbackCandidates(
 /**
  * NO_SUBAGENT_PROVIDER's message: no candidate left to move to, with each provider's reason — the ones an attempt
  * failed on and moved off (a limit, capacity, a failed login, an account that needed action or denied the use, a
- * refusal before it started), the ones the router removed, and the ones that could not be started.
+ * refusal before it started), the ones the router removed, and the ones that could not be started. When the only
+ * models that can run are more than one tier below the asked tier, it names the nearest tier that can (§4.2).
  */
 export function noProviderMessage(
   decision: Pick<SubagentDecision, 'level' | 'candidates'>,
@@ -340,7 +364,9 @@ export function noProviderMessage(
       `${c.provider}${c.engine ? ` (${c.engine})` : ''}${c.model ? `, ${c.model}${c.effort ? ` · ${c.effort}` : ''}` : ''}: ${c.reason}`),
     ...skipped,
   ];
-  return `No provider is left to run this SubAgent${tier}.` + (lines.length ? ` Each provider's reason:\n- ${lines.join('\n- ')}` : '');
+  const below = decision.level ? subagentBelowLine(decision.level, decision.candidates ?? []) : null;
+  return `No provider is left to run this SubAgent${tier}.` + (below ? ` ${below}.` : '')
+    + (lines.length ? ` Each provider's reason:\n- ${lines.join('\n- ')}` : '');
 }
 
 /** How much of a SubAgent's result `subagent_run.result_summary` keeps. */
@@ -358,19 +384,22 @@ export function appliedDecision(
   passedOver: ReadonlyArray<{ target: SubagentCandidateTarget; reason: string }> = [],
 ): SubagentDecision {
   const ranked = fallbackCandidates(route);
-  const at = ranked.findIndex((c) => c.engine === runsOn.engine && c.provider === runsOn.provider && c.model === runsOn.model);
+  const at = ranked.findIndex((c) => c.engine === runsOn.engine && c.provider === runsOn.provider && c.model === runsOn.model
+    && c.account === runsOn.account);
   const fallbacks = at >= 0 ? ranked.slice(at + 1) : route.fallbacks;
   // A candidate further down that runs because the ones before it could not start: say when it is not of the asked tier.
   const ran = at > 0 ? ranked[at] : null;
   const fit = ran && route.level && ran.level !== undefined
     ? subagentFitLine(route.level, { level: ran.level, model: ran.model, provider: ran.provider, engine: ran.engine })
     : null;
+  const { account: _account, ...decided } = route;
   return {
-    ...route,
+    ...decided,
     engine: runsOn.engine,
     provider: runsOn.provider,
     model: runsOn.model,
     effort: runsOn.effort,
+    ...(runsOn.account ? { account: runsOn.account } : {}),
     ...(at > 0 ? { note: runsOn.note } : {}),
     reasons: [
       ...route.reasons,
@@ -442,6 +471,8 @@ export function modelLabels(
  */
 export function subagentRunView(
   row: {
+    /** The run's UUID, exposed as its base62 `runId` for matching against transcript receipts. */
+    id?: string;
     toolUseId: string;
     type: string;
     background: boolean;
@@ -471,6 +502,7 @@ export function subagentRunView(
   // A shadow row runs on the parent's engine, whatever it picked; a moved run on its last attempt's.
   const engine = decision.applied === false ? null : attemptsOf(row.attempts).at(-1)?.engine ?? decision.engine ?? null;
   return {
+    ...(row.id ? { runId: uuidToBase62(row.id) } : {}),
     toolUseId: row.toolUseId,
     type: row.type,
     background: row.background,

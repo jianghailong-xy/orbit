@@ -294,6 +294,17 @@
   color: var(--text-3);
   font-size: 12px;
 }
+.owner-request-send-now {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.owner-request-send-now:hover {
+  text-decoration: underline;
+}
 .owner-request-snoozed {
   display: flex;
   align-items: center;

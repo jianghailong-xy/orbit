@@ -268,8 +268,8 @@ final class MachineSetupWiringTests: XCTestCase {
                                  "NewWorkspaceCopy.NEW_WORKSPACE"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")
-        try assertInOrder(button, ["if machines.count == 1, let only = machines.first {", "open(only.id)", "Menu {",
-                                   "NewWorkspaceCopy.NEW_WORKSPACE_ON", "ForEach(machines)", "open(machine.id)"],
+        try assertInOrder(button, ["if machines.count == 1, let only = machines.first {", "open(only.id)", "OrbitMenu(",
+                                   "NewWorkspaceCopy.NEW_WORKSPACE_ON", "for machine in machines", "open(machine.id)"],
                           "one machine goes straight to its page, more are a menu")
     }
 

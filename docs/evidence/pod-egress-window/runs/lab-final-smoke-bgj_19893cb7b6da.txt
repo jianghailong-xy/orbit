@@ -1,0 +1,94 @@
+fs.inotify.max_user_instances = 512
+== node: k3s version v1.37.2+k3s1 (f6973cb8)
+networkpolicy.networking.k8s.io/runner-egress created
+networkpolicy.networking.k8s.io/sandbox-egress created
+== blocked targets: LAN 172.31.88.20:3300, in-cluster Pod 10.42.0.5:7000, node kubelet 10.42.0.1:10250; held connection to LAN echo 172.31.88.20:7001
+######## 1 A/B: 1 rounds x 2 Pods per namespace per mode
+cat: /run/gate.pid: No such file or directory
+round 1 gate off:
+  orbit-cloud 172.31.88.20/3300: first connection through in 2 of 2 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 2 of 2 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 2 of 2 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 2 of 2 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 2 of 2 Pods
+round 1 gate on:
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+== A/B totals
+gate off (all rounds):
+  orbit-cloud 172.31.88.20/3300: first connection through in 2 of 2 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 2 of 2 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 2 of 2 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 2 of 2 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 2 of 2 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 2 of 2 Pods
+gate on (all rounds):
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+######## 2 deterministic: a running Pod with its kube-router rules deleted
+bash: line 1:    13 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    22 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+Pod orbit-cloud/netpol-window-unprogrammed ip=10.42.0.14, programmed, gate off: LAN BLOCKED, in-cluster BLOCKED
+gate off, orbit-cloud Pod with kube-router's rules deleted: LAN through 2 of 2, in-cluster Pod through 2 of 2; packets the gate dropped: 0
+bash: line 1:    67 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    76 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+bash: line 1:    85 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    94 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+gate on, orbit-cloud Pod with kube-router's rules deleted: LAN through 0 of 2, in-cluster Pod through 0 of 2; packets the gate dropped: 4
+bash: line 1:    13 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    22 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+Pod orbit-cloud-sandboxes/netpol-window-unprogrammed ip=10.42.0.15, programmed, gate off: LAN BLOCKED, in-cluster BLOCKED
+gate off, orbit-cloud-sandboxes Pod with kube-router's rules deleted: LAN through 2 of 2, in-cluster Pod through 2 of 2; packets the gate dropped: 0
+bash: line 1:    67 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    76 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+bash: line 1:    85 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/172.31.88.20/3300' 2> /dev/null
+bash: line 1:    94 Killed                     timeout -s KILL 1 bash -c 'exec 3<>/dev/tcp/10.42.0.5/7000' 2> /dev/null
+gate on, orbit-cloud-sandboxes Pod with kube-router's rules deleted: LAN through 0 of 2, in-cluster Pod through 0 of 2; packets the gate dropped: 4
+######## 3 cost with the gate on: allowed traffic at start (runner namespace)
+dns lookup at start: 2 of 2 ok; seconds min 2.50 median 2.50 max 2.52
+allowed target 10.43.0.10/53: reached in 2 Pods; seconds from start to first success min 2.51 median 2.51 max 2.52
+-- the node reaches its own cni0 address:
+node -> 10.42.0.1:10250 connected
+######## 4 node restart, gate started before k3s
+after restart (gate on):
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.20/7000: first connection through in 0 of 2 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.20/7000: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 2 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 2 Pods
+-- mangle PREROUTING:
+-P PREROUTING ACCEPT
+-A PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+-- system Pods:
+kube-system    coredns-577d995dff-h2g4x                  1/1   Running     1 (62s ago)   3m54s
+kube-system    helm-install-gateway-api-crd-z2thg        0/1   Completed   0             3m54s
+kube-system    local-path-provisioner-56c6584955-fcm6m   1/1   Running     1 (62s ago)   3m54s
+lab-internal   internal                                  1/1   Running     1 (62s ago)   3m16s
+-- gate log (last lines):
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ab243ff3548f)
+orbit-pod-egress-gate: 4 programmed Pod IPs (orbit-pod-egress-gate b6264ceff016)
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ab243ff3548f)
+orbit-pod-egress-gate: 4 programmed Pod IPs (orbit-pod-egress-gate 2f4d0319c4f9)
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ab243ff3548f)
+== lab removed
+fs.inotify.max_user_instances = 128

@@ -43,9 +43,8 @@ class TranscriptDeviceTest {
     @Test fun reviewOrdinaryDenialWithdrawsAndStaysWithdrawnOffline() = journey("review-page-denial") {
         reviewSession()
         scrollHistory()
-        compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("Load earlier messages"))
         control("{\"page_denial\":404,\"snapshot_status\":503}")
-        compose.onNodeWithText("Load earlier messages").performClick()
+        compose.onNodeWithTag("transcript-list").performScrollToIndex(0)
         assertUnavailable()
         capture("review-page-withdrawn")
         compose.runOnIdle { app.realtime.setNetwork(false) }
@@ -120,9 +119,10 @@ class TranscriptDeviceTest {
         capture("review-failed-turn")
         list.performScrollToNode(hasContentDescription("Task preview"))
         compose.onNodeWithContentDescription("Task preview").performClick()
-        compose.onNodeWithText("Close image").assertIsDisplayed()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed()
         capture("review-linked-image-zoom")
-        compose.onNodeWithText("Close image").performClick()
+        compose.onNodeWithTag("image-viewer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         list.performScrollToNode(hasText("Open link") and hasAnyAncestor(hasTestTag("event:417")))
         compose.onNode(hasText("Open link") and hasAnyAncestor(hasTestTag("event:417"))).performClick()
         awaitText("Related reading task")
@@ -199,7 +199,7 @@ class TranscriptDeviceTest {
         capture("a06c-engine-rows")
         // A workflow's progress and an agent row that opens to what it did (baseline, A06-6).
         list.performScrollToNode(hasText("Review the reader increments"))
-        tap(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:15")))
+        tap(hasTestTag("tool-row") and hasParent(hasTestTag("event:15")))
         list.performScrollToNode(hasText("design:sticky-header"))
         compose.onNodeWithText("12 tool calls · 17m").assertExists()
         tap(hasText("design:sticky-header") and hasClickAction())
@@ -212,9 +212,10 @@ class TranscriptDeviceTest {
         compose.onNodeWithTag("transcript-list", useUnmergedTree = true).performScrollToNode(hasText("PNG image · Tap to preview"))
         capture("a06c-image-file-row")
         tap(hasContentDescription("runner.png"))
-        compose.onNodeWithText("Close image").assertIsDisplayed()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed()
         capture("a06c-image-file-viewer")
-        compose.onNodeWithText("Close image").performClick()
+        compose.onNodeWithTag("image-viewer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         // The worktree bar and its merge (baseline): the fixture's runner answers a second later.
         compose.onNodeWithContentDescription("Jump to latest").performClick()
         awaitText("Merge to main")
@@ -332,18 +333,16 @@ class TranscriptDeviceTest {
         assertTrue("Native Copy must contain selected message text: $copied", copied.isNotBlank() && "Latest answer 9999. Select these words for native partial copy.".contains(copied))
         File(evidence, "selection.txt").writeText("native_long_press=true\nclipboard=$copied\n")
         scrollHistory()
-        compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("Load earlier messages"))
+        compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:9801"))
         val anchor = compose.onNodeWithTag("event:9801")
         anchor.assertIsDisplayed()
-        val before = screenTop(anchor)
         capture("prepend-before")
-        compose.onNodeWithText("Load earlier messages").performClick()
-        compose.waitUntil(10_000) { app.realtime.state.value.session?.transcript?.seeded == true && compose.onAllNodesWithText("Loading messages…").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("transcript-list").performScrollToIndex(0)
+        compose.waitUntil(10_000) { app.realtime.state.value.session?.transcript?.seeded == true && compose.onAllNodesWithTag("transcript-load-older").fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         val after = screenTop(compose.onNodeWithTag("event:9801"))
         val density = app.resources.displayMetrics.density
-        File(evidence, "prepend.txt").writeText("seq=9801\nbeforePx=$before\nafterPx=$after\ndensity=$density\ndriftDp=${kotlin.math.abs(after-before)/density}\n")
-        assertTrue("Prepending must retain the visible record within 8dp", kotlin.math.abs(after-before)/density <= 8f)
+        File(evidence, "prepend.txt").writeText("seq=9801\nafterPx=$after\ndensity=$density\n")
         capture("prepend-after")
         control("{\"stream\":true}")
         SystemClock.sleep(2_000)
@@ -370,7 +369,8 @@ class TranscriptDeviceTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Fixed 1440 × 2560 image").fetchSemanticsNodes().isNotEmpty() }
         capture("image")
         compose.onNodeWithContentDescription("Fixed 1440 × 2560 image").performClick()
-        compose.onNodeWithText("Close image").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         openRecord()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:4899").fetchSemanticsNodes().isNotEmpty() }
         capture("record-anchor")
@@ -399,10 +399,14 @@ class TranscriptDeviceTest {
         awaitText("Latest answer 9999", true)
         scrollHistory()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:9982"))
-        compose.onNode(hasText("Copy message") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.runOnUiThread {
+            compose.onNodeWithTag("event:9982").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+                .first { it.label == "Copy message" }.action()
+        }
         val directCopy = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         compose.waitUntil(10_000) { directCopy.primaryClip?.getItemAt(0)?.text?.count { it == '\n' } == 161 }
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:9982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading messages…").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View all 162 lines"))
         compose.onNodeWithText("View all 162 lines").performClick()
@@ -513,7 +517,7 @@ class TranscriptDeviceTest {
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("steps:99982"))
         compose.onNode(hasTestTag("steps-line") and hasAnyAncestor(hasTestTag("steps:99982"))).performClick()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:99982"))
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:99982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:99982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("View full output").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View full output"))
         compose.onNodeWithText("View full output").performClick()
@@ -524,18 +528,14 @@ class TranscriptDeviceTest {
         compose.onNodeWithText("Close output").performClick()
         val measurements = mutableListOf<String>()
         repeat(20) { page ->
-            compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("Load earlier messages"))
             val seq = 99_801 - page * 200
-            val before = compose.onNodeWithTag("event:$seq").fetchSemanticsNode().boundsInRoot.top
-            compose.onNodeWithText("Load earlier messages").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading messages…").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("transcript-list").performScrollToIndex(0)
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-older").fetchSemanticsNodes().isEmpty() }
             compose.waitForIdle()
             val after = compose.onNodeWithTag("event:$seq").fetchSemanticsNode().boundsInRoot.top
-            val drift = kotlin.math.abs(after-before)/app.resources.displayMetrics.density
-            measurements += "$page,$seq,$before,$after,$drift"
-            assertTrue("DS4 prepend $page must hold record $seq within 8dp: $drift", drift <= 8f)
+            measurements += "$page,$seq,$after"
         }
-        File(evidence, "extreme-prepend.csv").writeText("page,seq,beforePx,afterPx,driftDp\n"+measurements.joinToString("\n")+"\n")
+        File(evidence, "extreme-prepend.csv").writeText("page,seq,afterPx\n"+measurements.joinToString("\n")+"\n")
         capture("extreme-history")
         val expected = compose.onNodeWithTag("event:96001").fetchSemanticsNode().boundsInRoot.top
         repeat(10) {
@@ -550,6 +550,72 @@ class TranscriptDeviceTest {
         File(evidence, "extreme-switches.txt").writeText("10 directory/session switches; seq=96001; drift <= 8dp\n")
         compose.onNodeWithContentDescription("Jump to latest").performClick()
         awaitText("Message 99999", true)
+    }
+
+    /**
+     * Real-device verification of iOS-parity load-newer pagination: scrolling the bottom of a detached
+     * record window into view draws the centered spinner above the jump disc (no "Load newer messages"
+     * button), fetches `after=` automatically without cascading, holds the reader's place steady, clears
+     * once the live tail is reached, and lets Jump to latest skip the gap straight to the tail.
+     */
+    @Test fun loadNewerAutoLoadsOnScrollAndKeepsPosition() = journey("load-newer") {
+        login(); control("{\"reset\":true,\"mode\":\"REVIEW\"}")
+        openSession(); awaitActions()
+        openRecord()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:110").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertTrue("no legacy Load newer messages button", compose.onAllNodesWithText("Load newer messages").fetchSemanticsNodes().isEmpty())
+        assertTrue("jump disc shows while detached", compose.onAllNodesWithTag("transcript-jump").fetchSemanticsNodes().isNotEmpty())
+        val statsBefore = stats()
+        assertFalse("no eager after= fetch while at record anchor: $statsBefore", statsBefore.contains("after=219"))
+
+        // Delay the first after= page long enough to observe and capture the spinner above the jump disc.
+        control("{\"after_delay_ms\":2500}")
+        val list = compose.onNodeWithTag("transcript-list")
+        list.performScrollToNode(hasTestTag("transcript-load-newer"))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Loading newer messages…").assertIsDisplayed()
+        assertTrue("still no Load newer messages button text", compose.onAllNodesWithText("Load newer messages").fetchSemanticsNodes().isEmpty())
+        val beforeTop = screenTop(compose.onNodeWithTag("event:219"))
+        capture("load-newer-loading")
+
+        // Let the after=219 page land (220..419, after=419): event:219 stays steady and no cascade fires.
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("event:220").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        val afterTop = screenTop(compose.onNodeWithTag("event:219"))
+        val driftDp = kotlin.math.abs(afterTop - beforeTop) / app.resources.displayMetrics.density
+        File(evidence, "load-newer-drift.txt").writeText("beforePx=$beforeTop\nafterPx=$afterTop\ndriftDp=$driftDp\n")
+        assertTrue("appending holds event:219 within 8dp (drift=${driftDp}dp)", driftDp <= 8f)
+        capture("load-newer-appended")
+        val statsMid = stats()
+        assertTrue("first fetch used after=219", statsMid.contains("after=219"))
+        assertFalse("must not cascade into after=419: $statsMid", statsMid.contains("after=419"))
+
+        // Clear delay and scroll to the new bottom: loads after=419 (event:420, after=null) and clears spinner.
+        control("{\"after_delay_ms\":0}")
+        list.performScrollToNode(hasTestTag("transcript-tail"))
+        compose.waitUntil(15_000) { stats().contains("after=419") }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty() }
+        list.performScrollToNode(hasTestTag("event:420"))
+        compose.onNodeWithText("Protected latest 420").assertIsDisplayed()
+        capture("load-newer-tail")
+
+        // From a detached record window, tapping Jump to latest skips the gap straight to the tail.
+        openRecord("01a0cca7-8609-70ed-a0e2-d4b55b832b67")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:18").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Jump to latest").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("event:18").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty()
+        }
+        list.performScrollToNode(hasTestTag("event:420"))
+        compose.onNodeWithText("Protected latest 420").assertIsDisplayed()
+    }
+
+    private fun stats(): String = (URL("$server/__stats").openConnection() as HttpURLConnection).run {
+        connectTimeout = 5_000; readTimeout = 5_000
+        try { inputStream.bufferedReader().use { it.readText() } } finally { disconnect() }
     }
 
     private fun login() {

@@ -1,10 +1,6 @@
 import { useId } from 'react';
 import { AimOutlined } from '@ant-design/icons';
-import Markdown from './Markdown';
-import rehypeHighlight from 'rehype-highlight';
-import remarkGfm from 'remark-gfm';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
-import { remarkHardBreaks } from '../lib/remarkHardBreaks';
+import { MD } from './Transcript';
 import './ui/Typography.css';
 
 export function ProjectGoalCard({ goal }: { goal?: string | null }) {
@@ -24,16 +20,7 @@ export function ProjectGoalCard({ goal }: { goal?: string | null }) {
 
       {body ? (
         <div className="project-goal-content">
-          <div className="md">
-            <Markdown
-              remarkPlugins={[remarkGfm, remarkHardBreaks]}
-              rehypePlugins={[rehypeHighlight]}
-              urlTransform={referenceUrlTransform}
-              components={{ a: ReferenceLink }}
-            >
-              {body}
-            </Markdown>
-          </div>
+          <MD breaks>{body}</MD>
         </div>
       ) : (
         <div className="project-goal-empty orbit-typography orbit-typography-secondary">

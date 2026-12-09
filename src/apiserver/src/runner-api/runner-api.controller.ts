@@ -1,4 +1,5 @@
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from '../sessions/run-question';
 import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
@@ -6,7 +7,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -117,6 +118,7 @@ import {
   IntegrationJobResultRequest,
   IntegrationJobResultResponse,
   isUsageLimitErrorText,
+  quotaLimitModel,
   parseQuotaResetAt,
   RunFailureKind,
   runFailureIs,
@@ -322,6 +324,7 @@ import { documentsClaimFields } from '../drive/drive-switch';
 import { appendWikiChatNotes } from '../wiki/wiki-chat-notes';
 import { appendDriveChatNotes } from '../drive/drive-chat-notes';
 import { appendScheduleChangeNote } from '../schedules/schedule-change-conversation';
+import { appendSchedulePageChatNote } from '../schedules/schedule-page-chat-note';
 import {
   type TaskFailure,
   recordTaskFailure,
@@ -338,6 +341,11 @@ import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { CoordinatorFactQueueService } from '../projects/coordinator-fact-queue.service';
 import { CoordinatorEvidenceQueueService } from '../projects/coordinator-evidence-queue.service';
 import { EvidenceReviewService } from '../tasks/evidence-review.service';
+import {
+  deliverAcceptanceFailureToCreator,
+  deliverDispatchRefusalToCreator,
+  deliverRunFailureToCreator,
+} from '../tasks/task-failure-to-creator';
 import {
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   executableAcceptanceFailureReason,
@@ -459,6 +467,7 @@ import {
   withSessionReplies,
   withTaskStart,
 } from './control-plane-note';
+import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
@@ -584,6 +593,7 @@ import {
 import {
   ADMIN_ONLY_PROVIDER_ERROR,
   ADVERTISED_RUNTIMES,
+  GROK_RUNNER_UPGRADE_ERROR,
   CURSOR_RUNNER_UPGRADE_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
   PROVIDER_UNAVAILABLE_ERROR,
@@ -591,7 +601,7 @@ import {
   cursorRunnerRefusal,
   dshRuntimeUnavailable,
   runnerAdvertisesProvider,
-  runnerKnowsCursor,
+  runnerKnowsEngine,
   withProviderDeclarations,
 } from './runner-provider-support';
 import { coordinatorCreateAllowedBy } from './unstarted-project-create';
@@ -647,14 +657,18 @@ import {
   runnerPresentAt,
 } from '../runners/runner-presence';
 import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runner-resources';
-import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds } from '../runners/runner-background-holders';
+import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
   CHECK_ONLY_REFUSED_MESSAGE,
   checkOnlyRefusesApproval,
   scheduleRunDeniesApproval,
+  conditionRunApproval,
+  conditionRunDiagnosticCommands,
+  conditionRunShellCommand,
   checkOnlyRuleCoversApproval,
   runAccessLevel,
+  runTrigger,
   scheduleRunAgentFields,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
@@ -784,6 +798,10 @@ const INGEST_SESSION_SELECT = {
   // The line an account-pool member switch owes the transcript, taken by the first
   // engine start a batch carries (QueueService.resolvePoolMember writes it).
   poolSwitchNotice: true,
+  // What a turn's error event is read against when its runner sent no code (markFreeModelFailures).
+  engine: true,
+  provider: true,
+  model: true,
 } satisfies Prisma.SessionSelect;
 type IngestSessionRow = Prisma.SessionGetPayload<{ select: typeof INGEST_SESSION_SELECT }>;
 /** What one batch's ingest committed, and what is announced of it after the commit (announceIngest). */
@@ -1081,6 +1099,8 @@ interface HandedTurn {
   senderClient: string | null;
   /** A Drive chat's folder and selection, as ids (migration 1680): what `appendDriveChatNotes` reads. */
   driveContext: unknown;
+  /** A Scheduled page chat's workspace filter and selected schedule, as ids (migration 2248): what `appendSchedulePageChatNote` reads. */
+  scheduleContext: unknown;
 }
 // How many times one message may be handed to an engine with nothing under it answering before the
 // control plane stops putting it back on the queue at once. A message that deserves another delivery
@@ -1374,6 +1394,7 @@ async function assertDeclaredLeaseSupport(
   const engine = await sessionEngine(tx, session);
   const upgradeError = engine === AgentProvider.DSH
     ? DSH_RUNNER_UPGRADE_ERROR
+    : engine === AgentProvider.GROK ? GROK_RUNNER_UPGRADE_ERROR
     : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR : null;
   if (!engine || !upgradeError) return null;
   if (!runnerAdvertisesProvider(providerHeader, engine) || !await persistedProviderSupport(tx, runnerId, engine)) {
@@ -1381,6 +1402,8 @@ async function assertDeclaredLeaseSupport(
   }
   if (engine === AgentProvider.DSH) {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_dsh', '1', true)`;
+  } else if (engine === AgentProvider.GROK) {
+    await tx.$executeRaw`SELECT set_config('orbit.runner_supports_grok', '1', true)`;
   } else {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_cursor', '1', true)`;
   }
@@ -1838,6 +1861,15 @@ export class RunnerApiController {
     this.files = files ?? new FilesService(prisma);
   }
 
+  /**
+   * Agent-First Landing Phase 1 (§7.2): candidate state machine & POLICY_GATE / LANDING_VERIFIER
+   * end hooks. Property-injected so `RunnerApiController.length` and the trailing `managedRuntime` /
+   * `sandboxGate` constructor indices remain stable for positional unit fixtures.
+   */
+  @Optional()
+  @Inject(LandingCandidateService)
+  private readonly landingCandidates?: LandingCandidateService;
+
   private readonly files: FilesService;
 
   /** `orbit register` — exchange a one-time enrollment token for a runner credential. */
@@ -1948,9 +1980,22 @@ export class RunnerApiController {
    * whether its account refused it at admission and, within the bound, dispatches the task again. Never awaited by the
    * runner's request, and never in its way: a failure is logged.
    */
-  private replaceRefusedRun(sessionId: string): void {
-    void this.tasks?.replaceRefusedRun(sessionId).catch((error) =>
-      this.logger.warn(`refused run ${sessionId} not replaced: ${(error as Error)?.message ?? error}`));
+  private replaceRefusedRun(sessionId: string, notifyTaskId?: string | null): void {
+    const replace = this.tasks?.replaceRefusedRun(sessionId);
+    if (!replace) return;
+    void replace
+      .catch((error) => {
+        this.logger.warn(`refused run ${sessionId} not replaced: ${(error as Error)?.message ?? error}`);
+        return null;
+      })
+      .then(async (answer) => {
+        if (answer?.ok || !notifyTaskId || !this.sessions) return;
+        await deliverRunFailureToCreator(this.prisma, this.sessions, notifyTaskId, sessionId)
+          .catch((error) => this.logger.warn(
+            `task failure of ${notifyTaskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      });
   }
 
   /** Insert a device session, regenerating the short code on the rare collision. */
@@ -2207,6 +2252,7 @@ export class RunnerApiController {
         planUsageDigest: digests.facts.planUsage ?? null,
         resources: sanitizeRunnerResources(dto?.resources),
         backgroundJobSessionIds: sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
       });
     } catch (error) {
       // Nothing recorded this beat: the reaper must not read the silence it leaves as the runner's.
@@ -2538,6 +2584,7 @@ export class RunnerApiController {
         gatewayId: link?.gatewayId ?? null,
         linkState: link ? 'LINK' : 'HTTP',
         backgroundJobSessionIds,
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
         at: beatAt,
       }).catch(beatLost);
       await this.recordExecuting(runner.id, heartbeatLeaseOwner, dto);
@@ -2990,7 +3037,7 @@ export class RunnerApiController {
         }
       }
       artifactRequests = await this.realtime.drainArtifactRequests(runner.id);
-      loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link);
+      loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link, providerHeader);
       const removeRequest = await this.drainAccountRemoveRequest(runner.id);
       // Codex rides the field a control plane older than accounts-per-engine reads; every other
       // engine names itself. An old runner handed the generic field would remove a path under its
@@ -3118,7 +3165,7 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
-    // Run now can use spare permits within the managed memory or recovery ceiling.
+    // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
@@ -3129,9 +3176,7 @@ export class RunnerApiController {
       // its shape.
       ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
       maxConcurrent,
-      burstConcurrent: managedCeiling === undefined
-        ? updated.burstConcurrent
-        : Math.min(updated.burstConcurrent, Math.max(0, managedCeiling - maxConcurrent)),
+      burstConcurrent: managedCeiling === undefined ? RUNNER_BURST_UNBOUNDED : Math.max(0, managedCeiling - maxConcurrent),
       minFreeDiskMb: managedStorage ? managedStorage.minFreeDiskMb : updated.minFreeDiskMb,
       mergeRequests,
       commitRequests,
@@ -3355,6 +3400,9 @@ export class RunnerApiController {
       mergeReceipts: this.mergeReceipts,
       openItems: this.openItems,
       push: this.push,
+      landingCandidates: this.landingCandidates,
+      tasks: this.tasks,
+      realtime: this.realtime,
     }, after, openItemId);
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).
@@ -3863,7 +3911,7 @@ export class RunnerApiController {
    * still in flight past that window has no process behind it and would block the next attempt.
    *
    * Cursor CLI's install is judged again on the runner as this heartbeat has just described it
-   * (runnerKnowsCursor), which the start (RunnersService.startInstall) could only check against the
+   * (runnerKnowsEngine), which the start (RunnersService.startInstall) could only check against the
    * last one: a process that does not know Cursor CLI is never handed it, and the install is settled
    * as failed with the words that say to update it rather than left to time out.
    */
@@ -3901,11 +3949,11 @@ export class RunnerApiController {
     // An update names no engine — it does every CLI already on the machine, like the engine-update loop.
     if (update) return { attempt: r.installAt?.toISOString() ?? '', mode: 'update' };
     if (!isInstallEngine(r.installEngine)) return undefined;
-    if (r.installEngine === 'cursor' && !runnerKnowsCursor(r)) {
+    if ((r.installEngine === 'grok' || r.installEngine === 'cursor') && !runnerKnowsEngine(r, r.installEngine)) {
       // On the install this read, so one started since is never the one settled.
       await this.prisma.runner.updateMany({
-        where: { id: runnerId, installStatus: 'pending', installEngine: 'cursor', installAt: r.installAt },
-        data: { installStatus: 'failed', installMessage: CURSOR_RUNNER_UPGRADE_ERROR },
+        where: { id: runnerId, installStatus: 'pending', installEngine: r.installEngine, installAt: r.installAt },
+        data: { installStatus: 'failed', installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR },
       });
       return undefined;
     }
@@ -3958,6 +4006,7 @@ export class RunnerApiController {
     osHeader?: string,
     /** Whether the link gateway forwarded the beat, which may reach any apiserver process. */
     overLink = false,
+    providerHeader?: string,
   ): Promise<LoginCommand | undefined> {
     const r = await this.prisma.runner.findUnique({
       where: { id: runnerId },
@@ -4003,6 +4052,7 @@ export class RunnerApiController {
     }
     // NULL predates the relay driving anything but claude.
     const engine = (r.loginEngine as LoginCommand['engine']) ?? 'claude';
+    if (engine === 'grok' && !runnerAdvertisesProvider(providerHeader, AgentProvider.GROK)) return undefined;
     if (r.loginStatus === 'pending') {
       const account = r.loginAccount ?? undefined;
       const accountName = r.loginAccountName ?? undefined;
@@ -4402,8 +4452,9 @@ export class RunnerApiController {
       return { ok: true, applied: count > 0 };
     }
     if (!this.sessions) throw new HttpException('sessions are not available', 503);
+    const defaultMoved = body.now ? Boolean(body.now.accountAccountUuid) : true;
     const applied = await this.sessions.applyClaudeAccountSwap(
-      runner.id, body.account, attempt, formerDefaultEmail(body.now?.accountEmail),
+      runner.id, body.account, attempt, formerDefaultEmail(body.now?.accountEmail), defaultMoved,
     );
     if (applied) {
       this.queue.notifySessionQueued(runner.id);
@@ -4602,6 +4653,12 @@ export class RunnerApiController {
     ) {
       supportedProviders.splice(supportedProviders.indexOf(AgentProvider.CURSOR), 1);
     }
+    if (
+      supportedProviders.includes(AgentProvider.GROK) &&
+      !(await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK))
+    ) {
+      supportedProviders.splice(supportedProviders.indexOf(AgentProvider.GROK), 1);
+    }
     // Declared but not startable on this machine (not installed, or a platform or version the
     // runner rejects). The declaration stays as sent; the queue holds the dsh rows instead, and
     // they wait with that notice until a heartbeat reports the CLI ready, rather than failing.
@@ -4733,7 +4790,7 @@ export class RunnerApiController {
         // not start re-asking about calls this workspace already approved permanently.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
-        scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+        scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
             codeless: true,
@@ -4767,6 +4824,8 @@ export class RunnerApiController {
     const hasMore = neededPage ? neededPage !== needed : sessions !== read;
     const supportsDsh = runnerAdvertisesProvider(providerHeader, AgentProvider.DSH)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.DSH);
+    const supportsGrok = runnerAdvertisesProvider(providerHeader, AgentProvider.GROK)
+      && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
@@ -4777,6 +4836,7 @@ export class RunnerApiController {
     for (const { provider, upgradeError } of ADVERTISED_RUNTIMES) {
       if (
         provider === AgentProvider.DSH ? supportsDsh
+          : provider === AgentProvider.GROK ? supportsGrok
           : provider === AgentProvider.CURSOR ? supportsCursor
             : runnerAdvertisesProvider(providerHeader, provider)
       ) continue;
@@ -4965,7 +5025,7 @@ export class RunnerApiController {
       if (!runtime) continue;
       // As the claim hands it (QueueService.buildSession, claim-permission-mode.ts): the mode asked for but for the
       // substitutions that are not predictions, each logged and recorded. The root check is this runner's own report.
-      const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot);
+      const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot, runTrigger(s.scheduleRun));
       const handedPermissionMode = claimedMode.mode;
       if (claimedMode.substitution) {
         this.logger.log(claimPermissionModeLogLine({
@@ -4996,6 +5056,7 @@ export class RunnerApiController {
           provider,
           workspace?.permissionRules ?? [],
           runner.capabilities,
+          runTrigger(s.scheduleRun),
         ),
         disallowedTools: scheduleRunDisallowedTools(
           (workspace?.disallowedTools as string[] | null) ?? [],
@@ -5003,7 +5064,7 @@ export class RunnerApiController {
           provider,
         ),
         // A CHECK_ONLY run's Plan runs Codex in its read-only sandbox (design §6.2); absent for every other session.
-        ...scheduleRunAgentFields(runAccessLevel(s.scheduleRun)),
+        ...scheduleRunAgentFields(runAccessLevel(s.scheduleRun), runTrigger(s.scheduleRun)),
         permissionMode: handedPermissionMode,
         // Whether the fast lane is actually on. Policed HERE rather than where it was picked,
         // for the same reason an OpenCode variant is: the constraint is about the model this
@@ -5668,6 +5729,7 @@ export class RunnerApiController {
       preflight &&
       preflightEngine !== AgentProvider.DSH &&
       preflightEngine !== AgentProvider.CURSOR &&
+      preflightEngine !== AgentProvider.GROK &&
       isHeld(preflight) &&
       preflight.inboxLeaseOwner === leaseOwner &&
       preflight.inboxLeaseGeneration === generation
@@ -6058,7 +6120,7 @@ export class RunnerApiController {
   @Post('sessions/:id/attachments')
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadAttachment(
     @CurrentRunner() runner: { id: string },
@@ -6083,7 +6145,7 @@ export class RunnerApiController {
   @KeepsPublicIdTwin()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadFile(
     @CurrentRunner() runner: { id: string },
@@ -6328,7 +6390,8 @@ export class RunnerApiController {
                    "by_person" AS "byPerson",
                    "wiki_context" AS "wikiContext",
                    "sender_client" AS "senderClient",
-                   "drive_context" AS "driveContext"
+                   "drive_context" AS "driveContext",
+                   "schedule_context" AS "scheduleContext"
             FROM "conversation_turn" turn
             WHERE turn.id = ${owned[0].inboxRequestTurnId}::uuid
               AND turn."session_id" = ${sessionId}::uuid
@@ -6597,7 +6660,8 @@ export class RunnerApiController {
                   "by_person" AS "byPerson",
                   "wiki_context" AS "wikiContext",
                   "sender_client" AS "senderClient",
-                  "drive_context" AS "driveContext"
+                  "drive_context" AS "driveContext",
+                   "schedule_context" AS "scheduleContext"
       `;
       if (rows.length === 0) return null;
       const t = rows[0];
@@ -6627,11 +6691,11 @@ export class RunnerApiController {
             titleBeforeProjectManagement: true,
             coordinatorContextEpoch: true,
             coordinatorContextAckKey: true,
-            // The switch picks which instruction text is delivered, and so is part of the context
-            // key — read here and in turnComplete alike, so both sides compute the same key. So does
-            // the project owner's smart model selection (common/model-routing-switch.ts).
+            // The project owner's smart model selection (common/model-routing-switch.ts) picks which
+            // instruction text is delivered, and so is part of the context key — read here and in
+            // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, coordinatorEnabled: true, owner: { select: { preferences: true } } },
+              select: { id: true, owner: { select: { preferences: true } } },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -6643,6 +6707,8 @@ export class RunnerApiController {
             taskId: true,
             // A schedule's change conversation names its schedule on every message (appendScheduleChangeNote).
             changeScheduleId: true,
+            // A Scheduled page chat's messages carry `<orbit_schedules>` (appendSchedulePageChatNote).
+            scheduleChatAt: true,
           },
         });
         // A message turn that already produced runtime output is a lease re-delivery.
@@ -6780,6 +6846,15 @@ export class RunnerApiController {
               content,
             );
           }
+          // A Scheduled page chat's message: `<orbit_schedules>` with the counts and the page's view (scheduled-chat-design.md
+          // §4.2), after the person's words. Not on a steer, which joins a turn that already has it.
+          if (t.kind === 'message' && sessionContext?.scheduleChatAt) {
+            content = await appendSchedulePageChatNote(
+              tx,
+              { ownerId: sessionContext.ownerId, context: t.scheduleContext },
+              content,
+            );
+          }
           // Another Orbit session's message says so, in a block after its words (session-message.ts,
           // contract §2.2): without it the recipient reads another agent as the account owner. After
           // the words and never before them, so the echo still opens with what the sender wrote and
@@ -6888,13 +6963,12 @@ export class RunnerApiController {
               modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
-            const { id: projectId, coordinatorEnabled, owner } = sessionContext.coordinatorForProject;
+            const { id: projectId, owner } = sessionContext.coordinatorForProject;
             const modelRouting = modelRoutingEnabled(owner);
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
-              coordinatorEnabled,
               modelRouting,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
@@ -6902,14 +6976,14 @@ export class RunnerApiController {
               // opening. Stamp it for acknowledgement without appending a second copy. A resumed
               // delivery is not treated as that opening: its content is a continuation nudge and
               // the replacement engine must receive the standing context again. Nor is an opening
-              // rendered before the Automatic switch flipped: it is not the text this key names.
+              // rendered with other instructions: it is not the text this key names.
               const openingAlreadyPresent =
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, coordinatorEnabled, modelRouting);
+                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting);
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, coordinatorEnabled, modelRouting);
+                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting);
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -7112,22 +7186,31 @@ export class RunnerApiController {
     if (existing) return { id: existing.id, status: existing.status as ApprovalStatus };
     // A scheduled CHECK_ONLY run on Claude Code may ask only about a shell command (schedule-access.ts): anything
     // else it asks about is answered DENY here and never becomes a card, a Waiting on you item or a push.
-    const accessLevel = await this.scheduledRunLevel(session);
+    const { accessLevel, conditionRun } = await this.scheduledRunFacts(session);
     const checkOnly = accessLevel === 'CHECK_ONLY';
     const deniedByLevel = !!accessLevel && scheduleRunDeniesApproval(
       accessLevel, await sessionEngine(this.prisma, session), stripNul(dto.toolName), dto.input,
     );
-    const refused = deniedByLevel || checkOnly && checkOnlyRefusesApproval('CHECK_ONLY', await sessionEngine(this.prisma, session), stripNul(dto.toolName), stripNul(dto.backgroundJobId ?? ''));
+    const levelRefused = deniedByLevel || checkOnly && checkOnlyRefusesApproval('CHECK_ONLY', await sessionEngine(this.prisma, session), stripNul(dto.toolName), stripNul(dto.backgroundJobId ?? ''));
+    // A run its schedule's condition started raises no card at all (docs/condition-triggers-design.md §7): after the
+    // level's denials, which no list names back in, one of the owner's diagnostic commands is allowed and anything
+    // else refused at once. The workspace's Always-allow rules are not read for it, so they never widen such a run.
+    const conditionAnswer = conditionRun && !levelRefused
+      ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
+      : null;
+    const refused = levelRefused || conditionAnswer?.status === 'DENIED';
     // A call this workspace has permanently allowed is answered here instead of waking a human
     // to re-answer a settled question. Recorded as a decided approval with no decider, which is
     // what makes an automatic allow tellable from a human one afterwards.
-    const autoAllowed = existing || refused ? false : await this.standingGrantCovers(session, dto, checkOnly);
+    const autoAllowed = existing || refused || conditionRun ? false : await this.standingGrantCovers(session, dto, checkOnly);
     // The same shape for a coordinator's task creates in its own project when nobody has started it
-    // (the start card reviews them) or its Automatic is on (the coordinator decides them): none of
+    // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = autoAllowed
+    const allowedMessage = conditionAnswer?.status === 'ALLOWED'
+      ? conditionAnswer.message
+      : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
-      : existing || refused
+      : existing || refused || conditionRun
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
           // And any session's first few creates (`session-create-allowance.ts`).
@@ -7175,7 +7258,9 @@ export class RunnerApiController {
       ...(allowedMessage
         ? { status: 'ALLOWED', decidedAt: new Date(), message: allowedMessage }
         : {}),
-      ...(refused ? { status: 'DENIED', decidedAt: new Date(), message: deniedByLevel && !checkOnly
+      ...(refused ? { status: 'DENIED', decidedAt: new Date(), message: conditionAnswer?.status === 'DENIED'
+        ? conditionAnswer.message
+        : deniedByLevel && !checkOnly
         ? 'Not run: this tool or command is denied by the scheduled run’s access level.'
         : CHECK_ONLY_REFUSED_MESSAGE } : {}),
     };
@@ -7221,6 +7306,16 @@ export class RunnerApiController {
     const approval = existing ?? routed ?? await this.prisma.approval.create({
       data: { ...approvalData, coordinatorFallback: fallback },
     });
+    // The run record says what a condition run was refused (§7): the command, or the tool's name. Once per approval,
+    // since a retry of the same toolUseId returned above with the row this call created.
+    if (!existing && refused && conditionRun) {
+      // The command as the door read it (conditionRunShellCommand), or the tool's name.
+      const what = stripNul(conditionRunShellCommand(stripNul(dto.toolName), dto.input) ?? stripNul(dto.toolName));
+      await this.prisma.scheduleRun.updateMany({
+        where: { id: conditionRun.runId },
+        data: { refusedCommands: { push: what.slice(0, 2000) } },
+      });
+    }
 
     if (held) this.realtime.publishSessionUpdated(sessionId);
     // An already-answered approval raises no card and buzzes no phone: not interrupting is the
@@ -7320,18 +7415,31 @@ export class RunnerApiController {
     }
   }
 
-  /** The level this session's scheduled run started with, even if its schedule has since changed. */
-  private async scheduledRunLevel(
+  /**
+   * The level this session's scheduled run started with, even if its schedule has since changed; and, for a run its
+   * schedule's condition started, the diagnostic commands it may run with no card (conditionRunDiagnosticCommands).
+   */
+  private async scheduledRunFacts(
     session: SessionEngineFacts & { scheduleRunId: string | null },
-  ): Promise<ReturnType<typeof runAccessLevel>> {
-    if (!session.scheduleRunId) return null;
+  ): Promise<{ accessLevel: ReturnType<typeof runAccessLevel>; conditionRun: { runId: string; commands: string[] } | null }> {
+    if (!session.scheduleRunId) return { accessLevel: null, conditionRun: null };
     // The level the run started with, not the schedule's now: moving the schedule to OPEN_PR, or deleting it, mid-run
     // does not open this check to cards for other tools (runAccessLevel).
     const run = await this.prisma.scheduleRun.findUnique({
       where: { id: session.scheduleRunId },
-      select: { accessLevel: true, schedule: { select: { accessLevel: true } } },
+      select: {
+        id: true,
+        trigger: true,
+        accessLevel: true,
+        schedule: { select: { accessLevel: true, rule: true, envelopeDiagnosticCommands: true } },
+      },
     });
-    return runAccessLevel(run);
+    return {
+      accessLevel: runAccessLevel(run),
+      conditionRun: run?.trigger === 'CONDITION'
+        ? { runId: run.id, commands: conditionRunDiagnosticCommands(run.schedule) }
+        : null,
+    };
   }
 
   /** The MCP tool name a single create asks under — the card this controller enriches with a preview. */
@@ -7813,7 +7921,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, coordinatorEnabled: true, owner: { select: { preferences: true } } },
+            select: { id: true, owner: { select: { preferences: true } } },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -7840,10 +7948,12 @@ export class RunnerApiController {
           poolKeyId: true,
           poolCodexAccountId: true,
           model: true,
-          // Which of the runner's Codex, Kimi or Cursor CLI accounts a turn its usage limit ended ran on,
+          // Which of the runner's Codex, Antigravity, Kimi or Cursor CLI accounts a turn its usage limit ended ran on,
           // and whether it was picked by hand — see `usageLimit` below.
           codexAccount: true,
           codexAccountPinned: true,
+          antigravityAccount: true,
+          antigravityAccountPinned: true,
           kimiAccount: true,
           kimiAccountPinned: true,
           cursorAccount: true,
@@ -7890,16 +8000,14 @@ export class RunnerApiController {
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
       // acknowledgement. Recompute from current state under the Session lock: a late completion
-      // from an old process, a pre-compaction turn, a re-bound project, an older instruction
-      // body or one rendered before the Automatic switch flipped cannot acknowledge the context
-      // needed now.
+      // from an old process, a pre-compaction turn, a re-bound project or an older instruction
+      // body cannot acknowledge the context needed now.
       const expectedCoordinatorContextKey =
         current.coordinatorForProject && current.inboxLeaseGeneration
           ? buildCoordinatorDeliveryContextKey(
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              current.coordinatorForProject.coordinatorEnabled,
               modelRoutingEnabled(current.coordinatorForProject.owner),
             )
           : null;
@@ -8394,17 +8502,26 @@ export class RunnerApiController {
         && (recordedEngine(current.engine) ?? current.provider) === current.provider;
       const usageLimitEngine = runsOnLogin && current.provider === AgentProvider.CODEX
         ? 'codex' as const
-        : runsOnLogin && current.provider === AgentProvider.KIMI
-          ? 'kimi' as const
-          : runsOnLogin && current.provider === AgentProvider.CURSOR ? 'cursor' as const : null;
-      const usageLimit =
+        : runsOnLogin && current.provider === AgentProvider.ANTIGRAVITY
+          ? 'antigravity' as const
+          : runsOnLogin && current.provider === AgentProvider.KIMI
+            ? 'kimi' as const
+            : runsOnLogin && current.provider === AgentProvider.CURSOR ? 'cursor' as const : null;
+      const isUsageLimitFailure =
         failSession
         && completedTurn?.kind === 'message'
         && current.retryAt == null
-        && usageLimitEngine
-        && runFailureIs({ failureKind: dto.failure?.kind, error: failureText }, [RunFailureKind.USAGE_LIMIT])
-          ? await this.usageLimitRetry(tx, runner.id, usageLimitEngine, current, failureText!)
-          : null;
+        && runFailureIs({ failureKind: dto.failure?.kind, error: failureText }, [RunFailureKind.USAGE_LIMIT]);
+      const usageLimit: { retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null = isUsageLimitFailure
+        ? usageLimitEngine
+          ? await this.usageLimitRetry(tx, runner.id, usageLimitEngine, current, failureText!, dto.failure?.until)
+          : !keyRetryAt
+            ? await (async () => {
+                const retryAt = await this.quotaRetryAt(tx, runner.id, current, failureText!, null, null, dto.failure?.until);
+                return retryAt ? { retryAt } : null;
+              })()
+            : null
+        : null;
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
@@ -8450,6 +8567,14 @@ export class RunnerApiController {
       }
       let acceptanceTaskChanged = false;
       let acceptanceTaskCompleted = false;
+      let acceptanceFailed = false;
+      let acceptanceUnavailable: {
+        turnId: string;
+        runSessionId: string;
+        command: string;
+        expectedExitCode: number;
+        reason: string;
+      } | null = null;
       let acceptanceFailureReason: string | null = null;
       let acceptanceFailure: TaskFailure | null = null;
       // The whole EXECUTABLE decision, restored on 2026-09-03 at the account owner's direction:
@@ -8508,6 +8633,7 @@ export class RunnerApiController {
           acceptanceTaskCompleted = derivedStatus === TaskStatus.DONE;
           if (derivedStatus === TaskStatus.FAILED) {
             failSession = true;
+            acceptanceFailed = true;
             // The one place the two numbers are written down, and it is the session's own run
             // outcome rather than a record about the task. Diagnosis is reading the session.
             acceptanceFailureReason =
@@ -8538,13 +8664,22 @@ export class RunnerApiController {
         acceptanceFailureReason = dto.status === RunStatus.FAILED
           ? (dto.result || 'acceptance command did not return a comparable result')
           : 'acceptance command result no longer matches the current declaration';
+        const unavailableCommand = completedTurn?.content ?? lockedAcceptanceTask?.acceptanceCommand ?? '(unknown command)';
+        const unavailableExpected = lockedAcceptanceTask?.acceptanceExpectedExitCode
+          ?? queuedAcceptanceExpectedExitCode
+          ?? 0;
+        acceptanceUnavailable = {
+          turnId: dto.turnId,
+          runSessionId: sessionId,
+          command: unavailableCommand,
+          expectedExitCode: unavailableExpected,
+          reason: acceptanceFailureReason,
+        };
         await postExecutableAcceptanceUnavailableComment(
           tx,
           current.taskId!,
-          completedTurn?.content ?? lockedAcceptanceTask?.acceptanceCommand ?? '(unknown command)',
-          lockedAcceptanceTask?.acceptanceExpectedExitCode
-            ?? queuedAcceptanceExpectedExitCode
-            ?? 0,
+          unavailableCommand,
+          unavailableExpected,
           acceptanceFailureReason,
         );
       }
@@ -9127,6 +9262,8 @@ export class RunnerApiController {
         taskId: current.taskId,
         taskOwnerId: current.ownerId,
         taskCompleted: acceptanceTaskCompleted,
+        acceptanceFailed,
+        acceptanceUnavailable,
         requestsClosed: [...stoppedRequestsClosed, ...requestsClosed],
         reviewToDeliver,
         reviewsAbandoned,
@@ -9182,13 +9319,17 @@ export class RunnerApiController {
         turnCompleted: !finalized.failSession,
         until: dto.failure?.until ?? null,
       });
-      // A task run its account refused at admission is replaced at once (§7.3), off the response path: the runner is
-      // blocked on this reply, and the replacement is a whole dispatch.
-      if (finalized.failSession === true) this.replaceRefusedRun(sessionId);
     }
     if (finalized.applied && !finalized.steer && this.coordinatorHandoffs) {
       void this.coordinatorHandoffs.afterTurn(sessionId, dto.turnId, dto.status).catch((error) => this.logger.warn(
         `coordinator handoff after turn ${dto.turnId} of ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
+    }
+    if (finalized.applied && !finalized.steer && this.landingCandidates) {
+      const reason = 'failSession' in finalized && finalized.failSession ? 'CRASH' : 'NO_TOOL_CALL';
+      void this.landingCandidates.handleSessionEnded(sessionId, reason).catch((error) => this.logger.warn(
+        `landing candidate afterTurn for ${sessionId} failed: `
         + `${error instanceof Error ? error.message : error}`,
       ));
     }
@@ -9264,6 +9405,7 @@ export class RunnerApiController {
         this.logger.warn(`dependents of task ${finalized.taskId} not dispatched after its work settled: ${
           error instanceof Error ? error.message : error}`));
     }
+    let deferredToReplacement = false;
     if (
       finalized.applied
       && !finalized.steer
@@ -9279,9 +9421,46 @@ export class RunnerApiController {
       // The exception item that same transaction opened, handed to whoever is responsible for it
       // (contract §4.4 X-D4 1).
       await this.openItems?.deliverForTasks([finalized.taskId]);
+      // Outside a project there is no coordinator item: hand the failure to the session that created the task.
+      if (this.sessions) {
+        if ('acceptanceFailed' in finalized && finalized.acceptanceFailed) {
+          await deliverAcceptanceFailureToCreator(this.prisma, this.sessions, finalized.taskId)
+            .catch((error) => this.logger.warn(
+              `acceptance failure of task ${finalized.taskId} not handed to its creating session: `
+              + `${error instanceof Error ? error.message : error}`,
+            ));
+        } else if ('acceptanceUnavailable' in finalized && finalized.acceptanceUnavailable) {
+          await deliverAcceptanceFailureToCreator(this.prisma, this.sessions, finalized.taskId, {
+            unavailable: finalized.acceptanceUnavailable,
+          }).catch((error) => this.logger.warn(
+            `unavailable acceptance of task ${finalized.taskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+        } else if (!finalized.retryAt && !('releaseOwed' in finalized && finalized.releaseOwed)) {
+          const delivered = await deliverRunFailureToCreator(
+            this.prisma, this.sessions, finalized.taskId, sessionId, { deferToReplacement: Boolean(this.tasks) },
+          ).catch((error) => {
+            this.logger.warn(
+              `task failure of ${finalized.taskId} not handed to its creating session: `
+              + `${error instanceof Error ? error.message : error}`,
+            );
+            return 'SKIPPED' as const;
+          });
+          deferredToReplacement = delivered === 'DEFERRED';
+        }
+      }
       // §12.5 W7: a failed landing this session held, handed back by the finish its failed turn wrote (TURN_FAILED);
       // a MAIN line's item names no task, so the task's delivery above does not find it.
       await this.openItems?.offerLandingFixesTo(sessionId);
+    }
+    // A task run its account refused at admission is replaced at once (§7.3), off the response path: the runner is
+    // blocked on this reply, and the replacement is a whole dispatch. When creator delivery was deferred for a
+    // replacement candidate, notify the creator only if the replacement did not start.
+    if (finalized.applied && !finalized.steer && 'failSession' in finalized && finalized.failSession === true) {
+      this.replaceRefusedRun(
+        sessionId,
+        deferredToReplacement && 'taskId' in finalized ? finalized.taskId : null,
+      );
     }
     // TURN_END events are flushed before /turn-complete, so their control summary can still see
     // RUNNING. Publish the committed row for every applied non-steer completion; task-bound
@@ -10041,7 +10220,7 @@ export class RunnerApiController {
         e.payload = withConfirmationReviewRequest(e.payload, cards?.confirmationReviewRequest ?? null);
         e.payload = withConfirmationReturn(e.payload, cards?.confirmationReturn ?? null);
         e.payload = withConfirmationAnswers(e.payload, cards?.confirmationAnswers ?? null);
-        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'sessionOpening'] as const) {
+        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun'] as const) {
           e.payload = withTurnCard(e.payload, field, cards?.[field] ?? null);
         }
         e.payload = withSessionMessage(e.payload, cards?.sessionMessage ?? null);
@@ -10057,7 +10236,21 @@ export class RunnerApiController {
           e.payload,
           sentTurn ? sentFromOf(sentTurn, cards?.sessionMessage, cards?.externalSender) : null,
         );
+        // That Orbit wrote the turn (orbit-message.ts `orbitMessageOf`), as the queue says it while the
+        // turn waits (`authoredByOrbit`): a client draws it as Orbit's line rather than the reader's
+        // bubble when no card or line of its own knows it. Only the turn's key says so: whatever a
+        // runner put under the key is dropped.
+        delete e.payload.authoredByOrbit;
+        if (
+          typeof e.payload.text === 'string'
+          && sentTurn
+          && orbitMessageOf(sentTurn, cards, { id: sessionId, promptByOrbit: session.promptByOrbit })
+        ) {
+          e.payload.authoredByOrbit = true;
+        }
       }
+      // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
+      markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
       // event from a process holding the new member's key. It rides on the runner's own event
       // because the runner numbers this session's events: a row written here would take the seq its
@@ -10956,7 +11149,7 @@ export class RunnerApiController {
       // A completed or trashed session is out of the auto-retry sweep: an arm written now could never fire.
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       const quotaRetryAt = filed ? null : quotaSpent
-        ? await this.quotaRetryAt(tx, runner.id, current, dto.error!, workspace)
+        ? await this.quotaRetryAt(tx, runner.id, current, dto.error!, workspace, null, dto.failure?.until)
         : keyRetryAt
           ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
           : null;
@@ -11274,8 +11467,30 @@ export class RunnerApiController {
     const releasedFailed = 'releasedFailed' in outcome && outcome.releasedFailed === true;
     await this.accountHealth?.afterRunEnd(sessionId, { failed: releasedFailed, until: dto.failure?.until ?? null });
     // A task run its account refused at admission is replaced at once (§7.3), off the response path: here once the
-    // release has freed the task, which a failed turn's report may not have yet.
-    if (releasedFailed) this.replaceRefusedRun(sessionId);
+    // release has freed the task, which a failed turn's report may not have yet. Outside a project, hand a genuine
+    // run failure to the creating session (independent of whether the task was IN_PROGRESS / reclaimed), deferring
+    // only while a replacement dispatch is attempted.
+    let deferredToReplacement = false;
+    const finalizeDispatchRefused = 'dispatchRefused' in outcome && outcome.dispatchRefused === true;
+    if (releasedFailed && !outcome.retryAt && !finalizeDispatchRefused && outcome.taskId && this.sessions) {
+      const delivered = await deliverRunFailureToCreator(
+        this.prisma, this.sessions, outcome.taskId, sessionId, { deferToReplacement: Boolean(this.tasks) },
+      ).catch((error) => {
+        this.logger.warn(
+          `task failure of ${outcome.taskId} not handed to its creating session: `
+          + `${error instanceof Error ? error.message : error}`,
+        );
+        return 'SKIPPED' as const;
+      });
+      deferredToReplacement = delivered === 'DEFERRED';
+    }
+    if (releasedFailed) this.replaceRefusedRun(sessionId, deferredToReplacement ? outcome.taskId : null);
+    if (this.landingCandidates) {
+      void this.landingCandidates.handleSessionEnded(sessionId, 'CRASH').catch((error) => this.logger.warn(
+        `landing candidate finalize hook for ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
+    }
     // The one-shot wakeups this finalize dropped with its FAILED session, no retry armed: their owner is
     // told, once, now that the drop has committed (contract §4).
     signalDrainedWakeups(this.push, this.logger, outcome.droppedWakeups ?? []);
@@ -11318,7 +11533,15 @@ export class RunnerApiController {
     // because nothing else about a start that never became a run would tell anybody.
     if ('dispatchRefused' in outcome && outcome.dispatchRefused && outcome.taskId) {
       if (!outcome.taskReclaimed) this.realtime.publishTaskChanged(sessionId, outcome.taskId);
-      await this.tasks?.deliverDispatchRefusalAfterCommit(outcome.taskId);
+      if (this.tasks) {
+        await this.tasks.deliverDispatchRefusalAfterCommit(outcome.taskId);
+      } else if (this.sessions) {
+        await deliverDispatchRefusalToCreator(this.prisma, this.sessions, outcome.taskId)
+          .catch((error) => this.logger.warn(
+            `dispatch-refusal creator delivery for ${outcome.taskId} failed: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      }
     }
     // §12.5 W6: a failed landing handed to this work session while it was on its way to its DONE's end
     // is delivered now that the end is over — the landing-fix turn revives it. Nothing for any other.
@@ -12413,8 +12636,7 @@ export class RunnerApiController {
    * writer holds: that batch is sent alone, and waits for its session there, as a batch always has. For each session
    * it locked that is assigned to the batch's runner: whether the batch's process holds its inbox lease, whether it is
    * a landing (assertEngineSessionById's question, which the events route asks first), and whether it coordinates a
-   * project with the coordinator on (the spend fuse's first question, announceIngest). The projects are read, not
-   * locked.
+   * project (the spend fuse's first question, announceIngest). The projects are read, not locked.
    */
   private async lockLinkCallSessions(
     tx: Prisma.TransactionClient,
@@ -12426,7 +12648,7 @@ export class RunnerApiController {
              (s."inbox_lease_owner" IS NOT DISTINCT FROM f.lease_owner) AS "leaseOwnerMatches",
              s."kind" AS "kind",
              EXISTS (
-               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id" AND p."coordinator_enabled"
+               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id"
              ) AS "coordinator"
         FROM "session" s
         JOIN unnest(
@@ -12505,10 +12727,13 @@ export class RunnerApiController {
       select: {
         ownerId: true,
         provider: true,
+        model: true,
         retryAttempts: true,
         codexAccount: true,
         claudeAccount: true,
         claudeAccountPinned: true,
+        antigravityAccount: true,
+        antigravityAccountPinned: true,
         // The Kimi or Cursor CLI account the run spent, whose quota alone says when it frees up (quotaRetryAt).
         kimiAccount: true,
         cursorAccount: true,
@@ -12519,7 +12744,7 @@ export class RunnerApiController {
         completedAt: true,
         archivedAt: true,
         deletedAt: true,
-        workspace: { select: { env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, cursorAccount: true } },
+        workspace: { select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true } },
       },
     });
     if (!session) return {};
@@ -12580,6 +12805,11 @@ export class RunnerApiController {
     // that line's move is replacing: the account it found spent is the one already left, and taking it
     // for the new one moved the session again — back onto the spent one when the snapshot lags.
     if (!delivered && session.poolSwitchNotice) return {};
+    // A limit on one model ("You've hit your Fable limit · resets Dec 9, …") leaves the account's other
+    // models running, so its answer is another model, which the quota card offers — not another account,
+    // nor a re-send armed for a reset days out that the reader has most likely moved past by then
+    // (docs/mocks/quota-model-limit). The card's switch arms that re-send for whoever wants it.
+    if (quotaLimitModel(text)) return { retryAt: null, retryAttempts: 0 };
     // A built-in Claude session on Automatic — nobody picked its account by hand, and its workspace
     // leaves the account to Orbit — moves to another of the runner's accounts with room and is re-sent
     // at once: the events path queues the reload that re-spawns its engine there, and the runner
@@ -12670,12 +12900,15 @@ export class RunnerApiController {
   private async usageLimitRetry(
     tx: UsageLimitTransaction,
     runnerId: string,
-    engine: 'codex' | 'kimi' | 'cursor',
+    engine: 'codex' | 'antigravity' | 'kimi' | 'cursor',
     session: {
       ownerId: string;
       provider: string;
+      model?: string | null;
       codexAccount: string | null;
       codexAccountPinned: boolean;
+      antigravityAccount: string | null;
+      antigravityAccountPinned: boolean;
       kimiAccount: string | null;
       kimiAccountPinned: boolean;
       cursorAccount: string | null;
@@ -12683,6 +12916,7 @@ export class RunnerApiController {
       workspaceId: string | null;
     },
     text: string,
+    failureUntil?: string | null,
   ): Promise<{ retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null> {
     const now = new Date();
     const row = await tx.runner.findUnique({
@@ -12692,7 +12926,7 @@ export class RunnerApiController {
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
           where: { id: session.workspaceId },
-          select: { env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, cursorAccount: true },
+          select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true },
         })
       : null;
     const own = { account: session[ACCOUNT_CHOICE[engine]], pinned: session[ACCOUNT_PINNED[engine]] };
@@ -12700,7 +12934,7 @@ export class RunnerApiController {
     // As for a Claude session (retryPlanFor), an account past its share of the runner's sessions takes no more.
     const runner = row && carries ? await withActiveSessions(tx, runnerId, row, now) : row;
     const move = carries
-      ? accountAfterUsageLimit(engine, own, workspace, runner, now)
+      ? accountAfterUsageLimit(engine, own, workspace, runner, now, session.model)
       : null;
     if (move && runner) {
       // Off a Default its owner removed from Orbit, a session pinned there is pinned nowhere.
@@ -12710,9 +12944,9 @@ export class RunnerApiController {
       };
     }
     const elsewhere = carries
-      ? accountAfterUsageLimitAt(engine, own, workspace, runner, now)
+      ? accountAfterUsageLimitAt(engine, own, workspace, runner, now, session.model)
       : null;
-    const at = await this.quotaRetryAt(tx, runnerId, session, text, workspace, elsewhere);
+    const at = await this.quotaRetryAt(tx, runnerId, session, text, workspace, elsewhere, failureUntil);
     return at ? { retryAt: at } : null;
   }
 
@@ -12758,6 +12992,7 @@ export class RunnerApiController {
       ownerId: string;
       provider: string;
       providerBuiltin?: boolean;
+      model?: string | null;
       codexAccount: string | null;
       claudeAccount?: string | null;
       antigravityAccount?: string | null;
@@ -12767,6 +13002,7 @@ export class RunnerApiController {
     text: string,
     workspace: ({ env: unknown } & WorkspaceAccountChoices) | null | undefined,
     elsewhere: Date | null = null,
+    failureUntil: string | null = null,
   ): Promise<Date | null> {
     const now = new Date();
     const runner = await tx.runner.findUnique({
@@ -12783,8 +13019,11 @@ export class RunnerApiController {
     // The runner's report is about its own sign-ins: it says when a session on one of them can run
     // again, and nothing about a key, whose quota is the key's (docs/provider-engine-contract.md §4.5).
     const onRunnerLogin = builtin && isAccountEngine(session.provider);
+    const parsedUntil = failureUntil ? new Date(failureUntil) : null;
+    const runnerUntil = parsedUntil && !Number.isNaN(parsedUntil.getTime()) && parsedUntil > now ? parsedUntil : null;
     const own =
       pool ??
+      runnerUntil ??
       parseQuotaResetAt(text, now) ??
       (!onRunnerLogin ? null : usageLimitResetsAt(
         withEnginePlanUsage(runner?.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner?.engines)),
@@ -12803,6 +13042,7 @@ export class RunnerApiController {
           runner,
           now,
         ),
+        session.model,
       ));
     const at = elsewhere && (!own || elsewhere < own) ? elsewhere : own;
     return at ? new Date(at.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS)) : null;

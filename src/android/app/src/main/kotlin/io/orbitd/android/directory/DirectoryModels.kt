@@ -1,5 +1,6 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
@@ -49,6 +50,8 @@ data class DirectorySession(
     /** When the turn now running began, which a working row counts from; null with none running and from an older server. */
     val currentTurnStartedAt: String? = null,
     val pendingApprovals: Int = 0, val runningBgJobCount: Int = 0,
+    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's. Null for any other session and from an older server. */
+    val chatOrigin: String? = null,
     val confirmationUnderReview: JsonObject? = null,
     val lastAssistantText: String? = null, val lastUserText: String? = null,
     /** Who sent [lastUserText], when another Orbit session did: the row names that session instead of saying "You"
@@ -194,29 +197,61 @@ private fun <T> workspaceOrder(runnerId: (T) -> String?, position: (T) -> Int?, 
 
 enum class SessionView(val query: String, val label: String) { OPEN("open", "Open"), COMPLETED("completed", "Completed"), TRASH("trash", "Trash") }
 enum class Grouping { RECENCY, TAG }
+
+/** Open / Completed / Trash, one choice for a workspace's list and its folders' pages (iOS `AppModel.sessionListView`,
+ * docs/mocks/ios-folder-page-scope Q2, as web's folder head does): a view picked on either is the other's too. */
+internal class SessionListViews {
+    private val views = androidx.compose.runtime.mutableStateMapOf<String, SessionView>()
+    operator fun get(workspace: String): SessionView = views[ObjectId.canonical(workspace) ?: workspace] ?: SessionView.OPEN
+    operator fun set(workspace: String, view: SessionView) { views[ObjectId.canonical(workspace) ?: workspace] = view }
+}
 data class SessionGroup(val id: String, val title: String, val sessions: List<DirectorySession>)
 
 internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?, grouping: Grouping) =
     !isFolder && view != SessionView.TRASH && tag == null && grouping != Grouping.TAG
 
+/** Folders by name as iOS `SessionFolderGrouping.byName` (`localizedStandardCompare`) orders them: case-insensitive with digit
+ * runs compared by numeric value ("Sprint 2" before "Sprint 10"), and id settling a tie. */
+internal fun orderedFolders(folders: List<Folder>): List<Folder> =
+    folders.sortedWith(Comparator { a, b -> compareNatural(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id) })
+
+internal fun compareNatural(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            val ai = i; while (i < a.length && a[i].isDigit()) i++
+            val bj = j; while (j < b.length && b[j].isDigit()) j++
+            val an = a.substring(ai, i).trimStart('0')
+            val bn = b.substring(bj, j).trimStart('0')
+            val cmp = an.length.compareTo(bn.length).takeIf { it != 0 }
+                ?: an.compareTo(bn).takeIf { it != 0 }
+                ?: (i - ai).compareTo(j - bj)
+            if (cmp != 0) return cmp
+        } else {
+            val cmp = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (cmp != 0) return cmp
+            i++; j++
+        }
+    }
+    return a.length.compareTo(b.length)
+}
+
 internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isScheduledRun || it.isScheduleChange }
 
 internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
 
-internal fun List<DirectorySession>.folderNeedsYouCount() = count { it.pendingApprovals > 0 && it.waitingKind != "START_REQUEST" }
+/** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
+ *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
+ *  conversation regardless of how many approvals wait on it, leaving out a project whose only wait is `START_REQUEST`,
+ *  and counting any row that carries an owner item. */
+internal fun DirectorySession.countsAsNeedsYou(): Boolean =
+    (pendingApprovals > 0 && waitingKind != "START_REQUEST") ||
+        NeedsYouLogic.ownerItems(ownerItems?.filterIsInstance<JsonObject>().orEmpty()).isNotEmpty()
 
-internal object ScheduledRunsFolder {
-    const val ID = "scheduled"
-    const val POLL_INTERVAL_MS = 30_000L
+internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::countsAsNeedsYou)
 
-    fun sessions(rows: List<DirectorySession>, workspace: String) =
-        rows.filter { it.isScheduledRun && ObjectId.same(it.workspace, workspace) }
-
-    fun row(sessions: List<DirectorySession>, showFolders: Boolean): FolderRowSummary? =
-        if (showFolders && sessions.isNotEmpty())
-            FolderRowSummary(sessions.size, sessions.folderNeedsYouCount(), sessions.any { it.status == "RUNNING" })
-        else null
-}
+internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
 
 /** Where the list places a row: its `listedAt`, or `createdAt` from an older server. */
 internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.parse(listedAt ?: createdAt) }.getOrNull()

@@ -99,15 +99,15 @@ The list is never chosen because the graph is big or the screen is small; only b
 - **One row per setting**: the name at the left, its current value and a `›` at the right. Nothing is written under a row.
 - **A press opens that setting's editor in place**: the row expands where it is (the editor, then its hint). Only one editor is open at a time; there is no separate screen or dialog.
 - **Hints live only in menus and editors.** A hint (for example `Runs before merging into main. Times out after 5400 seconds.`) is shown inside the open editor or the menu, never permanently under a row.
-- **`Comes to you` stays under `Automatic`.** Automatic is a switch; its consequence (`COMES TO YOU`, the list of things that still reach the owner) is drawn directly under it as a tinted block, because it is the switch's consequence.
+- **`Comes to you` is drawn as a tinted block** (`COMES TO YOU`, the list of things that still reach the owner). Every project is run by its coordinator; there is no Automatic switch.
 - **A request with no line** (no project line is attached) draws one row only: `Lands on the project's branch when a task commits`. There is no line picker. This is ruling D1 of [`docs/mocks/landing-measured`](../mocks/landing-measured/board.html).
 - **`Delivery` only appears on a MAIN line** (tasks go straight into main).
 
-- **`Automatic` sentence.** Every client draws the line `Automatic is on by default. The rest is the coordinator's suggestion. You can change any of these later on the project page.` under the settings rows, where the web draws it today.
+- **Coordinator sentence.** Every client draws the line `The rest is the coordinator's suggestion. You can change any of these later on the project page.` under the settings rows, where the web draws it today.
 - **`Main branch`** opens its editor in place at the row, in each platform's native form: a web menu, an iOS or macOS picker or menu, an Android dropdown. An in-row picker and a menu both meet the rule.
 - **`Merge check` editor** holds the command and `Times out after … seconds` on every client. A client without the timeout field has a regression.
 
-Rows, in order, for a request with a project line: `Automatic` (switch) with `Comes to you`; `Tasks land on` (`A project branch ›`); `Main branch` (`main ›`); `Landing check` (`Uses merge check ›`); `Merge check` (`None ›`, or `Set ⌄` when open, with a command editor and its hint); `At most` (`3 tasks at a time ›`).
+Rows, in order, for a request with a project line: `Comes to you`; `Tasks land on` (`A project branch ›`); `Main branch` (`main ›`); `Landing check` (`Uses merge check ›`); `Merge check` (`None ›`, or `Set ⌄` when open, with a command editor and its hint); `At most` (`3 tasks at a time ›`).
 
 This restores the one-row-per-setting change that was earlier withdrawn; the owner decided on 2026-12-01 to do it now.
 

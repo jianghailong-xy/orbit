@@ -87,6 +87,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /*
  * What a version of evidence cites, on its card (docs/drive-design.md §2.6; the web's `EvidenceFiles.tsx`): the file area under
@@ -461,7 +462,7 @@ private fun DoorsNotice(doors: FileDoors) {
 /** The two things only: Download and Share. Neither opens the file. */
 @Composable
 private fun FileDoorsMenu(expanded: Boolean, enabled: Boolean, dismiss: () -> Unit, save: () -> Unit, share: () -> Unit) {
-    DropdownMenu(expanded, dismiss) {
+    OrbitDropdownMenu(expanded, dismiss) {
         DropdownMenuItem(text = { Text(EvidenceFiles.download) }, onClick = { dismiss(); save() }, modifier = Modifier.testTag("evidence-files:download"), enabled = enabled)
         DropdownMenuItem(text = { Text(EvidenceFiles.share) }, onClick = { dismiss(); share() }, modifier = Modifier.testTag("evidence-files:share"), enabled = enabled)
     }

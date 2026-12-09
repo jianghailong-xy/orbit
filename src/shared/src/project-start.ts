@@ -1,3 +1,4 @@
+import type { ProjectLandingPolicyInput } from './dto';
 import type { DeliveryMode, IntegrationLine } from './project-progress';
 
 /**
@@ -28,7 +29,10 @@ import type { DeliveryMode, IntegrationLine } from './project-progress';
  *   project keeps the main branch it stands on — for a new binding, the one this account chose
  *   last for the same repository, else `refs/heads/main`. In a start's record it is the main branch
  *   the start left the project on, present when the start or the request it answered named one.
- * - `automatic` — `project.coordinator_enabled`: the coordinator runs the project for the owner.
+ * - `automatic` — retired: every project is Automatic, so there is nothing to choose. The server
+ *   still writes `true` into the settings it builds, for installed clients that refuse to read
+ *   settings without it, and a stored record from before may say `false`. Do not send it: a `false`
+ *   is refused with `PROJECT_ALWAYS_AUTOMATIC`.
  * - `maxConcurrentTasks` — how many of its tasks may be in flight at once.
  * - `mergeCheckCommand` — the check run on the combined tree before anything lands; null for none.
  * - `mergeCheckTimeoutSeconds` — that check's budget in seconds; null runs it on the one-hour
@@ -40,16 +44,27 @@ export interface ProjectStartSettings {
   line?: IntegrationLine;
   projectBranchName?: string;
   upstreamRef?: string;
-  automatic: boolean;
+  /** @deprecated Every project is Automatic; see above. */
+  automatic?: boolean;
   maxConcurrentTasks: number;
   mergeCheckCommand: string | null;
   mergeCheckTimeoutSeconds?: number | null;
   landingCheckCommand?: string | null;
   landingCheckTimeoutSeconds?: number | null;
+  /** Optional project-specific landing policy proposed at Start (docs/design/agent-first-landing.md §10.3). */
+  landingPolicy?: ProjectLandingPolicyInput;
 }
 
+/**
+ * The code of the 409 every door answers an Automatic off with (`automatic: false` or
+ * `coordinatorEnabled: false`), from a client or an agent that still has the switch: `PATCH
+ * /projects/:id`, `POST /projects`, `POST /projects/:id/start` and `project_request_start`. Nothing
+ * is written. On, or the field left out, is accepted and writes nothing.
+ */
+export const PROJECT_ALWAYS_AUTOMATIC = 'PROJECT_ALWAYS_AUTOMATIC';
+
 /** One of the settings above, as a difference names it. `line` covers the branch name and the
- *  main branch too. */
+ *  main branch too. `automatic` is named only by records stored before every project was Automatic. */
 export type ProjectStartSettingKey = 'line' | 'automatic' | 'maxConcurrentTasks' | 'mergeCheckCommand';
 
 /** Every setting, in the order a card lists them. */
@@ -72,7 +87,8 @@ export const PROJECT_START_SETTING_KEYS: readonly ProjectStartSettingKey[] = [
  * the owner's choice; left out, the project keeps the one it has. Unlike the line it is written on a
  * line that has started too, and `AGENT_PUSH` needs the start to leave the project on `MAIN`.
  */
-export interface StartProjectRequestBody extends ProjectStartSettings {
+export interface StartProjectRequestBody extends Omit<ProjectStartSettings, 'mergeCheckCommand'> {
+  mergeCheckCommand?: string | null;
   criteriaDigest: string;
   requestId?: string | null;
   deliveryMode?: DeliveryMode;
@@ -116,8 +132,8 @@ export interface StartProjectResponse extends ProjectStartRecord {
 /**
  * What `project_request_start` sends (`POST /runner/projects/:id/start-requests`): the settings the
  * coordinator suggests the project start with, and one sentence on why. The merge check — its
- * command and its budget — may be left out, which suggests none; Automatic may be left out, which is
- * on — the owner's card opens with it on either way (the owner, 2026-10-07).
+ * command and its budget — may be left out, which suggests none. `automatic` is left out: every
+ * project is Automatic, and a `false` is refused with `PROJECT_ALWAYS_AUTOMATIC`.
  */
 export type ProjectStartRequestBody = Omit<
   ProjectStartSettings,
@@ -222,15 +238,19 @@ export interface ProjectStartNotReadyBody {
 /**
  * Why a project is paused (`project.paused_reason`).
  *
- * - `OWNER` — the owner pressed Pause project (`POST /projects/:id/pause`).
- * - `LEGACY_AUTOMATIC_OFF` — a client that only knows the one Automatic switch turned it off
- *   (`PATCH /projects/:id {coordinatorEnabled: false}`). On those clients the switch was the
- *   project's on switch, so its off still means "stop"; switching it back on lifts this pause, and
- *   never an `OWNER` one.
+ * - `OWNER` — the owner pressed Pause project (`POST /projects/:id/pause`). A pause the older
+ *   Automatic switch wrote (`LEGACY_AUTOMATIC_OFF`) became this one in migration 2210, same
+ *   `paused_at`: every project is Automatic, so that switch is gone.
+ * - `COORDINATOR_ENDED` — an Automatic project's coordinator conversation is over while evidence
+ *   waits for it (migration 2195). The platform writes it, tells the owner once per coordinator
+ *   conversation, and lifts it by itself when the project's coordinator is no longer over; Resume
+ *   project lifts it too, and the evidence is then the owner's to decide.
  */
-export type ProjectPauseReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF';
+export type ProjectPauseReason = 'OWNER' | 'COORDINATOR_ENDED';
 
-export const PROJECT_PAUSE_REASONS: readonly ProjectPauseReason[] = ['OWNER', 'LEGACY_AUTOMATIC_OFF'];
+export const PROJECT_PAUSE_REASONS: readonly ProjectPauseReason[] = [
+  'OWNER', 'COORDINATOR_ENDED',
+];
 
 /**
  * Whether a project moves by itself, as `POST /projects/:id/pause` and `/resume` answer it.
@@ -248,17 +268,12 @@ export interface ProjectPauseState {
   pausedReason: ProjectPauseReason | null;
 }
 
-/** A merge check as it is stored: trimmed, and blank is none. */
-function storedMergeCheck(command: string | null | undefined): string | null {
-  return command?.trim() || null;
-}
-
 /**
  * Which of `settings` are not what `asked` asked for, in card order.
  *
  * A branch name the request did not give is not a difference: absent asks for whichever project
- * branch the project has, and whichever main branch. A merge check is compared as stored, so
- * whitespace is not one either.
+ * branch the project has, and whichever main branch. `automatic` and `mergeCheckCommand` are
+ * retired and never reported as differences.
  */
 export function differingStartSettings(
   asked: ProjectStartSettings,
@@ -274,10 +289,6 @@ export function differingStartSettings(
   ) {
     differs.add('line');
   }
-  if (asked.automatic !== settings.automatic) differs.add('automatic');
   if (asked.maxConcurrentTasks !== settings.maxConcurrentTasks) differs.add('maxConcurrentTasks');
-  if (storedMergeCheck(asked.mergeCheckCommand) !== storedMergeCheck(settings.mergeCheckCommand)) {
-    differs.add('mergeCheckCommand');
-  }
   return PROJECT_START_SETTING_KEYS.filter((key) => differs.has(key));
 }

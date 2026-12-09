@@ -53,6 +53,9 @@ export function mergePreferences(
     } else if (key === 'cardFreeTaskCreates' && value === null) {
       // null goes back to the default (runner-api/session-create-allowance.ts), which is an absent key.
       delete merged.cardFreeTaskCreates;
+    } else if (key === 'coordinatorLivenessWindowSeconds' && value === null) {
+      // null goes back to the 2-hour platform default (projects/coordinator-health.ts), which is an absent key.
+      delete merged.coordinatorLivenessWindowSeconds;
     } else if (key === 'subagentBlockedProviders') {
       merged.subagentBlockedProviders = [...new Set(value as string[])];
     } else {

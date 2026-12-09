@@ -73,8 +73,10 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("Research").performClick()
                 directoryScrollTo("Review navigation")
                 capture("folder")
-                // The bar's ⋯ (iOS `folderMenu`): the folder's own dialog. Not in the shell tests: a dialog holding a text field never settles in Robolectric.
-                compose.onNodeWithContentDescription("Folder actions").performClick()
+                // The bar's ≡ (iOS `folderMenu`) ends with Rename…: the folder's own dialog. Not in the shell tests: a dialog holding a text
+                // field never settles in Robolectric.
+                compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+                compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).performClick()
                 compose.waitUntil(5_000) { compose.onAllNodes(hasText("Folder options") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
                 compose.waitForIdle()
@@ -121,7 +123,7 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("This session has a question waiting on you").assertIsDisplayed()
                 // The row menu's dialog fades out as this one fades in: capture once it is gone and the UI is idle.
                 compose.waitUntil(10_000) { compose.onAllNodes(hasText("Move to Trash")).fetchSemanticsNodes().isEmpty() }
-                compose.onNodeWithText("Rename").assertDoesNotExist()
+                compose.onNodeWithText("Rename…").assertDoesNotExist()
                 compose.waitForIdle()
                 instrumentation.uiAutomation.waitForIdle(500, 5_000)
                 SystemClock.sleep(500)

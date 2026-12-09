@@ -1,0 +1,18 @@
+# Loads the golang rootfs (exported from the lab's containerd) and the workload source onto the volume, in place of
+# v1's unpack Pod, whose golang image the kubelet would not run with imagePullPolicy Never in this lab.
+apiVersion: v1
+kind: Pod
+metadata: {name: loader, namespace: b1b-spike}
+spec:
+  runtimeClassName: gvisor
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+  - name: loader
+    image: docker.io/library/b1b-base:1
+    imagePullPolicy: Never
+    command: [sleep, "3600"]
+    volumeMounts: [{name: data, mountPath: /.orbit/vol}]
+    resources: {requests: {cpu: "1", memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+  volumes:
+  - {name: data, persistentVolumeClaim: {claimName: sbx-data}}

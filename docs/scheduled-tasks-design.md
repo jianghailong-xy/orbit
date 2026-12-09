@@ -6,8 +6,9 @@ Owner decisions of 2026-11-14, all kept:
 
 - no deploy level in v1;
 - repeated failures notify and never pause the schedule by themselves;
-- run sessions stay out of the session list, and a run that finds nothing new completes its session (amended
-  2026-11-18: they are listed in their workspace's built-in **Scheduled runs** folder, and nowhere else; §7.4);
+- run sessions stay out of the session list, and a run that finds nothing new completes its session (on
+  2026-11-18 a built-in **Scheduled runs** folder was added at the top of the workspace's list; on 2026-12-07 it was
+  removed from all clients — §7.4);
 - scheduled tasks live in the left drawer, next to Projects, Tasks, Waiting on you and Wiki, across every workspace;
   nothing about them appears in a workspace's session list;
 - there is no form: a person says what they want and an agent fills in the schedule;
@@ -397,13 +398,19 @@ The mode each engine gets (`schedules/schedule-access.ts`; measured on the real 
 
 | Engine | `CHECK_ONLY` | `OPEN_PR` | Measured |
 | --- | --- | --- | --- |
-| Claude Code | `default`, with its own allow and deny lists; only a shell command asks (below) | `auto` since 2026-11-18 (owner ruling: routine commands must not wait on a card; the level's denials still hold through `--disallowedTools` and the server door; Default on a model with no Auto). Interim, until per-schedule grants (docs/scheduled-run-grants-design.md). The same for `LAND` | 2.1.325 |
+| Claude Code | `default`, with its own allow and deny lists; only a shell command asks (below) | `auto` since 2026-11-18 (owner ruling: routine commands must not wait on a card; the level's denials still hold through `--disallowedTools` and the server door; Default on a model with no Auto). Interim, until per-schedule grants (docs/scheduled-run-grants-design.md). The same for `LAND`. A run its condition started is in `default` at every level (docs/condition-triggers-design.md §7) | 2.1.325 |
 | Codex | `plan`, in Codex's read-only sandbox (below) | `acceptEdits` | 0.169.0 |
 | Kimi | `plan` | `acceptEdits` | 2.5.3 |
 | OpenCode | `plan` (denies everything but reads) | refused: `SCHEDULE_ACCESS_NOT_ENFORCEABLE` | 1.19.5 |
 | Antigravity | `plan` | `acceptEdits` | not measured (no signed-in account on the host) |
 | DeepSeek Harness | `dontAsk` (its read-only file sandbox) | `default` (asks before each write) | not installed; from `permissionSemantics.ts` |
 | Cursor CLI | `plan` | `acceptEdits` | not installed; from `permissionSemantics.ts` |
+
+A run its schedule's condition started is the exception on Claude Code, Codex, Antigravity and DeepSeek Harness: it is
+claimed in `default` at every level, with none of the workspace's Always-allow rules, and on Codex and DeepSeek
+Harness only on a runner that advertises `condition-run-held/v1` (docs/condition-triggers-design.md §7). On DeepSeek
+Harness such a run at `OPEN_PR` or `LAND` is held before it starts (`ACCESS_NOT_ENFORCEABLE`): those levels' deny list
+is one DeepSeek Harness cannot enforce. Timed, catch-up and run-now runs, and task runs, keep the table's modes.
 
 The rule behind it: each level has its modes in order (`CHECK_ONLY`: `plan`, `dontAsk`; `OPEN_PR`: `acceptEdits`,
 `default`). The run gets the first that `derivePermissionSemantics` says the engine honours and that never allows an
@@ -563,6 +570,16 @@ first turn carries a block written by the control plane, then the prompt:
 A fresh session per run keeps each run's context small. What carries over is on the schedule: the intent, the
 findings and the note.
 
+Nobody typed this turn, so a conversation draws it as a card rather than as the owner's own message (board
+docs/mocks/scheduled-run-opening-card, owner 2026-12-05): **Scheduled run started** (**Condition run started** for a
+firing) with the run's number, the title, what the person asked, then what carries over — the firing, the last
+run, the keys already reported (the newest three, then a count) and the last run's note, folded — and the prompt,
+folded. Show details opens all of it; the sentences written for the agent are not drawn, and the turn is one
+disclosure away verbatim. The card is read off the turn's own text by `parseScheduledRunBlock` (@orbit/shared), so
+it says what the run was handed even after the note or the findings move on; the echo records it as `scheduledRun`
+with the schedule it belongs to (`readScheduledRunCard`), and a turn echoed before that is read off its text with
+no schedule to link. Web only so far; the native clients still draw the bubble.
+
 After a `LAND` turn settles and has reported `CHANGED` or `NO_CHANGE`, Orbit lands commits ahead of its base through
 SessionsService’s ordinary Merge-to-main path and the same merge check. It waits for the runner’s receipt before
 recording the landed SHA (`landedSha`) and appending it to the run summary. No commits means no merge. A FAILED run,
@@ -677,14 +694,21 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
 
 ### 7.4 The run's session afterwards
 
-- Run sessions do not appear among a workspace's own sessions. They are reached from the schedule's history, from
-  the notification, and (owner 2026-11-18, board `docs/mocks/scheduled-run-sessions-group/`) from the workspace's
-  built-in **Scheduled runs** folder: a folder row at the top of the workspace's list, shown while the view has a run,
-  whose page lists that workspace's run sessions in the view it was opened from (`GET /sessions?scheduled=1`, the
-  only read that includes them). Search, counts, `session_list` and `session.created` still leave them out.
+- Run sessions do not appear among a workspace's own sessions, and no **Scheduled runs** folder is shown at the top
+  of the workspace's session list (owner 2026-12-07, superseding the 2026-11-18 built-in folder across all clients).
+  They are reached from the schedule's history, from the notification, or by direct session link. Search, counts,
+  `session_list` and `session.created` still leave them out (`GET /sessions?scheduled=1` remains on the server for
+  older shipped clients).
 - Every run on Claude Code runs in Auto, whatever its access level (owner 2026-11-18), and so do the SubAgents it
   starts: a run waits on no card nobody is there to answer. The level's deny lists still apply in Auto. Other
-  engines keep the level's mode: their Auto has no classifier.
+  engines keep the level's mode: their Auto has no classifier. The one exception is a run its schedule's condition
+  started (owner 2026-12-03), on Claude Code, Codex, Antigravity and DeepSeek Harness (the last three since condition
+  guards G6, 2026-12-04): it and its SubAgents run in Default with none of the workspace's Always-allow rules, so that
+  every command which asks reaches the approval door, which answers it from the schedule's diagnostic commands and
+  never with a card. On Codex and DeepSeek Harness the runner closes the rest (Codex's exec-policy rules, DeepSeek
+  Harness's unasked commands) and a runner that does not is held `ACCESS_NOT_ENFORCEABLE`, as is one on DeepSeek
+  Harness at `OPEN_PR` or `LAND` on any runner; Kimi, OpenCode and
+  Cursor CLI keep the level's mode (docs/condition-triggers-design.md §7).
 - A NO_CHANGE run completes its session, on the worker's pass once nothing works in it (a job or SubAgent it left
   running is not stopped under it). CHANGED and FAILED runs leave it open for follow-up questions.
 - Archiving or deleting a run's session keeps the run row; the run shows its session as gone.
@@ -908,7 +932,14 @@ As decided in revision 3, modelled on Reminders' *Scheduled* list:
   There is no group of errors (owner 2026-11-19, replacing revision 3's **Needs you**): the page lists the schedules,
   and a failing one is tagged on its own row, on the day of its next run. While a run of it is under way (Run now,
   or its next slot) the tag is off: a failure puts it back, a run that did not fail clears it. A held schedule has no
-  next run and is listed under **Paused**, before the paused ones, with its Held tag. **Show past runs** puts earlier runs back, ticked off. A workspace filter sits in the header.
+  next run and is listed under **Paused**, before the paused ones, with its Held tag. A workspace filter sits in the header.
+- **Today's ended runs and the last-run line** (owner 2026-12-03, board `docs/mocks/schedule-last-run`, replacing the
+  *Show past runs* switch): runs that ended today are always listed under **Today**, ticked off. A run that passed (no
+  change) reads **Passed** with a green tick. Every schedule's row carries a line for its last ended run: "Last run
+  yesterday 10:00 · Changed · Bumped claude-code to 2.1.310", the dot and the result in the run's tone (green passed or
+  changed, red failed, amber missed or held). The line is left off when the schedule never ran, or when its last run is
+  already listed under Today. A run under way keeps its own row. On a phone the line drops "Last run": "Yesterday
+  10:00 · Passed · …". Shared function `scheduleLastRunLine`.
 - **Rule sentence** for `EVERY` (the server's `ruleText`, and `scheduleRuleText` on clients): "Every 30 min,
   09:00–18:00, Mon–Fri"; "Every hour"; "Every 2 hours from 08:00, weekends"; seven weekdays are left unsaid. The
   timeline lists a sub-daily schedule once per day, at its next slot that day, not once per slot.

@@ -28,8 +28,14 @@ struct CompactShell: View {
     @State private var dragX: CGFloat = 0
 
     var body: some View {
-        @Bindable var model = model
-        return GeometryReader { geo in
+        // Read the navigation facts directly in `body`, outside `GeometryReader`'s escaping
+        // closure, so `CompactShell` itself registers an `@Observable` dependency on `model.nav`.
+        // Reading them only inside the closure left `CompactShell.body` un-invalidated when the
+        // stack pushed a page (such as a chat console), which could leave the 18pt left-edge
+        // drawer strip mounted over the console and stealing the system back-swipe.
+        let atDestinationRoot = model.atDestinationRoot
+        let focusedConsoleSessionID = model.focusedConsoleSessionID
+        GeometryReader { geo in
             let w = geo.size.width
             let dw = drawerWidth(w)
             let x = contentOffset(width: w)
@@ -106,6 +112,17 @@ struct CompactShell: View {
                     // the window's leading edge — see `NavBarLeadingMargin` for why it is missing.
                     // Only while the drawer is open: at the origin the bar already has it.
                     .background { if drawerOpen { NavBarLeadingMargin() } }
+                    // No scroll indicators on the content while it is pushed off the leading edge.
+                    // Pushed right, the card runs `x` past the window's trailing edge, and UIKit
+                    // counts that overhang as trailing safe area, so a list that lays out while the
+                    // drawer is open puts its indicator `x` points in from its own trailing edge. A
+                    // list does not lay out again just because the card slid back, so that indicator
+                    // stayed put after the drawer closed, a third of the way across the page (the
+                    // reporter's iPhone, at about 110pt of 440). With indicators hidden while the
+                    // card is off the edge, none is drawn there; the next scroll after the drawer
+                    // closes places one from the list's current insets. Lists that hide their own
+                    // indicators keep them hidden: the innermost `.scrollIndicators` wins.
+                    .scrollIndicators(x > 0 ? .hidden : .automatic)
                     .overlay {
                         if x > 0 {
                             Color.clear
@@ -161,12 +178,20 @@ struct CompactShell: View {
                         .gesture(openDrag(width: w))
                 }
             }
-            .task { model.startPolling() }
-            // Stream lifecycle: start exactly the focused session's SSE and stop any other, from this
-            // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
-            .onChange(of: model.focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
-            .toastHost()
         }
+        .task { model.startPolling() }
+        // Stream lifecycle: start exactly the focused session's SSE and stop any other, from this
+        // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
+        .onChange(of: focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onChange(of: atDestinationRoot) { _, isRoot in
+            // Leaving a destination root (e.g., a route, notification or toast pushing a console
+            // while the drawer is open or mid-drag) dismisses the drawer and cancels any live drag.
+            if !isRoot {
+                dragX = 0
+                if drawerOpen { closeDrawer() }
+            }
+        }
+        .toastHost()
     }
 
     // MARK: Drawer geometry & gestures
@@ -188,10 +213,17 @@ struct CompactShell: View {
     private func openDrag(width w: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { g in
-                guard !drawerOpen else { return }
+                guard !drawerOpen, model.atDestinationRoot else {
+                    dragX = 0
+                    return
+                }
                 dragX = min(max(0, g.translation.width), drawerWidth(w))
             }
             .onEnded { g in
+                guard !drawerOpen, model.atDestinationRoot else {
+                    dragX = 0
+                    return
+                }
                 let open = g.translation.width > drawerWidth(w) * 0.4
                     || g.predictedEndTranslation.width > drawerWidth(w) * 0.5
                 withAnimation(.snappy(duration: 0.25)) { drawerOpen = open }
@@ -436,6 +468,8 @@ private struct CompactSections: View {
                     .drawerToggle(open: openDrawer)
                     .refreshable { await model.scheduled?.load() }
             }
+            // The chat as a two-height sheet from the toolbar's button (board scheduled-chat 01 part 4 ②).
+            .scheduledChatSheetHost()
 
         // RUNNERS — the Machines & models page → a machine's record → an engine's or its name's page, a
         // pool's page, and a DeepSeek key's. Same single stack as Agents: the rows carry their own destination and push it, so a
@@ -1306,8 +1340,8 @@ struct NavigationDrawer: View {
 
     // MARK: First-level Workspaces
 
-    /// Workspaces replace the Agents nav row directly. Their order remains runner-stable, but Runner
-    /// is metadata on each row rather than a parent the user must expand.
+    /// Workspaces replace the Agents nav row directly, in the web's global workspace order, with Runner
+    /// as metadata on each row rather than a parent the user must expand.
     @ViewBuilder
     private var agentsRows: some View {
         if let agents = model.agents {

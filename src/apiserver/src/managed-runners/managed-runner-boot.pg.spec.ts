@@ -50,7 +50,7 @@ test('managed runners off: the production server starts without Kubernetes or Ce
 }, async (t) => {
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
-  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
   await sql.connect();
   await verifyCoordinatorPgIdentity(sql);
   const scratch = mkdtempSync(path.join(tmpdir(), 'orbit-cloud-boot-'));

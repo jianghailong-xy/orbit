@@ -16,10 +16,11 @@ import (
 	"time"
 )
 
-// evalUseScratchHome gives the eval process an ORBIT_HOME of its own, under which the sessions' sockets live.
+// evalUseScratchHome gives the eval process an ORBIT_HOME of its own, under which the sessions' sockets live: a
+// short name, so that a socket under it fits bgSocketPathCap below Windows CI's long temporary directory too.
 func evalUseScratchHome(t *testing.T) {
 	t.Helper()
-	home, err := os.MkdirTemp("", "p201r")
+	home, err := os.MkdirTemp("", "e")
 	if err != nil {
 		t.Fatal(err)
 	}

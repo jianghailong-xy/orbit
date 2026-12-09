@@ -31,6 +31,13 @@ spec:
   hostNetwork: false
   hostPID: false
   hostIPC: false
+  # Only where the profile has runner.hostAliases (an internal route, docs/self-hosting.md): the manager copies them
+  # here as they are, so the server's public name resolves to the deployment's internal address. Without the field
+  # the Pod has no hostAliases and nothing else differs.
+  # hostAliases:
+  #   - ip: <the internal address>
+  #     hostnames:
+  #       - <runner.serverUrl's host>
   terminationGracePeriodSeconds: 240
   securityContext:
     seccompProfile:

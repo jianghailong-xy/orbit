@@ -76,19 +76,12 @@ public enum DriveLogic {
 
     /// An ISO-8601 time as the server writes it, with or without fractional seconds.
     public static func date(_ iso: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: iso) { return date }
-        return ISO8601DateFormatter().date(from: iso)
+        RelativeTime.parse(iso)
     }
 
-    private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateFormat = format
-        return f
+    private static func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
+        RelativeTime.formatDate(date, format: pattern, locale: "en_US_POSIX",
+                                calendar: calendar, timeZone: calendar.timeZone)
     }
 
     private enum Day { case today, yesterday, thisYear, earlier }
@@ -105,10 +98,10 @@ public enum DriveLogic {
     public static func formatWhen(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return formatter("HH:mm", calendar).string(from: at)
+        case .today: return format(at, "HH:mm", calendar)
         case .yesterday: return "Yesterday"
-        case .thisYear: return formatter("MMM d", calendar).string(from: at)
-        case .earlier: return formatter("MMM d, yyyy", calendar).string(from: at)
+        case .thisYear: return format(at, "MMM d", calendar)
+        case .earlier: return format(at, "MMM d, yyyy", calendar)
         }
     }
 
@@ -116,12 +109,11 @@ public enum DriveLogic {
     /// "Nov 16, 2025".
     public static func formatWhenLong(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         guard let at = date(iso) else { return "" }
-        let clock = formatter("HH:mm", calendar).string(from: at)
         switch day(at, now: now, calendar: calendar) {
-        case .today: return "Today \(clock)"
-        case .yesterday: return "Yesterday \(clock)"
-        case .thisYear: return formatter("MMM d", calendar).string(from: at)
-        case .earlier: return formatter("MMM d, yyyy", calendar).string(from: at)
+        case .today: return "Today \(format(at, "HH:mm", calendar))"
+        case .yesterday: return "Yesterday \(format(at, "HH:mm", calendar))"
+        case .thisYear: return format(at, "MMM d", calendar)
+        case .earlier: return format(at, "MMM d, yyyy", calendar)
         }
     }
 
@@ -195,6 +187,8 @@ public enum DriveLogic {
         case markdown
         case text
         case pdf
+        /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
+        case video
         /// Nothing to draw: the inspector shows the file's icon.
         case none
     }
@@ -218,6 +212,24 @@ public enum DriveLogic {
     }
 
     private static let pictures: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "ico"]
+    private static let videos: Set<String> = ["mp4", "m4v", "mov", "webm", "mkv"]
+    /// The videos AVPlayer opens. It reads no WebM or Matroska, so those show the card at once rather than fail mid-load
+    /// (board drive-video-player 02, Q1 A).
+    private static let applePlays: Set<String> = ["mp4", "m4v", "mov"]
+
+    /// Whether Apple's player opens this video at all; one that can't shows "can't play this video" with Open in….
+    public static func playsHere(_ name: String) -> Bool { applePlays.contains(ext(name)) }
+
+    /// The "can't play" card's words, for "iPhone", "iPad" or "This Mac".
+    public static func videoUnplayable(on device: String) -> String { "\(device) can't play this video" }
+    public static func videoUnplayableNote(_ name: String) -> String {
+        "It's \(ext(name) == "webm" ? "a WebM" : "an .\(ext(name))") file. Open it in a player app such as VLC or Infuse, or download it."
+    }
+    public static let videoFailed = "Couldn't load the video"
+    public static let videoFailedNote = "Try again, or open it in a player app such as VLC."
+    public static let openIn = "Open in…"
+    public static let tryAgain = "Try again"
+    public static func downloadSized(_ size: Int) -> String { "Download (\(formatSize(size)))" }
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
@@ -227,6 +239,7 @@ public enum DriveLogic {
     public static func preview(name: String, size: Int) -> Preview {
         let e = ext(name)
         if pictures.contains(e) { return size <= picturePreviewBytes ? .picture : .none }
+        if videos.contains(e) { return .video }
         if e == "pdf" { return size <= picturePreviewBytes ? .pdf : .none }
         if e == "md" || e == "markdown" { return .markdown }
         if texts.contains(e) || texts.contains(name.lowercased()) { return .text }
@@ -248,6 +261,7 @@ public enum DriveLogic {
         case .picture: return "photo"
         case .markdown, .text: return "doc.text"
         case .pdf: return "doc.richtext"
+        case .video: return "film"
         case .none:
             let e = ext(entry.name)
             if ["zip", "gz", "tgz", "tar", "7z", "rar"].contains(e) { return "doc.zipper" }
@@ -434,6 +448,24 @@ public enum DriveLogic {
         ["Files \(storageSize(max(0, usage.driveBytes - usage.trashBytes)))",
          "Trash \(storageSize(usage.trashBytes))",
          "Other \(storageSize(usage.otherBytes))"]
+    }
+
+    /// When the Drive's figures cannot be read and there are none to keep showing.
+    public static let storageReadFailed = "Couldn't read storage"
+    public static let retry = "Retry"
+
+    /// What is said beside the total (docs/mocks/drive-usage-states): "Updating…" while the figure is `stale`,
+    /// "as of 14:02" (with the day when it is not today) once it is over 10 minutes old, or when a refresh failed and
+    /// it is being kept; both on one line; nil otherwise.
+    public static func storageFreshness(_ usage: DriveUsage, now: Date, refreshFailed: Bool = false,
+                                        calendar: Calendar = .current) -> String? {
+        var parts: [String] = []
+        if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
+            let pattern = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+            parts.append("as of \(format(asOf, pattern, calendar))")
+        }
+        if usage.stale == true { parts.append("Updating…") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What the drive's store says when it is nearly full, or nil.
@@ -627,7 +659,7 @@ public enum DriveLogic {
     public static func syncDetailsTitle(_ sync: DriveSync) -> String { "\(sync.sourceName)/ → \(sync.destPath)" }
 
     public static func syncDetailsSummary(_ sync: DriveSync, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let at = formatter("HH:mm", calendar).string(from: date(sync.endedAt ?? sync.updatedAt) ?? now)
+        let at = format(date(sync.endedAt ?? sync.updatedAt) ?? now, "HH:mm", calendar)
         var text = "Synced \(files(sync.filesDone))"
         if let session = sync.session { text += " from \(session.title)" }
         text += " at \(at). "

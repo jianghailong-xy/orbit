@@ -12,7 +12,7 @@ import {
   type LandingBranches,
   type LandingServingTask,
 } from './project-criterion-landing';
-import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 
 /**
  * WHY a criterion is not on the upstream by a receipt of its own — one word per criterion, so a card
@@ -64,14 +64,24 @@ export const CRITERION_LANDING_REASONS = [
 ] as const satisfies readonly CriterionLandingReason[];
 
 /** The integration jobs that move work towards the upstream, and the states they move in. */
-export const LANDING_JOB_KINDS = ['LAND_TASK', 'CHECK_PROMOTION', 'LAND_PROMOTION'] as const;
-export { IN_FLIGHT_JOB_STATES };
+export const LANDING_JOB_KINDS = [
+  'LAND_TASK',
+  'STAGE_TASK',
+  'CHECK_PROMOTION',
+  'LAND_PROMOTION',
+  'PREPARE_CANDIDATE',
+  'LANDING_STEP_SHELL',
+  'LAND_CANDIDATE',
+] as const;
+export { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES };
 
 /** One landing or merge into the upstream that is queued or running, as the queue holds it. */
 export interface InFlightLandingJob {
   kind: string;
-  /** The task a `LAND_TASK` lands. A promotion names none: it merges a whole branch. */
+  /** The task a `LAND_TASK` lands. A promotion or landing candidate names none here. */
   taskId: string | null;
+  /** Task IDs carried by a live `ProjectLandingCandidate` (Agent-First Landing §12 Phase 1). */
+  sourceTaskIds?: readonly string[];
 }
 
 /** One serving task as this reading needs it: the landing lane's facts, its id, and its newest work
@@ -120,11 +130,14 @@ function heldTaskReason(
   branches: LandingBranches,
   inFlight: ReadonlyArray<InFlightLandingJob>,
 ): CriterionLandingReason {
-  if (inFlight.some((job) => job.kind === 'LAND_TASK' && job.taskId === task.id)) return 'IN_FLIGHT';
+  if (inFlight.some((job) => ((job.kind === 'LAND_TASK' || job.kind === 'STAGE_TASK') && job.taskId === task.id)
+    || (job.sourceTaskIds?.includes(task.id) ?? false))) {
+    return 'IN_FLIGHT';
+  }
   const where = taskLanding(task.mergeReceipts, branches);
   // A merge of the project branch into the upstream carries everything on the line, a receipt the
   // line wrote for a branch with no commits included.
-  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK')) {
+  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK' && job.kind !== 'STAGE_TASK')) {
     return 'IN_FLIGHT';
   }
   if (madeNoCommits(task)) return 'NOTHING_TO_LAND';
@@ -211,17 +224,36 @@ export async function readCriterionLandingReasonFacts(
   }));
 }
 
-/** The project's landings and merges into the upstream that are queued or running. One statement. */
+/** The project's landings, merges, and live landing candidates that are in flight. */
 export async function readInFlightLandingJobs(
-  prisma: Pick<PrismaService, 'projectIntegrationJob'>,
+  prisma: Pick<PrismaService, 'projectIntegrationJob'> & Partial<Pick<PrismaService, 'projectLandingCandidate'>>,
   projectId: string,
 ): Promise<InFlightLandingJob[]> {
-  return prisma.projectIntegrationJob.findMany({
-    where: {
-      projectId,
-      kind: { in: [...LANDING_JOB_KINDS] },
-      state: { in: [...IN_FLIGHT_JOB_STATES] },
-    },
-    select: { kind: true, taskId: true },
-  });
+  const [jobs, candidates] = await Promise.all([
+    prisma.projectIntegrationJob.findMany({
+      where: {
+        projectId,
+        kind: { in: [...LANDING_JOB_KINDS] },
+        state: { in: [...IN_FLIGHT_JOB_STATES] },
+      },
+      select: { kind: true, taskId: true },
+    }),
+    prisma.projectLandingCandidate
+      ? prisma.projectLandingCandidate.findMany({
+          where: {
+            projectId,
+            state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
+          },
+          select: { sourceTaskIds: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  return [
+    ...jobs,
+    ...candidates.map((candidate) => ({
+      kind: 'LAND_CANDIDATE',
+      taskId: null,
+      sourceTaskIds: candidate.sourceTaskIds,
+    })),
+  ];
 }

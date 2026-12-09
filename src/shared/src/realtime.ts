@@ -219,9 +219,10 @@ export interface ControlListChanged {
   scopes?: string[];
 }
 
-/** Project membership derived from coordinator, landing, task, context, judgment or root-session
- *  links. `LANDING` is the platform-driven container of a landing subject (contract §2.9 LS6): it
- *  is listed only by `GET /sessions?projectId=&includeLanding=1`, never by a flat list. */
+/** Project membership derived from direct coordinator, landing, task, context or judgment links.
+ *  `LANDING` is the platform-driven container of a landing subject (contract §2.9 LS6): it is
+ *  listed only by `GET /sessions?projectId=&includeLanding=1`, never by a flat list. `CHILD` is a
+ *  legacy role no longer emitted by the server, kept in the union for older-server compatibility. */
 export interface SessionProjectMembership {
   projectId: string;
   projectTitle: string;

@@ -618,6 +618,41 @@
       "rules": ["bun test", "deno fmt", "npm test", "pnpm install"]
     },
     {
+      "name": "a Windows shell running a command remembers nothing: powershell:* would allow every command",
+      "command": "powershell -NoProfile -Command \"Get-ChildItem\"",
+      "rules": []
+    },
+    {
+      "name": "pwsh named with .exe is the same shell",
+      "command": "pwsh.exe -c git status",
+      "rules": []
+    },
+    {
+      "name": "cmd /c is a Windows shell running a command",
+      "command": "cmd /c dir",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell is read whatever its case",
+      "command": "PowerShell.EXE -EncodedCommand ZABpAHIA",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell anywhere in the line remembers nothing for the rest of it",
+      "command": "git status && powershell -c Remove-Item x",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell alone is still a shell",
+      "command": "cmd",
+      "rules": []
+    },
+    {
+      "name": "an interpreter named with .exe is that interpreter",
+      "command": "Node.exe server.js",
+      "rules": []
+    },
+    {
       "name": "orbit sandbox is never remembered: its rule would cover orbit sandbox exec, which runs anything in a sandbox",
       "command": "orbit sandbox exec sbx-1 -- rm -rf /work; orbit sandbox create --seed checkout; /usr/local/bin/orbit sandbox list; orbit task list",
       "rules": ["orbit task"]

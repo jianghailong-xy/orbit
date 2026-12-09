@@ -16,7 +16,9 @@ enum LinkDetection {
     /// email addresses, and turning a typed address into a link nobody asked for is the kind of
     /// over-reach the verbatim bubble never did.
     static func matches(in text: String) -> [(range: NSRange, url: URL)] {
-        guard let detector, !text.isEmpty else { return [] }
+        guard let detector, !text.isEmpty,
+              text.range(of: "http://", options: .caseInsensitive) != nil
+                || text.range(of: "https://", options: .caseInsensitive) != nil else { return [] }
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         return detector.matches(in: text, range: full).compactMap { m in

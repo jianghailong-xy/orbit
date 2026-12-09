@@ -19,6 +19,7 @@ import './ui/Typography.css';
 import { streamPoll } from '../lib/listBudget';
 import type { CrossingPointer } from './CrossingDecisionCard';
 import { EvidenceRestartAction, RESTART_TASK_OWNER_ACTION } from './EvidenceRestartAction';
+import { NeedsYouWord } from './SessionStateDisplay';
 import { Tooltip } from './ui/Tooltip';
 
 /**
@@ -382,6 +383,16 @@ export interface OwnerRequestCardPointer {
   above?: boolean;
 }
 
+/** A schedule card this conversation drew (`schedule_create`, or a change that grows what a schedule may do), still
+ *  waiting on Create or Allow: named by what it asks and the schedule's title. */
+export interface ScheduleCardStripPointer {
+  id: string;
+  label: string;
+  ageSeconds: number | null;
+  /** Whether its card is scrolled wholly above the reader, as the page measured it. */
+  above?: boolean;
+}
+
 export interface QuestionCardPointer {
   itemId: string;
   /** What was asked, in the coordinator's words. */
@@ -518,6 +529,8 @@ export type StripPart = 'line' | 'fold';
 
 export const GO_TO_CARD_HINT = 'Go to its card';
 export const GO_TO_NEXT_CARD_HINT = 'Go to the next card';
+/** The capsule's press, in words, so it says where it goes (owner 2026-12-03, needs-you-capsule-stronger board). */
+export const GO_TO_CARD = 'Go to card';
 
 /**
  * How a row here and a card over there name the same thing.
@@ -784,6 +797,8 @@ export function DecisionStrip({
   onRevealQuestion = () => {},
   ownerRequests = [],
   onRevealOwnerRequest = () => {},
+  scheduleCards = [],
+  onRevealScheduleCard = () => {},
   part,
   onWaiting,
 }: {
@@ -833,6 +848,10 @@ export function DecisionStrip({
   ownerRequests?: ReadonlyArray<OwnerRequestCardPointer>;
   /** Where the reader goes to answer one: its card, by the request's id. */
   onRevealOwnerRequest?: (id: string) => void;
+  /** The schedule cards this conversation drew, still waiting on Create or Allow. */
+  scheduleCards?: ReadonlyArray<ScheduleCardStripPointer>;
+  /** Where the reader goes to press one: its card, by the request's id. */
+  onRevealScheduleCard?: (id: string) => void;
   /** One half of the strip: `line`, the one line that goes to the cards, drawn as a segment of the
    *  conversation's top capsule; `fold`, the WAITING ON YOU fold, drawn as a bar of its own.
    *  Both when unset. */
@@ -889,6 +908,19 @@ export function DecisionStrip({
         above: request.above,
         go: () => onRevealOwnerRequest(request.id),
         locate: () => document.getElementById(`owner-request-${request.id}`),
+      })),
+    // The schedule cards this conversation put up: nothing is created or widened until the owner presses, so they
+    // light the row in Needs you like a request does, and come right after the requests. Drawn among the messages,
+    // so a card can be above the reader.
+    ...[...scheduleCards]
+      .sort((a, b) => (b.ageSeconds ?? -1) - (a.ageSeconds ?? -1))
+      .map((card) => ({
+        key: `schedule-card:${card.id}`,
+        label: card.label,
+        ageSeconds: card.ageSeconds,
+        above: card.above,
+        go: () => onRevealScheduleCard(card.id),
+        locate: () => document.getElementById(`schedule-card-${card.id}`),
       })),
     // The coordinator's questions next: like the exceptions they are the owner's alone, and each
     // holds the coordinator up until it is answered — ahead of evidence, which waits on nobody's
@@ -989,23 +1021,27 @@ export function DecisionStrip({
           <button
             className="decision-strip-line"
             type="button"
-            aria-label={`${ownerExceptions.length + ownerRequests.length + questions.length > 0 ? `${ownerExceptions.length + ownerRequests.length + questions.length} waiting` : needsDecisionCount(ways.length)}: ${shown.label}`}
+            aria-label={`${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length > 0 ? `${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length} waiting` : needsDecisionCount(ways.length)}: ${shown.label}`}
             onClick={step}
           >
-            <span className="decision-strip-dot" aria-hidden="true" />
+            {/* The list row's own amber "Needs you", so the capsule and the row say the same fact in the same
+                colour: amber is the person's to act on (sessionDisplay.ts). */}
+            <NeedsYouWord className="decision-strip-needs" />
             <span className="decision-strip-title">{shown.label}</span>
             {shown.ageSeconds === null ? null : (
               <span className="decision-strip-quiet">{formatAge(shown.ageSeconds)}</span>
             )}
             {ways.length < 2 ? null : (
-              <>
-                <span className="decision-strip-sep" aria-hidden="true">·</span>
-                <span className="decision-strip-quiet">
-                  {wayPosition(Math.max(here, 0) + 1, ways.length)}
-                </span>
-              </>
+              <span className="decision-strip-pos">{wayPosition(Math.max(here, 0) + 1, ways.length)}</span>
             )}
-            {caret === null ? null : <span className="decision-strip-caret" aria-hidden="true">{caret}</span>}
+            {/* Where the press goes, as a button inside the capsule: in words where there is room, the arrow
+                alone on a phone, and the words alone once the card is on screen. */}
+            {phone && caret === null ? null : (
+              <span className="decision-strip-go" aria-hidden="true">
+                {phone ? null : GO_TO_CARD}
+                {caret === null ? null : <span className="decision-strip-caret" aria-hidden="true">{caret}</span>}
+              </span>
+            )}
           </button>
         </Tooltip>
       )}
@@ -1061,6 +1097,7 @@ export function SessionDecisionStrip({
   crossings = [],
   questions = [],
   ownerRequests = [],
+  scheduleCards = [],
   part,
   onWaiting,
 }: {
@@ -1089,6 +1126,8 @@ export function SessionDecisionStrip({
   questions?: ReadonlyArray<QuestionCardPointer>;
   /** The pending owner requests whose cards this conversation draws. */
   ownerRequests?: ReadonlyArray<OwnerRequestCardPointer>;
+  /** The schedule cards this conversation draws, still waiting on Create or Allow. */
+  scheduleCards?: ReadonlyArray<ScheduleCardStripPointer>;
   /** Which half to draw, as `DecisionStrip` takes it. */
   part?: StripPart;
   /** As `DecisionStrip` takes it; a queue that could not be read counts as something to say. */
@@ -1114,7 +1153,7 @@ export function SessionDecisionStrip({
   // otherwise silent while the first read is in flight, so it never flashes.
   const ownerExceptions = needsYou ?? exceptions;
   if (pending.isError && ownerExceptions.length === 0 && crossings.length === 0 && questions.length === 0
-    && ownerRequests.length === 0) {
+    && ownerRequests.length === 0 && scheduleCards.length === 0) {
     if (part === 'fold') return null;
     return part === 'line'
       ? <UnreadSegment onWaiting={onWaiting} />
@@ -1125,7 +1164,7 @@ export function SessionDecisionStrip({
       );
   }
   if (!pending.data && ownerExceptions.length === 0 && crossings.length === 0 && questions.length === 0
-    && ownerRequests.length === 0) return null;
+    && ownerRequests.length === 0 && scheduleCards.length === 0) return null;
   const queue: PendingDecisionQueue = pending.data ?? {
     decidingSessionId: sessionId,
     count: 0,
@@ -1154,6 +1193,8 @@ export function SessionDecisionStrip({
       onRevealQuestion={(itemId) => revealQuestionCard(itemId)}
       ownerRequests={ownerRequests}
       onRevealOwnerRequest={(id) => revealCard(document.getElementById(`owner-request-${id}`))}
+      scheduleCards={scheduleCards}
+      onRevealScheduleCard={(id) => revealCard(document.getElementById(`schedule-card-${id}`))}
       part={part}
       onWaiting={onWaiting}
     />

@@ -637,12 +637,19 @@ public enum ProjectAttention {
         all.filter(needsYou).count
     }
 
+    /// Work in flight: a task running, the coordinator working, or a queued/running integration job
+    /// — the web's `projectIsWorking`.
+    public static func isWorking(_ project: ProjectSummary,
+                                 coordinator: ProjectCoordinatorPulse? = nil) -> Bool {
+        project.buckets.running > 0 || (coordinator ?? project.coordinatorActivity)?.working == true
+            || (project.integration?.activeJobCount ?? 0) > 0
+    }
+
     public static func drawerMark(_ project: ProjectSummary,
                                   coordinator: ProjectCoordinatorPulse? = nil) -> ProjectDrawerMark {
         let waiting = needsYouItemCount(project)
         if waiting > 0 { return .needsYou(waiting) }
-        if project.buckets.running > 0 || (coordinator ?? project.coordinatorActivity)?.working == true
-            || (project.integration?.activeJobCount ?? 0) > 0 { return .running }
+        if isWorking(project, coordinator: coordinator) { return .running }
         return .idle
     }
 

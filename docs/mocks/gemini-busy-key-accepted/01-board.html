@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+:root{--bg-subtle:#fafbfc;--border:#dee0e3;--border-subtle:#eceef1;--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;
+--brand:#3370ff;--success:#1a7f37;--success-bg:#e8f6ec;--success-border:#b6e7c4;--error:#cf3b35}
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font-family:Inter,NotoSC,sans-serif;color:var(--text-1);padding:36px;width:1500px}
+h1{font-size:22px;margin:0 0 6px}.lead{color:var(--text-2);font-size:14px;margin:0 0 26px;line-height:1.6}
+.panel{background:#fff;border-radius:14px;padding:22px 26px 26px;margin-bottom:24px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:2px 8px;margin-right:8px}
+.now{background:#fdeceb;color:var(--error)}.rec{background:var(--brand);color:#fff}.alt{background:#f1f1f4;color:var(--text-2)}
+.ph{font-size:16px;font-weight:600;margin-bottom:4px}.cap{color:var(--text-2);font-size:13px;line-height:1.6;margin:0 0 16px}
+.form{border:1px solid var(--border-subtle);border-radius:10px;padding:20px 24px;width:900px}
+.lbl{font-weight:600;font-size:15px;margin-bottom:8px;display:flex;justify-content:space-between}.lbl a{color:var(--brand);font-weight:500;font-size:13px}
+.inp{border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:14px;color:var(--text-1)}
+.hint{color:var(--text-3);font-size:12px;margin:6px 0 16px}
+.adv{border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);padding:10px 14px;font-size:14px;font-weight:600;display:flex;justify-content:space-between}
+.adv span{background:var(--success-bg);color:var(--success);font-size:12px;border-radius:10px;padding:2px 8px}
+.actions{border-top:1px solid var(--border-subtle);margin-top:18px;padding-top:16px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+.msg{font-size:12px;line-height:1.45;max-width:520px}
+.btns{display:flex;gap:8px;flex:none}
+.b{border:1px solid var(--border);border-radius:6px;padding:6px 14px;font-size:14px;background:#fff}
+.b.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.ok{color:var(--success);font-weight:600}.sub{color:var(--text-3)}
+.list{width:900px;border:1px solid var(--border-subtle);border-radius:10px;padding:18px 24px;position:relative;height:170px}
+.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border-subtle);font-size:14px}
+.ic{width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,#4285f4,#9b72cb)}
+.toast{position:absolute;right:20px;bottom:18px;width:430px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:12px 14px;font-size:13px;line-height:1.5}
+.why{font-size:13px;color:var(--text-2);line-height:1.7;margin-top:14px;max-width:1300px}
+code{font-family:Inter;background:#f1f1f4;border-radius:4px;padding:0 4px;font-size:12px}
+</style></head><body>
+<h1>连接 Google Gemini 时遇到 Google 503（模型繁忙）：显示"Key accepted"</h1>
+<p class="lead">手绘稿：表单外壳照截图画，颜色取自 index.css 的浅色 token；底栏对应 ProviderConnectPage 的 <code>.provider-actions</code>。界面文案为英文。<br>
+只针对 Gemini 的 503：Google 先验 key、后排模型容量，返回 503 说明 key 已通过。401/403 和其他错误照旧。429（额度耗尽）不算：key 有效但会话跑不起来。</p>
+
+<div class="panel"><div class="ph"><span class="tag now">现状</span>红字报错，按钮是 "Save anyway"</div>
+<p class="cap">读起来像 key 或配置有问题，其实是 Google 那边临时排队。</p>
+<div class="form">
+<div class="lbl">Paste your Google Gemini API key <a>Get your API key ↗</a></div>
+<div class="inp">AQ.••••••••••••••••••••••••••••••</div><div class="hint">Stored encrypted — only you can see it. Connecting sends one tiny test request first.</div>
+<div class="adv">▸ Advanced <span>Auto-filled</span></div>
+<div class="actions"><div class="msg" style="color:var(--error)">HTTP 503 — This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.</div>
+<div class="btns"><span class="b">Save anyway</span><span class="b">Cancel</span><span class="b p">Connect</span></div></div></div></div>
+
+<div class="panel"><div class="ph"><span class="tag rec">A · 推荐</span>留在表单：绿色 "Key accepted" + 灰字说明，主按钮变 "Save key"</div>
+<p class="cap">不自动保存，你看清原因再点。"Save anyway" 去掉：key 已验证，不再是"硬存"。</p>
+<div class="form">
+<div class="lbl">Paste your Google Gemini API key <a>Get your API key ↗</a></div>
+<div class="inp">AQ.••••••••••••••••••••••••••••••</div><div class="hint">Stored encrypted — only you can see it. Connecting sends one tiny test request first.</div>
+<div class="adv">▸ Advanced <span>Auto-filled</span></div>
+<div class="actions"><div class="msg"><span class="ok">✓ Key accepted.</span> <span class="sub">Google is at capacity for Gemini 3.8 Flash right now (HTTP 503), so the test got no answer. Sessions will run once demand drops.</span></div>
+<div class="btns"><span class="b">Cancel</span><span class="b p">Save key</span></div></div></div></div>
+
+<div class="panel"><div class="ph"><span class="tag alt">B</span>直接保存：回到 Providers 列表，弹提示</div>
+<p class="cap">少一次点击；但提示几秒就消失，也没给你取消的机会。</p>
+<div class="list">
+<div class="row"><div class="ic"></div><b>Google Gemini</b><span class="sub">· Gemini API</span></div>
+<div class="row"><div class="ic" style="background:#d97757"></div><b>Anthropic</b><span class="sub">· Claude API</span></div>
+<div class="toast"><span class="ok">✓ Google Gemini connected.</span> <span class="sub">Google is at capacity for Gemini 3.8 Flash right now (HTTP 503); sessions will run once demand drops.</span></div>
+</div></div>
+
+<p class="why">实现（两种都一样）：服务端对 Gemini 的 503 返回 <code>{ ok: false, keyAccepted: true, status: 503, message }</code>，上次加的日志照写；前端据 <code>keyAccepted</code> 换显示。</p>
+</body></html>

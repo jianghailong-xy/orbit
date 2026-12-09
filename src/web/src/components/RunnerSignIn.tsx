@@ -62,6 +62,7 @@ export const ENGINE_NAME: Record<LoginEngine, string> = {
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
 };
 
 export function GoogleSignInTerms() {

@@ -23,6 +23,9 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Reopen on a PROJECT_REOPEN card (docs/project-reopen-request-design.md §4.2): the project page's Reopen
   // press made from a card; it also refuses an acting session, REOPEN_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/reopen-project',
+  // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
+  // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/apply-landing-policy',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -83,6 +86,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // is not a session, so there is nothing for a card to be bound to — and one change would then be
   // two rules, which is the door this list exists to close rather than a gap in it.
   'PATCH /projects/:id/integration',
+  // Agent-First Landing §9.3, §10.3: owner-interactive landing policy edits bump policyRevision and strictly
+  // refuse any request carrying X-Orbit-Session-Id (LANDING_POLICY_OWNER_CHANNEL_ONLY).
+  'PATCH /projects/:id/landing-policy',
+  // Agent-First Landing §7.1, §9.3, §10.3: owner-interactive landing candidate approve (with CAS), decline,
+  // and cancel doors. Each refuses any request carrying X-Orbit-Session-Id (LANDING_CANDIDATE_OWNER_CHANNEL_ONLY).
+  'POST /projects/:id/landings/:candidateId/approve',
+  'POST /projects/:id/landings/:candidateId/decline',
+  'POST /projects/:id/landings/:candidateId/cancel',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.
@@ -91,8 +102,6 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // §10.8's "look again", the owner's door annotated and registered as the abandon door is: it refuses
   // an acting session, and a coordinator asks through `integration_observe`.
   'POST /projects/:id/integration/observe',
-  // §12.15 P-R1: the owner putting a coordinator's recorded landing-check change back. Refuses an acting session.
-  'POST /projects/:id/setting-changes/:changeId/revert',
   // The wiki's owner channel: each refuses an agent session WIKI_OWNER_CHANNEL_ONLY.
   'POST /wiki/entries/:id/reject',
   'POST /wiki/entries/:id/confirm',
@@ -148,6 +157,13 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // Who can use the Feishu bot (docs/feishu-bot-design.md §14.1): opening it lets everyone the app is available to in
   // Feishu start agents on the owner's machines, in the workspace and mode chosen here.
   'PUT /integrations/feishu/access',
+  // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1):
+  // reviewing, approving (with App Secret), or declining a staged setup code, and launching the Cloud Browser setup
+  // session are the signed-in owner's own decisions, never a personal access token's or an acting session's.
+  'POST /integrations/feishu/agent-setup',
+  'GET /integrations/feishu/setup-sessions/:userCode',
+  'POST /integrations/feishu/setup-sessions/:userCode/approve',
+  'POST /integrations/feishu/setup-sessions/:userCode/deny',
   // A terminal asking to be approved (docs/terminal-session-design.md, "The terminal credential"): approving mints a
   // credential that answers this machine's approval cards for 30 days, so the card, its Approve and its Deny are the
   // owner's own, signed in to the app — never a token's, a runner's or another terminal's.

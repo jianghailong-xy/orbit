@@ -207,12 +207,12 @@ func TestDshVersionAndPlatformAdmission(t *testing.T) {
 	if !dshVersionCompatible(dshSupportedVersion) {
 		t.Fatal("frozen P0 version rejected")
 	}
-	for _, platform := range [][3]string{{"darwin", "arm64", "v24.0.0"}, {"windows", "amd64", "v26.10.0"}, {"linux", "386", "v26.10.0"}, {"linux", "amd64", "v22.19.0"}, {"linux", "amd64", "v24.0.0"}, {"linux", "amd64", "v27.0.0"}} {
+	for _, platform := range [][3]string{{"darwin", "arm64", "v24.0.0"}, {"windows", "amd64", "v24.0.0"}, {"linux", "386", "v26.10.0"}, {"freebsd", "amd64", "v26.10.0"}, {"linux", "amd64", "v22.19.0"}, {"linux", "amd64", "v24.0.0"}, {"linux", "amd64", "v27.0.0"}} {
 		if dshPlatformAdmission(platform[0], platform[1], platform[2]) == nil {
 			t.Fatalf("unproven platform admitted: %v", platform)
 		}
 	}
-	for _, platform := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "arm64"}, {"darwin", "amd64"}} {
+	for _, platform := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "arm64"}, {"darwin", "amd64"}, {"windows", "amd64"}, {"windows", "arm64"}} {
 		if err := dshPlatformAdmission(platform[0], platform[1], "v26.10.0"); err != nil {
 			t.Fatal(err)
 		}

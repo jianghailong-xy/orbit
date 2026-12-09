@@ -120,8 +120,15 @@ func TestOnlyTheAccountMayOpenTheStopPipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "D:P(A;;GA;;;" + user.User.Sid.String() + ")"; !strings.HasSuffix(sddl, want) {
-		t.Fatalf("the pipe's descriptor is %s, want only %s", sddl, want)
+	want := "D:P(A;;GA;;;" + user.User.Sid.String() + ")"
+	// Both go through the parser, which writes a well-known SID by its alias (LA for the built-in
+	// Administrator, as on a CI runner), so the strings are alike whichever way the SID is written.
+	wantSD, err := windows.SecurityDescriptorFromString(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(sddl, wantSD.String()) {
+		t.Fatalf("the pipe's descriptor is %s, want only %s", sddl, wantSD.String())
 	}
 }
 

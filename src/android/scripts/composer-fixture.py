@@ -117,6 +117,10 @@ class Handler(BaseHTTPRequestHandler):
         state.revision+=1
         state.calls.append({'method':method,'path':self.path,'bodySha256':hashlib.sha256(raw).hexdigest(),
             'body':body if not multipart else {'multipartBytes':len(raw)}})
+        # A file's download or play link (board drive-video-player 02): a path the player streams with no login header.
+        if path.startswith('/api/drive/entries/') and path.endswith('/download-link'):
+            key=path.split('/')[4]
+            return self.reply({'path':f'/api/drive/dl/tok-{key}','expiresAt':'2026-11-26T20:30:00Z'})
         if path.startswith('/api/drive/chats'):
             rest=[x for x in path[len('/api/drive/chats'):].split('/') if x]
             state.drivePosts.append({'path':'/'.join(rest),'body':body})
@@ -217,6 +221,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlparse(self.path); path=url.path
         if path=='/__stats': return self.reply(state.stats())
+        # A link's bytes, as /api/drive/dl/<token> serves them: no login, in ranges, under the video's own type.
+        if path.startswith('/api/drive/dl/tok-'): return self.video(path[len('/api/drive/dl/tok-'):])
         if not self.authorized(): return
         if path=='/api/events' or path in [f'/api/sessions/{SESSION}/events',f'/api/sessions/{CREATED}/events']:
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.end_headers()
@@ -272,6 +278,16 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/projects/sidebar': return self.reply(composer_refs_fixture.projects(PROJECT))
         if path=='/api/tasks/page': return self.reply(composer_refs_fixture.tasks(parse_qs(url.query).get('q',[''])[0]))
         return self.reply([])
+    def video(self,key):
+        if key not in VIDEOS: return self.reply({'message':'no such link'},404)
+        data,mime=VIDEOS[key]; start,end=0,len(data)-1
+        m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+        if m: start=int(m.group(1)); end=min(int(m.group(2)),end) if m.group(2) else end
+        self.send_response(206 if m else 200); self.send_header('Content-Type',mime); self.send_header('Accept-Ranges','bytes')
+        if m: self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
+        self.send_header('Content-Length',str(end-start+1)); self.end_headers()
+        try: self.wfile.write(data[start:end+1])
+        except (BrokenPipeError,ConnectionResetError): pass
     def drive(self,url):
         path=url.path[len('/api/drive/'):]; query=parse_qs(url.query)
         if path=='chats':
@@ -312,7 +328,13 @@ DRIVE={
     'totals':('receipts','FILE','2026 totals.xlsx',44000,SESSION,'2026-11-26T14:32:00Z'),
     'shop':('receipts','FILE','shop index.pdf',88000,SESSION,'2026-11-26T14:32:00Z'),
     'bluebottle':('r10','FILE','2026-10-03 Blue Bottle.pdf',88000,SESSION,'2026-11-26T14:32:00Z'),
+    # Videos the player opens (board drive-video-player 02): one that plays, and an .mkv whose bytes no player reads.
+    'videos':('root','FOLDER','Video',0,None,'2026-11-24T01:51:00Z'),
+    'ep1':('videos','FILE','Episode 01.mkv',882_900_000,None,'2026-11-24T01:51:00Z'),
+    'ep2':('videos','FILE','Episode 02.webm',42_553,None,'2026-11-24T01:51:00Z'),
 }
+VIDEOS={'ep1':(bytes(range(256))*64,'video/x-matroska'),
+    'ep2':(Path(os.path.dirname(os.path.abspath(__file__)),'drive-video-fixture.webm').read_bytes(),'video/webm')}
 def drive_path(key):
     names=[]
     while key and DRIVE[key][0] is not None: names.append(DRIVE[key][2]); key=DRIVE[key][0]

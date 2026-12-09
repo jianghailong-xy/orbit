@@ -962,6 +962,9 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // it is the door that replaces a coordinator querying the production database — and the acting
     // session has to be one of the project's, which the service checks.
     'getProjectIntegration',
+    // Agent-First Landing read of candidate/plan/step status (`project_landing_get`, §10.3).
+    // Read-only GET scoped to an acting session belonging to the project.
+    'getProjectLandings',
     'handOverOpenItem',
     // Unit L7's one, and it is a GET on purpose. §7 RB2 puts the ANSWER to a cross-project
     // crossing with the user, so this door carries the question and not the write: an agent that
@@ -974,12 +977,20 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // the authority the service checks against the project's current coordinator — and it spends no
     // orchestration credential: the observation only reads, and starts no session.
     'observeIntegration',
+    // A coordinator proposing an edit to its project's sealed landing policy (`landing_policy_propose_change`,
+    // LANDING_POLICY_CHANGE). Asking files a dedicated owner-request card and writes nothing to the policy:
+    // only the owner's interactive Confirm press does.
+    'proposeLandingPolicyChange',
     'recordMergeEvidence',
+    // Policy Agent Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2).
+    'recordPolicyGateVerdict',
     // A coordinator recording an owner ruling given in its conversation (coordinator handoff v2 §2):
     // the acting session is the authority, checked against the project's coordinator pointer, and the
     // quote against the turn's owner text. It records a fact and grants nothing.
     'recordRuling',
     'removeProject',
+    // Isolated LANDING_VERIFIER step result (`verifier_report_step_result`, §6.4).
+    'reportLandingVerifierResult',
     // The coordinator asking the owner to record the project done (`project_request_done`). It is
     // the counterpart of requestStart: the service checks readiness and files a card; only the
     // owner's press records DONE.
@@ -1026,6 +1037,11 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // the project's coordinator AND requires the account owner's answered card — and it spends no
     // orchestration credential: it queues the line's own work and starts no session.
     'skipIntegrationMergeCheck',
+    // Coordinator `landing_submit_candidate` (§5.1, §10.3): submit 1 task or a batch of N staged
+    // tasks/commits as a `ProjectLandingCandidate` targeting `ProjectCodebase.upstreamRef`.
+    'submitLandingCandidate',
+    // Policy Agent Turn 1 (`PLANNING` -> `policy_gate_submit_plan`, §6.3).
+    'submitPolicyGatePlan',
     'updateProject',
   ]);
   const verbs = Object.fromEntries(
@@ -1045,13 +1061,18 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // GET: the whole verb is the assertion. An agent reads the line it coordinates; it never writes
     // the queue through this door — every write is one of the doors below.
     getProjectIntegration: RequestMethod.GET,
+    // GET: read-only Agent-First Landing candidate/plan/step view (`project_landing_get`).
+    getProjectLandings: RequestMethod.GET,
     // Unit L7: GET. The verb is the assertion — a POST appearing here would be a coordinator
     // answering a crossing on a person's behalf.
     listProjectHandoffs: RequestMethod.GET,
     observeIntegration: RequestMethod.POST,
+    proposeLandingPolicyChange: RequestMethod.POST,
     recordMergeEvidence: RequestMethod.POST,
+    recordPolicyGateVerdict: RequestMethod.POST,
     recordRuling: RequestMethod.POST,
     removeProject: RequestMethod.DELETE,
+    reportLandingVerifierResult: RequestMethod.POST,
     requestDone: RequestMethod.POST,
     requestPromotion: RequestMethod.POST,
     requestReopen: RequestMethod.POST,
@@ -1062,6 +1083,8 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     retryIntegration: RequestMethod.POST,
     retryPromotionCheck: RequestMethod.POST,
     skipIntegrationMergeCheck: RequestMethod.POST,
+    submitLandingCandidate: RequestMethod.POST,
+    submitPolicyGatePlan: RequestMethod.POST,
     // POST: it writes a turn, and a rotation is a side effect it may have. Both are the send the
     // project's coordinator would have received anyway — this door moves WHERE it is addressed from
     // a session to a project, and adds no authority to it.

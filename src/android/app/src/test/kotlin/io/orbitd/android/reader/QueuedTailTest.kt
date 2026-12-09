@@ -61,6 +61,26 @@ class QueuedTailTest {
         assertTrue(turn.cancelable)
     }
 
+    /** A scheduled run's opening turn still on the queue is the card it will be (docs/mocks/scheduled-run-opening-card): the
+     * listing spreads `TurnCards`, so the tail reads `scheduledRun` the way the echo will. */
+    @Test fun aQueuedScheduledRunIsItsCard() {
+        val scheduledRun = """{"scheduleId":"sch-1","runNumber":17,"title":"EU-TTP readiness check, 18:00 daily","trigger":"SCHEDULED",
+            "plannedLocal":"18:00 Asia/Singapore","intent":"Create scheduled tasks separately","lastRun":null,"reported":[],
+            "reportedMore":0,"note":null,"accessLevel":"OPEN_PR","firing":null,"prompt":"Check EU-TTP's app_id=55 rows."}"""
+        val turn = queuedTail(rows("""[{"turnId":"t3","kind":"message","content":"<scheduled-run>\n…\n</scheduled-run>\nCheck EU-TTP's app_id=55 rows.",
+            "attachments":[],"scheduledRun":$scheduledRun,"authoredByOrbit":true}]"""), emptyList()).single()
+        val card = turn.cards.single()
+        assertTrue(card.key.endsWith(":scheduledRun"))
+        assertEquals("Scheduled run started", card.title)
+        assertEquals(17, card.source.text("runNumber")?.toInt())
+        assertFalse("the queue's turn, not the reader's words", turn.readersOwn)
+        assertTrue(turn.cancelable)
+        // Without the payload the same turn keeps the reading it had: the reader's own words.
+        val plain = queuedTail(rows("""[{"turnId":"t4","kind":"message","content":"<scheduled-run>\n…\n</scheduled-run>",
+            "attachments":[]}]"""), emptyList()).single()
+        assertTrue(plain.cards.isEmpty())
+    }
+
     /** The ended questions a coordinator conversation holds, as its rail's records. */
     private fun records(vararg items: String): List<InteractionCard> = CardCatalog.project("s1", "p1", mapOf(
         "project" to buildJsonObject { put("id", "p1") },

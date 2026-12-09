@@ -19,6 +19,11 @@ public enum SessionProjectCopy {
     }
 
     public static let noCoordinator = "No coordinator"
+    /// A coordinator that is down, and a project paused because its coordinator ended
+    /// (docs/mocks/coordinator-down-project-row).
+    public static let coordinatorFailed = "Coordinator failed"
+    public static let coordinatorRetrying = "Coordinator retrying"
+    public static let pausedCoordinatorEnded = "Coordinator ended"
     public static let openSession = "Open Session"
     /// The first item of a finished project's row menu (design §4.3, owner 2026-11-07).
     public static let complete = "Complete"
@@ -89,7 +94,7 @@ public enum SessionProjectCopy {
         let main = main ?? RunSettings.mainBranchName(settings.upstreamRef)
         let line = settings.line == nil ? StartProject.landsWhenCommits
             : settings.line == .main ? RunSettings.lineMain(main) : "Project branch"
-        return "\(line) · Automatic \(settings.automatic ? "on" : "off") · \(settings.maxConcurrentTasks) at a time"
+        return "\(line) · \(settings.maxConcurrentTasks) at a time"
     }
     public static let startReview = "Review and start"
     /// …and when nobody has, beside the owner's own Start….

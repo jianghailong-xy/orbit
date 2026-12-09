@@ -25,7 +25,7 @@ export function engineKeepsAccounts(engine: string | null | undefined): engine i
 export const ANTIGRAVITY_ACCOUNT_LOGIN_CAPABILITY = 'antigravity-account-login/v1';
 
 /** Whether "Add account" can add an Antigravity account on this runner: each is a Google sign-in, so
- *  it takes a runner that can relay one (`googleLogin` — not a macOS one, not an old one, which say
+ *  it takes a runner that can relay one (`googleLogin` — not an old one, which says
  *  why instead) and that keeps it in an account of its own. */
 export function addsAntigravityAccounts(runner: Pick<Runner, 'antigravity' | 'capabilities'>): boolean {
   return (

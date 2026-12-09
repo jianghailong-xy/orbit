@@ -22,6 +22,7 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macWindowFullScreen) private var isFullScreen
     let nav: SettingsMacNav
     @State private var addingRunner = false
 
@@ -34,7 +35,7 @@ struct SettingsMacSidebar: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.top, 48)
+            .padding(.horizontal, 20).padding(.top, isFullScreen ? 16 : 48)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -50,8 +51,9 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    group("Personal", pages: [.general, .notifications, .appearance, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates])
+                    // Storage only while the server has Drive on, as the web's nav leaves it out.
+                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .profile, .sharedLinks,
+                                              .accessTokens, .secrets, .updates].filter { $0 != .storage || model.drive?.shown == true })
                     group("Integrations", pages: [.github])
                     machinesGroup
                     providersGroup
@@ -61,7 +63,8 @@ struct SettingsMacSidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(OrbitTokens.Palette.canvas)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
         .task { await model.agents?.loadOwnKeys() }
@@ -195,12 +198,15 @@ struct SettingsMacSidebar: View {
 /// 860 wide and centred as the web's settings pages are, or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let nav: SettingsMacNav
 
     var body: some View {
         if model.selectedSection == .runners {
             if model.selectedRunnerID != nil {
-                RunnerDetailView().centered()
+                RunnerDetailView()
+                    .padding(.top, macSidebarCollapsed ? 24 : 0)
+                    .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
@@ -235,6 +241,7 @@ struct SettingsMacContent: View {
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()
         case .routing: ModelRoutingPage(showsDescription: false)
+        case .storage: SettingsMacStoragePage()
         default: SettingsView(macPage: nav.page)
         }
     }
@@ -248,7 +255,23 @@ struct SettingsMacContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, 16).padding(.bottom, 6)
+        .padding(.top, macSidebarCollapsed ? 44 : 28).padding(.bottom, 6)
+    }
+}
+
+/// Settings → Storage (docs/mocks/drive-mac-android-files-native ③): Drive's Storage, and its Trash a step in.
+private struct SettingsMacStoragePage: View {
+    @Environment(AppModel.self) private var model
+    @State private var inTrash = false
+
+    var body: some View {
+        if let drive = model.drive {
+            if inTrash {
+                DriveTrashPane(model: drive) { inTrash = false }
+            } else {
+                DriveStoragePane(model: drive) { inTrash = true }
+            }
+        }
     }
 }
 

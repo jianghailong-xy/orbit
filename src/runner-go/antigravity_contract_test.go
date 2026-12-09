@@ -14,9 +14,11 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +70,8 @@ type agyContract struct {
 	approvals []agyContractApproval
 	decisions map[string]ApprovalDecisionResponse
 	asked     chan agyContractApproval
+	// front, when set, answers a request before the control plane does; it returns false for one it leaves to it.
+	front func(http.ResponseWriter, *http.Request, map[string]interface{}) bool
 }
 
 // agyContractApproval is one card a session filed: its id and the body it was filed with.
@@ -161,6 +165,15 @@ func (c *agyContract) startMockGemini() {
 func (c *agyContract) startControlPlane() {
 	c.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if c.front != nil && !strings.HasSuffix(r.URL.Path, "/inbox") {
+			raw, _ := io.ReadAll(r.Body)
+			var body map[string]interface{}
+			_ = json.Unmarshal(raw, &body)
+			if c.front(w, r, body) {
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/approvals"):
 			var body map[string]interface{}
@@ -851,13 +864,56 @@ func TestAntigravityContractInjectsOrbitMCP(t *testing.T) {
 	}
 	var config struct {
 		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
+			Command        string            `json:"command"`
+			Args           []string          `json:"args"`
+			Env            map[string]string `json:"env"`
+			TimeoutSeconds int               `json:"timeoutSeconds"`
 		} `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(raw, &config); err != nil || config.MCPServers["orbit"].Command != orbitCLIExecutable() ||
-		strings.Join(config.MCPServers["orbit"].Args, " ") != "mcp" {
+		strings.Join(config.MCPServers["orbit"].Args, " ") != "mcp" ||
+		config.MCPServers["orbit"].TimeoutSeconds != 600 ||
+		config.MCPServers["orbit"].Env[envMCPCallTimeout] != "600" {
 		t.Fatalf("mcp_config.json = %s (%v)", raw, err)
+	}
+	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
+	session.wait(t)
+	c.homeIsUntouched()
+}
+
+// agy honours timeoutSeconds on Orbit's entry in mcp_config.json rather than keeping its 3-minute
+// default (§10.3): overridden to 2 seconds here, a slow `orbit mcp` call times out at 2s.
+func TestAntigravityContractOrbitMCPTimeoutSeconds(t *testing.T) {
+	saved := antigravityOrbitMCPToolTimeout
+	antigravityOrbitMCPToolTimeout = 2 * time.Second
+	t.Cleanup(func() { antigravityOrbitMCPToolTimeout = saved })
+
+	c := newAgyContract(t)
+	c.front = func(w http.ResponseWriter, r *http.Request, _ map[string]interface{}) bool {
+		if !strings.HasPrefix(r.URL.Path, "/api/runner/tasks/") {
+			return false
+		}
+		select {
+		case <-time.After(6 * time.Second):
+		case <-r.Context().Done():
+			return true
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "slow", "title": "too late", "status": "OPEN"})
+		return true
+	}
+	job := c.job("contract-mcp-timeout", "default")
+	job.TaskID = "task-mcp-timeout"
+	session := c.start(job)
+	c.send(RunInboxResponse{TurnID: "t1", Kind: "message", Content: "look the task up\n" +
+		agyToolCall("call_mcp_tool", map[string]interface{}{"ServerName": "orbit", "ToolName": "task_get", "Arguments": map[string]interface{}{}})})
+	turn := c.completion("t1")
+	if turn.Status != stSucceeded {
+		t.Fatalf("MCP timeout turn = %s/%s (%s); events:\n%s", turn.Status, turn.Subtype, turn.Error, c.describeEvents())
+	}
+	results := c.eventsOf("t1", evToolResult)
+	if len(results) != 1 || results[0]["isError"] != true ||
+		!strings.Contains(asString(results[0]["content"]), `timed out after 2s`) {
+		t.Fatalf("tool_result = %v, want timed out after 2s", results)
 	}
 	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
 	session.wait(t)
@@ -931,6 +987,58 @@ func TestAntigravityContractDefaultModeRefusesUnapproved(t *testing.T) {
 		c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
 		session.wait(t)
 	})
+}
+
+// agy streams call_mcp_tool parameters as a display subset that truncates long strings at 512 chars + "…".
+// Verify against the real agy binary that delegateCallLog.take still resolves the engine's exact tool_use id
+// for both ASCII and multi-byte UTF-8 prompts longer than 512 chars.
+func TestAntigravityContractTruncatedDelegatePromptMatchesCallLog(t *testing.T) {
+	c := newAgyContract(t)
+	job := c.job("contract-delegate-trunc", "auto")
+	session := c.start(job)
+	cases := []struct {
+		turnID string
+		desc   string
+		prompt string
+	}{
+		{
+			turnID: "t1",
+			desc:   "Build and test macOS/iOS Drive marks",
+			prompt: "Start of prompt. " + strings.Repeat("abcdefghij ", 80) + "End of prompt.",
+		},
+		{
+			turnID: "t2",
+			desc:   "Verify multi-byte prompt truncation",
+			prompt: "prefix " + strings.Repeat("café résumé αβγδεζηθ ", 40) + " suffix",
+		},
+	}
+	for _, tc := range cases {
+		c.send(RunInboxResponse{TurnID: tc.turnID, Kind: "message", Content: "delegate\n" +
+			agyToolCall("call_mcp_tool", map[string]interface{}{
+				"ServerName": "orbit",
+				"ToolName":   "delegate",
+				"Arguments": map[string]interface{}{
+					"description": tc.desc,
+					"prompt":      tc.prompt,
+					"background":  true,
+				},
+			})})
+		if turn := c.completion(tc.turnID); turn.Status != stSucceeded {
+			t.Fatalf("%s turn = %s/%s (%s); events:\n%s", tc.turnID, turn.Status, turn.Subtype, turn.Error, c.describeEvents())
+		}
+		uses := c.eventsOf(tc.turnID, evToolUse)
+		if len(uses) != 1 || uses[0]["name"] != delegateEngineToolName {
+			t.Fatalf("%s tool_use = %v, want one %s", tc.turnID, uses, delegateEngineToolName)
+		}
+		log := &delegateCallLog{changed: make(chan struct{}), sessions: map[string][]*delegateCall{}}
+		log.note(job.SessionID, evToolUse, uses[0])
+		wantID := asString(uses[0]["id"])
+		if got := log.take(job.SessionID, delegateToolName, tc.prompt, tc.desc, 0); got != wantID {
+			t.Fatalf("%s take() = %q, want %q (announced input = %v)", tc.turnID, got, wantID, uses[0]["input"])
+		}
+	}
+	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
+	session.wait(t)
 }
 
 func filterSubtype(events []map[string]interface{}, subtype string) []map[string]interface{} {

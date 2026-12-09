@@ -83,6 +83,8 @@ struct OwnerRequestCard: View {
     /// Closes the review sheet this card may be drawn in, so the composer it arms is in view.
     @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.openURL) private var openURL
+    @Environment(\.opensPagesOverConsole) private var overConsole
+    @Environment(\.opensTasksOverPage) private var opensTasksOverPage
 
     init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil) {
         self.model = model
@@ -182,11 +184,21 @@ struct OwnerRequestCard: View {
                         Text(OwnerRequests.holdingUp).foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             ForEach(request.blocksTaskIds, id: \.self) { id in
-                                Link(destination: DeepLink.url(for: .task(id))) {
+                                // Borderless/plain button rather than SwiftUI `Link`: inside the
+                                // transcript `List`, default-styled `Link`s bind to the whole row, so
+                                // tapping a step's `Open` fired every blocked-task link alongside it.
+                                Button {
+                                    dismissReview()
+                                    appModel.openFromConversation(.task(PublicID.toPublic(id)),
+                                                                  overConsole: overConsole,
+                                                                  overPage: opensTasksOverPage)
+                                } label: {
                                     Text(model.taskTitle(id))
                                         .padding(.horizontal, 8).padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.10), in: Capsule())
                                 }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
                             }
                         }
                     }
@@ -224,6 +236,10 @@ struct OwnerRequestCard: View {
             if let spec = request.changeSpec { changeSetting(spec) }
         case .gitIdentity:
             if let facts = GitIdentityRequest(request) { gitIdentity(facts) }
+        case .landingPolicyChange:
+            if let change = LandingPolicyChangePayload.parse(request.payload) {
+                OwnerRequestLandingPolicyDiffView(payload: change)
+            }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
                 if let from = BrowserSignInCopy.fromSessionLine(request) {
@@ -492,13 +508,29 @@ struct OwnerRequestCard: View {
             }
             .buttonStyle(.borderless).disabled(closed)
             Spacer(minLength: 0)
-            Menu(OwnerRequests.remindLater) {
-                ForEach(OwnerRequests.snoozeChoices(request)) { choice in
-                    Button(choice.label) { model.snooze(request.id, for: choice.seconds) }
+            OrbitMenu(align: .trailing, minWidth: 180) {
+                for choice in OwnerRequests.snoozeChoices(request) {
+                    OrbitMenuAction(choice.label, systemImage: "clock") {
+                        model.snooze(request.id, for: choice.seconds)
+                    }
                 }
+            } label: { isOpen in
+                HStack(spacing: 4) {
+                    Text(OwnerRequests.remindLater)
+                    Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
+                }
+                .font(.orbitLabel)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
+                            in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                #else
+                .foregroundStyle(Color.accentColor)
+                #endif
             }
             .fixedSize()
-            .font(.orbitLabel)
             .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
     }
 
@@ -531,13 +563,29 @@ struct OwnerRequestCard: View {
                     .disabled(busy || closed)
                     .accessibilityIdentifier("owner-request-not-here")
                 Spacer(minLength: 0)
-                Menu(OwnerRequests.remindLater) {
-                    ForEach(OwnerRequests.snoozeChoices(request)) { choice in
-                        Button(choice.label) { model.snooze(request.id, for: choice.seconds) }
+                OrbitMenu(align: .trailing, minWidth: 180) {
+                    for choice in OwnerRequests.snoozeChoices(request) {
+                        OrbitMenuAction(choice.label, systemImage: "clock") {
+                            model.snooze(request.id, for: choice.seconds)
+                        }
                     }
+                } label: { isOpen in
+                    HStack(spacing: 4) {
+                        Text(OwnerRequests.remindLater)
+                        Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
+                    }
+                    .font(.orbitLabel)
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
+                                in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                    #else
+                    .foregroundStyle(Color.accentColor)
+                    #endif
                 }
                 .fixedSize()
-                .font(.orbitLabel)
                 .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
             }
         }
@@ -615,6 +663,10 @@ struct OwnerRequestCard: View {
         if request.kind == .change {
             let value = maxValue
             run { try await model.applyChange(request, maxConcurrent: value) }
+            return
+        }
+        if request.kind == .landingPolicyChange {
+            run { try await model.applyLandingPolicy(request) }
             return
         }
         if request.kind == .secret {
@@ -704,10 +756,60 @@ struct OwnerRequestKindTag: View {
     }
 }
 
+/// Diff preview inside a `LANDING_POLICY_CHANGE` owner request card (§9.3, §10.3).
+private struct OwnerRequestLandingPolicyDiffView: View {
+    let payload: LandingPolicyChangePayload
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !payload.previousPolicyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LandingPolicyChangeCopy.currentPolicy)
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(payload.previousPolicyText)
+                        .font(.orbitSubtext)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(LandingPolicyChangeCopy.proposedPolicy)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(payload.proposedPolicyText)
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1))
+            }
+            if let authority = payload.proposedAuthority {
+                HStack(spacing: 6) {
+                    Text(LandingPolicyChangeCopy.proposedAuthority)
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(authority == .automatic ? LandingSettingsCopy.authorityAutomatic : LandingSettingsCopy.authorityAskMe)
+                        .font(.orbitMeta.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("landing-policy-change-diff")
+    }
+}
+
 /// A manual step's list: each step's words, the address to open and the command to copy.
 struct OwnerRequestSteps: View {
     let steps: [OwnerRequestStep]
     @State private var copied: Int?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -722,7 +824,8 @@ struct OwnerRequestSteps: View {
                         if let link = step.link {
                             valueRow(link) {
                                 if let url = OwnerRequests.openableLink(link) {
-                                    Link("Open", destination: url).font(.orbitLabel.weight(.semibold))
+                                    Button("Open") { openURL(url) }
+                                        .buttonStyle(.borderless).font(.orbitLabel.weight(.semibold))
                                 }
                             }
                         }
@@ -829,10 +932,36 @@ struct TerminalApproveCard: View {
     }
 }
 
-/// A request that has ended, as one row: how, who, when, and from which device (panel 4).
+/// Where this conversation's requests' ending turns stand, and the Send now that sends one into the
+/// running turn (`ConsoleModel.resolutionTurns`). Nil where no console sets it.
+struct ResolutionTurnsHost: Equatable {
+    let progress: [String: ResolutionProgress]
+    var consoleID: ObjectIdentifier? = nil
+    let sendNow: @MainActor (String) -> Void
+
+    static func == (lhs: ResolutionTurnsHost, rhs: ResolutionTurnsHost) -> Bool {
+        lhs.consoleID == rhs.consoleID && lhs.progress == rhs.progress
+    }
+}
+
+private struct ResolutionTurnsKey: EnvironmentKey {
+    static let defaultValue: ResolutionTurnsHost? = nil
+}
+
+extension EnvironmentValues {
+    var resolutionTurns: ResolutionTurnsHost? {
+        get { self[ResolutionTurnsKey.self] }
+        set { self[ResolutionTurnsKey.self] = newValue }
+    }
+}
+
+/// A request that has ended, as one row: how, who, when, and from which device (panel 4). With the turn
+/// telling the agent under it — waiting, with Send now, sent in, or read — the device leaves the line
+/// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
     let model: OwnerRequestsModel
     let request: OwnerRequest
+    @Environment(\.resolutionTurns) private var resolutionTurns
     @State private var busy = false
     @State private var failure: String?
 
@@ -859,9 +988,22 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                Text([OwnerRequests.byLine(request), OwnerRequests.deviceLabel(request.resolvedClient)]
+                let progress = resolutionTurns?.progress[PublicID.toPublic(request.id)]
+                Text([OwnerRequests.byLine(request), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                if let progress {
+                    HStack(spacing: 0) {
+                        Text(progress.line { OwnerConfirmations.receiptTime($0) }).foregroundStyle(.secondary)
+                        if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
+                            Text(" · ").foregroundStyle(.secondary)
+                            Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("owner-request-\(request.id)-send-now")
+                        }
+                    }
+                    .font(.orbitLabel)
+                }
                 if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

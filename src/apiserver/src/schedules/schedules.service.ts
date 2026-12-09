@@ -64,6 +64,7 @@ import {
   nextDueAt,
   parseRule,
   ruleCommandHash,
+  ruleDiagnosticCommands,
   runsPerWeek,
   suggestedEndAt,
   type ScheduleRule,
@@ -233,7 +234,7 @@ interface ResolvedActor {
   session: { mode: string; engine: string | null; workspaceId: string | null } | null;
   /** The schedule the calling session serves a run of (`session.scheduleRunId`), or null. */
   servesScheduleId: string | null;
-  /** The person's words that asked for the change, when it comes from the schedule's change conversation (§8.2). */
+  /** The person's words that asked for the change, from its change conversation (§8.2) or the page chat (chat §4.4). */
   askedText?: string | null;
 }
 
@@ -372,13 +373,24 @@ function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknow
     accessLevel: s.accessLevel,
     runsPerWeek: runsPerWeek(rule),
     commandHash: ruleCommandHash(rule),
+    diagnosticCommands: ruleDiagnosticCommands(rule),
   };
 }
 
-/** The person's latest message in a session: the words a change from it was asked with. */
-async function personsLatestWords(tx: Tx, sessionId: string): Promise<string | null> {
+/**
+ * The words a change from a session was asked with: the person's message of the turn that made the call. The inbox
+ * hands a session one message/shell turn at a time, so the one IN_FLIGHT is the turn the call came from; a message
+ * queued behind it, or sent while it runs, is a later seq and not its words. A turn of nobody's words (a wake, a
+ * session's reply) speaks with the person's last message before it. With no turn in flight, the latest message.
+ */
+async function personsWordsOfTurn(tx: Tx, sessionId: string): Promise<string | null> {
+  const delivering = await tx.conversationTurn.findFirst({
+    where: { sessionId, status: 'IN_FLIGHT', kind: { in: ['message', 'shell'] } },
+    orderBy: { seq: 'desc' },
+    select: { seq: true },
+  });
   const turns = await tx.conversationTurn.findMany({
-    where: { sessionId, kind: 'message', senderSessionId: null },
+    where: { sessionId, kind: 'message', senderSessionId: null, ...(delivering ? { seq: { lte: delivering.seq } } : {}) },
     orderBy: { seq: 'desc' },
     take: 10,
     select: { content: true, clientTurnId: true },
@@ -393,6 +405,7 @@ function envelopeOf(s: Schedule): Envelope {
     accessLevel: s.envelopeAccessLevel,
     runsPerWeek: s.envelopeRunsPerWeek,
     commandHash: s.envelopeCommandHash,
+    diagnosticCommands: s.envelopeDiagnosticCommands,
   };
 }
 
@@ -402,6 +415,7 @@ function envelopeColumns(e: Envelope) {
     envelopeAccessLevel: e.accessLevel,
     envelopeRunsPerWeek: e.runsPerWeek,
     envelopeCommandHash: e.commandHash ?? null,
+    envelopeDiagnosticCommands: e.diagnosticCommands ?? [],
   };
 }
 
@@ -447,7 +461,7 @@ export class SchedulesService {
      * after a commit that creates, changes, pauses or ends one brings that reconcile at once (link-heartbeat.ts).
      */
     @Optional() @Inject(RealtimeService) private readonly realtime?: Pick<RealtimeService, 'markRunnerChanged'>
-      & Partial<Pick<RealtimeService, 'publishScheduleCardsChanged'>>,
+      & Partial<Pick<RealtimeService, 'publishScheduleCardsChanged' | 'publishOwnerSignalChanged'>>,
     /**
      * An ACTIVE WHEN schedule's condition is demand for its workspace's Orbit Cloud runner (docs/condition-triggers-design.md
      * §4.2): a create, a resume or a change that leaves it ACTIVE asks a sleeping one to wake. The hook does nothing with
@@ -460,6 +474,17 @@ export class SchedulesService {
 
   private async alert(alerts: readonly ScheduleAlert[]): Promise<void> {
     await sendAlerts(this.notifier, alerts, (m) => this.logger.warn(m));
+  }
+
+  /** A conversation's card now waits on the owner's press: push it, as an asked question is pushed. A scheduled run's
+   *  request is not one: it filed a SCHEDULE_WIDEN item and pushed that. Best effort, after the commit. */
+  private async cardRaised(request: { id: string; askedBy: ScheduleChangedBy; askedBySessionId: string | null }): Promise<void> {
+    if (request.askedBy === 'RUN' || !request.askedBySessionId || !this.notifier?.scheduleCardRaised) return;
+    try {
+      await this.notifier.scheduleCardRaised(request.id);
+    } catch (error) {
+      this.logger.warn(`schedule card ${request.id} was not pushed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -510,11 +535,15 @@ export class SchedulesService {
             }),
           ])
         : [[], []];
-      this.realtime.publishScheduleCardsChanged(ownerId, [
+      const sessions = [
         ...sessionIds,
         ...asked.map((row) => row.askedBySessionId),
         ...recorded.map((row) => row.sessionId),
-      ]);
+      ];
+      this.realtime.publishScheduleCardsChanged(ownerId, sessions);
+      // A waiting card counts in its asking session's Needs you (owner-decision-signal.ts, SCHEDULE_CARD): its row
+      // re-reads `pendingApprovals` and the badge is reconciled whenever a card is raised, pressed or superseded.
+      this.realtime.publishOwnerSignalChanged?.(ownerId, sessions.filter((id): id is string => !!id));
     } catch (error) {
       this.logger.warn(`schedule cards of ${scheduleId ?? 'a new card'} not announced: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -582,6 +611,7 @@ export class SchedulesService {
     if (result.outcome === 'CREATED') await this.markConditionRunner(result.schedule);
     if (result.outcome === 'CREATED') await this.announceCards(actor.ownerId, result.schedule.id, [SchedulesService.sessionOf(actor)]);
     if (result.outcome === 'PENDING') await this.announceCards(actor.ownerId, null, [result.request.askedBySessionId]);
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return result;
   }
 
@@ -622,6 +652,7 @@ export class SchedulesService {
     if (result.outcome !== 'UNCHANGED') {
       await this.announceCards(actor.ownerId, scheduleId, [SchedulesService.sessionOf(actor)]);
     }
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return intentKept ? { ...result, intentKept } : result;
   }
 
@@ -994,6 +1025,7 @@ export class SchedulesService {
     if (result.outcome !== 'UNCHANGED') {
       await this.announceCards(actor.ownerId, scheduleId, [SchedulesService.sessionOf(actor)]);
     }
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return result;
   }
 
@@ -1432,17 +1464,20 @@ export class SchedulesService {
         workspaceId: true,
         scheduleRun: { select: { scheduleId: true } },
         changeScheduleId: true,
+        scheduleChatAt: true,
         owner: { select: { preferences: true } },
       },
     });
     if (!session) throw refusal('NOT_FOUND', 'SESSION_NOT_FOUND', 'The calling session does not exist.');
     const isRun = scheduleId !== null && session.scheduleRun?.scheduleId === scheduleId;
-    // The schedule's own change conversation speaks for the person (§8.2): what it changes is theirs, in their words.
+    // The schedule's own change conversation speaks for the person (§8.2), and the Scheduled page's chat does for any
+    // of the owner's schedules (scheduled-chat-design §4.4): what it changes is theirs, in their words of that turn.
     // It is still judged as a session (§4): what grows the envelope waits for the owner's Allow.
-    const isChange = scheduleId !== null && session.changeScheduleId === scheduleId;
+    const isChange = scheduleId !== null && !isRun
+      && (session.changeScheduleId === scheduleId || session.scheduleChatAt !== null);
     return {
       changedBy: isRun ? 'RUN' : isChange ? 'USER' : 'SESSION',
-      ...(isChange ? { askedText: await personsLatestWords(tx, session.id) } : {}),
+      ...(isChange ? { askedText: await personsWordsOfTurn(tx, session.id) } : {}),
       sessionId: session.id,
       servesScheduleId: session.scheduleRun?.scheduleId ?? null,
       session: {

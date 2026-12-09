@@ -376,7 +376,7 @@ async function account(db: Db): Promise<Account> {
   await db.project.create({
     data: {
       id: projectId, ownerId, title: 'owner card translation', goal: 'cards in the owner\'s language',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
   await db.task.create({

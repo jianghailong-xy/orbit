@@ -37,8 +37,8 @@ class CursorSessionShellTest : ComposerShellTest() {
         ComposerShell.session = mapOf("engine" to JsonPrimitive("cursor"), "provider" to JsonPrimitive("cursor"), "model" to JsonPrimitive(model),
             "permissionMode" to JsonPrimitive("acceptEdits")) + more
     }
-    private fun inDialog(text: String) = hasText(text, substring = true) and hasAnyAncestor(isDialog())
-    private fun press(tag: String) { compose.onNode(hasTestTag(tag) and hasAnyAncestor(isDialog())).performScrollTo().performClick() }
+    private fun inMenu(text: String) = hasText(text, substring = true) and hasAnyAncestor(isPopup())
+    private fun press(tag: String) { compose.onNode(hasTestTag(tag) and hasAnyAncestor(isPopup())).performScrollTo().performClick() }
 
     /** iOS 1 ①: Cursor CLI is the Engine list's last row, on Auto, once the runner knows it. */
     @Test fun theEngineListOffersCursorCliOnAutoOnceTheRunnerKnowsIt() {
@@ -64,36 +64,39 @@ class CursorSessionShellTest : ComposerShellTest() {
     }
 
     /** iOS 5 ①②③ and iOS 6 ①: on Auto, its note and no Effort; a model's Effort, Context and Speed, each a choice carried in the
-     * session's model value; Default listed greyed, with why, and Don't Ask with what it doesn't hold back. */
+     * session's model value; Default listed greyed in the toolbar mode menu, with why, and Don't Ask with what it doesn't hold back. */
     @Test fun theModelMenuIsAutoThenTheCatalogueWithEachModelsOwnParameters() {
         cursorRunner(); onCursor()
         signIn(); openSession()
         await { has(hasContentDescription("Model Auto")) }
         openModelMenu()
-        await { has(inDialog("Auto picks a model for each request.")) }
+        await { has(inMenu("Auto picks a model for each request.")) }
         assertTrue(has(hasTestTag("composer-engine-title") and hasText("Cursor CLI")))
-        assertFalse("Auto has no effort to set", has(inDialog("Effort")))
-        assertFalse(has(hasTestTag("composer-cursor-context:1m")))
-        // The modes: Default greyed with the shared note; the five it keeps.
-        val default = hasTestTag("composer-mode:default")
-        await { has(default) }
-        compose.onNode(default).assertIsNotEnabled()
-        assertTrue(has(inDialog("Unsupported on Cursor CLI; session configuration is rejected")))
-        assertTrue(has(inDialog("Partly enforced, edits inside the workspace still run")))
-        for (mode in listOf("acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")) compose.onNode(hasTestTag("composer-mode:$mode")).assertIsEnabled()
-        // A model with parameters: its efforts, and the context and speed it takes.
-        compose.onNode(inDialog("Claude Opus 5.5") and hasClickAction()).performScrollTo().performClick()
+        assertFalse("Auto has no effort to set", has(inMenu("Effort")))
+        assertFalse(has(hasTestTag("composer-cursor-context")))
+        // Picking a model closes the menu and writes the model.
+        compose.onNode(inMenu("Claude Opus 5.5") and hasClickAction()).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         assertEquals("claude-opus-5-5", ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config")!!["model"]?.jsonPrimitive?.content)
+        // The modes live in the toolbar mode menu (iOS 6 ①): Default greyed with the shared note; the five it keeps.
+        compose.onNodeWithTag("composer-mode").performClick()
+        val default = hasTestTag("composer-toolbar-mode:default")
+        await { has(default) }
+        compose.onNode(default).assertIsNotEnabled()
+        assertTrue(has(inMenu("Unsupported on Cursor CLI; session configuration is rejected")))
+        assertTrue(has(inMenu("Partly enforced, edits inside the workspace still run")))
+        for (mode in listOf("acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")) compose.onNode(hasTestTag("composer-toolbar-mode:$mode")).assertIsEnabled()
     }
 
     @Test fun aModelsContextAndSpeedTravelInItsValue() {
         cursorRunner(); onCursor("claude-opus-5-5[fast=true]", "effort" to JsonPrimitive("high"))
         signIn(); openSession(); openModelMenu()
+        await { has(hasTestTag("composer-cursor-context")) }
+        compose.onNodeWithTag("composer-cursor-context").assertTextContains("300K", substring = true)
+        compose.onNodeWithTag("composer-cursor-speed").assertTextContains("Fast", substring = true)
+        compose.onNodeWithTag("composer-cursor-context").performClick()
         await { has(hasTestTag("composer-cursor-context:1m")) }
-        assertTrue(has(inDialog("✓ 300K")))
-        assertTrue(has(inDialog("✓ Fast")))
-        assertTrue(has(inDialog("Standard")))
+        compose.onNodeWithTag("composer-cursor-context:300k").assertIsSelected()
         press("composer-cursor-context:1m")
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         assertEquals(buildJsonObject { put("model", "claude-opus-5-5[context=1m,fast=true]") }, ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config"))
@@ -103,16 +106,18 @@ class CursorSessionShellTest : ComposerShellTest() {
         assertTrue(has(hasTestTag("composer-model") and hasContentDescription("Model Claude Opus 5.5, effort High, Fast")))
     }
 
-    /** A context the model doesn't offer reads as the model's own (shared cursorModels.ts, iOS 8629bebf3): the menu ticks 300K and the
+    /** A context the model doesn't offer reads as the model's own (shared cursorModels.ts, iOS 8629bebf3): the menu marks 300K Current and the
      * chip says nothing of it; a pick writes the value afresh, in the order of the ids and without what is the model's own. */
     @Test fun aValueTheModelDoesNotOfferReadsAsItsOwn() {
         cursorRunner(); onCursor("claude-opus-5-5[fast=true,context=2m]", "effort" to JsonPrimitive("high"))
         signIn(); openSession(); openModelMenu()
-        await { has(hasTestTag("composer-cursor-context:300k")) }
-        assertTrue(has(inDialog("✓ 300K")))
-        assertTrue("the model it names is the one ticked", has(inDialog("✓ Claude Opus 5.5")))
+        await { has(hasTestTag("composer-cursor-context")) }
+        compose.onNodeWithTag("composer-cursor-context").assertTextContains("300K", substring = true)
+        assertTrue("the model it names is the one marked Current", menuLines().contains("Claude Opus 5.5\nCurrent"))
         // The chip, once the catalogue is read: Fast, and nothing of the 2M.
         await { has(hasTestTag("composer-model") and hasText("Claude Opus 5.5 High · Fast")) }
+        compose.onNodeWithTag("composer-cursor-speed").performClick()
+        await { has(hasTestTag("composer-cursor-speed:false")) }
         press("composer-cursor-speed:false")
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         assertEquals(buildJsonObject { put("model", "claude-opus-5-5[context=2m]") }, ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config"))
@@ -124,24 +129,26 @@ class CursorSessionShellTest : ComposerShellTest() {
         cursorRunner(); ComposerShell.providers = cursorKey
         onCursor("default", "numTurns" to JsonPrimitive(2), "runtimeSessionId" to JsonPrimitive("0b4c11e2"))
         signIn(); openSession(); openModelMenu()
+        openProviderSubmenu()
         await { has(hasTestTag("composer-provider-move-blocked")) }
         compose.onNode(hasTestTag("composer-provider-move-blocked"))
             .assertTextEquals("Cursor CLI can’t carry a conversation to another account or key yet. Start a new session to use one of these.")
-        compose.onNode(hasTestTag("composer-provider:cursor-api") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
-        compose.onNode(inDialog("Team") and hasClickAction()).assertIsNotEnabled()
-        compose.onNode(inDialog("Automatic") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasTestTag("composer-provider:cursor-api") and hasAnyAncestor(isPopup())).assertIsNotEnabled()
+        compose.onNode(inMenu("Team") and hasClickAction()).assertIsNotEnabled()
+        compose.onNodeWithTag("composer-account:automatic").assertIsNotEnabled()
     }
 
     @Test fun aSessionThatHasNotTalkedMovesToAnotherAccount() {
         cursorRunner(); ComposerShell.providers = cursorKey
         onCursor("default", "numTurns" to JsonPrimitive(0))
         signIn(); openSession(); openModelMenu()
-        await { has(inDialog("Team") and hasClickAction() and isEnabled()) }
+        openProviderSubmenu()
+        await { has(inMenu("Team") and hasClickAction() and isEnabled()) }
         assertFalse(has(hasTestTag("composer-provider-move-blocked")))
-        compose.onNode(hasTestTag("composer-provider:cursor-api") and hasAnyAncestor(isDialog())).assertIsEnabled()
+        compose.onNode(hasTestTag("composer-provider:cursor-api") and hasAnyAncestor(isPopup())).assertIsEnabled()
         // Team's month, a reading; Default's Free plan spent.
-        assertTrue(has(inDialog("Monthly 34%")))
-        compose.onNode(inDialog("Team") and hasClickAction()).performScrollTo().performClick()
+        assertTrue(has(inMenu("Monthly 34%")))
+        compose.onNode(inMenu("Team") and hasClickAction()).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/account") != null }
         assertEquals(buildJsonObject { put("account", "5c2e91a0") }, ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/account"))
     }

@@ -128,6 +128,12 @@ test('queuedReason runner_at_capacity: a runner full of turns and background-job
     assert.equal(got.queuedActive, 3, 'turns plus held slots');
     assert.equal(got.queuedLimit, 3);
     assert.equal(got.queuedHeldByJobs, 2);
+    // The sidebar's tally reads the same CASE: one session a full runner holds, in this workspace (board
+    // queue-on-folder-and-workspace).
+    const counts = await call(server!, 'GET', '/api/sessions/counts', aliceToken);
+    assert.equal(counts.status, 200, counts.text);
+    const here = (counts.json as Array<Record<string, any>>).find((c) => toUuid(String(c.workspaceId)) === r.workspaceId);
+    assert.equal(here?.capacityHeld, 1, 'the queued session counts as held by a full runner');
   });
 
   await t.test('(2) a RUNNING session the beat also names counts once', async () => {

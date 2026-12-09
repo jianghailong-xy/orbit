@@ -26,9 +26,14 @@ import { isConditionItemKind } from '../conditions/condition-attention';
 import { answerStillWaiting } from '../conditions/condition-still-waiting';
 import {
   CONDITION_STILL_WAITING_KIND,
+  LANDING_POLICY_CHANGE_STALE,
+  LANDING_POLICY_OWNER_CHANNEL_ONLY,
+  LANDING_POLICY_PROPOSAL_COORDINATOR_ONLY,
   OWNER_REQUEST_CHANGE_NOOP,
   OWNER_REQUEST_CHANGE_REPLACED_NOTE,
   toUuid,
+  type LandingPolicyChangeFiling,
+  type LandingPolicyChangePayload,
   type OwnerRequestChangeAnswer,
   type OwnerRequestChangeFiling,
   type OwnerRequestChangeSpec,
@@ -37,10 +42,19 @@ import {
   REOPEN_OWNER_CHANNEL_ONLY,
   REOPEN_REQUEST_DECLINED,
   RunEventType,
+  landingPolicyChangeTitle,
   projectReopenTitle,
   type ProjectReopenAskerView,
   type ProjectReopenSettledStatus,
 } from '@orbit/shared';
+import {
+  validateHardGuardrails,
+  validateLandingAuthority,
+} from '../projects/project-landing-policy';
+import {
+  landingPolicyChangeText,
+  newLandingPolicyChangePayload,
+} from './landing-policy-change';
 import { NO_DONE_RECORD, reopenRecordOfPress } from '../projects/project-done-derived';
 import { tellCoordinatorProjectReopened } from '../projects/project-started';
 import { SessionsService } from '../sessions/sessions.service';
@@ -59,6 +73,7 @@ import { OwnerSecretsService, type OwnerSecretGrantView } from './owner-secrets.
 import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { applySettingsChanges } from './settings-apply';
+import { SandboxControl } from '../managed-runners/sandbox-control';
 import {
   SettingsProposalInvalid,
   sameSettingsChanges,
@@ -70,6 +85,7 @@ import {
 } from './settings-change';
 import {
   BROWSER_SIGN_IN_KIND,
+  LANDING_POLICY_CHANGE,
   OWNER_REQUEST_EXPIRED,
   OWNER_REQUEST_NOT_ASKER,
   OWNER_REQUEST_NOT_PENDING,
@@ -226,6 +242,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly wiki?: WikiService,
     /** What tells a project's coordinator that the owner reopened it from a PROJECT_REOPEN card (`reopenProject`). */
     @Optional() private readonly sessions?: SessionsService,
+    /** Stops the account's running sandboxes when a settings card turns its sandbox switch off (`applySettings`). */
+    @Optional() private readonly sandboxes?: SandboxControl,
   ) {}
 
   onModuleInit(): void {
@@ -798,6 +816,227 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * A project coordinator proposes an edit to the project's sealed ProjectLandingPolicy
+   * (`landing_policy_propose_change`, docs/design/agent-first-landing.md §9.3, §10.3).
+   *
+   * Files a dedicated `LANDING_POLICY_CHANGE` OwnerRequest — never a generic `Approval` card,
+   * so workspace standing grants on `{CODEX, KIMI}` can never auto-approve a policy edit.
+   * Only the project's current coordinator session may file it; at most one PENDING proposal
+   * exists per project (`owner_request_landing_policy_change_pending_key`).
+   */
+  async fileLandingPolicyChange(
+    ownerId: string,
+    caller: { runnerId: string; sessionHeader: string | undefined },
+    projectId: string,
+    filing: Partial<LandingPolicyChangeFiling>,
+  ): Promise<OwnerRequestView & { created: boolean; alreadyOpen: boolean }> {
+    const askingSessionId = await this.hostedSession(ownerId, caller.runnerId, caller.sessionHeader);
+    const text = landingPolicyChangeText(filing);
+    if ('error' in text) throw new BadRequestException(text.error);
+    const proposedAuthority = filing.authority !== undefined
+      ? validateLandingAuthority(filing.authority)
+      : undefined;
+    const proposedHardGuardrails = filing.hardGuardrails !== undefined
+      ? validateHardGuardrails(filing.hardGuardrails)
+      : undefined;
+
+    const fileOnce = () => withTransactionRetry(this.prisma, async (tx) => {
+      const now = new Date();
+      const [project] = await tx.$queryRaw<Array<{
+        id: string;
+        title: string;
+        coordinatorSessionId: string | null;
+      }>>`
+        SELECT "id", "title", "coordinator_session_id" AS "coordinatorSessionId"
+          FROM "project"
+         WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
+           FOR SHARE`;
+      if (!project) throw new NotFoundException('project not found');
+      if (project.coordinatorSessionId !== askingSessionId) {
+        throw new ForbiddenException({
+          code: LANDING_POLICY_PROPOSAL_COORDINATOR_ONLY,
+          message: 'only the conversation coordinating this project may propose a landing policy change',
+        });
+      }
+
+      const currentPolicy = await tx.projectLandingPolicy.findUnique({
+        where: { projectId },
+        select: { policyRevision: true, policyText: true },
+      });
+      const payload = newLandingPolicyChangePayload({
+        projectId,
+        basePolicyRevision: currentPolicy?.policyRevision ?? 0,
+        previousPolicyText: currentPolicy?.policyText ?? '',
+        proposedPolicyText: text.policyText,
+        ...(proposedAuthority !== undefined ? { proposedAuthority } : {}),
+        ...(proposedHardGuardrails !== undefined ? { proposedHardGuardrails } : {}),
+        reason: text.reason,
+      });
+
+      const [pending] = await tx.$queryRaw<Array<{ id: string; payload: Prisma.JsonValue }>>`
+        SELECT "id", "payload"
+          FROM "owner_request"
+         WHERE "owner_id" = ${ownerId}::uuid AND "project_id" = ${projectId}::uuid
+           AND "kind" = ${LANDING_POLICY_CHANGE} AND "state" = 'PENDING'
+           FOR UPDATE`;
+      if (pending) {
+        if (JSON.stringify(pending.payload) === JSON.stringify(payload)) {
+          return { id: pending.id, created: false };
+        }
+        await tx.ownerRequest.update({
+          where: { id: pending.id },
+          data: {
+            state: 'WITHDRAWN',
+            resolvedAt: now,
+            resolvedBySessionId: askingSessionId,
+            resolutionNote: 'Superseded by a newer landing policy proposal',
+          },
+          select: { id: true },
+        });
+      }
+
+      const created = await tx.ownerRequest.create({
+        data: {
+          ownerId,
+          askedBySessionId: askingSessionId,
+          projectId,
+          kind: LANDING_POLICY_CHANGE,
+          state: 'PENDING',
+          title: landingPolicyChangeTitle(project.title),
+          why: text.reason,
+          payload: payload as unknown as Prisma.InputJsonValue,
+        },
+        select: { id: true },
+      });
+      return { id: created.id, created: true };
+    }, loggedRetry(this.logger, 'ownerRequests.fileLandingPolicyChange'));
+
+    let filed: Awaited<ReturnType<typeof fileOnce>>;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        filed = await fileOnce();
+        break;
+      } catch (error) {
+        const pendingTaken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!pendingTaken || attempt >= 3) throw error;
+      }
+    }
+
+    const view = await this.get(ownerId, filed.id);
+    if (filed.created) {
+      await this.prisma.session.updateMany({ where: { id: askingSessionId }, data: { listedAt: new Date() } });
+      this.realtime?.publishOwnerSignalChanged(ownerId, [askingSessionId]);
+      void this.push?.notifyOwnerRequest(view.id);
+    }
+    return { ...view, created: filed.created, alreadyOpen: !filed.created };
+  }
+
+  /**
+   * The owner's Confirm on a LANDING_POLICY_CHANGE card (`POST /owner-requests/:id/apply-landing-policy`,
+   * docs/design/agent-first-landing.md §9.3, §10.3).
+   *
+   * Strictly HUMAN_ONLY: any request carrying `X-Orbit-Session-Id` is refused `403 LANDING_POLICY_OWNER_CHANNEL_ONLY`
+   * before reading anything, and personal access tokens are blocked by `@PatForbidden('OWNER_INTERACTIVE')`.
+   * Checks `basePolicyRevision` under the project lock (409 `LANDING_POLICY_CHANGE_STALE` if moved),
+   * upserts `project_landing_policy` bumping `policyRevision`, and settles the card DONE with delivery.
+   */
+  async applyLandingPolicyChange(
+    ownerId: string,
+    id: string,
+    actingSessionId: string | null,
+    client: OwnerRequestClient | null = null,
+  ): Promise<OwnerRequestView> {
+    if (actingSessionId !== null) {
+      throw new ForbiddenException({
+        code: LANDING_POLICY_OWNER_CHANNEL_ONLY,
+        message: 'a landing policy change may only be confirmed by the account owner interactively, with no acting session',
+      });
+    }
+    const request = await this.get(ownerId, id);
+    if (request.kind !== LANDING_POLICY_CHANGE) {
+      throw new BadRequestException('only a LANDING_POLICY_CHANGE request applies a landing policy change');
+    }
+    const notPending = (state: string) => new ConflictException({
+      code: OWNER_REQUEST_NOT_PENDING,
+      state,
+      message: `this request is already ${state}; an ended request is final and nothing was written`,
+    });
+    if (request.state !== 'PENDING') throw notPending(request.state);
+    const projectId = request.projectId!;
+    const payload = (request.payload ?? {}) as Partial<LandingPolicyChangePayload>;
+
+    const answered = await withTransactionRetry(this.prisma, async (tx) => {
+      const now = new Date();
+      const [project] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "project"
+         WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
+           FOR NO KEY UPDATE`;
+      if (!project) throw new NotFoundException('project not found');
+
+      const current = await tx.projectLandingPolicy.findUnique({ where: { projectId } });
+      const currentRevision = current?.policyRevision ?? 0;
+      if (typeof payload.basePolicyRevision === 'number' && currentRevision !== payload.basePolicyRevision) {
+        throw new ConflictException({
+          code: LANDING_POLICY_CHANGE_STALE,
+          currentPolicyRevision: currentRevision,
+          basePolicyRevision: payload.basePolicyRevision,
+          message: 'the project landing policy changed after this proposal was filed; nothing was written',
+        });
+      }
+
+      const saved = current
+        ? await tx.projectLandingPolicy.update({
+            where: { id: current.id },
+            data: {
+              policyText: payload.proposedPolicyText ?? current.policyText,
+              ...(payload.proposedAuthority !== undefined ? { authority: payload.proposedAuthority } : {}),
+              ...(payload.proposedHardGuardrails !== undefined
+                ? { hardGuardrails: payload.proposedHardGuardrails as unknown as Prisma.InputJsonValue }
+                : {}),
+              policyRevision: { increment: 1 },
+              confirmedAt: now,
+              confirmedByUserId: ownerId,
+            },
+            select: { policyRevision: true },
+          })
+        : await tx.projectLandingPolicy.create({
+            data: {
+              projectId,
+              ownerId,
+              authority: payload.proposedAuthority ?? 'ASK_OWNER',
+              policyText: payload.proposedPolicyText ?? '',
+              hardGuardrails: (payload.proposedHardGuardrails ?? []) as unknown as Prisma.InputJsonValue,
+              policyRevision: 1,
+              confirmedAt: now,
+              confirmedByUserId: ownerId,
+            },
+            select: { policyRevision: true },
+          });
+
+      const updated = await tx.ownerRequest.updateMany({
+        where: { id, ownerId, state: 'PENDING' },
+        data: {
+          state: 'DONE',
+          resolvedAt: now,
+          resolvedByUserId: ownerId,
+          resolvedClient: client,
+          answer: { policyRevision: saved.policyRevision } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (updated.count !== 1) {
+        throw notPending((await tx.ownerRequest.findUnique({ where: { id }, select: { state: true } }))?.state ?? 'gone');
+      }
+      await enqueueResolutions(tx, [id]);
+      return { askedBySessionId: request.askedBySessionId };
+    }, loggedRetry(this.logger, 'ownerRequests.applyLandingPolicyChange'));
+
+    this.delivery?.kick();
+    this.realtime?.publishOwnerSignalChanged(ownerId, [answered.askedBySessionId]);
+    this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, projectId);
+    return this.get(ownerId, id);
+  }
+
+  /**
    * A session leaving a PROJECT_REOPEN card others asked too (design §5): it is taken off `askers`, and the card waits
    * on for the rest; the asking session's place passes to the next asker when it was the first. Null when this session
    * is its only asker — the card is withdrawn as any request is — or not an asker at all.
@@ -1079,6 +1318,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (request.kind === GIT_IDENTITY_KIND) {
       throw new BadRequestException('a GIT_IDENTITY request is done when the owner gives a git name and email, which are saved to the repository: POST /owner-requests/:id/git-identity');
     }
+    if (request.kind === LANDING_POLICY_CHANGE) {
+      throw new BadRequestException('a LANDING_POLICY_CHANGE request is done when the owner confirms and applies it: POST /owner-requests/:id/apply-landing-policy');
+    }
     this.refuseAnsweredElsewhere(request.kind);
     const text = given.text?.trim();
     const option = given.option ?? undefined;
@@ -1212,8 +1454,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const { changes } = request.payload as unknown as SettingsChangePayload;
-    return this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
+    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
       applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
+    // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
+    if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+    return settled;
   }
 
   /**
@@ -1320,10 +1565,17 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     reason: string,
     client: OwnerRequestClient | null = null,
     sendAsWritten?: boolean,
+    actingSessionId: string | null = null,
   ): Promise<OwnerRequestView> {
     const note = reason?.trim();
     if (!note) throw new BadRequestException('reason is required: say why, so the session asking can act on it');
     const request = await this.get(ownerId, id);
+    if (request.kind === LANDING_POLICY_CHANGE && actingSessionId !== null) {
+      throw new ForbiddenException({
+        code: LANDING_POLICY_OWNER_CHANNEL_ONLY,
+        message: 'a landing policy change request may only be declined by the account owner interactively, with no acting session',
+      });
+    }
     this.refuseAnsweredElsewhere(request.kind);
     // Settings › Translation: the reason reaches the asking session in the agent language, kept in `answer` beside
     // the owner's own words in resolution_note, or the decline is refused whole (422 TRANSLATION_FAILED).

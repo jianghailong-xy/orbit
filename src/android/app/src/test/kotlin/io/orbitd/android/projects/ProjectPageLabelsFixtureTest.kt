@@ -3,7 +3,6 @@ package io.orbitd.android.projects
 import io.orbitd.android.core.cards.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
@@ -58,9 +57,6 @@ class ProjectPageLabelsFixtureTest {
         val old = Json.parseToJsonElement("""{"id":"c","satisfied":true,"landing":"UNKNOWN"}""").jsonObject
         assertEquals("no merge receipt either way", ProjectPage.criterionWork(old, null)?.landing)
         assertEquals(old, ProjectPage.withLandingReasons(listOf(old), null).single())
-        // A non-code project reads no landing: its rows keep what they always drew.
-        val nonCode = Json.parseToJsonElement("""{"nonCode":true,"criteria":[{"definitionId":"c","landingReason":null}]}""").jsonObject
-        assertFalse("landingReason" in ProjectPage.withLandingReasons(listOf(old), nonCode).single())
     }
 
     /** D4 A: the rule every conversation receipt on Android uses (`OwnerReview.receiptTime`), web's `receiptClock` and OrbitKit's
@@ -108,7 +104,7 @@ class ProjectPageLabelsFixtureTest {
         val criteria = fixture.getValue("criteria").jsonArray.map { it.jsonObject }
         fun derived(extra: List<JsonObject> = emptyList()) = buildJsonObject {
             put("status", "OPEN"); put("done", expect.getValue("done")); put("withheld", expect.getValue("withheld"))
-            put("confirmation", project.getValue("confirmation")); put("nonCode", false); put("counts", expect.getValue("counts"))
+            put("confirmation", project.getValue("confirmation")); put("counts", expect.getValue("counts"))
             putJsonArray("criteria") {
                 criteria.forEach { c -> addJsonObject {
                     put("definitionId", "c${c.number("ordinal")}"); put("satisfied", c.getValue("satisfied")); put("landing", c.getValue("landing"))

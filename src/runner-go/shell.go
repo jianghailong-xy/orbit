@@ -269,6 +269,12 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 					" derives FAILED; declare acceptanceTimeoutSeconds on the task to raise it.]",
 				budget)
 		}
+		// Killed by a Stop (shell_turn_stop.go): said in the output too, which is what the engine is handed with
+		// the next message.
+		if errors.Is(context.Cause(ctx), errShellTurnStopped) {
+			exit = -1
+			out += shellTurnStoppedNote
+		}
 	}
 	emit(evToolResult, map[string]interface{}{
 		"toolUseId": toolUseID, "content": out, "isError": exit != 0,
@@ -338,6 +344,10 @@ func runShellTurnBackground(bg *bgTailer, execDir, scratchDir, command, turnID s
 // exited (timeout, cancellation, signal, failed start) has no exit code to report and is reported
 // as a failed turn like any other -- 0227 removed the typed-termination protocol that used to
 // tell those apart, and nothing here may reintroduce it.
+//
+// A person's `!` command runs the same way, and is the one an interrupt stops: inbox, the poller of the loop that runs
+// it, ends its context when it reads one (shell_turn_stop.go). That turn settles INTERRUPTED with what the command had
+// printed, and its interrupt marker is written here, with the turn it stopped.
 func runSynchronousShellTurn(
 	ctx context.Context,
 	t *Transport,
@@ -345,11 +355,20 @@ func runSynchronousShellTurn(
 	execDir string,
 	resp *RunInboxResponse,
 	emit emitFn,
+	inbox *inboxPoller,
 ) (TurnCompleteRequest, error) {
+	shellCtx, end := inbox.beginShellTurn(ctx, resp)
 	out, exitCode := runShellTurn(
-		ctx, execDir, resp.Content, emit, resp.TurnID, job.Agent.Env,
+		shellCtx, execDir, resp.Content, emit, resp.TurnID, job.Agent.Env,
 		shellTurnBudget(resp, shellTurnTimeout, acceptanceTurnTimeout), job.SessionID,
 	)
+	if end() {
+		emit(evInterrupt, map[string]interface{}{})
+		return TurnCompleteRequest{
+			TurnID: resp.TurnID, Status: stInterrupted, Result: shellTurnStoppedResult,
+			ShellOutput: &out, Subtype: "interrupted",
+		}, nil
+	}
 	return TurnCompleteRequest{
 		TurnID: resp.TurnID, Status: stSucceeded, Result: fmt.Sprintf("exit %d", exitCode),
 		ShellExitCode: &exitCode, ShellOutput: &out, Subtype: "shell",

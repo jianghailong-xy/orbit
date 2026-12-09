@@ -29,7 +29,11 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// (`MachineSettingsPage`'s `managedWaiting`, web commit 1c28b3603). These clients' machine page
     /// has no managed-row state — a runner that has not reported keeps its Resources tiles and says
     /// "This runner hasn’t reported its engines yet." under Engines — so this client never says it.
-    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED"]
+    /// The web's sentences OrbitKit does not hold yet, kept green while the Apple card catches up:
+    /// the machine page's API-keys footer (EngineKeysFooter) landed on web first.
+    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED",
+                                               "ENGINE_KEYS_OR", "ENGINE_KEYS_LEAD", "ENGINE_KEYS_REST",
+                                               "ENGINE_KEYS_CONNECT", "ENGINE_KEYS_TAG", "ENGINE_KEYS_MANAGE"]
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -352,6 +356,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("runnerDeviceNameTaken", RunnerPageCopy.runnerDeviceNameTaken(name: "${name}")),
         ("runnerDeviceLastOnline", RunnerPageCopy.runnerDeviceLastOnline(when: "${when}")),
         ("runnerInstallCommandUnix", RunnerPageCopy.runnerInstallCommandUnix(origin: "${origin}")),
+        ("runnerInstallCommandWindows", RunnerPageCopy.runnerInstallCommandWindows(origin: "${origin}")),
         ("runnerNamesTwo", RunnerPageCopy.runnerNamesTwo(first: "${first}", second: "${second}")),
         ("runnerNamesMore", put(RunnerPageCopy.runnerNamesMore(first: "${first}", others: 90_001),
                                 [90_001: "others"])),

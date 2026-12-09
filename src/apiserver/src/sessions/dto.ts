@@ -1,6 +1,6 @@
 import { IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
-import type { NewWorkspaceRequest, SessionKind, SessionLandingView, SessionTurnIntent, WikiChatContext, DriveChatContext } from '@orbit/shared';
+import type { NewWorkspaceRequest, SessionKind, SessionLandingView, SessionTurnIntent, WikiChatContext, DriveChatContext, SchedulePageChatContext } from '@orbit/shared';
 import { MERGE_RECEIPT_RESULTS, type MergeReceiptResult } from './merge-receipt';
 
 const MERGE_RECEIPT_RESULT_VALUES = [...MERGE_RECEIPT_RESULTS];
@@ -129,6 +129,15 @@ export interface CreateSessionDto {
    *  beside the owner-language text Use put in the box. Under Settings › Translation the message is held as usual
    *  and released with this text, with no translator call. Ignored when the owner's Translation is off. */
   optimizedTranslation?: string;
+  /** `true` opens a free-model trial session (docs/opencode-free-model-trial-plan.md): OpenCode's built-in provider on
+   *  `model`, which has to be one of OPENCODE_FREE_MODELS (omitted: OPENCODE_FREE_DEFAULT_MODEL), stored with
+   *  `freeTrial` on the session. Refused with nothing written (FreeTrialCreateRefusal) when the owner, the workspace or
+   *  the runner is not offered the trial (freeModelTrialEligibility), for a model not on the list, and while the account
+   *  has not accepted the trial and `freeTrialConsent` is not `true`. `engine` and `provider`, when named, are `opencode`. */
+  freeTrial?: boolean;
+  /** With `freeTrial`: the owner accepts the trial now (the card's press). Recorded on the account in the transaction
+   *  that creates the session, once: a later trial session needs no consent in its request. */
+  freeTrialConsent?: boolean;
 }
 
 export interface SessionTurnDto {
@@ -152,6 +161,10 @@ export interface SessionTurnDto {
    *  reads and appends as `<orbit_drive_chat>`, so `content` stays the words alone. Taken only by a Drive chat; a
    *  message to any other session that carries one is a 400. */
   driveContext?: DriveChatContext | null;
+  /** A Scheduled page chat's view (`{ scheduleFilter?, scheduleId? }`, schedules/schedule-page-chat-note.ts): ids that
+   *  delivery reads and appends as `<orbit_schedules>`. Taken only by a page chat (`scheduleChatAt` set); ignored on
+   *  any other session. */
+  context?: SchedulePageChatContext | null;
   /** Prompt optimizer (D2, @orbit/shared prompt-optimizer.ts): the text is the optimizer's English, sent as
    *  inserted, so Settings › Translation does not hold or translate it. The turn carries no `translation`. */
   skipTranslation?: boolean;

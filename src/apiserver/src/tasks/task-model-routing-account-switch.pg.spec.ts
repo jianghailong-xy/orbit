@@ -58,7 +58,7 @@ const skip = !URL;
 const RUN = randomUUID().slice(0, 8);
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const CODEX = 'gpt-5.5-codex';
+const CODEX = 'gpt-6.2-sol';
 /** The Agent's own effort, which no tier below XL picks: what a run that is not routed gets. */
 const AGENT_EFFORT = 'max';
 const HINT_REASON = 'one service plus its spec';
@@ -73,8 +73,8 @@ const WEEK_MINS = 7 * 24 * 60;
  */
 const MOVED_OFF_SPENT_CLAUDE = [
   `Picked ${CODEX} · medium on codex (Cost): a subscription with 90% of its quota left until ${RESETS.slice(0, 16)}Z, used before any metered key`,
-  "1 candidate in tier M, 3 more in other tiers or untiered; ties go by the owner's provider order",
-  '6 candidates removed, each with its reason',
+  "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
+  '7 candidates removed, each with its reason',
 ];
 /** What each tier routes a claude run to (the router's tier table on this runner's catalogue). */
 const TIERS: Record<string, { model: string; effort: string }> = {
@@ -188,7 +188,7 @@ async function fixture(
           { value: SONNET, label: 'Sonnet 5.5', priority: 2, permissionModes: ['default', 'auto'] },
         ],
         codex: [
-          { value: CODEX, label: 'GPT-5.5 Codex', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+          { value: CODEX, label: 'GPT-6.2 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
         ],
       },
       runtimeDefaultModels: { claude: OPUS, codex: CODEX },
@@ -212,7 +212,7 @@ async function fixture(
   // LEGACY dispatch authority: no coordinator.
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10,
+      id: projectId, ownerId, title: label, maxConcurrentTasks: 10,
       startedAt: started ? new Date() : null,
     },
   });
@@ -633,7 +633,7 @@ async function acknowledged(db: PrismaClient, engine: Engine, projectId: string,
     where: { id: engine.sessionId }, select: { coordinatorContextAckKey: true, coordinatorContextEpoch: true },
   });
   const key = buildCoordinatorDeliveryContextKey(
-    projectId, engine.generation, session.coordinatorContextEpoch, true, modelRouting,
+    projectId, engine.generation, session.coordinatorContextEpoch, modelRouting,
   );
   return session.coordinatorContextAckKey === key;
 }
@@ -647,12 +647,12 @@ test('a coordinator is asked for a tier only while the account switch is on; fli
       const target = await fixture(services, 'coordinator', { account: false });
       const [projectA, projectB, projectC] = [randomUUID(), randomUUID(), randomUUID()];
       for (const id of [projectA, projectB, projectC]) {
-        await db.project.create({ data: { id, ownerId: target.ownerId, title: `coordinated ${id}`, coordinatorEnabled: true } });
+        await db.project.create({ data: { id, ownerId: target.ownerId, title: `coordinated ${id}` } });
       }
       const promptOf = async (sessionId: string) =>
         (await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { prompt: true } })).prompt;
       const isCurrent = async (prompt: string, projectId: string) =>
-        coordinatorOpeningIsCurrent(prompt, projectId, true, await accountSwitch(db, target.ownerId));
+        coordinatorOpeningIsCurrent(prompt, projectId, await accountSwitch(db, target.ownerId));
 
       // Off: the opening says nothing about tiers, and it is current.
       const a = await projects.coordinator(target.ownerId, projectA, target.agentId);
@@ -678,8 +678,8 @@ test('a coordinator is asked for a tier only while the account switch is on; fli
       assert.equal(await acknowledged(db, engineC, projectC, true), true);
       const generation = randomUUID();
       assert.notEqual(
-        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true, false),
-        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true, true),
+        buildCoordinatorDeliveryContextKey(projectA, generation, 0, false),
+        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true),
         'the delivery key names the switch',
       );
 

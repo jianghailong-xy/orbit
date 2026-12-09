@@ -1,0 +1,31 @@
+diff --git a/src/apiserver/src/projects/landing-candidate-receipts.ts b/src/apiserver/src/projects/landing-candidate-receipts.ts
+index 4b120e8891..e3189a0c44 100644
+--- a/src/apiserver/src/projects/landing-candidate-receipts.ts
++++ b/src/apiserver/src/projects/landing-candidate-receipts.ts
+@@ -42,7 +42,8 @@ export function buildTaskMergeReceiptInput(params: {
+   return {
+     projectId: params.projectId,
+     taskId: params.taskId,
+-    targetRef: params.upstreamRef,
++    targetRef: params.upstreamRef.startsWith('refs/heads/')
++      ? params.upstreamRef
++      : `refs/heads/${params.upstreamRef}`,
+     landedSha: params.landedSha,
+     sourceSha: params.sourceSha,
+   };
+diff --git a/src/apiserver/src/projects/landing-candidate-receipts.spec.ts b/src/apiserver/src/projects/landing-candidate-receipts.spec.ts
+index 1a20c84412..89b2d307ef 100644
+--- a/src/apiserver/src/projects/landing-candidate-receipts.spec.ts
++++ b/src/apiserver/src/projects/landing-candidate-receipts.spec.ts
+@@ -18,4 +18,11 @@ test('buildTaskMergeReceiptInput preserves full refs/heads/ ref', () => {
+     sourceSha: 'b'.repeat(40),
+   });
+   assert.equal(row.targetRef, 'refs/heads/main');
+ });
++
++test('buildTaskMergeReceiptInput normalizes short branch name to refs/heads/', () => {
++  const row = buildTaskMergeReceiptInput({
++    projectId: 'p1', taskId: 't1', upstreamRef: 'main', landedSha: 'a'.repeat(40), sourceSha: 'b'.repeat(40),
++  });
++  assert.equal(row.targetRef, 'refs/heads/main');
++});

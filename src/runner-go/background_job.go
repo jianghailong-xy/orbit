@@ -182,6 +182,7 @@ type bgJobSpec struct {
 	// Sandbox, when set, is the Orbit Cloud sandbox the command runs in (docs/sandbox-design.md §7.3): the process
 	// is `orbit sandbox exec <id> -- …` with Command as one argv word, run in /work there (sandboxJobArgv).
 	Sandbox string
+	Mount   string
 }
 
 // bgStallConfig is a job's wakeOnStall as bg_run takes it and bg_list shows it.
@@ -241,11 +242,14 @@ type bgJob struct {
 	outputPath  string
 	// sandbox is the sandbox a bg_run {sandbox} job's command runs in, "" for a job on this machine; its CLI writes
 	// the command's id to sandboxCommandIDPath(outputPath), which a kill reads (killSandboxCommand).
-	sandbox string
-	pid     int
-	startedAt   time.Time
-	cancel      context.CancelFunc // kills this job's process group, and only this one
-	done        chan struct{}      // closed after the terminal event has been emitted
+	sandbox   string
+	pid       int
+	startedAt time.Time
+	cancel    context.CancelFunc // kills this job's process group, and only this one
+	done      chan struct{}      // closed after the terminal event has been emitted
+	// processCreated is when pid started, where a record needs it to tell the job's process from a later
+	// one with the same pid (bgJobRecord.ProcessCreated); zero elsewhere.
+	processCreated int64
 
 	wakeOnExit   bool
 	wakeOnOutput bool
@@ -448,9 +452,21 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 			b.wg.Done()
 			return nil, errors.New("the orbit executable could not be resolved, so nothing can run in a sandbox")
 		}
-		name, args = exe, sandboxJobArgv(spec.Sandbox, spec.Command)
+		name, args = exe, sandboxJobArgv(spec.Sandbox, spec.Command, spec.Mount)
 	}
-	cmd := exec.CommandContext(jobCtx, name, args...)
+	// A job that may be recorded leaves its exit code where a runner that was not running when it ended can read it, on
+	// a platform whose runner cannot reap a job a runner before it started (bgJobCommand).
+	exitPath := ""
+	if b.pool != nil {
+		exitPath = bgJobExitPath(b.sessionID, jobID)
+	}
+	cmd, err := bgJobCommand(jobCtx, name, args, jobID, exitPath)
+	if err != nil {
+		cancel()
+		f.Close()
+		b.wg.Done()
+		return nil, err
+	}
 	configureSessionProcessTree(cmd)
 	job := &bgJob{
 		id:           jobID,
@@ -518,6 +534,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 		// Where the CLI says which command the sandbox started: the runner's kill names it (killSandboxCommand). The
 		// CLI forwards no variable of this environment into the sandbox (§7.3).
 		_ = os.Remove(sandboxCommandIDPath(outputPath))
+		cmd.Env = append(cmd.Env, bgJobEnvPairs(spec.SessionID)...)
 		cmd.Env = append(cmd.Env, envSandboxCommandIDFile+"="+sandboxCommandIDPath(outputPath))
 	}
 	cmd.Stdout = f
@@ -540,6 +557,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	trackMemoryRoots(spec.SessionID, true, cmd.Process.Pid)
 	b.mu.Lock()
 	job.pid = cmd.Process.Pid
+	job.processCreated = processCreatedAt(job.pid)
 	job.startedAt = time.Now()
 	// A job that has produced nothing yet has produced nothing since it existed: its first report
 	// says its age, not an instant. See bgJob.lastOutputAt.
@@ -1466,8 +1484,12 @@ const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash
 var sandboxJobExecutable = orbitCLIExecutable
 
 // sandboxJobArgv is the arguments of `orbit` for a job that runs command in sandbox id.
-func sandboxJobArgv(id, command string) []string {
-	return []string{"sandbox", "exec", id, "--", "sh", "-c", sandboxJobScript, "orbit-bg-run", command}
+func sandboxJobArgv(id, command string, mount ...string) []string {
+	args := []string{"sandbox", "exec", id}
+	if len(mount) > 0 && mount[0] != "" {
+		args = append(args, "--mount="+mount[0])
+	}
+	return append(args, "--", "sh", "-c", sandboxJobScript, "orbit-bg-run", command)
 }
 
 // sandboxCommandIDPath is where a sandbox job's CLI writes its command's id: beside its output, in the runner's own

@@ -94,6 +94,39 @@ test('the previous image is optional, and pinned by digest when given', () => {
   }
 });
 
+test('host aliases are optional, and checked when given', () => {
+  const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid', 'c1.link.orbit.invalid'] }];
+  const given = withChange((p) => (p.runner.hostAliases = structuredClone(hostAliases)));
+  assert.deepEqual(given.ok && (given.profile.runner as { hostAliases?: unknown }).hostAliases, hostAliases);
+  const absent = withChange(() => undefined);
+  assert.equal(absent.ok && 'hostAliases' in absent.profile.runner, false);
+
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['a public ip', (p) => (p.runner.hostAliases[0].ip = '8.8.8.8'), /hostAliases\[0\]\.ip must be a private IPv4/],
+    ['a loopback ip', (p) => (p.runner.hostAliases[0].ip = '127.0.0.1'), /hostAliases\[0\]\.ip must be a private IPv4/],
+    ['an uppercase name', (p) => (p.runner.hostAliases[0].hostnames[1] = 'C1.link.orbit.invalid'), /hostnames\[1\] must be a lowercase DNS name/],
+    ['a single-label name', (p) => (p.runner.hostAliases[0].hostnames[1] = 'orbit'), /hostnames\[1\] must be a lowercase DNS name with a dot/],
+    ['an address as a name', (p) => (p.runner.hostAliases[0].hostnames[1] = '10.66.0.4'), /hostnames\[1\] must be a lowercase DNS name with a dot, not an address/],
+    ['a placeholder name', (p) => (p.runner.hostAliases[0].hostnames[1] = '__ORBIT_HOST__'), /hostnames\[1\] must be a host name, not a placeholder/],
+    ['a repeated name', (p) => p.runner.hostAliases.push({ ip: '10.66.0.5', hostnames: ['orbit.invalid'] }), /must not name orbit\.invalid twice/],
+    ['a repeated ip', (p) => p.runner.hostAliases.push({ ip: '10.66.0.4', hostnames: ['other.invalid'] }), /must not name 10\.66\.0\.4 twice/],
+    ['an empty list', (p) => (p.runner.hostAliases = []), /runner\.hostAliases must be a list of 1 to 4 entries/],
+    ['five entries', (p) => (p.runner.hostAliases = [1, 2, 3, 4, 5].map((n) => ({ ip: `10.66.0.${n}`, hostnames: [`h${n}.orbit.invalid`] }))), /runner\.hostAliases must be a list of 1 to 4 entries/],
+    ['no names', (p) => (p.runner.hostAliases[0].hostnames = []), /hostnames must be a list of 1 to 4 names/],
+    ['an extra key', (p) => (p.runner.hostAliases[0].port = 443), /hostAliases\[0\] must have exactly ip and hostnames/],
+    ['a list that misses the server', (p) => (p.runner.hostAliases[0].hostnames = ['c1.link.orbit.invalid']), /must name runner\.serverUrl's host \(orbit\.invalid\)/],
+    ['a plain-http server', (p) => (p.runner.serverUrl = 'http://127.0.0.1:3000'), /needs an https runner\.serverUrl/],
+  ];
+  for (const [name, change, problem] of cases) {
+    const result = withChange((p) => {
+      p.runner.hostAliases = structuredClone(hostAliases);
+      change(p);
+    });
+    assert.equal(result.ok, false, name);
+    assert.ok(!result.ok && result.problems.some((line) => problem.test(line)), `${name}: ${JSON.stringify(result)}`);
+  }
+});
+
 test('http to a loopback Orbit server is allowed for a local fake control plane, as the image allows it', () => {
   assert.equal(withChange((p) => (p.runner.serverUrl = 'http://127.0.0.1:3000')).ok, true);
 });
@@ -143,20 +176,20 @@ test('the sandbox section is optional, and a complete one is accepted as it is',
   const { sizes: _sizes, ...noSizes } = noDeadlines;
   const withoutSizes = { ...profile, sandbox: noSizes };
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutSizes)), { ok: true, profile: withoutSizes });
-  const someSizes = { ...profile, sandbox: { ...noSizes, sizes: { memoryMiB: { default: 2048 } } } };
+  const someSizes = { ...profile, sandbox: { ...noSizes, sizes: { memoryGiBPerCore: 2 } } };
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(someSizes)), { ok: true, profile: someSizes });
   const without = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
   assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
 });
 
-test('the sandbox section holds no total: no budget, and a ceiling is not held to one', () => {
+test('the sandbox section holds no total: no budget, and a size is not held to one', () => {
   // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5).
   const profile = testManagedRunnerProfile({ sandbox: true });
   assert.equal('budget' in profile.sandbox!, false, 'the section has no budget');
   const parsed = parseManagedRunnerProfile(structuredClone(profile));
   assert.ok(parsed.ok && parsed.profile.backend !== 'docker' && parsed.profile.sandbox && !('budget' in parsed.profile.sandbox), 'and none is read');
-  // A ceiling as large as the operator writes it is accepted: no total of Orbit's caps it.
-  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryMiB: { ceiling: 1024 * 1024 }, cpuMillis: { ceiling: 1_000_000 }, diskGiB: { ceiling: 100_000 }, ephemeralMiB: 1024 * 1024 } } };
+  // A size as large as the operator writes it is accepted: no total of Orbit's caps it, and no CPU or memory ceiling.
+  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryGiBPerCore: 1024, cpuMillis: { default: 1_000_000 }, diskGiBPerCore: 1024, ephemeralMiB: 1024 * 1024 } } };
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(large)), { ok: true, profile: large });
 });
 
@@ -210,20 +243,27 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['an unknown deadline', (s) => (s.deadlines.runningSeconds = 60), /sandbox\.deadlines\.runningSeconds is not a sandbox deadline/],
     ['a deadline of no time', (s) => (s.deadlines.startingSeconds = 0), /sandbox\.deadlines\.startingSeconds must be a whole number of seconds/],
     ['a fractional deadline', (s) => (s.deadlines.wakingSeconds = 1.5), /sandbox\.deadlines\.wakingSeconds must be a whole number of seconds/],
+    // S35: the queue has no limit, and a profile that still names one is refused in §16.4's words, whatever its value.
+    ['the queue\'s removed limit', (s) => (s.deadlines.queuedSeconds = 1800), /^sandbox\.deadlines\.queuedSeconds was removed on 2026-12-05 \(S35\): a queued sandbox waits until room frees or it is stopped\.$/m],
     ['a deadline past a day', (s) => (s.deadlines.seeding.capSeconds = 86_401), /sandbox\.deadlines\.seeding\.capSeconds must be a whole number/],
     ['an unpack rate of zero', (s) => (s.deadlines.unpacking.megabytesPerSecond = 0), /sandbox\.deadlines\.unpacking\.megabytesPerSecond must be a positive number/],
     ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],
     ['sizes that are no object', (s) => (s.sizes = 4), /sandbox\.sizes must be an object/],
     ['an unknown size', (s) => (s.sizes.gpus = 1), /sandbox\.sizes\.gpus is not a sandbox size/],
-    ['a memory default above its ceiling', (s) => (s.sizes.memoryMiB.default = 9000), /sandbox\.sizes\.memoryMiB\.default must not exceed its ceiling \(8192\)/],
-    ['a default above the ceiling it leaves in place', (s) => { delete s.sizes.cpuMillis.ceiling; s.sizes.cpuMillis.default = 2500; }, /sandbox\.sizes\.cpuMillis\.default must not exceed its ceiling \(2000\)/],
-    ['a ceiling below the default it leaves in place', (s) => { delete s.sizes.diskGiB.default; s.sizes.diskGiB.ceiling = 5; }, /sandbox\.sizes\.diskGiB\.ceiling must not be below its default \(10\)/],
-    ['a zero memory default', (s) => (s.sizes.memoryMiB.default = 0), /sandbox\.sizes\.memoryMiB\.default must be a positive whole number/],
-    ['a negative CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = -1), /sandbox\.sizes\.cpuMillis\.ceiling must be a positive whole number/],
-    ['a fractional disk default', (s) => (s.sizes.diskGiB.default = 1.5), /sandbox\.sizes\.diskGiB\.default must be a positive whole number/],
+    ['a zero default CPU', (s) => (s.sizes.cpuMillis.default = 0), /sandbox\.sizes\.cpuMillis\.default must be a positive whole number of half cores/],
+    ['a default CPU that is no half core', (s) => (s.sizes.cpuMillis.default = 750), /sandbox\.sizes\.cpuMillis\.default must be a positive whole number of half cores \(a multiple of 500\)/],
+    ['a CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = 2000), /sandbox\.sizes\.cpuMillis\.ceiling is not read: the largest sandbox is set in Admin → Sandboxes; remove it/],
+    ['a memory figure', (s) => (s.sizes.memoryMiB = { default: 4096, ceiling: 8192 }), /sandbox\.sizes\.memoryMiB is not read: a sandbox's memory follows its CPU at sandbox\.sizes\.memoryGiBPerCore/],
+    ['a memory ratio of zero', (s) => (s.sizes.memoryGiBPerCore = 0), /sandbox\.sizes\.memoryGiBPerCore must be a positive whole number/],
+    ['a fractional memory ratio', (s) => (s.sizes.memoryGiBPerCore = 2.5), /sandbox\.sizes\.memoryGiBPerCore must be a positive whole number/],
+    ['a disk figure', (s) => (s.sizes.diskGiB = { default: 10, ceiling: 20 }), /sandbox\.sizes\.diskGiB is not read: a sandbox's disk follows its CPU at sandbox\.sizes\.diskGiBPerCore/],
+    ['a disk ratio of zero', (s) => (s.sizes.diskGiBPerCore = 0), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
+    ['a fractional disk ratio', (s) => (s.sizes.diskGiBPerCore = 2.5), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
     ['a zero ephemeral figure', (s) => (s.sizes.ephemeralMiB = 0), /sandbox\.sizes\.ephemeralMiB must be a positive whole number/],
+    ['a CPU request factor of zero', (s) => (s.sizes.cpuRequestFactor = 0), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
+    ['a CPU request factor above 1', (s) => (s.sizes.cpuRequestFactor = 1.25), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
-    ['a size that is no object', (s) => (s.sizes.memoryMiB = 4096), /sandbox\.sizes\.memoryMiB must be an object/],
+    ['a size that is no object', (s) => (s.sizes.cpuMillis = 1000), /sandbox\.sizes\.cpuMillis must be an object \(default\)/],
     ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
   ];
   for (const [what, change, expected] of cases) {

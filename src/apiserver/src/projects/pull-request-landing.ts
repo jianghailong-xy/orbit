@@ -53,6 +53,11 @@ export interface LandingModeFacts {
    * boundary gates the token). Absent is false.
    */
   pushAsMe?: boolean;
+  /**
+   * Agent-First Landing §7.5 (D1): project hard guardrail `REQUIRE_GITHUB_PR` pins pull-request
+   * transport even when direct push or Push as me would otherwise be available.
+   */
+  requireGithubPr?: boolean;
 }
 
 /** Which of §3's rules decided, for the logs and for a refusal that has to say what to fix. */
@@ -98,6 +103,7 @@ export function landingModeOf(facts: LandingModeFacts): LandingMode {
   if (!facts.runnerDeclares) return { landVia: 'PUSH', rule: 'RUNNER_OUTDATED' };
   if (facts.permissionsGranted !== true) return { landVia: 'PUSH', rule: 'PERMISSIONS_PENDING' };
   if (!facts.landingKey) return { landVia: 'PUSH', rule: 'NO_LANDING_SUBJECT' };
+  if (facts.requireGithubPr) return { landVia: 'PULL_REQUEST', rule: 'DEFAULT', landingRef: landingRefFor(facts.landingKey) };
   if (facts.pushAsMe) return { landVia: 'PUSH_AS_ME', rule: 'PUSH_AS_ME', landingRef: landingRefFor(facts.landingKey) };
   return { landVia: 'PULL_REQUEST', rule: 'DEFAULT', landingRef: landingRefFor(facts.landingKey) };
 }
@@ -134,7 +140,9 @@ export interface PullRequestResultJob {
 
 /** Why a PULL_REQUEST result cannot be taken as it is, or null when it can (§4.2 J-T14). */
 export function pullRequestResultRefusal(job: PullRequestResultJob, body: IntegrationJobResultRequest): string | null {
-  if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION') return 'only a landing waits on a pull request';
+  if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION' && job.kind !== 'LAND_CANDIDATE') {
+    return 'only a landing waits on a pull request';
+  }
   if (job.landVia !== 'PULL_REQUEST' && job.landVia !== 'PUSH_AS_ME') {
     return 'this attempt was not handed out to land through a pull request';
   }
@@ -149,9 +157,11 @@ export function pullRequestResultRefusal(job: PullRequestResultJob, body: Integr
 }
 
 /** The target tip the landing branch's commit was built and checked on: the target for a task, the upstream for a
- *  promotion (whose target is its upstream). */
+ *  promotion or landing candidate (whose target is its upstream). */
 function pullRequestBaseSha(job: Pick<PullRequestResultJob, 'kind'>, body: IntegrationJobResultRequest): string | null {
-  return (job.kind === 'LAND_PROMOTION' ? body.upstreamSha ?? body.targetShaBefore : body.targetShaBefore) ?? null;
+  return ((job.kind === 'LAND_PROMOTION' || job.kind === 'LAND_CANDIDATE')
+    ? body.upstreamSha ?? body.targetShaBefore
+    : body.targetShaBefore) ?? null;
 }
 
 /** GitHub's words for a refused push, as a row keeps them: redacted, then clipped. */

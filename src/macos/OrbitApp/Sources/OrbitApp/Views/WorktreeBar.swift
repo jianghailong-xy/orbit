@@ -9,6 +9,73 @@ import OrbitKit
 /// that edits its workspace's folder directly (no worktree) it becomes an amber notice that says why,
 /// offers Initialize git… and closes. Hidden entirely when there's nothing to show. All the decisions
 /// live in `WorktreeBarLogic`; this view just renders them.
+/// Extracted from `WorktreeBar.sessionBar` so the shared-folder notice and confirmation dialog are
+/// a standalone leaf view type rather than inflating `WorktreeBar`'s SwiftUI generic metadata.
+private struct WorktreeSharedFolderNudgeView: View {
+    @Environment(AppModel.self) private var app
+    let console: ConsoleModel
+    @Binding var noticeHiddenFor: String?
+    @State private var confirmingInitGit = false
+
+    var body: some View {
+        let workspaceID = console.worktree.detail?.workspace?.id
+        let workspace = workspaceID.flatMap { app.agents?.agent($0) }
+        if noticeHiddenFor != console.sessionID,
+           let notice = WorktreeBarLogic.sharedFolderNotice(workDirIsGit: workspace?.workDirIsGit,
+                                                            enableWorktree: workspace?.enableWorktree,
+                                                            autoInitGit: workspace?.autoInitGit) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    noticeHeadline(notice.headline(workDir: workspace?.workDir))
+                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    if notice == .noBranch {
+                        noticeClose(notice) { noticeHiddenFor = console.sessionID }
+                    } else if let workspaceID {
+                        WTPillButton(title: WorktreeBarLogic.initializeGit, tint: .orange) { confirmingInitGit = true }
+                            .fixedSize()
+                        noticeClose(notice) { app.setWorktreeIsolation(false, inWorkspace: workspaceID) }
+                    }
+                }
+                Text(notice.detail)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.4)))
+            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle, isPresented: $confirmingInitGit) {
+                Button(WorktreeBarLogic.initializeGitConfirm) {
+                    if let workspaceID { app.initializeGit(inWorkspace: workspaceID) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(WorktreeBarLogic.initializeGitMessage(workDir: workspace?.workDir,
+                                                           workspaceName: workspace?.name))
+            }
+            .padding(.bottom, .composerBandGap)
+        }
+    }
+
+    private func noticeHeadline(_ headline: (lead: String, path: String?, tail: String)) -> Text {
+        guard let path = headline.path else { return Text(headline.lead + headline.tail) }
+        return Text(headline.lead) + Text(path).font(.orbitMono.weight(.medium)) + Text(headline.tail)
+    }
+
+    private func noticeClose(_ notice: WorktreeBarLogic.SharedFolderNotice,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.orbitLabel)
+                .padding(4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .accessibilityLabel(notice.closeLabel)
+        .help(notice.closeHelp)
+    }
+}
+
 struct WorktreeBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -28,7 +95,6 @@ struct WorktreeBar: View {
     /// change on the workspace, so closing only hides it here. A session id, not a flag, because a Mac
     /// reuses this bar for whichever session is open.
     @State private var noticeHiddenFor: String?
-    @State private var confirmingInitGit = false
 
     var body: some View {
         // A CONCRETE container (VStack), not `Group`, so the `.sheet` below has a stable host that's
@@ -82,69 +148,10 @@ struct WorktreeBar: View {
     // MARK: - shared-nogit nudge
 
     /// The amber notice for a session that edits its workspace's folder directly (web's
-    /// `SharedFolderNotice`): why, and what that costs, then the way out — Initialize git… on a folder
-    /// that isn't a repository — and ✕. Gone once the workspace has answered it, and from a session
-    /// whose ✕ hid it. With no workspace to act on, it only says.
-    @ViewBuilder
+    /// `SharedFolderNotice`), isolated in a standalone view struct so its confirmation dialog and
+    /// layout tree stay out of `WorktreeBar.sessionBar`'s SwiftUI generic type metadata.
     private var nudge: some View {
-        let workspaceID = console.worktree.detail?.workspace?.id
-        let workspace = workspaceID.flatMap { app.agents?.agent($0) }
-        if noticeHiddenFor != console.sessionID,
-           let notice = WorktreeBarLogic.sharedFolderNotice(workDirIsGit: workspace?.workDirIsGit,
-                                                            enableWorktree: workspace?.enableWorktree,
-                                                            autoInitGit: workspace?.autoInitGit) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    noticeHeadline(notice.headline(workDir: workspace?.workDir))
-                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                    Spacer(minLength: 4)
-                    // The button and ✕ keep their size (web `flex: none`); the headline wraps instead.
-                    if notice == .noBranch {
-                        noticeClose(notice) { noticeHiddenFor = console.sessionID }
-                    } else if let workspaceID {
-                        WTPillButton(title: WorktreeBarLogic.initializeGit, tint: .orange) { confirmingInitGit = true }
-                            .fixedSize()
-                        noticeClose(notice) { app.setWorktreeIsolation(false, inWorkspace: workspaceID) }
-                    }
-                }
-                Text(notice.detail)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.4)))
-            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle, isPresented: $confirmingInitGit) {
-                Button(WorktreeBarLogic.initializeGitConfirm) {
-                    if let workspaceID { app.initializeGit(inWorkspace: workspaceID) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(WorktreeBarLogic.initializeGitMessage(workDir: workspace?.workDir,
-                                                           workspaceName: workspace?.name))
-            }
-            .padding(.bottom, .composerBandGap)
-        }
-    }
-
-    /// The headline with the folder set in monospace, as web sets it in `<code>`.
-    private func noticeHeadline(_ headline: (lead: String, path: String?, tail: String)) -> Text {
-        guard let path = headline.path else { return Text(headline.lead + headline.tail) }
-        return Text(headline.lead) + Text(path).font(.orbitMono.weight(.medium)) + Text(headline.tail)
-    }
-
-    /// The notice's ✕: muted and plain, named for what it does, which a Mac also shows on hover.
-    private func noticeClose(_ notice: WorktreeBarLogic.SharedFolderNotice,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "xmark").font(.orbitLabel)
-                .padding(4).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).foregroundStyle(.secondary)
-        .accessibilityLabel(notice.closeLabel)
-        .help(notice.closeHelp)
+        WorktreeSharedFolderNudgeView(console: console, noticeHiddenFor: $noticeHiddenFor)
     }
 
     // MARK: - worktree pill
@@ -619,16 +626,15 @@ private struct MergeTargetCaret: View {
                     MergeTargetPickerSheet(targets: targets, currentTarget: currentTarget, onPick: onPick)
                 }
         } else {
-            Menu {
-                ForEach(targets, id: \.self) { b in
-                    Button { onPick(b) } label: {
-                        if b == currentTarget { Label(b, systemImage: "checkmark") } else { Text(b) }
+            OrbitMenu(align: .trailing, minWidth: 208) {
+                for b in targets {
+                    OrbitMenuAction(b, selected: b == currentTarget) {
+                        onPick(b)
                     }
                 }
-            } label: {
+            } label: { _ in
                 caretLabel
             }
-            .menuIndicator(.hidden)
             .fixedSize()
         }
     }
@@ -1297,8 +1303,6 @@ struct BackgroundTrayView: View {
     var revealJob: ((String) -> Bool)? = nil
     /// The owner's stop of a running bg_run job (R3).
     var stopJob: ((String) async throws -> Void)? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @State private var open = false
     @State private var expandedID: String? = nil
     /// Which of the rotating names shows, counted up for good and read modulo their number.
@@ -1307,7 +1311,10 @@ struct BackgroundTrayView: View {
     var body: some View {
         if let row {
             VStack(spacing: 0) {
-                if open { header } else { folded(row) }
+                if open { header } else {
+                    FoldedBandRowHeader(row: row, icon: "terminal", paused: paused, showSettledMark: true,
+                                        open: $open, turn: $turn)
+                }
                 if open {
                     Divider().opacity(0.5)
                     // Web parity (.bg-tray-list: max-height 320px + overflow auto): cap the open
@@ -1367,6 +1374,36 @@ struct BackgroundTrayView: View {
         (runningCount > 0 ? "\(runningCount) running · " : "") + "\(procs.count) total"
     }
 
+    // MARK: the open list's header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
+            Text("Background processes").font(.orbitLabel.weight(.semibold))
+            Text(countText).font(.orbitMeta).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(open ? "Hide background processes" : "Show background processes")
+    }
+}
+
+struct FoldedBandRowHeader: View {
+    let row: BackgroundRowRule.Row
+    let icon: String
+    let paused: Bool
+    let showSettledMark: Bool
+    @Binding var open: Bool
+    @Binding var turn: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    var body: some View { folded(row) }
+
     // MARK: the folded row
 
     /// The names in turn while two or more run (and no failure is shown), else nil.
@@ -1393,7 +1430,7 @@ struct BackgroundTrayView: View {
         let item = current(row)
         let names = rotating(row)
         return HStack(spacing: 8) {
-            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
+            Image(systemName: icon).font(.orbitMeta).foregroundStyle(.secondary)
             Text(row.label).font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
             ZStack(alignment: .leading) {
                 Text(item.name)
@@ -1414,7 +1451,7 @@ struct BackgroundTrayView: View {
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
-            BackgroundRowMarkView(mark: item.mark)
+            if showSettledMark || item.mark == .running { BackgroundRowMarkView(mark: item.mark) }
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
         }
@@ -1444,23 +1481,6 @@ struct BackgroundTrayView: View {
         let paused: Bool
     }
 
-    // MARK: the open list's header
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
-            Text("Background processes").font(.orbitLabel.weight(.semibold))
-            Text(countText).font(.orbitMeta).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(open ? "Hide background processes" : "Show background processes")
-    }
 }
 
 /// The folded row's mark: the list row's own spinner and SF Symbols (`BackgroundRow.statusIcon`).

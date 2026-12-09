@@ -10,7 +10,7 @@ import (
 // The probe (contract `repoOps.kinds.probe`, docs/wiki-repo-tiers-design.md §7.3) answers the tier a working directory
 // would be read on, and nothing else: the four answers the settings form draws, from what the machine already has.
 func TestWikiRepoProbeAnswersTheFourTiers(t *testing.T) {
-	f := newWikiRepoOpFixture(t)
+	f := newWikiRepoOpFixtureOn(t, "trunk")
 	plain := filepath.Join(f.home, "plain")
 	if err := os.MkdirAll(plain, 0o755); err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestWikiRepoProbeAnswersTheFourTiers(t *testing.T) {
 
 	t.Run("a git checkout of the space's repository", func(t *testing.T) {
 		outcome := runWikiRepoOp(f.command(t, "probe", nil), nil)
-		if outcome.state != "succeeded" || outcome.result["tier"] != "git" || outcome.result["origin"] != normalizeWikiRepoURL(f.bare) {
+		if outcome.state != "succeeded" || outcome.result["tier"] != "git" || outcome.result["origin"] != normalizeWikiRepoURL(f.bare) || outcome.result["defaultBranch"] != "trunk" {
 			t.Fatalf("outcome = %s %v %q, want git of %s", outcome.state, outcome.result, outcome.err, normalizeWikiRepoURL(f.bare))
 		}
 	})

@@ -317,6 +317,10 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 	// agy's own run_command can also leave a command running past its call (WaitMsBeforeAsync); that
 	// one is agy's, and stops with agy.
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	if isLandingReadOnlySession(job) {
+		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
+		env = append(env, readOnlySessionGitEnv()...)
+	}
 	return browserOpenerEnv(append(env, bgJobEnvPairs(job.SessionID)...), job.BrowserEnabled)
 }
 
@@ -696,13 +700,52 @@ var antigravityFailureRules = []failureRule{
 	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
 	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
 	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
+	// Google account individual quota (production 2026-12-07, agy acp):
+	// "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+	{Prefix: "Individual quota reached", Kind: failureUsageLimit},
+	// The connection to Google broke before any answer (production 2026-12-04: "… request failed: Post \"https://…\":
+	// write tcp …: write: broken pipe"): says nothing of the account. DROPPED_CONNECTION_ERROR_PREFIX in @orbit/shared.
+	{Prefix: "agent executor error: generating and executing: request failed: ", Kind: failureTransport},
 }
 
 // agyRetryDelay is the wait Google's RetryInfo names in agy's error ("retryDelay:40s").
 var agyRetryDelay = regexp.MustCompile(`retryDelay:(\d+(?:\.\d+)?)s\b`)
 
+// agyResetsIn is the relative wait agy prints when a Google account hits its individual quota
+// ("Resets in 40m27s.", "Resets in 2h15m.", "Resets in 1d 2h 30m.").
+var agyResetsIn = regexp.MustCompile(`(?i)\bresets\s+in\s+((?:\d+(?:\.\d+)?\s*[dhms]\s*)+)(?:[^a-zA-Z]|$)`)
+var agyDurationPart = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*([dhms])`)
+
+func parseAgyResetsIn(said string) (time.Duration, bool) {
+	m := agyResetsIn.FindStringSubmatch(said)
+	if m == nil {
+		return 0, false
+	}
+	var totalSeconds float64
+	for _, part := range agyDurationPart.FindAllStringSubmatch(m[1], -1) {
+		val, err := strconv.ParseFloat(part[1], 64)
+		if err != nil {
+			return 0, false
+		}
+		switch strings.ToLower(part[2]) {
+		case "d":
+			totalSeconds += val * 86400
+		case "h":
+			totalSeconds += val * 3600
+		case "m":
+			totalSeconds += val * 60
+		case "s":
+			totalSeconds += val
+		}
+	}
+	if totalSeconds <= 0 {
+		return 0, false
+	}
+	return time.Duration(totalSeconds * float64(time.Second)), true
+}
+
 // antigravityTurnFailureOf is what agy's error says a turn failed with; its Text is antigravityErrorText's. A spent
-// quota that names its RetryInfo delay can run again that long after now.
+// quota that names its RetryInfo delay or "Resets in …" duration can run again that long after now.
 func antigravityTurnFailureOf(report *agyErrorReport, resultError string, now time.Time) engineFailure {
 	said := strings.TrimSpace(resultError)
 	if report != nil && strings.TrimSpace(report.ShortError) != "" {
@@ -712,9 +755,11 @@ func antigravityTurnFailureOf(report *agyErrorReport, resultError string, now ti
 	failure.Text = antigravityErrorText(report, resultError)
 	if failure.Kind == failureUsageLimit {
 		if m := agyRetryDelay.FindStringSubmatch(said); m != nil {
-			if seconds, err := strconv.ParseFloat(m[1], 64); err == nil {
+			if seconds, err := strconv.ParseFloat(m[1], 64); err == nil && seconds > 0 {
 				failure.Until = now.Add(time.Duration(seconds * float64(time.Second)))
 			}
+		} else if d, ok := parseAgyResetsIn(said); ok {
+			failure.Until = now.Add(d)
 		}
 	}
 	return failure
@@ -1305,7 +1350,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
-				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit)
+				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
@@ -1327,7 +1372,10 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
-			emit(evInterrupt, map[string]interface{}{})
+			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
+			if !inbox.stoppedShellTurn(resp) {
+				emit(evInterrupt, map[string]interface{}{})
+			}
 		case "reload":
 			pendingReloads = append(pendingReloads, resp)
 			applyReloads()

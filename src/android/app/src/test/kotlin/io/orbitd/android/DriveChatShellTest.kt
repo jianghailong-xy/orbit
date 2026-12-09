@@ -291,16 +291,16 @@ class DriveChatShellTest {
         compose.onNodeWithTag("chat-fab").performClick()
         await { exists("drive-chat-scope") && exists("composer-model") }
         compose.onNodeWithTag("composer-model").performClick()
-        await { compose.onAllNodes(hasText("Provider") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
-        await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun assertOnlyClaudeCodeIsOffered() {
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
-        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(1)
-        compose.onAllNodes(hasText("GPT", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
-        compose.onAllNodes(hasText("Codex", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
-        compose.onAllNodes(hasText("DeepSeek V4", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).assertCountEquals(1)
+        compose.onAllNodes(hasText("GPT", substring = true) and hasAnyAncestor(isPopup())).assertCountEquals(0)
+        compose.onAllNodes(hasText("Codex", substring = true) and hasAnyAncestor(isPopup())).assertCountEquals(0)
+        compose.onAllNodes(hasText("DeepSeek V4", substring = true) and hasAnyAncestor(isPopup())).assertCountEquals(0)
         compose.onAllNodes(hasTestTag("new-session-engine")).assertCountEquals(0)
     }
 
@@ -317,7 +317,7 @@ class DriveChatShellTest {
         DriveChatFake.richCatalog = true; DriveChatFake.seedEngine = "codex"; DriveChatFake.seedModel = "gpt-6"
         openNewChatModelMenu()
         assertOnlyClaudeCodeIsOffered()
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).performClick()
         compose.onAllNodesWithTag("chat-example")[0].performClick()
         await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-send").performClick()
@@ -348,8 +348,8 @@ class DriveChatShellTest {
         compose.onNodeWithTag("composer-model").performClick()
         await { exists("composer-engine-title") }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
-        await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).assertCountEquals(0)
     }
 
     /** In a folder the line names it; on a file's page it adds the file the message carries (folder id and entry id). */
@@ -406,18 +406,24 @@ class DriveChatShellTest {
     @Test fun openingAMarkedRowClearsItsMark() {
         DriveChatFake.withAChat()
         openDrive()
-        await { exists("drive-mark:New") }
+        await { exists("drive-mark:New") && exists("drive-mark:Renamed") }
         compose.onNodeWithTag("drive-entry:Orbit UI migration").performClick()
         await { exists("drive-entry:sign-in-v3.png") }
         compose.onNodeWithContentDescription("Back").performClick()
         await { exists("drive-entry:Datasets") }
+        // Row marks are shown once per folder visit (76bae6561b): leaving the folder commits every mark shown there so neither reappears on return.
         compose.onAllNodesWithTag("drive-mark:New", useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithTag("drive-mark:Renamed", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("drive-mark:Renamed", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun trashAndStorageHaveNoChat() {
+        DriveFake.usage = DriveFake.NEAR_FULL
         openDrive()
         await { exists("chat-fab") }
+        await { exists("drive-storage-alert") }
+        compose.onNodeWithTag("drive-storage-alert").performClick()
+        await { exists("drive-storage-total") }
+        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
         compose.onNodeWithTag("drive-trash-row").performClick()
         await { exists("drive-trash-row:old-run.zip") }
         compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)

@@ -622,7 +622,7 @@ export interface SessionLandingView<Instant = string> {
   /** The LANDING session's id: `project_landing.session_id`, pre-generated. */
   sessionId: string;
   projectId: string;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   taskId: string | null;
   promotionId: string | null;
   episode: number;
@@ -652,6 +652,8 @@ export interface SessionLandingView<Instant = string> {
   /** The subject's newest pull request, open or settled (docs/design/protected-branch-landing.md §8); null when it
    *  never needed one. Absent from a server that predates it. */
   pullRequest?: LandingPullRequestView | null;
+  /** Candidate details when `subject === 'CANDIDATE'` (Agent-First Landing §10.2). */
+  candidate?: import('./dto').ProjectLandingCandidateDto | null;
 }
 
 /**
@@ -1416,6 +1418,37 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
    *  server that predates it, which reads as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
+   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
+   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
+   *  window. */
+  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
+}
+
+/**
+ * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
+ * (Agent-First Landing §8.2, R6).
+ */
+export const COORDINATOR_HEALTH_REASONS = [
+  'NO_COORDINATOR',
+  'COORDINATOR_SESSION_DELETED',
+  'COORDINATOR_SESSION_FAILED',
+  'COORDINATOR_SESSION_ENDED',
+  'COORDINATOR_RUNNER_OFFLINE',
+  'COORDINATOR_IDLE_NO_ACTIVITY',
+] as const;
+export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
+
+/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
+export interface DeadMansSwitchEscalation<Instant = string> {
+  reason: CoordinatorHealthReason;
+  detail: string;
+  livenessWindowSeconds: number;
+  triggeredAt: Instant;
 }
 
 /**
@@ -1484,18 +1517,23 @@ export interface ProjectSignInWait {
 
 /**
  * The project's tasks held because no account that could run them can run now
- * (docs/routing-account-health-design.md §7.5, §8 item 3), as one Needs you row: "2 tasks wait for an account" over the
- * provider's words and when the first account is tried again. Derived on every read: empty once an account can run them.
+ * (docs/routing-account-health-design.md §7.5, §8 item 3) or because no model in their tier or one below can
+ * (docs/model-routing-design.md §3.6), as one Needs you row: "2 tasks wait for an account" over the hold's sentence and
+ * when it is tried again. Derived on every read: empty once they can run.
  */
 export interface ProjectAccountWait<Instant = string> {
+  /** MODEL_TIER_UNAVAILABLE when every held task waits for a model tier, which no account's page answers; else
+   *  ACCOUNT_NEEDS_ACTION. Absent from a server that predates it. */
+  kind?: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
   /** The held tasks, oldest first. */
   taskIds: string[];
-  /** "2 tasks wait for an account". */
+  /** "2 tasks wait for an account", "2 tasks wait for a model tier", or both named. */
   title: string;
   /** The hold's own sentence: "Waiting for an account: Cursor said "Add a payment method to continue". Next try at 21:19." */
   detailLine: string;
-  /** The earliest end among the accounts: the hold lifts then and the held task takes the trial. */
-  until: Instant;
+  /** The earliest end among the accounts: the hold lifts then and the held task takes the trial. Null when no held
+   *  task's hold has an end (each waits for a model tier, which every dispatch tries again). */
+  until: Instant | null;
 }
 
 /** The project's open exceptions, split by who is expected to act (§4.8). */
@@ -1553,7 +1591,7 @@ export interface ProjectOpenItemsView<Instant = string> {
    * Absent from a server that predates it.
    */
   signIns?: ProjectSignInWait[];
-  /** The held-for-an-account Needs you row (`ProjectAccountWait`), or null when no task is held so. Absent from a server that predates it. */
+  /** The held-tasks Needs you row (`ProjectAccountWait`), or null when no task is held so. Absent from a server that predates it. */
   accountWait?: ProjectAccountWait<Instant> | null;
 }
 
@@ -1693,6 +1731,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */
   'CRITERIA_REJECTED',
+  /** The orphan sweep: a task's pending item that nobody can move, or nobody was told of. */
+  'NOBODY_HAS_THIS',
+  /** The orphan sweep: a revision of a task's evidence the coordinator took up still has no decision. */
+  'EVIDENCE_UNDECIDED',
 ] as const;
 
 export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number];
@@ -1716,8 +1758,9 @@ export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number
 export interface CoordinatorDeliveryCard {
   kind: CoordinatorDeliveryKind;
   /**
-   * The task the fact is about, by the title the coordinator was told — for the five facts that
-   * name one (evidence, a task that can start, a refused start, a blocker, a stopped run). Null for the rest.
+   * The task the fact is about, by the title the coordinator was told — for the facts that name one
+   * (evidence, a task that can start, a refused start, a blocker, a stopped run, an item nobody has,
+   * evidence still undecided), the orphan sweep's two by the task's title as it reads now. Null for the rest.
    */
   task: { id: string; title: string } | null;
   /** The evidence revision the sentence names (`EVIDENCE_SUBMITTED`, `EVIDENCE_MOVED_IN`). Null otherwise. */
@@ -2080,8 +2123,9 @@ export interface ProjectSidebarTaskCounts {
   total: number;
 }
 
-/** Who paused a project (`project.paused_reason`): Pause project, or the older Automatic switch. */
-export type ProjectPausedReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF';
+/** Why a project is paused (`project.paused_reason`): Pause project, or the project's coordinator
+ *  conversation having ended with evidence waiting for it. */
+export type ProjectPausedReason = 'OWNER' | 'COORDINATOR_ENDED';
 
 /**
  * The project's open spend-fuse pause, as `GET /projects/sidebar` serves it: the daily limit paused
@@ -2170,6 +2214,10 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
+  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
+  coordinatorHealthReason?: CoordinatorHealthReason;
+  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
+  coordinatorHealthDetail?: string;
 }
 
 /**

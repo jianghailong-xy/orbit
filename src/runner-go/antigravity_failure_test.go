@@ -15,6 +15,10 @@ const (
 	// prepayment, every model 402 RESOURCE_EXHAUSTED; the session's error is "agent executor error: generating and
 	// executing: Error 402, Message: …" with Google's "Your prepayment credits are depleted…" as its message.
 	agyPrepaymentDepleted = "agent executor error: generating and executing: Error 402, Message: Your prepayment credits are depleted…"
+	// Production, 2026-12-07: agy acp inline warning when a Google account's individual quota runs out.
+	agyIndividualQuota = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+	// Production, 2026-12-04: the session's error event after a runner's fake-IP proxy cut a six-minute upload.
+	agyBrokenPipe = `agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe`
 )
 
 // antigravityFailureSamples is one recorded error per row of antigravityFailureRules.
@@ -25,6 +29,9 @@ var antigravityFailureSamples = []failureSample{
 		kind: failureAccountAction, text: agyPrepaymentDepleted},
 	{where: "testdata/antigravity/error-quota-429", said: agyQuota429, code: "RESOURCE_EXHAUSTED",
 		kind: failureUsageLimit, text: agyQuota429},
+	{where: "production agy acp individual quota, 2026-12-07", said: agyIndividualQuota,
+		kind: failureUsageLimit, text: agyIndividualQuota},
+	{where: "production session error, 2026-12-04", said: agyBrokenPipe, kind: failureTransport, text: agyBrokenPipe},
 }
 
 func classifyAntigravitySample(s failureSample) engineFailure {
@@ -36,6 +43,18 @@ func TestAntigravityFailureRulesFromRecordedReports(t *testing.T) {
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
 	if got := antigravityTurnFailureOf(&agyErrorReport{ShortError: agyQuota429}, "", now); !got.Until.Equal(now.Add(40 * time.Second)) {
 		t.Fatalf("until = %v, want RetryInfo's 40 s after now", got.Until)
+	}
+	if got := antigravityTurnFailureOf(nil, agyIndividualQuota, now); got.Kind != failureUsageLimit || !got.Until.Equal(now.Add(40*time.Minute+27*time.Second)) {
+		t.Fatalf("individual quota = %+v, want USAGE_LIMIT with Until +40m27s", got)
+	}
+	if got := antigravityTurnFailureOf(nil, "Individual quota reached. Resets in 1d 2h 30m.", now); !got.Until.Equal(now.Add(26*time.Hour + 30*time.Minute)) {
+		t.Fatalf("multi-unit resets in = %v, want +26h30m", got.Until)
+	}
+	if got := antigravityTurnFailureOf(nil, "Individual quota reached. Resets in 500ms.", now); !got.Until.IsZero() {
+		t.Fatalf("500ms should not parse as minutes: %v", got.Until)
+	}
+	if got := antigravityTurnFailureOf(nil, "Individual quota reached. Resets in 0s.", now); !got.Until.IsZero() {
+		t.Fatalf("0s should leave Until zero: %v", got.Until)
 	}
 	// result.error is read when there is no report, as antigravityErrorText reads it.
 	if got := antigravityTurnFailureOf(nil, agyInvalidKey, now); got.Kind != failureCredentialRefused || got.Text != "Failed to authenticate: "+agyInvalidKey {

@@ -16,6 +16,7 @@ class SessionReaderModelTest {
         val saved = mutableMapOf<String, ByteArray>()
         val calls = mutableListOf<ApiRequest>()
         var held: CompletableDeferred<Unit>? = null
+        var olderEmpty = false
         var aroundMissing = false
         var firstPage: CompletableDeferred<Unit>? = null
         var empty = false
@@ -30,8 +31,10 @@ class SessionReaderModelTest {
                     val page = when {
                         "before" in query -> {
                             held?.let { withContext(NonCancellable) { it.await() } }
-                            val end = query.getValue("before").toInt() - 1
-                            EventPage(rows(maxOf(1, end-199), end), end > 200)
+                            if (olderEmpty) EventPage(emptyList(), false) else {
+                                val end = query.getValue("before").toInt() - 1
+                                EventPage(rows(maxOf(1, end-199), end), end > 200)
+                            }
                         }
                         "around" in query -> {
                             if (aroundMissing) return@HttpTransport ApiResponse(404, "{}".toByteArray())
@@ -154,5 +157,99 @@ class SessionReaderModelTest {
         assertEquals(37, restoredSource.state.value.targetOffset)
         val explicitLink = rig.reader("record"); runCurrent()
         assertEquals(180L, explicitLink.state.value.targetSeq)
+    }
+    @Test fun olderDoesNotHighlightTheScrollAnchor() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, -20, false)
+        reader.older(); runCurrent()
+        assertEquals(801L, reader.state.value.targetSeq)
+        assertNull(reader.state.value.highlightSeq)
+    }
+    @Test fun olderWhileFollowingStaysPinnedToTail() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, 0, true)
+        reader.older(); runCurrent()
+        assertEquals(601L, reader.state.value.window.events.first().seq)
+        assertTrue(reader.following)
+        assertNull(reader.state.value.targetSeq)
+    }
+    @Test fun emptyOlderPageClearsHasOlderWithoutYankingScroll() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, -20, false)
+        val tickBefore = reader.state.value.targetTick
+        rig.olderEmpty = true
+        reader.older(); runCurrent()
+        assertFalse(reader.state.value.window.hasOlder)
+        assertNull(reader.state.value.targetSeq)
+        assertEquals(tickBefore, reader.state.value.targetTick)
+    }
+    @Test fun showWithoutHighlightJumpsWithoutHighlightingAndClearsPriorHighlight() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.show(950)
+        assertEquals(950L, reader.state.value.targetSeq)
+        assertEquals(950L, reader.state.value.highlightSeq)
+        reader.show(900, highlight = false)
+        assertEquals(900L, reader.state.value.targetSeq)
+        assertNull(reader.state.value.highlightSeq)
+    }
+    @Test fun showAndOpenRecordHighlightsClearAfterDuration() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.show(950)
+        assertEquals(950L, reader.state.value.highlightSeq)
+        advanceTimeBy(SessionReaderModel.HIGHLIGHT_DURATION_MS - 1); runCurrent()
+        assertEquals(950L, reader.state.value.highlightSeq)
+        advanceTimeBy(1); runCurrent()
+        assertNull(reader.state.value.highlightSeq)
+
+        reader.openRecord("record"); runCurrent()
+        assertEquals(180L, reader.state.value.highlightSeq)
+        advanceTimeBy(SessionReaderModel.HIGHLIGHT_DURATION_MS - 1); runCurrent()
+        assertEquals(180L, reader.state.value.highlightSeq)
+        advanceTimeBy(1); runCurrent()
+        assertNull(reader.state.value.highlightSeq)
+    }
+    @Test fun emptySavedBookmarkReopeningAfterHistoryGrowsKeepsHasOlder() = runTest {
+        val rig = Rig(this); rig.empty = true
+        val initial = rig.start()
+        assertTrue(initial.state.value.window.seeded)
+        assertTrue(initial.state.value.window.events.isEmpty())
+        initial.close(); runCurrent()
+        rig.store.close(); runCurrent()
+
+        rig.empty = false
+        rig.store = RealtimeStore(rig.auth, backgroundScope)
+        rig.store.selectSession("s"); rig.store.setForeground(true); rig.store.setNetwork(true)
+        runCurrent()
+        val reopened = rig.reader(); runCurrent()
+        assertEquals(801L, reopened.state.value.window.events.first().seq)
+        assertTrue("tail seeded into previously empty bookmark must expose older history", reopened.state.value.window.hasOlder)
+        reopened.position(801, 0, false)
+        reopened.older(); runCurrent()
+        assertEquals(601L, reopened.state.value.window.events.first().seq)
+    }
+    @Test fun savedBookmarkMidHistoryWithFalseHasOlderReopensOlderEdge() = runTest {
+        val rig = Rig(this); rig.start().close(); runCurrent()
+        val cacheKey = rig.saved.keys.single { it.startsWith("reader-") }
+        val midEvents = (801L..1000L).map { RunEvent("assistant", it, buildJsonObject { put("text", "Record $it") }) }
+        val corrupted = ReadingBookmark(seq = 801, offset = 0, following = false,
+            window = ReadingWindow(events = midEvents, hasOlder = false, seeded = true))
+        rig.saved[cacheKey] = Wire.json.encodeToString(ReadingBookmark.serializer(), corrupted).toByteArray()
+
+        val restored = rig.reader(); runCurrent()
+        assertTrue("restoring a mid-history bookmark with hasOlder=false must reopen older paging", restored.state.value.window.hasOlder)
+        restored.older(); runCurrent()
+        assertEquals(601L, restored.state.value.window.events.first().seq)
+    }
+    @Test fun savedBookmarkStartingAtSeq1KeepsHasOlderFalse() = runTest {
+        val rig = Rig(this); rig.start().close(); runCurrent()
+        val cacheKey = rig.saved.keys.single { it.startsWith("reader-") }
+        val fullStart = (1L..5L).map { RunEvent("assistant", it, buildJsonObject { put("text", "Record $it") }) }
+        val complete = ReadingBookmark(seq = 1, offset = 0, following = false,
+            window = ReadingWindow(events = fullStart, hasOlder = false, seeded = true))
+        rig.saved[cacheKey] = Wire.json.encodeToString(ReadingBookmark.serializer(), complete).toByteArray()
+        rig.store.setNetwork(false); runCurrent()
+
+        val restored = rig.reader(); runCurrent()
+        assertFalse(restored.state.value.window.hasOlder)
     }
 }

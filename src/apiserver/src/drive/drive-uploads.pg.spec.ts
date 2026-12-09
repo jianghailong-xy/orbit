@@ -47,6 +47,7 @@ import { DriveChunksService, DRIVE_CHUNK_MAX } from './drive-chunks.service';
 import { DriveContentService } from './drive-content.service';
 import { DriveDownloadLinks } from './drive-download-links';
 import { DriveUploadsService } from './drive-uploads.service';
+import { DriveUsageStore } from './drive-usage.service';
 import { DriveController, DriveDownloadController } from './drive.controller';
 import { DriveService } from './drive.service';
 import { DriveSyncsService } from './drive-syncs.service';
@@ -90,7 +91,7 @@ test('Documents drive: resumable upload and ranged download', { skip: !URL, conc
       // The controller's download-link route needs its signer; this spec does not call it.
       { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: `secret-${RUN}` }) },
       DriveService, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService,
-      DriveActivity,
+      DriveActivity, DriveUsageStore,
     ],
   })
   class DriveHarness {}

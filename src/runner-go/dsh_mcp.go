@@ -124,6 +124,9 @@ func orbitMCPDeclaredEnv(job *ClaimedSession, callTimeout time.Duration) []map[s
 	if mode := strings.TrimSpace(job.Agent.Env[envSubagentRemoteMode]); mode != "" {
 		pairs = append(pairs, envSubagentRemoteMode+"="+mode)
 	}
+	if isLandingReadOnlySession(job) {
+		pairs = append(pairs, envSessionRole+"="+job.OpenedBy)
+	}
 	// A managed runner's instance, which `orbit mcp` sends with the runner credential.
 	pairs = append(pairs, managedInstanceEnv()...)
 	env := make([]map[string]string, 0, len(pairs))

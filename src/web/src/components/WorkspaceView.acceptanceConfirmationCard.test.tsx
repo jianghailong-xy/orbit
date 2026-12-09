@@ -326,7 +326,6 @@ beforeEach(() => {
       const settings = {
         line: body.line,
         projectBranchName: `refs/heads/project/${PROJECT_PUBLIC}`,
-        automatic: body.automatic,
         maxConcurrentTasks: body.maxConcurrentTasks,
         mergeCheckCommand: body.mergeCheckCommand,
       };
@@ -688,13 +687,15 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     expect(starts[0]).toMatchObject({
       criteriaDigest: SEAL,
       line: 'PROJECT_BRANCH',
-      automatic: true,
       maxConcurrentTasks: 5,
       mergeCheckCommand: 'npm test',
       requestId: START_ROW.itemId,
     });
+    // Every project is Automatic: the press says nothing of it.
+    expect(starts[0]).not.toHaveProperty('automatic');
     // The question is answered: the card goes, and the record of the start is drawn in the
-    // conversation — "You started", and what it was started with.
+    // conversation — "You started", and what it was started with (a record that names no
+    // `automatic`, as a server that dropped it writes it).
     await waitForUi(() => {
       expect(count('#settlement-preview')).toBe(0);
       expect(count('.settlement-receipt')).toBe(1);
@@ -703,7 +704,8 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     expect(receipt.querySelector('.settlement-receipt-line')?.textContent)
       .toBe('You started the project on 2 criteria');
     expect(receipt.querySelector('.settlement-receipt-settings')?.textContent)
-      .toContain('Automatic on');
+      .toContain('project/');
+    expect(receipt.querySelector('.settlement-receipt-settings')?.textContent).not.toContain('Automatic');
     expect(receipt.querySelector('.run-settings-changed')?.textContent).toContain('5 tasks at a time');
   });
 });

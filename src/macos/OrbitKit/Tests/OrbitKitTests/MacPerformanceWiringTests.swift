@@ -1,0 +1,201 @@
+import Foundation
+import XCTest
+
+/// Regression guards for macOS transcript, Markdown, and window-chrome performance fixes.
+final class MacPerformanceWiringTests: XCTestCase {
+    private struct SourceMissing: Error, CustomStringConvertible {
+        let path: String
+        var description: String { "\(path) wasn't found above this test." }
+    }
+
+    private func repoSource(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw SourceMissing(path: relative)
+    }
+
+    func testConsoleEnvironmentHostsConformToEquatable() throws {
+        let translation = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranslationViews.swift")
+        XCTAssertTrue(translation.contains("struct TranslationActions: Equatable"))
+        let bubbles = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/MessageBubbles.swift")
+        XCTAssertTrue(bubbles.contains("struct NotSentActions: Equatable"))
+        let ownerRequests = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OwnerRequestViews.swift")
+        XCTAssertTrue(ownerRequests.contains("struct ResolutionTurnsHost: Equatable"))
+        let jobs = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/JobCardView.swift")
+        XCTAssertTrue(jobs.contains("struct JobCardHost: Equatable"))
+    }
+
+    func testMarkdownCachesInlineRenderAndGatesProseChipUnderlay() throws {
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        XCTAssertTrue(markdown.contains("orbitRenderBlockCache"))
+        XCTAssertTrue(markdown.contains("inlineMarkdownCache"))
+        XCTAssertTrue(markdown.contains(".proseChipped(active: rendered.hasChips)"))
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("text.range(of: \"http://\""),
+                      "LinkDetection must skip NSDataDetector when no http(s):// substring exists")
+    }
+
+    func testMacTranscriptAvoidsMaskAndUnusedStickyHeaderWork() throws {
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains("overlay(alignment: .bottom)"),
+                      "macOS fadesIntoComposerBand uses a bottom gradient overlay instead of full-view .mask")
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("private weak var configuredWindow: NSWindow?"))
+        XCTAssertTrue(platform.contains("private weak var cachedTable: NSTableView?"))
+        let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        XCTAssertTrue(main.contains(".environment(\\.liveRowCues, model.windowVisible)"))
+    }
+
+    func testMacAnimationsUseCoreAnimationAndDynamicColorsPreconvertNSColor() throws {
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("let lightColor = NSColor(light)")
+                      && platform.contains("let darkColor = NSColor(dark)"),
+                      "Color(light:dark:) must convert NSColor once at init instead of inside the dynamic provider")
+        XCTAssertFalse(platform.contains("appearance.bestMatch(from: [.aqua, .darkAqua])"),
+                       "Color(light:dark:) must switch on appearance.name instead of allocating a bestMatch array per resolve")
+        XCTAssertTrue(platform.contains("static let orbitSurface = Color(")
+                      && platform.contains("static let floatingDiscSurface = Color("),
+                      "orbitSurface and floatingDiscSurface must be static let constants")
+
+        let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agents.contains("MacSpinnerLayerView(color: color, period: period, size: size)")
+                      && agents.contains("MacBreathingSymbolView(systemImage: systemImage, period: period, trough: trough)"),
+                      "macOS SpinnerGlyph and BreathingGlyph must use GPU-composited CoreAnimation instead of 30Hz TimelineView")
+
+        let badge = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionCreatedTasksBadge.swift")
+        XCTAssertTrue(badge.contains("MacRingFlowLayerView("),
+                      "macOS SessionCreatedTasksRing must animate its flow arc with CoreAnimation instead of TimelineView")
+
+        let driveSync = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/DriveSyncCardView.swift")
+        XCTAssertTrue(driveSync.contains("MacIndeterminateBarView("),
+                      "macOS DriveSyncCardView indeterminate bar must animate with CoreAnimation instead of TimelineView")
+    }
+
+    func testMenuBarBadgeIsolationGuardedSnapshotWritesAndCachedKeychainReads() throws {
+        let app = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
+        XCTAssertFalse(app.contains("model.menuSummary.badge"),
+                       "OrbitApp.body must not read model.menuSummary directly; isolate badge in MenuBarBadgeLabel")
+        XCTAssertTrue(app.contains("MenuBarBadgeLabel(model: model)")
+                      && app.contains("model.menuBarBadge"),
+                      "MenuBarExtra label must read isolated model.menuBarBadge")
+
+        let model = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(model.contains("var menuBarBadge: String? = nil"))
+        XCTAssertTrue(model.contains("if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }")
+                      && model.contains("if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }"),
+                      "adoptOpenList must guard derived @Observable assignments with != checks")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private var cachedTokens: [String: String]")
+                      && tokenStore.contains("cachedTokens.removeValue(forKey: key)"),
+                      "KeychainTokenStore must cache non-nil reads and invalidate on writes for TokenNotStoredError read-back")
+    }
+
+    func testMainViewSessionIsolationResizeChurnAndTranscriptCaches() throws {
+        let mainView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        XCTAssertTrue(mainView.contains("TaskSidebarSyncObserver(roomy: taskSidebarRoomy)"),
+                      "MainView.body must isolate task-sidebar session observation in TaskSidebarSyncObserver")
+        XCTAssertFalse(mainView.contains("@State private var panelWidth: CGFloat"),
+                       "MacPagePanel must derive clamped dockedSidebarWidth inside onGeometryChange instead of storing raw panelWidth")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("@ObservationIgnored private var macProjectColumnDetailWidth: Double?")
+                      && appModel.contains("private var macProjectColumnCrowds = false"),
+                      "AppModel must keep raw resize widths @ObservationIgnored and publish only the boolean crowds transition")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertFalse(agentsView.contains("@State private var detailWidth: CGFloat"),
+                       "AgentConsoleDetail must not churn @State detailWidth on every resize pixel when no overlay is open")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(consoleModel.contains("private var structuralStateRevision = 0")
+                      && consoleModel.contains("private var subagentWakesCache:")
+                      && consoleModel.contains("private var jobWakesCache:")
+                      && consoleModel.contains("private var resolutionTurnsCache:")
+                      && consoleModel.contains("private var exchangeUpstreamCache:"),
+                      "ConsoleModel must cache transcript wakes, resolution turns, and exchange upstream per structural revision")
+
+        let subagentEnd = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SubagentCardEndViews.swift")
+        XCTAssertTrue(subagentEnd.contains("struct SubagentQueuedWakes: Equatable"),
+                      "SubagentQueuedWakes environment value must conform to Equatable")
+
+        let exchangeFold = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/OrbitExchangeFoldView.swift")
+        XCTAssertTrue(exchangeFold.contains("let lookup: () -> ExchangeTreeLookup"),
+                      "OrbitExchangeFoldView must evaluate ExchangeTreeLookup lazily only when expanded")
+
+        let driveLogic = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/DriveLogic.swift")
+        XCTAssertFalse(driveLogic.contains("DateFormatter()"),
+                       "DriveLogic must reuse RelativeTime.formatDate instead of allocating DateFormatter per row")
+    }
+
+    func testRound7StartupAndSteadyStateIsolation() throws {
+        let relativeTime = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RelativeTime.swift")
+        XCTAssertTrue(relativeTime.contains("parseASCIIISO8601"),
+                      "RelativeTime.parse must use fast pure-Swift ASCII ISO-8601 parsing before ICU fallback")
+
+        let shareHandoff = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ShareHandoff.swift")
+        XCTAssertTrue(shareHandoff.contains("Task.detached(priority: .utility)")
+                      && shareHandoff.contains("shareSnapshotTask?.cancel()"),
+                      "writeShareSnapshot must coalesce and encode/save off the main actor")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("ObservedSessionCell")
+                      && appModel.contains("observedSessionCell(for: id)")
+                      && appModel.contains("private(set) var openProjectSessions: [Session] = []"),
+                      "AppModel must isolate per-session observation and project-affiliated sessions")
+        XCTAssertTrue(appModel.contains("verifyKeychainTokenOffMain(for: url)")
+                      && appModel.contains("signedInKey"),
+                      "AppModel.init must avoid blocking startup on synchronous Keychain reads on warm launches")
+
+        let agentsModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AgentsModel.swift")
+        XCTAssertTrue(agentsModel.contains("private(set) var allProjectSessions: [Session] = []"),
+                      "AgentsModel must expose project-only allProjectSessions for workspace list grouping")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agentsView.contains("accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions"),
+                      "AgentPanes.listInputs must observe project-affiliated sessions rather than all account sessions")
+
+        let toolCards = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift")
+        XCTAssertTrue(toolCards.contains("struct StepsRowView: View, Equatable")
+                      && toolCards.contains("private struct ToolCardDetailView: View"),
+                      "StepsRowView must conform to Equatable (computing summary in body) and ToolCardView must extract ToolCardDetailView")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("consoleID: ObjectIdentifier(console)")
+                      && consoleView.contains(".equatable()"),
+                      "ConsoleView must apply .equatable() to StepsRowView")
+    }
+
+    func testRound8WikiScrollTooltipTrackingAndViewTypeIsolation() throws {
+        let wikiReading = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiReadingViews.swift")
+        XCTAssertTrue(wikiReading.contains("private final class MacWikiHeadingTops")
+                      && wikiReading.contains("@State private var headingTops = MacWikiHeadingTops()"),
+                      "MacWikiDocPage must store scroll heading geometry in a non-observed class rather than @State")
+        XCTAssertFalse(wikiReading.contains("@State private var headingTops: [String: CGFloat]"),
+                       "MacWikiDocPage must not mutate @State headingTops on every scroll pixel")
+
+        let wikiHome = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiHomePage.swift")
+        XCTAssertFalse(wikiHome.contains("@State private var contentWidth: CGFloat"),
+                       "MacWikiHomePage must publish only boolean twoColumns from onGeometryChange")
+
+        let tooltip = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTooltip.swift")
+        XCTAssertTrue(tooltip.contains("private func syncTrackingArea()")
+                      && tooltip.contains("guard trackingArea == nil else { return }")
+                      && tooltip.contains("func isTracking(_ anchor: NSView) -> Bool"),
+                      "OrbitTooltipTrackerView must install .inVisibleRect tracking area once and guard inactive updates")
+
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains("private struct MacComposerModeMenuView: View"),
+                      "ComposerView must isolate its macOS mode menu into a standalone view struct")
+
+        let worktree = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeBar.swift")
+        XCTAssertTrue(worktree.contains("private struct WorktreeSharedFolderNudgeView: View"),
+                      "WorktreeBar must isolate its shared-folder nudge into a standalone view struct")
+    }
+}

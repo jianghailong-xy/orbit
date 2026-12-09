@@ -624,6 +624,29 @@ them. During a rolling deploy both read paths are correct.
 After the deploy: record `GET /drive/usage` and Admin → Users times for the owner's account; watch a day for
 `DRIVE_STORAGE_FULL` refusals whose `usedBytes` is under the quota (there must be none).
 
+## Stage B2b — the attachments' share is stored too (replaces design §4 "`other_bytes` is not stored")
+
+Measured on production after B2: `GET /drive/usage` still took 0.20–0.43 s, because the attachments' share was counted
+on every read (222–258 ms for the largest account, 26,739 unexpired attachments), while the stored row read took
+0.08 ms. The owner ruled that a 15 s worker round is fine for it as well.
+
+- **Column.** `2197_drive_usage_other_bytes`: `drive_usage.other_bytes BIGINT NOT NULL DEFAULT 0`; a flagged row for
+  every account with an unexpired attachment and none yet; every row flagged. The migration also fills the column with
+  `otherSql`'s own statement: during a deploy's handover an apiserver of the release before may claim a flagged row and
+  settle it without the column.
+- **Computation.** `usageFiguresSql` (was `driveAndTrashSql`) answers `drive`, `trash` and `other` in one statement,
+  one snapshot. The worker's settle and `DriveUsageStore.recompute` write all three under the same compare-and-set.
+- **Flags.** Every writer of what `otherSql` reads calls `flagDriveUsage` after its commit: attachment rows made
+  (`FilesService.createAttachment`, which every upload door ends in; bundles; copies for a task, a run, a re-send)
+  or deleted (a task input, a discarded copy, a preview, a delete from Settings), a tombstone set (the retention
+  sweep, a delete from Settings) or lifted (a pin), a `sha256` given to a row from before Drive, and the deletes
+  attachments go with by cascade (a session purged by hand or by the reaper, tasks deleted, a guest's queued
+  messages withdrawn). The census (`drive-usage-writers.spec.ts`) finds them the way §B1.6 finds the Drive's, and
+  names the exemptions with their reasons.
+- **Read.** `GET /drive/usage` answers `otherBytes` from the row, under the same `asOf` and `stale`;
+  `totalBytes` stays `driveBytes + otherBytes` (`trashBytes` is part of `driveBytes`). The response's shape is
+  unchanged. The store-quota S3 sum is as it was: one aggregate, kept for 3 minutes.
+
 ## Stage B3 — clients' "Updating…" and "as of" (design §6, §7 step 5)
 
 On the board approved in stage A. Rule, the same on every client: the figure is always shown; while `stale`,

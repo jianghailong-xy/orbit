@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"time"
@@ -296,8 +295,7 @@ func sendDriveSyncUnit(ctx context.Context, t *Transport, opts driveSyncOptions,
 				again(h.local, driveSyncChangedReason)
 				continue
 			}
-			route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), next)
-			if _, err := t.driveChunkCall(ctx, http.MethodPut, route, data, c.SHA256, 0, counter); err != nil {
+			if err := t.stageDriveChunk(ctx, stagingID, driveChunk{Index: next, Size: c.Size, SHA256: c.SHA256}, data, counter); err != nil {
 				if driveDoorFailure(err).Code == "DRIVE_CHUNK_SHA256_MISMATCH" {
 					again(h.local, driveSyncChangedReason)
 					continue

@@ -231,6 +231,28 @@ final class MarkdownTests: XCTestCase {
              .paragraph(text: "after")])
     }
 
+    func testImagesInsideListItemsBecomeImageBlocks() {
+        let md = """
+        - **iOS Simulator (iPhone 17 Pro):**
+          ![ios-chinese-light.png](orbit-attachment:aaa)
+          ![ios-chinese-dark.png](orbit-attachment:bbb)
+
+        - **Android Emulator (Pixel 10 Pro):**
+
+          ![android-chinese-light.png](orbit-attachment:ccc)
+        """
+        XCTAssertEqual(parseMarkdownBlocks(md), [
+            .list(items: [MarkdownListItem(indent: 0, ordered: false, number: nil, text: "**iOS Simulator (iPhone 17 Pro):**")]),
+            .image(source: "orbit-attachment:aaa", alt: "ios-chinese-light.png"),
+            .image(source: "orbit-attachment:bbb", alt: "ios-chinese-dark.png"),
+            .list(items: [MarkdownListItem(indent: 0, ordered: false, number: nil, text: "**Android Emulator (Pixel 10 Pro):**")]),
+            .image(source: "orbit-attachment:ccc", alt: "android-chinese-light.png"),
+        ])
+        XCTAssertEqual(
+            parseMarkdownBlocks("- ![only.png](orbit-attachment:ddd)"),
+            [.image(source: "orbit-attachment:ddd", alt: "only.png")])
+    }
+
     // MARK: - splitStreamingMarkdown (progressive streaming)
 
     /// Assert the split matches, and always that it's lossless (`stable + tail == source`) — the two

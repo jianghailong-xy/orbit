@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1,
-  ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM,
+  ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1,
   ANTIGRAVITY_GOOGLE_LOGIN_V1,
   antigravityGoogleLogin,
   antigravityGoogleLoginRefusal,
@@ -58,7 +58,7 @@ test('the readiness says which credential the built-in engine runs on, for the p
   );
 });
 
-test('only a Linux runner, or a Mac runner that declares the macOS relay, is asked for a Google sign-in', () => {
+test('a Linux runner, and a Mac or Windows runner that declares its platform\'s relay, is asked for a Google sign-in', () => {
   assert.equal(antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:linux'] }), 'available');
   assert.equal(antigravityGoogleLoginRefusal({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:linux'] }), null);
   // The capability first: an old runner needs updating whatever its platform.
@@ -74,20 +74,25 @@ test('only a Linux runner, or a Mac runner that declares the macOS relay, is ask
     assert.equal(antigravityGoogleLogin({ capabilities }), 'needs_update', capabilities.join());
     assert.match(antigravityGoogleLoginRefusal({ capabilities }) ?? '', /too old to sign Antigravity in with Google — update it/);
   }
-  // The macOS relay changes nothing on Linux, nor on any other platform.
-  assert.equal(antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:linux'] }), 'available');
-  for (const os of ['os:windows', 'os:freebsd']) {
-    assert.equal(antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, os] }), 'unsupported_platform', os);
-    assert.equal(antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, os] }), 'unsupported_platform', os);
-    assert.equal(antigravityGoogleLoginRefusal({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, os] }), ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM);
+  // Windows the same, by its own relay: the runner declares every platform's (it is one source), so
+  // a Windows runner from before the Windows sign-in declares the macOS one and still needs updating.
+  const WINDOWS = [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:windows'];
+  assert.equal(antigravityGoogleLogin({ capabilities: WINDOWS }), 'available');
+  assert.equal(antigravityGoogleLoginRefusal({ capabilities: WINDOWS }), null);
+  for (const capabilities of [[ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:windows'], [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:windows']]) {
+    assert.equal(antigravityGoogleLogin({ capabilities }), 'needs_update', capabilities.join());
+    assert.match(antigravityGoogleLoginRefusal({ capabilities }) ?? '', /too old to sign Antigravity in with Google — update it/);
   }
-  // One that named none is let through: it refuses a platform it cannot do itself.
+  // Another platform's relay changes nothing on Linux.
+  assert.equal(
+    antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:linux'] }),
+    'available',
+  );
+  // One that named no platform is let through, as a Linux runner is.
   assert.equal(antigravityGoogleLogin({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1] }), 'available');
   // The readiness says the same.
-  assert.equal(
-    antigravityState({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:windows'], engines: null }).googleLogin,
-    'unsupported_platform',
-  );
+  assert.equal(antigravityState({ capabilities: WINDOWS, engines: null }).googleLogin, 'available');
+  assert.equal(antigravityState({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:windows'], engines: null }).googleLogin, 'needs_update');
   assert.equal(antigravityState({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:darwin'], engines: null }).googleLogin, 'needs_update');
   assert.equal(
     antigravityState({ capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:darwin'], engines: null }).googleLogin,

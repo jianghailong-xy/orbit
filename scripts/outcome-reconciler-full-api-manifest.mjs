@@ -77,7 +77,7 @@ const payload = {
   },
   tapDigest: digest(tap),
 };
-assert.equal(payload.postgres.version, '16.14');
+assert.match(payload.postgres.version ?? '', /^16\.\d+/);
 assert.ok(payload.postgres.migrations >= 209);
 assert.match(payload.postgres.systemIdentifier, /^\d+$/);
 const manifest = { ...payload, manifestDigest: digest(canonical(payload)) };

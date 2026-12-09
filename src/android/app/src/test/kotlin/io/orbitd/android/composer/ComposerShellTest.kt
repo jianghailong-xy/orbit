@@ -82,10 +82,29 @@ abstract class ComposerShellTest {
         await { has(hasTestTag("composer-model") and isEnabled()) }
     }
 
-    /** The model chip's dialog, once the runner and the providers are read. */
+    /** The model chip's floating menu, once the runner and the providers are read. */
     protected fun openModelMenu() {
         compose.onNodeWithTag("composer-model").performClick()
-        await { has(hasText("Provider") and hasAnyAncestor(isDialog())) }
+        await { has(hasTestTag("composer-model-menu")) && has(hasTestTag("composer-model-list")) }
+    }
+
+    /** Opens the Provider submenu inside the open model menu. */
+    protected fun openProviderSubmenu() {
+        compose.onNodeWithTag("composer-provider").performClick()
+        await { has(hasTestTag("composer-submenu-back")) }
+    }
+
+    /** Dismisses the open model popup menu via its popup window Back key without leaving the screen behind it. */
+    protected fun dismissModelMenu() {
+        compose.runOnUiThread {
+            val wmg = Class.forName("android.view.WindowManagerGlobal")
+            val inst = wmg.getMethod("getInstance").invoke(null)
+            val views = wmg.getDeclaredField("mViews").apply { isAccessible = true }.get(inst) as List<*>
+            val popup = views.lastOrNull { it !== compose.activity.window.decorView } as? android.view.View
+            popup?.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+            popup?.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        }
+        await { !has(hasTestTag("composer-model-menu")) }
     }
 
     /** Every pressable line of the open dialog, top to bottom, as its text reads. */
@@ -94,6 +113,10 @@ abstract class ComposerShellTest {
 
     /** Every row of the open dialog, top to bottom — a button's texts on lines of their own. */
     protected fun dialogLines(): List<String> = compose.onAllNodes(hasAnyAncestor(isDialog()) and hasText("", substring = true))
+        .fetchSemanticsNodes().mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("\n") { it.text } }
+
+    /** Every row of the open popup menu, top to bottom — a button's texts on lines of their own. */
+    protected fun menuLines(): List<String> = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("", substring = true))
         .fetchSemanticsNodes().mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("\n") { it.text } }
 
     /** The dialog's lines after the [heading] line, up to the first of [until]. */

@@ -21,6 +21,7 @@ public enum OwnerRequests {
         case .change: return ChangeCopy.tag
         case .projectReopen: return "REOPEN"
         case .gitIdentity: return GitIdentityCopy.tag
+        case .landingPolicyChange: return LandingPolicyChangeCopy.tag
         }
     }
 
@@ -37,6 +38,7 @@ public enum OwnerRequests {
         case .change: return ChangeCopy.primary
         case .projectReopen: return ProjectReopenCopy.reopen
         case .gitIdentity: return GitIdentityCopy.primary
+        case .landingPolicyChange: return LandingPolicyChangeCopy.apply
         }
     }
 
@@ -134,7 +136,7 @@ public enum OwnerRequests {
     /// Orbit's mark on the turn it queues when a request ends (`ownerRequestResolutionTurn` on the server).
     static let resolutionMark = "This turn was queued by Orbit when the request ended, not typed by a person."
     private static let resolutionHead =
-        try? NSRegularExpression(pattern: #"^Orbit owner request \S+ \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] "#)
+        try? NSRegularExpression(pattern: #"^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] "#)
     private static let resolutionLabels: [String: String] = [
         "DONE": "Owner action resolved",
         "DECLINED": "Owner declined the request",
@@ -147,9 +149,49 @@ public enum OwnerRequests {
     public static func resolutionTurnLabel(_ text: String) -> String? {
         guard text.contains(resolutionMark), let head = resolutionHead,
               let match = head.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              let range = Range(match.range(at: 1), in: text),
+              let range = Range(match.range(at: 2), in: text),
               let label = resolutionLabels[String(text[range])] else { return nil }
         return "\(label) · turn started automatically"
+    }
+
+    /// The request a resolution turn tells its session about, in its public spelling (the server writes
+    /// the row's UUID into the turn), or nil for any other turn. Nobody typed it, so it never waits in the
+    /// reader's tray or the queued tail: the request's own card says where it stands
+    /// (docs/mocks/owner-request-ended-turn, option A). Web parity: `resolutionTurnRequestId`.
+    public static func resolutionTurnRequestId(_ text: String) -> String? {
+        guard text.contains(resolutionMark), let head = resolutionHead,
+              let match = head.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        return PublicID.toPublic(String(text[range]))
+    }
+
+    /// The card's line for that turn, under who ended it (web `RESOLUTION_PROGRESS_COPY`).
+    public static let progressQueued = "Agent reads it next turn"
+    public static let progressSendNow = "Send now"
+    public static let progressSending = "Sending…"
+    public static let progressSteered = "Sent into this turn"
+    public static let progressRead = "Agent has it"
+
+    /// Where each request's ending turn stands, by the request's public id: read once its echo is in the
+    /// transcript, else as it waits on the queue — sent into the running turn, or queued, with Send now
+    /// while `steerOffered` (a turn runs on an engine that takes one) and no press is out for it
+    /// (`steering`). One that settled undelivered keeps its line in the tail instead. Web parity:
+    /// `WorkspaceView`'s `resolutionTurns`.
+    public static func resolutionTurns(state: TranscriptState, steering: Set<String>,
+                                       steerOffered: Bool) -> [String: ResolutionProgress] {
+        var out: [String: ResolutionProgress] = [:]
+        for item in state.items {
+            guard case .user(let bubble) = item, let id = resolutionTurnRequestId(bubble.text) else { continue }
+            out[id] = .read(at: bubble.ts)
+        }
+        for bubble in state.queued where !bubble.undelivered {
+            guard let id = resolutionTurnRequestId(bubble.text), out[id] == nil else { continue }
+            if bubble.steer { out[id] = .steered; continue }
+            let sending = bubble.turnId.map(steering.contains) ?? false
+            out[id] = .queued(turnId: bubble.turnId, sending: sending,
+                              offersSendNow: steerOffered && !sending && bubble.turnId != nil)
+        }
+        return out
     }
 
     public static func usingSaved(_ label: String) -> String { "Using saved “\(label)”" }
@@ -192,7 +234,7 @@ public enum OwnerRequests {
         switch request.kind {
         case .secret:   return draft.body != nil
         case .decision: return option != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen: return true
+        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen, .landingPolicyChange: return true
         case .gitIdentity: return identity != nil
         }
     }
@@ -217,6 +259,7 @@ public enum OwnerRequests {
     public static func outcomeLine(_ request: OwnerRequest, runner: String) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
         if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
+        if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request) }
         if request.kind == .browserSignIn, request.state == .declined { return BrowserSignInCopy.notNow }
         switch request.state {
         case .declined:  return note.map { $0.isEmpty ? "Declined" : "Declined: “\($0)”" } ?? "Declined"
@@ -378,7 +421,7 @@ public enum OwnerRequests {
 
     /// "Reminder 11:58" on a folded card.
     public static func reminderLine(_ until: Date, now: Date = Date()) -> String {
-        "Reminder \(EvidenceDecisions.receiptTime(ISO8601DateFormatter().string(from: until), now: now))"
+        "Reminder \(EvidenceDecisions.receiptTime(RelativeTime.isoString(from: until), now: now))"
     }
 }
 
@@ -544,4 +587,23 @@ public struct GitIdentityRequest: Equatable, Sendable {
 
     public var whereSaved: String { GitIdentityCopy.whereSaved(runner: runnerName, root: root) }
     public var pausedLine: String? { pausedCount > 0 ? GitIdentityCopy.pausedCount(pausedCount) : nil }
+}
+
+/// Where the turn telling the asking session one of its requests ended stands (`OwnerRequests.resolutionTurns`).
+public enum ResolutionProgress: Equatable, Sendable {
+    case queued(turnId: String?, sending: Bool, offersSendNow: Bool)
+    case steered
+    case read(at: String?)
+
+    /// The card's line, with `time` saying a moment as the card's other times do.
+    public func line(time: (String) -> String?) -> String {
+        switch self {
+        case .read(let at):
+            return at.flatMap(time).map { "\(OwnerRequests.progressRead) · \($0)" } ?? OwnerRequests.progressRead
+        case .steered:
+            return OwnerRequests.progressSteered
+        case .queued(_, let sending, _):
+            return sending ? "\(OwnerRequests.progressQueued) · \(OwnerRequests.progressSending)" : OwnerRequests.progressQueued
+        }
+    }
 }

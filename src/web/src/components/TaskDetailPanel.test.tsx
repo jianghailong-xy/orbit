@@ -20,7 +20,6 @@ import type { WriteToast } from './TaskScheduleEditor';
 import {
   PROJECT_CANCELLED_NOTE,
   TaskDetailPanel,
-  costLabel,
   elapsedLabel,
   evidenceCheckText,
   evidenceMeta,
@@ -174,34 +173,18 @@ describe('the landing of a DONE task, apart from its status (§2.7a)', () => {
     /<section class="tdp-section" aria-label="Task landing">([\s\S]*?)<\/section>/.exec(html)?.[1];
   const meta = (html: string) => /<div class="tdp-meta">([\s\S]*?)<\/div>/.exec(html)?.[1];
 
-  it('draws a task exempt from the landing check as Exempt with its reason, who marked it and when, and a way to remove it (D5)', () => {
+  it('does not render pruned v1 task landingCheckExempt controls even when legacy fields are present', () => {
     const PROJECT_ID = '34WvwUS8YMXfOfWbMqVuu';
     const reason = 'Only moves cron entries; the landing check needs a database this task cannot reach.';
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
-    qc.setQueryData(['project', PROJECT_ID], {
-      id: PROJECT_ID, title: 'P',
-      settingChanges: [{
-        id: 'c1', projectId: PROJECT_ID, taskId: TASK_ID, field: 'TASK_LANDING_CHECK_EXEMPT', origin: 'COORDINATOR',
-        oldValue: { exempt: false, reason: null }, newValue: { exempt: true, reason }, reason,
-        writtenBySessionId: 's', revertsChangeId: null, revertedAt: null, revertible: true,
-        createdAt: new Date(Date.now() - 20 * 60_000).toISOString(),
-      }],
-    });
     const html = renderPanel(task({
       status: 'DONE', projectId: PROJECT_ID, landingCheckExempt: true, landingCheckExemptReason: reason,
       integration: integration('LANDED'),
     }), false, qc);
     const block = section(html)!;
-    expect(block).toContain('data-task-exempt="true"');
-    expect(block).toContain('>Exempt</span>');
-    expect(block).toContain(reason);
-    expect(block).toContain('>Coordinator</span>');
-    expect(block).toContain('marked 20m ago');
-    expect(block).toContain('<span>Remove exemption</span></button>');
-    // A task that is not exempt draws none of it.
-    expect(section(renderPanel(task({ status: 'DONE', integration: integration('LANDED') })))).not.toContain('data-task-exempt');
-    // An exempt task with no landing yet still has the section, for its exemption.
-    expect(section(renderPanel(task({ status: 'OPEN', landingCheckExempt: true, landingCheckExemptReason: reason })))).toContain('data-task-exempt="true"');
+    expect(block).not.toContain('data-task-exempt');
+    expect(block).not.toContain('Remove exemption');
+    expect(section(renderPanel(task({ status: 'OPEN', landingCheckExempt: true, landingCheckExemptReason: reason })))).toBeUndefined();
   });
 
   it.each([
@@ -1145,8 +1128,8 @@ describe('the task page led by the run', () => {
     const badge = /<div class="tdp-meta"><span class="tdp-badge tone-([a-z]+)">([^<]+)</.exec(html);
     expect(badge?.[1]).toBe('blue');
     expect(badge?.[2]).toMatch(/^Running/);
-    // The run's cost, in the status line.
-    expect(html).toContain('· $0.84');
+    // The panel shows no money.
+    expect(html).not.toContain('$0.84');
   });
 
   it('says what the agent is doing now, with the position it last reported', () => {
@@ -1159,7 +1142,7 @@ describe('the task page led by the run', () => {
     expect(html).toContain('One manager per host');
     expect(html).toContain('Editing manager.service.ts');
     expect(html).toContain('aria-valuenow="60"');
-    expect(html).toContain('$0.84 so far');
+    expect(html).not.toContain('so far');
   });
 
   const nowTitle = (html: string) => /class="tdp-now-title">([^<]+)</.exec(html)?.[1];
@@ -1318,9 +1301,6 @@ describe('the task page’s words', () => {
     expect(elapsedLabel('2026-11-12T09:42:00.000Z', now)).toBe('1h 12m');
     expect(elapsedLabel('2026-11-12T08:54:00.000Z', now)).toBe('2h');
     expect(elapsedLabel(null, now)).toBeNull();
-    expect(costLabel(0)).toBeNull();
-    expect(costLabel(0.004)).toBe('<$0.01');
-    expect(costLabel(3.125)).toBe('$3.13');
   });
 
   it('says the plan: whether anything blocks it, and what waits on it', () => {

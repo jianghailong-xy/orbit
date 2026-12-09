@@ -141,7 +141,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'fixes are explicit work',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -239,10 +238,18 @@ test('fix links validate every authority and are visible as handledBy', { skip, 
     }));
     assert.equal(wrongKind.code, 'FIXES_OPEN_ITEM_KIND_REFUSED');
 
-    // A live coordinator keeps a taken item; switch off Automatic to exercise escalation.
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+    // A live coordinator keeps an item it took (§4.6); the clock reaches it once that conversation
+    // is down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+    // (session_turn_state_released_chk), and then held again exactly as it was.
+    const held = await stack.db.session.findUniqueOrThrow({
+      where: { id: w.coordinatorSessionId }, select: { turnState: true, lastTurnOutcome: true },
+    });
+    await stack.db.session.update({
+      where: { id: w.coordinatorSessionId },
+      data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+    });
     await makeDue(stack, item.id);
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: true } });
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { ...held, finishedAt: null } });
     const closed = await stack.openItems.resolveOpenItem(
       w.ownerId, w.projectId, item.id, { note: 'closed before fixing' }, { kind: 'OWNER' },
     );
@@ -308,8 +315,6 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
       }, undefined, w.coordinatorSessionId);
       await stack.db.task.update({ where: { id: fix.id }, data: { status: PrismaTaskStatus.IN_PROGRESS } });
       await ageItem(stack, item.id, 3 * 60 * 60 * 1_000);
-      // Keep this case about the live-fix exemption rather than the taken-up exemption.
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, finishedAt: new Date()} });
       assert.deepEqual(await stack.escalation.sweep(), [], 'an in-progress fix suppresses the clock');
       const liveRead = await stack.openItems.list(w.ownerId, w.projectId);
       assert.equal(liveRead.withCoordinator.find((row) => row.itemId === item.id)?.escalateAt, null,
@@ -367,8 +372,10 @@ test('a taken delivery holds the item for its coordinator with or without an ans
       assert.ok(!escalated.includes(unanswered.id),
         'taking the ITEM is enough: it needs no answer or generic chat to retain custody');
       const read = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.equal(read.withCoordinator.find((row) => row.itemId === taken.id)?.escalateAt, null,
-        'the reader agrees that a taken-up item has no deadline');
+      const takenRow = read.withCoordinator.find((row) => row.itemId === taken.id);
+      assert.ok(takenRow, 'taken item stays with the coordinator');
+      assert.ok(takenRow!.escalateAt && takenRow!.escalateAt.getTime() > Date.now(),
+        'under G3 dead-man\'s switch, recent coordinator activity moves the liveness deadline into the future');
     } finally {
       await stack.db.$disconnect();
     }

@@ -31,5 +31,16 @@ describe('returnsToComposer', () => {
     expect(returnsToComposer({ content: BG_WAKE })).toBe(false);
     expect(returnsToComposer({ content: 'Checks failed on the combined tree', openItemDelivery: { itemId: 'i' } })).toBe(false);
     expect(returnsToComposer({ content: 'From Orbit · project started', projectStarted: { projectId: 'p' } })).toBe(false);
+    // The turn telling the session one of its owner requests ended: its card says where it stands, not the tray.
+    const ended = [
+      'Orbit owner request 01a23c05-4fde-748c-b0bd-17daf864eccb (MANUAL_STEP) ended DONE: the owner did what was asked.',
+      '',
+      'This turn was queued by Orbit when the request ended, not typed by a person. The request is final and will not wake this session again.',
+      '',
+      '```json',
+      '{}',
+      '```',
+    ].join('\n');
+    expect(returnsToComposer({ content: ended })).toBe(false);
   });
 });

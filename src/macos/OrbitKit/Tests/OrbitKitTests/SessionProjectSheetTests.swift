@@ -314,4 +314,111 @@ final class SessionProjectSheetTests: XCTestCase {
 
         XCTAssertEqual(nav.path, [.console(sessionID: "C1", origin: .list)])
     }
+
+    // MARK: macOS desktop project-row tap and right-hand column (web desktop parity)
+
+    func testDesktopRowTapOpensCoordinatorOrWaitingSessionAndFallsBackToColumnOnly() {
+        let coordinator = session("C1", role: .coordinator)
+        let member = session("T7")
+        let remote = session("T9")
+
+        // Ordinary row: opens the coordinator's conversation beside the right-hand column.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopRowTap(row(coordinator: coordinator, target: .project("p1"),
+                                                  members: [coordinator, member])),
+            .coordinator(coordinator))
+
+        // Waiting member: opens that member at its waiting card (even when found only in `held`).
+        XCTAssertEqual(
+            SessionProjectSheet.desktopRowTap(row(coordinator: coordinator, target: .session("T7"),
+                                                  line: waitingLine, members: [coordinator, member])),
+            .waiting(member))
+        XCTAssertEqual(
+            SessionProjectSheet.desktopRowTap(row(coordinator: coordinator, target: .session("T9"),
+                                                  line: waitingLine, members: [coordinator]),
+                                              held: [remote]),
+            .waiting(remote))
+
+        // Waiting coordinator: opens the coordinator at its waiting card (matching web openProjectRow).
+        XCTAssertEqual(
+            SessionProjectSheet.desktopRowTap(row(coordinator: coordinator, target: .session("C1"),
+                                                  line: waitingLine, members: [coordinator])),
+            .waiting(coordinator))
+
+        // Orphan row with no coordinator held: attaches the right-hand column alone.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopRowTap(row(coordinator: nil, target: .project("p1"))),
+            .columnOnly)
+    }
+
+    func testDesktopColumnFollowsSelection() {
+        let p1 = SessionProjectAddress(projectID: "p1", agentID: "w1", view: .open)
+        let sameMember = session("T1", project: "p1")
+        let otherMember = session("T2", project: "p2")
+        let loose = session("S1", project: nil)
+        let landing = session("L1", project: "p1", kind: "LANDING")
+
+        // Same project keeps the existing address.
+        XCTAssertEqual(
+            SessionProjectSheet.columnFollowingSelection(current: p1, session: sameMember,
+                                                         fallbackAgentID: "w1", view: .open),
+            p1)
+
+        // Member of another project switches the column to that project.
+        XCTAssertEqual(
+            SessionProjectSheet.columnFollowingSelection(current: p1, session: otherMember,
+                                                         fallbackAgentID: "w1", view: .open),
+            SessionProjectAddress(projectID: "p2", agentID: "w1", view: .open))
+
+        // Plain session or landing closes the column.
+        XCTAssertNil(
+            SessionProjectSheet.columnFollowingSelection(current: p1, session: loose,
+                                                         fallbackAgentID: "w1", view: .open))
+        XCTAssertNil(
+            SessionProjectSheet.columnFollowingSelection(current: p1, session: landing,
+                                                         fallbackAgentID: "w1", view: .open))
+
+        // Unloaded session record keeps the current column until the record arrives.
+        XCTAssertEqual(
+            SessionProjectSheet.columnFollowingSelection(current: p1, session: nil,
+                                                         fallbackAgentID: "w1", view: .open),
+            p1)
+
+        // When no column is open, a plain selection leaves it closed.
+        XCTAssertNil(
+            SessionProjectSheet.columnFollowingSelection(current: nil, session: sameMember,
+                                                         fallbackAgentID: "w1", view: .open))
+    }
+
+    func testDesktopColumnAutoFoldsWhenNarrowAndFloatsOnDemand() {
+        // Wide window (detail 900 - column 320 - 1 = 579 >= 480): docks side-by-side.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: true, crowds: false, overlay: false))
+
+        // Wide window, hand-folded: stays closed.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: true, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: false, overlay: false))
+
+        // Narrow window (detail 600 - column 320 - 1 = 279 < 480): auto-folds (board 4).
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 600, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: true, overlay: false))
+
+        // Narrow window, unfolded on demand via header button: floats as overlay over conversation.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 600, columnWidth: 320, onDemand: true),
+            .init(open: true, crowds: true, overlay: true))
+
+        // No project attached: never open.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: false, handFolded: false, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: false, overlay: false))
+    }
 }

@@ -2,6 +2,7 @@ package io.orbitd.android.translation
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -9,6 +10,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import io.orbitd.android.composer.ComposerShell
 import io.orbitd.android.composer.ComposerShellTest
 import io.orbitd.android.core.net.ApiResponse
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -207,5 +209,63 @@ class TranslationBilingualTest : ComposerShellTest() {
         await { has(text(askedZh) and row(1), unmerged = true) }
         assertFalse(has(hasTestTag("translation-english"), unmerged = true))
         assertTrue(has(hasTestTag("translation-action:${TranslationCopy.SHOW_ORIGINAL}") and row(2), unmerged = true))
+    }
+
+    private fun mockPng(bg: Int, fg: Int, label: String): ByteArray {
+        val bmp = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(bg)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg; textSize = 26f }
+        c.drawText(label, 24f, 100f, paint)
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
+        return out.toByteArray()
+    }
+
+    @Test fun imagesUnderListItemsKeepTheOriginalAboveAndDropFilenames() {
+        val iosLight = "0195c0de-0000-7000-8000-0000000000b1"
+        val iosDark = "0195c0de-0000-7000-8000-0000000000b2"
+        val androidLight = "0195c0de-0000-7000-8000-0000000000b3"
+        ComposerShell.answers["GET users/me"] = { ApiResponse(200, """{"id":"u1","email":"owner@a07c.test","name":"Owner",
+            "preferences":{"translationEnabled":true,"translationLanguage":"zh-Hans","translationBilingual":true},"translationAvailable":true}""".encodeToByteArray()) }
+        ComposerShell.attachments = mapOf(
+            iosLight to mockPng(0xFFF6F7F9.toInt(), 0xFF1F2329.toInt(), "iOS Light Screenshot"),
+            iosDark to mockPng(0xFF16181D.toInt(), 0xFFE5E7EB.toInt(), "iOS Dark Screenshot"),
+            androidLight to mockPng(0xFFF3F6FA.toInt(), 0xFF1F2329.toInt(), "Android Light Screenshot"),
+        )
+        val en = listOf(
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "  ![ios-chinese-light.png](orbit-attachment:$iosLight)",
+            "  ![ios-chinese-dark.png](orbit-attachment:$iosDark)",
+            "",
+            "- **Android Emulator (Pixel 10 Pro):**",
+            "  ![android-chinese-light.png](orbit-attachment:$androidLight)",
+        ).joinToString("\n")
+        val zh = listOf(
+            "- **iOS 模拟器（iPhone 17 Pro）：**",
+            "  ![ios-chinese-light.png](orbit-attachment:$iosLight)",
+            "  ![ios-chinese-dark.png](orbit-attachment:$iosDark)",
+            "",
+            "- **Android 模拟器（Pixel 10 Pro）：**",
+            "  ![android-chinese-light.png](orbit-attachment:$androidLight)",
+        ).joinToString("\n")
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","ts":"2026-11-12T01:00:00Z","payload":{"text":"Show the screenshots.",
+                "translation":{"state":"DONE","from":"zh-Hans","original":"给我看看截图。"}}}"""),
+            ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","payload":{"text":${JsonPrimitive(en)},
+                "translation":{"lang":"zh-Hans","text":${JsonPrimitive(zh)}}}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":3,"turnId":"t-1","payload":{"subtype":"success"}}"""),
+        )
+        signIn(); openSession()
+        await { has(text("iOS Simulator (iPhone 17 Pro):") and original(2), unmerged = true) }
+        await { ComposerShell.calls.count { it.startsWith("GET attachments/") } >= 3 }
+        assertTrue(has(text("iOS 模拟器（iPhone 17 Pro）：") and row(2), unmerged = true))
+        assertTrue(has(text("Android 模拟器（Pixel 10 Pro）：") and row(2), unmerged = true))
+        assertTrue(has(text("Android Emulator (Pixel 10 Pro):") and original(2), unmerged = true))
+        assertFalse(has(text("ios-chinese-light.png") and row(2), unmerged = true))
+        assertFalse(has(text("ios-chinese-dark.png") and row(2), unmerged = true))
+        assertFalse(has(text("android-chinese-light.png") and row(2), unmerged = true))
+        shot("11-bilingual-list-images")
     }
 }

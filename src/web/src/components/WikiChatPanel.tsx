@@ -9,11 +9,20 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryKey,
+  type UseInfiniteQueryOptions,
+} from '@tanstack/react-query';
 import {
   ArrowRightOutlined,
   CaretDownOutlined,
   CaretRightOutlined,
+  CalendarOutlined,
   CloseOutlined,
   DownOutlined,
   EllipsisOutlined,
@@ -40,11 +49,14 @@ import {
   api,
   completeSession,
   deleteSession,
-  interruptSession,
+  getSession,
   renameSession,
   restoreSession,
+  resumeSession,
   updateSessionConfig,
 } from '../api';
+import { STOP_NOT_ANSWERED, answerDeadline, isSendNotAnswered } from '../lib/pendingSend';
+import { stopSession } from '../lib/stopAnswer';
 import { Menu } from './ui/Menu';
 import { useConfirm } from './ui/ConfirmDialog';
 import { COMPLETE_WITH_QUESTIONS_COPY, questionsCompleteEnds } from '../lib/ownerRequests';
@@ -54,6 +66,8 @@ import { useModeCapsule } from './ModeCapsule';
 import { PendingTray } from './PendingTray';
 import { modeChangeInserts } from './PermissionModeLine';
 import { SessionConversation } from './SessionConversation';
+import { useRunNowInserts } from './ScheduleChatExtras';
+import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
 import type { TurnImage } from './Transcript';
 import {
   composerModelMenuItems,
@@ -115,6 +129,7 @@ import {
   WIKI_CHAT_SHOW_MORE,
   WIKI_CHAT_TRASH_NOTE,
   WIKI_CHAT_NEW_PARAM,
+  WIKI_CHAT_NO_ATTACHMENTS,
   WIKI_CHAT_OPEN_SESSION,
   WIKI_CHAT_RESIZE,
   WIKI_CHAT_RUNS_IN,
@@ -136,8 +151,10 @@ import {
   wikiChatSendError,
   wikiChatShown,
   wikiChatShownFiles,
+  wikiChatShownSchedule,
   wikiChatWorkspaceName,
   type ChatHostList,
+  type ChatPanelRange,
   type WikiChatAttachAction,
   type WikiChatAttachments,
   type WikiChatCreate,
@@ -164,6 +181,8 @@ import {
 import { wikiEntryPath, type WikiSpaceRow } from '../lib/wiki';
 import { HeaderNewIcon } from './SessionHeaderIcons';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
+import { sessionResumeBlockedReasonOf, sessionSendBlockedMessage, sessionSendDispositionOf } from '../lib/sessionCapabilities';
+import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
 import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
@@ -190,17 +209,29 @@ export interface ChatOrigin {
     chooseWorkspace?: string;
     /** Under a new chat's empty state while its box is empty: each fills the box and sends nothing. */
     examples?: readonly string[];
+    /** A last line of a new chat's empty state, under the examples (Scheduled: what applies at once). */
+    closing?: string;
   };
   /** The chats read, made fresh after a chat is made or a row's action. */
   listKey: QueryKey;
   create: (body: Omit<WikiChatCreate, 'wikiContext'>, attachments: WikiChatAttachments) => Promise<{ sessionId: string }>;
   /** What a message carries beside its words from what the composer's chips show: `{ wikiContext }`, `{ driveContext }`. */
   turnContext: (attachments: WikiChatAttachments) => Record<string, unknown> | undefined;
+  /** Where a new chat may run when the chats read does not list them (Scheduled: the owner's workspaces with a machine). */
+  choices?: WikiChatWorkspace[];
   /** The Wiki's space: its chats' cards open its sections, entries and Review beside the chat, and the history is its
    *  chats. Absent, the history is the Drive chats. */
   space?: WikiSpaceRow;
   /** Drive: the chat shows its change cards and overwrite questions, each with its turn. */
   cards?: boolean;
+  /**
+   * Scheduled: the chat draws the schedule inserts the session page draws (change lines with Undo, the envelope's cards
+   * with Allow / Keep) and the agent's Run now offer. `host` opens a schedule's row; `changed` is told of each change the
+   * chat makes while it is open, to re-read and flash the row.
+   */
+  schedules?: { host: ScheduleChatHost; changed: (scheduleId: string) => void };
+  /** The history the title opens, one page at a time, searched by title; absent, the Wiki space's or the Drive chats. */
+  history?: (q: string) => ChatHistoryOptions;
   /**
    * Drive's quiet panel (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): no ↗, and no ✕ where it docks (the page's Agents
    * button opens and closes it); no Runs on line; a new chat's examples alone, over the composer; the session page's
@@ -209,6 +240,17 @@ export interface ChatOrigin {
    */
   quiet?: { scope: (attachments: WikiChatAttachments) => string | null };
 }
+
+/** One page of a chats history at a time, by its offset. */
+export type ChatHistoryOptions = UseInfiniteQueryOptions<ChatHostList, Error, InfiniteData<ChatHostList, unknown>, QueryKey, number>;
+
+/** What an origin with no history of its own reads in its place: never run (it is not enabled). */
+const noHistory = (q: string): ChatHistoryOptions => ({
+  queryKey: ['chat-history', 'none', q],
+  queryFn: () => Promise.reject(new Error('No history')),
+  initialPageParam: 0,
+  getNextPageParam: () => undefined,
+});
 
 /**
  * The panel the round button opens (design §4.1, board 42 ①): docked on the right of the page, or over it, or a
@@ -227,6 +269,7 @@ export function WikiChatPanel({
   list,
   layout,
   width,
+  range = null,
   top,
   attachments,
   dispatch,
@@ -245,6 +288,8 @@ export function WikiChatPanel({
   list: ChatHostList | null | undefined;
   layout: WikiChatLayout;
   width: number | null;
+  /** Where a wide panel is dragged between; absent, 320 to half the window. */
+  range?: ChatPanelRange | null;
   /** Where the panel's top is, in the window: under the Wiki's head until that scrolls away. */
   top: number;
   attachments: WikiChatAttachments;
@@ -299,7 +344,7 @@ export function WikiChatPanel({
         }
       }}
     >
-      {layout === 'wide' && <WikiChatResizer width={width ?? WIKI_CHAT_WIDTH.panel.initial} onResize={onResize} />}
+      {layout === 'wide' && <WikiChatResizer width={width ?? WIKI_CHAT_WIDTH.panel.initial} range={range} onResize={onResize} />}
       {layout === 'sheet' && (
         <button type="button" className="wk-chat-grab" aria-label={WIKI_CHAT_RESIZE} onClick={() => setSheetFull((full) => !full)}>
           <span />
@@ -395,8 +440,101 @@ export function WikiChatPanel({
   );
 }
 
+/** The origin of a session shown on its own, outside any chat list: nothing rides beside its words and it has no chips. */
+const SESSION_ORIGIN: ChatOrigin = {
+  copy: { history: '', noHistory: '', placeholder: '' },
+  listKey: ['session-chat'],
+  create: () => Promise.reject(new Error('This conversation already exists.')),
+  turnContext: () => undefined,
+  quiet: { scope: () => null },
+};
+
+/**
+ * One session's conversation and composer, the session page's own, for a page that shows a session in a column of its
+ * own (a scheduled run on the Scheduled page, docs/mocks/schedule-run-session ①): no history, no chips, no New chat,
+ * and an ended session that can be resumed takes a message as the session page's does.
+ */
+export function SessionChat({ sessionId, placeholder, scheduleRun = false, endedText = null, headCard = null, opening = null }: {
+  sessionId: string;
+  placeholder: string;
+  /** The first message, drawn at once while the server's copy is on its way (SessionChatNew's onCreated). */
+  opening?: ChatOpening | null;
+  scheduleRun?: boolean;
+  endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening (docs/mocks/schedule-run-session/02-not-started). */
+  headCard?: ReactNode;
+}) {
+  const session = useQuery(sessionQuery(sessionId));
+  const origin = useMemo(() => ({ ...SESSION_ORIGIN, copy: { ...SESSION_ORIGIN.copy, placeholder } }), [placeholder]);
+  return (
+    <div className="wk-chat-main">
+      <WikiChatSession
+        key={sessionId}
+        sessionId={sessionId}
+        session={session.data ?? null}
+        origin={origin}
+        list={null}
+        cards={null}
+        focus={null}
+        attachments={WIKI_CHAT_NO_ATTACHMENTS}
+        dispatch={() => {}}
+        opening={opening}
+        onNewChat={null}
+        scheduleRun={scheduleRun}
+        resumes
+        endedText={endedText}
+        headCard={headCard}
+      />
+    </div>
+  );
+}
+
+/**
+ * A conversation not opened yet, in a column of its own (a schedule's change conversation, docs/mocks/schedule-run-session/
+ * 02-not-started ①): `lead` over the session page's whole composer, the model, the mode and the files with it, on the
+ * workspace the conversation will run in. Its first message opens the conversation through `create`.
+ */
+export function SessionChatNew({ workspace, placeholder, lead, create, onCreated }: {
+  workspace: WikiChatWorkspace;
+  placeholder: string;
+  lead: ReactNode;
+  create: (body: Omit<WikiChatCreate, 'wikiContext' | 'workspaceId'>) => Promise<{ sessionId: string }>;
+  onCreated: (sessionId: string, message: ChatOpening) => void;
+}) {
+  const origin = useMemo<ChatOrigin>(() => ({
+    ...SESSION_ORIGIN,
+    copy: { ...SESSION_ORIGIN.copy, placeholder },
+    listKey: ['session-chat-new'],
+    create: ({ workspaceId: _workspaceId, ...body }) => create(body),
+  }), [placeholder, create]);
+  const list = useMemo<ChatHostList>(
+    () => ({ workspace: { ...workspace, eligible: true }, choices: [workspace], fab: {} as ChatHostList['fab'], chats: [] }),
+    [workspace],
+  );
+  return (
+    <div className="wk-chat-main">
+      <WikiChatNew
+        origin={origin}
+        list={list}
+        attachments={WIKI_CHAT_NO_ATTACHMENTS}
+        dispatch={() => {}}
+        onCreated={onCreated}
+        lead={lead}
+      />
+    </div>
+  );
+}
+
 /** The left edge of a wide panel, dragged between 320 and 560 (design §4.1). */
-function WikiChatResizer({ width, onResize }: { width: number; onResize: (width: number, done: boolean) => void }) {
+function WikiChatResizer({
+  width,
+  range,
+  onResize,
+}: {
+  width: number;
+  range: ChatPanelRange | null;
+  onResize: (width: number, done: boolean) => void;
+}) {
   const start = useRef<{ x: number; width: number } | null>(null);
   const move = (event: ReactPointerEvent<HTMLDivElement>, done: boolean) => {
     if (!start.current) return;
@@ -409,8 +547,8 @@ function WikiChatResizer({ width, onResize }: { width: number; onResize: (width:
       role="separator"
       aria-orientation="vertical"
       aria-label={WIKI_CHAT_RESIZE}
-      aria-valuemin={WIKI_CHAT_WIDTH.panel.min}
-      aria-valuemax={wikiChatPanelMax(typeof window === 'undefined' ? WIKI_CHAT_WIDTH.wide : window.innerWidth)}
+      aria-valuemin={range?.min ?? WIKI_CHAT_WIDTH.panel.min}
+      aria-valuemax={range?.max ?? wikiChatPanelMax(typeof window === 'undefined' ? WIKI_CHAT_WIDTH.wide : window.innerWidth)}
       aria-valuenow={width}
       onPointerDown={(event) => {
         start.current = { x: event.clientX, width };
@@ -448,10 +586,16 @@ function WikiChatHistory({
   const [q, setQ] = useState('');
   const [completedOpen, setCompletedOpen] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
-  // The space's chats on the Wiki, the Drive chats on Drive: each read only where it is the history.
+  // The space's chats on the Wiki, else the origin's own (Drive's, Scheduled's): each read only where it is the history.
   const wikiPages = useInfiniteQuery({ ...wikiChatHistoryQuery(origin.space?.id ?? '', q.trim()), enabled: !!origin.space });
-  const drivePages = useInfiniteQuery({ ...driveChatHistoryQuery(q.trim()), enabled: !origin.space });
-  const pages = origin.space ? wikiPages : drivePages;
+  const drivePages = useInfiniteQuery({ ...driveChatHistoryQuery(q.trim()), enabled: !origin.space && !origin.history });
+  // An origin's own history is read from its sessions (Scheduled: the session list's From Scheduled rows).
+  const ownPages = useInfiniteQuery({
+    ...(origin.history ?? noHistory)(q.trim()),
+    meta: { entities: ['session'] },
+    enabled: !origin.space && !!origin.history,
+  });
+  const pages = origin.space ? wikiPages : origin.history ? ownPages : drivePages;
   const qc = useQueryClient();
   const toast = useToast();
   const [confirm, confirmation] = useConfirm();
@@ -645,7 +789,7 @@ function WikiChatHistory({
 // ── The composer: the session page's own (board 43) ───────────────────────────────────────────
 
 /** What a chat's first message showed when it went, painted at once as the session page paints a new session's. */
-interface ChatOpening {
+export interface ChatOpening {
   text: string;
   attachments: Array<{ id: string; mime: string; name?: string }>;
 }
@@ -869,9 +1013,19 @@ function useChatDraft(sessionId: string | null, canAttach: boolean) {
 function wikiChatChips(attachments: WikiChatAttachments, dispatch: Dispatch<WikiChatAttachAction>): ReactNode {
   const { page, quote } = wikiChatShown(attachments);
   const files = wikiChatShownFiles(attachments);
-  if (!page && !quote && !files) return null;
+  const schedule = wikiChatShownSchedule(attachments);
+  if (!page && !quote && !files && !schedule) return null;
   return (
     <>
+      {schedule && (
+        <span className="composer-pill composer-file wk-chat-chip" data-kind="schedule">
+          <CalendarOutlined className="composer-file-icon ic" />
+          <span className="composer-file-name l">{schedule.title}</span>
+          <button type="button" className="composer-file-remove x" aria-label={wikiChatRemove(schedule.title)} onClick={() => dispatch({ type: 'crossSchedule' })}>
+            <CloseOutlined />
+          </button>
+        </span>
+      )}
       {page && (
         <span className="composer-pill composer-file wk-chat-chip" data-kind={page.kind === 'folder' ? 'folder' : 'page'}>
           {page.kind === 'folder' ? <FolderOutlined className="composer-file-icon ic" /> : <ReadOutlined className="composer-file-icon ic" />}
@@ -987,12 +1141,15 @@ function WikiChatNew({
   attachments,
   dispatch,
   onCreated,
+  lead = null,
 }: {
   origin: ChatOrigin;
   list: ChatHostList | null | undefined;
   attachments: WikiChatAttachments;
   dispatch: Dispatch<WikiChatAttachAction>;
   onCreated: (sessionId: string, message: ChatOpening) => void;
+  /** Drawn in place of the empty state, with no Runs in line: the column's head already names where it runs. */
+  lead?: ReactNode;
 }) {
   const qc = useQueryClient();
   const message = useToast();
@@ -1004,7 +1161,9 @@ function WikiChatNew({
   // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
   // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
   const seed = cloud?.seed ? (driveChatEngineSupported(cloud.seed.engine) ? cloud.seed : { ...cloud.seed, engine: 'claude', provider: 'claude', model: null }) : null;
-  const runsIn = list && !cloud ? wikiChatRunsIn(list, picked) : null;
+  const runsIn = list && !cloud
+    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked)
+    : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
   const open = cloud ? frame?.kind === 'composer' : runsIn !== null && runsIn.kind !== 'none';
@@ -1132,7 +1291,7 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && (
+      {runsIn?.kind === 'chosen' && !lead && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick
@@ -1157,7 +1316,9 @@ function WikiChatNew({
         </div>
       )}
       <div className="wk-chat-body">
-        {frame?.kind === 'message' ? (
+        {lead ? (
+          lead
+        ) : frame?.kind === 'message' ? (
           <DriveChatCloudMessage frame={frame} />
         ) : runsIn?.kind === 'none' || list === null ? (
           <div className="wk-chat-empty">{origin.copy.noWorkspace}</div>
@@ -1205,6 +1366,7 @@ function WikiChatNew({
                 ))}
               </ul>
             )}
+            {origin.copy.closing && <div className="wk-chat-closing">{origin.copy.closing}</div>}
           </div>
         )}
         {statusCards.map((card) => (
@@ -1340,6 +1502,7 @@ function WikiChatPick({
 /** The fields of a session's detail the panel reads. */
 interface ChatSession {
   title?: string;
+  chatOrigin?: string | null;
   workspace?: { id: string; name?: string } | null;
   assignedRunnerId?: string | null;
   engine?: string | null;
@@ -1373,7 +1536,7 @@ interface ChatSendVars {
   context?: Record<string, unknown>;
 }
 
-function WikiChatSession({
+export function WikiChatSession({
   sessionId,
   session,
   origin,
@@ -1384,6 +1547,10 @@ function WikiChatSession({
   dispatch,
   opening,
   onNewChat,
+  scheduleRun = false,
+  resumes = false,
+  endedText = null,
+  headCard = null,
 }: {
   sessionId: string;
   session: (ChatSession & Parameters<typeof isSessionLive>[0]) | null;
@@ -1394,7 +1561,16 @@ function WikiChatSession({
   attachments: WikiChatAttachments;
   dispatch: Dispatch<WikiChatAttachAction>;
   opening: ChatOpening | null;
-  onNewChat: () => void;
+  /** The ended bar's New chat; none drawn without it. */
+  onNewChat: (() => void) | null;
+  /** A scheduled run's session (docs/mocks/schedule-run-session ①): its strip at the head and its report after the work. */
+  scheduleRun?: boolean;
+  /** As on the session page: a message to an ended session that can be resumed resumes it, so the composer stays. */
+  resumes?: boolean;
+  /** The ended bar's words in place of the chat's. */
+  endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening, which is a snapshot of the schedule (02-not-started ③). */
+  headCard?: ReactNode;
 }) {
   const machineNameOf = useMachineName();
   const navigate = useNavigate();
@@ -1549,7 +1725,7 @@ function WikiChatSession({
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(engine);
 
   /** Where a message landed: the next turn now (a bubble), or the tray — waiting for the next turn, or into this one. */
-  const placed = (res: Awaited<ReturnType<typeof sendChatTurn>>, vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>) => {
+  const placed = (res: Pick<Awaited<ReturnType<typeof sendChatTurn>>, 'turnId' | 'placement' | 'targetTurnId'>, vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>) => {
     const placement = turnPlacementOf(res);
     if (placement === 'accepted') {
       setIdle(false);
@@ -1590,12 +1766,31 @@ function WikiChatSession({
   };
 
   const send = useMutation({
-    mutationFn: (vars: ChatSendVars) =>
-      sendChatTurn(sessionId, vars.content, vars.shell ? undefined : vars.context, {
+    mutationFn: async (vars: ChatSendVars) => {
+      const attachmentIds = vars.images.flatMap((image) => (image.id ? [image.id] : []));
+      if (resumes && !live) {
+        // As the session page decides it: from a fresh read, never from the cached row (WorkspaceView's send).
+        const fresh = await getSession(sessionId);
+        qc.setQueryData(sessionQuery(sessionId).queryKey, fresh);
+        const disposition = sessionSendDispositionOf(fresh, !!fresh.startedAt && runner?.online === true);
+        if (disposition === 'RESUME') {
+          const res = await resumeSession(
+            sessionId,
+            vars.content,
+            { model: current.model, permissionMode: current.permissionMode, effort: current.effort, fastMode: current.fastMode },
+            attachmentIds,
+            vars.shell ? 'shell' : undefined,
+          );
+          return { ...res, targetTurnId: undefined as string | undefined };
+        }
+        if (disposition !== 'SEND') throw new Error(sessionSendBlockedMessage(sessionResumeBlockedReasonOf(fresh)));
+      }
+      return sendChatTurn(sessionId, vars.content, vars.shell ? undefined : vars.context, {
         intent: vars.intent,
-        attachmentIds: vars.images.flatMap((image) => (image.id ? [image.id] : [])),
+        attachmentIds,
         kind: vars.shell ? 'shell' : undefined,
-      }),
+      });
+    },
     onSuccess: (res, vars) => {
       pushHistory(sessionId, vars.shell ? `!${vars.content}` : vars.content);
       // A shell command carries no page and no selection: what the composer shows stays for the next message.
@@ -1620,7 +1815,17 @@ function WikiChatSession({
 
   const stop = useMutation({
     // The session page's Stop: the turn, and the background work it left running.
-    mutationFn: () => interruptSession(sessionId, undefined, { stopBackgroundWork: true }),
+    mutationFn: async () => {
+      const deadline = answerDeadline();
+      try {
+        await stopSession(sessionId, deadline.signal);
+      } catch (e) {
+        if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
+        throw e;
+      } finally {
+        deadline.done();
+      }
+    },
     onSuccess: () => {
       // A stop drops what was queued behind it; what the owner typed comes back into the (empty) composer, files and all.
       const theirs = visibleQueuedTurns.filter(returnsToComposer);
@@ -1715,13 +1920,47 @@ function WikiChatSession({
 
   const { decide, untranslated } = useApprovalDecisions(sessionId, setApprovals);
   const driveCards = useDriveChatCards(origin.cards ? sessionId : null, stream.transcriptEvents);
+  const schedules = origin.schedules ?? null;
+  // A scheduled run's strip, report and status card, as the session page draws them; in the Scheduled page's chat, the
+  // change lines with Undo and the envelope's cards. One read serves both.
+  const scheduleSession = scheduleRun || schedules ? sessionId : null;
+  const scheduleCards = useSessionScheduleCards(scheduleSession);
+  const scheduleRunOf = useScheduleRunOfSession(scheduleRun ? sessionId : null, scheduleCards);
+  const scheduleInserts = useSessionScheduleInserts(scheduleSession, scheduleCards, stream.transcriptEvents, scheduleRunOf, {
+    runner: runner ? machineNameOf(runner) : '',
+    engine: ENGINE_CLI_NAMES[engine],
+  });
+  // Only a Scheduled page chat's transcript offers Run now: `?chat=` can name any session.
+  const runNowInserts = useRunNowInserts(schedules && session?.chatOrigin === 'SCHEDULE_CHAT' ? sessionId : null, stream.transcriptEvents);
+  // A change the chat makes while it is open re-reads the schedule list and flashes the row, once. What the conversation
+  // already held when it was opened is not a change of this view.
+  const seenRecords = useRef<Set<string> | null>(null);
+  const changed = schedules?.changed;
+  useEffect(() => {
+    if (!scheduleCards || !changed) return;
+    const keys = scheduleCards.records.map((record) => `${record.scheduleId}:${record.revision}`);
+    const seen = seenRecords.current;
+    seenRecords.current = new Set(keys);
+    if (!seen) return;
+    const fresh = scheduleCards.records.filter((record) => !seen.has(`${record.scheduleId}:${record.revision}`));
+    if (fresh.length === 0) return;
+    void qc.invalidateQueries({ queryKey: ['schedules'] });
+    for (const record of fresh) changed(record.scheduleId);
+  }, [scheduleCards, changed, qc]);
 
   // Each recorded mode change where it happened, with who or what made it, as on the session page; one array,
   // memoized, as the transcript wants its inserts.
   const { intent, modelHasAuto, modelLabel, runsAsRoot } = toolbar.modeFacts;
   const transcriptInserts = useMemo(
     () => [
+      ...(headCard
+        ? [
+            { anchor: 'head' as const, moment: '', key: 'schedule-head-card', element: headCard },
+            ...scheduleInserts.filter((insert) => insert.key !== 'schedule-change-opening'),
+          ]
+        : scheduleInserts),
       ...driveCards.inserts,
+      ...runNowInserts,
       ...(modeChanges
         ? modeChangeInserts(
             modeChanges,
@@ -1730,7 +1969,7 @@ function WikiChatSession({
           )
         : []),
     ],
-    [driveCards.inserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
+    [headCard, scheduleInserts, driveCards.inserts, runNowInserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
   );
 
   // The card the chat was opened at: one named, or the first that needs the owner (design §3).
@@ -1780,7 +2019,9 @@ function WikiChatSession({
   }, [shown, approvals.length, focusCard, statusCards.length]);
 
   // A chat that takes no more messages says so, and offers a new one (C8 review); one the server retries by itself does not.
-  const ended = !!session && (!!session.deletedAt || (!live && !sessionRetryPending(session)));
+  const resumable = resumes && !!session && !live && !session.deletedAt
+    && sessionSendDispositionOf(session as Parameters<typeof sessionSendDispositionOf>[0], runner?.online === true) === 'RESUME';
+  const ended = !!session && (!!session.deletedAt || (!live && !sessionRetryPending(session) && !resumable));
   // A Drive chat made while Orbit Cloud was asleep waits for it (board drive-chat 02 c2): its message runs once it is up.
   const waking = !ended && list?.cloud?.state === 'ASLEEP' && !!session && sessionRunStateOf(session) === 'QUEUED';
   const draftOpen = (cards ?? []).some((card) => card.state === 'draft' || card.state === 'changed');
@@ -1796,6 +2037,7 @@ function WikiChatSession({
         runner && runner.online === false && <div className="wk-chat-note">{wikiChatOffline(machineNameOf(runner))}</div>
       )}
       <div className="wk-chat-body" ref={bodyRef}>
+        <ScheduleChatHostContext.Provider value={schedules?.host ?? null}>
         <SessionConversation
           sessionId={sessionId}
           stream={stream}
@@ -1811,6 +2053,7 @@ function WikiChatSession({
           answeredQuestions={null}
           wikiChat={wikiCards}
         />
+        </ScheduleChatHostContext.Provider>
         {driveCards.rest}
         {!session?.deletedAt &&
           approvals.map((approval) => (
@@ -1828,11 +2071,13 @@ function WikiChatSession({
       </div>
       {ended ? (
         <div className="wk-chat-ended" role="status">
-          <span className="t">{session?.deletedAt ? WIKI_CHAT_TRASHED : WIKI_CHAT_ENDED}</span>
-          <button type="button" className="wk-chat-ended-new" onClick={onNewChat}>
-            <PlusOutlined className="ic" />
-            {WIKI_CHAT_NEW}
-          </button>
+          <span className="t">{endedText ?? (session?.deletedAt ? WIKI_CHAT_TRASHED : WIKI_CHAT_ENDED)}</span>
+          {onNewChat && (
+            <button type="button" className="wk-chat-ended-new" onClick={onNewChat}>
+              <PlusOutlined className="ic" />
+              {WIKI_CHAT_NEW}
+            </button>
+          )}
         </div>
       ) : (
         <div className="wk-chat-composer">
@@ -1865,7 +2110,7 @@ function WikiChatSession({
             showStop={showStop}
             onStop={() => !stop.isPending && stop.mutate()}
             stopping={stop.isPending}
-            canSend={(!!draft.text.trim() || draft.readyImages.length > 0) && !send.isPending && !draft.uploading && live}
+            canSend={(!!draft.text.trim() || draft.readyImages.length > 0) && !send.isPending && !draft.uploading && (live || resumable)}
             sending={send.isPending}
             onSend={onSend}
             queueOffered={queueOffered}

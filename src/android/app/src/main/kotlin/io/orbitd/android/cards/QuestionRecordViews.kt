@@ -68,7 +68,9 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)))
+                Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_question_bubble), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = secondary)
+                }
                 Text(CoordinatorQuestions.recordHeading(record), Modifier.weight(1f).testTag("${card.key}:heading"),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 CoordinatorQuestions.time(record)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = secondary) }
@@ -86,7 +88,7 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp).testTag("${card.key}:unfolded"),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RecordDetails(card.key, record, translated != null, showOriginal, { showOriginal = !showOriginal }, told, open)
+                RecordDetails(card.key, record, card.source, translated != null, showOriginal, { showOriginal = !showOriginal }, told, open)
             }
             // As on iOS, the footer follows the options with no rule between them.
             RecordFootLines(card.key, record)
@@ -153,7 +155,7 @@ internal fun QuestionRecordReview(card: InteractionCard, told: RunEvent? = null,
     Column(Modifier.fillMaxSize().testTag(card.key)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp).testTag("${card.key}:replay"),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecordDetails(card.key, record, translated != null, showOriginal, { showOriginal = !showOriginal }, told, open)
+            RecordDetails(card.key, record, card.source, translated != null, showOriginal, { showOriginal = !showOriginal }, told, open)
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { RecordFootLines(card.key, record) }
@@ -161,9 +163,10 @@ internal fun QuestionRecordReview(card: InteractionCard, told: RunEvent? = null,
 }
 
 /** The full record: who asked and when, the question as it was asked, every option as it was offered, the owner's own words, and the
- * words a turn told the coordinator, folded. Drawn into the caller's column. */
+ * words a turn told the coordinator, folded. Drawn into the caller's column. [asked] is the record as filed, so a translation that
+ * flattened a file link into a bare id still names the file as asked. */
 @Composable
-private fun RecordDetails(key: String, record: JsonObject, translated: Boolean, showOriginal: Boolean, flip: () -> Unit, told: RunEvent?,
+private fun RecordDetails(key: String, record: JsonObject, asked: JsonObject, translated: Boolean, showOriginal: Boolean, flip: () -> Unit, told: RunEvent?,
     open: (String) -> Unit) {
     val question = record.obj("question")
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -171,7 +174,7 @@ private fun RecordDetails(key: String, record: JsonObject, translated: Boolean, 
         Text(CoordinatorQuestions.provenance, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = secondary)
         CoordinatorQuestions.askedAtLine(record)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
     }
-    MarkdownText(question?.text("question").orEmpty(), open = open)
+    MarkdownText(CoordinatorQuestions.linkFiles(asked.obj("question")?.text("question").orEmpty(), question?.text("question").orEmpty()), open = open)
     if (translated) CardTranslationFoot(showOriginal, flip)
     val chosen = CoordinatorQuestions.chosenOption(record)
     question?.objects("options").orEmpty().forEachIndexed { index, option ->

@@ -34,7 +34,9 @@ sealed class ScheduleRule {
     data class Every(val minutes: Int, override val time: String, val weekdays: List<String>, val until: String? = null) : ScheduleRule()
     /** A WHEN rule: starts a run each time its condition fires. [conditionId] is null on a create card, before Create writes the
      * condition. */
-    data class When(val conditionId: String?, val runsPerWeek: Int, override val condition: ScheduleWhenCondition) : ScheduleRule()
+    /** [diagnosticCommands] are the exact read-only commands its runs may run with nobody asked (§7); empty for none. */
+    data class When(val conditionId: String?, val runsPerWeek: Int, override val condition: ScheduleWhenCondition,
+        val diagnosticCommands: List<String> = emptyList()) : ScheduleRule()
 
     /** The slot's wall-clock time; a one-off and a WHEN rule have none. */
     open val time: String? get() = null
@@ -51,7 +53,8 @@ sealed class ScheduleRule {
                 put("kind", "EVERY"); put("minutes", minutes); put("time", time)
                 put("weekdays", JsonArray(weekdays.map(::JsonPrimitive))); until?.let { put("until", it) }
             }
-            is When -> { put("kind", "WHEN"); put("conditionId", conditionId); put("runsPerWeek", runsPerWeek); put("condition", condition.toJson()) }
+            is When -> { put("kind", "WHEN"); put("conditionId", conditionId); put("runsPerWeek", runsPerWeek); put("condition", condition.toJson())
+                if (diagnosticCommands.isNotEmpty()) put("diagnosticCommands", JsonArray(diagnosticCommands.map(::JsonPrimitive))) }
         }
     }
 
@@ -64,7 +67,7 @@ sealed class ScheduleRule {
                 "ONCE" -> Once(o.scheduleText("at") ?: return null)
                 "DAILY" -> Daily(o.scheduleText("time") ?: return null)
                 "WHEN" -> When(o.scheduleText("conditionId"), o.scheduleInt("runsPerWeek") ?: 0,
-                    ScheduleWhenCondition.parse(o["condition"]) ?: return null)
+                    ScheduleWhenCondition.parse(o["condition"]) ?: return null, o.scheduleStrings("diagnosticCommands") ?: emptyList())
                 "EVERY" -> o.scheduleInt("minutes")?.takeIf { it > 0 }?.let { minutes ->
                     Every(minutes, o.scheduleText("time") ?: return null, o.scheduleStrings("weekdays") ?: emptyList(), o.scheduleText("until"))
                 } ?: Weekly(o.scheduleText("time") ?: return null, o.scheduleStrings("weekdays") ?: emptyList())
@@ -77,12 +80,15 @@ sealed class ScheduleRule {
 /** What the owner allowed: where it runs, what it may do and how often. */
 data class ScheduleEnvelope(val workspaceId: String, val accessLevel: String, val runsPerWeek: Int,
     /** A WHEN rule's approved probe command, as its sha256; null for a timed schedule. */
-    val commandHash: String? = null) {
+    val commandHash: String? = null,
+    /** A WHEN rule's approved diagnostic commands (§7), verbatim; empty for none. */
+    val diagnosticCommands: List<String> = emptyList()) {
     companion object {
         fun parse(json: JsonElement?): ScheduleEnvelope? {
             val o = json as? JsonObject ?: return null
             return ScheduleEnvelope(o.scheduleText("workspaceId") ?: return null, o.scheduleText("accessLevel") ?: return null,
-                o.scheduleInt("runsPerWeek") ?: return null, o.scheduleText("commandHash"))
+                o.scheduleInt("runsPerWeek") ?: return null, o.scheduleText("commandHash"),
+                o.scheduleStrings("diagnosticCommands") ?: emptyList())
         }
     }
 }
@@ -120,6 +126,8 @@ data class ScheduleRunView(
      * reads, where `ScheduleDisplay.runFindingFacts` works it out from findings. */
     val newFinding: Boolean? = null,
     val notified: Boolean? = null,
+    /** What a run its condition started asked to run that its door refused, with no card (§7); empty for none. */
+    val refusedCommands: List<String> = emptyList(),
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleRunView? {
@@ -143,6 +151,7 @@ data class ScheduleRunView(
                 session = ScheduleRunSessionRef.parse(o["session"]),
                 newFinding = o.scheduleBool("newFinding"),
                 notified = o.scheduleBool("notified"),
+                refusedCommands = o.scheduleStrings("refusedCommands") ?: emptyList(),
             )
         }
     }

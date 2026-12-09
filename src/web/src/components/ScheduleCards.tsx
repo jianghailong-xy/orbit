@@ -22,6 +22,7 @@ import {
   scheduleRunNotStartedStripText,
   scheduleRunStatusKind,
   scheduleRunStripText,
+  scheduleRefusedText,
   scheduleRunsInText,
   scheduleStartedOnText,
   type ScheduleCard,
@@ -57,6 +58,7 @@ import {
 } from '../lib/schedules';
 import { sameResourceId } from '../lib/watches';
 import { Button } from './ui/Button';
+import { useScheduleChatHost } from '../lib/scheduleChatHost';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
 
@@ -153,6 +155,12 @@ function WhenConditionText({ lines, condition }: { lines: ScheduleWhenLines; con
       {lines.repeat ? <div className="sched-card-sub" data-when-repeat="">{lines.repeat}</div> : null}
       {lines.awake ? <div className="sched-card-sub" data-when-awake="">{lines.awake}</div> : null}
       <code className="sched-command" data-when-command="">{lines.command}</code>
+      {lines.diagnostics && lines.diagnostics.commands.length > 0 ? (
+        <div className="sched-card-sub" data-when-diagnostics="">
+          {lines.diagnostics.label}
+          {lines.diagnostics.commands.map((c) => <code key={c} className="sched-command" data-when-diagnostic="">{c}</code>)}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -181,7 +189,12 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
     ? { lines: card.when.condition, text: card.when.rule.condition.text }
     : null;
   return (
-    <section className="sched-card" data-schedule-card="create" data-state={card.state}>
+    <section
+      className="sched-card"
+      data-schedule-card="create"
+      data-state={card.state}
+      id={layout === 'chat' ? scheduleCardElementId(card.id) : undefined}
+    >
       <div className="sched-card-head">{condition ? <GaugeIcon /> : <CalendarIcon />}{C.createCard.title}</div>
       {layout === 'chat' ? <div className="sched-card-title">{card.title}</div> : null}
       <div className="sched-card-readback">{card.readBack}</div>
@@ -252,7 +265,10 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
   const detail = useQuery({ ...scheduleDetailQuery(card.scheduleId ?? ''), enabled: Boolean(card.scheduleId) });
   const schedule = detail.data?.schedule;
   const widens = card.envelope.widens;
-  const now = card.envelope.now ? envelopeOf(card.envelope.now) : null;
+  // Now's approved diagnostic commands are the schedule's own envelope's: the card's lines carry no commands.
+  const now = card.envelope.now
+    ? { ...envelopeOf(card.envelope.now), diagnosticCommands: schedule?.envelope.diagnosticCommands ?? [] }
+    : null;
   const asked = envelopeOf(card.envelope.asked);
   const names: Record<string, string> = {};
   for (const lines of [card.envelope.now, card.envelope.asked]) {
@@ -278,7 +294,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
     ? <code className="sched-command">{s.text}</code>
     : <SideText {...s} bold={bold} />);
   return (
-    <section className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state}>
+    <section className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state} id={scheduleCardElementId(card.id)}>
       <div className="sched-card-head"><WarnIcon />{scheduleEnvelopeTitle(title, widens, askedName, asked.accessLevel)}</div>
       <dl className="sched-card-facts">
         {sides.now ? (
@@ -317,10 +333,14 @@ export function ScheduleCardView({ card, layout, onOpenConversation }: {
 }
 
 /** "Changed <b>Codex stable check</b>: time 10:00 → 09:00", the title in bold. */
-function withTitleBold(text: string, title: string): ReactNode {
+function withTitleBold(text: string, title: string, onOpen?: () => void): ReactNode {
   const at = title ? text.indexOf(title) : -1;
   if (at < 0) return text;
-  return <>{text.slice(0, at)}<b>{title}</b>{text.slice(at + title.length)}</>;
+  // In the Scheduled page's chat the name is the way to its row (board scheduled-chat 01 ①).
+  const name = onOpen
+    ? <button type="button" className="sched-link sched-record-name" data-schedule-name="" onClick={onOpen}><b>{title}</b></button>
+    : <b>{title}</b>;
+  return <>{text.slice(0, at)}{name}{text.slice(at + title.length)}</>;
 }
 
 /**
@@ -330,6 +350,9 @@ function withTitleBold(text: string, title: string): ReactNode {
 export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord }): JSX.Element {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const host = useScheduleChatHost();
+  // In the Scheduled page's chat the schedule opens in the page's inspector; elsewhere it is the page's address.
+  const open = () => (host ? host.openSchedule(record.scheduleId) : navigate(schedulePath(record.scheduleId)));
   const undo = useMutation({
     mutationFn: () => undoScheduleRecord(record),
     onSettled: () => {
@@ -341,14 +364,14 @@ export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord })
   return (
     <div className={`sched-record${undoable ? '' : ' is-undone'}`} data-schedule-record={record.revision}>
       <CalendarIcon />
-      <span>{withTitleBold(scheduleChangeLineText(record), record.title)}</span>
+      <span>{withTitleBold(scheduleChangeLineText(record), record.title, host ? open : undefined)}</span>
       <span className="sched-record-doors">
         {record.undo ? (
           <button type="button" className="sched-link" disabled={!undoable || undo.isPending} onClick={() => undo.mutate()}>
             {C.actions.undo}
           </button>
         ) : null}
-        <button type="button" className="sched-link" onClick={() => navigate(schedulePath(record.scheduleId))}>
+        <button type="button" className="sched-link" onClick={open}>
           {C.actions.open}
         </button>
       </span>
@@ -369,6 +392,45 @@ export interface ScheduleRunOfSession {
   status?: ScheduleRunSessionStatus | null;
   /** The card this session shows in place of the run's report and the composer, if any (board scheduled-run-not-started). */
   card?: ScheduleRunStatusKind | null;
+}
+
+/** Where a schedule card drawn in a conversation is found, for the pinned strip's press to go to. */
+export function scheduleCardElementId(requestId: string): string {
+  return `schedule-card-${requestId}`;
+}
+
+/** What the pinned strip says for a create card, then which schedule it is (`Create scheduled task · <title>`). */
+export const SCHEDULE_CREATE_POINTER = 'Create scheduled task';
+/** And for a card asking to let a schedule do more. */
+export const SCHEDULE_CHANGE_POINTER = 'Allow a scheduled task change';
+
+/** One of this conversation's schedule cards still waiting on its press, for the pinned strip. */
+export interface ScheduleCardPointer {
+  id: string;
+  label: string;
+  ageSeconds: number | null;
+}
+
+/**
+ * The schedule cards this conversation draws that still wait on Create or Allow, oldest first: what lights its row in
+ * Needs you (the server's SCHEDULE_CARD), so the strip can take the reader to the card as it does to a question.
+ */
+export function scheduleCardPointers(
+  cards: SessionScheduleCardsResponse | undefined,
+  now: number = Date.now(),
+): ScheduleCardPointer[] {
+  return (cards?.cards ?? [])
+    .filter((card) => card.state === 'PENDING' && Number.isFinite(Date.parse(card.createdAt)))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .map((card) => {
+      const title = card.title ?? '';
+      const lead = card.kind === 'CREATE' ? SCHEDULE_CREATE_POINTER : SCHEDULE_CHANGE_POINTER;
+      return {
+        id: card.id,
+        label: title ? `${lead} · ${title}` : lead,
+        ageSeconds: Math.max(0, Math.floor((now - Date.parse(card.createdAt)) / 1000)),
+      };
+    });
 }
 
 /**
@@ -424,6 +486,7 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
   const id = rule?.conditionId ?? of.schedule.condition?.id ?? '';
   const condition = useQuery({ ...conditionQuery(id), enabled: Boolean(id) }).data;
   const firing = firingOfRun(condition, of.run.id);
+  const refused = scheduleRefusedText(of.run);
   return (
     <div className="sched-strip is-condition" data-schedule-strip="condition">
       <GaugeIcon />
@@ -438,6 +501,7 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
           timezone: viewerTimezone(),
         })}
       </span>
+      {refused ? <span className="sched-card-sub" data-run-refused="">{refused}</span> : null}
     </div>
   );
 }

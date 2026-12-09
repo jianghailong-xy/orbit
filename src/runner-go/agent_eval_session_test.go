@@ -127,7 +127,14 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 	}
 
 	for _, dir := range []*string{&s.home, &s.work, &s.scratch} {
-		d, err := os.MkdirTemp("", "p201e")
+		// The home is named short: the session's job socket lives under it, a unix socket path is capped at
+		// bgSocketPathCap, and on Windows CI the temporary directory alone takes 39 characters of it. The checkout
+		// keeps the name claudeEvalEngine.stop knows its transcript directory by.
+		prefix := "p201e"
+		if dir == &s.home {
+			prefix = "h"
+		}
+		d, err := os.MkdirTemp("", prefix)
 		if err != nil {
 			s.close()
 			return nil, err

@@ -143,7 +143,7 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 				"won't report it as news. Ask the person only for what is theirs to decide (how often, what it may do), and " +
 				"fill in the rest yourself. A WHEN rule needs that baseline and is refused without one: run the condition's " +
 				"command once and pass what it read, such as {key: \"raw-used@87%\", summary: \"Raw used is 87% now\"}. " +
-				conditionProbeRules + " " + scheduleDurationGuidance,
+				conditionProbeRules + " With a WHEN rule, also propose rule.diagnosticCommands: " + conditionDiagnosticRules + " " + scheduleDurationGuidance,
 			"inputSchema": obj(map[string]interface{}{
 				"intent":   str("The person's own words, verbatim. Kept as what was asked."),
 				"title":    str("A short name for the list, such as \"Codex stable check\"."),

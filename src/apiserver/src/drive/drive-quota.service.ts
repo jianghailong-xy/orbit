@@ -1,14 +1,15 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { driveShareSql } from './drive-usage-sql';
+import { DriveUsageStore } from './drive-usage.service';
 
 /** The code of a Drive write refused because the account's Drive is at its quota (`507`). The mount answers it ENOSPC. */
 export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
 
 /**
  * How long one account's Drive usage is used without reading it again (per apiserver), while a write fits under the limit.
- * A write that would not fit reads it again first, so a cached figure can let a write past the limit, never refuse one.
+ * A write that would not fit computes it again first, so a cached or stale figure can let a write past the limit, never
+ * refuse one.
  */
 const USAGE_CACHE_MS = 10_000;
 
@@ -52,6 +53,7 @@ export class DriveQuotaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly files: FilesService,
+    private readonly store: DriveUsageStore,
   ) {}
 
   /** The instance default (ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES); null when this deployment sets none. */
@@ -79,18 +81,23 @@ export class DriveQuotaService {
     return user ? this.quotaOf(user).limitBytes : this.defaultBytes;
   }
 
-  /** What each account's Drive keeps, by account id; an account with nothing in its Drive is not in the map. */
+  /**
+   * What each account's Drive keeps, by account id, from the stored figure (DriveUsageStore): for every account, one
+   * with no figure yet is not in the map; for one account, its figure is computed first when it has none.
+   */
   async usageByOwner(ownerId?: string): Promise<Map<string, number>> {
-    // The drive's share as FilesService.driveUsage counts it, from the same SQL (drive-usage-sql.ts).
-    const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; bytes: bigint }>>(driveShareSql(ownerId));
-    return new Map(rows.map((row) => [row.owner_id, Number(row.bytes)]));
+    if (!ownerId) return this.store.all();
+    return new Map([[ownerId, (await this.store.stored(ownerId)).driveBytes]]);
   }
 
-  /** What `ownerId`'s Drive keeps: read again when `fresh` or older than USAGE_CACHE_MS, else what was read plus what was added since. */
+  /**
+   * What `ownerId`'s Drive keeps: the stored figure, read again when older here than USAGE_CACHE_MS, plus what was added
+   * since it was read. `fresh` (a write would not fit) computes it now and stores it, whatever the stored figure says.
+   */
   private async usedBytes(ownerId: string, fresh = false): Promise<number> {
     const cached = this.usageCache.get(ownerId);
     if (!fresh && cached && Date.now() - cached.at < USAGE_CACHE_MS) return cached.bytes;
-    const bytes = (await this.usageByOwner(ownerId)).get(ownerId) ?? 0;
+    const { driveBytes: bytes } = fresh ? await this.store.recompute(ownerId) : await this.store.stored(ownerId);
     this.usageCache.set(ownerId, { bytes, at: Date.now() });
     return bytes;
   }
@@ -109,15 +116,20 @@ export class DriveQuotaService {
   /**
    * Refuses, `507 DRIVE_STORAGE_FULL`, a write that would add `addBytes` to a Drive already at or past its limit. Nothing
    * is refused without a limit, a write that adds no bytes, or a chunk whose content (`sha256`) the account already holds.
-   * Read without a lock and, while a write fits, from a cache: writes racing at the limit can pass it by what they carry.
+   * Read without a lock and, while a write fits, from the stored figure and a cache: writes racing at the limit can pass
+   * it by what they carry. A write that would not fit is decided on a figure computed now (design §5 step 3), so a stale
+   * stored figure refuses nothing that fits, and the refusal names what the Drive keeps now.
+   *
+   * `openBytes` is what the account's open direct grants may still write (drive-direct.service.ts): bytes on their way
+   * that no chunk row counts yet, which take room as kept bytes do.
    */
-  async assertRoom(ownerId: string, addBytes: number, sha256?: string): Promise<void> {
+  async assertRoom(ownerId: string, addBytes: number, sha256?: string, openBytes = 0): Promise<void> {
     if (addBytes <= 0) return;
     const limit = await this.limitOf(ownerId);
     if (limit === null) return;
-    if ((await this.usedBytes(ownerId)) + addBytes <= limit) return;
+    if ((await this.usedBytes(ownerId)) + openBytes + addBytes <= limit) return;
     const used = await this.usedBytes(ownerId, true);
-    if (used + addBytes <= limit) return;
+    if (used + openBytes + addBytes <= limit) return;
     if (sha256) {
       const [version, staging] = await Promise.all([
         this.prisma.driveVersionChunk.findFirst({ where: { ownerId, sha256 }, select: { sha256: true } }),
@@ -129,8 +141,9 @@ export class DriveQuotaService {
       {
         code: DRIVE_STORAGE_FULL,
         message:
-          `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use, so this write of ${binarySize(addBytes)} `
-          + 'was not kept. Empty Trash or delete files to make room, or ask your administrator for a larger quota.',
+          `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use${openBytes > 0 ? `, and ${binarySize(openBytes)} more is being written` : ''}, `
+          + `so this write of ${binarySize(addBytes)} was not kept. Empty Trash or delete files to make room, or ask your `
+          + 'administrator for a larger quota.',
         usedBytes: used,
         quotaBytes: limit,
       },

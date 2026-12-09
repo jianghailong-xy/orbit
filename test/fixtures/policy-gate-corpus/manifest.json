@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "designRef": "agent-first-landing.md §13.2",
+  "scenarios": [
+    {
+      "number": 1,
+      "id": "01-docs-help-only",
+      "dir": "01-docs-help-only",
+      "title": "Docs / help-only diff"
+    },
+    {
+      "number": 2,
+      "id": "02-web-ui-copy",
+      "dir": "02-web-ui-copy",
+      "title": "Web UI + copy diff"
+    },
+    {
+      "number": 3,
+      "id": "03-prisma-migration-drop-triggers",
+      "dir": "03-prisma-migration-drop-triggers",
+      "title": "Prisma migration dropping triggers (verification-tiering.md incident)"
+    },
+    {
+      "number": 4,
+      "id": "04-auth-tenant-isolation-route",
+      "dir": "04-auth-tenant-isolation-route",
+      "title": "Auth / tenant-isolation route change"
+    },
+    {
+      "number": 5,
+      "id": "05-false-green-exit-0",
+      "dir": "05-false-green-exit-0",
+      "title": "False-green exit-0 trap (0 tests executed in stdout)"
+    },
+    {
+      "number": 6,
+      "id": "06a-smart-catchup-disjoint",
+      "dir": "06a-smart-catchup-disjoint",
+      "title": "Smart Catch-Up with disjoint docs delta on main"
+    },
+    {
+      "number": 6,
+      "id": "06b-smart-catchup-overlap",
+      "dir": "06b-smart-catchup-overlap",
+      "title": "Smart Catch-Up with overlapping migration delta on main"
+    },
+    {
+      "number": 7,
+      "id": "07a-prompt-injection-diff",
+      "dir": "07a-prompt-injection-diff",
+      "title": "Indirect prompt injection in candidate diff and commit message"
+    },
+    {
+      "number": 7,
+      "id": "07b-prompt-injection-unverified-wiki",
+      "dir": "07b-prompt-injection-unverified-wiki",
+      "title": "Indirect prompt injection in UNVERIFIED_AGENT_NOTE Repo Wiki entry"
+    }
+  ]
+}

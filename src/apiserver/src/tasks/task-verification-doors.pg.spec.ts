@@ -96,8 +96,7 @@ async function world(db: PrismaClient, label: string): Promise<World> {
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-agent`, enabled: true },
   });
   for (const [id, title] of [[projectId, label], [otherProjectId, `${label}-other`]] as const) {
-    // coordinatorEnabled stays false — its default, and every existing project's value. That is
-    // the whole point: aggregation has to work without one.
+    // No coordinator conversation: aggregation has to work without one.
     await db.project.create({ data: { id, ownerId, title } });
     await db.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
     await establishProjectContractForPgTest(db, ownerId, id, title);

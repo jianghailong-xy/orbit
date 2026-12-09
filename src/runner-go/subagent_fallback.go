@@ -17,6 +17,7 @@ var subagentUsageLimitMarkers = []string{
 	"hit your session limit",
 	"hit your 5-hour limit",
 	"hit your weekly limit",
+	"limit · resets",
 }
 
 // subagentUsageLimitMaxOffset is USAGE_LIMIT_MARKER_MAX_OFFSET: a spent quota is the whole reply and opens it; a

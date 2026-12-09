@@ -115,7 +115,6 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       id: projectId, ownerId, title: label,
       // No Coordinator on this Project, which is what puts these presses through `execute` rather
       // than through the Coordinator — the doors this unit is about.
-      coordinatorEnabled: false,
     },
   });
   await db.task.create({

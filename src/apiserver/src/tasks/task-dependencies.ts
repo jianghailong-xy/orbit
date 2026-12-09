@@ -380,7 +380,7 @@ export function dependenciesSatisfiedSql(
   // `ignoreLanding` answers a DIFFERENT question — "would this task be ready if landing were not
   // required" — and it exists for exactly one reader: the run queue, which subtracts the two to say
   // how many tasks are held up by nothing but a landing (§7.2 V6). It is never the dispatch gate.
-  const landed = ignoreLanding ? 'TRUE' : prerequisiteLandedSql('chain_task');
+  const landed = ignoreLanding ? 'TRUE' : prerequisiteLandedSql('chain_task', 'dep');
   return prerequisiteChainsSql(alias, verificationEpochOpenSql('chain_task', alias), landed);
 }
 
@@ -566,23 +566,45 @@ export function everyPrerequisiteDoneOrRetiredSql(alias = 't'): string {
  * whether the platform has a job queued is a different fact from whether the work is THERE, and
  * keeping the job table out is what lets this ship before the queue that fills it does.
  */
-export function prerequisiteLandedSql(alias = 'chain_task'): string {
-  return `(${deliveredNothingOfItsOwnSql(alias)} OR ${prerequisiteLandedOtherwiseSql(alias)})`;
+export function prerequisiteLandedSql(alias = 'chain_task', edgeAlias?: string): string {
+  return `(${deliveredNothingOfItsOwnSql(alias)} OR ${prerequisiteLandedOtherwiseSql(alias, edgeAlias)})`;
 }
 
 /**
  * `prerequisiteLandedSql` without its §12.15 P-M1 disjunct: cases 1–3 above, which say the prerequisite has
  * no landing to wait for whatever its DONE measured. Spelled apart so a prediction can tell a dependent
  * that J9 releases anyway from one that only the P-M1 fact releases (`landing-regression-repair.ts`).
+ *
+ * When `edgeAlias` names the `task_dependency` row, `wait_for_upstream = true` narrows receipt matching
+ * to `upstream_ref` (`main`) only and holds even before `integration_started_at` is stamped whenever a
+ * primary `project_codebase` exists (agent-first-landing.md §5.1). `wait_for_upstream = false` (and
+ * callers without an edge alias) accept receipts on `integration_ref` (`refs/heads/project/<slug>`) or
+ * `upstream_ref`.
  */
-export function prerequisiteLandedOtherwiseSql(alias = 'chain_task'): string {
+export function prerequisiteLandedOtherwiseSql(alias = 'chain_task', edgeAlias?: string): string {
   const results = LANDED_RESULTS.map((result) => `'${result}'`).join(', ');
+  const waitForUpstreamSql = edgeAlias ? `COALESCE(${edgeAlias}."wait_for_upstream", false)` : null;
+  const lineActiveSql = waitForUpstreamSql
+    ? `(landing_line."integration_started_at" IS NOT NULL OR ${waitForUpstreamSql})`
+    : `landing_line."integration_started_at" IS NOT NULL`;
+  const targetBranchMatchSql = waitForUpstreamSql
+    ? `(
+                  landing_receipt."target_branch" = ${branchNameSql('receipt_line."upstream_ref"')}
+                  OR (
+                    NOT ${waitForUpstreamSql}
+                    AND landing_receipt."target_branch" = ${branchNameSql('receipt_line."integration_ref"')}
+                  )
+                )`
+    : `landing_receipt."target_branch" IN (
+                  ${branchNameSql('receipt_line."integration_ref"')},
+                  ${branchNameSql('receipt_line."upstream_ref"')}
+                )`;
   return `(
       (NOT EXISTS (
         SELECT 1 FROM "project_codebase" landing_line
          WHERE landing_line."project_id" = ${alias}."project_id"
            AND landing_line."slot" = 'primary'
-           AND landing_line."integration_started_at" IS NOT NULL
+           AND ${lineActiveSql}
       ) AND (${alias}."project_id" IS NULL OR NOT ${workStillMovingSql(alias)}))
       OR NOT EXISTS (
         SELECT 1 FROM "session" landing_work
@@ -606,10 +628,7 @@ export function prerequisiteLandedOtherwiseSql(alias = 'chain_task'): string {
            AND receipt_line."slot" = 'primary'
          WHERE landing_receipt."task_id" = ${alias}."id"
            AND landing_receipt."result" IN (${results})
-           AND landing_receipt."target_branch" IN (
-                 ${branchNameSql('receipt_line."integration_ref"')},
-                 ${branchNameSql('receipt_line."upstream_ref"')}
-               )
+           AND ${targetBranchMatchSql}
       )
     )`;
 }
@@ -618,6 +637,12 @@ export function prerequisiteLandedOtherwiseSql(alias = 'chain_task'): string {
 export interface PrerequisiteLandingFacts extends DeliveredNothingFacts {
   /** Whether a work session of it has not finished (`workStillMovingSql`). Absent reads as settled. */
   workStillMoving?: boolean;
+  /**
+   * Edge-level strictness (`task_dependency.wait_for_upstream`, agent-first-landing.md §5.1).
+   * When false or absent, accepts receipts on `integrationRef` (`refs/heads/project/<slug>`) or
+   * `upstreamRef`. When true, requires a receipt on `upstreamRef` (`main`).
+   */
+  waitForUpstream?: boolean;
   projectId: string | null;
   /** The project's primary binding, or null when it has none. */
   codebase: {
@@ -641,14 +666,17 @@ export interface PrerequisiteLandingFacts extends DeliveredNothingFacts {
  */
 export function prerequisiteLanded(facts: PrerequisiteLandingFacts): boolean {
   if (deliveredNothingOfItsOwn(facts)) return true;
-  if (!facts.codebase?.integrationStartedAt && (facts.projectId === null || !facts.workStillMoving)) return true;
+  const waitForUpstream = facts.waitForUpstream === true;
+  const lineActive = facts.codebase !== null && (facts.codebase.integrationStartedAt !== null || waitForUpstream);
+  if (!lineActive && (facts.projectId === null || !facts.workStillMoving)) return true;
   if (facts.projectId === null) return true;
   if (facts.work?.isolationStatus !== 'worktree' || !facts.work.branch) return true;
   if (!workOnProjectRepository(facts.work.repoUrl, facts.codebase)) return true;
   // Reached with no binding only for work still moving in a project with no line: no receipt can be
   // on a line that does not exist, as the SQL's join on the binding says.
   if (!facts.codebase) return false;
-  return taskLanding(facts.receipts, landingBranchesFor(facts.codebase)) !== 'NOT_KNOWN';
+  const landing = taskLanding(facts.receipts, landingBranchesFor(facts.codebase));
+  return waitForUpstream ? landing === 'ON_UPSTREAM' : landing !== 'NOT_KNOWN';
 }
 
 /**

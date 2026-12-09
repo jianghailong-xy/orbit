@@ -254,22 +254,22 @@ final class StartCardSystemTests: XCTestCase {
 
     private func draft(line: IntegrationLine = .projectBranch, upstream: String? = "main", delivery: DeliveryMode? = nil,
                        landing: String = "", merge: String = "", count: Int = 3) -> StartSettingsDraft {
-        StartSettingsDraft(line: line, upstream: upstream, automatic: true, maxConcurrentTasks: count,
+        StartSettingsDraft(line: line, upstream: upstream, maxConcurrentTasks: count,
                            mergeCheckCommand: merge, deliveryMode: delivery, landingCheckCommand: landing)
     }
 
     func testAProjectBranchRequestDrawsTheBoardsRowsInOrder() {
         let rows = StartProject.settingRows(draft())
-        XCTAssertEqual(rows.map(\.name), ["Tasks land on", "Main branch", "Landing check", "Merge check", "At most"])
-        XCTAssertEqual(rows.map(\.value), ["A project branch", "main", "Uses merge check", "None", "3 tasks at a time"])
+        XCTAssertEqual(rows.map(\.name), ["Tasks land on", "Main branch", "At most"])
+        XCTAssertEqual(rows.map(\.value), ["A project branch", "main", "3 tasks at a time"])
         let set = StartProject.settingRows(draft(landing: "  make fast ", merge: "bash scripts/merge-check.sh", count: 1))
-        XCTAssertEqual(set.map(\.value), ["A project branch", "main", "Set", "Set", "1 task at a time"])
+        XCTAssertEqual(set.map(\.value), ["A project branch", "main", "1 task at a time"])
     }
 
-    func testDeliveryIsARowOnlyOnAMainLineWhereTheLandingCheckIsNotUsed() {
+    func testDeliveryIsARowOnlyOnAMainLine() {
         let main = StartProject.settingRows(draft(line: .main, upstream: "trunk", delivery: .platform))
-        XCTAssertEqual(main.map(\.key), [.line, .delivery, .mainBranch, .landingCheck, .mergeCheck, .atMost])
-        XCTAssertEqual(main.map(\.value), ["Directly into trunk", "Orbit lands it", "trunk", "Not used", "None",
+        XCTAssertEqual(main.map(\.key), [.line, .delivery, .mainBranch, .atMost])
+        XCTAssertEqual(main.map(\.value), ["Directly into trunk", "Orbit lands it", "trunk",
                                             "3 tasks at a time"])
         XCTAssertEqual(StartProject.settingRows(draft(line: .main, delivery: .agentPush))[1].value, "The agent pushes it")
         // On a project branch the choice is not offered, so there is no row for it.
@@ -280,13 +280,13 @@ final class StartCardSystemTests: XCTestCase {
 
     func testAProjectWithNoRepositoryHasNoMainBranchRow() {
         XCTAssertEqual(StartProject.settingRows(draft(upstream: nil)).map(\.key),
-                       [.line, .landingCheck, .mergeCheck, .atMost])
+                       [.line, .atMost])
     }
 
-    /// Ruling D1: a request with no line draws its one sentence in place of the line and its checks.
-    func testARequestWithNoLineKeepsOnlyTheMergeCheckAndAtMost() {
+    /// Ruling D1: a request with no line draws its one sentence in place of the line.
+    func testARequestWithNoLineKeepsOnlyAtMost() {
         var pending = draft(delivery: .platform)
         pending.linePending = true
-        XCTAssertEqual(StartProject.settingRows(pending).map(\.key), [.mergeCheck, .atMost])
+        XCTAssertEqual(StartProject.settingRows(pending).map(\.key), [.atMost])
     }
 }

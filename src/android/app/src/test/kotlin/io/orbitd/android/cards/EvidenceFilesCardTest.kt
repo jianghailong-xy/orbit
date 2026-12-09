@@ -864,7 +864,9 @@ class EvidenceFilesCardTest {
         server.citations = EvidenceFilesServer.TOOL_CITATION
         server.decided = receipt(""", "citesFiles":false""")
         openCard()
-        await { exists(hasText("Firefox is missing.", substring = true), unmerged = true) }
+        await { exists(hasTestTag(receiptKey)) }
+        assertTrue(exists(hasText("Show the reason"), unmerged = true))
+        assertFalse(exists(hasText("Firefox is missing.", substring = true), unmerged = true))
         assertFalse(exists(hasTestTag("$receiptKey:files")))
         assertEquals(emptyList<String>(), olderReads())
         assertEquals(emptyList<String>(), server.attachmentReads())
@@ -874,7 +876,8 @@ class EvidenceFilesCardTest {
         server.citations = EvidenceFilesServer.TOOL_CITATION
         server.decided = receipt("")
         openCard()
-        await { exists(hasText("Firefox is missing.", substring = true), unmerged = true) }
+        await { exists(hasTestTag(receiptKey)) }
+        assertTrue(exists(hasText("Show the reason"), unmerged = true))
         assertFalse(exists(hasTestTag("$receiptKey:files")))
         assertEquals(emptyList<String>(), olderReads())
     }

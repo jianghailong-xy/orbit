@@ -139,6 +139,12 @@ export const COORDINATOR_WAKE_EVENTS = [
    * told, whether or not it finished the project (`project-merged.producer.ts`).
    */
   'PROJECT_MERGED_INTO_UPSTREAM',
+  /**
+   * Staged code tasks have settled with unlanded commits and no live `ProjectLandingCandidate` covers
+   * them (agent-first-landing.md §5.1). Deduped by `(projectId, stagedDigest)` so the coordinator
+   * wakes to decide whether to wait for parallel siblings or call `landing_submit_candidate`.
+   */
+  'LANDING_WORK_READY',
 ] as const;
 
 export type CoordinatorWakeEvent = (typeof COORDINATOR_WAKE_EVENTS)[number];
@@ -979,6 +985,57 @@ export function projectSettledUnmergedFact(
       taskCount: work.length,
       commits,
       tasks: work.map((entry) => ({ taskId: entry.taskId, title: entry.title, sha: entry.sha })),
+    },
+  };
+}
+
+/** One staged code task whose commits are ready to be submitted in a `ProjectLandingCandidate`. */
+export interface StagedLandingTask {
+  taskId: string;
+  title: string;
+  sha: string;
+  targetRef?: string;
+}
+
+/**
+ * §2's digest for `LANDING_WORK_READY`: sha256 over the sorted `(taskId, sha)` pairs, and nothing
+ * else — so retitling a task does not re-wake the coordinator, while a newly staged task or commit
+ * moves the digest (agent-first-landing.md §5.1).
+ */
+export function landingWorkReadyVersion(tasks: readonly StagedLandingTask[]): string {
+  const pairs = tasks
+    .map((entry): [string, string] => [entry.taskId, entry.sha])
+    .sort((left, right) => compare(left[0], right[0]) || compare(left[1], right[1]));
+  return createHash('sha256').update(canonicalJson(pairs)).digest('hex');
+}
+
+/**
+ * `LANDING_WORK_READY` — staged code tasks have settled with commits not yet covered by any live
+ * `ProjectLandingCandidate` (agent-first-landing.md §5.1).
+ *
+ * `null` when there are no unlanded staged tasks to consider.
+ */
+export function landingWorkReadyFact(
+  projectId: string,
+  staged: readonly StagedLandingTask[],
+): WakeFact | null {
+  if (staged.length === 0) return null;
+  const commits = [...new Set(staged.map((entry) => entry.sha))].sort();
+  return {
+    event: 'LANDING_WORK_READY',
+    projectId,
+    subjectType: 'PROJECT',
+    subjectId: projectId,
+    subjectVersion: landingWorkReadyVersion(staged),
+    detail: {
+      taskCount: staged.length,
+      commits,
+      tasks: staged.map((entry) => ({
+        taskId: entry.taskId,
+        title: entry.title,
+        sha: entry.sha,
+        ...(entry.targetRef ? { targetRef: entry.targetRef } : {}),
+      })),
     },
   };
 }

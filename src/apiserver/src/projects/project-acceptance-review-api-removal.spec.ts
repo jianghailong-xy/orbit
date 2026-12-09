@@ -50,7 +50,9 @@ test('no route path on either project controller still addresses acceptance judg
       // (a card the owner answers) and reads no acceptance epoch.
       assert.doesNotMatch(routePath, /reopen(?!-requests$)/,
         `${controller.name}.${name} still serves ${routePath}`);
-      assert.doesNotMatch(routePath, /verdict/,
+      // `policy-gate/verdict` is Agent-First Landing Turn 2 (`JUDGING`) on a candidate, not the
+      // removed 0229 project acceptance-run verdict.
+      assert.doesNotMatch(routePath, /(?<!policy-gate\/)verdict/,
         `${controller.name}.${name} still serves ${routePath}`);
     }
   }

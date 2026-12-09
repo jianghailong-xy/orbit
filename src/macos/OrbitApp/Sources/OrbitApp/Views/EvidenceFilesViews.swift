@@ -27,13 +27,13 @@ struct EvidenceFilesTarget: Identifiable {
 }
 
 private struct OpenEvidenceFilesKey: EnvironmentKey {
-    static let defaultValue: (EvidenceFilesTarget) -> Void = { _ in }
+    static let defaultValue = EquatableAction<EvidenceFilesTarget>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
     /// Opens the Evidence files page. Hosted by the console and by the review sheet, the way a receipt's
     /// sheet is: a recycled transcript row cannot dismiss it.
-    var openEvidenceFiles: (EvidenceFilesTarget) -> Void {
+    var openEvidenceFiles: EquatableAction<EvidenceFilesTarget> {
         get { self[OpenEvidenceFilesKey.self] }
         set { self[OpenEvidenceFilesKey.self] = newValue }
     }

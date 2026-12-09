@@ -309,7 +309,7 @@ take makes the schedule wait 7.5 minutes, or less once a newer measurement comes
 
 The sweep keeps the checkout of a session at work or with a warm engine. The daemon also pauses new claims and
 reclaimed turns while free space is below its reserve for runner state (1 GiB on the default 20 GiB volume). An engine stays warm for up to four hours after its turn. Up to Max Concurrent engines are
-at work or warm at once (on the runner's page; `runner.maxConcurrent` in `profile.json` starts it at 2), and a new
+at work or warm at once (on the runner's page; `runner.maxConcurrent` in `profile.json` starts it at 4), and a new
 session's checkout is made before its engine takes the place of the oldest warm one. So the volume has to hold:
 
 - the workspace: the repository's clone and its checkout;
@@ -321,7 +321,7 @@ in filesystem mode. In measured mode, exceeding the limit triggers `VOLUME_OVER_
 repository, whose session checkout
 is about 1.75 GiB (0.93 GiB with the paths it leaves out): an 8 GiB volume holding a 2.85 GiB workspace, with full
 checkouts and Max Concurrent 1, stayed under its limit, at 6.4 GiB at most. By the sum above, the default profile,
-20 GiB with Max Concurrent 2, holds a repository of that size: 2.85 + 3 × 1.75 GiB is about 8.1 GiB, before installs
+20 GiB with Max Concurrent 4, holds a repository of that size: 2.85 + 5 × 1.75 GiB is about 11.6 GiB, before installs
 and builds.
 
 **In measured mode, clones count at full size.** Where Docker's data root (`data-root` in `/etc/docker/daemon.json`) is on a filesystem

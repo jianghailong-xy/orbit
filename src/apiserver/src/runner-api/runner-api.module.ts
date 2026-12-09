@@ -1,6 +1,7 @@
 import { ProjectCriterionConfirmationModule } from '../projects/project-criterion-confirmation.module';
 import { RunnerCriterionConfirmationController } from './runner-criterion-confirmation.controller';
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ProjectsModule } from '../projects/projects.module';
 import { SessionsModule } from '../sessions/sessions.module';
@@ -23,6 +24,7 @@ import { RunnerEngineInstallController } from './runner-engine-install.controlle
 import { RunnerDeleteController } from './runner-delete.controller';
 import { RunnerProvidersController } from './runner-providers.controller';
 import { RunnerNotifyController } from './runner-notify.controller';
+import { RunnerModelTiersController } from './runner-model-tiers.controller';
 import { RunnerServiceTokensController } from './runner-service-tokens.controller';
 import { RunnerWatchesController } from './runner-watches.controller';
 import { RunnerOwnerRequestsController } from './runner-owner-requests.controller';
@@ -69,6 +71,7 @@ import { WatchesModule } from '../watches/watches.module';
 import { OwnerRequestsModule } from '../owner-requests/owner-requests.module';
 import { WikiModule } from '../wiki/wiki.module';
 import { RunnerWikiController } from './runner-wiki.controller';
+import { LandingMcpAllowlistGuard, LandingMcpAllowlistInterceptor } from './landing-mcp-allowlist.guard';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 
 @Module({
@@ -142,6 +145,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     RunnerDeleteController,
     RunnerProvidersController,
     RunnerNotifyController,
+    // A session's model_tier_add (runner-model-tiers.controller.ts).
+    RunnerModelTiersController,
     // What `file_list`, `file_fetch` and a folder's `file_upload` call (runner-files.controller.ts).
     RunnerFilesController,
     RunnerProjectsController,
@@ -202,6 +207,9 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     MainCheckoutService,
     // The project_create / session_create receipts (create-request-receipts.ts).
     CreateRequestReceipts,
+    // Agent-First Landing §9.2: server-side MCP allowlist for POLICY_GATE and LANDING_VERIFIER sessions.
+    LandingMcpAllowlistGuard,
+    { provide: APP_INTERCEPTOR, useClass: LandingMcpAllowlistInterceptor },
   ],
 })
 export class RunnerApiModule {}

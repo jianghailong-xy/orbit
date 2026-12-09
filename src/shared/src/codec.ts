@@ -65,6 +65,15 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
+  // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
+  'trialRowId',
+  // `model_tier.adjustment_event_id`, `model_tier_event.row_id` (`tierRowId`) and `undone_by_id` (2198): the newest
+  // applied change of a model tier table row, the row a history entry is about, and the administrator who undid it
+  // (docs/model-tier-adaptive-design.md §7.2). Addresses, never fences.
+  'adjustmentEventId',
+  'tierRowId',
+  'undoneById',
   // `account_health.last_session_id`, `account_health.trial_session_id` (1494): the session whose failure last wrote an
   // account's health, and the one run testing it now (docs/routing-account-health-design.md §6.2). Addresses the
   // owner surface links to, never fences.
@@ -170,6 +179,15 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // the attempt to the session and its record. Not a fence — a job's own claim is fenced by
   // `claimGeneration` and `claimLeaseOwner`.
   'landingId',
+  // Agent-First Landing Phase 1 (migration 2230): addresses across project_landing_candidate,
+  // project_landing_plan, and project_landing_plan_step, all encoded as public ids on the wire.
+  'candidateId',
+  'sourceTaskIds',
+  'catchUpFromId',
+  'policySessionId',
+  'verifierSessionId',
+  'reusedStepId',
+  'evidenceFileIds',
   // The pull request a landing or a session's Merge waits on or landed through (migration 1527).
   'pullRequestId',
   'mergePullRequestId',
@@ -189,12 +207,6 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // beside the event and names the user row exactly as ownerId/userId do.
   'signedById',
   'coordinatorSessionId',
-  // The coordinator conversation that last wrote a project's non-code mark (migration 0535): an address.
-  'nonCodeSetBySessionId',
-  // The coordinator conversation that last wrote a project's landing check with no card (migration 1310): an address.
-  'landingCheckSetBySessionId',
-  // The coordinator conversation that exempted a task from its project's landing check (migration 1350): an address.
-  'landingCheckExemptBySessionId',
   // The coordinator conversation that wrote a recorded landing-check change (migration 1390): an address.
   'writtenBySessionId',
   // The change an owner's revert put back (migration 1390): the id the history lists it under.
@@ -526,6 +538,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // switched the runner dispatch pause (`dispatch_pause`, migration 0442) or the runner link's cut-over
   // switch (`runner_link_switch`, migration 0446): a user, named the way `createdById` names one.
   'updatedById',
+  // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
+  'addedById',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',

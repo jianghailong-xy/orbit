@@ -25,9 +25,11 @@ import (
 // copy moved aside is removed at a later start (removeReplacedExecutables); until then an `orbit mcp`
 // a session started before the update may still be running it.
 
-// selfUpdateHandsOnJobs: the restart is a new process, which cannot take the jobs on as an exec can
-// (background_job_handoff.go), so the drain ends them as any runner stop does, each reporting its end.
-const selfUpdateHandsOnJobs = false
+// selfUpdateHandsOnJobs: the restart is a new process, which cannot reap the jobs as an exec's image can.
+// Each job runs under a keeper that leaves its exit code beside its record instead
+// (background_job_keeper_windows.go), so the drain hands the jobs on as on Unix, and the runner that
+// starts next adopts them (background_job_adopt_windows.go) and reports how they end.
+const selfUpdateHandsOnJobs = true
 
 // launcherRestartEnv is how orbit-launcher tells the runner it starts which exit code restarts it.
 const launcherRestartEnv = "ORBIT_LAUNCHER_RESTART_CODE"

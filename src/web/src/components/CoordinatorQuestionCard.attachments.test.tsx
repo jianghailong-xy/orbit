@@ -6,7 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CoordinatorQuestionCard,
+  linkQuestionFiles,
   questionAttachments,
+  questionFilesLead,
   type ProjectOpenItemRow,
 } from './CoordinatorQuestionCard';
 import { AttachmentResolverContext } from '../lib/attachmentResolver';
@@ -134,6 +136,68 @@ describe('the card with pictures', () => {
     const plain = row('Which one starts first?');
     const html = markup(<CoordinatorQuestionCard projectId={PROJECT_ID} row={plain} now={NOW} />);
     expect(html).not.toContain('coordinator-question-images');
+  });
+});
+
+describe('files the question links', () => {
+  it('turns a bare id into a link the card can open', () => {
+    expect(linkQuestionFiles(`报告第"v1 finding"节：orbit-attachment:${A}`)).toBe(
+      `报告第"v1 finding"节：[Attached file](orbit-attachment:${A})`,
+    );
+  });
+
+  it('names a flattened link by the file the question as asked linked', () => {
+    const asked = `See [the v1 report](orbit-attachment:${A} "sandbox-v1.md").`;
+    expect(linkQuestionFiles(asked, `见报告：orbit-attachment:${A}。`)).toBe(
+      `见报告：[sandbox-v1.md](orbit-attachment:${A})。`,
+    );
+  });
+
+  it('leaves a link that is still a link, and code, as they are', () => {
+    const shown = `[报告](orbit-attachment:${A}) and \`orbit-attachment:${B}\``;
+    expect(linkQuestionFiles(shown)).toBe(shown);
+  });
+
+  it('draws the file as a chip, not as its id', () => {
+    const html = markup(
+      <CoordinatorQuestionCard projectId={PROJECT_ID} row={row(`Section "v1 finding" of the report: orbit-attachment:${A}`)} now={NOW} />,
+    );
+    expect(html).toContain('chat-file');
+    expect(html).toContain('Attached file');
+    expect(html).not.toContain(`orbit-attachment:${A}`);
+  });
+});
+
+describe('the folded summary', () => {
+  it('names a bare id rather than showing it', () => {
+    expect(questionFilesLead(`报告第"v1 finding"节：orbit-attachment:${A}`)).toBe(
+      `报告第"v1 finding"节：Attached file`,
+    );
+  });
+
+  it('names a flattened link by the file the question as asked linked', () => {
+    const asked = `See [the v1 report](orbit-attachment:${A} "sandbox-v1.md").`;
+    expect(questionFilesLead(asked, `见报告：orbit-attachment:${A}。`)).toBe(`见报告：sandbox-v1.md。`);
+  });
+
+  it('reads a link that is still a link as its name, and leaves code alone', () => {
+    expect(questionFilesLead(`[报告](orbit-attachment:${A} "v1.md") and \`orbit-attachment:${B}\``)).toBe(
+      `v1.md and \`orbit-attachment:${B}\``,
+    );
+  });
+
+  it('shows the file’s name in the folded card, never the raw id', () => {
+    // The summary is the compact card's line; jsdom ships no matchMedia, so stub the narrow reading.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    const html = markup(
+      <CoordinatorQuestionCard projectId={PROJECT_ID} row={row(`Section "v1 finding" of the report: orbit-attachment:${A}`)} now={NOW} />,
+    );
+    vi.unstubAllGlobals();
+    const summary = html.match(/review-card-summary">([\s\S]*?)<\/span>/)?.[1] ?? '';
+    expect(summary).toContain('Attached file');
+    expect(summary).not.toContain(`orbit-attachment:${A}`);
   });
 });
 

@@ -18,9 +18,8 @@ function ask(project: Record<string, unknown> | null) {
   );
 }
 
-const started = (permissionMode: string | null, accountDefault: string | null, coordinatorEnabled = true) => ({
+const started = (permissionMode: string | null, accountDefault: string | null) => ({
   startedAt: new Date(),
-  coordinatorEnabled,
   coordinatorSession: { permissionMode, engine: 'claude' },
   owner: { preferences: accountDefault ? { defaultPermissionMode: accountDefault } : {} },
 });
@@ -52,8 +51,7 @@ test('Automatic asks a person when the coordinator cannot start work in Auto', a
   }
 });
 
-test('the start card answers for any coordinator, and Automatic off is asked as before', async () => {
+test('the start card answers for any coordinator', async () => {
   assert.equal(await ask({ ...started('plan', null), startedAt: null }), START_CARD_REVIEWS_MESSAGE);
-  assert.equal(await ask(started('auto', null, false)), null);
   assert.equal(await ask(null), null);
 });

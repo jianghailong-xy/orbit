@@ -114,7 +114,7 @@ const LIVE_START_ROW = {
   question: null, facts: null,
   startRequest: {
     settings: {
-      line: 'PROJECT_BRANCH', projectBranchName: `refs/heads/project/${CARD_IDS.liveStartProject}`, automatic: true,
+      line: 'PROJECT_BRANCH', projectBranchName: `refs/heads/project/${CARD_IDS.liveStartProject}`,
       maxConcurrentTasks: 3, mergeCheckCommand: 'npm run build -w @orbit/web',
     },
     why: 'The notes for the overlays and the pickers both build on the shared examples page, so one branch checks them together before anything reaches main; the README links land last.',

@@ -93,6 +93,7 @@ import {
   overCapacityPassPendingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
 } from '../common/session-tree-sql';
@@ -129,6 +130,7 @@ import { openingTurnId } from '../sessions/orbit-authored-turn';
 import { chatFiledItsOpening } from '../sessions/chat-opening';
 import {
   runAccessLevel,
+  runTrigger,
   scheduleRunAgentFields,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
@@ -336,7 +338,7 @@ export class QueueService {
         const move = canMove && accountBeforeDispatch(slug, {
           account: session[ACCOUNT_CHOICE[slug]],
           pinned: session[ACCOUNT_PINNED[slug]],
-        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now);
+        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now, session.model);
         // Off a Default its owner removed from Orbit the move is to Automatic's pick even when that is
         // paused too — every account left is — and the session waits for it.
         if (move && !runnerAccountPausedUntil(runner.accountPauses, slug, move.to, now)) until = null;
@@ -438,6 +440,7 @@ export class QueueService {
     const supportsDsh = (runner.supportedProviders?.includes(AgentProvider.DSH) ?? false) && !runner.dshUnavailable;
     // Cursor CLI: the route keeps it in the request's declaration only when the runner's persisted
     // heartbeat declares it too (RunnerApiController.claim); the statement below asks the heartbeat again.
+    const supportsGrok = runner.supportedProviders?.includes(AgentProvider.GROK) ?? false;
     const supportsCursor = runner.supportedProviders?.includes(AgentProvider.CURSOR) ?? false;
     const paused = await this.pausedPendingSessions(runner.id, runner.dshUnavailable);
     // Atomically claim one PENDING session assigned to this runner. The runner id
@@ -471,7 +474,7 @@ export class QueueService {
         // One more (migration 0414) says this claim reads the session's recorded engine: without it
         // the database refuses to let a transaction claim a session that has one, which is what keeps an
         // older replica — which would derive the engine from the slug — off them (§5.2).
-        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
+        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_grok', ${supportsGrok ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
         // Asked again here, after the waits for a connection and for the lock above (up to 20s
         // under a busy pool): the runner may have hung up during them.
         if (hungUp?.aborted) return [];
@@ -505,8 +508,8 @@ export class QueueService {
         const runnerId = Prisma.sql`${runner.id}::uuid`;
         const scopedClaim = runner.onlySessionIds !== undefined;
         // `overflow` is Run now's claim (sessions/run-now.ts): of the sessions holding a pass for a queued message,
-        // one the three slot gates hold back, while the runner stays under max_concurrent + burst_concurrent. Every
-        // other condition below is the same for both, so nothing but the slot gates is lifted.
+        // one the three slot gates hold back. Every other condition below is the same for both, so nothing but the slot
+        // gates is lifted.
         const claimOne = (overflow: boolean) => tx.$queryRaw<Array<{
           id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
         }>>(Prisma.sql`
@@ -613,7 +616,7 @@ export class QueueService {
             AND (
               (s."engine" IS NOT NULL AND (
                 (s.provider = s."engine" AND (
-                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor')
+                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
                   OR (s."provider_builtin" AND s.provider = 'kimi')
                 ))
                 OR (s."engine" = 'dsh' AND s.provider = 'dsh' AND s."provider_builtin")
@@ -628,9 +631,10 @@ export class QueueService {
                         -- Claude Code also runs an OpenAI or OpenAI-compatible key, through /api/gw/anthropic, with the
                         -- deployment flag on.
                         WHEN 'claude' THEN CASE WHEN ${anthropicGatewayEnabled()}
-                          THEN ARRAY['claude', 'dsh', 'codex', 'kimi'] ELSE ARRAY['claude', 'dsh'] END
+                          THEN ARRAY['claude', 'dsh', 'codex', 'kimi', 'grok'] ELSE ARRAY['claude', 'dsh'] END
                         WHEN 'dsh' THEN ARRAY['claude', 'dsh']
-                        WHEN 'opencode' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh']
+                        WHEN 'codex' THEN ARRAY['codex', 'grok']
+                        WHEN 'opencode' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'grok']
                         ELSE ARRAY[s."engine"]
                       END)
                       AND ${usableProviderSql('mp', Prisma.raw('s.owner_id'))}
@@ -651,7 +655,7 @@ export class QueueService {
                 ))
               ))
               OR (s."engine" IS NULL AND (
-                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor')
+                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
                 OR (s."provider_builtin" AND s.provider IN ('kimi', 'dsh'))
                 OR (NOT s."provider_builtin" AND (
                   EXISTS (
@@ -698,6 +702,14 @@ export class QueueService {
                 SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
                   AND r."capabilities_reported_at" IS NOT NULL
                   AND 'provider:cursor' = ANY(r.capabilities)
+              ))
+            )
+            AND (
+              COALESCE(s."engine", s.provider, 'claude') <> 'grok'
+              OR (${supportsGrok} AND EXISTS (
+                SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
+                  AND r."capabilities_reported_at" IS NOT NULL
+                  AND 'provider:grok' = ANY(r.capabilities)
               ))
             )
             -- An Ask (migration 0850) only to a runner whose heartbeat declares help-ask/v1: one that does not would
@@ -765,7 +777,7 @@ export class QueueService {
               -- against (runnerBackgroundHeldSessions): counted by turns alone, a runner whose jobs and
               -- turns fill it was handed a claim it could not start, and the row read RUNNING, "Getting
               -- the session ready", until a turn ended, instead of queued behind a full runner.
-              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)}
+              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)} + ${runnerSubagentSlots(runnerId)}
                 < (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${runnerId})
               -- Batch-run cap, independent of the runner cap above: a closed set the user
               -- dispatched together, with the cap they chose for it.
@@ -782,18 +794,15 @@ export class QueueService {
                 OR ${treeActiveTurns('s')} < ${treeCeiling(runnerId)}
               )
             ))
-            -- Run now (decisions C, D, F): a session whose queued message its owner passed is taken past the three caps
-            -- above, while the runner's turns plus the slots its background jobs hold — what the runner admits against —
-            -- stay under its limit plus its Extra sessions on demand. Only for a runner whose process declares it admits
-            -- such a turn: an older one would refuse it past its own max, or evict nothing and run it anyway.
+            -- Run now (decisions D, F): a session whose queued message its owner passed is taken past the three caps
+            -- above, with no ceiling over the runner's limit. Only for a runner whose process declares it admits such a
+            -- turn: an older one would refuse it past its own max, or evict nothing and run it anyway.
             AND (NOT ${overflow}::boolean OR (
               NOT ${scopedClaim}::boolean
               AND ${overCapacityPassPendingSql('s')}
               AND EXISTS (
                 SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
                   AND ${OVER_CAPACITY_V1} = ANY(r.capabilities)
-                  AND ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)}
-                      < r."max_concurrent" + r."burst_concurrent"
               )
             ))
             -- A message may be queued behind a merge/commit still executing on this
@@ -922,6 +931,7 @@ export class QueueService {
     assignedRunnerId: string | null;
     provider: string | null;
     providerBuiltin: boolean;
+    model?: string | null;
     codexAccount: string | null;
     codexAccountPinned: boolean;
     claudeAccount: string | null;
@@ -960,6 +970,7 @@ export class QueueService {
       // An account that account health takes out is left as a paused one is (§7.6), unless this run is its trial.
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
+      session.model,
     );
     if (!move || (!move.defaultRemoved && !(runner.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[engine]))) {
       return accounts;
@@ -990,7 +1001,7 @@ export class QueueService {
         // approval a human already answered into one this session never has to ask again.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
-        scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+        scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
             codeless: true,
@@ -1294,10 +1305,10 @@ export class QueueService {
         : await this.sourceBinding(session.sourceCodebaseId),
     );
     // The mode as asked, but for the substitutions that are not predictions: a scheduled run on Claude Code runs in
-    // Auto, and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
+    // Auto (one its schedule's condition started in Default), and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
     // whose catalogue row lists no Auto is handed Auto all the same: its engine says what it settles on, and the runner
     // corrects it when it settles lower (claim-permission-mode.ts). Each substitution is logged and recorded.
-    const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(session.scheduleRun), session.assignedRunner?.runsAsRoot);
+    const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(session.scheduleRun), session.assignedRunner?.runsAsRoot, runTrigger(session.scheduleRun));
     const handedPermissionMode = claimedMode.mode;
     if (claimedMode.substitution) {
       this.logger.log(claimPermissionModeLogLine({
@@ -1417,6 +1428,7 @@ export class QueueService {
           provider,
           workspace?.permissionRules ?? [],
           session.assignedRunner?.capabilities,
+          runTrigger(session.scheduleRun),
         ),
         disallowedTools: scheduleRunDisallowedTools(
           (workspace?.disallowedTools as string[] | null) ?? [],
@@ -1424,7 +1436,7 @@ export class QueueService {
           provider,
         ),
         // A CHECK_ONLY run's Plan runs Codex in its read-only sandbox (design §6.2); absent for every other session.
-        ...scheduleRunAgentFields(runAccessLevel(session.scheduleRun)),
+        ...scheduleRunAgentFields(runAccessLevel(session.scheduleRun), runTrigger(session.scheduleRun)),
         // Normalized above, where it is recorded as the session's actual mode.
         permissionMode: handedPermissionMode,
         // Whether the fast lane is actually on. Policed HERE rather than where it was picked,

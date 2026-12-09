@@ -40,7 +40,7 @@ Usage:
   orbit project ensure-coordinator PROJECT_ID [--json]
   orbit project send PROJECT_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--expect-reply [--reply-options JSON] [--reply-within-seconds N]] [--json]
   orbit project resolve-blocker PROJECT_ID --blocker-id ID --reason TEXT [--json]
-  orbit project request-start PROJECT_ID [--line LINE] [--automatic[=BOOL]] --max-concurrent-tasks N --why TEXT [options]
+  orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]
   orbit project request-promotion PROJECT_ID --reason TEXT [--json]
   orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]
   orbit project request-reopen PROJECT_ID --why TEXT --planned-work TEXT [--json]
@@ -211,7 +211,7 @@ Options:
 	"request-start": `orbit project request-start — ask the account owner to start the project this session coordinates
 
 Usage:
-  orbit project request-start PROJECT_ID [--line PROJECT_BRANCH|MAIN] [--automatic[=BOOL]]
+  orbit project request-start PROJECT_ID [--line PROJECT_BRANCH|MAIN]
       --max-concurrent-tasks N --why TEXT [--project-branch-name REF] [--upstream-ref REF]
       [--merge-check-command CMD] [--merge-check-timeout-seconds N]
       [--landing-check-command CMD] [--landing-check-timeout-seconds N] [--json]
@@ -224,9 +224,9 @@ Orbit checks the plan first. A plan that is not ready is refused (START_REQUEST_
 is filed, with every reason listed at once and what to do about each: no criteria or no tasks, a
 criterion no task serves, a task whose assignee is not on a runner, a project branch asked for with
 no repository to hold it. A plan that is ready is filed and the command returns at once with the
-request's itemId and any warnings — tasks set to start by hand, Automatic on a project branch with no
+request's itemId and any warnings — tasks set to start by hand, a project branch with no
 merge check. The warnings are the coordinator's: the owner's card does not show them. The owner sees a
-"Start this project?" card with these settings as suggestions — Automatic on whatever is sent — and
+"Start this project?" card with these settings as suggestions and
 presses Start; the coordinator is told when the project starts.
 
 Asking again replaces the open request, and changing the plan before the start — tasks, dependencies
@@ -247,8 +247,6 @@ Options:
   --project-branch-name REF      with PROJECT_BRANCH: the branch as a full ref (refs/heads/...)
   --upstream-ref REF             the project's main branch as a full ref (refs/heads/...), suggested
                                  only when integration.lastMainBranch is null (see above)
-  --automatic[=BOOL]             whether the coordinator runs the project for the owner (default on;
-                                 --automatic=false to suggest it off, and say why in --why)
   --max-concurrent-tasks N       how many of its tasks may run at once, 1-100 (required)
   --merge-check-command CMD      the check run on the combined tree before anything lands
   --landing-check-command CMD      project landing check; empty falls back to merge check
@@ -466,9 +464,6 @@ Options:
   --delivery-mode PLATFORM|AGENT_PUSH
                                    how finished work reaches main: Orbit lands it, or the agents
                                    push it there themselves (a MAIN line only)
-  --non-code true|false            mark the project non-code (it then reads no landing), or clear
-                                   the mark; written as the account owner at a terminal
-  --non-code-reason <text>         why, in one short sentence (only with --non-code)
   --expected-config-revision N     only write if the project is still at that configRevision
   --json                           emit compact JSON
 
@@ -511,16 +506,8 @@ commits to the main branch themselves, and Orbit checks that they arrived. AGENT
 MAIN line — on a project branch, or a line not decided yet, it is refused unless the same update
 chooses --integration-line MAIN. Unlike the line it stays changeable once integration starts.
 
-The merge check — --merge-check-command, --merge-check-timeout-seconds — is the other half, and it
-is answered differently. It is the check run on the combined tree before a landing, and the session
-holding a failing one is often the one that knows what the command should be. So inside a session
-the change is a PROPOSAL: this command first puts the project, the check as it stands and the check
-you are asking for on a confirmation card and waits for the account owner, and the change takes
-effect only once they approve it. Nothing is written if they decline, and a second change is a
-second question — an approval covers the exact command and timeout it named, so an old card cannot
-carry a later edit. Typed at a terminal there is nobody to ask and the write goes straight through.
-Passing --merge-check-command with an empty value removes the check, and that too is a change the
-owner is asked about.
+Landing verification is governed by the project's landing policy (hard guardrails and review
+rubric) rather than legacy v1 merge-check confirmation cards.
 
 --expected-config-revision is a compare-and-swap. Pass the configRevision you read from
 'orbit project get' and the write commits only if the project is still at it; otherwise
@@ -987,7 +974,6 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	line := fs.String("line", "", "where finished tasks land: PROJECT_BRANCH or MAIN")
 	branch := fs.String("project-branch-name", "", "with PROJECT_BRANCH: the branch as a full ref")
 	upstream := fs.String("upstream-ref", "", "the project's main branch as a full ref, suggested")
-	automatic := fs.Bool("automatic", true, "whether the coordinator runs the project for the owner (default on)")
 	maxConcurrent := fs.Int("max-concurrent-tasks", 0, "how many of its tasks may run at once")
 	mergeCheck := fs.String("merge-check-command", "", "the check run on the combined tree")
 	landingCheck := fs.String("landing-check-command", "", "the project landing check (empty falls back to the merge check)")
@@ -1011,7 +997,6 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	}
 	fields := map[string]interface{}{
 		"line":               *line,
-		"automatic":          *automatic,
 		"maxConcurrentTasks": float64(*maxConcurrent),
 		"why":                *why,
 		"projectBranchName":  *branch,
@@ -1608,8 +1593,6 @@ func cliProjectUpdate(args []string, in io.Reader, out io.Writer) error {
 	fs.Int("landing-check-timeout-seconds", 0, "the landing check budget in seconds")
 	mergeCheckTimeoutSeconds := fs.Int("merge-check-timeout-seconds", 0, "that check's budget in seconds")
 	deliveryMode := fs.String("delivery-mode", "", "how finished work reaches main: PLATFORM or AGENT_PUSH")
-	nonCode := fs.String("non-code", "", "mark the project non-code (true) or clear the mark (false)")
-	nonCodeReason := fs.String("non-code-reason", "", "why the project is (or is no longer) non-code; only with --non-code")
 	expectedConfigRevision := fs.String("expected-config-revision", "", "only write if the project is still at this configRevision")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(rest); err != nil {
@@ -1710,22 +1693,6 @@ func cliProjectUpdate(args []string, in io.Reader, out io.Writer) error {
 	}
 	if len(integration) > 0 {
 		body["integration"] = integration
-	}
-	// The non-code mark: from a terminal there is no session, which the server reads as the owner.
-	if flagWasSet(fs, "non-code") {
-		switch *nonCode {
-		case "true":
-			body["nonCode"] = true
-		case "false":
-			body["nonCode"] = false
-		default:
-			return fmt.Errorf("--non-code must be true or false")
-		}
-		if flagWasSet(fs, "non-code-reason") {
-			body["nonCodeReason"] = *nonCodeReason
-		}
-	} else if flagWasSet(fs, "non-code-reason") {
-		return fmt.Errorf("--non-code-reason goes with --non-code")
 	}
 	// An update naming no field would be a request the server accepts and that changes nothing —
 	// which reads to the caller as "the edit went through". Refused here instead, and counted

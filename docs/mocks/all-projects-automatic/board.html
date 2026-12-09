@@ -1,0 +1,477 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<!-- 2026-12-04 · 每个项目都是 Automatic：去掉开关后的界面 · 图板。
+     对应 docs/all-projects-automatic-design.md §4.2 的五个点 + §4.1 其余变的面。
+     英文是上线文案（全部取自 src/web、OrbitKit、Android 的现行常量），中文是说明。 -->
+<style>
+@font-face { font-family: "Inter"; src: url("file:///var/tmp/landing-mock-render/fonts/Inter.ttf"); font-weight: 100 900; }
+@font-face { font-family: "Noto Sans SC"; src: url("file:///var/tmp/landing-mock-render/fonts/NotoSansSC.ttf"); font-weight: 100 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("file:///var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf"); font-weight: 100 900; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 40px 48px 56px; background: #e6e6eb; color: #16161a; width: max-content;
+       font: 15px/1.55 "Inter", "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 28px; letter-spacing: -.02em; margin: 0 0 10px; }
+h2 { font-size: 19px; margin: 0 0 12px; letter-spacing: -.01em; }
+.b-lede { color: #4f4f58; margin: 0 0 18px; font-size: 15px; max-width: 1460px; line-height: 1.62; }
+.b-lede b { color: #16161a; }
+code { font: 13px "JetBrains Mono", monospace; background: rgba(0,0,0,.06); border-radius: 4px; padding: 0 4px; }
+section.b-part { padding: 34px 36px 40px; background: #e6e6eb; }
+.b-row { display: flex; gap: 34px; align-items: flex-start; flex-wrap: nowrap; }
+.b-col { flex: none; }
+.b-cap { margin-top: 12px; font-size: 13.5px; color: #4f4f58; line-height: 1.55; max-width: 440px; }
+.b-cap b { color: #16161a; }
+table.b-t { border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 12px; overflow: hidden; width: 1420px; }
+table.b-t th, table.b-t td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid #ececf0; }
+table.b-t th { background: #f4f4f7; font-size: 13px; color: #4f4f58; font-weight: 650; }
+table.b-t td.b-bad { color: #8f1d13; }
+table.b-t td.b-ok { color: #14428f; }
+table.b-t td s { color: #a0a0a8; }
+.b-note { font-size: 14px; color: #4f4f58; line-height: 1.62; margin-top: 14px; max-width: 1420px; }
+.b-note b { color: #16161a; }
+.tag { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 650; border-radius: 999px; padding: 2px 10px; margin-bottom: 10px; }
+.tag.now { background: #ffd9d4; color: #8f1d13; }
+.tag.rec { background: #d6e4ff; color: #14428f; }
+
+/* ── 手机框（借 needs-you-capsule 的 Pro Max 尺寸 440pt）── */
+.ph { width: 440px; position: relative; overflow: hidden; border-radius: 40px; font-family: "Inter", "Noto Sans SC", sans-serif;
+      box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 14px 34px rgba(0,0,0,.14); }
+.ph.dark { background: #000; color: #fff;
+  --l1: #fff; --l2: rgba(235,235,245,.6); --l3: rgba(235,235,245,.3); --sep: rgba(84,84,88,.65);
+  --card: #1C1C1E; --card2: #2C2C2E; --field: rgba(118,118,128,.24); --or: #FF9F0A; --blue: #0A84FF; }
+.ph.light { background: #F2F2F7; color: #000;
+  --l1: #000; --l2: rgba(60,60,67,.6); --l3: rgba(60,60,67,.3); --sep: rgba(60,60,67,.16);
+  --card: #fff; --card2: #fff; --field: rgba(118,118,128,.12); --or: #FF9500; --blue: #007AFF; }
+.ph .status { height: 54px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 44px 8px; color: var(--l1); }
+.ph .status .tm { font: 600 17px/1 "Inter"; }
+.ph .status .rt { display: flex; gap: 7px; align-items: center; }
+.ph .status .rt i { display: block; }
+.ph .body { padding: 8px 16px 28px; }
+.ph h3.hd { font-size: 13px; font-weight: 600; color: var(--l2); text-transform: uppercase; letter-spacing: .02em; margin: 14px 16px 6px; }
+.ph .subhd { font-size: 12.5px; color: var(--l3); margin: -3px 16px 8px; font-weight: 400; text-transform: none; }
+.ph .grp { background: var(--card); border-radius: 12px; overflow: hidden; }
+.ph .rowi { display: flex; align-items: center; gap: 10px; padding: 11px 16px; font-size: 16px; color: var(--l1); border-bottom: .5px solid var(--sep); }
+.ph .rowi:last-child { border-bottom: 0; }
+.ph .rowi .sp { flex: 1; }
+.ph .rowi .val { color: var(--l2); font-size: 15px; }
+.ph .hint { font-size: 13px; color: var(--l2); line-height: 1.5; padding: 0 16px 12px; margin-top: -4px; }
+.ph .hint.b { padding: 2px 16px 12px; margin-top: 0; }
+.ph .mono { font: 12.5px "JetBrains Mono", monospace; color: var(--l2); }
+.ph .warnline { font-size: 13px; color: var(--or); line-height: 1.5; padding: 0 16px 12px; }
+/* iOS 开关 */
+.sw { width: 51px; height: 31px; border-radius: 16px; background: #34C759; position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+             box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+.sw.off { background: var(--field); }
+.ph.android .sw { width: 42px; height: 24px; background: var(--blue); border-radius: 12px; }
+.ph.android .sw::after { width: 18px; height: 18px; top: 3px; right: 3px; }
+/* Android stepper */
+.step { display: flex; background: var(--field); border-radius: 8px; overflow: hidden; }
+.step span { width: 34px; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--blue); font-size: 17px; }
+.ph .sthead { display: flex; align-items: baseline; gap: 8px; padding: 4px 16px 10px; }
+.ph .sthead b { font-size: 16px; font-weight: 600; color: var(--l1); }
+.ph .sthead span { font-size: 12.5px; color: var(--l3); }
+/* 摘要条 */
+.sumrow { display: flex; gap: 10px; padding: 12px 16px; align-items: flex-start; background: var(--card); border-radius: 12px; margin-bottom: 10px; }
+.sumrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); margin-top: 7px; flex: none; }
+.sumrow .t1 { font-size: 15px; font-weight: 600; color: var(--l1); line-height: 1.35; }
+.sumrow .t2 { font-size: 13px; color: var(--l2); line-height: 1.4; margin-top: 2px; }
+/* macOS 标记 */
+.ostag { font-size: 12px; color: #6b6b72; margin-bottom: 8px; }
+
+/* ── Web 面板（仿 ProjectRunSettings / start card / promotion card）── */
+.wp { width: 560px; border-radius: 14px; padding: 22px 24px; font-family: "Inter", "Noto Sans SC", sans-serif;
+      box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 14px 34px rgba(0,0,0,.12); }
+.wp.light { background: #fff; color: #1f2329; --l1: #1f2329; --l2: #6b7280; --sep: #e7e8eb; --field: #f4f4f7; --blue: #2860e8;
+            --amber: #c96a12; --ambertile: #fdf3e3; }
+.wp.dark { background: #1c1c1e; color: #e8e8ed; --l1: #e8e8ed; --l2: rgba(235,235,245,.55); --sep: #38383d; --field: #2c2c2e;
+           --blue: #4f8cff; --amber: #f5a623; --ambertile: #33291a; }
+.wp .hd { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.wp .hd b { font-size: 17px; font-weight: 650; }
+.wp .hd span { font-size: 12.5px; color: var(--l2); }
+.wp .wsum { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; background: var(--field); border-radius: 10px; margin-bottom: 16px; }
+.wp .wsum .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); margin-top: 6px; flex: none; }
+.wp .wsum .t1 { font-size: 14.5px; font-weight: 600; color: var(--l1); line-height: 1.4; }
+.wp .wsum .t2 { font-size: 13px; color: var(--l2); margin-top: 1px; }
+.wp .gh { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--l2); margin: 16px 0 8px; }
+.wp .wrow { display: flex; gap: 18px; padding: 11px 0; border-top: 1px solid var(--sep); }
+.wp .wrow .lab { width: 128px; flex: none; font-size: 14px; color: var(--l1); padding-top: 3px; }
+.wp .wrow .body { flex: 1; font-size: 14px; color: var(--l1); }
+.wp .inline { display: flex; align-items: center; gap: 10px; }
+.wp .hintw { font-size: 13px; color: var(--l2); line-height: 1.5; margin-top: 8px; }
+.wp .num { width: 56px; height: 30px; border: 1px solid var(--sep); border-radius: 7px; display: flex; align-items: center; justify-content: center;
+           font-size: 14px; color: var(--l1); background: var(--card); }
+.wp .input { border: 1px solid var(--sep); border-radius: 7px; padding: 7px 10px; font: 13px "JetBrains Mono", monospace; color: var(--l1); }
+.wp .warnbox { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--amber); background: var(--ambertile); border-radius: 8px; padding: 8px 10px; }
+.wp .sw { transform: scale(.88); transform-origin: left center; }
+/* web start card */
+.wp .srow { padding: 13px 0; border-top: 1px solid var(--sep); }
+.wp .srow:first-child { border-top: 0; }
+.wp .shead { display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: var(--l1); }
+.wp .shead .val { color: var(--l2); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.wp .shint { font-size: 13px; color: var(--l2); line-height: 1.55; margin-top: 8px; }
+.wp .opens { font-size: 13px; color: var(--l2); line-height: 1.5; margin-top: 10px; display: flex; gap: 7px; align-items: flex-start; }
+.wp .comes { margin-top: 12px; }
+.wp .comes .ch { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
+.wp .comes ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--l1); line-height: 1.65; }
+.wp .comes .dt { color: var(--l2); }
+.wp .fnote { font-size: 12.5px; color: var(--l2); line-height: 1.55; margin-top: 16px; }
+.wp .sct { font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--l2); margin: 18px 0 4px; }
+.wp .proj { font-size: 16px; font-weight: 650; color: var(--l1); }
+.wp .meta { font-size: 13px; color: var(--l2); margin: 3px 0 14px; }
+/* web promotion card */
+.wp .prow { display: flex; gap: 14px; padding: 8px 0; border-top: 1px solid var(--sep); font-size: 14px; }
+.wp .prow .lab { width: 110px; flex: none; color: var(--l2); font-size: 13px; padding-top: 1px; }
+.wp .reason { font-size: 13.5px; line-height: 1.55; color: var(--l1); background: var(--ambertile); color: var(--amber); border-radius: 8px; padding: 9px 12px; margin: 12px 0 4px; }
+.wp .reason b { color: var(--l1); font-weight: 500; }
+.wp .linkb { font-size: 13.5px; color: var(--blue); margin-top: 6px; }
+.wp .btns { display: flex; gap: 10px; margin-top: 14px; }
+.wp .btn { height: 38px; padding: 0 18px; border-radius: 19px; display: flex; align-items: center; font-size: 14.5px; font-weight: 600; }
+.wp .btn.pri { background: var(--blue); color: #fff; }
+.wp .btn.sec { border: 1px solid var(--sep); color: var(--l1); }
+.wp .mhead { font-size: 16px; font-weight: 650; color: var(--l1); margin-bottom: 6px; }
+.wp .mline { font-size: 13.5px; color: var(--l2); line-height: 1.6; }
+.wp .mline code { background: transparent; color: var(--l2); padding: 0; }
+.wp .rev { font-size: 13px; color: var(--l2); border-top: 1px solid var(--sep); margin-top: 10px; padding-top: 10px; }
+/* 会话里的一行触发 */
+.chatline { width: 420px; }
+.chatline .from { font-size: 12.5px; color: #8a8f99; margin-bottom: 4px; }
+.chatline .from.dm { color: rgba(235,235,245,.45); }
+.chatline .bub { border-radius: 16px; padding: 10px 14px; font-size: 14.5px; line-height: 1.55; }
+.chatline.light .bub { background: #e9e9eb; color: #1c1c1e; }
+.chatline.dark .bub { background: #2C2C2E; color: #fff; }
+.chatline .bub b { font-weight: 600; }
+.chatline .bub code { background: transparent; color: inherit; opacity: .75; font-size: 13px; padding: 0; }
+</style>
+<body>
+
+<!-- ═══════════ 1 · 总览 ═══════════ -->
+<section class="b-part" id="part-1">
+<h1>每个项目都是 Automatic：开关从五个面消失后，各自变成什么样</h1>
+<p class="b-lede">设计 <code>docs/all-projects-automatic-design.md</code> §4.2 要求图板回答五个点。本板按 §4.1 的清单逐面画：今天（有开关）和改后（无开关），Web、iOS/macOS、Android，浅色和深色。Android 布局跟 iOS（设计 §4.2 末）。<br>
+<b>所有英文文案都是从三端现行常量里原样取的</b>（<code>projectStart.ts</code>、<code>RunSettings</code>、<code>StartProject</code>、<code>PromotionCards</code>），改后的文案在 §5 的表里逐句给出，三端共享（parity 测试读 web 的常量）。</p>
+<table class="b-t">
+<tr><th style="width:54px">点</th><th style="width:330px">§4.2 的问题</th><th style="width:440px">本板的答案</th><th>画在哪</th></tr>
+<tr><td>①</td><td>How it runs 的 Automatic 行删掉后，coordinator 说明文（hint）放哪</td><td class="b-ok">原地留一行 <b>Coordinator</b>，无开关，hint 原文不动（按 line / Delivery 分句照旧）</td><td>§2：三端设置页 before/after</td></tr>
+<tr><td>②</td><td>Web 和 Apple 摘要条的头条 "Automatic On / Off" 没了</td><td class="b-ok">灰行提升为头条：<b>A project branch · project/352x…</b>（MAIN 线 Directly into main，非代码 Not code），灰行留 "3 tasks at a time"</td><td>§3</td></tr>
+<tr><td>③</td><td>开始卡第一屏：什么给 "Comes to you" 盒子当头，脚注怎么说</td><td class="b-ok">开关行整个删掉；面板以今天的 On 句（automaticSays）开头；opens-a-coordinator 行保留；脚注改为 "These settings are the coordinator’s suggestion. You can change any of them later on the project page."</td><td>§4：三端开始卡 before/after</td></tr>
+<tr><td>④</td><td>琥珀色 merge-check 警告现在更多项目会看到，句子要重写</td><td class="b-ok">"No merge check: the branch merges into main with nothing run on the combined tree."（去掉 "with Automatic on,"；触发条件去掉 automatic 因子）</td><td>§5：三端警告行 before/after</td></tr>
+<tr><td>⑤</td><td>四句点名这个设置的话：merge 卡原因、receipt "under your Automatic setting"、"From Automatic"、服务端 "Automatic is on"</td><td class="b-ok">逐句替换，见 §6 的文案表（merge 卡 "…where no merge happens by itself"，receipt "by Orbit"，触发 "From Orbit"，服务端 "…— the merge check passed"）</td><td>§6：文案表 + merge 卡 / receipt / 触发渲染</td></tr>
+</table>
+<p class="b-note">§4.1 里其余变动的面在 §7：项目页 Open items 的开始行、会话页的建议行、开始回执的 settings line——它们的 "· Automatic on ·" 段整段删掉，行变短，不新造词。历史渲染器（旧 Started 卡的 "Automatic on" 小片、旧 review 的 "Automatic was switched off…"）保留，旧回合照旧渲染（§4.1 “Historical renderers” 行）。</p>
+</section>
+
+<!-- ═══════════ 2 · 点①：How it runs 的 Coordinator 行 ═══════════ -->
+<section class="b-part" id="part-2">
+<h2>① How it runs：Automatic 行变成 Coordinator 行（无开关），hint 原地不动</h2>
+<p class="b-lede">项目分支项目、merge check 已设的最满状态。今天：开关行 = 标签 + 开关 + On/Off + hint。改后：同一位置一行 <b>Coordinator</b>，没有控件，hint 原句不动——它是全页唯一说「coordinator 做什么、Delivery 怎么跳过主线卡」的地方（设计 §4.1 第一行“it must move”，本板让它不 move，只换行头）。MAIN 线的 hint 变体（"…Merging into main always asks you — to skip that card, choose “The agent pushes it” under Delivery.…"）同样保留。</p>
+<div class="b-row" id="p2web"></div>
+<div class="b-row" id="p2apple" style="margin-top:36px"></div>
+<div class="b-row" id="p2android" style="margin-top:36px"></div>
+</section>
+
+<!-- ═══════════ 3 · 点②：摘要条头条 ═══════════ -->
+<section class="b-part" id="part-3">
+<h2>② 摘要条：灰行提升为头条（Web + Apple）</h2>
+<p class="b-lede">今天的头条是开关的状态，开关没了它就是空架子。改后头条说这条项目<b>落在哪</b>——信息量比 "On" 大：项目分支项目读 <b>A project branch · project/352x…</b>；MAIN 线读 <b>Directly into main</b>；非代码项目读 <b>Not code</b>。灰行留 "3 tasks at a time"。Android 没有这条摘要（§4.1 第二行 "none"），不画。</p>
+<div class="b-row" id="p3web"></div>
+<div class="b-row" id="p3apple" style="margin-top:36px"></div>
+</section>
+
+<!-- ═══════════ 4 · 点③：开始卡第一屏 ═══════════ -->
+<section class="b-part" id="part-4">
+<h2>③ 开始卡：开关行删掉，On 句当头，"Comes to you" 只剩 On 列表，脚注重写</h2>
+<p class="b-lede">协调者提议的开始（asked），项目分支 + merge check 已设 + 项目还没有 coordinator + 计划里有一个 OWNER_CONFIRMED 任务——字段最满的状态。今天第一屏是开关 + automaticSays 句 + opens-a-coordinator 行 + Comes to you（On 列表）。改后：面板以 On 句开头（无开关），opens-a-coordinator 行保留（条件不变：只看「还没有 coordinator」），Comes to you 只剩 On 列表（"Whether each task is done"、"Problems along the way"、"Merging the branch into main" 三行消失——它们都是 Off 的后果）。脚注：suggested-off 变体（"Automatic is on by default (the coordinator suggested off)."）整个消失；asked 时 "These settings are the coordinator’s suggestion."，未 asked 时只剩 "You can change any of these later on the project page."。</p>
+<div class="b-row" id="p4web"></div>
+<div class="b-row" id="p4apple" style="margin-top:36px"></div>
+<div class="b-row" id="p4android" style="margin-top:36px"></div>
+</section>
+
+<!-- ═══════════ 5 · 点④：琥珀警告 ═══════════ -->
+<section class="b-part" id="part-5">
+<h2>④ 琥珀警告：去掉 "with Automatic on,"，每个项目分支项目都可能看到</h2>
+<p class="b-lede">触发条件从 <code>automatic && line === PROJECT_BRANCH && 无 merge check</code> 变成 <code>line === PROJECT_BRANCH && 无 merge check</code>——开关没了，分支合并自动发生，警告对每个这样的项目都成立。文案在三端是同一个常量（<code>noMergeCheckWarning</code>），一处改三端齐。</p>
+<div class="b-row" id="p5web"></div>
+<div class="b-row" id="p5apple" style="margin-top:36px"></div>
+<div class="b-row" id="p5android" style="margin-top:36px"></div>
+</section>
+
+<!-- ═══════════ 6 · 点⑤：四句点名设置的话 ═══════════ -->
+<section class="b-part" id="part-6">
+<h2>⑤ 四句点名 "Automatic" 的话，逐句替换</h2>
+<p class="b-lede">替换原则是：主线的卡是<b>线的规则</b>不是设置的规则（设计 §2.3，D1）；自动合并是<b>平台</b>做的。所有 receipt 里"谁 merged"是逐次合并的事实，"✓ Merged into main automatically" 头条、revert 行、"· by you" 都保留。</p>
+<table class="b-t">
+<tr><th style="width:250px">句子</th><th style="width:490px">今天</th><th>改后（三端同文）</th></tr>
+<tr><td>Merge 卡的原因行（READY、MAIN 线、PLATFORM）</td><td class="b-bad">Asks you because this project lands directly on main, where Automatic never merges by itself.</td><td class="b-ok">Asks you because this project lands directly on main, where no merge happens by itself.</td></tr>
+<tr><td>Receipt "谁 merged" 段</td><td class="b-bad">… · under your Automatic setting · 2m</td><td class="b-ok">… · by Orbit · 2m</td></tr>
+<tr><td>落地触发（chat 气泡上的 from 行）</td><td class="b-bad">From Automatic</td><td class="b-ok">From Orbit</td></tr>
+<tr><td>服务端行 <code>project-integration-event.ts:194</code></td><td class="b-bad">Merging into main on its own — Automatic is on</td><td class="b-ok">Merging into main on its own — the merge check passed</td></tr>
+<tr><td>服务端等待行 <code>project-task-integration.ts:208</code></td><td class="b-bad">Waiting for &lt;runner&gt;: it cannot land a merge the Automatic setting approved, which needs promotion-automatic-land/v1</td><td class="b-ok">Waiting for &lt;runner&gt;: it cannot land a merge the platform approved, which needs promotion-automatic-land/v1</td></tr>
+</table>
+<div class="b-row" id="p6cards" style="margin-top:30px"></div>
+<div class="b-row" id="p6trigger" style="margin-top:30px"></div>
+</section>
+
+<!-- ═══════════ 7 · 其余面：一行摘要 ═══════════ -->
+<section class="b-part" id="part-7">
+<h2>§4.1 其余面："· Automatic on ·" 段从一行摘要里删掉</h2>
+<p class="b-lede">四处一行摘要都少一段，行变短，不新造词。开始行和会话页建议行的三段变两段；回执的 settings line 四段变三段。</p>
+<table class="b-t">
+<tr><th style="width:300px">面</th><th style="width:530px">今天</th><th>改后</th></tr>
+<tr><td>项目页 Open items 的开始行（<code>startRequestSummary</code>）</td><td class="b-bad">The coordinator asked · a project branch · Automatic on · at most 3 at a time</td><td class="b-ok">The coordinator asked · a project branch · at most 3 at a time</td></tr>
+<tr><td>会话页项目行下的建议行（web <code>sessionProjects.startSuggestion</code> / Apple <code>SessionProjectCopy</code> / Android <code>SessionProjects</code>）</td><td class="b-bad">Project branch · Automatic on · 3 at a time</td><td class="b-ok">Project branch · 3 at a time</td></tr>
+<tr><td>开始回执的 settings line（<code>runSettingsParts</code>）</td><td class="b-bad">project/352x… · Automatic on · 3 tasks at a time · merge check set</td><td class="b-ok">project/352x… · 3 tasks at a time · merge check set</td></tr>
+<tr><td>Android 开始记录的 settingsLine</td><td class="b-bad">Automatic · project/cards · Main branch: main · Merge check: Set · At most 2 tasks at a time</td><td class="b-ok">project/cards · Main branch: main · Merge check: Set · At most 2 tasks at a time</td></tr>
+</table>
+<p class="b-note">历史渲染器保留：旧回合的 "Project switched on" 卡与 "Automatic on" 小片（<code>ProjectStartedCard.tsx</code>、OrbitKit <code>ProjectStarted.swift</code>、Android <code>CoordinatorStartCards.kt</code>）照旧渲染旧数据；旧 review 的 "Automatic was switched off for this project."（<code>OwnerConfirmationReview.tsx:66</code> 等）同样保留。START_OPENS_COORDINATOR 行和 bar caption 的 "opens a coordinator" 只看「还没有 coordinator」，不动。</p>
+<div class="b-row" id="p7rows" style="margin-top:26px"></div>
+</section>
+
+<script>
+// ── 公共小件 ──
+const sw = (on) => `<span class="sw${on ? '' : ' off'}"></span>`;
+const wifi = `<i><svg width="17" height="12" viewBox="0 0 19 14"><path fill="currentColor" d="M9.5 2.2c2.9 0 5.6 1.1 7.6 3l1.4-1.5A13 13 0 0 0 9.5.2 13 13 0 0 0 .5 3.7l1.4 1.5A11 11 0 0 0 9.5 2.2zm0 4c1.8 0 3.5.7 4.8 1.9l1.4-1.5A9 9 0 0 0 9.5 4.2 9 9 0 0 0 3.3 6.1l1.4 1.5a7 7 0 0 1 4.8-1.9zm0 4c.8 0 1.5.3 2 .8L9.5 13l-2-2c.5-.5 1.2-.8 2-.8z"/></svg></i>`;
+const batt = `<i><svg width="25" height="12" viewBox="0 0 25 12"><rect x="0" y="0" width="22" height="12" rx="3" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="14" height="8" rx="1.5" fill="currentColor"/><rect x="23" y="4" width="2" height="4" rx="1" fill="currentColor" opacity=".4"/></svg></i>`;
+const statusBar = `<div class="status"><span class="tm">4:32</span><span class="rt">${wifi}${batt}</span></div>`;
+const phone = (mode, body, cls = '') => `<div class="ph ${mode} ${cls}">${statusBar}<div class="body">${body}</div></div>`;
+const wp = (mode, body, w = 560) => `<div class="wp ${mode}" style="width:${w}px">${body}</div>`;
+const col = (cap, html) => `<div class="b-col"><div class="tag ${cap.t}">${cap.s}</div>${html}${cap.note ? `<div class="b-cap">${cap.note}</div>` : ''}</div>`;
+
+// ── 文案（取自三端常量；改后的即本板提案）──
+const HINT_PB = 'The coordinator runs it for you: it decides when each task is done, handles conflicts and failed checks, and merges the branch into main once the merge check passes — with a receipt you can revert. The criteria and anything irreversible stay yours.';
+const SAYS_ON = 'The coordinator decides when each task is done and merges into main once the merge check passes — with a receipt you can revert.';
+const OPENS = 'This project has no coordinator yet. Orbit opens one where its tasks run when it starts.';
+const WARN_OLD = 'No merge check: with Automatic on, the branch merges into main with nothing run on the combined tree.';
+const WARN_NEW = 'No merge check: the branch merges into main with nothing run on the combined tree.';
+const FOOT_OLD = 'Automatic is on by default. The rest is the coordinator’s suggestion. You can change any of these later on the project page.';
+const FOOT_NEW = 'These settings are the coordinator’s suggestion. You can change any of them later on the project page.';
+const MC_HINT = 'Runs before merging into main.';
+
+// ── 点①：设置页 ──
+// web: summary + EXECUTION（Coordinator/Automatic 行 + At most）+ INTEGRATION（merge check 行）
+function webSettings(mode, after) {
+  const sum = after
+    ? `<div class="wsum"><span class="dot"></span><div><div class="t1">A project branch · project/352xNyEH…</div><div class="t2">3 tasks at a time</div></div></div>`
+    : `<div class="wsum"><span class="dot"></span><div><div class="t1">Automatic On</div><div class="t2">A project branch · project/352xNyEH… · 3 tasks at a time</div></div></div>`;
+  const rowAuto = after
+    ? `<div class="wrow"><div class="lab">Coordinator</div><div class="body"><div class="hintw" style="margin-top:0">${HINT_PB}</div></div></div>`
+    : `<div class="wrow"><div class="lab">Automatic</div><div class="body"><div class="inline">${sw(true)}<span>On</span></div><div class="hintw">${HINT_PB}</div></div></div>`;
+  return wp(mode, `
+    <div class="hd"><b>How it runs</b><span>applies from the next task</span></div>
+    ${sum}
+    <div class="gh">Execution</div>
+    ${rowAuto}
+    <div class="wrow"><div class="lab">At most</div><div class="body"><div class="inline"><span class="num">3</span><span>tasks at a time</span></div></div></div>
+    <div class="gh">Integration</div>
+    <div class="wrow"><div class="lab">Merge check</div><div class="body"><div class="input">npm run build && npm test</div><div class="hintw">${MC_HINT}</div></div></div>`);
+}
+// Apple：Form 行
+function appleSettings(mode, after) {
+  const sum = after
+    ? `<div class="sumrow"><span class="dot"></span><div><div class="t1">A project branch · project/352xNyEH…</div><div class="t2">3 tasks at a time</div></div></div>`
+    : `<div class="sumrow"><span class="dot"></span><div><div class="t1">Automatic On</div><div class="t2">A project branch · project/352xNyEH… · 3 tasks at a time</div></div></div>`;
+  const rowAuto = after
+    ? `<div class="grp"><div class="rowi"><span class="sp">Coordinator</span></div><div class="hint b">${HINT_PB}</div></div>`
+    : `<div class="grp"><div class="rowi"><span class="sp">Automatic</span>${sw(true)}</div><div class="hint b">${HINT_PB}</div></div>`;
+  return phone(mode, `
+    <h3 class="hd">How it runs</h3><div class="subhd">applies from the next task</div>
+    ${sum}
+    ${rowAuto}
+    <div class="grp" style="margin-top:10px"><div class="rowi"><span class="sp">At most</span><span class="val">3 tasks at a time</span><span class="step"><span>−</span><span>+</span></span></div></div>
+    <div class="grp" style="margin-top:10px"><div class="rowi"><span class="sp">Merge check</span><span class="val">›</span></div><div class="mono" style="padding:0 16px 8px">npm run build && npm test</div><div class="hint b">${MC_HINT}</div></div>`);
+}
+// Android：Material 行
+function androidSettings(mode, after) {
+  const rowAuto = after
+    ? `<div class="grp"><div class="rowi"><span class="sp">Coordinator</span></div><div class="hint b">${HINT_PB}</div></div>`
+    : `<div class="grp"><div class="rowi"><span class="sp">Automatic</span>${sw(true)}</div><div class="hint b">${HINT_PB}</div></div>`;
+  return phone(mode, `
+    <div class="sthead"><b>How it runs</b><span>applies from the next task</span></div>
+    ${rowAuto}
+    <div class="grp" style="margin-top:10px"><div class="rowi"><span class="sp">At most</span><span class="val">3 tasks at a time</span><span class="step"><span>−</span><span>+</span></span></div></div>
+    <div class="grp" style="margin-top:10px"><div class="rowi"><span class="sp">Merge check</span><span class="val">›</span></div><div class="mono" style="padding:0 16px 8px">npm run build && npm test</div><div class="hint b">${MC_HINT}</div></div>`, 'android');
+}
+document.getElementById('p2web').innerHTML =
+  col({ t: 'now', s: '今天 · Web · 浅色' }, webSettings('light', false)) +
+  col({ t: 'rec', s: '改后 · Web · 浅色' }, webSettings('light', true)) +
+  col({ t: 'rec', s: '改后 · Web · 深色' }, webSettings('dark', true));
+document.getElementById('p2apple').innerHTML =
+  col({ t: 'now', s: '今天 · iOS · 深色', note: '<div class="ostag">macOS 同一份 SwiftUI（OrbitApp），布局相同</div>' }, appleSettings('dark', false)) +
+  col({ t: 'rec', s: '改后 · iOS · 深色' }, appleSettings('dark', true)) +
+  col({ t: 'rec', s: '改后 · iOS · 浅色' }, appleSettings('light', true));
+document.getElementById('p2android').innerHTML =
+  col({ t: 'now', s: '今天 · Android · 浅色' }, androidSettings('light', false)) +
+  col({ t: 'rec', s: '改后 · Android · 浅色' }, androidSettings('light', true)) +
+  col({ t: 'rec', s: '改后 · Android · 深色' }, androidSettings('dark', true));
+
+// ── 点②：摘要条 ──
+const webSum = (mode, after) => wp(mode, after
+  ? `<div class="wsum" style="margin-bottom:0"><span class="dot"></span><div><div class="t1">A project branch · project/352xNyEH…</div><div class="t2">3 tasks at a time</div></div></div>`
+  : `<div class="wsum" style="margin-bottom:0"><span class="dot"></span><div><div class="t1">Automatic On</div><div class="t2">A project branch · project/352xNyEH… · 3 tasks at a time</div></div></div>`, 340);
+const appleSum = (mode, after) => phone(mode, after
+  ? `<div class="sumrow" style="margin-bottom:0"><span class="dot"></span><div><div class="t1">A project branch · project/352xNyEH…</div><div class="t2">3 tasks at a time</div></div></div>`
+  : `<div class="sumrow" style="margin-bottom:0"><span class="dot"></span><div><div class="t1">Automatic On</div><div class="t2">A project branch · project/352xNyEH… · 3 tasks at a time</div></div></div>`);
+document.getElementById('p3web').innerHTML =
+  col({ t: 'now', s: '今天 · Web · 浅色' }, webSum('light', false)) +
+  col({ t: 'rec', s: '改后 · Web · 浅色' }, webSum('light', true)) +
+  col({ t: 'now', s: '今天 · Web · 深色' }, webSum('dark', false)) +
+  col({ t: 'rec', s: '改后 · Web · 深色' }, webSum('dark', true));
+document.getElementById('p3apple').innerHTML =
+  col({ t: 'now', s: '今天 · iOS · 浅色' }, appleSum('light', false)) +
+  col({ t: 'rec', s: '改后 · iOS · 浅色' }, appleSum('light', true)) +
+  col({ t: 'now', s: '今天 · iOS · 深色' }, appleSum('dark', false)) +
+  col({ t: 'rec', s: '改后 · iOS · 深色' }, appleSum('dark', true));
+
+// ── 点③：开始卡 ──
+const comesRows = [
+  ['A · Board: the new settings row', 'you confirm it'],
+  ['Any change to the criteria', null],
+  ['Problems it can’t resolve within 2 h', null],
+];
+const comesBox = `<div class="comes"><div class="ch">Comes to you</div><ul>${comesRows.map(([t, d]) => `<li>${t}${d ? `<span class="dt"> · ${d}</span>` : ''}</li>`).join('')}</ul></div>`;
+function webStart(mode, after) {
+  const firstRow = after
+    ? `<div class="srow"><div class="shint" style="margin-top:0">${SAYS_ON}</div><div class="opens">✦ ${OPENS}</div>${comesBox}</div>`
+    : `<div class="srow"><div class="shead"><span>Automatic</span>${sw(true)}</div><div class="shint">${SAYS_ON}</div><div class="opens">✦ ${OPENS}</div>${comesBox}</div>`;
+  return wp(mode, `
+    <div class="proj">Every project is Automatic</div>
+    <div class="meta">The coordinator asked · 2h ago</div>
+    <div class="sct">How it runs</div>
+    ${firstRow}
+    <div class="srow"><div class="shead"><span>Tasks land on</span><span class="val">A project branch ›</span></div></div>
+    <div class="srow"><div class="shead"><span>Merge check</span><span class="val">Set ›</span></div></div>
+    <div class="srow"><div class="shead"><span>At most</span><span class="val">3 tasks at a time ›</span></div></div>
+    <div class="fnote">${after ? FOOT_NEW : FOOT_OLD}</div>`);
+}
+function appleStart(mode, after) {
+  const firstRow = after
+    ? `<div class="grp"><div class="rowi" style="display:block"><div class="hint b" style="padding:11px 0 0">${SAYS_ON}</div><div class="hint b" style="padding-top:8px">✦ ${OPENS}</div>${comesBox}</div></div>`
+    : `<div class="grp"><div class="rowi"><span class="sp">Automatic</span>${sw(true)}</div><div class="hint b">${SAYS_ON}</div><div class="hint b">✦ ${OPENS}</div><div style="padding:0 16px 12px">${comesBox}</div></div>`;
+  return phone(mode, `
+    <div class="sthead"><b>Every project is Automatic</b><span>The coordinator asked · 2h ago</span></div>
+    <h3 class="hd">How it runs</h3>
+    ${firstRow}
+    <div class="grp" style="margin-top:10px">
+      <div class="rowi"><span class="sp">Tasks land on</span><span class="val">A project branch ›</span></div>
+      <div class="rowi"><span class="sp">Merge check</span><span class="val">Set ›</span></div>
+      <div class="rowi"><span class="sp">At most</span><span class="val">3 tasks at a time ›</span></div>
+    </div>
+    <div class="hint" style="margin-top:10px;padding:0 16px">${after ? FOOT_NEW : FOOT_OLD}</div>`);
+}
+function androidStart(mode, after) {
+  const firstRow = after
+    ? `<div class="grp"><div class="hint b" style="padding-top:12px">${SAYS_ON}</div><div class="hint b">✦ ${OPENS}</div><div style="padding:0 16px 12px">${comesBox}</div></div>`
+    : `<div class="grp"><div class="rowi"><span class="sp">Automatic</span>${sw(true)}</div><div class="hint b">${SAYS_ON}</div><div class="hint b">✦ ${OPENS}</div><div style="padding:0 16px 12px">${comesBox}</div></div>`;
+  return phone(mode, `
+    <div class="sthead"><b>Every project is Automatic</b><span>The coordinator asked · 2h ago</span></div>
+    <h3 class="hd">How it runs</h3>
+    ${firstRow}
+    <div class="grp" style="margin-top:10px">
+      <div class="rowi"><span class="sp">Tasks land on</span><span class="val">A project branch ›</span></div>
+      <div class="rowi"><span class="sp">Merge check</span><span class="val">Set ›</span></div>
+      <div class="rowi"><span class="sp">At most</span><span class="val">3 tasks at a time ›</span></div>
+    </div>
+    <div class="hint" style="margin-top:10px;padding:0 16px">${after ? FOOT_NEW : FOOT_OLD}</div>`, 'android');
+}
+document.getElementById('p4web').innerHTML =
+  col({ t: 'now', s: '今天 · Web · 浅色' }, webStart('light', false)) +
+  col({ t: 'rec', s: '改后 · Web · 浅色' }, webStart('light', true)) +
+  col({ t: 'rec', s: '改后 · Web · 深色' }, webStart('dark', true));
+document.getElementById('p4apple').innerHTML =
+  col({ t: 'now', s: '今天 · iOS · 深色' }, appleStart('dark', false)) +
+  col({ t: 'rec', s: '改后 · iOS · 深色' }, appleStart('dark', true)) +
+  col({ t: 'rec', s: '改后 · iOS · 浅色' }, appleStart('light', true));
+document.getElementById('p4android').innerHTML =
+  col({ t: 'now', s: '今天 · Android · 浅色' }, androidStart('light', false)) +
+  col({ t: 'rec', s: '改后 · Android · 浅色' }, androidStart('light', true)) +
+  col({ t: 'rec', s: '改后 · Android · 深色' }, androidStart('dark', true));
+
+// ── 点④：merge check 警告 ──
+function webCheck(mode, after) {
+  return wp(mode, `
+    <div class="wrow" style="border-top:0"><div class="lab" style="color:var(--amber)">Merge check</div><div class="body">
+      <div class="input" style="border-color:var(--amber);color:var(--l2)">No check — work lands once it rebases cleanly</div>
+      <div class="hintw">${MC_HINT}</div>
+      <div class="warnbox">⚠ ${after ? WARN_NEW : WARN_OLD}</div></div></div>`);
+}
+function appleCheck(mode, after) {
+  return phone(mode, `<div class="grp">
+    <div class="rowi"><span class="sp" style="color:var(--or)">Merge check</span><span class="val">›</span></div>
+    <div class="hint" style="padding:0 16px 8px">No check — work lands once it rebases cleanly</div>
+    <div class="hint b">${MC_HINT}</div>
+    <div class="warnline">⚠ ${after ? WARN_NEW : WARN_OLD}</div></div>`);
+}
+function androidCheck(mode, after) {
+  return phone(mode, `<div class="grp">
+    <div class="rowi"><span class="sp" style="color:var(--or)">Merge check</span><span class="val">›</span></div>
+    <div class="hint" style="padding:0 16px 8px">No check — work lands once it rebases cleanly</div>
+    <div class="hint b">${MC_HINT}</div>
+    <div class="warnline">⚠ ${after ? WARN_NEW : WARN_OLD}</div></div>`, 'android');
+}
+document.getElementById('p5web').innerHTML =
+  col({ t: 'now', s: '今天 · Web · 浅色' }, webCheck('light', false)) +
+  col({ t: 'rec', s: '改后 · Web · 浅色' }, webCheck('light', true)) +
+  col({ t: 'rec', s: '改后 · Web · 深色' }, webCheck('dark', true));
+document.getElementById('p5apple').innerHTML =
+  col({ t: 'now', s: '今天 · iOS · 深色' }, appleCheck('dark', false)) +
+  col({ t: 'rec', s: '改后 · iOS · 深色' }, appleCheck('dark', true)) +
+  col({ t: 'rec', s: '改后 · iOS · 浅色' }, appleCheck('light', true));
+document.getElementById('p5android').innerHTML =
+  col({ t: 'now', s: '今天 · Android · 浅色' }, androidCheck('light', false)) +
+  col({ t: 'rec', s: '改后 · Android · 浅色' }, androidCheck('light', true)) +
+  col({ t: 'rec', s: '改后 · Android · 深色' }, androidCheck('dark', true));
+
+// ── 点⑤：merge 卡 + receipt + 触发 ──
+function webMerge(mode, after) {
+  return wp(mode, `
+    <div class="mhead">Merge 3 tasks into main?</div>
+    <div class="prow"><div class="lab">Tasks</div><div>T1 · T2 · T3</div></div>
+    <div class="prow"><div class="lab">Check</div><div>✓ passed on the combined tree</div></div>
+    <div class="prow"><div class="lab">Main branch</div><div>not moved since the check</div></div>
+    <div class="prow"><div class="lab">Criteria</div><div>3 of 4 met — merging does not close the project</div></div>
+    <div class="reason">Asks you because this project lands directly on main, where ${after ? 'no merge happens by itself.' : 'Automatic never merges by itself.'}</div>
+    <div class="linkb">Let the agent push instead…</div>
+    <div class="btns"><span class="btn pri">Merge to main</span><span class="btn sec">Not now</span></div>`);
+}
+function webReceipt(mode, after) {
+  return wp(mode, `
+    <div class="mhead">✓ Merged into main automatically</div>
+    <div class="mline"><code>324cf00</code> · merge of <code>project/bg-jobs</code> · ${after ? 'by Orbit' : 'under your Automatic setting'} · 2m</div>
+    <div class="rev">Revert: <code>git revert -m 1 324cf00</code></div>`);
+}
+function trig(mode, after) {
+  return `<div class="chatline ${mode}"><div class="from${mode === 'dark' ? ' dm' : ''}">${after ? 'From Orbit' : 'From Automatic'}</div><div class="bub">Merge <b>3 tasks</b> into main · <code>project/bg-jobs</code> · <code>a1b2c3d</code> · attempt 2 of 3</div></div>`;
+}
+document.getElementById('p6cards').innerHTML =
+  col({ t: 'now', s: '今天 · merge 卡 · Web · 浅色' }, webMerge('light', false)) +
+  col({ t: 'rec', s: '改后 · merge 卡 · Web · 深色' }, webMerge('dark', true)) +
+  col({ t: 'now', s: '今天 · receipt · Web · 浅色' }, webReceipt('light', false)) +
+  col({ t: 'rec', s: '改后 · receipt · Web · 深色' }, webReceipt('dark', true));
+document.getElementById('p6trigger').innerHTML =
+  col({ t: 'now', s: '今天 · 触发 · 浅色', note: '会话里一次自动合并尝试的开头：from 行 + 气泡。' }, trig('light', false)) +
+  col({ t: 'rec', s: '改后 · 触发 · 浅色' }, trig('light', true)) +
+  col({ t: 'rec', s: '改后 · 触发 · 深色' }, trig('dark', true)) +
+  col({ t: 'rec', s: '改后 · Apple / Android', note: 'iOS、macOS、Android 的原因行与 receipt 是同文常量（OwnerItemCards.askReason / PromotionCards.askReason、mergedLine），随 web 一处改。', }, trig('light', true));
+
+// ── §7：项目页 / 会话页的一行 ──
+function webProjectRow(mode, after) {
+  return wp(mode, `
+    <div class="wrow" style="border-top:0"><div class="lab">Start</div><div class="body">
+      <div>The coordinator asked</div>
+      <div class="hintw">${after ? 'a project branch · at most 3 at a time' : 'a project branch · Automatic on · at most 3 at a time'}</div>
+      <div class="linkb">Review and start</div></div></div>`, 420);
+}
+function appleSessionRow(mode, after) {
+  return phone(mode, `<div class="grp">
+    <div class="rowi" style="display:block">
+      <div style="font-size:16px;color:var(--l1)">Every project is Automatic</div>
+      <div class="hint b" style="padding:2px 0 4px">Not started · 3 tasks</div>
+      <div class="hint b" style="padding:0 0 4px">asked 2h ago · ${after ? 'Project branch · 3 at a time' : 'Project branch · Automatic on · 3 at a time'}</div>
+      <div style="color:var(--blue);font-size:14px">Review and start</div>
+    </div></div>`);
+}
+document.getElementById('p7rows').innerHTML =
+  col({ t: 'now', s: '今天 · 项目页开始行 · Web · 浅色' }, webProjectRow('light', false)) +
+  col({ t: 'rec', s: '改后 · 项目页开始行 · Web · 深色' }, webProjectRow('dark', true)) +
+  col({ t: 'now', s: '今天 · 会话页项目行 · iOS · 浅色' }, appleSessionRow('light', false)) +
+  col({ t: 'rec', s: '改后 · 会话页项目行 · iOS · 深色', note: 'Android 的 SessionProjects 同构。' }, appleSessionRow('dark', true));
+</script>
+</body>

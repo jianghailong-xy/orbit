@@ -206,12 +206,14 @@ private struct DriveChatSheetHost: ViewModifier {
     func body(content: Content) -> some View {
         if let chat = app.driveChat {
             let shown: Bool = {
+                // Select's Move and Trash bar sits where the button would (docs/mocks/drive-ios-files-native ⑤).
+                if app.drive?.selecting == true { return false }
                 switch app.nav.path.last {
                 case .driveTrash?, .driveStorage?: return false
-                // A picture opens full screen (05-ios-picture-viewer): nothing floats over it.
+                // A picture or a video opens full screen (05-ios-picture-viewer; owner 12-03 for a video): nothing floats over it.
                 case .driveFile(let id)?:
                     guard let entry = app.drive?.known[id] else { return true }
-                    return DriveLogic.preview(name: entry.name, size: entry.sizeBytes) != .picture
+                    return ![DriveLogic.Preview.picture, .video].contains(DriveLogic.preview(name: entry.name, size: entry.sizeBytes))
                 default: return true
                 }
             }()

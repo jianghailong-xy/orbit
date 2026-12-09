@@ -10,7 +10,7 @@ import {
   RUNNING_BG_JOB,
   RUNNING_SUBAGENT,
 } from '../common/session-working';
-import { readCreatedTaskTallies } from './created-task-tallies';
+import { readCreatedTaskTallies, taskOutsideCreatorsProjectSql } from './created-task-tallies';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import type { PrismaService } from '../prisma/prisma.service';
 import { runnerUnavailableSql, sessionIsHeld } from './session-phase';
@@ -174,7 +174,8 @@ export async function readOneSessionBackgroundFields(
 /**
  * Per session, the tasks it created (`task.creator_session_id`) that some work session carries now
  * (`sessionCarriesTaskSql`, the definition every Running/Queued surface reads): the count beside a list row's title
- * (docs/mocks/session-row-running-tasks). A task counts once: running when any of its carriers has a turn in flight
+ * (docs/mocks/session-row-running-tasks). A coordinator's tasks in the project it coordinates are not counted: they are
+ * the project's progress (`taskOutsideCreatorsProjectSql`). A task counts once: running when any of its carriers has a turn in flight
  * or is parked with a wake source, queued when every carrier's turn is queued. A session none of whose tasks is
  * carried is absent, unless one of its tasks is still open (OPEN or IN_PROGRESS) with nothing carrying it: that
  * session is present with `running` and `queued` 0, so its row keeps a still ring (docs/mocks/session-row-task-idle,
@@ -199,6 +200,7 @@ export async function readCreatedTasksActive(
        AND carrier."task_id" IS NOT NULL
        AND ${Prisma.raw(sessionCarriesTaskSql('carrier'))}
        AND t."creator_session_id" IS NOT NULL
+       AND ${taskOutsideCreatorsProjectSql('t')}
        ${creators === null ? Prisma.empty : Prisma.sql`AND t."creator_session_id" = ANY(${[...creators]}::uuid[])`}
      GROUP BY t."creator_session_id", t."id"`);
   const out = new Map<string, SessionCreatedTasksActive>();
@@ -216,7 +218,8 @@ export async function readCreatedTasksActive(
         FROM "task" t
        WHERE t."owner_id" = ${ownerId}::uuid
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
-         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)`);
+         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)
+         AND ${taskOutsideCreatorsProjectSql('t')}`);
     for (const { creatorId } of open) if (!out.has(creatorId)) out.set(creatorId, { running: 0, queued: 0 });
   }
   const tallies = await readCreatedTaskTallies(prisma, ownerId, [...out.keys()]);

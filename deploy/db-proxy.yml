@@ -28,6 +28,8 @@ services:
       - ./deploy/db-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     expose:
       - "5432"
+      # HAProxy's Prometheus exporter (haproxy.cfg), scraped by the monitoring profile.
+      - "8404"
     healthcheck:
       # Healthy while the target passes its TCP check, so the apiserver starts only once it can reach the database.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]

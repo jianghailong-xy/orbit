@@ -22,6 +22,14 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 const apiMock = vi.mocked(api);
 
+// What the page says once a key is saved: the toast's words, not its drawing.
+const toastSuccess = vi.fn();
+const toastWarning = vi.fn();
+vi.mock('../lib/toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/toast')>();
+  return { ...actual, useToast: () => ({ ...actual.useToast(), success: toastSuccess, warning: toastWarning }) };
+});
+
 interface Sent {
   method: string;
   path: string;
@@ -50,6 +58,7 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
   let client: QueryClient;
   let rows: ProviderRow[] = [];
   let sent: Sent[] = [];
+  let probe: Record<string, unknown> = { ok: true, status: 200, message: 'Connected' };
 
   const settle = async () => {
     for (let i = 0; i < 3; i++) {
@@ -106,6 +115,9 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     rows = [];
     sent = [];
+    probe = { ok: true, status: 200, message: 'Connected' };
+    toastSuccess.mockReset();
+    toastWarning.mockReset();
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -128,7 +140,7 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
         return [];
       }
       sent.push({ method, path: p, body: init?.body });
-      if (p === '/providers/test') return { ok: true, status: 200, message: 'Connected' };
+      if (p === '/providers/test') return probe;
       return {};
     }) as typeof api);
   });
@@ -145,8 +157,7 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
   it('connects Google Gemini on the Gemini API, says who gets the key and what agy does with it', async () => {
     await mount('/settings/providers/new/gemini');
     expect(container.querySelector('h1')?.textContent).toBe('Connect Google Gemini');
-    expect(text()).toContain('Gemini API · models from the runtime CLI');
-    expect(text()).not.toContain('Runs on');
+    expect(container.querySelector('.provider-idbar')?.textContent).toBe('Google GeminiRuns on Antigravity CLI · OpenCode');
     expect(text()).toContain(
       'Sessions on the Antigravity CLI and OpenCode hand this key to the CLI in its environment, where commands the agent runs can read it.',
     );
@@ -195,5 +206,50 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     expect(sent[0].path).toBe(`${PROVIDERS_BASE}/p-gemini`);
     expect((sent[0].body as { runtime?: string }).runtime).toBe('antigravity');
     expect((sent[0].body as { label?: string }).label).toBe('Gemini');
+  });
+
+  it('shows a key Google accepted while its model was busy as Key accepted, and saves it only on Save key', async () => {
+    probe = {
+      ok: true,
+      status: 503,
+      message: 'Connected',
+      note: 'Google says gemini-3.8-flash is busy right now (HTTP 503), so the test got no answer. Sessions on it may need to retry or use another model.',
+    };
+    await mount('/settings/providers/new/gemini');
+    await type(container.querySelector<HTMLInputElement>('input[type="password"]'), 'AQ.test');
+    await click(button('Connect'));
+
+    // Nothing is saved yet: the owner reads why first (docs/mocks/gemini-busy-key-accepted, option A).
+    expect(sent.map((s) => s.path)).toEqual(['/providers/test']);
+    expect(text()).toContain(`✓ Key accepted. ${probe.note}`);
+    expect(button('Save anyway')).toBeNull();
+    expect(button('Connect')).toBeNull();
+
+    // The key has been checked: Save key saves it with no second probe.
+    await click(button('Save key'));
+    expect(sent.map((s) => s.path)).toEqual(['/providers/test', PROVIDERS_BASE]);
+    expect(toastSuccess).toHaveBeenCalledWith('Provider created');
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
+  it('drops Key accepted once the key is edited, and asks to Connect again', async () => {
+    probe = { ok: true, status: 503, message: 'Connected', note: 'Google says gemini-3.8-flash is busy right now (HTTP 503).' };
+    await mount('/settings/providers/new/gemini');
+    const input = () => container.querySelector<HTMLInputElement>('input[type="password"]');
+    await type(input(), 'AQ.test');
+    await click(button('Connect'));
+    expect(button('Save key')).not.toBeNull();
+
+    await type(input(), 'AQ.other');
+    expect(text()).not.toContain('Key accepted');
+    expect(button('Save key')).toBeNull();
+    expect(button('Connect')).not.toBeNull();
+  });
+
+  it('asks only for a key: a Google account is signed in on a machine, not offered here', async () => {
+    await mount('/settings/providers/new/gemini');
+    expect(container.querySelector('[aria-label="Key type"]')).toBeNull();
+    expect(text()).not.toContain('Google account');
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
   });
 });

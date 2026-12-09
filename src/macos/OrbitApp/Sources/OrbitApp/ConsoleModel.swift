@@ -202,6 +202,23 @@ final class ConsoleModel {
     private(set) var runnerAgentFix: RunnerAgentFix?
     /// A sandbox Fix with an agent press is on its way; its button holds until the runner is read again.
     private(set) var sandboxFixStarting = false
+    /// Live sandboxes for this session keyed by canonical id, populated by `SessionSandboxesBand` so
+    /// transcript "Sandbox running" cards reflect when a sandbox stops without extra polling.
+    private(set) var sessionSandboxesByID: [String: SessionSandbox] = [:]
+
+    func updateSessionSandboxes(_ rows: [SessionSandbox]) {
+        var next: [String: SessionSandbox] = [:]
+        next.reserveCapacity(rows.count)
+        for row in rows {
+            next[PublicID.storageKey(row.id)] = row
+        }
+        guard next != sessionSandboxesByID else { return }
+        sessionSandboxesByID = next
+    }
+
+    func sessionSandbox(id: String) -> SessionSandbox? {
+        sessionSandboxesByID[PublicID.storageKey(id)]
+    }
 
     var canInstallAntigravity: Bool {
         runnerID != nil && runnerOnline == true && runnerAntigravity?.supported == true
@@ -273,7 +290,7 @@ final class ConsoleModel {
             statusMessage = "\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(APIClient.failureReason(error))."
             return
         }
-        let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
+        let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
             await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)
@@ -339,6 +356,12 @@ final class ConsoleModel {
     /// when nothing on the machine runs the draft).
     func webProvidersURL() -> URL {
         api.baseURL.appendingPathComponent("providers")
+    }
+
+    /// The web app's Connect a provider page, opened from the new-session engine picker's trailing action
+    /// row (web's `NewSessionProviderHero` "+ Connect a provider…").
+    func webConnectProviderURL() -> URL {
+        api.baseURL.appendingPathComponent("settings/providers/new")
     }
 
     /// A key's own page in the web app, where it is changed or turned back on.
@@ -483,6 +506,11 @@ final class ConsoleModel {
     /// (auto-scroll, sticky-header recompute) observe this O(1) counter instead of an
     /// `onChange(of: state.items)` that Equatable-compares the whole item array every publish.
     private(set) var stateRevision = 0
+    /// Bumped only when a published `state` snapshot changed structurally (not a pure top-level
+    /// `text_delta` / `thinking_delta` publish without window trimming), so derived caches that only
+    /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
+    @ObservationIgnored private var structuralStateRevision = 0
+    @ObservationIgnored private var pendingDeltaOnlyPublish = false
     /// The rows' clocks for the `state` published at `stateRevision` (`ReceiptAnchor.Clocks`). The
     /// console's body places records on every update — `TranscriptRows.build` and the needs-you bar
     /// both — and reading every row's clock again for each was the idle console's main cost; a
@@ -503,6 +531,18 @@ final class ConsoleModel {
         settlementCache = (stateRevision, settlement)
         return settlement
     }
+    /// Copy + timestamp footers for each finished turn's last reply, cached per `stateRevision` so
+    /// scroll/selection/unrelated-session updates never rescan `state.items`.
+    // macOS only, as `TurnFoot` and its one reader in ConsoleView are: iOS draws no turn foot.
+    #if os(macOS)
+    @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: String])?
+    var turnFeet: [String: String] {
+        if let cached = turnFeetCache, cached.revision == stateRevision { return cached.feet }
+        let feet = TurnFoot.feet(state.items, ends: state.turnEnds)
+        turnFeetCache = (stateRevision, feet)
+        return feet
+    }
+    #endif
     /// Bumped whenever the LOCAL user sends a message from this console. The transcript observes it
     /// to force a scroll to the live tail on send — even when the user had scrolled up to read
     /// history (the `stateRevision` follow only re-pins while already at the bottom). Web parity:
@@ -635,6 +675,10 @@ final class ConsoleModel {
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
     private var uploadTasks: [String: Task<Void, Never>] = [:]
+    /// Full-resolution images held only while their upload is in flight, so clicking a staged chip
+    /// immediately opens the full-size image instead of the 96px thumbnail. Cleared once the upload
+    /// resolves (when `attachments.seed` takes over) or the chip is removed.
+    @ObservationIgnored private var stagedUploadingImages: [String: PlatformImage] = [:]
     /// True while a send is holding for the staged attachments to finish uploading (see `send`).
     /// Keeps the composer's contents put and the send button spinning until the ids land.
     private(set) var waitingForUploads = false
@@ -671,6 +715,8 @@ final class ConsoleModel {
         var queueForNextTurn = false
         var wikiContext: WikiChatContext? = nil
         var driveContext: DriveChatContext? = nil
+        /// A Scheduled page chat's view, sent again with a Retry as it went the first time.
+        var scheduleContext: SchedulePageChatContext? = nil
         var skipTranslation = false
         var optimizedTranslation: String? = nil
         var fromComposer = false
@@ -703,6 +749,10 @@ final class ConsoleModel {
     /// credentials expired). Loaded with the footer context.
     private(set) var runnerID: String?
     private(set) var runnerName: String?
+    /// The runner's sessions at work and its limit: what Run now's line counts beside a full run or
+    /// batch (`QueuedCapacity.runNowNote`).
+    private(set) var runnerActiveSessions: Int?
+    private(set) var runnerMaxConcurrent: Int?
     /// Where that machine's Claude connection last came out (`Runner.region`, with the effective
     /// verdict): the place the region card names, and what gates Anthropic credentials in the Provider
     /// menu. Nil for a runner that does not check, which is never gated.
@@ -882,12 +932,7 @@ final class ConsoleModel {
     }
 
     private static func codexResetDate(_ value: String) -> Date? {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return parser.date(from: value) ?? {
-            parser.formatOptions = [.withInternetDateTime]
-            return parser.date(from: value)
-        }()
+        RelativeTime.parse(value)
     }
 
     private static func isCodexResetFingerprint(_ value: String) -> Bool {
@@ -1269,14 +1314,17 @@ final class ConsoleModel {
     let createdTasks: CreatedTasksModel
 
     /// The session's SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which the
-    /// transcript's SubAgent block draws its tier, model, duration and Why from. Re-read when one
-    /// starts or ends (`SubagentRuns.signature`); empty for a session that never delegated.
+    /// transcript's SubAgent block and the composer band's Agents row draw from. Read on focus so
+    /// runs whose calls sit above the loaded tail window still populate the band, and re-read when a
+    /// `delegate` call, wake turn, running count or workflow moves (`SubagentRuns.signature`).
     private(set) var subagentRuns: [String: SubagentRunView] = [:]
     /// The session's Orbit workflows by `mcp__orbit__workflow` call (GET /sessions/:id/workflows), re-read
     /// with the runs whenever a workflow, or one of its calls, moves (`WorkflowRuns.signature`); its calls'
     /// runs are in `subagentRuns`, under `<workflow call>#<callIndex>`.
     private(set) var workflowRuns: [String: WorkflowRunView] = [:]
     private var subagentRunsSignature = ""
+    private var subagentRunsLoaded = false
+    private var lastRunningSubagentCount: Int?
     /// Settings › Translation (3A) after the answer: the owner-language text of the session's question
     /// cards, by the call's tool_use id, so an answered question's record shows what its card showed.
     /// A card leaves `pendingApprovals` once decided, so its translation is kept as it passes; the
@@ -1392,7 +1440,7 @@ final class ConsoleModel {
 
     private var reducer = TranscriptReducer()
     private let stream: EventStreaming
-    private let api: APIClient
+    let api: APIClient
     /// Shared image cache (owned by the registry) — seeded on send so the sent bubble shows its
     /// image instantly, and read by the transcript's `ChatAttachmentImage`.
     let attachments: AttachmentImageStore
@@ -1579,6 +1627,7 @@ final class ConsoleModel {
         streamTask = Task { [weak self] in await self?.run() }
         worktreePollTask = Task { [weak self] in await self?.worktree.startPolling() }
         createdTasksPollTask = Task { [weak self] in await self?.createdTasks.startPolling() }
+        refreshSubagentRunsOnFocus()
         runnerPollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -1610,6 +1659,8 @@ final class ConsoleModel {
         worktreePollTask = nil
         createdTasksPollTask?.cancel()
         createdTasksPollTask = nil
+        subagentRunsFetch?.cancel()
+        subagentRunsFetch = nil
         runnerPollTask?.cancel()
         runnerPollTask = nil
         evidencePollTask?.cancel()
@@ -1719,6 +1770,9 @@ final class ConsoleModel {
                 // And the row, if the one read of it this console opened with never came back: it is
                 // what names the project and the task, and so what any of the reads above are for.
                 Task { [weak self] in await self?.loadContextIfUnread() }
+                // And the band's Agents and Tasks rows if an initial read failed or runs moved while asleep.
+                Task { [weak self] in await self?.refreshSubagentRunsOnReconnect() }
+                Task { [weak self] in await self?.refreshCreatedTasksOnReconnect() }
             }
             isReconnect = true
             // Close a large gap BEFORE the stream opens. A restored window reads its gap in one
@@ -1777,7 +1831,9 @@ final class ConsoleModel {
                             foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
                             noteModeRefusals([ev])
                             reducer.apply(ev)
-                            scheduleStatePublish()
+                            let isStreamingDelta = (ev.type == .textDelta || ev.type == .thinkingDelta)
+                                && (ev.payload["parentToolUseId"]?.stringValue ?? "").isEmpty
+                            scheduleStatePublish(deltaOnly: isStreamingDelta)
                             reconnectPolicy.noteHealthy()   // a healthy connection resets the backoff ramp
                         }
                         return .ended
@@ -1984,15 +2040,19 @@ final class ConsoleModel {
     // cadence alone kept the CPU pegged for a whole watched turn — a top battery/heat hotspot.
     // 200ms still reads as live typing.)
     private var publishScheduled = false
-    private func scheduleStatePublish() {
+    private func scheduleStatePublish(deltaOnly: Bool = false) {
+        if !deltaOnly { pendingDeltaOnlyPublish = false }
         guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
+        pendingDeltaOnlyPublish = deltaOnly
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
             guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
-            self.publishStateNow()
+            let isDeltaOnly = self.pendingDeltaOnlyPublish
+            self.pendingDeltaOnlyPublish = false
+            self.publishStateNow(deltaOnly: isDeltaOnly)
         }
     }
 
@@ -2009,14 +2069,21 @@ final class ConsoleModel {
         }
     }
     @ObservationIgnored private var heldPublish = false
-    private func publishStateNow() {
+    private func publishStateNow(deltaOnly: Bool = false) {
         publishScheduled = false
-        trimWindow()
-        reconcileUnsent()
+        pendingDeltaOnlyPublish = false
+        let trimmed = trimWindow()
+        let structural = !deltaOnly || trimmed
+        if structural {
+            reconcileUnsent()
+            structuralStateRevision &+= 1
+        }
         stateRevision &+= 1
         state = reducer.state
-        keepQuestionTranslations()
-        refreshSubagentRunsIfNeeded()
+        if structural {
+            keepQuestionTranslations()
+            refreshSubagentRunsIfNeeded()
+        }
         clearAwaitingReplyIfSatisfied()
         reconcileReplyContext()
         followPendingWaitingCard()
@@ -2037,33 +2104,63 @@ final class ConsoleModel {
         }
     }
 
-    /// Read the session's SubAgent runs whenever a `delegate` call starts or ends (web parity:
-    /// `useSubagentRuns`). The signature makes this a no-op on the many publishes that move nothing
-    /// about a SubAgent; a failed read is not retried until the transcript moves again.
+    /// Read the session's SubAgent runs when the console opens (and any visible workflow runs): a long
+    /// session's `delegate` calls can sit above the loaded tail page, so the Agents band cannot wait
+    /// for a delegate call to appear in `state.items` before asking `GET /sessions/:id/subagents`.
+    private func refreshSubagentRunsOnFocus() {
+        let delegates = SubagentRuns.signature(items: state.items, background: state.background)
+        let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                               background: state.background)
+        subagentRunsSignature = delegates + "|" + workflows
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func refreshSubagentRunsOnReconnect() async {
+        if owedWhileHidden("subagent-runs", { await $0.refreshSubagentRunsOnReconnect() }) { return }
+        let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                               background: state.background)
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func refreshCreatedTasksOnReconnect() async {
+        if owedWhileHidden("created-tasks", { await $0.refreshCreatedTasksOnReconnect() }) { return }
+        await createdTasks.loadIfMissingOrFailed()
+    }
+
+    /// Read the session's SubAgent runs whenever a `delegate` call, wake turn or workflow moves in
+    /// the loaded window (web parity: `useSubagentRuns`). The focus read above covers runs whose calls
+    /// sit above the loaded tail page, so an empty window signature never wipes `subagentRuns` — only
+    /// the server's answer does.
     private func refreshSubagentRunsIfNeeded() {
         let delegates = SubagentRuns.signature(items: state.items, background: state.background)
         let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
                                                background: state.background)
         let signature = delegates + "|" + workflows
+        if workflows.isEmpty, !workflowRuns.isEmpty { workflowRuns = [:] }
         guard signature != subagentRunsSignature else { return }
         subagentRunsSignature = signature
-        guard !delegates.isEmpty || !workflows.isEmpty else {
-            subagentRuns = [:]
-            workflowRuns = [:]
-            return
-        }
+        guard !delegates.isEmpty || !workflows.isEmpty || !subagentRunsLoaded else { return }
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func scheduleSubagentRunsFetch(includeWorkflows: Bool) {
+        guard !sessionID.isEmpty else { return }
+        if owedWhileHidden("subagent-runs", { $0.scheduleSubagentRunsFetch(includeWorkflows: includeWorkflows) }) { return }
         subagentRunsFetch?.cancel()
         subagentRunsFetch = Task { [weak self] in
             guard let self else { return }
             let sessionID = self.sessionID
             async let runs = self.api.sessionSubagents(sessionID: sessionID)
-            async let flows: [WorkflowRunView]? = workflows.isEmpty ? [] : try? await self.api.sessionWorkflows(sessionID: sessionID)
+            async let flows: [WorkflowRunView]? = includeWorkflows ? (try? await self.api.sessionWorkflows(sessionID: sessionID)) : nil
             guard let rows = try? await runs else { return }
             let workflowRows = await flows
             guard !Task.isCancelled else { return }
-            self.subagentRuns = Dictionary(rows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            self.subagentRunsLoaded = true
+            let nextRuns = Dictionary(rows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            if nextRuns != self.subagentRuns { self.subagentRuns = nextRuns }
             if let workflowRows {
-                self.workflowRuns = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+                let nextFlows = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+                if nextFlows != self.workflowRuns { self.workflowRuns = nextFlows }
             }
         }
     }
@@ -2273,14 +2370,28 @@ final class ConsoleModel {
     /// once, and only once a group is opened (`wantExchangeTree`): a conversation nobody opens a group
     /// in costs no request.
     private(set) var exchangeGraph: ProjectDependencyGraph?
+    @ObservationIgnored private var exchangeGraphRevision = 0
+    @ObservationIgnored private var exchangeUpstreamCache: (revision: Int, lookup: ExchangeTreeLookup)?
     private var exchangeGraphAsked = false
+
+    /// Cached `OrbitExchangeFold.upstream(from: exchangeGraph)` for expanded exchange groups; reads
+    /// `exchangeGraph` so SwiftUI still observes its arrival once requested.
+    var exchangeUpstream: ExchangeTreeLookup {
+        let graph = exchangeGraph
+        if let cached = exchangeUpstreamCache, cached.revision == exchangeGraphRevision { return cached.lookup }
+        let lookup = OrbitExchangeFold.upstream(from: graph)
+        exchangeUpstreamCache = (exchangeGraphRevision, lookup)
+        return lookup
+    }
 
     func wantExchangeTree(projectID: String?) {
         guard !exchangeGraphAsked, let projectID, !projectID.isEmpty else { return }
         exchangeGraphAsked = true
         Task { @MainActor [weak self, api] in
             let graph = try? await api.projectDependencyGraph(projectID)
-            self?.exchangeGraph = graph
+            guard let self else { return }
+            self.exchangeGraphRevision &+= 1
+            self.exchangeGraph = graph
         }
     }
 
@@ -2341,26 +2452,44 @@ final class ConsoleModel {
         }
         let api = self.api
         let sessionID = self.sessionID
-        return JobCardHost(procs: procs, wakes: BgJobCard.wakes(state.items), dontSend: dontSend,
-                           live: isLive, place: place,
+        return JobCardHost(procs: procs, wakes: jobWakes, dontSend: dontSend,
+                           live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
     }
 
+    @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
+    private var jobWakes: [String: [BgJobCard.WakeSeen]] {
+        if let cached = jobWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
+        let wakes = BgJobCard.wakes(state.items)
+        jobWakesCache = (structuralStateRevision, wakes)
+        return wakes
+    }
+
     /// Each SubAgent end turn loaded, by run id: its card draws the end and keeps the block the agent read
     /// (`SubagentCardEnd.wakes`), so the turn itself draws nothing.
-    var subagentWakes: [String: SubagentCardEnd.WakeSeen] { SubagentCardEnd.wakes(state.items) }
+    @ObservationIgnored private var subagentWakesCache: (revision: Int, wakes: [String: SubagentCardEnd.WakeSeen])?
+    var subagentWakes: [String: SubagentCardEnd.WakeSeen] {
+        if let cached = subagentWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
+        let wakes = SubagentCardEnd.wakes(state.items)
+        subagentWakesCache = (structuralStateRevision, wakes)
+        return wakes
+    }
 
     /// Each SubAgent end turn still on the queue, by run id: its card says the agent has not read it yet,
     /// and its `Don't send` takes the turn off the queue, as the queue's own Cancel did.
+    @ObservationIgnored private var subagentQueuedWakesCache: (revision: Int, wakes: SubagentQueuedWakes)?
     var subagentQueuedWakes: SubagentQueuedWakes {
+        if let cached = subagentQueuedWakesCache, cached.revision == structuralStateRevision { return cached.wakes }
         var out: [String: @MainActor () -> Void] = [:]
         for bubble in state.queued {
             for runId in SubagentCardEnd.queuedWake(bubble)?.runIds ?? [] {
                 out[runId] = { [weak self] in Task { await self?.cancelQueued(bubble) } }
             }
         }
-        return SubagentQueuedWakes(dontSend: out)
+        let wakes = SubagentQueuedWakes(dontSend: out, consoleID: ObjectIdentifier(self))
+        subagentQueuedWakesCache = (structuralStateRevision, wakes)
+        return wakes
     }
 
     /// The transcript scrolled to the record's row: mark it for a moment, and consume the request so a
@@ -2613,6 +2742,8 @@ final class ConsoleModel {
 
     private func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerActiveSessions = runner.activeSessions
+        runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
         runnerOnline = runner.online
         runnerHeartbeatLeaseOwner = runner.heartbeatLeaseOwner
@@ -2630,6 +2761,8 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerActiveSessions = nil
+        runnerMaxConcurrent = nil
         runnerRegion = nil
         runnerOnline = nil
         runnerHeartbeatLeaseOwner = nil
@@ -2973,6 +3106,14 @@ final class ConsoleModel {
             // the detail says which: re-read it when the run moves, so the account the status bar
             // names follows the claim.
             if currentPool != nil { Task { [weak self] in _ = await self?.refreshServerStatus() } }
+        }
+        if let running = session.runningSubagentCount {
+            if let prev = lastRunningSubagentCount, prev != running {
+                let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                                       background: state.background)
+                scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+            }
+            lastRunningSubagentCount = running
         }
         // The final SSE notification is intentionally live-only and can be missed while this app
         // is disconnected. REST is authoritative too: once it observes an idle/terminal run, drop
@@ -3464,6 +3605,7 @@ final class ConsoleModel {
     func send(authoritative: RunStatus? = nil, overrideText: String? = nil,
               overrideAttachments: [TurnAttachment]? = nil, takesStagedAttachments: Bool = false,
               queueForNextTurn: Bool = false,
+              scheduleContext: SchedulePageChatContext? = nil,
               wikiContext: WikiChatContext? = nil, driveContext: DriveChatContext? = nil,
               accepted onAccepted: (@MainActor () -> Void)? = nil) async {
         guard !sending, !waitingForUploads else { return }
@@ -3476,6 +3618,7 @@ final class ConsoleModel {
         // the row once the server took them. A sentence handed in (a card's own) carries neither.
         let wikiContext = wikiContext ?? (fromComposer ? wikiChat?.context() : nil)
         let driveContext = driveContext ?? (fromComposer ? wikiChat?.driveContext() : nil)
+        let scheduleContext = scheduleContext ?? (fromComposer ? wikiChat?.scheduleContext() : nil)
         let onAccepted = onAccepted ?? (fromComposer ? wikiChat?.accepted : nil)
         // A chip is staged the moment an image is picked, while its bytes are still going up (see
         // `attach`). Sending in that window would leave the image behind for good: only chips that
@@ -3640,7 +3783,7 @@ final class ConsoleModel {
             saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: draft,
                               shell: shell, attachments: turnAttachments, afterSeq: reducer.state.maxSeq),
             queueForNextTurn: queueForNextTurn, wikiContext: wikiContext, driveContext: driveContext,
-            skipTranslation: skipTranslation, optimizedTranslation: optimizedTranslation,
+            scheduleContext: scheduleContext, skipTranslation: skipTranslation, optimizedTranslation: optimizedTranslation,
             fromComposer: fromComposer, takesChips: takesChips, staged: staged, onAccepted: onAccepted))
         keepUnsent()
         // Show the tail "working" indicator right away (before the scroll below), and keep it up
@@ -3681,6 +3824,7 @@ final class ConsoleModel {
                                               queueForNextTurn: record.queueForNextTurn,
                                               wikiContext: record.wikiContext,
                                               driveContext: record.driveContext,
+                                              scheduleContext: record.scheduleContext,
                                               skipTranslation: record.skipTranslation,
                                               optimizedTranslation: record.optimizedTranslation,
                                               stopsTurn: stopsTurn)
@@ -3734,7 +3878,7 @@ final class ConsoleModel {
                                             steer: SteerDelivery.isSteerKind(accepted.kind),
                                             translation: accepted.turnTranslation,
                                             placement: accepted.placement,
-                                            acceptedAt: ISO8601DateFormatter().string(from: Date()))
+                                            acceptedAt: RelativeTime.isoString(from: Date()))
                 publishStateNow()
             }
         } catch {
@@ -4126,6 +4270,7 @@ final class ConsoleModel {
                           attachmentIds: [String], queueForNextTurn: Bool = false,
                           wikiContext: WikiChatContext? = nil,
                           driveContext: DriveChatContext? = nil,
+                          scheduleContext: SchedulePageChatContext? = nil,
                           skipTranslation: Bool = false,
                           optimizedTranslation: String? = nil,
                           stopsTurn: Bool = false) async throws -> TurnAccepted {
@@ -4148,6 +4293,8 @@ final class ConsoleModel {
                                           // Only ever the answer to the question that asked about
                                           // stopping this exact run, and only for this one send.
                                           stopSessionId: confirmedStopSessionID,
+                                          // A Scheduled page chat's view, which revives it too.
+                                          context: scheduleContext,
                                           // A wiki chat's page and selection, which revive it too.
                                           wikiContext: wikiContext,
                                           driveContext: driveContext,
@@ -4157,6 +4304,7 @@ final class ConsoleModel {
                                                  shell: shell, attachmentIds: attachmentIds,
                                                  queueForNextTurn: queueForNextTurn, wikiContext: wikiContext,
                                                  driveContext: driveContext,
+                                                 context: scheduleContext,
                                                  skipTranslation: skipTranslation,
                                                  optimizedTranslation: optimizedTranslation)
         // "Stop and send this instead": one request stops the turn and files the message, and the
@@ -4843,6 +4991,35 @@ final class ConsoleModel {
     /// offers nothing more until the server answers (`steerQueued`).
     private(set) var steeringTurns: Set<String> = []
 
+    /// Where each of this session's requests' ending turns stands, by request id, for the request's card
+    /// to say — the turn waits there rather than in the tray (`OwnerRequests.resolutionTurns`;
+    /// docs/mocks/owner-request-ended-turn, A) — and its Send now, the tray's Steer for that turn.
+    @ObservationIgnored private var resolutionTurnsCache: (
+        revision: Int,
+        steering: Set<String>,
+        steerOffered: Bool,
+        progress: [String: ResolutionProgress]
+    )?
+    func resolutionTurns(turnRunning: Bool) -> ResolutionTurnsHost {
+        let steerOffered = turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine)
+        let progress: [String: ResolutionProgress]
+        if let cached = resolutionTurnsCache,
+           cached.revision == structuralStateRevision,
+           cached.steering == steeringTurns,
+           cached.steerOffered == steerOffered {
+            progress = cached.progress
+        } else {
+            let computed = OwnerRequests.resolutionTurns(
+                state: state, steering: steeringTurns, steerOffered: steerOffered)
+            resolutionTurnsCache = (structuralStateRevision, steeringTurns, steerOffered, computed)
+            progress = computed
+        }
+        return ResolutionTurnsHost(progress: progress, consoleID: ObjectIdentifier(self)) { [weak self] turnId in
+            guard let self, let bubble = self.state.queued.first(where: { $0.turnId == turnId }) else { return }
+            Task { await self.steerQueued(bubble) }
+        }
+    }
+
     /// The tray above the composer (`PendingTray.rows`): the reader's messages nothing has read yet.
     /// `turnRunning` is the session's authoritative word that a turn is in flight, which the view
     /// reads as the Stop button does (`ComposerView.sendControls`): Steer is offered only then, and
@@ -5019,11 +5196,17 @@ final class ConsoleModel {
         // Inline images carry a downsampled thumbnail for the composer chip; other files show as a
         // name + size chip instead (web parity). Downsampled once here, not on every body pass.
         let preview = isImage ? composerThumbnail(from: data) : nil
+        if isImage, let fullImage = PlatformImage(data: data) {
+            stagedUploadingImages[uid] = fullImage
+        }
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
         uploadTasks[uid] = Task {
-            defer { uploadTasks[uid] = nil }
+            defer {
+                uploadTasks[uid] = nil
+                stagedUploadingImages[uid] = nil
+            }
             do {
                 // A draft has no session yet — upload session-less; createSession links the ids later.
                 let id = try await api.uploadAttachment(sessionID: isDraft ? nil : sessionID,
@@ -5052,6 +5235,43 @@ final class ConsoleModel {
 
     func removeAttachment(_ att: PendingAttachment) {
         pendingAttachments.removeAll { $0.id == att.id }
+        stagedUploadingImages[att.id] = nil
+    }
+
+    /// Best full-resolution image currently in memory for a staged attachment: the seeded/cached
+    /// upload image once `remoteID` has landed, or the in-flight upload's full image before then.
+    func stagedPreviewImage(for att: PendingAttachment) -> PlatformImage? {
+        if let id = att.remoteID, let cached = attachments.image(for: id) {
+            return cached
+        }
+        return stagedUploadingImages[att.id]
+    }
+
+    /// A draft refiled from its place pill is a new draft: the chips staged in the one left (`other`)
+    /// come along. A draft uploads session-less, so an uploaded chip's id is good here as it is; one
+    /// still going up waits for that upload and takes its answer — its id, or its drop and reason.
+    func adoptStagedAttachments(from other: ConsoleModel) {
+        for chip in other.pendingAttachments where !pendingAttachments.contains(where: { $0.id == chip.id }) {
+            pendingAttachments.append(chip)
+            if let full = other.stagedUploadingImages[chip.id] {
+                stagedUploadingImages[chip.id] = full
+            }
+            guard chip.remoteID == nil, let upload = other.uploadTasks[chip.id] else { continue }
+            uploadTasks[chip.id] = Task {
+                defer {
+                    uploadTasks[chip.id] = nil
+                    stagedUploadingImages[chip.id] = nil
+                }
+                await upload.value
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
+                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                    pendingAttachments[idx].remoteID = id
+                } else {
+                    pendingAttachments.remove(at: idx)
+                    statusMessage = other.statusMessage
+                }
+            }
+        }
     }
 
     // MARK: approvals
@@ -5775,12 +5995,12 @@ final class ConsoleModel {
     }
 
     /// The start card's settings as the owner has left them: their edits on this request, or the
-    /// coordinator's suggestion with Automatic on, on the main branch the integration read puts first
+    /// coordinator's suggestion, on the main branch the integration read puts first
     /// (`StartSettingsDraft(_:standing:)`).
     func startDraft(for row: ProjectOpenItemRow) -> StartSettingsDraft {
         if let draft = startDrafts[row.itemId] { return draft }
         guard let request = row.startRequest else {
-            return StartSettingsDraft(line: .projectBranch, automatic: true, maxConcurrentTasks: 3)
+            return StartSettingsDraft(line: .projectBranch, maxConcurrentTasks: 3)
         }
         return StartSettingsDraft(request.settings, standing: startIntegration)
     }
@@ -7607,6 +7827,8 @@ struct WikiChatComposing {
     let context: @MainActor () -> WikiChatContext?
     /// A Drive chat's folder and files (board drive-chat 02), beside the words; nil on the Wiki.
     var driveContext: @MainActor () -> DriveChatContext? = { nil }
+    /// A Scheduled page chat's workspace filter and schedule chip (board scheduled-chat 01), beside the words.
+    var scheduleContext: @MainActor () -> SchedulePageChatContext? = { nil }
     let accepted: @MainActor () -> Void
     /// True once the chat is made; false when it was refused, which the panel says.
     var create: (@MainActor (WikiChatLogic.FirstMessage) async -> Bool)?

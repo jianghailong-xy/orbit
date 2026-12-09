@@ -69,8 +69,8 @@ test('§4 R1: the owner\'s own move, with no session, is unchanged', { skip, con
   const [projectA, projectB] = [randomUUID(), randomUUID()];
   for (const [id, name] of [[projectA, 'A'], [projectB, 'B']]) {
     await admin.query(
-      `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-       VALUES ($1,$2,$3,true,now())`, [id, ownerId, `owner project ${name}`]);
+      `INSERT INTO "project" ("id","owner_id","title","updated_at")
+       VALUES ($1,$2,$3,now())`, [id, ownerId, `owner project ${name}`]);
   }
   const criterionA = randomUUID();
   await admin.query(

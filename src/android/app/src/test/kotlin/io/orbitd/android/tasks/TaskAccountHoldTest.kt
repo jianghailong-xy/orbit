@@ -82,6 +82,25 @@ class TaskAccountHoldTest {
         compose.onNodeWithTag("relaxed-run").assertTextContains("runs on codex instead", substring = true)
     }
 
+    private val tierReason = "Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below."
+    private val tier = """"accountHold":{"kind":"MODEL_TIER_UNAVAILABLE","reason":"$tierReason","until":null,"accounts":[]}"""
+
+    @Test fun aTierWaitShowsItsReasonAndNoOpenAccountOnTheRowOrTheTaskView() {
+        compose.setContent { OrbitTheme { Column {
+            TaskRowView(task(",$tier"), open = {})
+            TaskAccountHoldNote(TaskAccountHold.of(task(",$tier"))!!, {})
+        } } }
+        compose.onNodeWithTag("task-account-hold-line").assert(hasContentDescription("Held · $tierReason"))
+        compose.onNodeWithTag("task-account-hold:reason").assertTextEquals(tierReason)
+        compose.onNodeWithTag("task-account-hold-open").assertDoesNotExist()
+        compose.onNodeWithText(TaskAccountHold.OPEN_ACCOUNT).assertDoesNotExist()
+    }
+
+    @Test fun anAccountHoldKeepsOpenAccountOnTheTaskView() {
+        compose.setContent { OrbitTheme { TaskAccountHoldNote(TaskAccountHold.of(task(",$hold"))!!, {}) } }
+        compose.onNodeWithTag("task-account-hold-open").assertExists()
+    }
+
     @Test fun anUnpinnedHoldOffersNoRunElsewhere() {
         val plain = TaskAccountHold.of(task(",$hold"))!!
         compose.setContent { OrbitTheme { TaskAccountHoldNote(plain, {}) } }

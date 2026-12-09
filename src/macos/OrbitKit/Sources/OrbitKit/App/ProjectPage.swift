@@ -329,7 +329,12 @@ public enum ProjectPage {
     }
 
     public static let integrationJobWords = [
-        "LAND_TASK": "Landing", "CHECK_PROMOTION": "Merge check", "LAND_PROMOTION": "Merge to main",
+        "LAND_TASK": "Landing",
+        "CHECK_PROMOTION": "Merge check",
+        "LAND_PROMOTION": "Merge to main",
+        "PREPARE_CANDIDATE": "Preparing candidate",
+        "LANDING_STEP_SHELL": "Verifying",
+        "LAND_CANDIDATE": "Landing to main",
     ]
     public static let integrationPhaseWords = [
         "FETCH": "fetching", "MAIN_SYNC": "syncing main", "REBASE": "rebasing", "MERGE": "merging",
@@ -339,7 +344,10 @@ public enum ProjectPage {
     /// The two above for a project whose main branch is `main` by name — web's `jobWords` and
     /// `jobPhases`: a merge names the branch it goes into, and the sync takes that branch in.
     public static func integrationJobWords(_ main: String) -> [String: String] {
-        integrationJobWords.merging(["LAND_PROMOTION": "Merge to \(main)"]) { $1 }
+        integrationJobWords.merging([
+            "LAND_PROMOTION": "Merge to \(main)",
+            "LAND_CANDIDATE": "Landing to \(main)",
+        ]) { $1 }
     }
     public static func integrationPhaseWords(_ main: String) -> [String: String] {
         integrationPhaseWords.merging(["MAIN_SYNC": "syncing \(main)"]) { $1 }

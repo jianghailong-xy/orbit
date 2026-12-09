@@ -194,10 +194,13 @@ public struct WorkflowBlock: Equatable, Sendable {
         }
     }
 
+    private static let scriptNameRegex = try? NSRegularExpression(
+        pattern: #"meta\s*=\s*\{[^}]*?\bname\s*:\s*(['"`])([^'"`]+)\1"#)
+
     /// The `name` of the script's leading `export const meta = { name: '…' }`, when it is a plain string.
     static func scriptName(_ script: String?) -> String? {
         guard let script,
-              let re = try? NSRegularExpression(pattern: #"meta\s*=\s*\{[^}]*?\bname\s*:\s*(['"`])([^'"`]+)\1"#),
+              let re = scriptNameRegex,
               let m = re.firstMatch(in: script, range: NSRange(script.startIndex..., in: script)),
               let r = Range(m.range(at: 2), in: script) else { return nil }
         return String(script[r])

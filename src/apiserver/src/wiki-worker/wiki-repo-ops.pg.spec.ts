@@ -34,7 +34,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { runnerActiveTurns } from '../common/session-tree-sql';
-import { WIKI_REPO_OPS, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY } from '@orbit/shared';
+import { WIKI_REPO_INDEX_VERSION, WIKI_REPO_OPS, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY } from '@orbit/shared';
 import { enqueueWikiJob } from './wiki-jobs';
 import { WikiRepoOpChannel } from './wiki-repo-op-notify';
 import {
@@ -47,6 +47,7 @@ import {
   readWikiRepoFiles,
   waitForWikiRepoOpAsJob,
   wikiRepoFileText,
+  wikiRepoSnapshotSkipSha,
   wikiRepoStepsCanRun,
 } from './wiki-repo-ops';
 
@@ -323,6 +324,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const snapshot = await readWikiRepoSnapshot(h.prisma as unknown as PrismaService, { ownerId: h.owner.ownerId, spaceId: h.owner.spaceId });
   assert.ok(snapshot, 'the space has a snapshot');
   assert.equal(snapshot.sha, 'b'.repeat(40));
+  assert.equal(snapshot.defaultBranch, 'main', 'older runners omit the branch');
   assert.equal(snapshot.bytes, bytes);
   assert.equal(snapshot.digest, digest);
   assert.equal(snapshot.index, payload, 'the fragments reassemble to exactly the bytes that were sent');
@@ -332,7 +334,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const { jobId: secondJob, opId: secondOp } = await queued(h, 'snapshot', {});
   const secondLease = randomUUID();
   const secondGeneration = await claim(h, secondOp, secondLease);
-  const secondPayload = JSON.stringify({ sha: 'e'.repeat(40) });
+  const secondPayload = JSON.stringify({ sha: 'e'.repeat(40), defaultBranch: 'trunk' });
   await h.ops.applyWikiRepoOpResult({
     id: secondOp,
     runnerId: h.owner.runnerId,
@@ -345,6 +347,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   });
   assert.equal(await h.prisma.wikiRepoSnapshot.count({ where: { spaceId: h.owner.spaceId } }), 1);
   const replaced = await readWikiRepoSnapshot(h.prisma as unknown as PrismaService, { ownerId: h.owner.ownerId, spaceId: h.owner.spaceId });
+  assert.equal(replaced?.defaultBranch, 'trunk');
   assert.equal(replaced?.index, secondPayload);
   assert.equal(await h.prisma.wikiRepoSnapshotFragment.count({ where: { spaceId: h.owner.spaceId } }), 1);
 
@@ -370,11 +373,77 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const skipped = await h.ops.applyWikiRepoOpResult({
     id: fourthOp,
     runnerId: h.owner.runnerId,
-    body: { claimGeneration: fourthGeneration, leaseOwner: fourthLease, state: 'succeeded', result: { sha: 'e'.repeat(40), skipped: true } },
+    body: { claimGeneration: fourthGeneration, leaseOwner: fourthLease, state: 'succeeded', result: { sha: 'e'.repeat(40), skipped: true, defaultBranch: 'stable' } },
   });
   assert.deepEqual(skipped, { accepted: true, state: 'succeeded' });
+  assert.equal((await h.prisma.wikiRepoSnapshot.findUniqueOrThrow({ where: { spaceId: h.owner.spaceId } })).defaultBranch, 'stable');
 
   await h.prisma.wikiJob.deleteMany({ where: { id: { in: [jobId, secondJob, thirdJob, fourthJob] } } });
+});
+
+test('a snapshot keeps the index version its runner reported; skipSha names only a snapshot at the current version (repoOps.indexVersion)', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  const service = h.prisma as unknown as PrismaService;
+  const where = { ownerId: h.owner.ownerId, spaceId: h.owner.spaceId };
+  const jobs: string[] = [];
+  const settle = async (result: Record<string, unknown>): Promise<void> => {
+    const { jobId, opId } = await queued(h, 'snapshot', {});
+    jobs.push(jobId);
+    const leaseOwner = randomUUID();
+    const claimGeneration = await claim(h, opId, leaseOwner);
+    await h.ops.applyWikiRepoOpResult({ id: opId, runnerId: h.owner.runnerId, body: { claimGeneration, leaseOwner, state: 'succeeded', result } });
+  };
+  const version = async () => (await h.prisma.wikiRepoSnapshot.findUniqueOrThrow({ where: { spaceId: h.owner.spaceId } })).indexVersion;
+  const SHA = 'c'.repeat(40);
+  const index = JSON.stringify({ sha: SHA, files: [{ path: 'src/Main.java', size: 1 }], symbols: { 'src/Main.java': ['Main'] }, commits: [SHA] });
+
+  // The migration: the column is there, NOT NULL with 0 as its default, so every snapshot kept before it reads 0 — and a
+  // row written as one was then, naming no version, is older than current and is not named for skipping.
+  const { rows: [column] } = await h.sql.query<{ is_nullable: string; column_default: string; data_type: string }>(
+    `SELECT "is_nullable", "column_default", "data_type" FROM information_schema.columns
+      WHERE "table_name" = 'wiki_repo_snapshot' AND "column_name" = 'index_version'`);
+  assert.deepEqual(column, { is_nullable: 'NO', column_default: '0', data_type: 'integer' });
+  await h.prisma.wikiRepoSnapshot.deleteMany({ where: { spaceId: h.owner.spaceId } });
+  assert.equal(await wikiRepoSnapshotSkipSha(service, where), null, 'a space that holds no snapshot names none');
+  await h.sql.query(
+    `INSERT INTO "wiki_repo_snapshot"("space_id","owner_id","sha","digest","size_bytes","fragment_count") VALUES ($1,$2,$3,$4,1,1)`,
+    [h.owner.spaceId, h.owner.ownerId, SHA, 'd'.repeat(64)]);
+  assert.equal(await version(), 0, 'a snapshot kept before the column reads 0');
+  assert.equal(await wikiRepoSnapshotSkipSha(service, where), null, 'and is not held for skipping, its commit unchanged or not');
+  assert.equal((await readWikiRepoSnapshot(service, where))?.indexVersion, 0);
+
+  // A current runner's snapshot keeps its version, and its commit is named.
+  await settle({ sha: SHA, index, indexVersion: WIKI_REPO_INDEX_VERSION });
+  assert.equal(await version(), WIKI_REPO_INDEX_VERSION);
+  assert.equal(await wikiRepoSnapshotSkipSha(service, where), SHA);
+  // A skip leaves the version as the snapshot it vouches for has it.
+  await settle({ sha: SHA, skipped: true });
+  assert.equal(await version(), WIKI_REPO_INDEX_VERSION);
+  // A newer runner's index is current too.
+  await settle({ sha: SHA, index, indexVersion: WIKI_REPO_INDEX_VERSION + 1 });
+  assert.equal(await wikiRepoSnapshotSkipSha(service, where), SHA);
+
+  // An older runner names no version: its snapshot is kept as 0 and is not named. Neither is one whose version is no
+  // whole number from 1 up.
+  for (const indexVersion of [undefined, null, 0, -1, 1.5, '1', 2 ** 40]) {
+    await settle({ sha: SHA, index, ...(indexVersion === undefined ? {} : { indexVersion }) });
+    assert.equal(await version(), 0, `indexVersion ${String(indexVersion)} is kept as 0`);
+    assert.equal(await wikiRepoSnapshotSkipSha(service, where), null, `indexVersion ${String(indexVersion)} is not held for skipping`);
+  }
+  // The same tree in fragments, its version beside them: kept as for an inline one.
+  const { jobId, opId } = await queued(h, 'snapshot', {});
+  jobs.push(jobId);
+  const leaseOwner = randomUUID();
+  const claimGeneration = await claim(h, opId, leaseOwner);
+  await h.ops.storeWikiRepoOpFragment({ id: opId, runnerId: h.owner.runnerId, claimGeneration, leaseOwner, index: 0, total: 1, sha: SHA, content: index });
+  await h.ops.applyWikiRepoOpResult({
+    id: opId, runnerId: h.owner.runnerId,
+    body: { claimGeneration, leaseOwner, state: 'succeeded', result: { sha: SHA, fragments: 1, indexVersion: WIKI_REPO_INDEX_VERSION } },
+  });
+  assert.equal(await version(), WIKI_REPO_INDEX_VERSION);
+  assert.equal((await readWikiRepoSnapshot(service, where))?.index, index);
+
+  await h.prisma.wikiJob.deleteMany({ where: { id: { in: jobs } } });
 });
 
 test('a job parked on an operation is woken by the NOTIFY, and is back in the queue afterwards', { skip, timeout: 60_000 }, async () => {

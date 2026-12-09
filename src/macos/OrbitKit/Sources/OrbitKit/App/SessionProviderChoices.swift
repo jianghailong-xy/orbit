@@ -290,15 +290,15 @@ public enum SessionProviderChoices {
 
     /// An engine's own sign-in has no configured row, so it has no preset to inherit a look from.
     /// Borrow the vendor preset carrying the same mark: the engine and the key are the same company,
-    /// and a user who sees both should see one logo. Antigravity's vendor ships no preset carrying its
-    /// mark — Google's (Gemini) runs on it, but is named for the models a Gemini key buys while the
-    /// engine is the CLI that drives them — so it names its own mark (web's `ENGINE_BRAND`); DeepSeek
-    /// Harness wears DeepSeek's whale, the keys it runs on.
+    /// and a user who sees both should see one logo. The Antigravity CLI wears Google Gemini's, whose
+    /// quota it spends (the owner's choice D2, 2026-12-03); DeepSeek Harness wears DeepSeek's whale, the
+    /// keys it runs on.
     public static let enginePreset: [String: String] = [
-        "claude": "anthropic", "codex": "openai", "kimi": "moonshot", "antigravity": "antigravity",
+        "claude": "anthropic", "codex": "openai", "kimi": "moonshot", "antigravity": "gemini",
         "dsh": "deepseek",
         // Cursor CLI wears the mark of a Cursor key, Cursor's cube (the owner's choice D3).
         CursorRuntime.engine: CursorRuntime.keyPreset,
+        "grok": "xai",
     ]
 
     /// Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
@@ -387,6 +387,29 @@ public enum SessionProviderChoices {
             ? " →" : ", sign in →"
     }
 
+    /// The formatted reason shown on an unavailable engine row, or nil when the engine can run.
+    /// Greyed-out rows and region-blocked rows carry no fix arrow because no install/sign-in fixes them.
+    public static func engineReasonText(_ engine: EngineChoice) -> String? {
+        guard let reason = engine.unavailable else { return nil }
+        let greyed = engine.fixEngine == nil
+        return greyed || engine.regionBlocked
+            ? reason : "\(reason)\(fixSuffix(engine.fixEngine, unavailable: reason))"
+    }
+
+    /// Whether an unavailable engine row prints its reason under the engine name instead of at the
+    /// trailing edge: DeepSeek Harness with no key to land on (`provider == nil`), or Cursor CLI when
+    /// its formatted reason is too long to sit beside the name cleanly (e.g. "Not signed in, sign in →",
+    /// "Unsupported version →"). Short reasons like "Not installed →" stay inline to match sibling rows.
+    public static func engineReasonBelowName(_ engine: EngineChoice) -> Bool {
+        guard let text = engineReasonText(engine) else { return false }
+        return engine.provider == nil || (engine.slug == CursorRuntime.engine && text.count > 18)
+    }
+
+    /// Transient confirmation pill shown under the new-session hero after switching engines (web's `.np-note`).
+    public static func engineSwitchNote(engineLabel: String, agentName: String) -> String {
+        "Switched to \(engineLabel) · saved as \(agentName)’s default"
+    }
+
     /// Why a pool none of whose credentials can run is greyed out, in the pool's own words: what it holds
     /// is what its reader can run on — its ChatGPT accounts first and its keys when none can (2026-10-03),
     /// built for one of the people its owner added the same way it is for its owner (web's
@@ -452,7 +475,8 @@ public enum SessionProviderChoices {
 
         var own: [ProviderChoice] = []
         if ProviderEngines.isLoginProvider(engine)
-            && (engine != "antigravity" || keyAvailable || antigravity?.authSource == "google") {
+            && (engine != "antigravity" || keyAvailable || antigravity?.authSource == "google")
+            && (engine != "grok" || health != nil) {
             let googleAccount = antigravity?.authSource == "google"
                 && !(keyAvailable && antigravity?.envKeyAvailable == false)
             let region = regionBlocked(engine, sources: sources, credential: .login(engine: engine))
@@ -546,7 +570,7 @@ public enum SessionProviderChoices {
     /// `runtimeSummary`).
     public static func runtimeSummary(_ runtime: String?) -> String {
         switch runtime {
-        case "codex": return "OpenAI-compatible"
+        case "codex", "grok": return "OpenAI-compatible"
         case "kimi": return "Moonshot API"
         case "antigravity": return "Gemini API"
         case CursorRuntime.engine: return "Cursor API"
@@ -559,7 +583,7 @@ public enum SessionProviderChoices {
     private static let keyVendors: [String: String] = [
         "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Google Gemini", "deepseek": "DeepSeek",
         DshRuntime.presetSlug: "DeepSeek", "moonshot": "Moonshot", CursorRuntime.keyPreset: "Cursor", "glm": "Z.AI",
-        "minimax": "MiniMax", "qwen": "Qwen", "qwen-coding-plan": "Qwen",
+        "minimax": "MiniMax", "qwen": "Qwen", "qwen-coding-plan": "Qwen", "xai": "xAI",
     ]
 
     /// A key as a sentence names it, lowercase for the middle of one: `the DeepSeek key “DeepSeek 2”` —
@@ -695,14 +719,29 @@ public enum SessionProviderChoices {
     public static func draftFallback(remembered: EngineChoice, engines: [EngineChoice],
                                      engineHealth: [RunnerEngineHealth]?) -> EnginePick? {
         guard remembered.unavailable != nil else { return nil }
-        let runs = { (choice: EngineChoice) in choice.provider != nil && choice.unavailable == nil }
+        let openCodeSignedIn = engineHealth?.contains { $0.engine == "opencode" && $0.auth == "yes" } == true
+        let usableProvider: (EngineChoice?) -> ProviderChoice? = { choice in
+            guard let choice else { return nil }
+            if let provider = choice.provider, choice.unavailable == nil,
+               provider.kind != .opencode || openCodeSignedIn {
+                return provider
+            }
+            let ready = choice.providers.filter { $0.unavailable == nil && ($0.kind != .opencode || openCodeSignedIn) }
+            return ready.first { !$0.inPool } ?? ready.first
+        }
         let installed = { (choice: EngineChoice) in
             engineHealth?.contains { $0.engine == choice.slug && $0.installed == true } == true
         }
-        let to = engines.first { $0.slug == remembered.slug && runs($0) }
-            ?? engines.first { $0.slug != remembered.slug && runs($0) && installed($0) }
-        guard let to, let provider = to.provider else { return nil }
-        return EnginePick(engine: to.slug, provider: provider.slug)
+        if let same = engines.first(where: { $0.slug == remembered.slug }),
+           let provider = usableProvider(same) {
+            return EnginePick(engine: same.slug, provider: provider.slug)
+        }
+        for choice in engines where choice.slug != remembered.slug && installed(choice) {
+            if let provider = usableProvider(choice) {
+                return EnginePick(engine: choice.slug, provider: provider.slug)
+            }
+        }
+        return nil
     }
 
     /// What the new-session hero says when the draft moved off what the workspace last ran on (board

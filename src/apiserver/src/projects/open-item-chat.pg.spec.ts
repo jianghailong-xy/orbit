@@ -325,7 +325,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'every exception card has a conversation to take it to',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -493,11 +492,21 @@ async function escalate(stack: Stack, itemId: string): Promise<void> {
     Prisma.sql`UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
                 WHERE "id" = ${itemId}::uuid`,
   );
-  // A live coordinator retains a taken ITEM. Switching off Automatic makes this fixture eligible.
-  const target = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
-  await stack.db.project.update({ where: { id: target.projectId }, data: { coordinatorEnabled: false } });
+  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
+  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+  // (session_turn_state_released_chk), and then held again exactly as it was.
+  const target = await stack.db.projectOpenItem.findUniqueOrThrow({
+    where: { id: itemId }, select: { project: { select: { coordinatorSessionId: true } } },
+  });
+  const coordinator = target.project.coordinatorSessionId!;
+  const held = await stack.db.session.findUniqueOrThrow({
+    where: { id: coordinator }, select: { turnState: true, lastTurnOutcome: true },
+  });
+  await stack.db.session.update({
+    where: { id: coordinator }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+  });
   const swept = await stack.escalation.sweep();
-  await stack.db.project.update({ where: { id: target.projectId }, data: { coordinatorEnabled: true } });
+  await stack.db.session.update({ where: { id: coordinator }, data: { ...held, finishedAt: null } });
   assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
 }
 

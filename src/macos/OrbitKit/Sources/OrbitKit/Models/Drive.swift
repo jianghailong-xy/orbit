@@ -319,7 +319,7 @@ public struct DriveShareAnswer: Decodable, Equatable, Sendable {
 }
 
 /// `GET /drive/usage`: the drive's share of the account and the rest, each content once (§2.5).
-public struct DriveUsage: Codable, Equatable, Sendable {
+public struct DriveUsage: Decodable, Equatable, Sendable {
     public let totalBytes: Int
     public let driveBytes: Int
     public let trashBytes: Int
@@ -329,9 +329,14 @@ public struct DriveUsage: Codable, Equatable, Sendable {
     public let nearQuota: Bool?
     /// The account's Drive quota, which `driveBytes` counts against; nil when it has none (docs/mocks/drive-account-quota).
     public let quotaBytes: Int?
+    /// When the drive's and Trash's figures were computed, and whether a change since may not be counted yet. Both nil
+    /// from a server that adds them up on every read.
+    public let asOf: Date?
+    public let stale: Bool?
 
     public init(totalBytes: Int, driveBytes: Int, trashBytes: Int, otherBytes: Int, storeUsedBytes: Int? = nil,
-                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil, quotaBytes: Int? = nil) {
+                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil, quotaBytes: Int? = nil, asOf: Date? = nil,
+                stale: Bool? = nil) {
         self.totalBytes = totalBytes
         self.driveBytes = driveBytes
         self.trashBytes = trashBytes
@@ -340,6 +345,27 @@ public struct DriveUsage: Codable, Equatable, Sendable {
         self.storeQuotaBytes = storeQuotaBytes
         self.nearQuota = nearQuota
         self.quotaBytes = quotaBytes
+        self.asOf = asOf
+        self.stale = stale
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case totalBytes, driveBytes, trashBytes, otherBytes, storeUsedBytes, storeQuotaBytes, nearQuota, quotaBytes
+        case asOf, stale
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalBytes = try c.decode(Int.self, forKey: .totalBytes)
+        driveBytes = try c.decode(Int.self, forKey: .driveBytes)
+        trashBytes = try c.decode(Int.self, forKey: .trashBytes)
+        otherBytes = try c.decode(Int.self, forKey: .otherBytes)
+        storeUsedBytes = try c.decodeIfPresent(Int.self, forKey: .storeUsedBytes)
+        storeQuotaBytes = try c.decodeIfPresent(Int.self, forKey: .storeQuotaBytes)
+        nearQuota = try c.decodeIfPresent(Bool.self, forKey: .nearQuota)
+        quotaBytes = try c.decodeIfPresent(Int.self, forKey: .quotaBytes)
+        asOf = try c.decodeIfPresent(String.self, forKey: .asOf).flatMap(DriveLogic.date)
+        stale = try c.decodeIfPresent(Bool.self, forKey: .stale)
     }
 }
 
@@ -440,12 +466,14 @@ public struct DriveSync: Codable, Equatable, Sendable, Identifiable {
     public let startedAt: String
     public let updatedAt: String
     public let endedAt: String?
+    /// When its failures stopped needing the owner (on any client); nil while they do, or when there were none.
+    public let handledAt: String?
 
     public init(id: String, status: String, sourceName: String, destPath: String, destEntryId: String? = nil,
                 session: Session? = nil, filesSeen: Int = 0, filesTotal: Int? = nil, filesDone: Int = 0,
                 filesSame: Int = 0, filesDeleted: Int = 0, bytesTotal: Int? = nil, bytesSent: Int = 0,
                 currentPath: String? = nil, failed: [Failure] = [], failedCount: Int = 0, error: String? = nil,
-                startedAt: String = "", updatedAt: String = "", endedAt: String? = nil) {
+                startedAt: String = "", updatedAt: String = "", endedAt: String? = nil, handledAt: String? = nil) {
         self.id = id
         self.status = status
         self.sourceName = sourceName
@@ -466,9 +494,13 @@ public struct DriveSync: Codable, Equatable, Sendable, Identifiable {
         self.startedAt = startedAt
         self.updatedAt = updatedAt
         self.endedAt = endedAt
+        self.handledAt = handledAt
     }
 
     public var running: Bool { status == "CHECKING" || status == "UPLOADING" }
+
+    /// It ended with files that didn't go up, or failed outright, and nobody has dealt with that yet.
+    public var needsHandling: Bool { !running && handledAt == nil && (failedCount > 0 || status == "FAILED") }
 }
 
 /// `GET /drive/syncs`.

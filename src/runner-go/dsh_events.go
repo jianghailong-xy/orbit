@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type dshActiveTurn struct {
@@ -35,10 +36,31 @@ type dshEventMapper struct {
 	// onTool, when set, observes a tool opening (done=false) or reaching a terminal status, so
 	// the session loop can keep a durable record of tools a crash would leave unfinished.
 	onTool func(turnID, toolID string, done bool)
+
+	activeTurn atomic.Value
+	compaction *acpCompactionTracker
 }
 
 func newDshEventMapper(sessionID string, emitFor emitTurnFn) *dshEventMapper {
-	return &dshEventMapper{sessionID: sessionID, emitFor: emitFor, settled: map[string]bool{}, retired: map[string]bool{}}
+	m := &dshEventMapper{sessionID: sessionID, emitFor: emitFor, settled: map[string]bool{}, retired: map[string]bool{}}
+	m.activeTurn.Store("")
+	m.compaction = newACPUpdateCompactionTracker(func(eventType string, payload map[string]interface{}) {
+		turnID, _ := m.activeTurn.Load().(string)
+		m.emit(turnID, eventType, payload)
+	})
+	return m
+}
+
+// handleCompaction feeds a bridged Cordis compaction update into the shared ACP compaction tracker.
+func (m *dshEventMapper) handleCompaction(update map[string]interface{}) {
+	if m == nil || update == nil {
+		return
+	}
+	kind := firstString(update, "sessionUpdate")
+	if kind == "" {
+		kind = "compaction_update"
+	}
+	m.compaction.handleACPUpdate(kind, update)
 }
 
 func (m *dshEventMapper) begin(turnID string) error {
@@ -55,6 +77,7 @@ func (m *dshEventMapper) begin(turnID string) error {
 	}
 	m.active = &dshActiveTurn{id: turnID, seen: map[string]bool{}, tools: map[string]bool{}, messages: map[string]bool{},
 		toolCalls: map[string]dshPermissionAsk{}}
+	m.activeTurn.Store(turnID)
 	return nil
 }
 
@@ -107,6 +130,10 @@ func (m *dshEventMapper) update(params map[string]interface{}) error {
 		m.emit(turnID, evSystem, map[string]interface{}{
 			"subtype": "config_changed", "configOptions": update["configOptions"],
 		})
+		return nil
+	}
+	if isACPCompactionUpdate(kind) {
+		m.compaction.handleACPUpdate(kind, update)
 		return nil
 	}
 	if m.active == nil {
@@ -283,6 +310,7 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 			"content": "dsh ended before this tool returned a final status; side effects may have occurred",
 		})
 	}
+	m.compaction.clearIfActive()
 	if request.Error != "" {
 		m.emit(turnID, evError, map[string]interface{}{"message": request.Error})
 	}
@@ -298,6 +326,7 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 		m.retired["message:"+id] = true
 	}
 	m.active = nil
+	m.activeTurn.Store("")
 	m.settled[turnID] = true
 	return request, true
 }

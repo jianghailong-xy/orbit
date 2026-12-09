@@ -106,7 +106,7 @@ class StartReviewDeviceTest {
             put("waitingSince", Instant.now().minusSeconds(42 * 60).toString()); putJsonArray("actions") {}
             putJsonObject("startRequest") {
                 putJsonObject("settings") {
-                    put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/runner-disconnects-35759v3C"); put("automatic", true)
+                    put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/runner-disconnects-35759v3C")
                     put("maxConcurrentTasks", 3); put("mergeCheckCommand", check?.let(::JsonPrimitive) ?: JsonNull); put("upstreamRef", "refs/heads/main")
                 }
                 put("why", "All $criteria criteria have tasks, and their order is set (tests first). They land on one project branch, checked before main, " +
@@ -201,10 +201,10 @@ class StartReviewDeviceTest {
             scrollTo("start:item-1-merge-check-timeout")
             expect("Times out after (seconds)")
             capture("05-phone-setting-open")
-            // Rule 2: the Automatic sentence under the settings rows.
+            // Rule 2: whose settings these are, under the settings rows (board docs/mocks/all-projects-automatic ③).
             scrollTo("start:item-1-note")
-            expect("Automatic is on by default.", "You can change any of these later on the project page.")
-            capture("05b-phone-automatic-sentence")
+            expect("These settings are the coordinator’s suggestion. You can change any of them later on the project page.")
+            capture("05b-phone-settings-note")
             review(big, bigReads)
             scrollTo("start:item-1-plan-preview")
             expect("Open the whole graph ⤢")

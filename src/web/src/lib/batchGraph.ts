@@ -57,18 +57,29 @@ export interface BatchGraph {
  * and are not drawn, so a task carrying one is laid out as a root and flagged — otherwise the
  * picture would show it as startable when it is waiting on something off-screen.
  */
+/** Filter out null or non-object entries (e.g. Antigravity's stripped display subset of nested arrays). */
+export function validBatchTasks(tasks: unknown): BatchTaskInput[] {
+  if (!Array.isArray(tasks)) return [];
+  return tasks.filter(
+    (t): t is BatchTaskInput => t !== null && typeof t === 'object' && !Array.isArray(t),
+  );
+}
+
 export function buildBatchGraph(tasks: BatchTaskInput[]): BatchGraph {
+  const valid = validBatchTasks(tasks);
   const indexByRef = new Map<string, number>();
-  tasks.forEach((t, i) => {
-    if (t.ref) indexByRef.set(t.ref, i);
+  valid.forEach((t, i) => {
+    if (typeof t.ref === 'string' && t.ref) indexByRef.set(t.ref, i);
   });
 
   // Refs may only name earlier items (the server enforces it), so one forward pass suffices and
   // the recursion a general DAG would need is not required.
-  const layer = tasks.map(() => 0);
+  const layer = valid.map(() => 0);
   const edges: GraphEdge[] = [];
-  tasks.forEach((t, i) => {
-    for (const ref of t.dependsOnRefs ?? []) {
+  valid.forEach((t, i) => {
+    const deps = Array.isArray(t.dependsOnRefs) ? t.dependsOnRefs : [];
+    for (const ref of deps) {
+      if (typeof ref !== 'string') continue;
       const from = indexByRef.get(ref);
       if (from === undefined) continue;
       edges.push({ from, to: i });
@@ -76,10 +87,10 @@ export function buildBatchGraph(tasks: BatchTaskInput[]): BatchGraph {
     }
   });
 
-  const nodes: GraphNode[] = tasks.map((t, i) => ({
-    title: t.title,
+  const nodes: GraphNode[] = valid.map((t, i) => ({
+    title: typeof t.title === 'string' ? t.title : '',
     layer: layer[i],
-    waitsOutside: (t.dependsOnTaskIds?.length ?? 0) > 0,
+    waitsOutside: Array.isArray(t.dependsOnTaskIds) && t.dependsOnTaskIds.length > 0,
   }));
 
   // How many tasks share each layer. `width` is the widest of them — the number of things that can
@@ -132,10 +143,11 @@ export function batchPreviewGraph(tasks: BatchTaskInput[]): {
   /** Tasks waiting on something that already exists, whose edges no card can draw. */
   waitsOutside: number;
 } {
-  const shape = buildBatchGraph(tasks);
+  const valid = validBatchTasks(tasks);
+  const shape = buildBatchGraph(valid);
   // Refs name the tasks to each other; a task without one is still drawn, under its place in the
   // window. Both spellings are unique here, which is all the canvas needs of a mark's id.
-  const idOf = tasks.map((task, i) => task.ref ?? `#${i + 1}`);
+  const idOf = valid.map((task, i) => (typeof task.ref === 'string' && task.ref ? task.ref : `#${i + 1}`));
   const workStateOf = (node: GraphNode): ProjectTaskWorkState =>
     node.layer === 0 && !node.waitsOutside ? 'READY' : 'BLOCKED';
   return {
@@ -154,7 +166,7 @@ export function batchPreviewGraph(tasks: BatchTaskInput[]): {
         sourceMarkId: idOf[edge.from],
         targetMarkId: idOf[edge.to],
       })),
-      taskCount: tasks.length,
+      taskCount: valid.length,
       folded: false,
       truncated: false,
     },

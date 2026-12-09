@@ -58,7 +58,7 @@ The runner sends the same body to `POST /api/runner/sessions/:id/scheduled-wakeu
   time is refused with 400 (`until (...) is before the first tick (...)`). So is a loop with no `prompt`, and a
   request that sends `everySeconds` or `until` without `recurring: true`. A refused request writes nothing.
 - A one-shot request (`recurring` absent or false) is unchanged: `delaySeconds` and `reason` required, `delaySeconds`
-  clamped to [60, 3600], and the same receipt as before.
+  clamped to [60, 86400], and the same receipt as before.
 
 Receipts. Every id is a public id, as everywhere else on this route.
 

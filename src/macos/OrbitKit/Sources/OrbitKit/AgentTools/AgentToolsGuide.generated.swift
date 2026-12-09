@@ -691,18 +691,24 @@ let agentToolsGuideJSON = #"""
         "integration_request_promotion",
         "integration_retry",
         "integration_skip_merge_check",
+        "landing_policy_propose_change",
+        "landing_submit_candidate",
         "open_item_resolve",
+        "policy_gate_record_verdict",
+        "policy_gate_submit_plan",
         "project_blocker_resolve",
         "project_create",
         "project_crossings",
         "project_delete",
         "project_get",
         "project_integration_get",
+        "project_landing_get",
         "project_request_done",
         "project_request_reopen",
         "project_request_start",
         "project_ruling_record",
-        "project_update"
+        "project_update",
+        "verifier_report_step_result"
       ]
     },
     {
@@ -825,7 +831,9 @@ let agentToolsGuideJSON = #"""
         "sandbox_delete",
         "sandbox_extend",
         "sandbox_list",
+        "sandbox_mount",
         "sandbox_stop",
+        "sandbox_unmount",
         "sandbox_wake"
       ]
     },
@@ -833,6 +841,8 @@ let agentToolsGuideJSON = #"""
       "id": "providers",
       "label": "Providers",
       "tools": [
+        "model_tier_add",
+        "model_tier_list",
         "provider_create",
         "provider_delete",
         "provider_list",

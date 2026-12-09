@@ -147,7 +147,7 @@ final class CodexSignInCopyParityTests: XCTestCase {
         // The expiry is one sentence around a time, formatted alike at both ends (`formatResetTime`).
         let utc = TimeZone(identifier: "UTC")!
         let now = RelativeTime.parse("2026-09-28T12:00:00.000Z")!
-        XCTAssertEqual(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc), "The code works until 12:15.")
+        XCTAssertEqual(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc), "The code works until 12:15 PM.")
         assertSays(source, "The code works until {formatResetTime(step.expiresAt)}.", in: Self.dialog)
     }
 

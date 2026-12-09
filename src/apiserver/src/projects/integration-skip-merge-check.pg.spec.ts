@@ -170,8 +170,10 @@ interface World {
 /**
  * One project integrating on a branch of its own (§1.2), with the conversation it is coordinated
  * from parked between turns, and a second conversation of the same account that coordinates nothing.
+ * `coordinated: false` leaves the project with no coordinator conversation: the first session is
+ * opened all the same, and nothing names it.
  */
-async function world(stack: Stack, label: string, automatic = true): Promise<World> {
+async function world(stack: Stack, label: string, coordinated = true): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -241,16 +243,15 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId,
+      coordinatorSessionId: coordinated ? coordinatorSessionId : null,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
   await db.$transaction((tx) => configureProjectIntegration(tx, {
     ownerId,
     projectId,
-    settings: { line: 'PROJECT_BRANCH', mergeCheckCommand: 'npm test && go test ./...' },
+    settings: { line: 'PROJECT_BRANCH' },
   }));
   return { ownerId, runnerId, workspaceId, projectId, coordinatorSessionId, otherSessionId };
 }
@@ -583,7 +584,7 @@ test('an answered card queues one generation that is handed no merge check, and 
       const { task, job } = await failedLanding(stack, w, 'skip-approved');
       const [opened] = await itemsOf(stack.db, task.taskId);
       assert.equal(opened?.kind, 'INTEGRATION_CHECK_FAILED');
-      assert.equal(opened?.assignee, 'COORDINATOR', 'Automatic hands the failure to the coordinator');
+      assert.equal(opened?.assignee, 'COORDINATOR', 'a live coordinator is handed the failure');
 
       const cardId = await approvedCard(stack, w, task.taskId);
       const skipped = await skipDoor(stack, w, task.taskId, { reason: `  ${REASON}  `, approvalId: cardId });
@@ -639,12 +640,6 @@ test('an answered card queues one generation that is handed no merge check, and 
       assert.equal(final!.state, 'CHECK_FAILED', 'the failed generation is left exactly as it was');
       const merged = (await landings(stack.db, task.taskId))[1]!;
       assert.equal(merged.state, 'LANDED', 'and the skipped generation landed');
-      const codebase = await stack.db.projectCodebase.findFirstOrThrow({
-        where: { projectId: w.projectId, slot: 'primary' },
-        select: { mergeCheckCommand: true },
-      });
-      assert.equal(codebase.mergeCheckCommand, 'npm test && go test ./...',
-        'the project\'s check is a setting and is not what a skip touches');
     } finally {
       await stack.db.$disconnect();
     }
@@ -817,8 +812,8 @@ test('the skip is ONE generation: the next landing of the same task is handed it
       assert.equal(rerun.jobId, rows[2]!.id);
       const rerunClaim = await claim(stack, w, 'lease-skip-once-2');
       assert.equal(rerunClaim[0]!.jobId, rows[2]!.id);
-      assert.deepEqual(rerunClaim[0]!.checks.map((check) => check.name), ['TASK_ACCEPTANCE', 'LANDING_CHECK'],
-        'the check runs again on the generation after the skipped one');
+      assert.deepEqual(rerunClaim[0]!.checks.map((check) => check.name), ['TASK_ACCEPTANCE'],
+        'the task acceptance still runs on the generation after the skipped one (legacy merge checks retired)');
     } finally {
       await stack.db.$disconnect();
     }
@@ -829,12 +824,12 @@ test('the account owner needs no card: their own press is the approval, and the 
     const stack = await connect();
     try {
       // The owner's own door answers an item that is THEIRS, and who a failed landing's item belongs
-      // to is the contract's answer, not this file's: in an Automatic project the failure opens a
+      // to is the contract's answer, not this file's: with a live coordinator the failure opens a
       // coordinator item and this door refuses by name ("use the project coordinator's
-      // integration_retry door") — integration-retry.pg.spec's own refusal case. In a project whose
-      // Automatic switch is off there is no hand-over to make, so the item is the owner's from
+      // integration_retry door") — integration-retry.pg.spec's own refusal case. In a project with no
+      // coordinator conversation there is no hand-over to make, so the item is the owner's from
       // birth, and their press on it is what this case is about. Same for the two refusals below:
-      // each is about a failure that is not a check failure, so each needs the same switch off to
+      // each is about a failure that is not a check failure, so each needs no coordinator either to
       // reach it rather than the ownership refusal in front of it.
       const w = await world(stack, 'skip-owner', false);
       const { task } = await failedLanding(stack, w, 'skip-owner');
@@ -910,105 +905,19 @@ async function skippable(db: PrismaClient, projectId: string, jobId: string): Pr
   return job?.skippable;
 }
 
-test('the owner skips the check of a landing still queued: it ends CANCELLED and the next one runs no check',
+test('with legacy project landing checks retired, in-flight skip reports skippable=false and refuses NO_CHECK',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'skip-inflight-queued');
-      const task = await doneTask(stack, w, 'skip-inflight-queued');
+      const w = await world(stack, 'skip-inflight-retired');
+      const task = await doneTask(stack, w, 'skip-inflight-retired');
       const [queued] = await landings(stack.db, task.taskId);
       assert.equal(queued?.state, 'QUEUED');
-      assert.equal(await skippable(stack.db, w.projectId, queued!.id), true, 'the card offers it');
-
-      const skipped = await ownerSkipInFlight(stack, w, task.taskId);
-      assert.equal(skipped.state, 'QUEUED');
-      assert.equal(skipped.stoppedJobId, queued!.id);
-
-      const rows = await landings(stack.db, task.taskId);
-      assert.deepEqual(rows.map((row) => [row.generation, row.state]), [[1, 'CANCELLED'], [2, 'QUEUED']]);
-      const second = rows[1]!;
-      assert.equal(skipped.jobId, second.id);
-      assert.equal(second.skipMergeCheck, true);
-      assert.equal(second.skipReason, OWNER_REASON);
-      assert.equal(second.skipApprovedByUserId, w.ownerId, 'the owner\'s press is the approval');
-      assert.equal(second.retryOfJobId, null, 'a stopped landing failed of nothing, so nothing is rerun');
-      assert.equal(await skippable(stack.db, w.projectId, second.id), false,
-        'a generation that already runs without the check has nothing left to skip');
-      assert.equal(await skipCheckOf(stack.db, w.projectId, second.id), 'SKIPPED');
-      assert.deepEqual(await itemsOf(stack.db, task.taskId), [], 'a stop opens no item');
-
-      const claimed = await claim(stack, w, 'lease-skip-inflight-queued');
-      assert.equal(claimed.length, 1);
-      assert.deepEqual(claimed[0]!.checks.map((check) => check.name), ['TASK_ACCEPTANCE'],
-        'the landing check is not handed out; the task\'s own acceptance still is');
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a running landing is asked to stop, and the one without the check is queued when its runner answers',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'skip-inflight-running');
-      const task = await doneTask(stack, w, 'skip-inflight-running');
-      const [running] = await claim(stack, w, 'lease-skip-inflight-running');
-      assert.ok(running, 'the landing was claimed');
-      assert.equal(await skippable(stack.db, w.projectId, running.jobId), true);
-      assert.equal(await skipCheckOf(stack.db, w.projectId, running.jobId), null);
-
-      const skipped = await ownerSkipInFlight(stack, w, task.taskId);
-      assert.equal(skipped.state, 'STOPPING');
-      assert.equal(skipped.jobId, null, 'nothing is queued while the runner may still be working');
-      assert.deepEqual((await landings(stack.db, task.taskId)).map((row) => row.state), ['RUNNING']);
-      assert.equal(await skippable(stack.db, w.projectId, running.jobId), false,
-        'a landing already asked to stop is not offered again');
-      assert.equal(await skipCheckOf(stack.db, w.projectId, running.jobId), 'STOPPING',
-        'the card can say the skip is under way while the runner answers');
-      const again = await denied(() => ownerSkip(stack, w, task.taskId, OWNER_REASON));
-      assert.equal(again.status, 409);
-      assert.equal(again.code, 'INTEGRATION_SKIP_CHECK_ALREADY_ASKED');
-
-      const answered = await report(stack, w, running, { state: 'CANCELLED', phase: 'CHECK' });
-      assert.equal(answered.accepted, true);
-      const rows = await landings(stack.db, task.taskId);
-      assert.deepEqual(rows.map((row) => [row.generation, row.state]), [[1, 'CANCELLED'], [2, 'QUEUED']],
-        'the stopped generation ended, and the one without the check took its place');
-      assert.equal(rows[1]!.skipMergeCheck, true);
-      assert.equal(rows[1]!.skipApprovedByUserId, w.ownerId);
-      assert.equal(rows[1]!.skipReason, OWNER_REASON);
-      assert.deepEqual(await itemsOf(stack.db, task.taskId), [], 'the stopped generation opened no item');
-
-      // The landing page's own read of it: the generation without the check says so, and says the
-      // owner asked for it with the skip's reason — not that the task was marked done.
-      const landing = await stack.db.projectLanding.findFirstOrThrow({
-        where: { taskId: task.taskId, subject: 'TASK' },
-        select: { id: true, projectId: true, ownerId: true, subject: true, taskId: true, promotionId: true },
-      });
-      const timeline = await readLandingTimeline(stack.db as unknown as PrismaService, landing);
-      const second = timeline.sections.find((section) => section.generation === 2)!;
-      assert.deepEqual(
-        { cause: second.trigger?.cause, by: second.trigger?.by, reason: second.trigger?.reason },
-        { cause: 'RETRY', by: 'OWNER', reason: OWNER_REASON });
-      assert.equal(second.entries.find((entry) => entry.kind === 'SKIPPED_CHECK')?.text,
-        `Landing check skipped · ${OWNER_REASON}`);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a stopped landing whose runner landed it anyway queues nothing more',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'skip-inflight-landed');
-      const task = await doneTask(stack, w, 'skip-inflight-landed');
-      const [running] = await claim(stack, w, 'lease-skip-inflight-landed');
-      assert.equal((await ownerSkipInFlight(stack, w, task.taskId)).state, 'STOPPING');
-      // A legacy runner reads the stop only when it starts: its answer may be that it landed.
-      assert.equal((await report(stack, w, running!, LANDED)).accepted, true);
-      assert.deepEqual((await landings(stack.db, task.taskId)).map((row) => row.state), ['LANDED'],
-        'the work is on the line: there is nothing left to land without the check');
+      assert.equal(await skippable(stack.db, w.projectId, queued!.id), false,
+        'no legacy project landing check exists to skip in flight');
+      const refused = await denied(() => ownerSkip(stack, w, task.taskId, OWNER_REASON));
+      assert.equal(refused.status, 409);
+      assert.equal(refused.code, 'INTEGRATION_SKIP_CHECK_NO_CHECK');
     } finally {
       await stack.db.$disconnect();
     }

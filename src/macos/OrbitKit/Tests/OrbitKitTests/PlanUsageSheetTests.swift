@@ -103,4 +103,23 @@ final class PlanUsageSheetTests: XCTestCase {
                       "and so does the engine page's window row")
         XCTAssertTrue(runner.contains("tint: row.spent ? RunnerInk.red :"))
     }
+
+    func testDisplayGroupsAntigravityByFamilyAndCodexByLimitBucket() throws {
+        let agy = try antigravity()
+        let groups = PlanUsageDisplayGroup.group(agy.rows, provider: agy.provider)
+        XCTAssertEqual(groups.map(\.header), ["Gemini", "Third-party (3P)", "gemini-argon-wtu"])
+        XCTAssertEqual(groups.map { $0.rows.map(\.label) }, [["Weekly", "5-hour"], ["Weekly", "5-hour"], ["Weekly"]])
+
+        let codexJson = """
+        {"provider": "codex", "rateLimits": [
+          {"limitId": "codex", "primary": {"utilization": 23, "windowDurationMins": 300},
+           "secondary": {"utilization": 64, "windowDurationMins": 10080}},
+          {"limitId": "spark", "limitName": "Spark", "primary": {"utilization": 10, "windowDurationMins": 300},
+           "secondary": {"utilization": 50, "windowDurationMins": 10080}}]}
+        """
+        let codex = try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data(codexJson.utf8))
+        let codexGroups = PlanUsageDisplayGroup.group(codex.rows, provider: codex.provider)
+        XCTAssertEqual(codexGroups.map(\.header), [nil, "Spark limit"])
+        XCTAssertEqual(codexGroups.map(\.rows.count), [2, 2])
+    }
 }

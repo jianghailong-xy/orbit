@@ -114,7 +114,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
   const runner = await prisma.runner.create({
     data: {
       id: runnerId, name: 'the machine the parent runs on', ownerId, tokenHash: sha256(`subagent-settings-${runnerId}`),
-      lastHeartbeatAt: new Date(),
+      status: 'ONLINE', lastHeartbeatAt: new Date(),
       engines: [
         { engine: 'claude', installed: true, auth: 'yes' },
         { engine: 'codex', installed: true, auth: 'yes' },
@@ -124,7 +124,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
           { value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 0 },
           { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 },
         ],
-        codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+        codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
       },
     },
   });
@@ -141,9 +141,8 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     name: `orbit-worker-${runnerId.slice(-8)}`, runnerId, workDir: '/work/repo',
   }));
 
-  await t.test('defaults: SubAgents and Workflows on, 8 at once, nothing blocked, Optimize For Balance', async () => {
+  await t.test('defaults: SubAgents and Workflows on, nothing blocked, Optimize For Balance', async () => {
     assert.equal(agent.subagentsEnabled, true);
-    assert.equal(agent.subagentsMaxRunning, 8);
     assert.equal(agent.workflowsEnabled, true, 'Workflows is on by default, as SubAgents is');
     // What the column itself holds for a row written without it: every Agent there was before the switch.
     const bare = await prisma.workspace.create({ data: { ownerId, name: `bare-${runnerId.slice(-8)}` } });
@@ -157,13 +156,12 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
 
   await t.test('the human doors write every field', async () => {
     const saved = await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, {
-      subagentsEnabled: false, subagentsMaxRunning: 2, workflowsEnabled: false,
+      subagentsEnabled: false, workflowsEnabled: false,
     }));
     assert.equal(saved.subagentsEnabled, false);
-    assert.equal(saved.subagentsMaxRunning, 2);
     assert.equal(saved.workflowsEnabled, false);
     const stored = await prisma.workspace.findUniqueOrThrow({ where: { id: agent.id } });
-    assert.deepEqual([stored.subagentsEnabled, stored.subagentsMaxRunning, stored.workflowsEnabled], [false, 2, false]);
+    assert.deepEqual([stored.subagentsEnabled, stored.workflowsEnabled], [false, false]);
     // A save of another field leaves the switch alone.
     const other = await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, { subagentsEnabled: true }));
     assert.equal(other.workflowsEnabled, false, 'absent leaves Workflows as it is');
@@ -180,11 +178,6 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       assert.equal(route.optimizeFor, optimizeFor, 'routing reads the account preference');
     }
     await assert.rejects(asSent(UpdatePreferencesDto, { optimizeFor: 'fast' }), BadRequestException, 'an unknown mode is refused');
-    // Out of range is the global pipe's 400, before any write.
-    for (const subagentsMaxRunning of [0, 17, 2.5]) {
-      await assert.rejects(asSent(UpdateWorkspaceDto, { subagentsMaxRunning }), BadRequestException,
-        `subagentsMaxRunning ${subagentsMaxRunning} is refused`);
-    }
 
     const me = await users.updatePreferences(user, await asSent(UpdatePreferencesDto, {
       subagentBlockedProviders: ['codex', 'codex', 'opencode'],
@@ -194,7 +187,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     assert.deepEqual(subagentBlockedProviders(cleared.preferences), [], '[] unblocks every provider');
 
     await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, {
-      subagentsEnabled: true, subagentsMaxRunning: 4, workflowsEnabled: true,
+      subagentsEnabled: true, workflowsEnabled: true,
     }));
   });
 
@@ -312,7 +305,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     ], "a built-in engine's tiers are the owner's to override");
     assert.equal(claude?.billing, 'subscription');
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'codex')?.models, [
-      { model: 'gpt-5.6-sol', levels: ['S', 'M', 'L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-5-6-sol', name: 'GPT-5.6 Sol' } },
+      { model: 'gpt-6.2-sol', levels: ['S', 'M'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-6-2-sol', name: 'GPT-6.2 Sol' } },
     ]);
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'cursor')?.models, [],
       'an engine its runner reports no catalogue for lists no models');
@@ -347,11 +340,11 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
             { value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 0 },
             { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 },
           ],
-          codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+          codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
           cursor: [
             { value: 'default', label: 'Auto' },
             { value: 'muse-spark-1.3', label: 'Muse Spark 1.3', reasoningLevels: ['low', 'medium', 'high'] },
-            { value: 'claude-opus-5-6', label: 'Opus 5.6', reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+            { value: 'claude-opus-5-5', label: 'Opus 5.5', reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
           ],
         },
       },
@@ -362,7 +355,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       data: { preferences: { theme: 'dark', subagentBlockedProviders: ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh'] } },
     });
     await prisma.modelProvider.deleteMany({ where: { ownerId } });
-    const plan = (size: 'S' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
+    const plan = (size: 'S' | 'M' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
       ownerId, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
       dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size },
     });
@@ -370,15 +363,15 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     const tier = async (model: string, value: 'S' | 'M' | 'L' | 'XL' | null) =>
       providersDoor.setBuiltinModelTier(user, 'cursor', await asSent(UpdateProviderModelTierDto, { model, tier: value }));
 
-    // Before: the family tiers Opus; muse-spark-1.3 and Auto are of no family, listed Not set, and the owner's to tier.
+    // Before: the model tier table tiers Opus; muse-spark-1.3 and Auto match no row, listed Not set, and the owner's to tier.
     assert.deepEqual(await cursor(), [
-      { model: 'claude-opus-5-6', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-6', name: null } },
+      { model: 'claude-opus-5-5', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-5', name: 'Claude Opus 5.5' } },
       { model: 'default', levels: [], source: null, editable: true, outputPricePerMTok: null, identity: { key: 'default', name: null } },
       { model: 'muse-spark-1.3', levels: [], source: null, editable: true, outputPricePerMTok: null, identity: { key: 'muse-spark-1-3', name: 'Muse Spark 1.3' } },
     ]);
     const before = await plan('S');
     t.diagnostic(`before: ${JSON.stringify(before)}`);
-    assert.deepEqual([before.provider, before.model, before.pickLevel], ['cursor', 'claude-opus-5-6', 'L'], 'nothing at S: the tier up');
+    assert.deepEqual([before.provider, before.model, before.pickLevel], ['cursor', 'claude-opus-5-5', 'L'], 'nothing at S: the tier up');
     assert.ok(before.candidates.some((c) => c.model === 'muse-spark-1.3' && c.reason === 'The model has no tier'));
 
     // Set muse-spark-1.3 to S: stored under the engine, listed as the owner's, and routed at S at its clamped effort.
@@ -391,26 +384,32 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     const set = await plan('S');
     assert.deepEqual([set.provider, set.model, set.effort, set.pickLevel], ['cursor', 'muse-spark-1.3', 'low', 'S']);
 
-    // The owner's tier overrides the family's: Opus at S leaves L and XL with nothing but the tier below.
-    await tier('claude-opus-5-6', 'S');
-    assert.deepEqual((await cursor())?.find((row) => row.model === 'claude-opus-5-6'),
-      { model: 'claude-opus-5-6', levels: ['S'], source: 'owner', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-6', name: null } });
-    const opus = await plan('XL');
-    assert.equal(opus.pickLevel, 'S', 'the family rows are gone; S is the nearest');
-    assert.deepEqual([opus, ...opus.fallbacks].filter((pick) => pick.model === 'claude-opus-5-6')
+    // The owner's tier overrides the table's: Opus at S leaves M with the tier below, and L and XL with nothing
+    // in reach, since a SubAgent goes at most one tier below what it asked for.
+    await tier('claude-opus-5-5', 'S');
+    assert.deepEqual((await cursor())?.find((row) => row.model === 'claude-opus-5-5'),
+      { model: 'claude-opus-5-5', levels: ['S'], source: 'owner', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-5', name: 'Claude Opus 5.5' } });
+    const opus = await plan('M');
+    assert.equal(opus.pickLevel, 'S', 'the table rows are gone; S is one tier below');
+    assert.deepEqual([opus, ...opus.fallbacks].filter((pick) => pick.model === 'claude-opus-5-5')
       .map((pick) => ('pickLevel' in pick ? pick.pickLevel : pick.level)), ['S']);
+    const far = await plan('XL');
+    assert.equal(far.provider, null, 'S is three tiers below XL: refused, not run');
+    assert.ok(far.candidates.some((c) => c.model === 'claude-opus-5-5' && c.below === 'S'
+      && c.reason === 'More than one tier below the asked tier'));
+    assert.ok(far.reasons.some((r) => r.includes('the nearest tier that can is S, more than one tier below XL')), far.reasons.join(' | '));
 
-    // Clearing restores the family tier and returns muse-spark-1.3 to Not set and untiered.
-    await tier('claude-opus-5-6', null);
+    // Clearing restores the table's tier and returns muse-spark-1.3 to Not set and untiered.
+    await tier('claude-opus-5-5', null);
     await tier('muse-spark-1.3', null);
     assert.deepEqual(
       ((await prisma.user.findUniqueOrThrow({ where: { id: ownerId } })).preferences as Record<string, unknown>).builtinModelTiers,
       { cursor: {} });
     assert.deepEqual((await cursor())?.map((row) => [row.model, row.levels, row.source]), [
-      ['claude-opus-5-6', ['L', 'XL'], 'catalogue'], ['default', [], null], ['muse-spark-1.3', [], null],
+      ['claude-opus-5-5', ['L', 'XL'], 'catalogue'], ['default', [], null], ['muse-spark-1.3', [], null],
     ]);
     const cleared = await plan('S');
-    assert.deepEqual([cleared.model, cleared.pickLevel], ['claude-opus-5-6', 'L']);
+    assert.deepEqual([cleared.model, cleared.pickLevel], ['claude-opus-5-5', 'L']);
     assert.ok(cleared.candidates.some((c) => c.model === 'muse-spark-1.3' && c.reason === 'The model has no tier'));
     assert.deepEqual(await tier('muse-spark-1.3', null), { engine: 'cursor', model: 'muse-spark-1.3', tier: null }, 'a second clear is taken');
 

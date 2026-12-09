@@ -1,0 +1,39 @@
+[
+  {
+    "id": "wiki-web-fast-gate",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "owner",
+    "title": "Web UI verification and English copy gate",
+    "summary": "For src/web/ changes, run `cd src/web && npx tsc --noEmit`, run affected vitest specs, and ALWAYS run `npx vitest run src/copyLanguage.test.ts` to enforce English-only UI copy.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/web/src" },
+      { "path": "src/web/src/copyLanguage.test.ts" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/web/src/components/"]
+    }
+  },
+  {
+    "id": "wiki-browser-visual-recipe",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "confirmed",
+    "title": "Browser visual verification for Settings UI changes",
+    "summary": "Changes to ProjectRunSettings or Landing UI components require a stage-1 BROWSER_VISUAL AGENT_CHECK capturing desktop and mobile screenshots as uploaded evidence.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/web/src/components/ProjectRunSettings.tsx" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/web/src/components/ProjectRunSettings.tsx"]
+    }
+  }
+]

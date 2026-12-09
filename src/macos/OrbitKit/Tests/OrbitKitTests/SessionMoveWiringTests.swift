@@ -246,8 +246,9 @@ final class SessionMoveWiringTests: XCTestCase {
         }
         XCTAssertFalse(try slice(console, from: "private var moveFromCard: (() -> Void)? {", to: "\n    }").contains("#if"))
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        XCTAssertTrue(menu.contains("Button { openMove(session) } label: {\n                        Label(\"Move…\", systemImage: \"folder\")"),
+        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Move…\", systemImage: \"folder\""),
                       "the session's ⋯ menu has Move…")
+        XCTAssertTrue(menu.contains("openMove(session)"), "Move… opens the move sheet")
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")
         XCTAssertEqual(try branches(of: "@ViewBuilder private var macHeader: some View {", in: console), ["os(macOS)"])
         XCTAssertTrue(try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")

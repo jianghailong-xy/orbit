@@ -148,12 +148,12 @@ describe('a project start told to the coordinator', () => {
    * conversation sees what it did not ask for.
    */
   it('carries the settings the start left, and marks the ones that differ from the suggestion', async () => {
+    // Every project is Automatic: the record carries no `automatic`, and the card is drawn all the same.
     await mount([told({
       ...CARD,
       settings: {
         line: 'PROJECT_BRANCH',
         projectBranchName: 'refs/heads/project/34WvwUS8YMXfOfWbMqVuu',
-        automatic: true,
         maxConcurrentTasks: 3,
         mergeCheckCommand: null,
       },
@@ -162,7 +162,7 @@ describe('a project start told to the coordinator', () => {
     const settings = card()!.querySelector('.psc-settings');
     expect(settings, 'the card drew no settings line').not.toBeNull();
     expect(settings!.textContent?.split(` (${RUN_SETTING_DIFFERS})`).join(''))
-      .toBe('project/34Wvw… · Automatic on · 3 tasks at a time · no merge check');
+      .toBe('project/34Wvw… · 3 tasks at a time · no merge check');
     const changed = [...settings!.querySelectorAll('.run-settings-changed')].map((part) =>
       part.textContent?.replace(` (${RUN_SETTING_DIFFERS})`, ''));
     expect(changed).toEqual(['project/34Wvw…', 'no merge check']);
@@ -171,17 +171,19 @@ describe('a project start told to the coordinator', () => {
   });
 
   it('says Directly into the main branch the start recorded: main as before, else the branch by name', async () => {
+    // A record stored before every project was Automatic may say off, and differ there; neither is drawn.
     const direct = { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null };
-    await mount([told({ ...CARD, settings: direct, differsFromRequest: [] })]);
+    await mount([told({ ...CARD, settings: direct, differsFromRequest: ['automatic'] })]);
     expect(card()!.querySelector('.psc-settings')?.textContent)
-      .toBe('Directly into main · Automatic off · 1 task at a time · no merge check');
+      .toBe('Directly into main · 1 task at a time · no merge check');
+    expect(card()!.querySelectorAll('.run-settings-changed')).toHaveLength(0);
     await act(async () => {
       root.unmount();
     });
     root = createRoot(container);
     await mount([told({ ...CARD, settings: { ...direct, upstreamRef: 'refs/heads/master' }, differsFromRequest: [] })]);
     expect(card()!.querySelector('.psc-settings')?.textContent)
-      .toBe('Directly into master · Automatic off · 1 task at a time · no merge check');
+      .toBe('Directly into master · 1 task at a time · no merge check');
   });
 
   it('draws no settings line for a start that recorded none, nor for a malformed one', async () => {

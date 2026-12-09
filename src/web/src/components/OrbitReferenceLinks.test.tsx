@@ -128,6 +128,87 @@ describe('orbit-* references outside the transcript open their page in the app',
     expectRouted(render(<ProjectAcceptanceCard projectId={PROJECT} />, qc), 'criterion');
   });
 
+  describe('orbit-attachment: images and links are not stripped outside the transcript', () => {
+    const IMG_ID = '359LTClrWC1eK0hct5gmt';
+    const HTML_ID = '359LTDcP5yYOMKDmh1LC2';
+    const attachments = `Diagram ![Architecture diagram](orbit-attachment:${IMG_ID}) · HTML [modeling-chain.html](orbit-attachment:${HTML_ID})`;
+
+    function expectAttachmentsRendered(html: string) {
+      // Must not be stripped to a bare <img alt="..."> with no src or an empty <a href="">.
+      expect(html).not.toMatch(/<img\b[^>]*alt="Architecture diagram"/);
+      expect(html).toContain('md-image-loading');
+      expect(html).not.toMatch(/<a\b[^>]*>modeling-chain\.html<\/a>/);
+      expect(html).toContain('aria-label="Preview modeling-chain.html"');
+    }
+
+    it('in a project goal', () => {
+      expectAttachmentsRendered(render(<ProjectGoalCard goal={attachments} />));
+    });
+
+    it('in a project’s instructions', () => {
+      const qc = newClient();
+      qc.setQueryData(['project', PROJECT], {
+        id: PROJECT,
+        title: 'Project with attachments',
+        status: 'OPEN',
+        goal: 'Goal text',
+        acceptanceCriteriaItems: [],
+        instructions: attachments,
+        createdAt: '2026-09-23T13:59:36Z',
+        updatedAt: '2026-09-23T14:24:34Z',
+        _count: { tasks: 0 },
+        tasksByStatus: {},
+      });
+      const html = render(
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailPage />} />
+        </Routes>,
+        qc,
+        `/projects/${PROJECT}`,
+      );
+      expectAttachmentsRendered(html);
+    });
+
+    it('in a task comment', () => {
+      const qc = newClient();
+      qc.setQueryData(['task', TASK], {
+        id: TASK,
+        title: 'Task with attachment comment',
+        status: 'OPEN',
+        assignee: null,
+        sessions: [],
+        dependsOn: [],
+        dependedOnBy: [],
+        comments: [
+          { id: 'c1', authorName: 'orbit', createdAt: '2026-09-23T14:00:00Z', body: attachments },
+        ],
+      });
+      const html = render(
+        <TaskDetailPanel
+          taskId={TASK}
+          onOpenTask={() => {}}
+          onClose={() => {}}
+          onDelete={() => {}}
+          deleting={false}
+        />,
+        qc,
+      );
+      expectAttachmentsRendered(html);
+    });
+
+    it('in an approval card for a project goal', () => {
+      const a: ApprovalInfo = {
+        id: 'a2',
+        sessionId: SESSION,
+        toolName: 'orbit_project_create',
+        input: { title: 'Project with attachments', goal: attachments },
+        status: 'PENDING',
+        createdAt: '2026-09-23T14:00:00Z',
+      };
+      expectAttachmentsRendered(render(<ApprovalPanel approval={a} onDecide={() => {}} />));
+    });
+  });
+
   describe('in an approval card', () => {
     const approval = (toolName: string, input: unknown): ApprovalInfo => ({
       id: 'a1',

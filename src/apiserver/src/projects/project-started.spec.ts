@@ -28,7 +28,6 @@ const CONFIRMED: Extract<ProjectStart, { by: 'CONFIRMATION' }> = {
   criteriaCount: 8,
   at: AT,
 };
-const SWITCHED: Extract<ProjectStart, { by: 'SWITCH' }> = { by: 'SWITCH', configRevision: '3', at: AT };
 const RESUMED: Extract<ProjectStart, { by: 'RESUME' }> = {
   by: 'RESUME',
   pausedAt: new Date('2026-09-23T04:00:00.000Z'),
@@ -102,20 +101,6 @@ test('with nothing held it says so, and still says what the press did not answer
   ));
 });
 
-test('the Automatic switch is told in its own words, and names what the press did not answer', () => {
-  const tasks = held(1);
-  const { projectId, text } = message(tasks, 1, SWITCHED);
-  assert.match(text, /^From Orbit · project switched on\n\n/);
-  assert.ok(text.includes(
-    'The account owner switched project “Two Codex accounts on one machine” '
-      + `(${uuidToBase62(projectId)}) on (Automatic) at 2026-09-23T05:06:07.072Z.`,
-  ));
-  assert.ok(!text.includes('confirmed'), 'switching it on confirmed nothing');
-  assert.ok(text.includes(`- ${tasks[0].title} (${uuidToBase62(tasks[0].id)})`));
-  assert.ok(text.endsWith('Switching it on answered nothing else: if you are still waiting on the '
-    + 'owner for something, ask it again.'));
-});
-
 test('Resume uses the start message format for automatic and held tasks, in its own words', () => {
   const tasks = held(1);
   const { projectId, text } = message(tasks, 1, RESUMED);
@@ -145,15 +130,11 @@ test('Pause says the whole stop, and asks the coordinator to do nothing', () => 
   ].join('\n\n'));
 });
 
-test('the turn is keyed by what the press wrote: confirmation, revision, or pause episode', () => {
+test('the turn is keyed by what the press wrote: confirmation or pause episode', () => {
   const project = randomUUID();
   const key = (start: ProjectStart) => projectStartedTurnId(project, start);
   assert.equal(key(CONFIRMED), key({ ...CONFIRMED, at: new Date() }), 'the same confirmation, one key');
   assert.notEqual(key(CONFIRMED), key({ ...CONFIRMED, confirmationId: randomUUID() }));
-  assert.equal(key(SWITCHED), key({ ...SWITCHED, at: new Date() }), 'the same revision, one key');
-  assert.notEqual(key(SWITCHED), key({ ...SWITCHED, configRevision: '4' }));
-  assert.notEqual(key(SWITCHED), projectStartedTurnId(randomUUID(), SWITCHED),
-    'a revision number is only unique within its project');
   assert.equal(key(RESUMED), key({ ...RESUMED, at: new Date() }),
     'replaying a Resume of the same pause episode changed its key');
   assert.notEqual(key(RESUMED), key({ ...RESUMED, pausedAt: new Date(RESUMED.pausedAt.getTime() + 1) }));
@@ -167,7 +148,8 @@ test('a reader gets the start back off the key, and nothing off any other key', 
   const project = randomUUID();
   assert.deepEqual(projectStartOfTurn(projectStartedTurnId(project, CONFIRMED)),
     { by: 'CONFIRMATION', confirmationId: CONFIRMED.confirmationId });
-  assert.deepEqual(projectStartOfTurn(projectStartedTurnId(project, SWITCHED)),
+  // Nothing writes a switch turn since every project is Automatic; one stored before still reads.
+  assert.deepEqual(projectStartOfTurn(`project-started:v1:switch:${project}:3`),
     { by: 'SWITCH', projectId: project, configRevision: '3' });
   assert.deepEqual(projectStartOfTurn(projectStartedTurnId(project, RESUMED)),
     { by: 'RESUME', projectId: project, pausedAt: RESUMED.pausedAt });
@@ -214,7 +196,7 @@ test('a start that recorded its settings says them, and names what is not what i
     record: { settings, differsFromRequest: [] },
   });
   assert.ok(text.includes('It runs with: tasks land on the project branch project/34WvwUS8YMXfOfWbMqVuu '
-    + 'first · Automatic on · at most 3 tasks at a time · merge check `npm test`.'));
+    + 'first · at most 3 tasks at a time · merge check `npm test`.'));
   assert.ok(!text.includes('Different from what the start asked for'), 'nothing differs, so nothing is named');
   assert.ok(text.endsWith('Starting the project answered nothing else: if you are still waiting on the '
     + 'owner for something, ask it again.'), 'the settings come before the last word, not after it');
@@ -227,7 +209,7 @@ test('a start that recorded its settings says them, and names what is not what i
     },
     lineLocked: true,
   }).text;
-  assert.ok(locked.includes('It runs with: tasks land directly into main · Automatic off · at most 1 '
+  assert.ok(locked.includes('It runs with: tasks land directly into main · at most 1 '
     + 'task at a time · no merge check. Different from what the start asked for: the integration '
     + 'line, the merge check. Its integration line had already started, so it stays where it was.'));
 

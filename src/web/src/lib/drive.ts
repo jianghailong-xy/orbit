@@ -296,6 +296,23 @@ export function formatBinarySize(bytes: number): string {
   return `${value < 100 ? Math.round(value * 10) / 10 : Math.round(value)} ${BINARY_UNITS[unit]}`;
 }
 
+/**
+ * What is said beside the Drive's figure (docs/mocks/drive-usage-states): "Updating…" while it is `stale`, "as of 14:02"
+ * (the reader's time, with the day when it is not today) once it is over 10 minutes old, or when reading it again failed
+ * and it stays on screen; both on one line; null otherwise. OrbitKit and the Android core say the same.
+ */
+export function storageFreshness(usage: { asOf?: string; stale?: boolean }, now = new Date(), refreshFailed = false): string | null {
+  const parts: string[] = [];
+  const at = usage.asOf ? new Date(usage.asOf) : null;
+  if (at && (refreshFailed || now.getTime() - at.getTime() > 10 * 60_000)) {
+    const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const day = at.toDateString() === now.toDateString() ? '' : `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `;
+    parts.push(`as of ${day}${time}`);
+  }
+  if (usage.stale) parts.push('Updating…');
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 /** The code of a Drive write refused because the account's Drive is at its quota (507). */
 export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
 
@@ -340,18 +357,22 @@ const PICTURES: Record<string, string> = {
 /** The picture type a name says, for the preview; the store answers every file as bytes. */
 export const pictureType = (name: string): string | null => PICTURES[extension(name)] ?? null;
 
-export const isMarkdown = (name: string): boolean => ['md', 'markdown'].includes(extension(name));
+export const isMarkdown = (name: string): boolean => ['md', 'markdown', 'mdown', 'mkd'].includes(extension(name));
 
 const TEXT = new Set(
   (
-    'txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 ' +
-    'py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl ' +
-    'diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt'
+    'txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh fish ps1 ' +
+    'bat cmd py rb go mod sum rs ts tsx js jsx mjs cjs css scss less vue svelte swift kt kts java c h cc cpp hpp cs ' +
+    'php lua r pl dart ex exs erl hs ml zig tf hcl nix gradle groovy cmake mk mdx plist xcconfig pbxproj podspec ' +
+    'entitlements lock diff patch gitignore editorconfig npmrc dockerfile makefile graphql proto tex rst srt vtt'
   ).split(' '),
 );
 
 /** Plain text or code, shown as it is written. */
-export const isText = (name: string): boolean => TEXT.has(extension(name)) || TEXT.has(name.toLowerCase());
+export const isText = (name: string): boolean => {
+  const base = name.split(/[\\/]/).pop() ?? name;
+  return TEXT.has(extension(base)) || TEXT.has(base.replace(/^\.+/, '').toLowerCase());
+};
 
 /** A web page, drawn in a frame that runs nothing it carries. */
 export const isHtml = (name: string): boolean => ['html', 'htm'].includes(extension(name));

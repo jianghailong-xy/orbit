@@ -8,7 +8,8 @@
 // Both run from src/runner-go. A test is left out on Windows either because the file it is in is not built
 // there (a linux or darwin build constraint) or because it is listed and run deselects it. run fails when a
 // test it ran fails, skips itself, or does not finish; it writes every result and, for each one that did
-// not pass, a skip-list line to fill in, to windows-test-results.txt.
+// not pass, a skip-list line to fill in, to windows-test-results.txt. A helper process (a test named
+// Test*HelperProcess, the child half of another test) is never run on its own.
 package main
 
 import (
@@ -103,7 +104,10 @@ func main() {
 	}
 	var toRun []string
 	for name := range onWindows {
-		if !listed[name] {
+		// A helper process (TestXxxHelperProcess) is the child half of another test: that test re-executes the
+		// test binary to run it with an environment variable set, and run directly it skips itself. It is
+		// not run on its own, and it needs no skip-list line, so a helper only Windows builds can be one too.
+		if !listed[name] && !strings.HasSuffix(name, "HelperProcess") {
 			toRun = append(toRun, name)
 		}
 	}
@@ -314,7 +318,26 @@ func runTests(names []string, built map[string]bool) error {
 		}()
 	}
 	wg.Wait()
+	retryFileLockFailures(binary, results)
 	return report(names, results)
+}
+
+// retryFileLockFailures runs once more, alone, each test that failed because git could not write into its
+// repository ("unable to write file ... Permission denied"): Windows refuses that while another process,
+// such as the virus scanner, holds the new file, which happens under the parallel load of this run and not
+// when the test runs alone. A test that fails again, or fails for any other reason, stays failed.
+func retryFileLockFailures(binary string, results map[string]*result) {
+	for name, r := range results {
+		if r.outcome != "fail" || !strings.Contains(strings.Join(r.output, ""), "unable to write file") ||
+			!strings.Contains(strings.Join(r.output, ""), "Permission denied") {
+			continue
+		}
+		again, _ := runChunk(binary, []string{name})
+		if len(again) == 1 && again[0].outcome == "pass" {
+			fmt.Printf("%s failed on a file git could not write and passed alone\n", name)
+			results[name] = again[0]
+		}
+	}
 }
 
 func runChunk(binary string, chunk []string) ([]*result, []string) {

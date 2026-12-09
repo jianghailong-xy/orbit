@@ -23,9 +23,9 @@ export const BOARD_SUBAGENTS: SubagentReportGroup[] = [
   group({ tier: 'L', provider: 'codex', providerLabel: 'Codex', model: 'gpt-6.2-sol', modelLabel: 'GPT-6.2 Sol', runs: 18, done: 17 }),
   group({ tier: 'L', model: 'claude-opus-5-5', modelLabel: 'Claude Opus 5.5', runs: 5, costUsd: 4.31 }),
   group({ tier: 'XL', model: 'claude-fable-5-2', modelLabel: 'Claude Fable 5.2', runs: 2, costUsd: 6.8 }),
-  group({ tier: 'named', provider: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-flash', modelLabel: 'DeepSeek Flash',
+  group({ tier: 'named', provider: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-flash', modelLabel: 'DeepSeek V4.1 Flash',
     runs: 171, done: 160, costUsd: 81.3 }),
-  group({ tier: 'not-routed', provider: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-flash', modelLabel: 'DeepSeek Flash',
+  group({ tier: 'not-routed', provider: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-flash', modelLabel: 'DeepSeek V4.1 Flash',
     runs: 395, ended: 394, done: 352, costUsd: 172.34 }),
 ];
 

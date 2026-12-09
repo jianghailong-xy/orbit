@@ -130,4 +130,42 @@ final class SessionSearchCodableTests: XCTestCase {
         XCTAssertEqual(hits[0].completedAt, "2026-08-01T00:00:00Z")
         XCTAssertEqual(hits[1].effectiveLifecycleState, .trash)
     }
+
+    func testActivityTimestampPrefersListedAtThenLastTurnAtThenCreatedAt() throws {
+        let json = """
+        {"q":"","contentSearched":true,"hits":[
+          {"id":"a","title":"listed","status":"SUCCEEDED","listedAt":"2026-12-08T10:00:00Z",
+           "lastTurnAt":"2026-12-08T09:00:00Z","createdAt":"2026-12-08T08:00:00Z","matchField":"recent"},
+          {"id":"b","title":"turn","status":"SUCCEEDED","listedAt":null,
+           "lastTurnAt":"2026-12-08T09:00:00Z","createdAt":"2026-12-08T08:00:00Z","matchField":"recent"},
+          {"id":"c","title":"created","status":"SUCCEEDED","listedAt":null,
+           "lastTurnAt":null,"createdAt":"2026-12-08T08:00:00Z","matchField":"recent"},
+          {"id":"d","title":"none","status":"SUCCEEDED","matchField":"recent"}
+        ]}
+        """.data(using: .utf8)!
+        let hits = try JSONDecoder().decode(SessionSearchResponse.self, from: json).hits
+        XCTAssertEqual(hits[0].listedAt, "2026-12-08T10:00:00Z")
+        XCTAssertEqual(hits[0].activityTimestamp, "2026-12-08T10:00:00Z")
+        XCTAssertEqual(hits[1].activityTimestamp, "2026-12-08T09:00:00Z")
+        XCTAssertEqual(hits[2].activityTimestamp, "2026-12-08T08:00:00Z")
+        XCTAssertNil(hits[3].activityTimestamp)
+    }
+}
+
+final class SessionSearchSelectionTests: XCTestCase {
+    func testStepEntersAndClamps() {
+        XCTAssertNil(SessionSearchSelection.step(current: nil, delta: 1, count: 0))
+        XCTAssertEqual(SessionSearchSelection.step(current: nil, delta: 1, count: 5), 0)
+        XCTAssertEqual(SessionSearchSelection.step(current: nil, delta: -1, count: 5), 4)
+        XCTAssertEqual(SessionSearchSelection.step(current: 0, delta: -1, count: 5), 0)
+        XCTAssertEqual(SessionSearchSelection.step(current: 0, delta: 1, count: 5), 1)
+        XCTAssertEqual(SessionSearchSelection.step(current: 4, delta: 1, count: 5), 4)
+    }
+
+    func testOpenIndexDefaultsToTopHit() {
+        XCTAssertNil(SessionSearchSelection.openIndex(current: nil, count: 0))
+        XCTAssertEqual(SessionSearchSelection.openIndex(current: nil, count: 3), 0)
+        XCTAssertEqual(SessionSearchSelection.openIndex(current: 2, count: 3), 2)
+        XCTAssertEqual(SessionSearchSelection.openIndex(current: 9, count: 3), 2)
+    }
 }

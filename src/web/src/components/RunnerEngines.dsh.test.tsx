@@ -127,6 +127,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       'codex',
       'antigravity',
       'kimi',
+      'grok',
       'opencode',
       'dsh',
     ]);
@@ -135,7 +136,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       meta: '0.2.0-rc.2',
       status: 'Uses API keys',
       tone: 'orbit-badge-default',
-      hint: null,
+      hint: 'Runs only on a DeepSeek key — it has no sign-in of its own.',
       buttons: ['Add key'],
     });
     // No quota of the machine's to show: its sessions spend DeepSeek keys.
@@ -185,7 +186,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       meta: null,
       status: 'Not supported here',
       tone: 'orbit-badge-default',
-      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.',
+      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only.',
       buttons: [],
     });
   });

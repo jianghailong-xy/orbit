@@ -127,6 +127,31 @@ test('cardFreeTaskCreates: a whole number from 0 to 50 persists, absent stays ab
   assert.equal('cardFreeTaskCreates' in preferences, false);
 });
 
+test('coordinatorLivenessWindowSeconds: account-level Dead-Man’s Switch window persists (300..604800), null resets, invalid refused', async (t) => {
+  const patch = await boot(t);
+  const unrelated = await patch({ recaps: true });
+  assert.equal(unrelated.status, 200, await unrelated.text());
+  assert.equal('coordinatorLivenessWindowSeconds' in preferences, false);
+
+  for (const value of [300, 1800, 604_800]) {
+    const ok = await patch({ coordinatorLivenessWindowSeconds: value });
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.equal(
+      ((await ok.json()) as { preferences: Record<string, unknown> }).preferences.coordinatorLivenessWindowSeconds,
+      value,
+    );
+  }
+  for (const value of [0, 299, 604_801, 600.5, '7200']) {
+    const refused = await patch({ coordinatorLivenessWindowSeconds: value });
+    assert.equal(refused.status, 400, `${JSON.stringify(value)}: ${await refused.text()}`);
+  }
+  assert.equal(preferences.coordinatorLivenessWindowSeconds, 604_800);
+
+  const reset = await patch({ coordinatorLivenessWindowSeconds: null });
+  assert.equal(reset.status, 200, await reset.text());
+  assert.equal('coordinatorLivenessWindowSeconds' in preferences, false);
+});
+
 test('model preferences reject malformed maps and unauthenticated writes', async (t) => {
   const patch = await boot(t);
   for (const defaultModels of ['gpt-6.1-sol', ['gpt-6.1-sol'], { codex: 42 }, { codex: { model: 'gpt-6.1-sol' } }]) {

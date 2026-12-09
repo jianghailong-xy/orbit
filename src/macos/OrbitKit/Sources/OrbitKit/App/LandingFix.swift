@@ -15,6 +15,7 @@ public enum LandingFixCopy {
     public static let provenance = "FROM ORBIT · LANDING"
     public static let conflict = "Conflict"
     public static let checkFailed = "Check failed"
+    public static let agentCheckFailed = "Agent check failed"
     public static let theProjectBranch = "the project branch"
     public static func heading(_ target: String) -> String { "Orbit could not land your work on \(target)" }
     public static let nothingWasPushed = "Nothing was pushed."
@@ -72,11 +73,32 @@ public enum LandingFixCopy {
     public static let landingFixing = "Landing · fixing"
 }
 
+/// One copied verifier evidence attachment referenced in a candidate landing-fix turn (§8.1).
+public struct LandingFixEvidence: Equatable, Sendable, Identifiable {
+    public let fileId: String
+    public let fileName: String
+    public let label: String?
+    public let mimeType: String?
+    public let stepName: String?
+
+    public var id: String { fileId }
+
+    public init(fileId: String, fileName: String, label: String? = nil,
+                mimeType: String? = nil, stepName: String? = nil) {
+        self.fileId = fileId
+        self.fileName = fileName
+        self.label = label
+        self.mimeType = mimeType
+        self.stepName = stepName
+    }
+}
+
 /// The landing-fix turn read back into the card it is (② b): the failure, the branch it was going to,
 /// and the landing it belongs to. Parsed from the turn's own words, which the server writes from rows
-/// that never change (`landing-fix-turn.ts#landingFixMessage`), so a reload draws the same card.
+/// that never change (`landing-fix-turn.ts#landingFixMessage` and `landing-fix-handoff.ts#candidateLandingFixMessage`),
+/// so a reload draws the same card.
 public struct LandingFixCard: Equatable, Sendable {
-    public enum Failure: String, Equatable, Sendable { case conflict, checkFailed }
+    public enum Failure: String, Equatable, Sendable { case conflict, checkFailed, agentCheckFailed }
 
     public let failure: Failure
     public let taskTitle: String
@@ -97,10 +119,18 @@ public struct LandingFixCard: Equatable, Sendable {
     public let failureLines: [String]
     /// The landing session the turn names, as the turn spells it (its public id).
     public let landingSessionId: String?
+    /// Candidate public id when this turn came from an Agent-First Landing candidate failure (§8.1).
+    public let candidateId: String?
+    /// Failing runtime `AGENT_CHECK` verifier findings (§11.3, §11.4).
+    public let agentFindings: [String]
+    /// Copied verifier evidence attachments (annotated screenshots) referenced by the fix turn.
+    public let evidenceFiles: [LandingFixEvidence]
 
     public init(failure: Failure, taskTitle: String, target: String, upstream: String? = nil,
                 verb: String? = nil, sha: String? = nil, files: [String] = [], checkName: String? = nil,
-                exit: String? = nil, failureLines: [String] = [], landingSessionId: String? = nil) {
+                exit: String? = nil, failureLines: [String] = [], landingSessionId: String? = nil,
+                candidateId: String? = nil, agentFindings: [String] = [],
+                evidenceFiles: [LandingFixEvidence] = []) {
         self.failure = failure
         self.taskTitle = taskTitle
         self.target = target
@@ -112,6 +142,9 @@ public struct LandingFixCard: Equatable, Sendable {
         self.exit = exit
         self.failureLines = failureLines
         self.landingSessionId = landingSessionId
+        self.candidateId = candidateId
+        self.agentFindings = agentFindings
+        self.evidenceFiles = evidenceFiles
     }
 
     /// The target as the card speaks of it: `the project branch`, or `main` by its name.
@@ -119,7 +152,13 @@ public struct LandingFixCard: Equatable, Sendable {
         target.hasPrefix("project/") ? LandingFixCopy.theProjectBranch : target
     }
 
-    public var badge: String { failure == .conflict ? LandingFixCopy.conflict : LandingFixCopy.checkFailed }
+    public var badge: String {
+        switch failure {
+        case .conflict: return LandingFixCopy.conflict
+        case .checkFailed: return LandingFixCopy.checkFailed
+        case .agentCheckFailed: return LandingFixCopy.agentCheckFailed
+        }
+    }
 
     public var heading: String { LandingFixCopy.heading(LandingFix.shortBranch(target)) }
 
@@ -136,6 +175,9 @@ public struct LandingFixCard: Equatable, Sendable {
             let tail = exit.map { ", \($0)" } ?? ""
             return sha == nil ? "\(name) failed on the combined tree\(tail)."
                 : "\(name) failed on the combined tree\(tail), at"
+        case .agentCheckFailed:
+            let name = checkName.map { "The runtime check \"\($0)\"" } ?? "A runtime verifier check"
+            return "\(name) failed on the candidate tree."
         }
     }
 
@@ -145,6 +187,12 @@ public struct LandingFixCard: Equatable, Sendable {
     }
 
     public var steps: [String] {
+        if candidateId != nil {
+            let first = failure == .conflict
+                ? LandingFixCopy.step1(targetWords)
+                : "Address the failure above and verify your fix locally."
+            return [first, "Commit your fix, then end your turn."]
+        }
         let into = upstream.map { "\(targetWords) and \($0)" } ?? targetWords
         return [LandingFixCopy.step1(into), LandingFixCopy.step2, LandingFixCopy.step3]
     }
@@ -222,8 +270,21 @@ public enum LandingFix {
     public static func parse(clientTurnId: String?, text: String) -> LandingFixCard? {
         guard isTurn(clientTurnId: clientTurnId, text: text) else { return nil }
         let lines = text.components(separatedBy: "\n")
-        guard let first = lines.first, first.hasPrefix(opening), first.hasSuffix("."),
-              let on = first.range(of: "\" on ", options: .backwards) else { return nil }
+        guard let first = lines.first, first.hasPrefix(opening), first.hasSuffix(".") else { return nil }
+
+        // Agent-First candidate landing-fix turn (`landing-fix-handoff.ts#candidateLandingFixMessage`):
+        // `Orbit could not land your work for "<title>" into <target> (candidate <id>).`
+        if let into = first.range(of: "\" into ", options: .backwards),
+           let cand = first.range(of: " (candidate ", range: into.upperBound..<first.endIndex),
+           first.hasSuffix(").") {
+            let title = String(first[first.index(first.startIndex, offsetBy: opening.count)..<into.lowerBound])
+            let target = String(first[into.upperBound..<cand.lowerBound])
+            let candidateId = String(first[cand.upperBound...].dropLast(2))
+            guard !target.isEmpty else { return nil }
+            return parseCandidateFix(title: title, target: target, candidateId: candidateId, lines: lines)
+        }
+
+        guard let on = first.range(of: "\" on ", options: .backwards) else { return nil }
         let title = String(first[first.index(first.startIndex, offsetBy: opening.count)..<on.lowerBound])
         let target = String(first[on.upperBound...].dropLast())
         guard !target.isEmpty else { return nil }
@@ -275,6 +336,151 @@ public enum LandingFix {
                                   failureLines: Array(failureLines), landingSessionId: landing)
         }
         return nil
+    }
+
+    private static func parseCandidateFix(title: String, target: String, candidateId: String,
+                                          lines: [String]) -> LandingFixCard? {
+        var landing: String?
+        if let record = lines.last(where: { $0.hasPrefix("The full record: landing ") }) {
+            let id = String(record.dropFirst("The full record: landing ".count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            landing = id.isEmpty || id == "not recorded" ? nil : id
+        }
+
+        let body = Array(lines.dropFirst())
+        if let conflictIdx = body.firstIndex(where: { $0.hasPrefix("Conflict while preparing the candidate on ") }) {
+            let line = body[conflictIdx]
+            var sha: String?
+            if let atRange = line.range(of: " at ", options: .backwards), line.hasSuffix(":") {
+                sha = String(line[atRange.upperBound...].dropLast())
+            }
+            let nextLine = conflictIdx + 1 < body.count ? body[conflictIdx + 1] : ""
+            let files = nextLine.hasPrefix("(") ? []
+                : nextLine.components(separatedBy: ", ").filter { !$0.isEmpty }
+            return LandingFixCard(failure: .conflict, taskTitle: title, target: target,
+                                  verb: "preparing the candidate on", sha: sha.map(shortSha),
+                                  files: files, landingSessionId: landing, candidateId: candidateId)
+        }
+
+        var shellCheckName: String?
+        var shellExit: String?
+        var failureLines: [String] = []
+        var agentCheckName: String?
+        var agentFindings: [String] = []
+        var evidenceFiles: [LandingFixEvidence] = []
+
+        enum Section { case none, shell, shellLog, agent, evidence, verdict }
+        var section: Section = .none
+
+        for raw in body {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("Nothing was merged.") || trimmed.hasPrefix("Fix it on your own branch") {
+                break
+            }
+            if trimmed == "Failing shell verification step(s):" {
+                section = .shell
+                continue
+            }
+            if trimmed == "Failing runtime verifier check(s):" {
+                section = .agent
+                continue
+            }
+            if trimmed.hasPrefix("Copied verifier evidence attached to this turn") {
+                section = .evidence
+                continue
+            }
+            if trimmed.hasPrefix("Policy Gate verdict failed:") {
+                section = .verdict
+                let detail = String(trimmed.dropFirst("Policy Gate verdict failed:".count))
+                    .trimmingCharacters(in: .whitespaces)
+                if !detail.isEmpty { failureLines.append(detail) }
+                continue
+            }
+            if trimmed.isEmpty {
+                if section == .shellLog { section = .shell }
+                continue
+            }
+
+            switch section {
+            case .shell:
+                if trimmed == "Log tail:" {
+                    section = .shellLog
+                } else if trimmed.hasPrefix("- ") {
+                    let item = String(trimmed.dropFirst(2))
+                    if shellCheckName == nil {
+                        if let paren = item.range(of: " (") {
+                            shellCheckName = String(item[..<paren.lowerBound])
+                        } else {
+                            shellCheckName = item
+                        }
+                    }
+                    if shellExit == nil, let exitRange = item.range(of: "exit "),
+                       let end = item[exitRange.upperBound...].firstIndex(of: ")") {
+                        shellExit = "exit \(item[exitRange.upperBound..<end])"
+                    }
+                    failureLines.append(item)
+                }
+            case .shellLog:
+                failureLines.append(raw)
+            case .agent:
+                if trimmed.hasPrefix("- ") {
+                    let item = String(trimmed.dropFirst(2))
+                    if agentCheckName == nil, let paren = item.range(of: " (") {
+                        agentCheckName = String(item[..<paren.lowerBound])
+                    }
+                    agentFindings.append(item)
+                }
+            case .evidence:
+                if trimmed.hasPrefix("- "), let ev = parseEvidenceLine(String(trimmed.dropFirst(2))) {
+                    evidenceFiles.append(ev)
+                }
+            case .verdict:
+                failureLines.append(raw)
+            case .none:
+                break
+            }
+        }
+
+        let isAgentFailure = !agentFindings.isEmpty || !evidenceFiles.isEmpty
+        return LandingFixCard(
+            failure: isAgentFailure ? .agentCheckFailed : .checkFailed,
+            taskTitle: title,
+            target: target,
+            checkName: isAgentFailure ? (agentCheckName ?? shellCheckName) : shellCheckName,
+            exit: shellExit,
+            failureLines: failureLines,
+            landingSessionId: landing,
+            candidateId: candidateId,
+            agentFindings: agentFindings,
+            evidenceFiles: evidenceFiles)
+    }
+
+    /// Parses `- mobile-375px-overflow.png — Annotated failing element (image/png, fileId: <id>, step: <step>)`.
+    private static func parseEvidenceLine(_ item: String) -> LandingFixEvidence? {
+        guard let openParen = item.range(of: " (", options: .backwards),
+              item.hasSuffix(")") else { return nil }
+        let head = String(item[..<openParen.lowerBound])
+        let meta = String(item[openParen.upperBound...].dropLast())
+        let headParts = head.components(separatedBy: " — ")
+        let fileName = headParts.first?.trimmingCharacters(in: .whitespaces) ?? head
+        let label = headParts.count > 1 ? headParts.dropFirst().joined(separator: " — ") : nil
+
+        var mimeType: String?
+        var fileId: String?
+        var stepName: String?
+        for part in meta.components(separatedBy: ", ") {
+            let p = part.trimmingCharacters(in: .whitespaces)
+            if p.hasPrefix("fileId: ") {
+                fileId = String(p.dropFirst("fileId: ".count))
+            } else if p.hasPrefix("step: ") {
+                stepName = String(p.dropFirst("step: ".count))
+            } else if mimeType == nil && p.contains("/") {
+                mimeType = p
+            }
+        }
+        guard let fileId, !fileId.isEmpty else { return nil }
+        return LandingFixEvidence(fileId: fileId, fileName: fileName, label: label,
+                                  mimeType: mimeType, stepName: stepName)
     }
 
     // MARK: - ② c, d — the landing window

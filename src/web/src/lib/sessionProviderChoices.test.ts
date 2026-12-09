@@ -13,7 +13,6 @@ import {
   engineVia,
   keyName,
   providerNameOn,
-  runtimeSummary,
   type ChoiceSources,
   type EngineChoice,
   type ProviderChoice,
@@ -101,7 +100,7 @@ const loginOf = (rows: ProviderChoice[]) => rows.find((row) => row.kind === 'log
 describe('engineChoices: the engines a new session can pick', () => {
   it('lists the engines by their CLI names, in ALL_ENGINES order', () => {
     const engines = engineChoices(sources({ configured: [deepseek, moonshot, gemini] }));
-    expect(slugs(engines)).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh']);
+    expect(slugs(engines)).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'grok']);
     expect(engines.map((engine) => engine.label)).toEqual([
       'Claude Code',
       'Codex',
@@ -109,6 +108,7 @@ describe('engineChoices: the engines a new session can pick', () => {
       'Antigravity CLI',
       'OpenCode',
       'DeepSeek Harness',
+      'Grok Build',
     ]);
     // A DeepSeek key lists DeepSeek Harness; on a runner that has said nothing of it, it waits for one.
     expect(engineOf(engines, DSH)).toMatchObject({ unavailable: 'Update runner', fixEngine: 'dsh' });
@@ -124,7 +124,7 @@ describe('engineChoices: the engines a new session can pick', () => {
   });
 
   it('leaves out Antigravity with neither a confirmed environment key, a Google account nor a Gemini key', () => {
-    expect(slugs(engineChoices(sources()))).toEqual(['claude', 'codex', 'kimi', 'opencode']);
+    expect(slugs(engineChoices(sources()))).toEqual(['claude', 'codex', 'kimi', 'opencode', 'grok']);
     expect(slugs(engineChoices(sources({ antigravityKeyAvailable: true })))).toContain('antigravity');
   });
 
@@ -132,7 +132,7 @@ describe('engineChoices: the engines a new session can pick', () => {
     const configured = [deepseek, moonshot, gemini];
     const landing = (preferred: { engine: string; provider: string }[]) =>
       engineChoices(sources({ configured, antigravityKeyAvailable: true }), preferred).map((engine) => engine.provider?.slug);
-    expect(landing([])).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'deepseek']);
+    expect(landing([])).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'deepseek', 'grok']);
     // The draft's pick first, then what the workspace last ran: each only on its own engine.
     expect(landing([{ engine: 'claude', provider: 'deepseek' }, { engine: 'kimi', provider: 'moonshot' }])).toEqual([
       'deepseek',
@@ -141,8 +141,17 @@ describe('engineChoices: the engines a new session can pick', () => {
       'antigravity',
       'opencode',
       'deepseek',
+      'grok',
     ]);
-    expect(landing([{ engine: 'opencode', provider: 'deepseek' }])).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'deepseek', 'deepseek']);
+    expect(landing([{ engine: 'opencode', provider: 'deepseek' }])).toEqual([
+      'claude',
+      'codex',
+      'kimi',
+      'antigravity',
+      'deepseek',
+      'deepseek',
+      'grok',
+    ]);
   });
 
   it('skips a preferred provider that cannot run, and a signed-out sign-in, for one that can', () => {
@@ -181,7 +190,7 @@ describe('engineChoices: the engines a new session can pick', () => {
     const engines = engineChoices(sources({ configured: [deepseek] }), [{ engine: 'claude', provider: 'deepseek' }]);
     expect(engineOf(engines, CLAUDE)?.provider?.modelLabel).toBe('DeepSeek V4 Pro');
     expect(engineOf(engines, CODEX)?.provider?.modelLabel).toBe('GPT-5.6 Sol');
-    expect(engineOf(engines, OPENCODE)?.provider?.modelLabel).toBe('Managed by OpenCode');
+    expect(engineOf(engines, OPENCODE)?.provider?.modelLabel).toBe('DeepSeek V4.1 Flash');
   });
 });
 
@@ -327,7 +336,7 @@ describe('Antigravity’s sign-in and Gemini keys', () => {
       ],
     } as never;
     const row = loginOf(engineProviders(ANTIGRAVITY, sources({ modelCatalog: withAgy, antigravityKeyAvailable: true })));
-    expect(row).toMatchObject({ kind: 'login', labelDetail: 'env key', glyphKey: 'antigravity', modelLabel: 'Gemini 3.8 Flash' });
+    expect(row).toMatchObject({ kind: 'login', labelDetail: 'env key', glyphKey: 'gemini', modelLabel: 'Gemini 3.8 Flash' });
     expect(defaultModelLabel(ANTIGRAVITY, 'antigravity', catalog)).toBe('Gemini 3.8 Flash');
   });
 
@@ -618,12 +627,11 @@ describe('brandForProvider', () => {
     expect(brandForProvider('kimi', 'Kimi').glyphKey).toBe('moonshot');
   });
 
-  it('gives the Antigravity engine its own mark, and a Gemini key Google Gemini’s', () => {
-    const { brand, glyphKey } = brandForProvider('antigravity', 'Antigravity');
-    expect(glyphKey).toBe('antigravity');
-    expect(brand).toEqual({ mono: 'A', from: '#3186ff', to: '#00b95c' });
-    expect(PROVIDER_GLYPHS.antigravity).toBeTruthy();
+  it('gives the Antigravity engine Google Gemini’s mark, the same as a Gemini key’s', () => {
     const gemini = { brand: { mono: 'G', from: '#4285f4', to: '#9b72cb' }, glyphKey: 'gemini' };
+    expect(brandForProvider('antigravity', 'Antigravity')).toEqual(gemini);
+    // A tile drawn for the engine's own slug, as a machine's sign-in row draws it.
+    expect(brandForProvider('antigravity', 'Antigravity', 'antigravity')).toEqual(gemini);
     expect(PROVIDER_GLYPHS.gemini).toBeTruthy();
     expect(brandForProvider('gemini', 'Gemini', 'gemini')).toEqual(gemini);
     expect(brandForProvider('gemini-2', 'Work Gemini', 'gemini')).toEqual(gemini);
@@ -683,8 +691,8 @@ describe('currentProviderChoice: a session’s provider its engine’s menu does
 });
 
 describe('defaultModelLabel', () => {
-  it('says who picks when the engine manages the model itself', () => {
-    expect(defaultModelLabel(OPENCODE, 'opencode', catalog, [])).toBe('Managed by OpenCode');
+  it('names the model OpenCode runs, and says who picks where the engine manages the model itself', () => {
+    expect(defaultModelLabel(OPENCODE, 'opencode', catalog, [])).toBe('DeepSeek V4.1 Flash');
     expect(defaultModelLabel(DSH, 'deepseek', catalog, [deepseek])).toBe('Managed by the provider');
   });
 
@@ -981,23 +989,13 @@ describe('a Codex pool somebody was added to, in their picker', () => {
   });
 });
 
-describe('runtimeSummary', () => {
-  it('names the protocol a key’s endpoint speaks, never an engine — a key runs on several', () => {
-    expect(runtimeSummary('antigravity')).toBe('Gemini API');
-    expect(runtimeSummary('kimi')).toBe('Moonshot API');
-    expect(runtimeSummary('codex')).toBe('OpenAI-compatible');
-    expect(runtimeSummary('claude')).toBe('Anthropic-compatible');
-    expect(runtimeSummary('dsh')).toBe('Anthropic-compatible');
-  });
-});
-
 describe('engineTitleFor', () => {
   it('names the CLI that executes — the session’s own engine — not the vendor whose models it writes', () => {
     expect(engineTitleFor(CLAUDE)).toMatchObject({ slug: 'claude', name: 'Claude Code', glyphKey: 'anthropic' });
     expect(engineTitleFor(CODEX)).toMatchObject({ name: 'Codex', glyphKey: 'openai' });
     expect(engineTitleFor(KIMI)).toMatchObject({ name: 'Kimi Code', glyphKey: 'moonshot' });
     expect(engineTitleFor(OPENCODE).name).toBe('OpenCode');
-    expect(engineTitleFor(ANTIGRAVITY)).toMatchObject({ name: 'Antigravity CLI', glyphKey: 'antigravity' });
+    expect(engineTitleFor(ANTIGRAVITY)).toMatchObject({ name: 'Antigravity CLI', glyphKey: 'gemini' });
     // DeepSeek Harness is DeepSeek's own agent, and wears DeepSeek's mark.
     expect(engineTitleFor(DSH)).toMatchObject({ name: 'DeepSeek Harness', glyphKey: 'deepseek-harness' });
   });
@@ -1183,5 +1181,25 @@ describe('draftFallback: a new session’s default that can run here', () => {
 
   it('does not move on what nobody has checked: a runner that reported nothing', () => {
     expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [deepseek] })).toBeNull();
+  });
+
+  it('does not fall back silently onto keyless OpenCode when no login engine is signed in', () => {
+    const claudeOut = { engine: 'claude' as const, installed: true, auth: 'no' as const };
+    const openCodeKeyless = { engine: 'opencode' as const, installed: true, auth: 'unknown' as const, openCodeNoKey: true as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [], engineHealth: [claudeOut, openCodeKeyless] })).toBeNull();
+  });
+
+  it('falls back onto OpenCode when OpenCode is signed in or backed by a configured key', () => {
+    const claudeOut = { engine: 'claude' as const, installed: true, auth: 'no' as const };
+    const openCodeIn = { engine: 'opencode' as const, installed: true, auth: 'yes' as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [], engineHealth: [claudeOut, openCodeIn] })).toEqual({
+      engine: OPENCODE,
+      provider: OPENCODE,
+    });
+    const openCodeKeyless = { engine: 'opencode' as const, installed: true, auth: 'unknown' as const, openCodeNoKey: true as const };
+    expect(fallbackOf({ engine: CLAUDE, provider: CLAUDE }, { configured: [moonshot], engineHealth: [claudeOut, openCodeKeyless] })).toEqual({
+      engine: OPENCODE,
+      provider: 'moonshot',
+    });
   });
 });

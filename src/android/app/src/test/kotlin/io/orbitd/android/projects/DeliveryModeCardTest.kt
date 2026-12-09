@@ -49,7 +49,7 @@ class DeliveryModeCardTest {
         put("startedAt", if (locked) JsonPrimitive("2026-10-27T12:00:00Z") else JsonNull)
         mode?.let { put("deliveryMode", it) }
     }
-    private fun request(line: String) = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/$project", true, 2, "make test"), "", seal)
+    private fun request(line: String) = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/$project", 2, "make test"), "", seal)
 
     /** The draft the card last drew. */
     private var drawn: StartProjectCopy.Draft? = null
@@ -116,7 +116,7 @@ class DeliveryModeCardTest {
         val doc = j("""{"id":"$project","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":2,"pausedAt":null}""")
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                RunSettingsSection(state, doc, now, enabled = true, editMergeCheck = {}, integration = { writes += it }, automatic = {}, stepConcurrency = {}, pause = {},
+                RunSettingsSection(state, doc, now, enabled = true, integration = { writes += it }, stepConcurrency = {}, pause = {},
                     mergeLive = { mergeLive })
             }
         } } }
@@ -168,11 +168,9 @@ class DeliveryModeCardTest {
         val line = compose.onNodeWithTag("project-line:MAIN").fetchSemanticsNode().positionInRoot.y
         assertTrue("Delivery under the line", line < delivery)
         assertTrue("and before Main branch", delivery < mainBranch)
-        shows(RunSettings.mergeCheckHint("main"))
         shows(RunSettings.automaticHint("MAIN", "main"))
         runSettings(view("AGENT_PUSH"))
-        shows(RunSettings.mergeCheckHintAgentPush("main"))
-        compose.onNodeWithText(RunSettings.mergeCheckHint("main")).assertDoesNotExist()
+        shows(RunSettings.automaticHintAgentPush("main"))
         runSettings(view(null))
         shows(RunSettings.automaticHint("MAIN", "main", hasDelivery = false))
     }

@@ -37,6 +37,15 @@ const (
 	// exists only in this machine's repository (docs/task-fork-from-session-design.md §2.2, §2.4).
 	sourceKindSessionFork = "SESSION_FORK"
 
+	// Agent-First Landing (§10.2): an immutable landing candidate commit fetched from its holding
+	// ref `refs/heads/orbit/candidate/<candidateId>` and verified against exact 40-hex candidateCommitSha.
+	sourceKindCandidateCommit = "CANDIDATE_COMMIT"
+	candidateHoldingRefPrefix = "refs/heads/orbit/candidate/"
+
+	// Session.opened_by values for Agent-First Landing read-only gate and verifier sessions (§10.2).
+	openedByPolicyGate      = "POLICY_GATE"
+	openedByLandingVerifier = "LANDING_VERIFIER"
+
 	// §10.1's codes, spelled here only where the runner can actually report one: a resolution refusal
 	// is sent to /source/pin, a checkout refusal is setupSourceWorktree's.
 	sourceRefusalAuthorityUnreachable = "SOURCE_AUTHORITY_UNREACHABLE"
@@ -62,6 +71,22 @@ func needsSourcePin(job *ClaimedSession) bool {
 // needs to — the kind is frozen in the session row's own INSERT and never rewritten (SR28, SR54).
 func isWikiChat(job *ClaimedSession) bool {
 	return job != nil && job.Source != nil && job.Source.Kind == sourceKindChatUpstream
+}
+
+// isCandidateCommit reports whether job is checked out from an immutable landing candidate commit
+// (docs/design/agent-first-landing.md §10.2).
+func isCandidateCommit(job *ClaimedSession) bool {
+	return job != nil && job.Source != nil && job.Source.Kind == sourceKindCandidateCommit
+}
+
+// isLandingReadOnlySession reports whether job is a read-only POLICY_GATE or LANDING_VERIFIER
+// session whose worktree must stay clean at candidateCommitSha (CHECK_MUTATED_TREE) and whose MCP
+// tools and git credentials are strictly allowlisted (§6.1, §6.4, §9.2).
+func isLandingReadOnlySession(job *ClaimedSession) bool {
+	if job == nil {
+		return false
+	}
+	return job.OpenedBy == openedByPolicyGate || job.OpenedBy == openedByLandingVerifier
 }
 
 // ensureSourcePinned runs steps 2 and 3 for one job and reports whether the run may proceed.
@@ -140,6 +165,9 @@ func ensureSourcePinned(ctx context.Context, t *Transport, job *ClaimedSession) 
 // what "fresh" means here.
 func resolveSourceSha(job *ClaimedSession) (string, *SourcePinRefusal) {
 	src := job.Source
+	if src.Kind == sourceKindCandidateCommit {
+		return resolveCandidateCommitSha(job)
+	}
 	if src.RevisionSha != "" {
 		sha := strings.ToLower(strings.TrimSpace(src.RevisionSha))
 		if !fullSha.MatchString(sha) {
@@ -250,6 +278,115 @@ func resolveSourceSha(job *ClaimedSession) (string, *SourcePinRefusal) {
 		}
 	}
 	return strings.ToLower(out), nil
+}
+
+// resolveCandidateCommitSha resolves a CANDIDATE_COMMIT selector (agent-first-landing.md §10.2):
+// validates the exact 40-hex candidateCommitSha and holding ref `refs/heads/orbit/candidate/<id>`,
+// fetches the holding ref into this session's own pin ref (never shared FETCH_HEAD) when REMOTE,
+// and verifies the holding ref points to the exact expected candidateCommitSha.
+func resolveCandidateCommitSha(job *ClaimedSession) (string, *SourcePinRefusal) {
+	src := job.Source
+	expectedSha := strings.ToLower(strings.TrimSpace(src.RevisionSha))
+	if !fullSha.MatchString(expectedSha) {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalShaUnavailable,
+			Detail: map[string]interface{}{
+				"sha": src.RevisionSha, "ref": src.Ref, "sourceKind": src.Kind,
+				"reason": "CANDIDATE_COMMIT requires an exact 40-hex candidateCommitSha",
+			},
+		}
+	}
+	if !strings.HasPrefix(src.Ref, candidateHoldingRefPrefix) || len(src.Ref) <= len(candidateHoldingRefPrefix) {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalRefNotFound,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "sourceKind": src.Kind, "refAuthority": src.RefAuthority,
+				"reason": "CANDIDATE_COMMIT requires a holding ref under refs/heads/orbit/candidate/",
+			},
+		}
+	}
+	dir := expandTilde(job.WorkDir)
+	if dir == "" || !isGitRepo(dir) {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalAuthorityUnreachable,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority,
+				"reason": "this runner has no git checkout to fetch the candidate holding ref through",
+			},
+		}
+	}
+	switch src.RefAuthority {
+	case refAuthorityRunnerLocal:
+		out, err := git(dir, "rev-parse", "--verify", src.Ref+"^{commit}")
+		if err != nil || !fullSha.MatchString(strings.ToLower(out)) {
+			return "", &SourcePinRefusal{
+				Code: sourceRefusalRefNotFound,
+				Detail: map[string]interface{}{
+					"ref": src.Ref, "refAuthority": src.RefAuthority, "stderr": gitStderr(err),
+				},
+			}
+		}
+		got := strings.ToLower(strings.TrimSpace(out))
+		if got != expectedSha {
+			return "", &SourcePinRefusal{
+				Code: sourceRefusalShaUnavailable,
+				Detail: map[string]interface{}{
+					"ref": src.Ref, "expectedSha": expectedSha, "actualSha": got, "sourceKind": src.Kind,
+					"reason": "candidate holding ref does not point to the expected candidateCommitSha",
+				},
+			}
+		}
+		return expectedSha, nil
+	case refAuthorityRemote:
+	default:
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalAuthorityUnreachable,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority,
+				"reason": "this runner does not understand that ref authority",
+			},
+		}
+	}
+	remote := src.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	pinRef := sourcePinRefName(job.SessionID)
+	defer func() { _, _ = git(dir, "update-ref", "-d", pinRef) }()
+	if err := fetchSourcePin(dir, remote, src.Ref, pinRef); err != nil {
+		code := sourceRefusalAuthorityUnreachable
+		if mentionsMissingRef(err) && !isRefLockConflict(err) {
+			code = sourceRefusalRefNotFound
+		}
+		return "", &SourcePinRefusal{
+			Code: code,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
+				"stderr": gitStderr(err),
+			},
+		}
+	}
+	out, err := git(dir, "rev-parse", "--verify", pinRef+"^{commit}")
+	if err != nil || !fullSha.MatchString(strings.ToLower(out)) {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalRefNotFound,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
+				"stderr": gitStderr(err),
+			},
+		}
+	}
+	got := strings.ToLower(strings.TrimSpace(out))
+	if got != expectedSha {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalShaUnavailable,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "remoteName": remote, "expectedSha": expectedSha, "actualSha": got, "sourceKind": src.Kind,
+				"reason": "fetched candidate holding ref does not match candidateCommitSha",
+			},
+		}
+	}
+	return expectedSha, nil
 }
 
 // fetchSourcePin is resolveSourceSha's fetch: ref, from remote, into the session's own pinRef.

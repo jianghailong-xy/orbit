@@ -115,7 +115,7 @@ test('task and project readers answer tool calls from run_event', { skip, concur
   const coordinator = await session(me, 'the coordinator');
   await db.project.create({
     data: {
-      id: projectId, ownerId: me.ownerId, title: 'tool call readers', coordinatorEnabled: true,
+      id: projectId, ownerId: me.ownerId, title: 'tool call readers',
       coordinatorWorkspaceId: me.workspaceId, coordinatorSessionId: coordinator,
     },
   });

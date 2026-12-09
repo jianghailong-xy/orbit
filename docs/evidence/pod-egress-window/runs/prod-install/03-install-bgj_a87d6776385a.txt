@@ -1,0 +1,38 @@
+== sha256 of the bundle sent (local):
+7edc69bc4d5df7e0df9b31b587645b80e47780d28ae3a5ec638795edfc326c35  pod-egress-gate.sh
+3e9a1e34763b09843576aed55854c7ae819a754d7a9670b0f91d26ca938cc8da  orbit-pod-egress-gate.service
+== sha256 on .3:
+7edc69bc4d5df7e0df9b31b587645b80e47780d28ae3a5ec638795edfc326c35  pod-egress-gate.sh
+3e9a1e34763b09843576aed55854c7ae819a754d7a9670b0f91d26ca938cc8da  orbit-pod-egress-gate.service
+nothing to back up: /usr/local/sbin/orbit-pod-egress-gate.sh does not exist
+nothing to back up: /etc/systemd/system/orbit-pod-egress-gate.service does not exist
+backup dir /root/orbit-pod-egress-gate-backup-20261205T232504Z: iptables-save-filter.before iptables-save-mangle.before 
+== install (README section 7) at 2026-12-05T23:25:04.885Z
++ install -m 0755 pod-egress-gate.sh /usr/local/sbin/orbit-pod-egress-gate.sh
++ install -m 0644 orbit-pod-egress-gate.service /etc/systemd/system/orbit-pod-egress-gate.service
++ systemctl daemon-reload
++ systemctl enable --now orbit-pod-egress-gate.service
+Created symlink /etc/systemd/system/multi-user.target.wants/orbit-pod-egress-gate.service → /etc/systemd/system/orbit-pod-egress-gate.service.
++ set +x
+== safety check: every running Pod-network Pod is on the gate's RETURN list
+listed ceph-csi-rbd/ceph-csi-rbd-provisioner-56c74d65-mqtmh 10.42.0.3
+listed kube-system/coredns-577d995dff-5r2ms 10.42.0.4
+listed kube-system/local-path-provisioner-56c6584955-gcvrr 10.42.0.2
+listed kube-system/metrics-server-778c4649b4-mwwk2 10.42.0.7
+listed orbit-cloud-sandboxes/sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run 10.42.0.182
+listed orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a 10.42.0.125
+listed orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b 10.42.0.106
+listed orbit-cloud/mr-01a20751-3d80-7539-abd5-7fbdb46d425f 10.42.0.118
+listed orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 10.42.0.108
+listed orbit-documents-system/orbit-documents-csi-j449c 10.42.0.5
+listed orbit-drive-system/orbit-drive-csi-7sqzt 10.42.0.122
+listed orbit-gitlab/cloudflared-7b5c48d665-m8lgt 10.42.0.168
+listed orbit-gitlab/cloudflared-7b5c48d665-nsnn8 10.42.0.167
+listed orbit-gitlab/gitlab-9854b8fdf-swm76 10.42.0.165
+listed orbit-monitoring/kube-state-metrics-5d7b4796fd-qqr7w 10.42.0.139
+listed orbit-monitoring/kubelet-metrics-5bd946c97f-rv25w 10.42.0.140
+listed orbit-pg-standby/pg-standby-0 10.42.0.117
+listed orbit-pg-standby/pg-standby-exporter-b876c9ccb-ckd8w 10.42.0.126
+listed orbit-registry/registry-5bc568694c-l6n45 10.42.0.104
+safety check passed: 0 running Pods missing
+exit 0

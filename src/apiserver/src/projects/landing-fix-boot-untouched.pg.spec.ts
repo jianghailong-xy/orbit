@@ -130,7 +130,7 @@ test('a pre-existing OPEN integration item, DONE task and task_done session are 
       await db.project.create({
         data: {
           id: projectId, ownerId, title: 'boot project', goal: 'nothing settled before the deploy changes hands',
-          coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+          coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
         },
       });
       await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

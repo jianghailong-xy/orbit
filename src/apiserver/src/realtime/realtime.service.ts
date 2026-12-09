@@ -2209,17 +2209,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     return claimed.filter((command): command is MergeCommand => command !== null);
   }
 
-  private async mergeRecoveryCheck(taskId: string | null) {
-    if (!taskId) return {};
-    const task = await this.prisma.task.findUnique({
-      where: { id: taskId },
-      select: { project: { select: { codebases: { where: { slot: 'primary' }, take: 1, select: { mergeCheckCommand: true, mergeCheckTimeoutSeconds: true } } } } },
-    });
-    const codebase = task?.project?.codebases[0];
-    return codebase?.mergeCheckCommand ? {
-      check: { command: codebase.mergeCheckCommand,
-        timeoutSeconds: codebase.mergeCheckTimeoutSeconds ?? 3600 },
-    } : {};
+  private async mergeRecoveryCheck(_taskId: string | null) {
+    return {};
   }
 
   /** `[K6]`: the accepted checkpoint's commit, spread into the command when there is one. */

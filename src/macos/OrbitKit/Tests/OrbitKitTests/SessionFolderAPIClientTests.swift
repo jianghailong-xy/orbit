@@ -98,29 +98,6 @@ final class SessionFolderAPIClientTests: XCTestCase {
         return recorder
     }
 
-    func testScheduledRunsUsesAPlainWorkspaceReadInEveryView() async throws {
-        for view in SessionView.allCases {
-            let recorder = answer(#"""
-            [
-              {"id":"run","status":"RUNNING","agent":{"id":"w1","name":"Workspace"},"runSource":"SCHEDULE"},
-              {"id":"manual","status":"RUNNING","agentId":"w1","runSource":"MANUAL"},
-              {"id":"other","status":"RUNNING","agentId":"w2","runSource":"SCHEDULE"}
-            ]
-            """#)
-
-            let rows = try await client().listScheduledRuns(workspaceID: "w1", view: view)
-
-            XCTAssertEqual(rows.map(\.id), ["run"])
-            XCTAssertEqual(recorder.sent.map(\.method), ["GET"])
-            XCTAssertEqual(recorder.sent.map(\.path), ["/api/sessions"])
-            XCTAssertEqual(Set(recorder.sent.first?.query ?? []), [
-                URLQueryItem(name: "workspaceId", value: "w1"),
-                URLQueryItem(name: "view", value: view.rawValue),
-                URLQueryItem(name: "scheduled", value: "1"),
-            ])
-        }
-    }
-
     func testListingCreatingRenamingAndDeletingFolders() async throws {
         let listed = answer(#"[{"id":"f1","workspaceId":"w1","name":"Notes"}]"#)
         let folders = try await client().listSessionFolders()

@@ -152,16 +152,6 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'types completion-evidence source provenance; does not read task project provenance',
   'src/apiserver/src/tasks/task-completion-evidence.service.ts':
     'validates and records completion-evidence source provenance; grants no project authority',
-  // The undecided-evidence clock files an owner item for evidence left undecided past the project's
-  // window, and copies that evidence's source session into the item's `session_id` for the card to
-  // link. Whether an item is filed is decided by the window, the decision and the newer revision
-  // alone; the value is never compared.
-  'src/apiserver/src/projects/evidence-undecided.ts':
-    "copies completion-evidence's source session onto the owner item it files; decides nothing",
-  // The orphan sweep files the same EVIDENCE_UNDECIDED item for evidence nobody can decide, or nobody
-  // was handed, past the window after its notice, and copies the source session the same way.
-  'src/apiserver/src/projects/project-orphan-sweep.service.ts':
-    "copies completion-evidence's source session onto the owner item it files; decides nothing",
   // §2.9 LS6's landing view reuses the same `sourceSessionId` spelling for a different fact: the
   // work session a landing attempt is about (`project_integration_job.session_id`, a history
   // reference). The view copies it into the attempt for a reader to display and answers NULL when
@@ -249,6 +239,16 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'drives the Landings window poll with a landing row fixture; decides nothing',
   'src/web/src/lib/landingSession.test.ts':
     'asserts the landing menu lists the source-session row',
+  // Agent-First Landing (`project_landing_candidate.source_task_ids`) stores the candidate's own
+  // array of task UUIDs being landed; the column name contains the substring `source_task_id`,
+  // which is unrelated to `Task.source_task_id` project provenance. None of these files read
+  // `Task.source_task_id`.
+  'src/apiserver/src/projects/landing-candidate.service.ts':
+    'reads project_landing_candidate.source_task_ids (candidate payload); never reads Task provenance',
+  'src/apiserver/src/projects/project-panorama.ts':
+    'unnests project_landing_candidate.source_task_ids to count active candidate tasks; never reads Task provenance',
+  'src/apiserver/src/runner-api/integration-job-relay.ts':
+    'reads project_landing_candidate.source_task_ids when writing M9 LANDED receipts; never reads Task provenance',
 };
 
 /**

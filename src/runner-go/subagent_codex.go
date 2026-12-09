@@ -36,6 +36,11 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	if state.CodexHome != "" {
 		processEnv = envWithValue(processEnv, "CODEX_HOME", state.CodexHome)
 	}
+	if child.Agent.ConditionRun {
+		if refusal := codexConditionRunRulesRefusalFor(processEnv, c.cwd); refusal != "" {
+			return ExecResult{Status: stFailed}, "", errors.New(refusal)
+		}
+	}
 	// The layout is recorded in the run's own dir, so a resume of this conversation finds the same state.
 	writeSessionMetaWithCodexState(stateHome, child, c.cwd, state.Layout, state.Partition, state.CodexHome)
 	if state.Shared {
@@ -69,14 +74,17 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	c.started(app.cmd)
 	defer app.close()
 
-	threadID, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
+	threadID, replaced, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ExecResult{Status: stCancelled}, resumeID, nil
 		}
 		return ExecResult{Status: stFailed}, resumeID, errors.New("failed to start codex thread: " + err.Error())
 	}
-	if resumeID == "" && app.currentInstructionMode() == codexInstructionsInjectItems {
+	if replaced {
+		c.emit(evSystem, codexConversationLostNotice(resumeID))
+	}
+	if (resumeID == "" || replaced) && app.currentInstructionMode() == codexInstructionsInjectItems {
 		if err := app.injectAgentContext(ctx, threadID, child.Agent, child.sessionShape(app.orbitExecutable)); err != nil {
 			app.setInstructionMode(codexInstructionsUserInput)
 		}

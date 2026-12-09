@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { AttemptBudgetReport, AttemptSpend } from './attempt-budget';
-import { COORDINATOR_DISABLED, meterAttempt } from './attempt-budget-meter';
+import { ATTEMPT_BUDGET_WAKE_PROJECT_GONE, meterAttempt } from './attempt-budget-meter';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
   CoordinatorWakeService,
@@ -127,12 +127,12 @@ export class AttemptBudgetMeterService {
    * costume of a transient failure.
    */
   private readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
-    const [project] = await this.prisma.$queryRaw<Array<{ coordinatorEnabled: boolean }>>(Prisma.sql`
-      SELECT "coordinator_enabled" AS "coordinatorEnabled" FROM "project"
+    const [project] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "project"
        WHERE "id" = ${fact.projectId}::uuid
     `);
-    if (!project?.coordinatorEnabled) {
-      return { allowed: false, refusalCode: COORDINATOR_DISABLED };
+    if (!project) {
+      return { allowed: false, refusalCode: ATTEMPT_BUDGET_WAKE_PROJECT_GONE };
     }
     return this.convergence.authorizeWake(fact, claim);
   };

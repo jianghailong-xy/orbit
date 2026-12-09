@@ -111,7 +111,7 @@ async function readStartsTasks(
 }
 
 /**
- * How a DONE's work reaches main, given the project's delivery mode and whether Automatic would merge
+ * How a DONE's work reaches main, given the project's delivery mode and whether the platform would merge
  * the candidate it leads to (M-T11): an AGENT_PUSH project builds no candidate at all — its agents push
  * to main themselves and the observation records it (§10.5 O-L2) — so no merge card follows the
  * confirmation; otherwise the line's own route.
@@ -148,13 +148,12 @@ async function readLanding(
   const { line } = await defaultStartLine(db, ownerId, handed.projectId);
   const project = await db.project.findFirst({
     where: { id: handed.projectId, ownerId },
-    select: { coordinatorEnabled: true, pausedAt: true },
+    select: { pausedAt: true },
   });
   const automatic = automaticAuthorizationRefusal({
     // The candidate a DONE leads to: the project's branch on its own line, the task's branch on main.
     sourceKind: line === 'PROJECT_BRANCH' ? 'PROJECT_BRANCH' : 'TASK_BRANCH',
     line,
-    coordinatorEnabled: project?.coordinatorEnabled === true,
     projectPaused: project?.pausedAt != null,
   }) === null;
   const codebase = await readProjectCodebase(db, handed.projectId);

@@ -17,6 +17,7 @@ import {
   FileTextOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
+  FolderOutlined,
   GlobalOutlined,
   LoadingOutlined,
   MessageFilled,
@@ -38,6 +39,7 @@ import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
+import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
   apiErrorRetryAt,
@@ -47,8 +49,10 @@ import {
   isApiErrorText,
   isAuthErrorText,
   isBenignEngineStderr,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   MAX_API_ERROR_RETRIES,
   parseQuotaResetAt,
   isAsyncAgentLaunchAck,
@@ -69,17 +73,19 @@ import {
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
+  FREE_MODEL_UNAVAILABLE,
+  openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchSessionArtifactObjectUrl } from '../api';
+import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { saveUserFile } from '../lib/userFile';
+import { isRasterImage, saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -87,15 +93,22 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
+import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
-import { buildBatchGraph, describeShape, type BatchTaskInput } from '../lib/batchGraph';
+import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
 import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
-import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import {
+  FilePreviewBody,
+  previewFileKind,
+  savePreviewFile,
+  usePreviewFile,
+  type FilePreviewKind,
+} from './HtmlFileView';
 import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
@@ -119,8 +132,13 @@ import {
   type SubagentWakeSeen,
   SubagentWakesCtx,
 } from './SubagentCardEnd';
-import { OrbitEventLine } from './OrbitEventLine';
+import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
+import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { routeId } from '../lib/idCodec';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
+import { InlineLandingCard } from './InlineLandingCard';
+import { isLandingSubmitCandidateTool, parseLandingSubmitCandidateCall } from '../lib/landingPolicy';
 import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
 import { foldsAtLength, parseRunNotice, replyGist, type OrbitExchangeSummary } from '../lib/orbitExchangeFold';
@@ -137,7 +155,7 @@ import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
 import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
 import { BgJobHostCtx, JobCard, JobShellsCtx, JobWakesCtx } from './JobCard';
-import { parseSubagentFinished } from '../lib/subagentFinished';
+import { parseSubagentFinished, type SubagentEnd } from '../lib/subagentFinished';
 import { parseWorkflowFinished, workflowFinishedTitle } from '../lib/orbitWorkflow';
 import { WorkflowRunsCtx } from '../lib/workflowRuns';
 import { OrbitWorkflowBlock, WorkflowFinishedStrip } from './OrbitWorkflowBlock';
@@ -153,7 +171,10 @@ import { CoordinatorDeliveryLine } from './CoordinatorDeliveryLine';
 import { coordinatorDeliverySentence } from '../lib/coordinatorDelivery';
 import { parseTaskStartCard } from '../lib/taskStartCard';
 import type { TaskStartCard as TaskStart } from '@orbit/shared';
+import type { ScheduledRunCard as ScheduledRunCardData } from '@orbit/shared';
 import { TaskStartCard } from './TaskStartCard';
+import { ScheduledRunCard } from './ScheduledRunCard';
+import { parseScheduledRunOpening } from '../lib/scheduledRunOpening';
 import { parseProjectStarted } from '../lib/projectStarted';
 import { ProjectStartedCard } from './ProjectStartedCard';
 import { parseSessionMessage, parseSessionMessageNarrower } from '../lib/sessionMessage';
@@ -172,6 +193,7 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
 } from '@orbit/shared';
 import { ReviewRequestedCard, SentBackByReviewerCard, YouConfirmedCard } from './ConfirmationReviewTurnCards';
 import {
@@ -180,6 +202,7 @@ import {
   RunNoticeTurnCard,
   RunQuestionTurnCard,
   SessionOpeningLine,
+  TaskFailureTurnCard,
 } from './OrbitTurnCards';
 import {
   parseEvidenceReview,
@@ -187,6 +210,7 @@ import {
   parseRunNotice as parseRunNoticeCard,
   parseRunQuestion,
   parseSessionOpening,
+  parseTaskFailure,
 } from '../lib/orbitTurnCards';
 import type { ExternalMessageFrom, SessionMessageCard as SessionMessage, SessionReplyCard as SessionReply } from '@orbit/shared';
 import { SessionMessageCard } from './SessionMessageCard';
@@ -196,8 +220,8 @@ import { SessionReplyCards } from './SessionReplyCard';
 // How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
 // cards that draw attachments need not import the transcript. Re-exported here because the pages
 // and tests import it with the transcript's other contexts.
-import { AttachmentResolverContext } from '../lib/attachmentResolver';
-export { AttachmentResolverContext };
+import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
+export { AttachmentFolderContext, AttachmentResolverContext };
 
 export const ArtifactResolverContext =
   createContext<((artifactPath: string) => Promise<string>) | null>(null);
@@ -316,7 +340,7 @@ export interface AuthErrorHelp {
   accountLabel?: string | null;
   /** The engine the session runs on — its own, fixed for its life. */
   runtime?: string;
-  googleLogin?: 'available' | 'needs_update' | 'unsupported_platform';
+  googleLogin?: 'available' | 'needs_update';
   runnerVersion?: string | null;
   onConnectGemini?: () => void;
   onSwitchToGemini?: () => void;
@@ -349,6 +373,18 @@ export interface AuthErrorHelp {
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
 
 /**
+ * Try the next free model under a free-model failure. WorkspaceView supplies it; the shared page, the standalone
+ * export and a wiki chat leave it null, where the line is history with no action.
+ */
+export interface FreeModelHelp {
+  /** Move the session onto this model and continue the conversation on it. Absent where it can take no message. */
+  onTry?: (model: string) => void;
+  /** A send is already on its way, so the button holds. */
+  disabled?: boolean;
+}
+export const FreeModelCtx = createContext<FreeModelHelp | null>(null);
+
+/**
  * Fix with an agent for the missing-bubblewrap warning a transcript caught
  * (docs/mocks/codex-sandbox-fix-with-agent): this machine's agent-fix state and the press.
  * WorkspaceView supplies it; the shared page, the standalone export and a wiki chat leave it null,
@@ -362,6 +398,61 @@ export interface SandboxFixHelp {
   starting: boolean;
 }
 export const SandboxFixCtx = createContext<SandboxFixHelp | null>(null);
+
+const NO_SESSION_SANDBOXES: ReadonlyMap<string, SandboxLiveStatus> = new Map();
+/** The session's live sandboxes by public id, used so a "Sandbox running" notice reflects when it stopped. */
+export const SessionSandboxesCtx = createContext<ReadonlyMap<string, SandboxLiveStatus>>(NO_SESSION_SANDBOXES);
+
+function OrbitWrittenNoticeLine({
+  text,
+  note,
+  seq,
+  ts,
+  undelivered,
+  steer,
+  queued,
+}: {
+  text: string;
+  note?: string;
+  seq?: number;
+  ts?: string;
+  undelivered?: boolean;
+  steer?: string;
+  queued?: ReactNode;
+}) {
+  const sandboxes = useContext(SessionSandboxesCtx);
+  const parsed = parseOrbitWrittenNotice(
+    text,
+    (iso) => {
+      const at = new Date(iso);
+      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+    },
+    sandboxes.size > 0
+      ? (id) => {
+          const direct = sandboxes.get(id);
+          if (direct) return direct;
+          const normalized = routeId(id);
+          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+        }
+      : undefined,
+  );
+  const fallbackName = parsed ? undefined : orbitWrittenName(text);
+  return (
+    <OrbitEventLine
+      note={note ? `${text}${note}` : text}
+      title={parsed?.title}
+      name={parsed ? parsed.summary : fallbackName}
+      tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
+      kind={parsed ? parsed.kind : 'orbit'}
+      facts={parsed?.facts}
+      seq={seq}
+      ts={ts}
+      undelivered={undelivered}
+      steer={steer}
+      queued={queued}
+    />
+  );
+}
 
 /** The action under the sandbox warning: the agent at work, the one that finished, or the button. */
 function SandboxFixAction({ seq }: { seq: number }) {
@@ -431,7 +522,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -487,7 +578,7 @@ export function AntigravityRepairCard({ repair, help, seq }: {
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
           ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" onDone={help.onRetry} />
-          : <div className="chat-authfix-desc">{help.googleLogin === 'unsupported_platform' ? "Google sign-in is not supported on this runner's operating system. Use a Gemini API key." : 'Update this runner to sign in with Google.'}</div>
+          : <div className="chat-authfix-desc">Update this runner to sign in with Google.</div>
       )}
       <div className="chat-authfix-actions">
         {repair === 'needsKey' ? (
@@ -727,6 +818,9 @@ type TextNode = {
   // exact retry. Drawn as the task instead of a bubble, with `text` — the brief written for the
   // agent — folded inside it.
   taskStart?: TaskStart;
+  // A scheduled run's opening turn: the control plane's `<scheduled-run>` block, then the schedule's
+  // prompt (lib/scheduledRunOpening). Drawn as the run it starts, with `text` folded inside it.
+  scheduledRun?: ScheduledRunCardData;
   // The message telling the coordinator its project was started, when the control plane recorded
   // the facts beside the echo (`projectStarted`, lib/projectStarted). Nobody's message either.
   startedCard?: Started;
@@ -755,7 +849,12 @@ type TextNode = {
   evidenceSendBack?: EvidenceSendBackCard;
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
+  taskFailure?: TaskFailureCard;
   sessionOpening?: SessionOpeningCard;
+  /** Orbit wrote this turn (apiserver orbit-message.ts `orbitMessageOf`, stored on the echo; the queue's
+   *  `authoredByOrbit`): when nothing above draws it as a card or a line of its own, it is still nobody's
+   *  message, so it is the From Orbit line (OrbitEventLine), never the reader's bubble. */
+  authoredByOrbit?: true;
   // This message opens a turn, so the turn's head row (TurnHead) is drawn under it and over
   // whatever the turn goes on to write — with the `turn_end` that closed the turn once it has one.
   // Only a top-level message opens one: a steer joins the turn already running, and a message
@@ -831,9 +930,23 @@ type AutoRetryNode = {
   // The message a retry would re-send is the bubble directly above this card, so the card
   // needn't quote it back.
   afterUserMsg?: boolean;
+  /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
+  ts?: string;
+};
+/** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
+ *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
+type FreeModelNode = {
+  kind: 'freeModel';
+  seq: number;
+  /** OpenCode's own words, kept behind the line. */
+  message: string;
+  /** The id of the model that failed. */
+  model: string;
+  stale?: boolean;
 };
 type Node =
   | ToolNode
+  | FreeModelNode
   | TextNode
   | ResultNode
   | MarkerNode
@@ -1098,6 +1211,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.ownerAnswer
   && !node.coordinatorDelivery
   && !node.taskStart
+  && !node.scheduledRun
   && !node.startedCard
   && !node.reviewRequest
   && !node.reviewReturn
@@ -1106,6 +1220,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.evidenceSendBack
   && !node.runQuestion
   && !node.runNotice
+  && !node.taskFailure
   && !node.sessionOpening
   && !parseWatchWake(node.text)
   && !resolutionTurnLabel(node.text)
@@ -1114,13 +1229,23 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !parseBackgroundWake(node.note)
   && !parseSubagentFinished(node.note)
   && !parseWorkflowFinished(node.note)
-  && !orbitOnlyTurn(node);
+  && !orbitOnlyTurn(node)
+  && !orbitWrittenTurn(node);
 
 // A turn whose typed text is empty and whose recorded note holds Orbit's blocks, with nothing the
 // person attached: Orbit opened it, so it never draws as the person's bubble (OrbitEventLine).
 const orbitOnlyTurn = (node: TextNode): boolean =>
   node.text.trim() === ''
   && !!node.note?.trim()
+  && !node.images?.length
+  && !node.attachmentRefs?.length;
+
+// A turn Orbit wrote, words and all, that nothing the reader attached rides on: no card or line of its
+// own knows it, and it is still not the reader's message (owner 2026-12-05: a platform notice, a
+// sandbox's state, a file the reply could not attach — never on the reader's side).
+const orbitWrittenTurn = (node: TextNode): boolean =>
+  node.authoredByOrbit === true
+  && node.text.trim() !== ''
   && !node.images?.length
   && !node.attachmentRefs?.length;
 
@@ -1263,6 +1388,7 @@ function buildTranscript(
     seq: number,
     message: string,
     variant: AutoRetryVariant,
+    ts?: string,
   ) => {
     armTaskStartRetry(parentId);
     if (liveRetry) liveRetry.stale = true;
@@ -1273,12 +1399,16 @@ function buildTranscript(
     // `lastUserMessageText` would re-send, so it doesn't count as the message being above.
     const prev = list[list.length - 1];
     const afterUserMsg = prev?.kind === 'user' && !!prev.text.trim();
-    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg };
+    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg, ...(ts ? { ts } : {}) };
     list.push(liveRetry);
   };
+  // The latest free-model failure still offering the next model.
+  let liveFreeModel: FreeModelNode | undefined;
   const outageOver = () => {
     if (liveRetry) liveRetry.stale = true;
     liveRetry = undefined;
+    if (liveFreeModel) liveFreeModel.stale = true;
+    liveFreeModel = undefined;
   };
   // An engine's stderr is its own running log, not this turn's. Codex re-reports
   // "codex_core::util: Custom tool call output is missing for call id: …" on every request for
@@ -1506,6 +1636,7 @@ function buildTranscript(
         const taskStartFromPayload = parseTaskStartCard(p);
         const retriedTaskStart = taskStartForRetry(parent, text);
         const taskStart = taskStartFromPayload ?? retriedTaskStart;
+        const scheduledRun = !parent && !taskStart ? parseScheduledRunOpening(p, text) ?? undefined : undefined;
         const startedCard = parseProjectStarted(p) ?? undefined;
         const sessionMessage = parseSessionMessage(p) ?? undefined;
         const externalSender = parseExternalSender(p.externalSender) ?? undefined;
@@ -1517,6 +1648,7 @@ function buildTranscript(
         const evidenceSendBack = parseEvidenceSendBack(p) ?? undefined;
         const runQuestion = parseRunQuestion(p) ?? undefined;
         const runNotice = parseRunNoticeCard(p) ?? undefined;
+        const taskFailure = parseTaskFailure(p) ?? undefined;
         const sessionOpening = parseSessionOpening(p) ?? undefined;
         const priorSteer = ev.turnId ? userByTurn.get(ev.turnId) : undefined;
         if (priorSteer?.steer && p.steer !== true) {
@@ -1555,6 +1687,7 @@ function buildTranscript(
             ownerAnswer,
             coordinatorDelivery,
             taskStart,
+            scheduledRun,
             startedCard,
             sessionMessage,
             externalSender,
@@ -1567,7 +1700,9 @@ function buildTranscript(
             evidenceSendBack,
             runQuestion,
             runNotice,
+            taskFailure,
             sessionOpening,
+            authoredByOrbit: p.authoredByOrbit === true || undefined,
             ts: ev.ts,
             images: imgs,
             attachmentRefs: refs,
@@ -1632,8 +1767,8 @@ function buildTranscript(
           // being unable to answer right now. Those two fix themselves: their card carries the
           // pending auto-retry rather than an action for the user. Everything else keeps the
           // bare error line — an API error we cannot place is one a re-send would reproduce.
-          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota');
-          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError');
+          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota', ev.ts);
+          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError', ev.ts);
           else if (isApiErrorText(text)) into(parent).push({ kind: 'error', seq: ev.seq, message: text });
           else {
             const siblings = into(parent);
@@ -1797,6 +1932,13 @@ function buildTranscript(
         // and the ESC byte is invisible in HTML — what would show is literal "[31m" garbage.
         const msg = stripAnsi(String(p.message ?? 'error'));
         turnAccountedFor = true;
+        // A SubAgent's stays a plain line: the offer would move this session's model, not the child's.
+        if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string' && !parent) {
+          outageOver();
+          liveFreeModel = { kind: 'freeModel', seq: ev.seq, message: msg, model: p.model };
+          into(parent).push(liveFreeModel);
+          break;
+        }
         // The Claude region check (docs/claude-region-check-contract.md §9, §10): a refusal is the held
         // session's card's to say, with its ways out, so it draws no line here; a turn stopped by a
         // confirmed flip has no card, and says its sentence without the code.
@@ -1806,10 +1948,10 @@ function buildTranscript(
         else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg);
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry.
-        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota');
+        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota', ev.ts);
         // A provider too busy to answer is the same pause here as in a reply (Codex reports it as
         // the turn's error): the server has armed the re-send, so it earns the card that says so.
-        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError');
+        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError', ev.ts);
         else into(parent).push({ kind: 'error', seq: ev.seq, message: msg });
         break;
       }
@@ -1916,8 +2058,13 @@ export type TaskActivity = { live: LiveTaskProgress; running: ReadonlySet<string
 export const TaskActivityCtx = createContext<TaskActivity>({ live: EMPTY_LIVE_TASK_PROGRESS, running: new Set() });
 
 /** One call's progress — live while it runs, then what its end carried — and whether it runs. */
-type TaskLookup = { progress: (id: string) => TaskProgress | null; running: (id: string) => boolean };
-const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false });
+type TaskLookup = {
+  progress: (id: string) => TaskProgress | null;
+  running: (id: string) => boolean;
+  /** A background SubAgent's end as the transcript tells it, for a call whose run this page has not read. */
+  subagentEnd: (id: string) => SubagentEnd | null;
+};
+const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false, subagentEnd: () => null });
 
 /** The session's SubAgent runs by `delegate` call (lib/subagentRuns.ts). Empty where nothing reads them: a
  *  share page, an export. */
@@ -2106,15 +2253,21 @@ export const Transcript = memo(function Transcript({
   // progress frame re-renders those and nothing else.
   const activity = useContext(TaskActivityCtx);
   const ended = useMemo(() => endedTaskProgress(events), [events]);
-  // A SubAgent runs for as long as its run says so: a background one's call answered at once.
+  // A SubAgent runs for as long as its run says so: a background one's call answered at once. Where the page has no
+  // run for it (a share link), the transcript says so instead: its launch receipt, then its end.
   const subagentRuns = useContext(SubagentRunsCtx);
-  const taskLookup = useMemo<TaskLookup>(
-    () => ({
+  const delegateStatuses = useMemo(() => delegateStatusesOf(events, subagentEndsOf(nodes)), [events, nodes]);
+  const taskLookup = useMemo<TaskLookup>(() => {
+    const told = (id: string) => (subagentRuns.has(id) ? undefined : delegateStatuses.get(id));
+    return {
       progress: (id) => activity.live.get(id) ?? ended.get(id) ?? null,
-      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING',
-    }),
-    [activity, ended, subagentRuns],
-  );
+      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING' || told(id) === 'RUNNING',
+      subagentEnd: (id) => {
+        const status = told(id);
+        return status && status !== 'RUNNING' ? status : null;
+      },
+    };
+  }, [activity, ended, subagentRuns, delegateStatuses]);
   // Where each insert goes: after the last top-level card at or before its seq, keyed by that
   // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
   // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
@@ -2202,6 +2355,16 @@ export const Transcript = memo(function Transcript({
 });
 
 /** The SubAgent end turns among `nodes`, by run id: the block the agent read and, once delivered, when. */
+/** How each SubAgent ended, by run id, as its end turn says. */
+function subagentEndsOf(nodes: Node[]): ReadonlyMap<string, SubagentEnd> {
+  const out = new Map<string, SubagentEnd>();
+  for (const node of nodes) {
+    if (node.kind !== 'user') continue;
+    for (const run of parseSubagentFinished(node.note)?.runs ?? []) out.set(run.runId, run.status);
+  }
+  return out;
+}
+
 function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
   const out = new Map<string, SubagentWakeSeen>();
   for (const node of nodes) {
@@ -2257,7 +2420,8 @@ function NodeList({
     const head =
       item.kind === 'node' && item.node.kind === 'user' && item.node.turnHead
         && item.node.delivery !== PENDING_SEND_DELIVERY.sending
-        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent ? (
+        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent
+        && item.node.delivery !== PENDING_SEND_DELIVERY.held ? (
         <TurnHead key={`head-${item.node.seq}`} startTs={item.node.ts} endTs={item.node.turnHead.endTs} live={live} />
       ) : null;
     return [
@@ -2323,8 +2487,8 @@ function orbitTurnOf(
 ): Omit<OrbitExchangeSummary, 'seq' | 'lastSeq' | 'reply'> | null {
   if (node.kind !== 'user' || !node.turnHead || node.steer) return null;
   if (node.delivery === 'failed' || node.delivery === 'unconfirmed') return null;
-  if (node.itemCard || node.ownerAnswer || node.taskStart || node.startedCard) return null;
-  if (node.reviewRequest || node.reviewReturn) return null;
+  if (node.itemCard || node.ownerAnswer || node.taskStart || node.scheduledRun || node.startedCard) return null;
+  if (node.reviewRequest || node.reviewReturn || node.taskFailure) return null;
   const ts = node.ts;
   // Another session's message: a task's run reporting to its coordinator, folded under that task.
   // The agent's answer under it says what it did; anything the owner must decide comes as a card.
@@ -2551,6 +2715,7 @@ function isGroupableTool(node: Node, chat = false): node is ToolNode {
     !isBackgroundTaskCall(node.name) &&
     node.name !== BG_RUN_TOOL &&
     !isDriveSyncTool(node.name) &&
+    !isLandingSubmitCandidateTool(node.name) &&
     !ownerChatReplyOf(node)
   );
 }
@@ -2791,6 +2956,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           />
         );
       }
+      // A scheduled run's opening turn: the control plane's block and the schedule's prompt, nobody's
+      // typing either (lib/scheduledRunOpening). Drawn as the run it starts.
+      if (node.scheduledRun) {
+        return (
+          <ScheduledRunCard
+            card={node.scheduledRun}
+            text={node.text}
+            seq={seq}
+            ts={node.ts}
+            undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
+            queued={queued}
+          />
+        );
+      }
       // The message telling the coordinator its project was started: prose for the agent, drawn as
       // the card the payload recorded beside it (lib/projectStarted). No payload, the old reading.
       if (node.startedCard) {
@@ -2845,7 +3024,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // run's question and its notify, and the opening of a session Orbit opened. Each is drawn as
       // what happened; the block the agent read — the turn's words, or its note when the turn has
       // none — folds at the card's foot.
-      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice) {
+      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice || node.taskFailure) {
         const hasWords = node.text.trim() !== '';
         const told = hasWords ? node.text : node.note ?? '';
         const props = {
@@ -2858,6 +3037,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         if (node.evidenceReview) return <EvidenceToReviewCard card={node.evidenceReview} {...props} />;
         if (node.evidenceSendBack) return <EvidenceSentBackCard card={node.evidenceSendBack} {...props} />;
         if (node.runQuestion) return <RunQuestionTurnCard card={node.runQuestion} {...props} />;
+        if (node.taskFailure) return <TaskFailureTurnCard card={node.taskFailure} {...props} />;
         return <RunNoticeTurnCard card={node.runNotice!} {...props} />;
       }
       if (node.sessionOpening) {
@@ -2947,6 +3127,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return (
           <OrbitEventLine
             note={node.note!}
+            seq={seq}
+            ts={node.ts}
+            undelivered={undelivered}
+            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+            queued={queued}
+          />
+        );
+      }
+      if (orbitWrittenTurn(node)) {
+        const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
+        return (
+          <OrbitWrittenNoticeLine
+            text={node.text}
+            note={node.note}
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}
@@ -3060,6 +3254,8 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           ⚠ {node.message}
         </div>
       );
+    case 'freeModel':
+      return <FreeModelCard node={node} />;
     case 'authError':
       return <AuthErrorCard message={node.message} seq={node.seq} settled={node.settled} />;
     case 'autoRetry':
@@ -3069,10 +3265,44 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          ts={node.ts}
           variant={node.variant}
         />
       );
   }
+}
+
+/**
+ * The free model a turn could not run on, in one line, with the next free model to try. OpenCode's own words are
+ * the line's tooltip.
+ */
+function FreeModelCard({ node }: { node: FreeModelNode }) {
+  const help = useContext(FreeModelCtx);
+  const live = !node.stale && !!help?.onTry;
+  const next = live ? openCodeFreeModelFallback(node.model) : null;
+  return (
+    <div className="chat-quota" data-seq={node.seq} data-needs-you={live}>
+      <Tooltip content={node.message} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-quota-head">
+          <WarningFilled className="chat-quota-icon" />
+          <div className="chat-quota-title">The free model is unavailable right now.</div>
+        </div>
+      </Tooltip>
+      {next && (
+        <div className="chat-quota-actions">
+          <button
+            type="button"
+            className="chat-quota-retry"
+            data-primary="true"
+            disabled={help?.disabled}
+            onClick={() => help?.onTry?.(next.id)}
+          >
+            Try {next.label}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ToolFailureCard({
@@ -3328,6 +3558,15 @@ export interface AutoRetryHelp {
    * at the reset through the switch, which is the arm that owns the sentence.
    */
   nothingToResend?: boolean;
+  /**
+   * A model's own limit (`quotaLimitModel`) leaves the account's other models running, so the card
+   * offers one (docs/mocks/quota-model-limit): given the spent model's name, the model to carry on with
+   * and the press that sends the same words as Retry on it, which the session then stays on. Null when
+   * the composer lists nothing after the spent model.
+   */
+  retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
+  onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
   onCancelAuto?: () => void;
   /** Put it back, at the instant the card re-derived from the failing reply. */
@@ -3360,7 +3599,10 @@ const MAX_ATTEMPTS: Record<AutoRetryVariant, number> = {
  *  The runtime calls its 5-hour window a "session limit", but here that reads as a limit on the
  *  Orbit session the card is sitting in — the one noun this product uses for something else
  *  entirely. Titled by its length instead; the runtime's own phrasing survives in the body. */
-function quotaWindow(message: string): { title: string; what: string } {
+function quotaWindow(message: string): { title: string; what: string; model?: string } {
+  // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+  const model = quotaLimitModel(message);
+  if (model) return { title: `${model} limit reached`, what: `The ${model} quota`, model };
   const kind = quotaWindowKind(message);
   if (kind === 'FIVE_HOUR')
     return { title: '5-hour limit reached', what: 'The 5-hour quota' };
@@ -3410,12 +3652,14 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  ts,
   variant,
 }: {
   afterUserMsg?: boolean;
   message: string;
   seq?: number;
   stale?: boolean;
+  ts?: string;
   variant: AutoRetryVariant;
 }) {
   const help = useContext(AutoRetryCtx);
@@ -3462,11 +3706,22 @@ function AutoRetryCard({
   // when it armed the first one: the reply's own "resets 8:20pm" (quota) or the next step of the
   // backoff ladder (provider error). Null when the runtime named no time — Codex quota messages
   // don't — and then the switch is not offered rather than offered dead.
-  const rearmAt = (): Date | null =>
-    quota ? parseQuotaResetAt(message, new Date()) : apiErrorRetryAt(help?.attempts ?? 0, new Date());
+  const rearmAt = (): Date | null => {
+    if (!quota) return apiErrorRetryAt(help?.attempts ?? 0, new Date());
+    const current = new Date();
+    const parsedTs = ts ? new Date(ts) : null;
+    const anchor = parsedTs && !Number.isNaN(parsedTs.getTime()) ? parsedTs : current;
+    const at = parseQuotaResetAt(message, anchor);
+    return at && at.getTime() > current.getTime() ? at : null;
+  };
   // Off, but flippable: the row stays so the click has a visible result, and so the state the
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
+  const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
+  // card names the machine and its network instead of blaming the provider's API.
+  const dropped = !quota && isDroppedConnectionErrorText(message);
+  const runner = help?.runnerName ? `“${help.runnerName}”` : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3477,7 +3732,7 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : 'Provider unavailable'}
+          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3488,15 +3743,18 @@ function AutoRetryCard({
         {gaveUp
           ? quota
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
-            : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+            : dropped
+              ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
+              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
-              } is used up.${continues
+              } is used up.${window.model ? ' Other models still have quota.' : ''}${continues
                 ? ` Nothing to re-send — the limit landed on a turn that wasn’t yours.`
-                : needsYou ? ' Auto-retry is off.' : ''}`
-            : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your
-               message caused it.${continues
+                : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
+            : `${dropped
+                ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
+                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3522,6 +3780,12 @@ function AutoRetryCard({
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
       {!quota && <div className="chat-quota-err">{message}</div>}
+      {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
+        <div className="chat-quota-when">
+          Resets <b>{formatClock(rearmAt()!)}</b>{' '}
+          <span className="chat-quota-in">· {formatCountdown(rearmAt()!.getTime() - Date.now())}</span>
+        </div>
+      )}
       {armed && (
         <div className="chat-quota-when">
           {quota ? (
@@ -3540,9 +3804,11 @@ function AutoRetryCard({
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
             <div className="chat-quota-auto-l">
-              {continues
-                ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
-                : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
+              {window.model && quota
+                ? `Or wait: ${continues ? 'continue' : 'retry'} on ${window.model} when it resets`
+                : continues
+                  ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
+                  : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
             </div>
             <div className="chat-quota-auto-d">
               {armed
@@ -3596,6 +3862,28 @@ function AutoRetryCard({
               <div className="chat-quota-last">{help.retryText}</div>
             </>
           )}
+          {window.model && quota && (onModel || help.onOtherModel) ? (
+            // A model's own limit: the account's other models still run, so the press is one of them
+            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
+            <div className="chat-quota-actions">
+              {onModel && (
+                <button
+                  className="chat-quota-retry"
+                  data-primary="true"
+                  onClick={onModel.run}
+                  disabled={help.retryDisabled}
+                  type="button"
+                >
+                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
@@ -3612,7 +3900,9 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : 'The API may still be failing — this could fail again.'}
+                  : dropped
+                    ? 'The connection may still drop — this could fail again.'
+                    : 'The API may still be failing — this could fail again.'}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and
@@ -3620,6 +3910,7 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
         </>
       )}
     </div>
@@ -3736,6 +4027,9 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const status =
     sending ? (
       <div className="chat-steer-state">Sending…</div>
+    ) : node.delivery === PENDING_SEND_DELIVERY.held ? (
+      // Held for the free-model card under it (board free-model-trial/01): waiting for an answer, not failed.
+      <div className="chat-steer-state">{FREE_TRIAL_NOT_SENT_YET}</div>
     ) : node.delivery === PENDING_SEND_DELIVERY.notSent ? (
       <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-undelivered">
@@ -3864,7 +4158,7 @@ function TurnAttachments({ node }: { node: TextNode }) {
       {fileRefs.length > 0 && (
         <div className="chat-files">
           {fileRefs.map((r) => (
-            <AttachmentFile key={r.id} id={r.id} name={r.name} />
+            <AttachmentFile key={r.id} id={r.id} name={r.name} mime={r.mime} card />
           ))}
         </div>
       )}
@@ -4098,22 +4392,36 @@ function ResolvedAttachmentImage({
 
 // A non-image file the user sent: a chip that downloads the blob on click (the download
 // endpoint is bearer-guarded, so a plain <a href> would 401 — fetch with the token, then
-// trigger a download from the object URL). The bytes are fetched only when clicked.
-export function AttachmentFile({ id, name }: { id: string; name?: string }) {
+// trigger a download from the object URL). The bytes are fetched only when clicked. Sent with a
+// message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
+// kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
+// text keeps the inline chip.
+export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const label = name || 'file';
+  const label = name || (card ? UNTITLED_FILE : 'file');
+  const kind = card ? fileKind(name, mime) : null;
+  // The card's face: its badge, then the name over `line` (the kind, or what is happening to it).
+  const cardFace = (line: ReactNode): ReactNode => kind && (
+    <>
+      <span className={`chat-file-icon is-${kind.tone}`} aria-hidden>{kind.badge}</span>
+      <span className="chat-file-text">
+        <span className="chat-file-name">{label}</span>
+        <span className="chat-file-kind">{line}</span>
+      </span>
+    </>
+  );
+  const cardClass = kind ? ' is-card' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className="chat-file" title={label}>
-        <PaperClipOutlined />
-        <span className="chat-file-name">{label}</span>
+      <span className={`chat-file${cardClass}`} title={label}>
+        {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
   }
@@ -4121,21 +4429,30 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className="chat-file is-expired">
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
-          <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+        <span className={`chat-file is-expired${cardClass}`}>
+          {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+              <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+            </>
+          )}
         </span>
       </Tooltip>
     );
   }
-  if (looksLikeHtmlPath(label)) {
+  const previewKind = previewFileKind(label, mime);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`attachment:${id}`}
         name={label}
         label={label}
         path={null}
+        mime={mime}
+        previewKind={previewKind}
+        face={kind ? cardFace(kind.kind) : undefined}
+        cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, id)}
@@ -4170,15 +4487,93 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
     <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
         onClick={download}
         aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
-        {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
-        <span className="chat-file-name">{label}</span>
+        {kind ? cardFace(
+          busy ? <><LoadingOutlined spin />Downloading…</> : failed ? <><CloseCircleFilled />Couldn't download · Click to retry</> : kind.kind,
+        ) : (
+          <>
+            {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
+            <span className="chat-file-name">{label}</span>
+          </>
+        )}
       </button>
     </Tooltip>
+  );
+}
+
+// How many of a folder's pictures show before "Show all": two rows of the grid at its widest.
+const FOLDER_PICTURES_SHOWN = 8;
+
+// A link to an attachment that is not a picture. A folder bundle draws what is in it, its pictures in a grid that joins
+// the transcript's preview pager, because a reader who linked a folder of screenshots meant them to be seen: downloading
+// it gives only its manifest. Until the read says it is a folder, and wherever it cannot be read, it is the file chip.
+function AttachmentLink({ id, name }: { id: string; name?: string }) {
+  const readFolder = useContext(AttachmentFolderContext);
+  const exp = useContext(ExportCtx);
+  const [folder, setFolder] = useState<AttachmentFolder | null>(null);
+  useEffect(() => {
+    if (!readFolder || exp) return;
+    let active = true;
+    readFolder(id)
+      .then((read) => {
+        if (active) setFolder(read);
+      })
+      .catch(() => {}); // the chip stays, and a click still downloads
+    return () => {
+      active = false;
+    };
+  }, [id, readFolder, exp]);
+  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
+}
+
+function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; title: string }) {
+  const [all, setAll] = useState(false);
+  const pictures = folder.files.filter((file) => !file.expiredAt && isRasterImage(file.mimeType));
+  const others = folder.files.filter((file) => !pictures.includes(file));
+  const shown = all ? pictures : pictures.slice(0, FOLDER_PICTURES_SHOWN);
+  const count = folder.files.length;
+  return (
+    <span className="md-folder" data-folder-id={folder.id}>
+      <span className="md-folder-head">
+        <FolderOutlined />
+        <span className="md-folder-title">{title}</span>
+        <span className="md-folder-count">{count === 1 ? '1 file' : `${count} files`}</span>
+      </span>
+      {shown.length > 0 && (
+        <span className="md-folder-grid">
+          {shown.map((file) => (
+            <span key={file.id} className="md-folder-cell">
+              <ResolvedAttachmentImage
+                id={file.id}
+                className="md-folder-image"
+                alt={file.path}
+                loadingClassName="md-folder-image md-image-loading"
+              />
+              <Tooltip content={file.path} truncatedOnly>
+                <span className="md-folder-path">{file.path}</span>
+              </Tooltip>
+            </span>
+          ))}
+        </span>
+      )}
+      {pictures.length > shown.length && (
+        <button type="button" className="md-folder-more" onClick={() => setAll(true)}>
+          {`Show all ${pictures.length} pictures`}
+        </button>
+      )}
+      {others.length > 0 && (
+        <span className="md-folder-files">
+          {others.map((file) => (
+            <AttachmentFile key={file.id} id={file.id} name={file.path} />
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -4314,7 +4709,7 @@ function attachmentIdFromSrc(src: unknown): string | null {
 // those through untouched and defer every other URL to referenceUrlTransform,
 // which keeps `#`-references and hands the rest to the default (XSS-safe)
 // transform so javascript:/data: links stay neutralized.
-function transcriptUrlTransform(url: string): string {
+export function transcriptUrlTransform(url: string): string {
   const trimmed = url.trim();
   if (trimmed.startsWith(ORBIT_ATTACHMENT_PREFIX)) return trimmed;
   if (driveIdFromHref(trimmed)) return trimmed;
@@ -4356,12 +4751,6 @@ function isCheckoutRelativeImageSrc(src: string): boolean {
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
 }
 
-// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
-// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
-function looksLikeHtmlPath(name: string): boolean {
-  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
-}
-
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
 // reader, but the artifact route and the runner need the path without that location hint.
 function artifactPathFromLink(src: string): string {
@@ -4396,7 +4785,7 @@ function fileLabel(src: string): string {
   }
 }
 
-function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
+export function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(src) : null;
   if (driveId) return <DriveFileCard id={driveId} label={typeof alt === 'string' ? alt : undefined} />;
@@ -4515,13 +4904,15 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
-  if (looksLikeHtmlPath(filename)) {
+  const previewKind = previewFileKind(filename);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`artifact:${artifactPath}`}
         name={filename}
         label={shown}
         path={artifactPath}
+        previewKind={previewKind}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -4544,16 +4935,20 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
-// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
-// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
-// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
-// says so itself (an attachment whose bytes have gone).
-function HtmlFileChip({
+// A previewable file's chip (HTML, Markdown, PDF, or text/code). Beside a conversation it opens the file
+// in the right panel (HtmlFilePanel, drawn by WorkspaceView; docs/mocks/html-preview-panel), and the chip
+// of the file open there reads as pressed. Where no panel is drawn (a phone, the public shared page) it
+// opens in a dialog, with Download. The bytes are read when it opens, and again on Try again. `onError`
+// hears why a read failed, for a chip that says so itself (an attachment whose bytes have gone).
+function PreviewFileChip({
   fileKey,
   name,
   label,
   path,
+  mime,
+  previewKind,
+  face,
+  cardClass = '',
   open,
   onOpenChange,
   load,
@@ -4563,6 +4958,10 @@ function HtmlFileChip({
   name: string;
   label: string;
   path: string | null;
+  mime?: string;
+  previewKind: FilePreviewKind;
+  face?: ReactNode;
+  cardClass?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load: () => Promise<string>;
@@ -4572,19 +4971,23 @@ function HtmlFileChip({
   const shown = useOpenHtmlFile();
   const inPanel = panel && shown?.key === fileKey;
   const dialogOpen = open && !panel;
-  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const { data, failed, retry } = usePreviewFile(fileKey, previewKind, load, onError, dialogOpen);
   const press = (): void => {
     if (!panel) return onOpenChange(true);
     if (inPanel) return closeHtmlFile();
-    openHtmlFile({ key: fileKey, name, path, load, onError });
+    openHtmlFile({ key: fileKey, name, path, mime, load, onError });
   };
   return (
     <>
       <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
-        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}${cardClass}`} onClick={press}
           aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
+          {face ?? (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+            </>
+          )}
         </button>
       </Tooltip>
       <Dialog
@@ -4594,13 +4997,19 @@ function HtmlFileChip({
         width="min(1100px, 94vw)"
         className="chat-html-preview"
         footer={
-          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
+          <Button icon={<DownloadOutlined />} disabled={data == null} onClick={() => data != null && savePreviewFile(data.blob, name)}>
             Download
           </Button>
         }
       >
-        {html != null ? (
-          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        {data != null ? (
+          <FilePreviewBody
+            name={name}
+            data={data}
+            frameClassName="chat-html-preview-page"
+            docClassName="chat-file-preview-doc"
+            stateClassName="chat-html-preview-state"
+          />
         ) : failed ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
@@ -4624,7 +5033,7 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;
@@ -4645,7 +5054,7 @@ function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
         />
       );
     }
-    return <AttachmentFile id={id} name={name} />;
+    return <AttachmentLink id={id} name={name} />;
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image
@@ -5065,8 +5474,8 @@ const BATCH_AUTO_OPEN_MAX = 12;
 /** The batch tool's own input, when it named tasks to draw. */
 function batchTasks(node: ToolNode): BatchTaskInput[] | null {
   if (node.name !== 'mcp__orbit__task_create_batch') return null;
-  const tasks = node.input?.tasks;
-  return Array.isArray(tasks) && tasks.length > 0 ? tasks : null;
+  const tasks = validBatchTasks(node.input?.tasks);
+  return tasks.length > 0 ? tasks : null;
 }
 
 /**
@@ -5158,7 +5567,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // question's record.
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply;
+  const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
+  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
@@ -5241,6 +5651,21 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   if (isDriveSyncTool(node.name) && node.result && !node.result.isError) {
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
+  }
+  if (landingSubmitCall && !node.result?.isError) {
+    if (node.result?.truncated && !fullResult) return null;
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    if (!node.result || (parsed.candidateId && parsed.projectId)) {
+      return (
+        <InlineLandingCard
+          projectId={parsed.projectId}
+          candidateId={parsed.candidateId}
+          landingSessionId={parsed.landingSessionId}
+          initialTaskCount={parsed.taskCount}
+          initialUpstreamRef={parsed.upstreamRef}
+        />
+      );
+    }
   }
   if (node.name === 'mcp__orbit__session_create' && node.result && !node.result.isError) {
     // Nothing to render until the untrimmed result lands (see needsWholeResult).
@@ -5573,6 +5998,7 @@ function TaskBadgeAndStatus({
   const lookup = useContext(TaskLookupCtx);
   const progress = lookup.progress(node.id);
   const badge = (progress && progressBadge(progress)) ?? meta;
+  const toldEnd = lookup.subagentEnd(node.id);
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
@@ -5580,7 +6006,9 @@ function TaskBadgeAndStatus({
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).
-        <SubagentEndStatus run={run as SubagentEndedRun} />
+        <SubagentEndStatus status={(run as SubagentEndedRun).status} />
+      ) : toldEnd ? (
+        <SubagentEndStatus status={toldEnd} />
       ) : (
         <ToolStatus node={node} live={live} />
       )}
@@ -5962,14 +6390,15 @@ function describeTool(
       };
     }
     case 'mcp__orbit__task_create_batch': {
-      const tasks: BatchTaskInput[] = Array.isArray(i.tasks) ? i.tasks : [];
+      const rawTasks = Array.isArray(i.tasks) ? i.tasks : [];
+      const tasks = validBatchTasks(rawTasks);
       const graph = buildBatchGraph(tasks);
       const shape = describeShape(graph);
       return {
         label: 'Create tasks',
         icon: <ApartmentOutlined />,
         tone: 'agent',
-        meta: `${tasks.length}`,
+        meta: `${rawTasks.length}`,
         summary: shape || undefined,
         body: tasks.length ? (
           <div className="tool-batch">
@@ -5980,7 +6409,7 @@ function describeTool(
               {tasks.map((t, n) => (
                 <li key={n} className="dag-op">
                   <span className="dag-op-verb">+</span>
-                  <span className="dag-op-text">{t.title}</span>
+                  <span className="dag-op-text">{typeof t.title === 'string' ? t.title : ''}</span>
                 </li>
               ))}
             </ul>
