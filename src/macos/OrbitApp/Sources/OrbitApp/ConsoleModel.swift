@@ -9,6 +9,15 @@ import AppKit
 import UIKit
 #endif
 
+/// One of the runner's other accounts of the session's engine, shown under the windows in the
+/// Plan usage popover (web `PlanUsageOtherAccounts`).
+struct PlanUsageOtherAccount: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let usage: PlanUsageSnapshot?
+    let signedOut: Bool
+}
+
 struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// Stable local id, assigned at pick time so the chip renders immediately — before the upload
     /// returns a server id. Used for `ForEach`/remove; the turn is sent with `remoteID`, not this.
@@ -1173,6 +1182,31 @@ final class ConsoleModel {
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
                                                      usage: engineUsage(engine)) ?? []
     }
+    /// The runner's other accounts of this live session's engine, a line each in the Plan usage
+    /// popover (web `planUsageOthers`). Listed even where the runner can't carry the conversation
+    /// across; `canSwitchPlanUsageAccount` gates the Switch action.
+    var planUsageOtherAccounts: [PlanUsageOtherAccount] {
+        guard !isDraft, let engine = accountEngine,
+              let health = runnerEngines?.first(where: { $0.engine == engine }),
+              let accounts = health.accounts, accounts.count >= 2 else { return [] }
+        let current = account(for: engine)
+        let usage = engineUsage(engine)
+        return accounts.filter { $0.id != current }.map { entry in
+            let envKey = RunnerPageFormat.runsOnEnvKey(health, account: entry.id, auth: entry.auth)
+            let signedOut = entry.auth == "no" && !envKey
+            return PlanUsageOtherAccount(
+                id: entry.id,
+                label: CodexAccounts.label(entry.id, accounts: accounts),
+                usage: entry.auth == "yes" ? CodexAccounts.snapshot(usage, account: entry.id) : nil,
+                signedOut: signedOut
+            )
+        }
+    }
+    /// Whether the Plan usage popover's "Other accounts" rows can switch the session there (web
+    /// `planUsageOthers.onSwitch`).
+    var canSwitchPlanUsageAccount: Bool {
+        !isDraft && accountRowsOffered && !cursorMoveBlocked
+    }
     /// The Cursor CLI account (or key) this session ran on, its plan and when its usage comes back, and
     /// another signed-in account with room for a new session: the usage-limit card's words for it
     /// (board iOS 5 ⑧, web `CursorQuotaHelp`). Nil off Cursor CLI.
@@ -1230,6 +1264,8 @@ final class ConsoleModel {
     private(set) var codexResetOperation: CodexRateLimitResetOperation?
     private(set) var codexResetBusy = false
     private(set) var codexResetError: String?
+    /// The account id a `switchAccount` call is currently moving this session to.
+    private(set) var switchingAccountID: String?
     private var codexResetRequestID: String?
     private var codexResetPollTask: Task<Void, Never>?
     private var codexResetPollingOperationID: String?
@@ -3420,6 +3456,8 @@ final class ConsoleModel {
         if account == CodexAccounts.automaticID ? sessionAutomatic : account == self.account(for: engine) && !sessionAutomatic {
             return
         }
+        switchingAccountID = account
+        defer { switchingAccountID = nil }
         do {
             try await api.switchAccount(sessionID: sessionID, account: account)
             _ = await refreshServerStatus()
