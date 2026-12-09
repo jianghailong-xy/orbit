@@ -589,6 +589,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.equal(candJudging.state, 'JUDGING');
     assert.equal(double.turnsCreated.length, turnsBeforeJudging + 1, 'Turn 2 JUDGING must resume active POLICY_GATE session (D2)');
     assert.equal(double.turnsCreated[double.turnsCreated.length - 1].sessionId, expectedPolicySessionId);
+    assert.ok(double.turnsCreated[double.turnsCreated.length - 1].content.includes(`Project: ${projectId}\nCandidate: ${created.candidateId}`));
     assert.ok(double.turnsCreated[double.turnsCreated.length - 1].content.includes('42 passed'));
 
     // ProjectLanding still NOT settled in JUDGING (even with 0 in-flight jobs!).
@@ -746,7 +747,13 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.equal(cand2.state, 'JUDGING');
     const freshJudgingSessionId = deterministicLandingSessionId('POLICY_GATE', c2.candidateId, 0, 'judging-fresh');
     assert.equal(cand2.policySessionId, freshJudgingSessionId, 'OFFLINE runner must trigger fresh JUDGING session spawn');
-    assert.ok(double.createdSessions.some((s) => s.id === freshJudgingSessionId && s.prompt.includes('CHECK_MUTATED_TREE')));
+    assert.ok(
+      double.createdSessions.some(
+        (s) => s.id === freshJudgingSessionId
+          && s.prompt.includes(`Project: ${projectId}\nCandidate: ${c2.candidateId}`)
+          && s.prompt.includes('CHECK_MUTATED_TREE'),
+      ),
+    );
 
     // Physics guard: Turn 2 cannot sign PASS while a step is FAILED / SKIPPED_UPSTREAM_FAIL!
     await assert.rejects(

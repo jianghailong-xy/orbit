@@ -1010,6 +1010,7 @@ export class PolicyGateService {
 
     const receipts = await this.buildStepJudgingReceipts(steps);
     const prompt = renderPolicyGateJudgingPrompt({
+      projectId: candidate.projectId,
       candidateId: candidate.id,
       candidateCommitSha: candidate.candidateCommitSha ?? '0'.repeat(40),
       candidateTreeSha: candidate.candidateTreeSha ?? '0'.repeat(40),
