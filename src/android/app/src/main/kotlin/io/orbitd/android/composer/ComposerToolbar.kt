@@ -27,7 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +84,13 @@ internal const val TOOLBAR_SEND = 44f
 internal const val TOOLBAR_RING = 32f
 internal const val TOOLBAR_CAPSULE = 60f
 internal const val TOOLBAR_TEXT_PAD = 12f
+/** The mode pill's chrome beside its words (board permission-mode-actual `.a-chip`): 10 dp inside a 1 dp border on each side, 6 dp
+ * before the ▾, and 3 dp outside it on each side. */
+internal const val TOOLBAR_MODE_PILL = 2 * (10f + 1f + 3f) + 6f
+/** The mode pill's arrow. */
+internal const val MODE_ARROW = "▾"
+/** The mode menu's width (board `.a-menu`). */
+internal const val MODE_MENU_WIDTH = 280f
 internal const val TOOLBAR_EDGE = 8f
 internal const val OPTIMIZE_COMPACT = 40f
 
@@ -164,22 +173,33 @@ internal fun ComposerAddMenuDivider() {
 
 /** The width the mode's mark takes before its name, with the space after it: [ToolbarMode]'s spinner or dot. */
 internal fun modeMarkWidth(gap: ModeCapsule.Gap?): Float = when (gap) {
-    ModeCapsule.Gap.CORRECTING -> 12f + 4f
-    ModeCapsule.Gap.STANDING -> 6f + 4f
+    ModeCapsule.Gap.CORRECTING -> 12f + 6f
+    ModeCapsule.Gap.STANDING -> 6f + 6f
     null -> 0f
 }
 
-/** The permission mode on the toolbar (iOS `modeMenu`): the mode the session runs in, by its name, which never truncates — amber where
- * it is not the one asked for, after a spinner while the runner switches Claude back ("Default → Auto") and after a dot while the gap
- * stands (board permission-mode-actual A1). Said aloud with why. Pressed, the modes this engine offers. */
+/** The permission mode on the toolbar (iOS `modeMenu`): the mode the session runs in, by its name, which never truncates, in a
+ * bordered pill with ▾ (board permission-mode-actual `.a-chip`) — amber-bordered on an amber wash where it is not the one asked for,
+ * after a spinner while the runner switches Claude back ("Default → Auto") and after a dot while the gap stands (A1); filled while
+ * its menu is [open]. Said aloud with why. Pressed, the modes this engine offers. */
 @Composable
-internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: () -> Unit) {
-    val ink = (if (capsule.gap != null) io.orbitd.android.ui.LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant)
-        .copy(alpha = if (enabled) 1f else 0.38f)
-    Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = open)
+internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean = false, onOpen: () -> Unit) {
+    val amber = io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+    val gap = capsule.gap != null
+    val alpha = if (enabled) 1f else 0.38f
+    val ink = (if (gap) amber else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
+    val edge = (if (gap) amber.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant).copy(alpha = alpha)
+    val fill = when {
+        open -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        gap -> amber.copy(alpha = 0.10f)
+        else -> Color.Transparent
+    }
+    val pill = RoundedCornerShape(8.dp)
+    Box(Modifier.height(48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
         .semantics { contentDescription = "Permission mode ${capsule.spoken}" + (capsule.head?.let { ". ${it.sentence}" } ?: "") }
-        .testTag("composer-mode").padding(horizontal = (TOOLBAR_TEXT_PAD / 2).dp), contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        .testTag("composer-mode").padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.height(32.dp).clip(pill).background(fill).border(1.dp, edge, pill).testTag("composer-mode-pill")
+            .padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             when (capsule.gap) {
                 // On a faint track: at this size the turning arc alone, caught short, reads as a comma.
                 ModeCapsule.Gap.CORRECTING -> CircularProgressIndicator(Modifier.size(12.dp).testTag("composer-mode-correcting"),
@@ -188,11 +208,14 @@ internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: () -> Uni
                 null -> Unit
             }
             Text(capsule.label, style = toolbarTextStyle(), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = ink)
+            // Drawn, not said: the capsule reads as its mode alone.
+            Text(MODE_ARROW, Modifier.clearAndSetSemantics { testTag = "composer-mode-arrow" }, style = toolbarTextStyle(), maxLines = 1, softWrap = false,
+                color = ink.copy(alpha = ink.alpha * 0.8f))
         }
     }
 }
 
-/** One mode in the toolbar's menu: ✓ on the one in use, and what the mode does there where the engine says ([note]). */
+/** One mode in the toolbar's menu: ✓ on the one in use, its row tinted, and what the mode does there where the engine says ([note]). */
 @Composable
 internal fun ModeMenuItem(label: String, selected: Boolean, note: String?, enabled: Boolean, modifier: Modifier = Modifier, pick: () -> Unit) {
     DropdownMenuItem(text = {
@@ -201,7 +224,10 @@ internal fun ModeMenuItem(label: String, selected: Boolean, note: String?, enabl
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }, leadingIcon = { Box(Modifier.width(20.dp)) { if (selected) Text("✓", color = MaterialTheme.colorScheme.primary) } },
-        enabled = enabled, modifier = modifier, onClick = pick)
+        enabled = enabled, onClick = pick,
+        // The ticked row is tinted (board `.a-menu .it.sel`).
+        modifier = (if (selected) Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) else Modifier)
+            .then(modifier).semantics { this.selected = selected })
 }
 
 /**

@@ -70,18 +70,48 @@ afterEach(() => {
 });
 
 describe('CoordinatorWaitingStrip', () => {
-  it('renders nothing for a failed coordinator with zero waiting items', () => {
+  it('renders recovery actions for a failed coordinator even with zero waiting items', () => {
+    const onResume = vi.fn();
+    const onStart = vi.fn();
     act(() => {
       root.render(
         <MemoryRouter>
-          <CoordinatorWaitingStrip mode="failed" entries={[]} now={NOW} />
+          <CoordinatorWaitingStrip
+            mode="failed"
+            entries={[]}
+            now={NOW}
+            onResumeCoordinator={onResume}
+            onStartNewCoordinator={onStart}
+          />
         </MemoryRouter>,
       );
     });
-    expect(container.firstChild).toBeNull();
+    expect(container.textContent).toContain('Coordinator failed');
+    expect(container.textContent).toContain(COORDINATOR_WAITING_COPY.failedHint(0));
+    expect(container.querySelector('button.coord-wait-head')).toBeNull();
+
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.coord-wait-btn'));
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      COORDINATOR_WAITING_COPY.resumeCoordinator,
+      COORDINATOR_WAITING_COPY.startNewCoordinator,
+    ]);
+    act(() => { buttons[0].click(); });
+    expect(onResume).toHaveBeenCalledTimes(1);
+
+    // Replacing a failed coordinator asks for inline confirmation first.
+    act(() => { buttons[1].click(); });
+    expect(onStart).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(COORDINATOR_WAITING_COPY.replaceConfirmText);
+    const confirmButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.coord-wait-btn'));
+    expect(confirmButtons.map((b) => b.textContent)).toEqual([
+      COORDINATOR_WAITING_COPY.replaceConfirmAction,
+      COORDINATOR_WAITING_COPY.cancel,
+    ]);
+    act(() => { confirmButtons[0].click(); });
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it('shows waiting exceptions expanded by default when the coordinator failed, with no owner action buttons', () => {
+  it('shows waiting exceptions expanded by default when the coordinator failed, collapsible via header', () => {
     const entries = buildCoordinatorWaitingEntries(
       [
         itemRow({ itemId: 'i1', kind: 'TASK_FAILED', title: 'Native window chrome parity', waitingSince: ago(14) }),
@@ -104,17 +134,16 @@ describe('CoordinatorWaitingStrip', () => {
     expect(container.textContent).toContain('Native window chrome parity');
     expect(container.textContent).toContain('Check failed');
     expect(container.textContent).toContain('Sidebar keyboard navigation');
-    expect(container.querySelector('.coord-wait-btn')).toBeNull();
 
-    // Collapsible via the header button.
-    const toggle = container.querySelector<HTMLButtonElement>('.coord-wait-head')!;
+    const toggle = container.querySelector<HTMLButtonElement>('button.coord-wait-head')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     act(() => { toggle.click(); });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).not.toContain('Native window chrome parity');
   });
 
-  it('shows paused notice, waiting exceptions + evidence, and Start a new coordinator when ended', () => {
+  it('shows paused notice, waiting items, Resume coordinator, and 1-click Start a new coordinator when ended', () => {
+    const onResume = vi.fn();
     const onStart = vi.fn();
     const entries = buildCoordinatorWaitingEntries(
       [itemRow({ itemId: 'i1', kind: 'INTEGRATION_CONFLICT', title: 'Invoice webhook idempotency', waitingSince: ago(22) })],
@@ -128,6 +157,7 @@ describe('CoordinatorWaitingStrip', () => {
             mode="ended"
             entries={entries}
             now={NOW}
+            onResumeCoordinator={onResume}
             onStartNewCoordinator={onStart}
           />
         </MemoryRouter>,
@@ -140,9 +170,14 @@ describe('CoordinatorWaitingStrip', () => {
     expect(container.textContent).toContain('Evidence waiting');
     expect(container.textContent).toContain('Stripe retry backfill (rev 2)');
 
-    const startBtn = container.querySelector<HTMLButtonElement>('.coord-wait-btn')!;
-    expect(startBtn.textContent).toBe(COORDINATOR_WAITING_COPY.startNewCoordinator);
-    act(() => { startBtn.click(); });
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.coord-wait-btn'));
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      COORDINATOR_WAITING_COPY.resumeCoordinator,
+      COORDINATOR_WAITING_COPY.startNewCoordinator,
+    ]);
+    act(() => { buttons[0].click(); });
+    expect(onResume).toHaveBeenCalledTimes(1);
+    act(() => { buttons[1].click(); });
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 });

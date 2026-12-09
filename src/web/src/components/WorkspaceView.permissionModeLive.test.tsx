@@ -164,6 +164,27 @@ async function pick(label: string): Promise<void> {
   await press(option()!);
 }
 
+/** Every state the page draws, as a DOM observer sees each one: the capsule's words and gap, and the mode lines. */
+function watchDrawn(): { states: Array<{ capsule: string; gap: string | undefined; lines: string[] }>; stop: () => void } {
+  const states: Array<{ capsule: string; gap: string | undefined; lines: string[] }> = [];
+  const look = (): void => {
+    const now = { capsule: capsuleText(), gap: capsule()?.dataset.modeGap, lines: lines() };
+    const last = states.at(-1);
+    if (!last || JSON.stringify(last) !== JSON.stringify(now)) states.push(now);
+  };
+  look();
+  const observer = new MutationObserver(look);
+  observer.observe(mounted(), { subtree: true, childList: true, characterData: true, attributes: true });
+  return { states, stop: () => observer.disconnect() };
+}
+
+/** The conversation's own stream (GET /sessions/:id/events), on which the runner's events arrive live. */
+const conversationStream = (): FakeEventSource => {
+  const stream = FakeEventSource.streams.find((candidate) => candidate.url.startsWith(`/api/sessions/${SESSION}/events`));
+  if (!stream) throw new Error('no conversation stream');
+  return stream;
+};
+
 /** The owner's picks the page sent (PATCH /sessions/:id/config), in order. */
 const configPatches = (): unknown[] => vi.mocked(updateSessionConfig).mock.calls.map(([, config]) => config);
 
@@ -304,5 +325,58 @@ describe('the mode running, live on an open desktop session page', { timeout: 60
     expect(capsuleText()).toBe('Auto');
     expect(capsule()?.dataset.modeGap).toBe('none');
     expect(mounted(), 'the same mount, never remounted').toBe(page);
+  });
+
+  it('an owner pick on its way is never drawn as a gap or a claim: no line but "Mode set to … by you, on the web"', async () => {
+    await mount();
+    const drawn = watchDrawn();
+
+    for (const [label, mode, from, seq] of [['Default', 'default', 'auto', 2], ['Auto', 'auto', 'default', 3]] as const) {
+      await pick(label);
+      await until(() => expect(configPatches().at(-1)).toEqual({ permissionMode: mode }));
+      // As production: the server stores the intent at once and announces the row while the engine still runs in
+      // the mode before; Claude's status frame then lands as its report (ENGINE_REPORT), announced; the setconfig's
+      // acknowledgement makes that row the pick (OWNER_PICK), announced again.
+      intent = mode;
+      await announce();
+      await settle();
+      changes = [...changes, change('ENGINE_REPORT', mode, from, at(10 * seq), null, seq)];
+      await announce();
+      await settle();
+      changes = [...changes.slice(0, -1), change('OWNER_PICK', mode, from, at(10 * seq), 'web', seq)];
+      await announce();
+      await until(() => expect(lines().at(-1)).toBe(`Mode set to ${label} by you, on the web`));
+      await settle();
+    }
+    drawn.stop();
+
+    const allowed = new Set(['Mode set to Default by you, on the web', 'Mode set to Auto by you, on the web']);
+    const wrongLines = drawn.states.flatMap((state) => state.lines).filter((line) => !allowed.has(line));
+    expect(wrongLines, 'a mode line other than the owner’s pick').toEqual([]);
+    expect(drawn.states.filter((state) => state.gap !== 'none'), 'a gap drawn for a pick on its way').toEqual([]);
+    expect(drawn.states.map((state) => state.capsule).filter((text) => text.includes('→'))).toEqual([]);
+    expect(lines()).toEqual(['Mode set to Default by you, on the web', 'Mode set to Auto by you, on the web']);
+  });
+
+  it('a refused correction arriving live turns the capsule to "Default" with the amber dot from that event, with no read', async () => {
+    await mount();
+    const reads = vi.mocked(getSession).mock.calls.length;
+    const pages = apiMock.mock.calls.filter(([path]) => String(path).startsWith(`/sessions/${SESSION}`)).length;
+
+    // The runner's report that Claude stays in Default arrives on the conversation's stream; the server's
+    // announcement of the row, and so any read of the session, has not come yet.
+    const refused = {
+      seq: 3, type: 'system', turnId: 't1', ts: at(3),
+      payload: { subtype: 'permission_mode_correction_failed', mode: 'default', requested: 'auto', reason: REFUSAL },
+    };
+    await until(() => expect(conversationStream()).toBeTruthy());
+    await act(async () => conversationStream().onmessage?.({ data: JSON.stringify(refused) }));
+
+    await until(() => expect(capsuleText()).toBe('Default'), 5_000);
+    expect(capsule()?.dataset.modeGap).toBe('lasting');
+    expect(capsule()?.querySelector('.composer-mode-dot')).not.toBeNull();
+    expect(lines()).toEqual([`Claude stays in Default — the runner couldn’t switch it to Auto: ${REFUSAL} (amber)`]);
+    expect(vi.mocked(getSession).mock.calls.length, 'no read of the session').toBe(reads);
+    expect(apiMock.mock.calls.filter(([path]) => String(path).startsWith(`/sessions/${SESSION}`)).length, 'no read of the session').toBe(pages);
   });
 });

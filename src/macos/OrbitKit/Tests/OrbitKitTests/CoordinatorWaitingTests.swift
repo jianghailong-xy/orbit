@@ -72,11 +72,15 @@ final class CoordinatorWaitingTests: XCTestCase {
             "Stripe retry backfill (rev 2)",
             "Sidebar keyboard navigation",
         ])
+        XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 0, hasEvidence: false),
+                       "Coordinator failed")
         XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 2, hasEvidence: false),
                        "2 exceptions waiting for this coordinator")
         XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 3, hasEvidence: true),
                        "3 items waiting for this coordinator")
         XCTAssertEqual(CoordinatorWaitingCopy.endedTitle(count: 2),
                        "Project paused — coordinator ended · 2 items waiting")
+        XCTAssertEqual(CoordinatorWaitingCopy.resumeCoordinator, "Resume coordinator")
+        XCTAssertEqual(CoordinatorWaitingCopy.replaceConfirmAction, "Complete and start new")
     }
 }

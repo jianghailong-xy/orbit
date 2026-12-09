@@ -90,8 +90,11 @@ class CoordinatorWaitingStripTest {
         assertEquals("Check failed", entries[2].kindLabel)
         assertEquals("Sidebar keyboard navigation", entries[2].title)
 
+        assertEquals("Coordinator failed", CoordinatorWaitingCopy.failedTitle(0, false))
         assertEquals("2 exceptions waiting for this coordinator", CoordinatorWaitingCopy.failedTitle(2, false))
         assertEquals("3 items waiting for this coordinator", CoordinatorWaitingCopy.failedTitle(3, true))
         assertEquals("Project paused — coordinator ended · 2 items waiting", CoordinatorWaitingCopy.endedTitle(2))
+        assertEquals("Resume coordinator", CoordinatorWaitingCopy.resumeCoordinator)
+        assertEquals("Complete and start new", CoordinatorWaitingCopy.replaceConfirmAction)
     }
 }
