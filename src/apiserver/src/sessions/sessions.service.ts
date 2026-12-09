@@ -1770,8 +1770,9 @@ export class SessionsService {
     // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
     const onFreeTrial = !!freeTrial
       || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
-    // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
-    const bringsOwnCredentials = resolved.credential.kind !== 'login';
+    // A key or an account pool brings its own credential; an engine's own sign-in and OpenCode's own
+    // configuration are the runner's, not credentials the session arrives with.
+    const bringsOwnCredentials = resolved.credential.kind === 'key' || resolved.credential.kind === 'pool';
     await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
     // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
     // makes has no environment of its own yet.
@@ -2061,7 +2062,7 @@ export class SessionsService {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
-        freeTrial: !!freeTrial,
+        freeTrial: onFreeTrial,
         workspaceEnv,
         runner: targetRunner,
       });

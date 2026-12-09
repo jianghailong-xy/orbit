@@ -229,4 +229,27 @@ test('POST /sessions freeTrial: a free-model trial session, with consent asked o
       'a workspace and a runner that disagree',
     );
   });
+
+  await t.test('4. managed runner with Cloud trial off: built-in keyless OpenCode is refused MODEL_UNAVAILABLE', async () => {
+    const cloud = await owner('cloud-opencode');
+    await db.runner.update({
+      where: { id: cloud.runnerId },
+      data: { capabilities: ['provider:opencode'] },
+    });
+    await db.managedRunner.create({
+      data: {
+        ownerId: cloud.id,
+        runnerId: cloud.runnerId,
+        clusterKey: `test-cluster-${RUN}`,
+        namespace: 'orbit-cloud',
+        pvcName: `mr-data-${cloud.runnerId}`,
+      },
+    });
+    await refusedWithNothingWritten(
+      cloud,
+      await create(cloud, { engine: 'opencode', provider: 'opencode', model: OPENCODE_FREE_DEFAULT_MODEL }),
+      409,
+      'MODEL_UNAVAILABLE',
+    );
+  });
 });
