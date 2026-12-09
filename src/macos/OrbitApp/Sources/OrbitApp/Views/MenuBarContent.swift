@@ -2,79 +2,304 @@ import SwiftUI
 import AppKit
 import OrbitKit
 
-/// The dropdown shown from the menu-bar item: a glanceable summary + quick jump into the
-/// sessions that need you. Content comes from `AppModel.menuSummary` (derived by OrbitKit's
-/// `MenuBar.summary`).
+/// The Mission Control dropdown shown from the menu-bar item: glanceable agent pulse (need you /
+/// running / queued), local Mac runner controls, and quick app launch. Sessions themselves live in
+/// the main window (`⌥Space`) rather than as a truncated list here.
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             if !model.signedIn {
-                Text("Not signed in").foregroundStyle(.secondary)
-                Button("Open Orbit") { activate() }
-                    .buttonStyle(MenuRowButtonStyle())
+                signedOutContent
             } else {
-                Text(headline).font(.headline)
-                Divider()
-                if model.menuSummary.items.isEmpty {
-                    Text("No active sessions").foregroundStyle(.secondary).font(.callout)
-                } else {
-                    ForEach(model.menuSummary.items) { item in
-                        Button { open(item.route) } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.title).lineLimit(1)
-                                // `.opacity` (not `.secondary`) so the subtitle tracks the row's
-                                // foreground and dims to white-on-accent when the row highlights.
-                                Text(item.subtitle).font(.caption).opacity(0.6)
-                            }
-                        }
-                        .buttonStyle(MenuRowButtonStyle())
-                    }
-                }
-                if let control = model.runnerControl {
-                    Divider()
-                    RunnerTraySection(control: control)
-                }
+                signedInContent
             }
-            Divider()
-            // Native menu-item-style Quit row (à la OrbStack): full-width row with the ⌘Q hint
-            // trailing and an accent hover highlight. ⌘Q itself is already wired by SwiftUI's
-            // standard app menu. The ⌘Q opacity (not `.secondary`) lets it track the row's
-            // foreground so it turns white-dim when the row highlights.
+
+            insetDivider
+                .padding(.vertical, 6)
+
+            // Native menu-item-style Quit row: full-width subtle hover pill with trailing ⌘Q hint.
             Button { NSApp.terminate(nil) } label: {
-                HStack(spacing: 8) {
-                    Text("Quit Orbit")
-                    Spacer(minLength: 12)
-                    Text("⌘Q").opacity(0.55)
-                }
+                MenuActionLabel(title: "Quit Orbit", shortcut: "⌘Q")
             }
             .buttonStyle(MenuRowButtonStyle())
         }
-        .padding(12)
-        .frame(width: 300)
+        .padding(.horizontal, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .frame(width: 308)
     }
 
-    private var headline: String {
-        let s = model.menuSummary
-        if s.needsYou > 0 { return "\(s.needsYou) need\(s.needsYou == 1 ? "s" : "") you · \(s.running) running" }
-        return "\(s.running) running · \(s.queued) queued"
+    // MARK: - Signed out
+
+    private var signedOutContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            brandHeader(host: nil)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Sign in to monitor your agents and control this Mac's runner.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button { summonOrbit() } label: {
+                    Text("Open Orbit")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(MenuCardActionButtonStyle(prominent: true))
+            }
+            .padding(11)
+            .background(MenuBarPalette.cardBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(OrbitTokens.Menu.border, lineWidth: 0.5)
+            )
+            .padding(.horizontal, 4)
+        }
     }
 
-    private func open(_ route: Route) {
-        model.route(to: route)
-        activate()
+    // MARK: - Signed in (Mission Control Card)
+
+    private var signedInContent: some View {
+        let summary = model.menuSummary
+        return VStack(alignment: .leading, spacing: 0) {
+            brandHeader(host: instanceHost)
+                .padding(.bottom, 10)
+
+            HStack(spacing: 8) {
+                attentionTile(needsYou: summary.needsYou)
+                runningTile(running: summary.running, queued: summary.queued)
+            }
+            .padding(.horizontal, 4)
+
+            if let control = model.runnerControl {
+                RunnerTraySection(control: control)
+                    .padding(.top, 10)
+                    .padding(.horizontal, 4)
+            }
+
+            insetDivider
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Button { summonOrbit() } label: {
+                    MenuActionLabel(title: "Open Orbit", shortcut: "⌥Space")
+                }
+                .buttonStyle(MenuRowButtonStyle())
+
+                Button { openNewSession() } label: {
+                    MenuActionLabel(title: "New Session…", shortcut: "⌘N")
+                }
+                .buttonStyle(MenuRowButtonStyle())
+                .disabled(model.newSessionTarget == nil)
+
+                Button { openSearch() } label: {
+                    MenuActionLabel(title: "Search Sessions…", shortcut: "⌘K")
+                }
+                .buttonStyle(MenuRowButtonStyle())
+            }
+        }
     }
 
-    private func activate() {
+    private func brandHeader(host: String?) -> some View {
+        HStack(spacing: 7) {
+            OrbitBrandMark(size: 18)
+            Text("Orbit")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Spacer(minLength: 8)
+            if let host, !host.isEmpty {
+                Text(host)
+                    .font(.system(size: 11))
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private func attentionTile(needsYou: Int) -> some View {
+        let waiting = needsYou > 0
+        return Button {
+            if waiting {
+                openOldestNeedsYou()
+            } else {
+                summonOrbit()
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 5) {
+                    if waiting {
+                        Circle()
+                            .fill(OrbitTokens.Palette.warningSolid)
+                            .frame(width: 7, height: 7)
+                        Text("Need you")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(OrbitTokens.Menu.warningFg)
+                        Spacer(minLength: 4)
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(OrbitTokens.Menu.warningFg.opacity(0.85))
+                    } else {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(OrbitTokens.Menu.successFg)
+                        Text("All clear")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(OrbitTokens.Menu.successFg)
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(needsYou)")
+                        .font(.system(size: 22, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg : OrbitTokens.Palette.text1)
+                    Text(waiting ? "Jump to oldest" : "waiting on you")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg.opacity(0.82) : OrbitTokens.Palette.text3)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        }
+        .buttonStyle(
+            MissionTileButtonStyle(
+                fill: waiting ? MenuBarPalette.warningTint : MenuBarPalette.successTint,
+                hoverFill: waiting ? MenuBarPalette.warningTintHover : MenuBarPalette.successTintHover,
+                border: waiting ? MenuBarPalette.warningBorder : OrbitTokens.Menu.border
+            )
+        )
+        .accessibilityLabel(waiting ? "\(needsYou) need you, jump to oldest" : "All clear, 0 waiting on you")
+    }
+
+    private func runningTile(running: Int, queued: Int) -> some View {
+        let active = running > 0
+        return Button { summonOrbit() } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 5) {
+                    if active {
+                        SpinnerGlyph(color: OrbitTokens.Palette.brand, size: 11)
+                    } else {
+                        Circle()
+                            .fill(OrbitTokens.Palette.dotIdle)
+                            .frame(width: 7, height: 7)
+                    }
+                    Text("Running")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(active ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                    Spacer(minLength: 0)
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("\(running)")
+                        .font(.system(size: 22, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    if queued > 0 {
+                        Text("· \(queued) queued")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineLimit(1)
+                    } else if !active {
+                        Text("idle")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        }
+        .buttonStyle(
+            MissionTileButtonStyle(
+                fill: active ? MenuBarPalette.brandTint : MenuBarPalette.cardBg,
+                hoverFill: active ? MenuBarPalette.brandTintHover : MenuBarPalette.cardHoverBg,
+                border: active ? MenuBarPalette.brandBorder : OrbitTokens.Menu.border
+            )
+        )
+        .accessibilityLabel("\(running) running, \(queued) queued")
+    }
+
+    private var insetDivider: some View {
+        Rectangle()
+            .fill(OrbitTokens.Menu.separator)
+            .frame(height: 1)
+            .padding(.horizontal, 6)
+    }
+
+    private var instanceHost: String? {
+        if let host = model.baseURL?.host, !host.isEmpty { return host }
+        let trimmed = model.instanceField.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: - Actions
+
+    private func openOldestNeedsYou() {
+        if let banner = NeedsYouLogic.banner(waiting: model.needsYouSessions) {
+            if let item = banner.ownerItem {
+                model.openNeedsYouItem(banner.target, item)
+            } else {
+                model.openNeedsYouSession(banner.target)
+            }
+        } else if let first = model.menuSummary.items.first {
+            model.route(to: first.route)
+        }
+        summonOrbit()
+    }
+
+    private func openNewSession() {
+        model.newSessionInCurrentAgent()
+        summonOrbit()
+    }
+
+    private func openSearch() {
+        model.searchOpen = true
+        summonOrbit()
+    }
+
+    private func summonOrbit() {
+        dismiss()
         NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        }
     }
 }
 
-/// A native-menu-style row: transparent at rest, accent highlight + white text on hover, like a
-/// real `NSMenuItem`. The `.window`-style `MenuBarExtra` (which we need for the runner controls)
-/// doesn't get AppKit's free menu hover highlight, so `.buttonStyle(.plain)` rows feel dead —
-/// this restores it. Nested `Row` carries the hover `@State`, since a ButtonStyle struct can't.
+// MARK: - Reusable Row Label & Styles
+
+private struct MenuActionLabel: View {
+    let title: String
+    let shortcut: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 12.5))
+            Spacer(minLength: 12)
+            Text(shortcut)
+                .font(.system(size: 11.5))
+                .foregroundStyle(OrbitTokens.Palette.text3)
+        }
+    }
+}
+
+/// A soft native-menu row aligned with `OrbitTokens.Menu`: transparent at rest, subtle translucent
+/// hover pill under the pointer, crisp primary text in light and dark appearances.
 struct MenuRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Row(configuration: configuration)
@@ -82,64 +307,289 @@ struct MenuRowButtonStyle: ButtonStyle {
 
     private struct Row: View {
         let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
 
         var body: some View {
             configuration.label
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(hovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .foregroundStyle(isEnabled ? OrbitTokens.Palette.text1 : OrbitTokens.Menu.disabledFg)
                 .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(hovering ? Color.accentColor : .clear)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hovering && isEnabled ? OrbitTokens.Menu.itemHoverBg : .clear)
                 )
-                .contentShape(Rectangle())
-                .opacity(configuration.isPressed ? 0.7 : 1)
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .opacity(configuration.isPressed && isEnabled ? 0.72 : 1)
                 .onHover { hovering = $0 }
         }
     }
 }
 
-/// The local-runner status block in the menu-bar dropdown — the runner's home now that it's off the
-/// window toolbar. Glanceable state + Start/Stop/Restart for the runner on this Mac, plus "Manage…"
-/// for the detailed window (log + enroll). Refreshes its launchd/server state each time the menu
-/// opens. Hidden entirely when this Mac hosts no runner config (only "Set up…" remains).
+private struct MissionTileButtonStyle: ButtonStyle {
+    let fill: Color
+    let hoverFill: Color
+    let border: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        Tile(configuration: configuration, fill: fill, hoverFill: hoverFill, border: border)
+    }
+
+    private struct Tile: View {
+        let configuration: Configuration
+        let fill: Color
+        let hoverFill: Color
+        let border: Color
+        @State private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            configuration.label
+                .background(hovering ? hoverFill : fill, in: shape)
+                .overlay(shape.strokeBorder(border, lineWidth: 0.7))
+                .contentShape(shape)
+                .opacity(configuration.isPressed ? 0.82 : 1)
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+private struct MenuCardActionButtonStyle: ButtonStyle {
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Pill(configuration: configuration, prominent: prominent)
+    }
+
+    private struct Pill: View {
+        let configuration: Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            configuration.label
+                .foregroundStyle(
+                    prominent ? Color.white
+                              : (isEnabled ? OrbitTokens.Palette.text1 : OrbitTokens.Menu.disabledFg)
+                )
+                .background(backgroundColor, in: shape)
+                .overlay(
+                    shape.strokeBorder(prominent ? Color.clear : MenuBarPalette.buttonBorder, lineWidth: 0.6)
+                )
+                .contentShape(shape)
+                .opacity(configuration.isPressed && isEnabled ? 0.75 : (isEnabled ? 1 : 0.6))
+                .onHover { hovering = $0 }
+        }
+
+        private var backgroundColor: Color {
+            if prominent {
+                return hovering && isEnabled ? OrbitTokens.Palette.brandStrong : OrbitTokens.Palette.brand
+            }
+            return hovering && isEnabled ? MenuBarPalette.buttonHoverBg : MenuBarPalette.buttonBg
+        }
+    }
+}
+
+// MARK: - Local Runner Card
+
+/// The local-runner card in the Mission Control popover: status + context-aware controls (Restart
+/// and Stop while running; Start Runner when stopped; Set up runner… when unenrolled) plus Manage ›
+/// for logs and enrollment. Refreshes its launchd/server state each time the menu opens.
 private struct RunnerTraySection: View {
     let control: RunnerControl
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
+    @State private var actionBusy = false
+    @State private var hoveringManage = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Runner").font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Circle().fill(control.status.running ? .green : .secondary).frame(width: 8, height: 8)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                statusDot
                 Text(control.hasLocalRunner ? (control.config?.name ?? "Runner") : "No runner on this Mac")
-                    .fontWeight(.medium).lineLimit(1)
-                Spacer(minLength: 4)
-                Text(LocalRunnerStatus.line(hasConfig: control.hasLocalRunner, installed: control.serviceInstalled, status: control.status))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            if control.hasLocalRunner {
-                HStack(spacing: 6) {
-                    Button("Start") { Task { await control.start() } }.disabled(control.status.running)
-                    Button("Stop") { Task { await control.stop() } }.disabled(!control.status.running)
-                    Button("Restart") { Task { await control.restart() } }.disabled(!control.status.running)
-                    Spacer(minLength: 0)
-                    Button("Manage…") { openManager() }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                if control.hasLocalRunner {
+                    Text(statusWord)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(statusColor)
+                        .lineLimit(1)
                 }
-                .controlSize(.small)
+                Spacer(minLength: 4)
+                Button { openManager() } label: {
+                    HStack(spacing: 2) {
+                        Text("Manage")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(hoveringManage ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringManage = $0 }
+            }
+            .help(LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
+                                         installed: control.serviceInstalled,
+                                         status: control.status))
+
+            if control.hasLocalRunner {
+                if control.status.running {
+                    HStack(spacing: 6) {
+                        Button { runAction { await control.restart() } } label: {
+                            Label("Restart", systemImage: "arrow.clockwise")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                        }
+                        .buttonStyle(MenuCardActionButtonStyle())
+                        .disabled(actionBusy)
+
+                        Button { runAction { await control.stop() } } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                        }
+                        .buttonStyle(MenuCardActionButtonStyle())
+                        .disabled(actionBusy)
+                    }
+                } else {
+                    Button { runAction { await control.start() } } label: {
+                        HStack(spacing: 5) {
+                            if control.installing || actionBusy {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "play.fill").font(.system(size: 10))
+                            }
+                            Text(control.installing ? "Installing…" : "Start Runner")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5.5)
+                    }
+                    .buttonStyle(MenuCardActionButtonStyle(prominent: true))
+                    .disabled(control.installing || actionBusy)
+                }
             } else {
-                Button("Set up runner…") { openManager() }
-                    .controlSize(.small)
+                Button { openManager() } label: {
+                    Label("Set up runner…", systemImage: "desktopcomputer")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                }
+                .buttonStyle(MenuCardActionButtonStyle())
             }
         }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MenuBarPalette.cardBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(OrbitTokens.Menu.border, lineWidth: 0.6)
+        )
         .task { await control.refresh() }
     }
 
+    private var statusDot: some View {
+        ZStack {
+            if control.status.running {
+                Circle()
+                    .fill(OrbitTokens.Palette.successSolid.opacity(0.22))
+                    .frame(width: 12, height: 12)
+            }
+            Circle()
+                .fill(control.status.running ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.dotIdle)
+                .frame(width: 7, height: 7)
+        }
+        .frame(width: 12, height: 12)
+    }
+
+    private var statusWord: String {
+        if control.installing { return "Installing…" }
+        if control.status.running { return "Running" }
+        return control.serviceInstalled ? "Stopped" : "Not installed"
+    }
+
+    private var statusColor: Color {
+        control.status.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
+    }
+
+    private func runAction(_ work: @escaping () async -> Void) {
+        guard !actionBusy else { return }
+        actionBusy = true
+        Task {
+            await work()
+            actionBusy = false
+        }
+    }
+
     private func openManager() {
+        dismiss()
         openWindow(id: OrbitApp.runnerWindowID)
         NSApp.activate(ignoringOtherApps: true)
     }
+}
+
+// MARK: - Preconverted Dynamic Palette
+
+/// Static dynamic tokens for `MenuBarContent` so `Color(light:dark:)` converts its `NSColor` once
+/// at init rather than reallocating per render pass.
+private enum MenuBarPalette {
+    static let cardBg = Color(
+        light: OrbitTokens.Palette.bgSunken,
+        dark: Color.white.opacity(0.055)
+    )
+    static let cardHoverBg = Color(
+        light: OrbitTokens.Palette.fillMuted,
+        dark: Color.white.opacity(0.09)
+    )
+    static let buttonBg = Color(
+        light: .white,
+        dark: Color.white.opacity(0.08)
+    )
+    static let buttonHoverBg = Color(
+        light: OrbitTokens.Palette.bgHover,
+        dark: Color.white.opacity(0.13)
+    )
+    static let buttonBorder = Color(
+        light: Color(red: 17 / 255, green: 42 / 255, blue: 80 / 255, opacity: 0.11),
+        dark: Color.white.opacity(0.11)
+    )
+    static let warningTint = Color(
+        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.10),
+        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.16)
+    )
+    static let warningTintHover = Color(
+        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.16),
+        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.23)
+    )
+    static let warningBorder = Color(
+        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.22),
+        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.28)
+    )
+    static let successTint = Color(
+        light: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.08),
+        dark: Color(red: 63 / 255, green: 180 / 255, blue: 91 / 255, opacity: 0.14)
+    )
+    static let successTintHover = Color(
+        light: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.14),
+        dark: Color(red: 63 / 255, green: 180 / 255, blue: 91 / 255, opacity: 0.21)
+    )
+    static let brandTint = Color(
+        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.08),
+        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.15)
+    )
+    static let brandTintHover = Color(
+        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.13),
+        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.22)
+    )
+    static let brandBorder = Color(
+        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.18),
+        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.26)
+    )
 }
