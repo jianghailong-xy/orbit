@@ -27,20 +27,21 @@ import kotlinx.serialization.json.booleanOrNull
 import java.time.Instant
 
 /**
- * Copy for the pinned waiting-items strip above the composer when a project's coordinator is
- * unavailable (`FAILED` with no auto-retry armed, or paused for `COORDINATOR_ENDED`). Matches
- * web `COORDINATOR_WAITING_COPY` (`CoordinatorWaitingStrip.tsx`) verbatim.
+ * Copy for the pinned recovery & waiting-items strip above the composer when a project's
+ * coordinator is unavailable (`FAILED` with no auto-retry armed, or paused for `COORDINATOR_ENDED`).
+ * Matches web `COORDINATOR_WAITING_COPY` (`CoordinatorWaitingStrip.tsx`) verbatim.
  */
 internal object CoordinatorWaitingCopy {
     fun failedTitle(count: Int, hasEvidence: Boolean): String {
+        if (count <= 0) return "Coordinator failed"
         val noun = if (hasEvidence) (if (count == 1) "item" else "items") else (if (count == 1) "exception" else "exceptions")
         return "$count $noun waiting for this coordinator"
     }
 
-    fun failedHint(count: Int): String = if (count == 1) {
-        "Held until this coordinator runs again — retrying or sending a message delivers it automatically."
-    } else {
-        "Held until this coordinator runs again — retrying or sending a message delivers them automatically."
+    fun failedHint(count: Int): String = when {
+        count <= 0 -> "Resume this coordinator to continue the project, or start a fresh coordinator."
+        count == 1 -> "Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator."
+        else -> "Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator."
     }
 
     fun endedTitle(count: Int): String = if (count <= 0) {
@@ -50,13 +51,18 @@ internal object CoordinatorWaitingCopy {
     }
 
     fun endedHint(count: Int): String = when {
-        count <= 0 -> "Send a message below to resume this coordinator, or start a fresh coordinator."
-        count == 1 -> "Send a message below to resume this coordinator and deliver it, or start a fresh coordinator."
-        else -> "Send a message below to resume this coordinator and deliver them, or start a fresh coordinator."
+        count <= 0 -> "Resume this coordinator to continue the project, or start a fresh coordinator."
+        count == 1 -> "Resume this coordinator to deliver it, or start a fresh coordinator."
+        else -> "Resume this coordinator to deliver them, or start a fresh coordinator."
     }
 
+    const val resumeCoordinator = "Resume coordinator"
+    const val resumingCoordinator = "Resuming…"
     const val startNewCoordinator = "Start a new coordinator"
     const val startingCoordinator = "Starting…"
+    const val replaceConfirmText = "Complete this failed conversation and open a fresh coordinator with the project's state digest?"
+    const val replaceConfirmAction = "Complete and start new"
+    const val cancel = "Cancel"
     const val show = "Show"
     const val hide = "Hide"
     const val taskLink = "Task ↗"
@@ -145,21 +151,26 @@ internal object CoordinatorWaitingLogic {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CoordinatorWaitingStrip(
     sessionKey: String,
     mode: CoordinatorWaitingMode,
     entries: List<CoordinatorWaitingEntry>,
     onOpenTask: (String) -> Unit,
+    onResumeCoordinator: (() -> Unit)? = null,
+    resumingCoordinator: Boolean = false,
     onStartNewCoordinator: (() -> Unit)? = null,
     startingCoordinator: Boolean = false,
     now: Instant = Instant.now(),
     modifier: Modifier = Modifier,
 ) {
-    if (mode == CoordinatorWaitingMode.FAILED && entries.isEmpty()) return
     var expanded by remember(sessionKey, mode) { mutableStateOf(true) }
+    var confirmingReplace by remember(sessionKey, mode) { mutableStateOf(false) }
     val semantic = LocalOrbitColors.current
     val isEnded = mode == CoordinatorWaitingMode.ENDED
+    val hasEntries = entries.isNotEmpty()
+    val busy = resumingCoordinator || startingCoordinator
     val bg = if (isEnded) semantic.needsYou.copy(alpha = .09f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
     val border = if (isEnded) semantic.needsYou.copy(alpha = .35f) else MaterialTheme.colorScheme.outlineVariant
     val titleColor = if (isEnded) semantic.needsYou else MaterialTheme.colorScheme.onSurface
@@ -182,11 +193,12 @@ internal fun CoordinatorWaitingStrip(
         border = BorderStroke(1.dp, border),
     ) {
         Column(Modifier.fillMaxWidth()) {
+            val headModifier = Modifier
+                .fillMaxWidth()
+                .then(if (hasEntries) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier)
+                .padding(horizontal = 11.dp, vertical = 8.dp)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { expanded = !expanded }
-                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                modifier = headModifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -205,23 +217,25 @@ internal fun CoordinatorWaitingStrip(
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Text(
-                    if (expanded) "${CoordinatorWaitingCopy.hide} ▴" else "${CoordinatorWaitingCopy.show} ▾",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                if (hasEntries) {
+                    Text(
+                        if (expanded) "${CoordinatorWaitingCopy.hide} ▴" else "${CoordinatorWaitingCopy.show} ▾",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
-            if (expanded) {
+            if (!hasEntries || expanded) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(start = 11.dp, end = 11.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         hint,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (entries.isNotEmpty()) {
+                    if (hasEntries) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -277,17 +291,84 @@ internal fun CoordinatorWaitingStrip(
                             }
                         }
                     }
-                    if (isEnded && onStartNewCoordinator != null) {
-                        OutlinedButton(
-                            onClick = onStartNewCoordinator,
-                            enabled = !startingCoordinator,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp),
+                    if (confirmingReplace && !isEnded && onStartNewCoordinator != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
-                            Text(
-                                if (startingCoordinator) CoordinatorWaitingCopy.startingCoordinator else CoordinatorWaitingCopy.startNewCoordinator,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    CoordinatorWaitingCopy.replaceConfirmText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            confirmingReplace = false
+                                            onStartNewCoordinator()
+                                        },
+                                        enabled = !busy,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp),
+                                    ) {
+                                        Text(
+                                            if (startingCoordinator) CoordinatorWaitingCopy.startingCoordinator else CoordinatorWaitingCopy.replaceConfirmAction,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { confirmingReplace = false },
+                                        enabled = !busy,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp),
+                                    ) {
+                                        Text(CoordinatorWaitingCopy.cancel, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (onResumeCoordinator != null || onStartNewCoordinator != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (onResumeCoordinator != null) {
+                                Button(
+                                    onClick = onResumeCoordinator,
+                                    enabled = !busy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp),
+                                ) {
+                                    Text(
+                                        if (resumingCoordinator) CoordinatorWaitingCopy.resumingCoordinator else CoordinatorWaitingCopy.resumeCoordinator,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            if (onStartNewCoordinator != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isEnded) onStartNewCoordinator() else confirmingReplace = true
+                                    },
+                                    enabled = !busy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp),
+                                ) {
+                                    Text(
+                                        if (startingCoordinator) CoordinatorWaitingCopy.startingCoordinator else CoordinatorWaitingCopy.startNewCoordinator,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

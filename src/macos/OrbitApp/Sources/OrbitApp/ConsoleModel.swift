@@ -7437,7 +7437,7 @@ final class ConsoleModel {
         }
     }
 
-    /// Start a new coordinator from an ended coordinator's waiting strip, returning the new session id on success.
+    /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
     func startReplacementCoordinator() async -> String? {
         guard let projectID else { return nil }
         do {
@@ -7447,6 +7447,26 @@ final class ConsoleModel {
         } catch {
             statusMessage = "No new coordinator was started — \(APIClient.failureReason(error))."
             return nil
+        }
+    }
+
+    /// Resume a failed or ended coordinator from the recovery strip: re-sends the failed user message
+    /// when one is present, otherwise sends the platform's continue message using the current composer pick.
+    func resumeCoordinator(failed: Bool) async {
+        guard !sending, !retryInFlight else { return }
+        if failed {
+            let readers = retryWordsAreTheReaders
+            let last = lastUserMessage
+            switch RetryRoute.of(loadedText: readers ? last.text : "",
+                                 loadedSender: readers ? last.sessionMessage : nil,
+                                 serverText: serverRetryText, serverSender: serverRetrySender) {
+            case .nothing:
+                await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+            case .serverResend, .send:
+                await retryLastMessage()
+            }
+        } else {
+            await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
         }
     }
 

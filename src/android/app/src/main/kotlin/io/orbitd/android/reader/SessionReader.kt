@@ -1469,7 +1469,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             mode = waitingMode,
                             entries = waitingEntries,
                             onOpenTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
-                            onStartNewCoordinator = if (waitingMode == CoordinatorWaitingMode.ENDED && waitingProjectId != null) {
+                            onResumeCoordinator = {
+                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.serverRetryText.isNotEmpty()) {
+                                    console.retryLastMessage()
+                                } else {
+                                    scope.launch { composer.sendMessage(AutoRetryLogic.continueMessage) }
+                                }
+                            },
+                            resumingCoordinator = console.retryInFlight,
+                            onStartNewCoordinator = if (waitingProjectId != null) {
                                 {
                                     if (!startingCoordinator) {
                                         startingCoordinator = true

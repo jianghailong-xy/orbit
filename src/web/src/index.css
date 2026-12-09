@@ -11747,6 +11747,12 @@ button.chat-jump-start:hover {
 .coord-wait-head:hover {
   background: var(--fill-inset);
 }
+.coord-wait-head-static {
+  cursor: default;
+}
+.coord-wait-head-static:hover {
+  background: none;
+}
 .coord-wait-icon {
   flex: none;
   font-size: 14px;
@@ -11845,14 +11851,29 @@ button.chat-jump-start:hover {
 .coord-wait-foot {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 1px;
+}
+.coord-wait-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+}
+.coord-wait-confirm-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
 }
 .coord-wait-btn {
   display: inline-flex;
   align-items: center;
-  height: 26px;
-  padding: 0 10px;
+  height: 27px;
+  padding: 0 11px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-base);
@@ -11864,6 +11885,25 @@ button.chat-jump-start:hover {
 }
 .coord-wait-btn:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+.coord-wait-btn.is-primary {
+  background: var(--invert-surface);
+  border-color: var(--invert-surface);
+  color: var(--invert-text);
+}
+.coord-wait-btn.is-primary:hover:not(:disabled) {
+  background: var(--invert-surface-hover);
+  border-color: var(--invert-surface-hover);
+}
+.coord-wait-btn.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+  padding: 0 7px;
+}
+.coord-wait-btn.is-ghost:hover:not(:disabled) {
+  background: var(--fill-inset);
+  color: var(--text-1);
 }
 .coord-wait-btn:disabled {
   opacity: 0.6;

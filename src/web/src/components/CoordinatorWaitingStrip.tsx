@@ -7,32 +7,40 @@ import { routeId } from '../lib/idCodec';
 import { elapsedLabel } from '../lib/projectAttention';
 
 /**
- * Copy for the coordinator waiting-items strip rendered above the composer when a project's
- * coordinator is unavailable (`failed` with no auto-retry armed, or paused for `COORDINATOR_ENDED`).
- * Kept as exported constants so OrbitKit / Android copy-parity tests can hold every client to the
- * same words.
+ * Copy for the coordinator recovery & waiting-items strip rendered above the composer when a
+ * project's coordinator is unavailable (`failed` with no auto-retry armed, or paused for
+ * `COORDINATOR_ENDED`). Kept as exported constants so OrbitKit / Android copy-parity tests can
+ * hold every client to the same words.
  */
 export const COORDINATOR_WAITING_COPY = {
   failedTitle: (count: number, hasEvidence: boolean): string => {
+    if (count <= 0) return 'Coordinator failed';
     const noun = hasEvidence ? (count === 1 ? 'item' : 'items') : (count === 1 ? 'exception' : 'exceptions');
     return `${count} ${noun} waiting for this coordinator`;
   },
   failedHint: (count: number): string =>
-    count === 1
-      ? 'Held until this coordinator runs again — retrying or sending a message delivers it automatically.'
-      : 'Held until this coordinator runs again — retrying or sending a message delivers them automatically.',
+    count <= 0
+      ? 'Resume this coordinator to continue the project, or start a fresh coordinator.'
+      : count === 1
+        ? 'Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator.'
+        : 'Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator.',
   endedTitle: (count: number): string =>
     count <= 0
       ? 'Project paused — coordinator ended'
       : `Project paused — coordinator ended · ${count} ${count === 1 ? 'item' : 'items'} waiting`,
   endedHint: (count: number): string =>
     count <= 0
-      ? 'Send a message below to resume this coordinator, or start a fresh coordinator.'
+      ? 'Resume this coordinator to continue the project, or start a fresh coordinator.'
       : count === 1
-        ? 'Send a message below to resume this coordinator and deliver it, or start a fresh coordinator.'
-        : 'Send a message below to resume this coordinator and deliver them, or start a fresh coordinator.',
+        ? 'Resume this coordinator to deliver it, or start a fresh coordinator.'
+        : 'Resume this coordinator to deliver them, or start a fresh coordinator.',
+  resumeCoordinator: 'Resume coordinator',
+  resumingCoordinator: 'Resuming…',
   startNewCoordinator: 'Start a new coordinator',
   startingCoordinator: 'Starting…',
+  replaceConfirmText: "Complete this failed conversation and open a fresh coordinator with the project's state digest?",
+  replaceConfirmAction: 'Complete and start new',
+  cancel: 'Cancel',
   show: 'Show',
   hide: 'Hide',
   taskLink: 'Task ↗',
@@ -104,29 +112,35 @@ export function buildCoordinatorWaitingEntries(
 }
 
 /**
- * Pinned strip in the composer band for a coordinator session that cannot currently receive work:
- * either its last turn failed with no auto-retry armed (shown only when items are actually waiting)
- * or its project is paused because the coordinator conversation ended (`COORDINATOR_ENDED`).
+ * Pinned recovery & waiting-items strip in the composer band for a coordinator session that cannot
+ * currently receive work: either its last turn failed with no auto-retry armed (shown even with 0
+ * waiting items so the owner has direct Resume / Start-new controls) or its project is paused
+ * because the coordinator conversation ended (`COORDINATOR_ENDED`).
  *
- * Read-only by design: coordinator-owned items stay the coordinator's to handle, so nothing here
- * resolves or escalates them — recovering the coordinator delivers them automatically.
+ * Coordinator-owned waiting items stay read-only: recovering or replacing the coordinator delivers
+ * them automatically.
  */
 export function CoordinatorWaitingStrip({
   mode,
   entries,
   now = Date.now(),
+  onResumeCoordinator,
+  resumingCoordinator = false,
   onStartNewCoordinator,
   startingCoordinator = false,
 }: {
   mode: CoordinatorWaitingMode;
   entries: readonly CoordinatorWaitingEntry[];
   now?: number;
+  onResumeCoordinator?: () => void;
+  resumingCoordinator?: boolean;
   onStartNewCoordinator?: () => void;
   startingCoordinator?: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
-  if (mode === 'failed' && entries.length === 0) return null;
+  const [confirmingReplace, setConfirmingReplace] = useState(false);
 
+  const hasEntries = entries.length > 0;
   const hasEvidence = entries.some((entry) => entry.isEvidence);
   const title = mode === 'ended'
     ? COORDINATOR_WAITING_COPY.endedTitle(entries.length)
@@ -134,6 +148,25 @@ export function CoordinatorWaitingStrip({
   const hint = mode === 'ended'
     ? COORDINATOR_WAITING_COPY.endedHint(entries.length)
     : COORDINATOR_WAITING_COPY.failedHint(entries.length);
+  const busy = resumingCoordinator || startingCoordinator;
+
+  const headContent = (
+    <>
+      {mode === 'ended' ? (
+        <PauseCircleFilled className="coord-wait-icon is-ended" aria-hidden="true" />
+      ) : (
+        <ExclamationCircleFilled className="coord-wait-icon is-failed" aria-hidden="true" />
+      )}
+      <span className="coord-wait-title">{title}</span>
+      {hasEntries && (
+        <span className="coord-wait-toggle" aria-hidden="true">
+          {expanded ? `${COORDINATOR_WAITING_COPY.hide} ▴` : `${COORDINATOR_WAITING_COPY.show} ▾`}
+        </span>
+      )}
+    </>
+  );
+
+  const showBody = !hasEntries || expanded;
 
   return (
     <div
@@ -141,27 +174,23 @@ export function CoordinatorWaitingStrip({
       role="status"
       data-coordinator-waiting={mode}
     >
-      <button
-        type="button"
-        className="coord-wait-head"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((open) => !open)}
-      >
-        {mode === 'ended' ? (
-          <PauseCircleFilled className="coord-wait-icon is-ended" aria-hidden="true" />
-        ) : (
-          <ExclamationCircleFilled className="coord-wait-icon is-failed" aria-hidden="true" />
-        )}
-        <span className="coord-wait-title">{title}</span>
-        <span className="coord-wait-toggle" aria-hidden="true">
-          {expanded ? `${COORDINATOR_WAITING_COPY.hide} ▴` : `${COORDINATOR_WAITING_COPY.show} ▾`}
-        </span>
-      </button>
+      {hasEntries ? (
+        <button
+          type="button"
+          className="coord-wait-head"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          {headContent}
+        </button>
+      ) : (
+        <div className="coord-wait-head coord-wait-head-static">{headContent}</div>
+      )}
 
-      {expanded && (
+      {showBody && (
         <div className="coord-wait-body">
           <div className="coord-wait-hint">{hint}</div>
-          {entries.length > 0 && (
+          {hasEntries && (
             <ul className="coord-wait-list">
               {entries.map((entry) => {
                 const age = elapsedLabel(entry.waitingSince, now);
@@ -184,20 +213,65 @@ export function CoordinatorWaitingStrip({
               })}
             </ul>
           )}
-          {mode === 'ended' && onStartNewCoordinator && (
-            <div className="coord-wait-foot">
-              <button
-                type="button"
-                className="coord-wait-btn"
-                disabled={startingCoordinator}
-                onClick={onStartNewCoordinator}
-              >
-                {startingCoordinator
-                  ? COORDINATOR_WAITING_COPY.startingCoordinator
-                  : COORDINATOR_WAITING_COPY.startNewCoordinator}
-              </button>
+
+          {confirmingReplace && mode === 'failed' && onStartNewCoordinator ? (
+            <div className="coord-wait-confirm">
+              <div className="coord-wait-confirm-text">{COORDINATOR_WAITING_COPY.replaceConfirmText}</div>
+              <div className="coord-wait-foot">
+                <button
+                  type="button"
+                  className="coord-wait-btn is-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmingReplace(false);
+                    onStartNewCoordinator();
+                  }}
+                >
+                  {startingCoordinator
+                    ? COORDINATOR_WAITING_COPY.startingCoordinator
+                    : COORDINATOR_WAITING_COPY.replaceConfirmAction}
+                </button>
+                <button
+                  type="button"
+                  className="coord-wait-btn is-ghost"
+                  disabled={busy}
+                  onClick={() => setConfirmingReplace(false)}
+                >
+                  {COORDINATOR_WAITING_COPY.cancel}
+                </button>
+              </div>
             </div>
-          )}
+          ) : (onResumeCoordinator || onStartNewCoordinator) ? (
+            <div className="coord-wait-foot">
+              {onResumeCoordinator && (
+                <button
+                  type="button"
+                  className="coord-wait-btn is-primary"
+                  disabled={busy}
+                  onClick={onResumeCoordinator}
+                >
+                  {resumingCoordinator
+                    ? COORDINATOR_WAITING_COPY.resumingCoordinator
+                    : COORDINATOR_WAITING_COPY.resumeCoordinator}
+                </button>
+              )}
+              {onStartNewCoordinator && (
+                <button
+                  type="button"
+                  className="coord-wait-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    if (mode === 'failed') setConfirmingReplace(true);
+                    else onStartNewCoordinator();
+                  }}
+                >
+                  {startingCoordinator
+                    ? COORDINATOR_WAITING_COPY.startingCoordinator
+                    : COORDINATOR_WAITING_COPY.startNewCoordinator}
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

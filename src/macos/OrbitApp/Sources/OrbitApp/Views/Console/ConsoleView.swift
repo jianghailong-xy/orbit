@@ -462,7 +462,11 @@ struct ConsoleView: View {
                     mode: waitingMode,
                     entries: waitingEntries,
                     onOpenTask: { taskID in appModel.route(to: .task(taskID)) },
-                    onStartNewCoordinator: waitingMode == .ended ? {
+                    onResumeCoordinator: {
+                        Task { await console.resumeCoordinator(failed: waitingMode == .failed) }
+                    },
+                    resumingCoordinator: console.sending || console.retryInFlight,
+                    onStartNewCoordinator: {
                         guard !startingReplacementCoordinator else { return }
                         startingReplacementCoordinator = true
                         Task {
@@ -472,7 +476,7 @@ struct ConsoleView: View {
                                 appModel.route(to: .session(nextID))
                             }
                         }
-                    } : nil,
+                    },
                     startingCoordinator: startingReplacementCoordinator
                 )
                 .id("coord-wait:\(console.sessionID):\(waitingMode)")

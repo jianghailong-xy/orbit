@@ -14005,8 +14005,22 @@ export function WorkspaceView({
             key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
             mode={coordinatorWaitingMode}
             entries={coordinatorWaitingEntries}
+            onResumeCoordinator={
+              !selectedTrashed && !selectedMissing
+                ? () => {
+                    if (retryInFlight || send.isPending) return;
+                    if (coordinatorWaitingMode === 'failed' && autoRetryHelp.onRetry) {
+                      autoRetryHelp.onRetry();
+                      return;
+                    }
+                    pinToBottom();
+                    send.mutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [] });
+                  }
+                : undefined
+            }
+            resumingCoordinator={retryInFlight || send.isPending}
             onStartNewCoordinator={
-              coordinatorWaitingMode === 'ended' && coordinatedProjectId
+              coordinatedProjectId
                 ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
                 : undefined
             }

@@ -1,10 +1,11 @@
 import Foundation
 
-/// Copy for the pinned waiting-items strip above the composer when a project's coordinator is
-/// unavailable (`failed` with no auto-retry armed, or paused for `COORDINATOR_ENDED`). Matches web
-/// `COORDINATOR_WAITING_COPY` (`src/web/src/components/CoordinatorWaitingStrip.tsx`) verbatim.
+/// Copy for the pinned recovery & waiting-items strip above the composer when a project's
+/// coordinator is unavailable (`failed` with no auto-retry armed, or paused for `COORDINATOR_ENDED`).
+/// Matches web `COORDINATOR_WAITING_COPY` (`src/web/src/components/CoordinatorWaitingStrip.tsx`) verbatim.
 public enum CoordinatorWaitingCopy {
     public static func failedTitle(count: Int, hasEvidence: Bool) -> String {
+        if count <= 0 { return "Coordinator failed" }
         let noun: String
         if hasEvidence {
             noun = count == 1 ? "item" : "items"
@@ -15,10 +16,13 @@ public enum CoordinatorWaitingCopy {
     }
 
     public static func failedHint(count: Int) -> String {
-        if count == 1 {
-            return "Held until this coordinator runs again — retrying or sending a message delivers it automatically."
+        if count <= 0 {
+            return "Resume this coordinator to continue the project, or start a fresh coordinator."
         }
-        return "Held until this coordinator runs again — retrying or sending a message delivers them automatically."
+        if count == 1 {
+            return "Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator."
+        }
+        return "Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator."
     }
 
     public static func endedTitle(count: Int) -> String {
@@ -29,16 +33,21 @@ public enum CoordinatorWaitingCopy {
 
     public static func endedHint(count: Int) -> String {
         if count <= 0 {
-            return "Send a message below to resume this coordinator, or start a fresh coordinator."
+            return "Resume this coordinator to continue the project, or start a fresh coordinator."
         }
         if count == 1 {
-            return "Send a message below to resume this coordinator and deliver it, or start a fresh coordinator."
+            return "Resume this coordinator to deliver it, or start a fresh coordinator."
         }
-        return "Send a message below to resume this coordinator and deliver them, or start a fresh coordinator."
+        return "Resume this coordinator to deliver them, or start a fresh coordinator."
     }
 
+    public static let resumeCoordinator = "Resume coordinator"
+    public static let resumingCoordinator = "Resuming…"
     public static let startNewCoordinator = "Start a new coordinator"
     public static let startingCoordinator = "Starting…"
+    public static let replaceConfirmText = "Complete this failed conversation and open a fresh coordinator with the project's state digest?"
+    public static let replaceConfirmAction = "Complete and start new"
+    public static let cancel = "Cancel"
     public static let show = "Show"
     public static let hide = "Hide"
     public static let taskLink = "Task ↗"
