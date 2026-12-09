@@ -67,6 +67,8 @@ const canvas = (theme) => {
   const mix = (x, y) => Math.round(x * p + y * (1 - p));
   return { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: 1 };
 };
+// `.chat-tone-exec --tone`: the light rule is the bare selector, the dark one `:root[data-theme='dark'] .chat-tone-exec`.
+const toneExec = (theme) => customProp(theme === DARK ? ":root[data-theme='dark'] .chat-tone-exec" : '.chat-tone-exec', '--tone');
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgRaised', '--bg-raised', 'a raised surface: a card, a popover, the wiki chat\'s panel'],
@@ -87,6 +89,8 @@ const COLORS = [
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
   ['dotIdle', '--dot-idle', 'an idle project or status dot'],
+  // Its doc names the rule and the property: `.chat-tone-exec`'s `--tone`.
+  ['toneExec', ".chat-tone-exec`'s `--tone", 'a shell or job card\'s rail, icon and kind chip', (theme) => parseColor(toneExec(theme), `.chat-tone-exec --tone in ${theme}`)],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
 

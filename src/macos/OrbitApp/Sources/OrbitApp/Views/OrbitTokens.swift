@@ -137,7 +137,7 @@ enum OrbitTokens {
 
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
-        static let sessionHeight: CGFloat = 64
+        static let sessionHeight: CGFloat = 52
         /// `.session-folder-row` `height`: A session folder row.
         static let folderHeight: CGFloat = 44
         /// `.task-row` `height`: A task row (one line in the web's table).
