@@ -125,6 +125,8 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(spinner.contains("static let arcFraction: CGFloat = 0.25"), "spinner uses web LoadingOutlined's 90° quarter-circle arc")
         XCTAssertTrue(spinner.contains("static let strokeRatio: CGFloat = 72.0 / 1024.0"), "spinner matches web LoadingOutlined's 72/1024 stroke ratio")
         XCTAssertTrue(spinner.contains("private let period: Double = 1.0"), "spinner matches web LoadingOutlined's 1s linear rotation")
+        XCTAssertTrue(spinner.contains("private let period: Double = 0.85"), "iOS keeps its own spinner cadence")
+        XCTAssertTrue(spinner.contains(".trim(from: 0, to: 0.7)"), "iOS keeps its ¾ arc; the web geometry is the Mac's alone")
 
         let project = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(project, from: "struct SessionProjectRowView: View {", to: "struct SessionProjectMarkChip: View {")
