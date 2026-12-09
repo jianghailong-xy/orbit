@@ -622,7 +622,7 @@ func (s *Server) refreshAll(keys []string, flags map[string]int) []string {
 	budget := s.tune.inline
 	for len(keys) > 0 {
 		s.mu.Lock()
-		room := s.cur != nil && s.outBytes < outHighWater
+		room := s.cur != nil && s.controlRoomLocked()
 		s.mu.Unlock()
 		if !room {
 			return keys
