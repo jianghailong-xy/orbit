@@ -929,7 +929,7 @@ extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
-        case .exec:  return .teal
+        case .exec:  return OrbitTokens.Palette.toneExec
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
