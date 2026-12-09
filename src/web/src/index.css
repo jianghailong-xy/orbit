@@ -20401,10 +20401,13 @@ button.chat-jump-start:hover {
     pointer-events: auto;
   }
 }
-.chat-reply-btn {
+.chat-copy.chat-reply-btn {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  width: auto;
+  padding: 0 4px;
+  white-space: nowrap;
   font-size: 12px;
 }
 

@@ -15400,9 +15400,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         className="composer-field"
         style={{ '--composer-tag-reserve': `${translationTagWidth}px` } as CSSProperties}
       >
-      {/* Behind the input, drawing its chips. Same characters, same metrics — see the
-          `.composer-field` block in index.css for why that is not negotiable. */}
-      {!isGuest && <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />}
+      {/* Behind the input, drawing its text and chips. Same characters, same metrics — see the
+          `.composer-field` block in index.css for why that is not negotiable (the textarea text is transparent). */}
+      <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />
       <Textarea
         ref={taRef}
         onScroll={(e) => setComposerScroll(e.currentTarget.scrollTop)}
