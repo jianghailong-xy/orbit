@@ -452,6 +452,12 @@
       "status": "fixed 2026-12-05 (task 358sOVEd)"
     },
     {
+      "page": "settings-routing",
+      "text": "The behind-pace line wraps earlier on the Mac, whose column is narrower. At 1100×720 the Mac’s column is 740 pt against the web’s 762: the web’s first line ends “in the last 30 days, to”, the Mac’s “in the last 30” (two words). At 1600×1000 it is 988 pt against 1032: the web’s ends “would otherwise reset”, the Mac’s “would otherwise” (one word). Two lines on both. Measured on run 47406812643.",
+      "by": "parity alignment 358sOVEd",
+      "status": "accepted by the coordinator 2026-12-04 (send-back of task 358sOVEd, which named the 1100 wrap)"
+    },
+    {
       "page": "settings-workspace",
       "text": "The ⋮ menu has Open console only: no Duplicate, because OrbitKit’s create call cannot carry a workspace’s accounts or its worktree setting.",
       "by": "second pass 357cgCLF",
