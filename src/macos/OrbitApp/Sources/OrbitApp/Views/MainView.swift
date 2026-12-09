@@ -47,6 +47,11 @@ struct MainView: View {
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
     /// geometry threshold updates until the width glide settles.
     @State private var macSidebarAnimating = false
+    /// True from `willEnter`/`willExitFullScreen` to the matching `did…`: the window resizes live through the
+    /// transition, and a `List` destroyed then (the project column moving between docked and overlay, or the task
+    /// panel undocking) reloads its rows mid-teardown and traps in SwiftUI's environment lookup (beta.200 crash).
+    /// `MacPagePanel` holds those swaps until the transition ends, as it does for the sidebar glide.
+    @State private var macWindowFullScreenTransition = false
     /// Whether the pointer is peeking the collapsed sidebar from the window's leading edge.
     @State private var macSidebarPeek = false
     /// Pending hover open/close task for the edge-peek drawer so brisk cursor passes don't flicker.
@@ -121,7 +126,7 @@ struct MainView: View {
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
                                  sidebarVisible: sidebarOpen,
-                                 sidebarAnimating: macSidebarAnimating)
+                                 sidebarAnimating: macSidebarAnimating || macWindowFullScreenTransition)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -202,7 +207,8 @@ struct MainView: View {
             .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
             .task { await model.scheduled?.load() }
             .task { await model.followSharedWithMe() }
-            .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
+            .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 },
+                                  onFullScreenTransition: { macWindowFullScreenTransition = $0 })
             // ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order, matching
             // web's TasksSidePanel (stays active even when the sidebar rail is collapsed).
             .onMacWorkspaceArrowStep(

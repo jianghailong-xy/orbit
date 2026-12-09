@@ -330,10 +330,13 @@ extension View {
     /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
     /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
     /// When `onFullScreenChange` is supplied, reports whether the hosting `NSWindow` is in native fullscreen so the
-    /// sidebar header can collapse its traffic-light band cleanly. No-op on iOS.
-    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil) -> some View {
+    /// sidebar header can collapse its traffic-light band cleanly. `onFullScreenTransition` is told, synchronously,
+    /// when the window starts (`true`) and finishes (`false`) entering or leaving fullscreen. No-op on iOS.
+    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil,
+                                           onFullScreenTransition: ((Bool) -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange))
+        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange,
+                                        onFullScreenTransition: onFullScreenTransition))
             .modifier(WindowToolbarHidden())
             .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
@@ -475,16 +478,19 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
 /// fullscreen transitions so the sidebar header can adapt when macOS hides or restores the traffic lights.
 private struct WebWindowChrome: NSViewRepresentable {
     var onFullScreenChange: ((Bool) -> Void)?
+    var onFullScreenTransition: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> NSView {
         let view = HookView()
         view.onFullScreenChange = onFullScreenChange
+        view.onFullScreenTransition = onFullScreenTransition
         return view
     }
     // SwiftUI sets the window's title again as pages change; hide it again with them.
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let hook = nsView as? HookView else { return }
         hook.onFullScreenChange = onFullScreenChange
+        hook.onFullScreenTransition = onFullScreenTransition
         hook.apply()
     }
 
@@ -505,6 +511,7 @@ private struct WebWindowChrome: NSViewRepresentable {
 
     private final class HookView: NSView {
         var onFullScreenChange: ((Bool) -> Void)?
+        var onFullScreenTransition: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
         private weak var cachedSplit: NSSplitView?
         private let fullScreenObservers = ObserverBag()
@@ -545,19 +552,27 @@ private struct WebWindowChrome: NSViewRepresentable {
             let nc = NotificationCenter.default
             fullScreenObservers.replace(with: [
                 nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.reportFullScreen(true) }
+                    MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(true)
+                        self?.reportFullScreen(true)
+                    }
                 },
                 nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         self?.reportFullScreen(window.styleMask.contains(.fullScreen))
                     }
                 },
                 nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.reportFullScreen(false) }
+                    MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(true)
+                        self?.reportFullScreen(false)
+                    }
                 },
                 nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         self?.reportFullScreen(window.styleMask.contains(.fullScreen))
                     }
