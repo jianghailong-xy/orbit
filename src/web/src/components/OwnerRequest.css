@@ -175,6 +175,31 @@
   font: inherit;
   cursor: pointer;
 }
+/* A multi-key card's keys, in one box, one row per key (docs/mocks/owner-request-multi-secret). */
+.owner-request-keys {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+.owner-request-keys .owner-request-key {
+  padding: 10px 12px;
+}
+.owner-request-keys .owner-request-key + .owner-request-key {
+  border-top: 1px solid var(--border);
+}
+.owner-request-key-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.owner-request-key-label code {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.owner-request-key-ready {
+  margin-left: auto;
+  color: var(--success);
+}
 .owner-request-delivery {
   margin: 0;
   color: var(--text-1);
