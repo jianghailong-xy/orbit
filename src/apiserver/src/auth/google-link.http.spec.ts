@@ -279,11 +279,11 @@ function memoryPrisma(db: Tables, beforeInsert?: () => void) {
       const { text, values } = renderRawQuery(args);
       assert.equal(
         text.replace(/\s+/g, ' ').trim(),
-        'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "status" = \'AUTHENTICATED\' '
+        'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "provider" = ? AND "status" = \'AUTHENTICATED\' '
           + 'RETURNING "intent", "client_challenge" AS "clientChallenge", "ticket_expires_at" AS "ticketExpiresAt", "claims", '
           + '"link_user_id" AS "linkUserId"',
       );
-      const flow = [...db.flows.values()].find((row) => row.ticketHash === values[0] && row.status === 'AUTHENTICATED');
+      const flow = [...db.flows.values()].find((row) => row.ticketHash === values[0] && row.provider === values[1] && row.status === 'AUTHENTICATED');
       if (!flow) return [];
       db.flows.delete(flow.id);
       return [{

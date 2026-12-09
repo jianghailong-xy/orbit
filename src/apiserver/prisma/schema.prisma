@@ -746,7 +746,7 @@ model UserIdentity {
 /// names its user) and `oauth_login_flow_status_chk` (AUTHENTICATED ⇔ claims and a ticket).
 model OAuthLoginFlow {
   id                   String    @id @default(uuid(7)) @db.Uuid
-  /// `google`.
+  /// `google` or `apple`.
   provider             String
   /// `LOGIN` | `LINK` (§5.3).
   intent               String

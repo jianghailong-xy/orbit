@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 44 |
+| `public` | 47 |
 | `user` | 627 |
 | `admin` | 45 |
 | `runner` | 282 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1002** |
+| **Total** | **1005** |
 
 ## Public routes
 
@@ -101,6 +101,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
 | `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
+| `POST` | `/api/auth/apple/callback` | — | `AppleAuthController.callback` |
+| `POST` | `/api/auth/apple/exchange` | body `AppleExchangeDto` | `AppleAuthController.exchange` |
+| `GET` | `/api/auth/apple/start` | query `client`, `code_challenge` | `AppleAuthController.start` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |

@@ -2436,7 +2436,16 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'Without a state it only redirects — github-connection.service.ts:151',
   'POST /auth/apple':
     'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
-    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:88',
+    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:171',
+  'GET /auth/apple/start':
+    'opens a web Sign in with Apple OAuth flow of its own: writes a new oauth_login_flow row naming no account — '
+    + 'apple-login.service.ts:190',
+  'POST /auth/apple/callback':
+    'Apple\'s form_post return: the state is found by its hash, must match the browser cookie /start set, and the '
+    + 'identity token must be signed by Apple for this Services ID with the flow\'s nonce — apple-login.service.ts:224',
+  'POST /auth/apple/exchange':
+    'the one-time ticket is found by its hash for provider=apple and must come with the PKCE verifier of the browser '
+    + 'tab that started the flow — apple-login.service.ts:259',
   'POST /auth/google/exchange':
     'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
     + 'google-login.service.ts:455',

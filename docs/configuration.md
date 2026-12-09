@@ -63,7 +63,8 @@ output into a public report: expanded values can contain secrets.
 | `APNS_PRODUCTION_KEY_ID` | `string` | Required with `APNS_PRODUCTION_KEY`; otherwise empty | Production signing key identifier. A partial override disables this environment rather than mixing credentials. | No; redact in public diagnostics | Recreate API |
 | `APNS_TEAM_ID` | `string` | Required when APNs is enabled; otherwise empty | Apple developer team identifier. | No; redact in public diagnostics | Recreate API |
 | `APNS_BUNDLE_ID` | `string` | Optional; `io.orbitd.app` | APNs topic matching the iOS application's bundle ID. | No | Recreate API |
-| `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
+| `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns native Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
+| `APPLE_SIGN_IN_WEB_CLIENT_ID` | `string` | Optional; empty turns web Sign in with Apple off | Apple Services ID for the web Sign in with Apple flow, such as `io.orbitd.web`. Register `${PUBLIC_ORIGIN}/api/auth/apple/callback` as its Return URL in Apple Developer and group it under the primary App ID so Apple IDs match across web and iPhone. | No | Recreate API |
 | `APPLE_SIGN_IN_SIGNUP` | `string` | Optional; empty | `open` lets an Apple ID with no Orbit account open one at its first sign-in. Anything else signs in only existing accounts. | No | Recreate API |
 | `APPLE_SIGN_IN_TEAM_ID` | `string` | Optional; empty | Apple developer team identifier for the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
 | `APPLE_SIGN_IN_KEY_ID` | `string` | Optional; empty | Identifier of the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
@@ -132,9 +133,12 @@ See [Google sign-in](self-hosting.md#google-sign-in) for the Google Cloud consol
 ### Sign in with Apple
 
 The iOS and macOS apps offer Sign in with Apple when `APPLE_SIGN_IN_CLIENT_IDS` names their bundle ID
-(`io.orbitd.app`). Nothing turns it on by default. An Apple ID signs in to the account it is linked to. At its first
-sign-in it links to the account with its email when Apple vouches for that address (an `icloud.com`, `me.com`,
-`mac.com` or Hide My Email address); otherwise, with `APPLE_SIGN_IN_SIGNUP=open`, it opens a new account.
+(`io.orbitd.app`), and the web login page offers Sign in with Apple when `APPLE_SIGN_IN_WEB_CLIENT_ID`
+names an Apple Services ID grouped under that App ID (with `${PUBLIC_ORIGIN}/api/auth/apple/callback`
+registered as its Return URL). Nothing turns it on by default. An Apple ID signs in to the account it is
+linked to. At its first sign-in it links to the account with its email when Apple vouches for that address
+(an `icloud.com`, `me.com`, `mac.com` or Hide My Email address); otherwise, with `APPLE_SIGN_IN_SIGNUP=open`,
+it opens a new account.
 
 App Store builds need the Sign in with Apple key as well (`APPLE_SIGN_IN_TEAM_ID`, `APPLE_SIGN_IN_KEY_ID`,
 `APPLE_SIGN_IN_KEY`): when a person deletes their account, the server uses it to revoke the app's access at Apple.
