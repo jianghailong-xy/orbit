@@ -22,8 +22,9 @@
 #   pg            24 pg specs (or all, --pg-all) against a throwaway PostgreSQL
 #   images        docker build of both images, then scripts/image-boot-check.sh
 #
-# macOS and iOS builds need Xcode and do not run here; client.yml's macOS job is the only gate
-# for them. Everything else a Linux CI runner does is in this list.
+# macOS and iOS builds/tests need Xcode and do not run on this Linux host; run them on the Mac
+# mini workspace (`orbit-ws05`, via Orbit `delegate`), not on GitHub Actions. Everything else a
+# Linux CI runner does is in this list.
 #
 # Each job's full log goes to a directory under ${LOCAL_CI_LOGS:-~/.cache/orbit-local-ci/logs};
 # a failing job prints the tail of its log. Exit status is non-zero if any job failed.

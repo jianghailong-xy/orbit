@@ -924,12 +924,28 @@ private struct ToolResultImagePlaceholder: View {
     }
 }
 
+extension Color {
+    /// A running tool or job's spinner: the web's brand on the Mac (`OrbitTokens` is macOS-only); the iPhone
+    /// keeps the grey its `ProgressView` drew.
+    static var toolSpinner: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brand
+        #else
+        .secondary
+        #endif
+    }
+}
+
 /// A tool row's tone, as its rail and icon draw it; the Job card (`JobCardView`) draws the shell's.
 extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
+        #if os(macOS)
+        case .exec:  return OrbitTokens.Palette.toneExec
+        #else
         case .exec:  return .teal
+        #endif
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
@@ -1090,12 +1106,13 @@ struct CollapsibleMono: View {
 }
 
 /// The one glyph a tool row ends on. Shared by a single call and by a folded run of them, so the
-/// two can never drift into saying "done" in two different shapes.
+/// two can never drift into saying "done" in two different shapes. The spinner is self-drawn:
+/// `ProgressView` renders blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
 struct ToolStatusGlyph: View {
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: ProgressView().controlSize(.small)
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }

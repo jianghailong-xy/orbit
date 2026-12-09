@@ -5567,7 +5567,7 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
+  min-height: 52px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--bg-hover);
   cursor: pointer;
@@ -6408,7 +6408,7 @@ button.toast--pill:focus-visible {
   flex-direction: column;
 }
 .session-project-landing-row {
-  /* A session row's fixed 64px is a conversation's anatomy, not this one's: a landing's title is
+  /* A session row's 52px minimum is a conversation's anatomy, not this one's: a landing's title is
      the landing's (it names the subject, not a chat), and it takes the line it needs beside its
      time, with the outcome under it. */
   height: auto;

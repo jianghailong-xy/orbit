@@ -468,6 +468,10 @@ test('the supply chain generates, verifies and attests before anything can be pu
   assert.doesNotMatch(job('publish'), /id-token: write|attestations: write|secrets\.[A-Z_]/);
   // A failed verification fails the job, which skips publish through needs.
   assert.match(job('supply-chain'), /^    if: always\(\) .*needs\.dmg\.result == 'success'$/m);
+  // A failed Android build still outputs skip=false from its preflight step; Download the Android build
+  // must check android-build succeeded so an Android flake never crashes supply-chain or blocks macOS/R2.
+  assert.match(step('supply-chain', 'Download the Android build'),
+    /^        if: needs\.android-build\.result == 'success' && needs\.android-build\.outputs\.skip == 'false'$/m);
 });
 
 test('every workflow uses least privilege and pins every action to a full commit', () => {

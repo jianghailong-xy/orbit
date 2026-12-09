@@ -951,6 +951,15 @@ struct DiffSheet: View {
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
 
     var body: some View {
+        #if os(macOS)
+        // The Mac draws the web's two-pane review drawer; the drill-down list below is the phone's.
+        WorktreeReviewSheet(console: console, startOnAllChanges: startOnAllChanges)
+        #else
+        list
+        #endif
+    }
+
+    @ViewBuilder private var list: some View {
         let files = console.worktree.detail?.changedFiles ?? []
         let detail = console.worktree.detail
         let branch = detail?.projectMembership?.role == .coordinator
@@ -1062,16 +1071,23 @@ struct BranchCommitRow: View {
                 Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
                     .font(.orbitLabel.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 5) {
-                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
+                    // The sha and the tag stay whole in a narrow row (the web's flex: none); the age gives way.
+                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine).layoutPriority(1)
                     Text(meta)
                     if let saved {
                         Text(saved)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                            .layoutPriority(1)
                     }
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
             }
+            Spacer(minLength: 6)
+            // The commit's size at the row's end, as on the web's commit row.
+            let stat = WorktreeBarLogic.commitStat(commit)
+            (Text("+\(stat.add)").foregroundStyle(.green) + Text(" −\(stat.del)").foregroundStyle(.red))
+                .font(.orbitMonoFine)
         }
         .padding(.vertical, 2)
     }
