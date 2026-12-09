@@ -16,6 +16,11 @@ struct OrbitApp: App {
         // so Retina PingFang SC / SF Pro strokes match Web's lighter grayscale antialiasing instead
         // of inflating dense CJK glyphs toward Medium weight.
         UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        // Keep scrollbars on macOS's translucent overlay style even when an external mouse is
+        // connected or System Settings is set to "Always", matching Web's autohiding scrollbars
+        // and avoiding 15pt opaque legacy tracks down every pane.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        MacOverlayScrollbars.install()
     }
 
     var body: some Scene {

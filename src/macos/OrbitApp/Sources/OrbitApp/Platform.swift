@@ -718,6 +718,79 @@ extension EnvironmentValues {
     }
 }
 
+/// Keeps every `NSScrollView` in Orbit on macOS's `.overlay` scroller style even when the host Mac
+/// has System Settings → "Show scroll bars" set to Always or has an external scroll-wheel mouse
+/// attached (under "Automatically based on mouse or trackpad", AppKit drops
+/// `NSScroller.preferredScrollerStyle` to `.legacy`, which stamps a 15pt opaque gray track and
+/// permanent thumb down every list, transcript, and side drawer).
+///
+/// Matches the web client's `.autohide-scrollbar` behavior: zero gutter at rest so list rows align
+/// flush with column headers, fading in a translucent overlay pill while scrolling or hovering.
+@MainActor
+enum MacOverlayScrollbars {
+    private static var installed = false
+
+    /// Installs the app-wide `.overlay` scroller policy (idempotent).
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let cls: AnyClass = NSScrollView.self
+        swizzle(
+            cls,
+            original: #selector(setter: NSScrollView.scrollerStyle),
+            replacement: #selector(NSScrollView.orbit_setScrollerStyle(_:))
+        )
+        swizzle(
+            cls,
+            original: #selector(NSView.viewDidMoveToWindow),
+            replacement: #selector(NSScrollView.orbit_viewDidMoveToWindow)
+        )
+    }
+
+    private static func swizzle(_ cls: AnyClass, original: Selector, replacement: Selector) {
+        guard let origMethod = class_getInstanceMethod(cls, original),
+              let replMethod = class_getInstanceMethod(cls, replacement) else { return }
+        // Add the original selector directly to `NSScrollView` if it was inherited from `NSView`
+        // so we never mutate `NSView`'s own implementation.
+        let added = class_addMethod(
+            cls,
+            original,
+            method_getImplementation(replMethod),
+            method_getTypeEncoding(replMethod)
+        )
+        if added {
+            class_replaceMethod(
+                cls,
+                replacement,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
+        } else {
+            method_exchangeImplementations(origMethod, replMethod)
+        }
+    }
+}
+
+private extension NSScrollView {
+    @objc func orbit_setScrollerStyle(_ style: NSScroller.Style) {
+        orbit_setScrollerStyle(.overlay)
+    }
+
+    @objc func orbit_viewDidMoveToWindow() {
+        orbit_viewDidMoveToWindow()
+        guard window != nil else { return }
+        if scrollerStyle != .overlay {
+            scrollerStyle = .overlay
+        }
+        if let v = verticalScroller, v.scrollerStyle != .overlay {
+            v.scrollerStyle = .overlay
+        }
+        if let h = horizontalScroller, h.scrollerStyle != .overlay {
+            h.scrollerStyle = .overlay
+        }
+    }
+}
+
 /// The shell's split view with no divider line (Shared foundation: Window frame): the web's rail meets its panel
 /// with nothing between them, and the canvas shows where the line was. SwiftUI's NavigationSplitView offers no
 /// divider style; on macOS 15 the line is AppKit's own `NSVibrantSplitDividerView` (a 1 pt vibrant strip and its
