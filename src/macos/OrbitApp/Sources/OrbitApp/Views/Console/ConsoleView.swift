@@ -3625,8 +3625,9 @@ private struct MacProjectSessionsHeaderButton: View {
     static let pillMaxWidth: CGFloat = 420
     /// Less than this and the row has no room for it: the pill stays away rather than cover the buttons.
     static let pillMinWidth: CGFloat = 160
-    /// What the row keeps for the title at the least, beside the pill.
-    static let titleMinWidth: CGFloat = 80
+    /// What the row keeps for the title at the least, beside the pill: room for a badge (`Task ›`,
+    /// `Coordinator`) and some words of the title, not the ellipsis alone a narrow window left it.
+    static let titleMinWidth: CGFloat = 150
     /// The gap between the pill and what sits beside it (web: the `12px` in `calc(50% - 210px - 12px)`).
     static let pillGap: CGFloat = 12
 
