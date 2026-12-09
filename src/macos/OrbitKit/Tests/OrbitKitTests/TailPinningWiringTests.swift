@@ -105,7 +105,8 @@ final class TailPinningWiringTests: XCTestCase {
     /// On a phone the question shows only while the reader is off the live tail — scrolled up into
     /// the history, or reading a window opened at a record: at the tail they are following the answer
     /// to what they just asked (the owner, 2026-10-15). It reads the pin the jump-to-latest disc
-    /// reads, so the two can't disagree about where the tail is. The Mac draws no question at all.
+    /// reads, so the two can't disagree about where the tail is. The Mac draws no band: its question
+    /// is in the web's pill (`testTheMacsPillIsTheWebsJumpUp`).
     func testThePhonesQuestionShowsOnlyOffTheLiveTail() throws {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         // The question is the nav capsule's fallback when nothing in this conversation waits out of
@@ -120,11 +121,34 @@ final class TailPinningWiringTests: XCTestCase {
         // The Mac pins no question over its conversation: the web has none, and the owner dropped the Mac's band
         // (docs/mocks/macos-web-alignment, ruling 3). The phone's capsule is the only caller of the sticky question.
         XCTAssertEqual(source.components(separatedBy: "stickyQuestion(q, proxy: proxy)").count - 1, 1,
-                       "one sticky question, the phone's; the Mac draws none")
+                       "one sticky question capsule, the phone's; the Mac's is the pill")
         let chrome = try section(source, from: "private func chrome(_ content: some View, _ proxy: ScrollViewProxy)",
                                  to: "private func recomputeStuck()")
         XCTAssertFalse(chrome.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            if #available(iOS 18, macOS 15, *)"),
                        "no band of the newest question over the Mac's transcript")
+    }
+
+    /// The Mac's way back up is the web's pill (`jumpUpPill`, the owner 2026-11-25): off the live tail,
+    /// the person's last question above the fold, which lands it at the top, and the double chevron
+    /// back to the beginning beside it; with no question, the way back alone while history is left.
+    func testTheMacsPillIsTheWebsJumpUp() throws {
+        let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let chrome = try section(source, from: "private func chrome(_ content: some View, _ proxy: ScrollViewProxy)",
+                                 to: "private func recomputeStuck()")
+        XCTAssertTrue(chrome.contains("if !hidesStickyQuestion, !atBottom || console.detached {\n                jumpUpPill(proxy)"),
+                      "the pill waits for the reader to leave the live tail, as the jump-to-latest disc does")
+        let pill = try section(source, from: "@ViewBuilder private func jumpUpPill(_ proxy: ScrollViewProxy)",
+                               to: "private static let jumpToStartPages")
+        XCTAssertTrue(pill.contains("if let q = stuckBubble {"), "it names the question above the fold")
+        XCTAssertTrue(pill.contains("proxy.scrollTo(q.id, anchor: .top)"), "and lands it at the top")
+        XCTAssertTrue(pill.contains("Image(systemName: \"chevron.up.2\")"), "the way back is the double chevron")
+        XCTAssertTrue(pill.contains("} else if console.state.hasMoreOlder {"), "alone, only while history is left")
+        XCTAssertTrue(pill.contains("await console.loadOlder()"), "the way back pages the history in")
+        XCTAssertTrue(source.contains("private static let jumpToStartPages = 30"), "as many pages as the web's walk")
+        // The question is decided on the Mac too, not only on the phone.
+        let recompute = try section(source, from: "private func recomputeStuck() {", to: "if found != stuckID { stuckID = found }")
+        XCTAssertEqual(recompute.components(separatedBy: "#endif").count - 1, 1,
+                       "only the needs-you report is the phone's; the question is both platforms'")
     }
 
     /// No scroll-edge effect at the top of the transcript. With the capsule in the bar the phone

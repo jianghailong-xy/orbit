@@ -1404,6 +1404,10 @@ struct TranscriptView: View {
     // Id of the user turn the sticky header names — the newest question above the fold — or nil at the
     // very top where none is. Derived from the top anchor + the message list by `recomputeStuck`.
     @State private var stuckID: String?
+    #if os(macOS)
+    // Set while the pill's "Jump to the beginning" walks the history back, so a second press waits.
+    @State private var jumpingToStart = false
+    #endif
     // The scroll state the header derives from. A reference type held in @State: rows and the scroll
     // tracker mutate it every frame WITHOUT invalidating the view — only `stuckID`, assigned when the
     // answer changes, redraws. Its ONLY scroll input is `topAnchorID`: the id of the item currently
@@ -1984,8 +1988,20 @@ struct TranscriptView: View {
             }
         }
         #endif
-        // The Mac draws no sticky "↑ Your question" band: the web pins no question over its
-        // conversation, and the owner dropped it (board docs/mocks/macos-web-alignment, ruling 3).
+        #if os(macOS)
+        // No band of the question (docs/mocks/macos-web-alignment, ruling 3): the web's pill instead
+        // (`jumpUpPill`, the owner 2026-11-25), floating over the top of the transcript while the
+        // reader is off the live tail.
+        .overlay(alignment: .top) {
+            if !hidesStickyQuestion, !atBottom || console.detached {
+                jumpUpPill(proxy)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: stuckID == nil)
+        #endif
         .animation(.easeOut(duration: 0.15), value: atBottom)
         .animation(.easeOut(duration: 0.15), value: stranded)
         #if os(iOS)
@@ -2015,6 +2031,7 @@ struct TranscriptView: View {
         // and has to say which way it is. Reported here rather than read off the ruler by the bar,
         // which is an inset of the whole console and has no ruler of its own.
         console.noteTopVisible(ruler.topAnchorID)
+        #endif
         let questions = ruler.questions(console) { StickyQuestions($0.state.items, isQuestion: namesAQuestion) }
         var found: String? = nil
         // Both answers are held (`StickyQuestionHold`): the header moves the list by its own height,
@@ -2027,7 +2044,6 @@ struct TranscriptView: View {
             found = questions.last
         }
         if found != stuckID { stuckID = found }
-        #endif
     }
 
     /// A turn the bar may point back at: asked already, and the head of a round rather than a line inside one.
@@ -2506,6 +2522,83 @@ struct TranscriptView: View {
         .questionGlass()
         .contentShape(Capsule())
     }
+    #endif
+
+    #if os(macOS)
+    /// The way back up while the reader is off the tail, as the web's header pill (`jumpUpPill` in
+    /// WorkspaceView.tsx): the person's last question above the fold first — a press lands it at the
+    /// top — and the way back to the beginning beside it as an icon. With no question of theirs above,
+    /// the way back alone, while there is history left to page in.
+    @ViewBuilder private func jumpUpPill(_ proxy: ScrollViewProxy) -> some View {
+        if let q = stuckBubble {
+            let shown = SessionTranslation.shownUserText(q.text, q.translation, flipped: false)
+            HStack(spacing: 0) {
+                Button {
+                    landing = nil   // the reader's own jump: a row held in place lets go
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(q.id, anchor: .top) }
+                } label: {
+                    Text(shown)
+                        .font(.orbitSubtext.weight(.medium)).foregroundStyle(.primary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .padding(.leading, 14).padding(.trailing, 10)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(JumpUpSegmentStyle())
+                .accessibilityLabel("Jump to your last question")
+                .help(shown)
+                Divider()
+                Button { jumpToStart(proxy) } label: {
+                    Image(systemName: "chevron.up.2")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        .frame(width: 36)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(JumpUpSegmentStyle())
+                .accessibilityLabel("Jump to the beginning")
+                .help("Jump to the beginning")
+            }
+            .frame(height: 30)
+            .jumpUpCapsule()
+            .frame(maxWidth: 560)
+        } else if console.state.hasMoreOlder {
+            Button { jumpToStart(proxy) } label: {
+                Label("Jump to the beginning", systemImage: "arrow.up")
+                    .font(.orbitSubtext).foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(JumpUpSegmentStyle())
+            .jumpUpCapsule()
+        }
+    }
+
+    /// Back to the conversation's first message: page the history in (at most `jumpToStartPages`
+    /// pages, the web's `JUMP_TO_START_PAGES`), then land on the first row.
+    private func jumpToStart(_ proxy: ScrollViewProxy) {
+        guard !jumpingToStart else { return }
+        landing = nil
+        // Leaving the tail is the point, said before the first page lands so no follow undoes it.
+        atBottom = false
+        jumpingToStart = true
+        let session = console.sessionID
+        Task {
+            defer { jumpingToStart = false }
+            var pages = 0
+            while pages < Self.jumpToStartPages, console.state.hasMoreOlder, console.sessionID == session {
+                let before = console.state.oldestSeq
+                await console.loadOlder()
+                if console.state.oldestSeq == before { break }   // nothing came: in flight elsewhere, or failed
+                pages += 1
+            }
+            guard console.sessionID == session, let first = rows.first?.id else { return }
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
+        }
+    }
+
+    private static let jumpToStartPages = 30
     #endif
 
     // Circular "scroll to latest" control (ChatGPT parity). Wrapped in `CoastingButton` so the tap lands
@@ -3464,6 +3557,36 @@ private struct MacProjectSessionsHeaderButton: View {
         .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("project-sessions-button")
+    }
+}
+#endif
+
+#if os(macOS)
+/// One segment of the jump-up pill: a hover and press wash, as the web's `.chat-older-mine:hover`.
+private struct JumpUpSegmentStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Segment(configuration: configuration)
+    }
+
+    private struct Segment: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .background(Color.primary.opacity(configuration.isPressed ? 0.09 : hovering ? 0.05 : 0))
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+private extension View {
+    /// The jump-up pill's surface (web `.chat-older-pill`): a raised capsule with a hairline and a soft shadow.
+    func jumpUpCapsule() -> some View {
+        background(Color.floatingDiscSurface, in: Capsule())
+            .clipShape(Capsule())
+            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }
 #endif
