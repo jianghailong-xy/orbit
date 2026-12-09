@@ -23,7 +23,8 @@ states ③–⑤ these are the page's own clicks: typing, picking the saved key,
 The runner's side uses the production classes from `src/apiserver/dist`, as `owner-secrets.pg.spec.ts` uses them:
 - `RunnerApiController.heartbeat` beats for HPC, and `QueueService.claimSessionForRunner` gives the session its runner;
 - `OwnerRequestsService.file` files the request with `secretSpecs`;
-- `OwnerSecretsService.fetch` and `.ack` play the runner's fetch and acknowledgement.
+- `OwnerSecretsService.fetch` and `.ack` play the runner's fetch and acknowledgement, and `.removed` its word that the key
+  it fetched is gone after the other key failed (between ⑥a and ⑥b).
 
 The runner's heartbeat goes through `RunnerApiController.heartbeat` with the `owner-secret/v1` capabilities header a
 runner holding secrets sends. One runner fact is written directly, because the presence sweep that would write it is not
