@@ -12,13 +12,18 @@ import OrbitKit
 struct SettingsMacSandboxesPage: View {
     @Environment(AppModel.self) private var model
 
-    @State private var now = Date()
+    @State private var now: Date
     @State private var askingTurnOff = false
     @State private var pendingStop: AccountSandbox?
     @State private var monthsBack = 0
-    @State private var historyOpen = false
+    @State private var historyOpen: Bool
     @State private var hoveredDay: Int?
     @State private var savingSwitch = false
+
+    init(initialHistoryOpen: Bool = false, initialNow: Date? = nil) {
+        _historyOpen = State(initialValue: initialHistoryOpen)
+        _now = State(initialValue: initialNow ?? Date())
+    }
 
     var body: some View {
         let store = model.sandboxes

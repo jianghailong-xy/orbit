@@ -30,6 +30,7 @@ final class SandboxesModel {
     private(set) var busyID: String?
 
     private static let historyPageSize = 50
+    private var frozenForTests = false
     private let api: APIClient
 
     init(baseURL: URL, tokenStore: TokenStore) {
@@ -76,6 +77,7 @@ final class SandboxesModel {
     }
 
     func loadUsage() async {
+        guard !frozenForTests else { return }
         do {
             usage = try await api.sandboxUsage()
         } catch {}
@@ -127,6 +129,7 @@ final class SandboxesModel {
     // MARK: - Paginated active & history reads (web SandboxesPage.tsx parity)
 
     func loadActiveAndUsage() async {
+        guard !frozenForTests else { return }
         activeLoadState.begin()
         async let pageTask: AccountSandboxPage = api.accountSandboxesPage(scope: "active")
         async let usageTask: SandboxUsage = api.sandboxUsage()
@@ -145,6 +148,7 @@ final class SandboxesModel {
     }
 
     func loadActive() async {
+        guard !frozenForTests else { return }
         do {
             let page = try await api.accountSandboxesPage(scope: "active")
             activeSandboxes = page.items
@@ -161,6 +165,7 @@ final class SandboxesModel {
     }
 
     func loadHistoryFirstPage() async {
+        guard !frozenForTests else { return }
         historyLoadState.begin()
         historyErrorText = nil
         do {
@@ -177,6 +182,7 @@ final class SandboxesModel {
     }
 
     func loadMoreHistory() async {
+        guard !frozenForTests else { return }
         guard let cursor = historyNextCursor, !historyLoadingMore else { return }
         historyLoadingMore = true
         historyErrorText = nil
@@ -217,5 +223,25 @@ final class SandboxesModel {
             out.append(row)
         }
         return out
+    }
+
+    func seedForTests(
+        active: [AccountSandbox],
+        total: Int,
+        history: [AccountSandbox] = [],
+        nextCursor: String? = nil,
+        usage: SandboxUsage?
+    ) {
+        frozenForTests = true
+        activeSandboxes = active
+        activeTotalCount = total
+        activeErrorText = nil
+        activeLoadState.succeed()
+        historySandboxes = history
+        historyNextCursor = nextCursor
+        historyTotalCount = total
+        historyErrorText = nil
+        if !history.isEmpty { historyLoadState.succeed() }
+        self.usage = usage
     }
 }
