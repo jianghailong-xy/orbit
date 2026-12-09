@@ -5928,6 +5928,22 @@ export interface ProjectLandingPolicyDto {
   updatedAt: string | null;
 }
 
+/**
+ * The project's landing policy row as `project_get` and `project_landing_get` serve it beside
+ * their own facts: null when the project has no `ProjectLandingPolicy` row. `confirmedAt` null is
+ * a draft not yet sealed at Start. The full view stays on `GET /projects/:id/landing-policy`.
+ */
+export interface ProjectLandingPolicySummary {
+  policyRevision: number;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Effective upstream ref, resolved as `ProjectLandingPolicyDto.upstreamRef` is. */
+  upstreamRef: string;
+  confirmedAt: string | null;
+  updatedAt: string;
+}
+
 /** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
 export interface ShellInspectionStep {
   kind: 'SHELL';
@@ -6070,6 +6086,8 @@ export interface DeclineOrCancelLandingCandidateBody {
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {
   projectId: string;
+  /** The project's current landing policy, the ruler these candidates are judged against. */
+  landingPolicy: ProjectLandingPolicySummary | null;
   candidates: ProjectLandingCandidateDto[];
 }
 

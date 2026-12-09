@@ -15262,6 +15262,14 @@ button.chat-jump-start:hover {
   border-radius: 8px;
   background: var(--bg-raised);
 }
+/* The owner's way to add a landing policy a runner did not send: one quiet link under the rows. */
+.start-card-add-policy {
+  padding: 8px 12px;
+  border-top: 1px solid var(--brand-border);
+}
+.start-card-add-policy > .start-card-link {
+  margin-left: 0;
+}
 /* One setting per row: its name, and its value or control at the end. */
 .start-card-row {
   padding: 10px 12px;

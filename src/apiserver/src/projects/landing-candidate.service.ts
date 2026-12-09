@@ -54,6 +54,7 @@ import {
 import type { PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
+import { readProjectLandingPolicySummary } from './project-landing-policy';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
@@ -1389,21 +1390,24 @@ export class LandingCandidateService {
     if (!project) throw new NotFoundException('project not found');
 
     const now = input.now ?? new Date();
-    const candidates = await this.prisma.projectLandingCandidate.findMany({
-      where: {
-        projectId: input.projectId,
-        ownerId: input.ownerId,
-        ...(input.candidateId ? { id: input.candidateId } : {}),
-        ...(input.state ? { state: input.state } : {}),
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 50,
-    });
+    const [landingPolicy, candidates] = await Promise.all([
+      readProjectLandingPolicySummary(this.prisma, input.projectId),
+      this.prisma.projectLandingCandidate.findMany({
+        where: {
+          projectId: input.projectId,
+          ownerId: input.ownerId,
+          ...(input.candidateId ? { id: input.candidateId } : {}),
+          ...(input.state ? { state: input.state } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 50,
+      }),
+    ]);
     if (input.candidateId && candidates.length === 0) {
       throw new NotFoundException('landing candidate not found');
     }
     if (candidates.length === 0) {
-      return { projectId: input.projectId, candidates: [] };
+      return { projectId: input.projectId, landingPolicy, candidates: [] };
     }
 
     const candidateIds = candidates.map((c) => c.id);
@@ -1541,7 +1545,7 @@ export class LandingCandidateService {
       };
     });
 
-    return { projectId: input.projectId, candidates: dtos };
+    return { projectId: input.projectId, landingPolicy, candidates: dtos };
   }
 
   /**

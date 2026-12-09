@@ -3006,7 +3006,12 @@ struct SpinnerGlyph: View {
         max(1.0, size * strokeRatio)
     }
 
+    // The web's LoadingOutlined geometry is the Mac's; iOS keeps the ¾ arc it has always drawn.
+    #if os(macOS)
     private let period: Double = 1.0    // seconds per rotation; matches web's `loadingCircle 1s linear`
+    #else
+    private let period: Double = 0.85   // seconds per rotation; the steady "normal" cadence
+    #endif
     /// One of these exists per *running* session row — and a session list, plus the drawer's Recents
     /// behind it, can show many at once. A bare `TimelineView(.animation)` redraws every one of them
     /// at the display's full rate (120Hz on ProMotion), so the cost of the list scaled with how many
@@ -3037,6 +3042,7 @@ struct SpinnerGlyph: View {
         }
     }
     private func arc(angle: Double) -> some View {
+        #if os(macOS)
         let lineWidth = Self.strokeWidth(for: size)
         return Circle()
             .inset(by: lineWidth / 2)
@@ -3044,6 +3050,13 @@ struct SpinnerGlyph: View {
             .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             .frame(width: size, height: size)
             .rotationEffect(.degrees(angle - 90))
+        #else
+        return Circle()
+            .trim(from: 0, to: 0.7)
+            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .frame(width: 13, height: 13)
+            .rotationEffect(.degrees(angle))
+        #endif
     }
 }
 

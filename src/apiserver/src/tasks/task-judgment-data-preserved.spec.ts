@@ -3925,9 +3925,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
       '2255_retire_v1_landing_checks',
+      // 2265 creates the new feishu_setup_session table (device-code staging) with its indexes and a
+      // foreign key to "user"; 2266 re-adds oauth_login_flow_provider_chk admitting 'apple' beside
+      // 'google'. Neither writes a row or names a preserved relation, trigger, function or DONE fence.
+      '2265_feishu_setup_session',
+      '2266_apple_web_login_flow',
       // 2270 adds two columns to `session_guest` (a guest's daily ✦ Optimize count); no preserved relation,
       // trigger, function or DONE fence changes.
       '2270_session_guest_optimizer_uses'],
+
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
   const later = readFileSync(

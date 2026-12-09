@@ -84,6 +84,10 @@ export const START_LANDING_POLICY_COPY = {
   SEALS_LANDING_POLICY: '& landing policy',
 } as const;
 
+/** Web only (not in the parity-locked table above): the Start card's action for a request whose
+ *  runner sent no landing policy, so the owner can still write one and seal it at Start. */
+export const START_ADD_LANDING_POLICY = '+ Add landing policy';
+
 // ── Copy constants: LANDING_POLICY_CHANGE owner request card (§9.3, §11.1) ────────────────────
 
 export const LANDING_POLICY_CHANGE_COPY = {

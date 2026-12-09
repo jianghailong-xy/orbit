@@ -205,6 +205,10 @@ var userModeRoutes = []struct {
 		method: "GET", path: "/api/projects/P1/integration", query: map[string]string{"jobId": "J1", "cursor": "c1"}},
 	{command: "project crossings", args: []string{"P1", "--state", "PENDING", "--json"},
 		method: "GET", path: "/api/projects/P1/handoffs", query: map[string]string{"state": "PENDING"}},
+	// The landing reads as the person: the full policy view, and the candidates with their filters as the query.
+	{command: "project landing-policy", args: []string{"P1", "--json"}, method: "GET", path: "/api/projects/P1/landing-policy"},
+	{command: "project landings", args: []string{"P1", "--candidate-id", "C1", "--state", "LANDED", "--json"},
+		method: "GET", path: "/api/projects/P1/landings", query: map[string]string{"candidateId": "C1", "state": "LANDED"}},
 	{command: "project resolve-blocker", args: []string{"P1", "--blocker-id", "B1", "--reason", "landed", "--json"},
 		method: "POST", path: "/api/projects/P1/blockers/B1/resolve", body: `{"reason":"landed"}`},
 	{command: "project merge-evidence", args: []string{"P1", "--requirement-id", "R1", "--target-branch", "main", "--content-hash", contentSHA, "--json"},
