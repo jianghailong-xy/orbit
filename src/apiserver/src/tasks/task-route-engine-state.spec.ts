@@ -11,6 +11,7 @@ import {
   routeSubagent,
   subagentCandidateRefusal,
   subagentPairVerdicts,
+  subagentRunnableModels,
   type SubagentRoutingInput,
 } from './model-routing';
 import { engineState, type RouteAgent, type RouteRunner } from './task-route-decision';
@@ -145,11 +146,17 @@ test('spent 3p-weekly blocks third-party models on Antigravity but lets gemini-4
     JSON.stringify(tiered.candidates),
   );
 
-  // provider_list / subagentPairVerdicts keeps Gemini models usable and omits 3p models; default check sees gemini-4-neon usable.
+  // provider_list / subagentPairVerdicts keeps Gemini models usable and surfaces withheld 3p models with their reason; default check sees gemini-4-neon usable.
   const input = antigravityRouteInput(buckets);
   const [pair] = subagentPairVerdicts(input);
   assert.equal(pair.reason, undefined);
   assert.deepEqual(pair.models, ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-argon']);
+  assert.deepEqual(pair.withheld, [
+    { model: 'claude-sonnet-5-5-high', reason: "Third-party models' weekly quota is at 100% on this account" },
+  ]);
+  assert.deepEqual(subagentRunnableModels(input), [
+    { provider: 'antigravity', engine: 'antigravity', models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-argon'] },
+  ]);
   assert.equal(subagentCandidateRefusal(input, 'antigravity', 'antigravity', 'gemini-4-neon'), null);
   assert.equal(
     subagentCandidateRefusal(input, 'antigravity', 'antigravity', 'claude-sonnet-5-5-high'),
@@ -192,6 +199,26 @@ test('spent gemini-argon-wtu-weekly blocks only Argon; spent gemini-weekly block
   assert.equal(sonnetIn.provider, 'antigravity');
   assert.equal(sonnetIn.model, 'claude-sonnet-5-5-high');
 
+  // When Gemini is spent but 3p has room, subagentPairVerdicts keeps 3p usable and surfaces Gemini models under withheld.
+  const [geminiSpentPair] = subagentPairVerdicts(antigravityRouteInput(geminiSpent));
+  assert.equal(geminiSpentPair.reason, undefined);
+  assert.deepEqual(geminiSpentPair.models, ['claude-sonnet-5-5-high']);
+  assert.deepEqual(geminiSpentPair.withheld, [
+    { model: 'gemini-4-carbon', reason: "Gemini's weekly quota is at 100% on this account" },
+    { model: 'gemini-4-neon', reason: "Gemini's weekly quota is at 100% on this account" },
+    { model: 'gemini-4-argon', reason: "Gemini's weekly quota is at 100% on this account" },
+  ]);
+
+  // When all models are usable, withheld is omitted.
+  const allUsable = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.8, resetTime: later(160) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 0.8, resetTime: later(150) },
+  ];
+  const [allUsablePair] = subagentPairVerdicts(antigravityRouteInput(allUsable));
+  assert.equal(allUsablePair.reason, undefined);
+  assert.equal(allUsablePair.withheld, undefined);
+  assert.deepEqual(allUsablePair.models, ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-argon', 'claude-sonnet-5-5-high']);
+
   // When every model group is spent, subagentPairVerdicts refuses the pair with both reasons.
   const bothSpent = [
     { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(160) },
@@ -202,6 +229,7 @@ test('spent gemini-argon-wtu-weekly blocks only Argon; spent gemini-weekly block
     pair.reason,
     "Gemini's weekly quota is at 100% on this account; Third-party models' weekly quota is at 100% on this account",
   );
+  assert.equal(pair.withheld, undefined);
 });
 
 test('an Antigravity that reports no buckets stays unread', () => {
