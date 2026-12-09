@@ -148,7 +148,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
             // Long enough for the views' reads (detail, change, the run's session) to come back and draw.
-            for _ in 0..<20 {
+            for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
                 RunLoop.current.run(until: Date().addingTimeInterval(0.15))
             }
@@ -167,9 +167,16 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         // 01 ①: today's ticked run row.
         try click(app, group: .today, title: "Engine version bump")
         try shoot(app, "1-today-run-row")
+        let console = app.consoleRegistry?.peek("S-run")
+        print("Run column: columnSessionID=\(app.scheduled?.columnSessionID ?? "nil") console=\(console != nil) "
+              + "items=\(console?.state.items.count ?? -1) errorText=\(app.scheduled?.errorText ?? "nil")")
         // 02 ①: tomorrow's row of the same schedule.
         try click(app, group: .tomorrow, title: "Engine version bump")
         try shoot(app, "2-tomorrow-schedule-row")
+        print("Not started column: change=\(String(describing: app.scheduled?.changes["sch-bump"])) "
+              + "errorText=\(app.scheduled?.errorText ?? "nil")")
+        let direct = await app.scheduled?.changeConversation("sch-bump")
+        print("Direct change read: \(String(describing: direct)) errorText=\(app.scheduled?.errorText ?? "nil")")
         // 02 ①: Schedule › swaps the column for the schedule's detail.
         app.scheduled?.inspectedAsSchedule = true
         try shoot(app, "3-schedule-detail")

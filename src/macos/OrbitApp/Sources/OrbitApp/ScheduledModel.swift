@@ -44,6 +44,8 @@ final class ScheduledModel {
     var inspectedAsSchedule = false
     /// The session the Mac's column draws (a run's, or a schedule's change conversation): it streams while shown.
     var columnSessionID: String?
+    /// Each schedule's change conversation as last read (`GET /schedules/:id/change`): the Mac's column draws it.
+    private(set) var changes: [String: ScheduleChangeConversationResponse] = [:]
     /// The run the column's Run now just started, until the list's read carries it.
     private(set) var startedRun: ScheduleRunView?
     /// That schedule's sheet was opened from the chat's sheet: its head says ‹ Chat (board scheduled-chat 01 part 4 ③).
@@ -349,6 +351,12 @@ final class ScheduledModel {
             errorText = Self.refusal(error)
             return nil
         }
+    }
+
+    /// Read a schedule's change conversation into `changes`; a failed read keeps what was there.
+    func loadChange(_ id: String) async {
+        guard let answer = try? await api.scheduleChangeConversation(id) else { return }
+        if changes[id] != answer { changes[id] = answer }
     }
 
     /// The person's first words: opens the change conversation, or — `created` false, another device opened

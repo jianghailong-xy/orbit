@@ -169,12 +169,12 @@ struct ScheduleNotStartedPane: View {
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let run: ScheduleRunView?
-    @State private var change: ScheduleChangeConversationResponse?
     @State private var openedSessionID: String?
 
     var body: some View {
         let scheduled = model.scheduled
         let s = scheduled?.detail(schedule.id)?.schedule ?? schedule
+        let change = scheduled?.changes[schedule.id]
         let sessionID = openedSessionID ?? change?.sessionId
         let session = sessionID.flatMap { model.session(id: $0) }
         let now = Date()
@@ -204,7 +204,7 @@ struct ScheduleNotStartedPane: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: schedule.id) { change = await scheduled?.changeConversation(schedule.id) }
+        .task(id: schedule.id) { await scheduled?.loadChange(schedule.id) }
         .accessibilityIdentifier("schedule-not-started-pane")
     }
 }
