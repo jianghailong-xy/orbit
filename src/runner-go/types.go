@@ -1630,6 +1630,7 @@ type RunnerAgent struct {
 type RunsWith struct {
 	Engine          *string `json:"engine"`
 	Provider        *string `json:"provider"`
+	Model           *string `json:"model,omitempty"`
 	Source          string  `json:"source"`
 	AnchorSessionID *string `json:"anchorSessionId"`
 	Refusal         *string `json:"refusal"`
