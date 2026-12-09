@@ -3666,7 +3666,7 @@ struct MacJumpUpPill: View {
                 Divider()
                 Button { jumpUp.toStart?() } label: {
                     Image(systemName: "chevron.up.2")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        .font(.orbitBarGlyph).foregroundStyle(.secondary)
                         .frame(width: 36)
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
