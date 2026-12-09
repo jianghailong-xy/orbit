@@ -953,9 +953,6 @@ struct DiffSheet: View {
     var body: some View {
         let files = console.worktree.detail?.changedFiles ?? []
         let detail = console.worktree.detail
-        let branch = detail?.projectMembership?.role == .coordinator
-            ? (detail?.projectIntegrationRef ?? detail?.branch)
-            : detail?.branch
         // Commits first (board session-commits-first/02-native B): the sheet opens on the branch's commits
         // when the runner reports any, with the file list one tab away; without them it is today's list.
         let commits = detail?.branchCommits ?? []
@@ -963,76 +960,20 @@ struct DiffSheet: View {
         let tab = opening == nil ? WorktreeBarLogic.DiffTab.allChanges
             : (chosenTab ?? (startOnAllChanges ? .allChanges : opening!))
         NavigationStack {
-            List {
-                if opening != nil {
-                    Section {
-                        #if os(macOS)
-                        // The web drawer's rail tabs: a quiet track with the picked tab raised, not the system's
-                        // brand-filled segmented control.
-                        MacSegmented(options: [.init(value: WorktreeBarLogic.DiffTab.commits, label: commitsTabTitle(commits.count)),
-                                               .init(value: .allChanges, label: "All changes \(files.count)")],
-                                     selection: tab, equalWidths: true) { chosenTab = $0 }
-                            .padding(.vertical, 4)
-                        #else
-                        Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
-                            Text(commitsTabTitle(commits.count))
-                                .tag(WorktreeBarLogic.DiffTab.commits)
-                            Text("All changes \(files.count)").tag(WorktreeBarLogic.DiffTab.allChanges)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        #endif
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                }
-                if tab == .commits {
-                    Section {
-                        if detail?.worktreeDirty == true {
-                            // Work no commit holds yet: it is in All changes, as on the web.
-                            Button { chosenTab = .allChanges } label: { PendingCommitRow() }
-                                .buttonStyle(.plain)
-                        }
-                        ForEach(commits) { commit in
-                            NavigationLink {
-                                CommitDetailView(console: console, commit: commit, commits: commits,
-                                                 branchFiles: files, worktreeDirty: detail?.worktreeDirty == true)
-                            } label: {
-                                BranchCommitRow(commit: commit)
-                            }
-                        }
-                    } footer: {
-                        if let based = WorktreeBarLogic.basedOn(mergeTarget: detail?.mergeTarget, baseSha: detail?.baseSha) {
-                            Text("Based on \(based)")
-                        }
-                    }
-                } else {
-                    ForEach(files) { file in
-                        NavigationLink {
-                            DiffFileView(console: console, file: file)
-                        } label: {
-                            DiffFileRow(file: file)
-                        }
-                    }
-                }
+            #if os(macOS)
+            // The heading sits flush with the content, as the web drawer's does; a navigation title in a
+            // Mac sheet is pushed right to leave room for a back button the root never has.
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Worktree changes")
+                    .font(.headline)
+                    .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
+                list(files: files, detail: detail, commits: commits, opening: opening, tab: tab)
             }
-            .navigationTitle("Worktree changes")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            #else
+            list(files: files, detail: detail, commits: commits, opening: opening, tab: tab)
+                .navigationTitle("Worktree changes")
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                // An explicit, always-visible copy affordance backs up the bar's long-press menu.
-                if let branch {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { copyBranch(branch) } label: {
-                            Label(branchCopied ? "Copied" : "Copy branch",
-                                  systemImage: branchCopied ? "checkmark" : "doc.on.doc")
-                        }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
         }
         // Re-run when a heartbeat changes the file summary while this sheet stays open. The model's
         // generation fence cancels stale polling and lets the newest file set own the refresh.
@@ -1040,6 +981,82 @@ struct DiffSheet: View {
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 420)
         #endif
+    }
+
+    private func list(files: [SessionChangedFile], detail: SessionDetail?, commits: [BranchCommit],
+                      opening: WorktreeBarLogic.DiffTab?, tab: WorktreeBarLogic.DiffTab) -> some View {
+        let branch = detail?.projectMembership?.role == .coordinator
+            ? (detail?.projectIntegrationRef ?? detail?.branch)
+            : detail?.branch
+        return List {
+            if opening != nil {
+                Section {
+                    #if os(macOS)
+                    // The web drawer's rail tabs: a quiet track with the picked tab raised, not the system's
+                    // brand-filled segmented control.
+                    MacSegmented(options: [.init(value: WorktreeBarLogic.DiffTab.commits, label: commitsTabTitle(commits.count)),
+                                           .init(value: .allChanges, label: "All changes \(files.count)")],
+                                 selection: tab, equalWidths: true) { chosenTab = $0 }
+                        .padding(.vertical, 4)
+                    #else
+                    Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
+                        Text(commitsTabTitle(commits.count))
+                            .tag(WorktreeBarLogic.DiffTab.commits)
+                        Text("All changes \(files.count)").tag(WorktreeBarLogic.DiffTab.allChanges)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    #endif
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+            }
+            if tab == .commits {
+                Section {
+                    if detail?.worktreeDirty == true {
+                        // Work no commit holds yet: it is in All changes, as on the web.
+                        Button { chosenTab = .allChanges } label: { PendingCommitRow() }
+                            .buttonStyle(.plain)
+                            .webRowSeparatorHidden()
+                    }
+                    ForEach(commits) { commit in
+                        NavigationLink {
+                            CommitDetailView(console: console, commit: commit, commits: commits,
+                                             branchFiles: files, worktreeDirty: detail?.worktreeDirty == true)
+                        } label: {
+                            BranchCommitRow(commit: commit)
+                        }
+                        .webRowSeparatorHidden()
+                    }
+                } footer: {
+                    if let based = WorktreeBarLogic.basedOn(mergeTarget: detail?.mergeTarget, baseSha: detail?.baseSha) {
+                        Text("Based on \(based)")
+                    }
+                }
+            } else {
+                ForEach(files) { file in
+                    NavigationLink {
+                        DiffFileView(console: console, file: file)
+                    } label: {
+                        DiffFileRow(file: file)
+                    }
+                    .webRowSeparatorHidden()
+                }
+            }
+        }
+        .toolbar {
+            // An explicit, always-visible copy affordance backs up the bar's long-press menu.
+            if let branch {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { copyBranch(branch) } label: {
+                        Label(branchCopied ? "Copied" : "Copy branch",
+                              systemImage: branchCopied ? "checkmark" : "doc.on.doc")
+                    }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
     }
 
     private func commitsTabTitle(_ n: Int) -> String {
@@ -1054,6 +1071,17 @@ struct DiffSheet: View {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             branchCopied = false
         }
+    }
+}
+
+private extension View {
+    /// The web's lists draw no line between rows; on the Mac the sheet's lists follow it. iOS keeps its separators.
+    @ViewBuilder func webRowSeparatorHidden() -> some View {
+        #if os(macOS)
+        listRowSeparator(.hidden)
+        #else
+        self
+        #endif
     }
 }
 
