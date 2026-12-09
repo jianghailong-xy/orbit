@@ -59,7 +59,7 @@ func qemuArgs(m machineSpec) []string {
 		"-name", "orbit-win",
 		"-machine", machine,
 		"-cpu", m.img.CPU + "," + hvFlags,
-		"-smp", strconv.Itoa(guestCPUs), "-m", strconv.Itoa(guestMemoryMiB),
+		"-smp", strconv.Itoa(m.img.CPUs), "-m", strconv.Itoa(m.img.MemoryMiB),
 		"-nodefaults", "-no-user-config",
 		"-vga", "std",
 		"-display", "none", "-vnc", "none", "-monitor", "none",
@@ -108,10 +108,13 @@ func swtpmArgs(p paths) []string {
 // overlay on the image's read-only disk. Whatever a previous machine left is discarded first, its sockets too, so
 // that a socket the next machine waits for is its own.
 func prepareScratch(r *reaper, p paths, prof profile) error {
-	for _, old := range []string{p.overlay(), p.vars(), p.tpm(), p.qmp(), p.agent(), p.passt(), p.swtpm()} {
+	for _, old := range []string{p.overlay(), p.vars(), p.tpm()} {
 		if err := os.RemoveAll(old); err != nil {
 			return err
 		}
+	}
+	if err := removeSockets(p); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(p.run(), 0o700); err != nil {
 		return err
@@ -129,6 +132,17 @@ func prepareScratch(r *reaper, p paths, prof profile) error {
 	}
 	return r.run("qemu-img", []string{qemuImgBin, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", p.baseDisk(), p.overlay()},
 		p.log("qemu-img"), time.Minute)
+}
+
+// removeSockets removes the helpers' sockets a previous machine left, so that a socket the next machine waits for is
+// its own.
+func removeSockets(p paths) error {
+	for _, old := range []string{p.qmp(), p.agent(), p.passt(), p.swtpm()} {
+		if err := os.RemoveAll(old); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyFile(src, dst string) error {

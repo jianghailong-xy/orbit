@@ -317,7 +317,7 @@ func (s *supervisor) boot(ctx context.Context, accepted time.Time) (m *machine, 
 		return m, nil, failed("RESTORE_FAILED", "QEMU could not restore the checkpoint: "+err.Error())
 	}
 	restored := time.Now()
-	hello, err := m.link.greet(bctx, s.img.Profile)
+	hello, err := m.link.greet(bctx, s.img.Profile, true)
 	if err != nil {
 		if bctx.Err() != nil && ctx.Err() == nil {
 			return m, nil, failed("BOOT_TIMEOUT", fmt.Sprintf("The guest agent did not answer within %s of the launch.", s.set.bootLimit))

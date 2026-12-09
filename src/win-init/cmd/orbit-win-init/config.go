@@ -50,6 +50,8 @@ type image struct {
 	Profile        string `json:"profile"`
 	Machine        string `json:"machine"`
 	CPU            string `json:"cpu"`
+	CPUs           int    `json:"cpus"`
+	MemoryMiB      int    `json:"memoryMiB"`
 	BakedFreeBytes uint64 `json:"bakedFreeBytes"`
 	AgentVersion   string `json:"agentVersion"`
 	CapturedAt     string `json:"capturedAt"`
@@ -90,8 +92,8 @@ func readImage(p paths) (image, profile, error) {
 	if !ok {
 		return image{}, profile{}, fmt.Errorf("the image names an unknown profile %q", img.Profile)
 	}
-	if img.Machine == "" || img.CPU == "" || img.BakedFreeBytes == 0 {
-		return image{}, profile{}, errors.New("the image's vm.json lacks the machine type, the CPU model or the baked free space")
+	if img.Machine == "" || img.CPU == "" || img.CPUs < 1 || img.MemoryMiB < 256 || img.BakedFreeBytes == 0 {
+		return image{}, profile{}, errors.New("the image's vm.json lacks the machine type, the CPU model, the vCPUs, the memory or the baked free space")
 	}
 	return img, prof, nil
 }
