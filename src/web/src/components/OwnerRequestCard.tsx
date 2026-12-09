@@ -801,7 +801,14 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             </div>
           ) : (
             <>
-              {removalToTell(grant) ? (
+              {failed && keys ? (
+                // Above the keys it asks for again, as the board draws frame 6.
+                <Alert
+                  type="error"
+                  title={keysDidNotReach(grant, runner, keys)}
+                  description={`${keysFailureNote(grant)}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
+                />
+              ) : removalToTell(grant) ? (
                 <p className="owner-request-notice">{grantLine(grant!, runner, now)}</p>
               ) : null}
               {keys ? (
@@ -834,13 +841,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {request.verifyHint ? <p className="owner-request-hint">{`How to check: ${request.verifyHint}`}</p> : null}
         {translated.foot}
 
-        {failed && keys ? (
-          <Alert
-            type="error"
-            title={keysDidNotReach(grant, runner, keys)}
-            description={`${keysFailureNote(grant)}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
-          />
-        ) : failed ? (
+        {failed && !keys ? (
           <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />
         ) : null}
         {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' && end.variables.to !== 'git-identity' ? (
