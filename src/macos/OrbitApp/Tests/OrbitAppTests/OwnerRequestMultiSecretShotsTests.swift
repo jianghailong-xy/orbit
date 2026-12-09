@@ -89,14 +89,16 @@ final class OwnerRequestMultiSecretShotsTests: XCTestCase {
 
     #if os(iOS)
     private func shoot<V: View>(_ name: String, _ content: V, scheme: ColorScheme, width: CGFloat) {
+        // Each card at its own height: a bounded proposal truncates text the app (in a scroll view) wraps.
         let host = UIHostingController(rootView:
             content
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
                 .frame(width: width, alignment: .leading)
                 .background(scheme == .dark ? Color.black : Color(white: 0.95))
                 .environment(\.colorScheme, scheme))
         host.safeAreaRegions = []
-        let size = host.sizeThatFits(in: CGSize(width: width, height: 2700))
+        let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
         XCTAssertLessThan(size.height * 3, 8192, "\(name) is taller than a texture can hold")
         let window = UIWindow(frame: CGRect(origin: .zero, size: size))
         window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
