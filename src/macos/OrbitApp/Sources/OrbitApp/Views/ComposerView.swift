@@ -1250,7 +1250,6 @@ struct ComposerView: View {
         .contentShape(Rectangle())
     }
     #endif
-    }
 
     #if os(iOS)
     /// The board's iPhone mode menu: the reason for a gap at its head, its lead bold amber; then every mode in the
