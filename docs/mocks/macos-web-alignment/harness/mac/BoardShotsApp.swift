@@ -332,6 +332,12 @@ enum Board {
                 model.selectedAgentID = seed.id("workspaces.web")
                 model.route(to: .session(id))
             }
+        case "markdown":   // ../pages.mjs EXTRA_PAGES: the docs session, whose last reply is seed.mjs MARKDOWN_SAMPLE
+            if let id = seed.id("sessions.docs") {
+                model.selectedSection = .agents
+                model.selectedAgentID = seed.id("workspaces.docs")
+                model.route(to: .session(id))
+            }
         case "projects":
             model.selectedSection = .projects
             model.selectedProjectID = nil

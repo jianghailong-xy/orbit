@@ -1217,11 +1217,8 @@ struct SessionProjectPage: View {
                 action: onClose)
                 .padding(.trailing, -6)
         }
-        .frame(minHeight: 40)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        // 2pt under the panel's `contentTop`, level with the session list's head and the conversation's.
-        .padding(.top, 2)
-        .padding(.bottom, 4)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif

@@ -7,6 +7,8 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -15,6 +17,7 @@ struct MacProjectsPage: View {
     /// Nil is the open projects; otherwise History's Completed or Cancelled.
     @State private var history: ProjectStatus?
     @State private var folded: Set<ProjectAttentionSection> = []
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
         // "2m ago" and the quiet-work lanes are relative to now: redraw between fetches.
@@ -27,9 +30,9 @@ struct MacProjectsPage: View {
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
-                // The shell starts the page at the web's 24pt above it (`MacPagePanel.webPageLift`).
                 .padding(.bottom, 24)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         }
         .task { await store.load() }
     }
@@ -37,27 +40,30 @@ struct MacProjectsPage: View {
     // MARK: header
 
     private var toolbar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The head starts 5pt under the page's top, so History and New project sit wholly under the title bar's
-            // band, which takes every press above 38 (owner ruling E, 2026-12-03); the search field stays on the web's
-            // line, 11pt under the head.
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 4) {
-                    Text(AppSection.projects.title)
-                        .font(.orbitPageTitle)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
-                        .buttonStyle(MacWebButtonStyle(kind: .text))
-                    Button(action: newProject) {
-                        Label("New project", systemImage: "plus")
-                    }
-                    .buttonStyle(MacWebButtonStyle(kind: .primary))
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: panelWidth,
+            maxColumnWidth: 900,
+            horizontalPadding: OrbitTokens.Space.pageSide
+        )
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 4) {
+                Text(AppSection.projects.title)
+                    .font(.orbitPageTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                    .buttonStyle(MacWebButtonStyle(kind: .text))
+                Button(action: newProject) {
+                    Label("New project", systemImage: "plus")
                 }
-                .padding(.top, 5)
-                MacSearchField(prompt: "Search projects and goals", text: $query)
+                .buttonStyle(MacWebButtonStyle(kind: .primary))
             }
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.leading, extraLeading)
+            MacSearchField(prompt: "Search projects and goals", text: $query)
             HStack(spacing: 12) {
                 Text(history == nil ? "Open projects" : "Project history")
                     .font(.orbitSidebarGroup)

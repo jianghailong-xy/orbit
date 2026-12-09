@@ -94,6 +94,8 @@ extension Font {
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
     static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
+    /// `**bold**` inside a table cell: the cell's 13 at web's 600, not the 14 of prose.
+    static let orbitTableCellStrong: Font = .system(size: 13, weight: .semibold)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are

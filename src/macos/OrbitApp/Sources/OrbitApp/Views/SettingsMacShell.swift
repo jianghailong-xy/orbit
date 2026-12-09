@@ -22,7 +22,6 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macWindowFullScreen) private var isFullScreen
     let nav: SettingsMacNav
     @State private var addingRunner = false
 
@@ -35,7 +34,9 @@ struct SettingsMacSidebar: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.top, isFullScreen ? 16 : 48)
+            // Always starts at y = 52pt below the unified chrome band so it never collides with
+            // `● ● ● [◧]` in windowed mode or `[◧]` at x = 20pt in fullscreen mode.
+            .padding(.horizontal, 20).padding(.top, MacChromeLayout.sidebarTopBarHeight)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -207,36 +208,57 @@ struct SettingsMacSidebar: View {
 /// 860 wide and centred as the web's settings pages are, or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let nav: SettingsMacNav
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
-        if model.selectedSection == .runners {
-            if model.selectedRunnerID != nil {
-                RunnerDetailView().centered()
+        Group {
+            if model.selectedSection == .runners {
+                if model.selectedRunnerID != nil {
+                    RunnerDetailView().centered()
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
+                        RunnersListView()
+                    }
+                    .centered()
+                }
+            } else if let id = nav.workspaceID {
+                // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
+                SettingsMacWorkspacePage(workspaceID: id)
+                    .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
-                    RunnersListView()
+                    // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
+                    // own, and its Trash the web's.
+                    if nav.page != .pools && nav.page != .storage {
+                        SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
+                    }
+                    page
                 }
-                .centered()
+                // Model routing is one of the web's wide pages (`settings-page--wide`, a 1080 column): its tables want the room.
+                // Storage centres itself: its Trash is the web's own page, as wide as the panel.
+                .centered(columnWidth)
             }
-        } else if let id = nav.workspaceID {
-            // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
-            SettingsMacWorkspacePage(workspaceID: id)
-                .centered()
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
-                // own, and its Trash the web's.
-                if nav.page != .pools && nav.page != .storage {
-                    SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
-                }
-                page
-            }
-            // Model routing is one of the web's wide pages (`settings-page--wide`, a 1080 column): its tables want the room.
-            // Storage centres itself: its Trash is the web's own page, as wide as the panel.
-            .centered(nav.page == .routing ? 1060 : nav.page == .storage ? .infinity : 860)
         }
+        // Every head on the page clears `[◧]` (and `● ● ●` when windowed) while the sidebar is collapsed.
+        .environment(\.settingsMacTitleLeading, MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: panelWidth,
+            maxColumnWidth: columnWidth,
+            horizontalPadding: 0,
+            innerLeading: SettingsMacHead<EmptyView>.innerPadding
+        ))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+    }
+
+    /// The width the page is centred at.
+    private var columnWidth: CGFloat {
+        if model.selectedSection == .runners || nav.workspaceID != nil { return 860 }
+        return nav.page == .routing ? 1060 : nav.page == .storage ? .infinity : 860
     }
 
     /// The pages of their own; the rest are sections of the one Settings form, as before.
@@ -261,10 +283,12 @@ struct SettingsMacContent: View {
 
 /// A Settings page's head (web `SettingsHeader`): its title and the line under it, and the page's action at the end.
 struct SettingsMacHead<Action: View>: View {
+    static var innerPadding: CGFloat { OrbitTokens.Space.paneGutter + 16 }
     let title: String
     let subtitle: String
     @ViewBuilder var action: Action
     @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+    @Environment(\.settingsMacTitleLeading) private var titleLeading
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -272,6 +296,7 @@ struct SettingsMacHead<Action: View>: View {
             VStack(alignment: .leading, spacing: webLineHeights ? 6 : 4) {
                 Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
+                    .padding(.leading, titleLeading)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
                         .frame(minHeight: webLineHeights ? 21 : nil, alignment: .leading)
@@ -280,16 +305,24 @@ struct SettingsMacHead<Action: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             action
         }
-        .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        // With the web's line heights (35 pt title line) a 16 pt top put the title's ink 6 pt below the web's at
-        // both window sizes; 10 pt matches it.
-        .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
+        .padding(.horizontal, Self.innerPadding)
+        .padding(.top, 8).padding(.bottom, webLineHeights ? 12 : 6)
     }
 }
 
 extension SettingsMacHead where Action == EmptyView {
     init(title: String, subtitle: String) {
         self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+private struct SettingsMacTitleLeadingKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// How far a Settings head's title moves right to clear the window's chrome while the sidebar is collapsed.
+    fileprivate var settingsMacTitleLeading: CGFloat {
+        get { self[SettingsMacTitleLeadingKey.self] }
+        set { self[SettingsMacTitleLeadingKey.self] = newValue }
     }
 }
 

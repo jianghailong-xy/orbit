@@ -2619,7 +2619,12 @@ final class AppModel {
         guard let id = currentAgentID else { return newSessionWithNoWorkspace() }
         let folder = activeComposeFolder(for: id)
         show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)
+        newSessionFocusRequests &+= 1
     }
+
+    /// Bumped by every New session (⌘N included): a draft already on screen moves nothing its
+    /// composer watches, so `NewSessionView` hands this to its box to take the caret again.
+    var newSessionFocusRequests = 0
 
     /// The open user folder for `agentID` when the Agents section is showing it (never while a
     /// project's sessions page is over the column).

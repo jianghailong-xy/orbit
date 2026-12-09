@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -125,6 +126,13 @@ func projectStartRequestBody(args map[string]interface{}) (map[string]interface{
 			body["landingCheckCommand"] = nil
 		}
 	}
+	if raw, present := args["landingPolicy"]; present && raw != nil {
+		policy, err := projectStartLandingPolicy(raw)
+		if err != nil {
+			return nil, err
+		}
+		body["landingPolicy"] = policy
+	}
 	if raw, present := args["landingCheckTimeoutSeconds"]; present {
 		if raw == nil {
 			body["landingCheckTimeoutSeconds"] = nil
@@ -137,6 +145,139 @@ func projectStartRequestBody(args map[string]interface{}) (map[string]interface{
 		}
 	}
 	return body, nil
+}
+
+// The server's bounds on a landing policy (apiserver `validateLandingPolicyInput`,
+// projects/project-landing-policy.ts, and @orbit/shared MAX_LANDING_POLICY_TEXT).
+const (
+	maxLandingPolicyText   = 16_000
+	maxLandingGuardrails   = 20
+	maxGuardrailName       = 120
+	maxGuardrailCommand    = 4_000
+	maxGuardrailWorkingDir = 256
+)
+
+var landingPolicyBranchRef = regexp.MustCompile(`^refs/heads/[^\s~^:?*[\]\\]+$`)
+
+// projectStartLandingPolicy checks the landing policy a coordinator suggests at Start the way the
+// server's `validateLandingPolicyInput` does, and returns it as the server stores it: trimmed, and
+// with only the fields the server reads. A policy with no words is refused here even though the
+// server would keep one — a blank ruler suggested to the owner is a mistake, not a choice.
+func projectStartLandingPolicy(raw interface{}) (map[string]interface{}, error) {
+	// Models routinely send an object as its JSON text, so a string holding one counts too.
+	if text, ok := raw.(string); ok {
+		var parsed map[string]interface{}
+		if json.Unmarshal([]byte(text), &parsed) != nil {
+			return nil, errors.New("landingPolicy must be an object: {policyText, authority?, hardGuardrails?, upstreamRef?}")
+		}
+		raw = parsed
+	}
+	in, ok := raw.(map[string]interface{})
+	if !ok || in == nil {
+		return nil, errors.New("landingPolicy must be an object: {policyText, authority?, hardGuardrails?, upstreamRef?}")
+	}
+	text, _ := in["policyText"].(string)
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, errors.New("landingPolicy.policyText is required: the plain-English policy that " +
+			"says what has to be verified before work lands, for the owner to review and seal at Start")
+	}
+	if len([]rune(text)) > maxLandingPolicyText {
+		return nil, fmt.Errorf("landingPolicy.policyText is at most %d characters", maxLandingPolicyText)
+	}
+	out := map[string]interface{}{"policyText": text}
+	if value, present := in["authority"]; present && value != nil {
+		authority, _ := value.(string)
+		if authority != "AUTOMATIC" && authority != "ASK_OWNER" {
+			return nil, errors.New("landingPolicy.authority must be AUTOMATIC (land when the policy " +
+				"passes) or ASK_OWNER (ask the owner before merging); leave it out for ASK_OWNER")
+		}
+		out["authority"] = authority
+	}
+	if value, present := in["upstreamRef"]; present && value != nil {
+		ref, _ := value.(string)
+		ref = strings.TrimSpace(ref)
+		if !landingPolicyBranchRef.MatchString(ref) {
+			return nil, errors.New("landingPolicy.upstreamRef must be a full branch ref such as refs/heads/main")
+		}
+		out["upstreamRef"] = ref
+	}
+	if value, present := in["hardGuardrails"]; present && value != nil {
+		guardrails, err := landingPolicyGuardrails(value)
+		if err != nil {
+			return nil, err
+		}
+		out["hardGuardrails"] = guardrails
+	}
+	return out, nil
+}
+
+// landingPolicyGuardrails checks hard guardrails as the server's `validateHardGuardrails` does.
+func landingPolicyGuardrails(raw interface{}) ([]interface{}, error) {
+	list, ok := raw.([]interface{})
+	if !ok {
+		return nil, errors.New("landingPolicy.hardGuardrails must be an array")
+	}
+	if len(list) > maxLandingGuardrails {
+		return nil, fmt.Errorf("landingPolicy.hardGuardrails may contain at most %d entries", maxLandingGuardrails)
+	}
+	out := make([]interface{}, 0, len(list))
+	for i, entry := range list {
+		item, ok := entry.(map[string]interface{})
+		if !ok || item == nil {
+			return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d] must be an object", i)
+		}
+		switch item["kind"] {
+		case "REQUIRE_GITHUB_PR":
+			out = append(out, map[string]interface{}{"kind": "REQUIRE_GITHUB_PR"})
+		case "SHELL":
+			name, _ := item["name"].(string)
+			command, _ := item["command"].(string)
+			name, command = strings.TrimSpace(name), strings.TrimSpace(command)
+			if name == "" || len([]rune(name)) > maxGuardrailName {
+				return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].name must be a non-empty string "+
+					"of at most %d characters", i, maxGuardrailName)
+			}
+			if command == "" || len([]rune(command)) > maxGuardrailCommand {
+				return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].command must be a non-empty "+
+					"string of at most %d characters", i, maxGuardrailCommand)
+			}
+			guardrail := map[string]interface{}{"kind": "SHELL", "name": name, "command": command}
+			if value, present := item["cwd"]; present && value != nil {
+				cwd, isString := value.(string)
+				cwd = strings.TrimSpace(cwd)
+				if !isString || len([]rune(cwd)) > maxGuardrailWorkingDir || strings.HasPrefix(cwd, "/") ||
+					containsDotDot(cwd) {
+					return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].cwd must be a relative path "+
+						"without '..'", i)
+				}
+				if cwd != "" {
+					guardrail["cwd"] = cwd
+				}
+			}
+			if value, present := item["expectedExitCode"]; present && value != nil {
+				code, isNumber := value.(float64)
+				if !isNumber || code != float64(int(code)) || code < 0 || code > 255 {
+					return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].expectedExitCode must be "+
+						"an integer between 0 and 255", i)
+				}
+				guardrail["expectedExitCode"] = int(code)
+			}
+			out = append(out, guardrail)
+		default:
+			return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].kind must be SHELL or REQUIRE_GITHUB_PR", i)
+		}
+	}
+	return out, nil
+}
+
+func containsDotDot(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // positiveSeconds reads a whole number of seconds a caller named: 1 or more, however many. A

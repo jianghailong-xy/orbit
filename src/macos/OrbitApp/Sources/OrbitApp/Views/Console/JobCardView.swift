@@ -220,8 +220,9 @@ struct JobCardView: View {
                     ? chip(end, fg: .secondary, bg: Color.gray.opacity(0.14))
                     : chip(end, fg: .red, bg: Color.red.opacity(0.1))
             }
-            Spacer(minLength: 0)
+            // Web `.chat-tool-row` has no spacer: the mark follows the chips, not the card's right edge.
             mark(look.phase)
+            Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { open.toggle() }

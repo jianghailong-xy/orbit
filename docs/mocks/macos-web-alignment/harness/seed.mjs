@@ -201,12 +201,44 @@ const migrate = await runSession(apiWs, build, {
   }],
 });
 
+const MARKDOWN_SAMPLE = [
+  '## 二、历史读数（月度中位数，T 行/日）',
+  '',
+  '```',
+  '2024 年均 1.060  →  2025 年均 1.513 (+42.7%)  →  2026E 2.237 (+47.8%)',
+  '近 13 个月:',
+  '25-10 1.74  11 1.87  12 2.05',
+  '26-01 2.32  02 2.04  03 2.07  04 1.95  05 2.08  06 2.00',
+  '26-07 2.05  08 2.11  09 2.19  10 2.54 (截至 10-27，峰值日 10-25 = 2.715)',
+  '```',
+  '',
+  '⚠️ 8 年序列有多次**埋点断点**（2020-05 单月 -50%、2021-08 -34%、2026-02-06 单日 -22%、2026-03-23 -11%）。因此事件量不能直接当作业务增长，这也是不能简单外推的原因。',
+  '',
+  '---',
+  '',
+  '## 三、2026 年增长拆解（关键）',
+  '',
+  '事件量 = 用户 × 人均事件：',
+  '',
+  '| 指标 | 2025-10 | 2026-10 | YoY |',
+  '| --- | --- | --- | --- |',
+  '| 用户代理（profile 日活） | 1.0404B | 1.1870B | **+14.1%** |',
+  '| 人均事件/日 | 1,672 | 2,141 | **+28.0%** |',
+  '| 合计 | 1.740T | 2.541T | **+46.1%**（与实测一致） |',
+  '',
+  '- 人均 +28% 主要来自**新增埋点**：`video_title_show` 一个事件约 2,100 亿行/日（占 8.3%，09-01 注册、10-04 到顶）。',
+  '- **但 2026 年内人均实际持平**：1 月 2,141 → 9 月 1,856 → 10 月 2,141。',
+].join('\n');
+
 const docsSession = await runSession(docsWs, laptop, {
   title: 'Write the webhooks guide',
   prompt: 'Write a guide for receiving and verifying webhooks.',
   turns: [{
     events: [
       ['assistant', { text: 'Drafted `guides/webhooks.md`: signing secret, verifying the signature, retries and idempotency keys.' }],
+      // The `markdown` page (pages.mjs EXTRA_PAGES): a fenced code block and a table with bold cells, as an owner's
+      // screenshot of a real reply showed them (the Mac cut the code block after two lines and dropped the bold).
+      ['assistant', { text: MARKDOWN_SAMPLE }],
     ],
   }],
 });

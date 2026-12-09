@@ -992,6 +992,23 @@ func TestSandboxListCLIFlagsReachPageRoute(t *testing.T) {
 	}
 }
 
+// TestSandboxListCLISummaryPrintsTheToolsPage: --summary prints the compact page sandbox_list
+// answers with by default, not the server's full rows.
+func TestSandboxListCLISummaryPrintsTheToolsPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"items":[{"id":"sbx-1","state":"STOPPED","purpose":"Run pg specs","imageDigest":"sha256:abc"}],"total":1}`)
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	var out bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "list", "--summary"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("list --summary: %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, "sbx-1") || strings.Contains(got, "sha256:abc") {
+		t.Errorf("list --summary printed %q, want the compact row without imageDigest", got)
+	}
+}
+
 // sameJSONText says whether two JSON texts hold the same value, whatever the order of their keys.
 func sameJSONText(t *testing.T, got, want string) bool {
 	t.Helper()

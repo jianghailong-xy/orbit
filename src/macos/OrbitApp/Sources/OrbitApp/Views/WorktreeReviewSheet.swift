@@ -66,12 +66,9 @@ struct WorktreeReviewSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            Divider()
-            footer(detail)
         }
         .frame(width: size.width, height: size.height)
         .background(OrbitTokens.Palette.bgBase)
-        .onExitCommand { dismiss() }
         .onAppear { openFirst(commits: commits, files: files) }
         .onChange(of: commits.map(\.sha)) { _, _ in openFirst(commits: commits, files: files) }
         .onChange(of: order) { _, order in
@@ -107,8 +104,9 @@ struct WorktreeReviewSheet: View {
         openPath = WorktreeDiff.firstViewableFile(files)
     }
 
-    // MARK: header and footer
+    // MARK: header
 
+    /// The web drawer's header: the title and branch, then its actions and the close × at the far end. No bottom bar.
     private func header(_ detail: SessionDetail?) -> some View {
         HStack(spacing: 10) {
             Text("Worktree changes").font(.headline)
@@ -116,26 +114,16 @@ struct WorktreeReviewSheet: View {
                 BranchLabelView(branch: branch).font(.orbitMono).foregroundStyle(OrbitTokens.Palette.text3)
             }
             Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func footer(_ detail: SessionDetail?) -> some View {
-        HStack(spacing: 8) {
-            Spacer()
             if let branch = branch(detail) {
-                Button { copyBranch(branch) } label: {
-                    Label(branchCopied ? "Copied" : "Copy branch", systemImage: branchCopied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(MacWebButtonStyle(kind: .bordered))
+                HeaderButton(title: branchCopied ? "Copied" : "Copy branch",
+                             systemImage: branchCopied ? "checkmark" : "doc.on.doc") { copyBranch(branch) }
+                    .help("Copy branch name")
             }
-            Button("Done") { dismiss() }
-                .buttonStyle(MacWebButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
+            CloseButton { dismiss() }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 14)
     }
 
     private func branch(_ detail: SessionDetail?) -> String? {
@@ -156,7 +144,8 @@ struct WorktreeReviewSheet: View {
     // MARK: rail
 
     private func listWidth(in total: CGFloat) -> CGFloat {
-        let wanted = dragWidth ?? (storedListWidth >= Self.listWidthMin ? storedListWidth : Self.listWidthDefault)
+        let stored = CGFloat(storedListWidth)
+        let wanted: CGFloat = dragWidth ?? (stored >= Self.listWidthMin ? stored : Self.listWidthDefault)
         return min(max(Self.listWidthMin, wanted), max(Self.listWidthMin, total - Self.paneMin))
     }
 
@@ -424,6 +413,50 @@ private struct TreeFileRowLabel: View {
         case "R": return OrbitTokens.Palette.brand
         default: return OrbitTokens.Palette.warningSolid
         }
+    }
+}
+
+/// The web drawer's header action (`.wt-diff-max-btn`): a small outlined button.
+private struct HeaderButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12))
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(OrbitTokens.Palette.borderSubtle))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// The drawer's close × (`.orbit-overlay-close`): 24 points, quiet until hovered; Esc presses it.
+private struct CloseButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                .frame(width: 24, height: 24)
+                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .onHover { hovering = $0 }
+        .help("Close")
+        .accessibilityLabel("Close")
     }
 }
 

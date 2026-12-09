@@ -383,6 +383,8 @@ struct AgentPanes: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     #endif
     let agents: AgentsModel
     let agent: Agent
@@ -972,9 +974,13 @@ struct AgentPanes: View {
     /// workspace's, and `⋯` for Rename… / Delete Folder…) and, at the right, the view menu ("Open ⌄"); a full-width
     /// New session button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
     private var macListHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let headerLeading = MacChromeLayout.headerLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen
+        )
+        return VStack(alignment: .leading, spacing: 0) {
             if let folder {
-                macFolderHead(folder)
+                macFolderHead(folder, leadingPadding: headerLeading)
             } else {
                 HStack(spacing: 8) {
                     Circle()
@@ -989,40 +995,42 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
-                .frame(height: 24)
-                .padding(.bottom, 6)
+                .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.leading, headerLeading)
+                .padding(.trailing, OrbitTokens.Space.paneGutter)
             }
-            Button {
-                if let folder {
-                    app.startComposingSession(inFolder: folder.folderID, of: agent.id)
-                } else {
-                    app.startComposingSession()
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    if let folder {
+                        app.startComposingSession(inFolder: folder.folderID, of: agent.id)
+                    } else {
+                        app.startComposingSession()
+                    }
+                } label: {
+                    Label("New session", systemImage: "plus")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                            .fill(OrbitTokens.Palette.brandTint))
+                        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Label("New session", systemImage: "plus")
-                    .font(.orbitListTitle)
-                    .foregroundStyle(OrbitTokens.Palette.brand)
-                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .fill(OrbitTokens.Palette.brandTint))
-                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help(folder != nil ? "Start a new session in \(folderTitle)" : "Start a new session with \(agent.name)")
+                // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
+                if pickedSessionIDs.isEmpty {
+                    MacSessionSearchButton { app.searchOpen = true }
+                } else {
+                    pickedBar
+                }
+                trashLine
             }
-            .buttonStyle(.plain)
-            .help(folder != nil ? "Start a new session in \(folderTitle)" : "Start a new session with \(agent.name)")
-            // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
-            if pickedSessionIDs.isEmpty {
-                MacSessionSearchButton { app.searchOpen = true }
-            } else {
-                pickedBar
-            }
-            trashLine
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.bottom, 8)
         }
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }
 
@@ -1030,7 +1038,7 @@ struct AgentPanes: View {
     /// the folder's name over the workspace's, the shared view menu, and `⋯` for Rename… / Delete Folder….
     /// Dropping a dragged session row onto a user folder's head removes it from the folder (No Folder).
     @ViewBuilder
-    private func macFolderHead(_ folder: SessionFolderAddress) -> some View {
+    private func macFolderHead(_ folder: SessionFolderAddress, leadingPadding: CGFloat) -> some View {
         let head = HStack(spacing: 4) {
             Button { app.leaveFolder(folder.folderID) } label: {
                 Image(systemName: "chevron.backward")
@@ -1044,7 +1052,7 @@ struct AgentPanes: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.leading, -6)
+            .padding(.leading, macSidebarCollapsed ? 0 : -6)
             .onHover { backHovering = $0 }
             .help("Back to \(agent.name)")
             .accessibilityLabel("Back to the workspace's sessions")
@@ -1076,7 +1084,9 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
-        .padding(.bottom, 2)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.leading, leadingPadding)
+        .padding(.trailing, OrbitTokens.Space.paneGutter)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -2285,6 +2295,10 @@ struct NewSessionView: View {
             }
             await draft.prepareDraft()
         }
+        // New session again while this draft is showing (⌘N after a click elsewhere): back into the box.
+        .onChange(of: app.newSessionFocusRequests) { _, _ in
+            if focusesComposer { draft.focusRequests &+= 1 }
+        }
         // @State keeps this ConsoleModel alive while the parent AgentsModel finishes its
         // best-effort provider/runner requests. Push those later snapshots into the draft so a
         // custom provider adopts its real default even if the draft's own request failed.
@@ -2992,7 +3006,12 @@ struct SpinnerGlyph: View {
         max(1.0, size * strokeRatio)
     }
 
+    // The web's LoadingOutlined geometry is the Mac's; iOS keeps the ¾ arc it has always drawn.
+    #if os(macOS)
     private let period: Double = 1.0    // seconds per rotation; matches web's `loadingCircle 1s linear`
+    #else
+    private let period: Double = 0.85   // seconds per rotation; the steady "normal" cadence
+    #endif
     /// One of these exists per *running* session row — and a session list, plus the drawer's Recents
     /// behind it, can show many at once. A bare `TimelineView(.animation)` redraws every one of them
     /// at the display's full rate (120Hz on ProMotion), so the cost of the list scaled with how many
@@ -3023,6 +3042,7 @@ struct SpinnerGlyph: View {
         }
     }
     private func arc(angle: Double) -> some View {
+        #if os(macOS)
         let lineWidth = Self.strokeWidth(for: size)
         return Circle()
             .inset(by: lineWidth / 2)
@@ -3030,6 +3050,13 @@ struct SpinnerGlyph: View {
             .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             .frame(width: size, height: size)
             .rotationEffect(.degrees(angle - 90))
+        #else
+        return Circle()
+            .trim(from: 0, to: 0.7)
+            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .frame(width: 13, height: 13)
+            .rotationEffect(.degrees(angle))
+        #endif
     }
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -137,6 +138,58 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		"required": []string{"kind"},
 	}
+	// One InspectionPlan step, field for field what the server's Turn 1 validator reads
+	// (validateShellStep / validateAgentStep in src/apiserver/src/projects/policy-gate.ts).
+	// Every kind needs kind, id, name and why; SHELL also needs command, AGENT_CHECK mode and instructions.
+	inspectionStepSchema := map[string]interface{}{
+		"type": "object",
+		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, fromHardGuardrail?}. " +
+			"AGENT_CHECK: {kind, id, name, why, mode, instructions, expectedEvidence?, focusPaths?}.",
+		"properties": map[string]interface{}{
+			"kind": map[string]interface{}{
+				"type":        "string",
+				"enum":        []string{"SHELL", "AGENT_CHECK"},
+				"description": "SHELL runs a deterministic command on the runner; AGENT_CHECK starts a runtime verifier session.",
+			},
+			"id":   map[string]interface{}{"type": "string", "maxLength": 120, "description": "Step ID, unique across the whole plan."},
+			"name": map[string]interface{}{"type": "string", "maxLength": 160, "description": "Short display name of the step."},
+			"why":  map[string]interface{}{"type": "string", "maxLength": 600, "description": "Why this diff needs this step."},
+			"command": map[string]interface{}{
+				"type": "string", "maxLength": 4000,
+				"description": "SHELL only, required: the shell command to run on the candidate tree.",
+			},
+			"cwd": str("SHELL only: working directory relative to the repository root (no leading / and no '..')."),
+			"expectedExitCode": map[string]interface{}{
+				"type": "integer", "minimum": 0, "maximum": 255,
+				"description": "SHELL only: the exit code that passes (default 0).",
+			},
+			"fromHardGuardrail": map[string]interface{}{
+				"type":        "boolean",
+				"description": "SHELL only: true when this step runs one of the policy's hard guardrails.",
+			},
+			"mode": map[string]interface{}{
+				"type":        "string",
+				"enum":        []string{"BROWSER_VISUAL", "SANDBOX_SMOKE", "CUSTOM"},
+				"description": "AGENT_CHECK only, required: how the verifier exercises the change.",
+			},
+			"instructions": map[string]interface{}{
+				"type": "string", "maxLength": 8000,
+				"description": "AGENT_CHECK only, required: what the verifier session must do and observe.",
+			},
+			"expectedEvidence": map[string]interface{}{
+				"type": "string", "maxLength": 1000,
+				"description": "AGENT_CHECK only: the evidence the verifier must upload (screenshots, transcripts).",
+			},
+			"focusPaths": map[string]interface{}{
+				"type":        "array",
+				"description": "AGENT_CHECK only: repository paths the verifier should focus on.",
+				"items":       map[string]interface{}{"type": "string"},
+			},
+			"reusedStepId":           str("Optional: the earlier step whose receipt this step reuses on a retried candidate."),
+			"originalReceiptBaseSha": str("Optional, with reusedStepId: the 40-hex base SHA of the reused receipt."),
+		},
+		"required": []string{"kind", "id", "name", "why"},
+	}
 	return []map[string]interface{}{
 		{
 			"name": landingPolicyProposeChangeTool,
@@ -195,6 +248,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema": obj(map[string]interface{}{
 				"projectId":   str("The project whose landings to read."),
 				"candidateId": str("Optional candidate ID to read one candidate in detail."),
+				"state":       str("Optional candidate state to filter by, such as AWAITING_OWNER or LANDED."),
 			}, "projectId"),
 		},
 		{
@@ -238,7 +292,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 							"stageIndex": map[string]interface{}{"type": "integer", "minimum": 0},
 							"steps": map[string]interface{}{
 								"type":  "array",
-								"items": map[string]interface{}{"type": "object"},
+								"items": inspectionStepSchema,
 							},
 						},
 						"required": []string{"stageIndex", "steps"},
@@ -355,8 +409,7 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 		if projectID == "" {
 			return toolResult("projectId is required", true), true
 		}
-		candidateID := getString(args, "candidateId")
-		raw, err := s.t.getProjectLandings(s.sessionID, projectID, candidateID)
+		raw, err := s.t.getProjectLandings(s.sessionID, projectID, getString(args, "candidateId"), getString(args, "state"))
 		if err != nil {
 			return toolResult("project_landing_get failed: "+err.Error(), true), true
 		}
@@ -464,17 +517,13 @@ func (t *Transport) submitLandingCandidate(sessionID, projectID string, body map
 	return out, err
 }
 
-func (t *Transport) getProjectLandings(sessionID, projectID, candidateID string) (json.RawMessage, error) {
+// getProjectLandings reads GET /runner/projects/:id/landings. The candidate and the state are query
+// parameters: the server has no GET route under /landings/:candidateId.
+func (t *Transport) getProjectLandings(sessionID, projectID, candidateID, state string) (json.RawMessage, error) {
 	if err := validatePathSegmentID(projectID); err != nil {
 		return nil, err
 	}
-	path := "/runner/projects/" + url.PathEscape(projectID) + "/landings"
-	if candidateID != "" {
-		if err := validatePathSegmentID(candidateID); err != nil {
-			return nil, err
-		}
-		path += "/" + url.PathEscape(candidateID)
-	}
+	path := "/runner/projects/" + url.PathEscape(projectID) + "/landings" + landingsQuery(candidateID, state)
 	var out json.RawMessage
 	err := t.doHeaders(nil, "GET", path, nil, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
@@ -520,4 +569,48 @@ func (t *Transport) verifierReportStepResult(sessionID, projectID, candidateID, 
 	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/steps/"+url.PathEscape(stepID)+"/verifier-result",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
+}
+
+// landingsQuery is the ?candidateId=&state= suffix both landings doors take.
+func landingsQuery(candidateID, state string) string {
+	query := url.Values{}
+	if candidateID != "" {
+		query.Set("candidateId", candidateID)
+	}
+	if state != "" {
+		query.Set("state", state)
+	}
+	if encoded := query.Encode(); encoded != "" {
+		return "?" + encoded
+	}
+	return ""
+}
+
+// getProjectLandingPolicy reads the policy as a session reads it: the landingPolicy summary
+// project_get serves (GET /runner/projects/:id), or null when the project has none.
+func (t *Transport) getProjectLandingPolicy(id string) (json.RawMessage, error) {
+	raw, err := t.getProject(id)
+	if err != nil {
+		return nil, err
+	}
+	var project struct {
+		LandingPolicy json.RawMessage `json:"landingPolicy"`
+	}
+	if err := json.Unmarshal(raw, &project); err != nil {
+		return nil, err
+	}
+	if len(project.LandingPolicy) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return project.LandingPolicy, nil
+}
+
+// The person's doors: GET /projects/:id/landing-policy, the full policy view, and
+// GET /projects/:id/landings. Neither needs a session; the session id is ignored.
+func (u *userTransport) getProjectLandingPolicy(id string) (json.RawMessage, error) {
+	return u.at(http.MethodGet, "/projects", id, "/landing-policy", nil)
+}
+
+func (u *userTransport) getProjectLandings(_, id, candidateID, state string) (json.RawMessage, error) {
+	return u.at(http.MethodGet, "/projects", id, "/landings"+landingsQuery(candidateID, state), nil)
 }
