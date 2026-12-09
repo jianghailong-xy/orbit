@@ -703,88 +703,90 @@ struct MacImagePreviewSheet: View {
     }
 
     var body: some View {
-        // The bar floats over the image, as the web lightbox's controls do, so the image has the whole
-        // sheet; a scrim behind it keeps Done and the zoom controls readable over a light image.
-        ZStack(alignment: .top) {
-            ZStack {
-                if let current {
-                    pageContent(current)
-                }
-
-                if images.count > 1 {
-                    HStack {
-                        arrow("chevron.left", key: .leftArrow, to: index - 1)
-                        Spacer(minLength: 0)
-                        arrow("chevron.right", key: .rightArrow, to: index + 1)
-                    }
-                    .padding(.horizontal, 12)
-                }
+        // Laid out as the web lightbox is: the image has the whole sheet, a close button sits in the
+        // top-right corner, the page arrows at the sides, and under the image a bar with the position,
+        // the title, and the zoom controls.
+        ZStack {
+            if let current {
+                pageContent(current)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
 
-            topBar
-                .background(
-                    LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .allowsHitTesting(false)
-                )
+            if images.count > 1 {
+                HStack {
+                    arrow("chevron.left", key: .leftArrow, to: index - 1)
+                    Spacer(minLength: 0)
+                    arrow("chevron.right", key: .rightArrow, to: index + 1)
+                }
+                .padding(.horizontal, 12)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(alignment: .topTrailing) { closeButton.padding(12) }
+        .overlay(alignment: .bottom) { footer.padding(.bottom, 24) }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .modifier(FillParentWindowSizing())
         .onChange(of: index) { _, _ in resetZoom() }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 12) {
-            Button("Done") { dismiss() }
-                .buttonStyle(.plain)
-                .font(.orbitProse)
-                .foregroundStyle(Color.accentColor)
-                .keyboardShortcut(.cancelAction)
+    private var closeButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.orbitHeading(3)).foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .controlDisc(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .help("Close")
+        .accessibilityLabel("Close")
+    }
 
-            Spacer(minLength: 0)
-
-            if let title = current?.title, !title.isEmpty {
-                Text(title)
-                    .font(.orbitProse.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+    /// The web's footer: the position and the title above a pill of zoom controls.
+    private var footer: some View {
+        VStack(spacing: 8) {
+            if images.count > 1 || current?.title?.isEmpty == false {
+                HStack(spacing: 8) {
+                    if images.count > 1 {
+                        Text("\(index + 1) / \(images.count)").monospacedDigit()
+                    }
+                    if let title = current?.title, !title.isEmpty {
+                        Text(title).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                .font(.orbitLabel)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .controlDisc(Capsule())
             }
 
-            Spacer(minLength: 0)
-
-            HStack(spacing: 8) {
-                if currentImage != nil {
+            if currentImage != nil {
+                HStack(spacing: 4) {
                     zoomButton("minus.magnifyingglass", label: "Zoom out", key: "-", disabled: !zoomed) {
                         stepZoom(by: 1 / 1.5)
                     }
-                    if zoomed {
-                        Button("\(Int(round(liveScale * 100)))%") {
-                            withAnimation(.easeOut(duration: 0.2)) { resetZoom() }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.orbitLabel).monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.85))
-                        .keyboardShortcut("0", modifiers: .command)
-                        .help("Reset zoom")
+                    Button("\(Int(round(liveScale * 100)))%") {
+                        withAnimation(.easeOut(duration: 0.2)) { resetZoom() }
                     }
+                    .buttonStyle(.plain)
+                    .font(.orbitLabel).monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(minWidth: 44)
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(!zoomed)
+                    .help("Reset zoom")
                     zoomButton("plus.magnifyingglass", label: "Zoom in", key: "=", disabled: scale >= Self.maxScale) {
                         stepZoom(by: 1.5)
                     }
                 }
-                if images.count > 1 {
-                    Text("\(index + 1) / \(images.count)")
-                        .font(.orbitLabel).monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.leading, 4)
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .controlDisc(Capsule())
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 64)
     }
 
     @ViewBuilder
@@ -873,9 +875,7 @@ struct MacImagePreviewSheet: View {
             Image(systemName: symbol)
                 .font(.orbitHeading(2)).foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                // Dark with a light rim, so the arrow reads over a light image as well as a dark one.
-                .background(.black.opacity(0.55), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                .controlDisc(Circle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(key, modifiers: [])
@@ -914,6 +914,15 @@ struct MacImagePreviewSheet: View {
         scale = 1
         pan = .zero
         panLive = .zero
+    }
+}
+
+private extension View {
+    /// The preview's controls sit on the image: dark with a light rim, so they read over a light image
+    /// as well as a dark one.
+    func controlDisc<S: InsettableShape>(_ shape: S) -> some View {
+        background(.black.opacity(0.55), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.25), lineWidth: 1))
     }
 }
 

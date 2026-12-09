@@ -56,8 +56,11 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains(".presentationSizing(.fitted)"), "macOS 15 opens the sheet at its ideal size")
         XCTAssertTrue(sheet.contains("?.contentLayoutRect.size ?? .zero"),
                       "the preview takes the window's whole content area, edge to edge")
-        XCTAssertTrue(sheet.contains("ZStack(alignment: .top) {"), "the top bar floats over the image")
-        XCTAssertFalse(sheet.contains("VStack(spacing: 0) {\n            topBar"), "the top bar no longer takes its own row")
+        XCTAssertTrue(sheet.contains(".overlay(alignment: .topTrailing) { closeButton"),
+                      "the close button sits in the top-right corner, as on the web")
+        XCTAssertTrue(sheet.contains(".overlay(alignment: .bottom) { footer"),
+                      "the position and zoom controls sit in a bar under the image, as on the web")
+        XCTAssertFalse(sheet.contains("topBar"), "no bar across the top of the image")
     }
 
     func testComposerAttachmentsUseFullResAndPlaceRemoveButtonAbovePreviewTap() throws {
