@@ -2903,8 +2903,9 @@ public final class APIClient: @unchecked Sendable {
     }
 
     /// The person's first words: opens the change conversation, or says them in the one another device opened.
-    public func openScheduleChange(_ id: String, text: String) async throws -> ScheduleChangeAnswer {
-        try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text))
+    public func openScheduleChange(_ id: String, text: String,
+                                   picks: ScheduleChangeBody.Picks = .init()) async throws -> ScheduleChangeAnswer {
+        try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text, picks: picks))
     }
 
     /// The Scheduled page's chat (docs/scheduled-chat-design.md §3, §4.1): the account's open one, and Orbit's opening

@@ -170,6 +170,9 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         // 02 ①: tomorrow's row of the same schedule.
         try click(app, group: .tomorrow, title: "Engine version bump")
         try shoot(app, "2-tomorrow-schedule-row")
+        // 02 ①: Schedule › swaps the column for the schedule's detail.
+        app.scheduled?.inspectedAsSchedule = true
+        try shoot(app, "3-schedule-detail")
         print("Shots written to \(dir.path); requests: \(server?.requests ?? [])")
     }
 }

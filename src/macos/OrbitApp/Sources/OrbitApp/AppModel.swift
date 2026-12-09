@@ -2195,8 +2195,9 @@ final class AppModel {
         // panel moves, and as the Wiki comes and goes).
         let id = focusedConsoleSessionID ?? (selectedSection == .wiki ? wikiChat?.focusedSessionID
             : selectedSection == .drive ? driveChat?.focusedSessionID : nil)
-            // The Scheduled page's chat streams the same way while it is open on Scheduled.
-            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID : nil)
+            // The Scheduled page's chat streams the same way while it is open on Scheduled, and else the session its
+            // right-hand column draws (a run's, or a schedule's change conversation).
+            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduled?.columnSessionID : nil)
         // Every focused console needs an exact-detail fallback, not only cold deep links. If an
         // Open row is filed or purged on another client, the next list refresh removes it; retaining
         // this last loaded snapshot makes `needsExactRefresh` detect that absence and GET the new

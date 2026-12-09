@@ -1064,7 +1064,7 @@ private struct WikiChatEndedLine: View {
 
 /// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
 /// attachment images, the tasks the session made, and the approval sheet its cards open.
-private struct WikiChatConversation: View {
+struct WikiChatConversation: View {
     let console: ConsoleModel
     let registry: ConsoleRegistry?
     @State private var approvalReview: ApprovalReviewTarget?
