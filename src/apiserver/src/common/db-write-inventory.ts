@@ -4179,6 +4179,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // the queue makes sure the row exists (the INSERT alone). The table has no foreign key and no trigger.
   { at: 'managed-runners/sandbox-queue.ts#sandboxQueuePassDue', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/sandbox-queue.ts#sandboxQueueJoined', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/sandbox-queue.ts#sandboxQueueWakeAfterPodRelease', under: 'managed-runners/sandbox-readiness.ts#canary (autocommit one-row UPDATE bringing retryAt forward to now + 3 s on an idle queue row after a canary Pod is deleted)' },
   // The exec relay (docs/sandbox-design.md §8, task T13): an attachment is taken in the account's unit, so the cap of 8
   // is read and taken by one apiserver at a time: the sandbox read, the live attachments summed, then one INSERT of a
   // command's row (its FKs take the sandbox and session FOR KEY SHARE) or one UPDATE of the command's row by id, then

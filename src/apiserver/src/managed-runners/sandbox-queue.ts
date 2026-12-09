@@ -150,6 +150,28 @@ export async function sandboxQueueJoined(tx: Prisma.TransactionClient, deploymen
   await tx.managedSandboxQueue.createMany({ data: [{ deploymentId, retryAt: new Date(at.getTime() + SANDBOX_QUEUE_PASS_EVERY_MS) }], skipDuplicates: true });
 }
 
+/**
+ * A canary Pod that held namespace quota finished outside a queue pass: bring an existing queue row's `retryAt`
+ * forward to `at` + 3 s so sandboxes queued while the canary ran do not wait up to 30 s for the periodic pass.
+ * Creates no row when nothing has queued, and leaves an active pass lease's schedule alone.
+ */
+export async function sandboxQueueWakeAfterPodRelease(
+  db: Pick<Prisma.TransactionClient, 'managedSandboxQueue'>,
+  deploymentId: string,
+  at: Date,
+  afterMs = SANDBOX_QUEUE_RELEASE_RETRY_MS,
+): Promise<void> {
+  const retryAt = new Date(at.getTime() + afterMs);
+  await db.managedSandboxQueue.updateMany({
+    where: {
+      deploymentId,
+      retryAt: { gt: retryAt },
+      OR: [{ passLeaseUntil: null }, { passLeaseUntil: { lte: at } }],
+    },
+    data: { retryAt },
+  });
+}
+
 // ---- words (§16.5): English, with no figure of the quota and no time the waiting stops ------------------------------------------
 
 export const SANDBOX_QUEUE_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
