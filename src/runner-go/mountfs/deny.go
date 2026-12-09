@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -329,18 +330,25 @@ func holdsDenied(canon []string, computed [][]string) bool {
 
 // ---- the computed denied paths (§3.4, §6.7.7) ----
 
+// gitCheckEvery is how long the computed denied paths stand before current() stats the
+// configuration files again (fuse-optimization plan A4c, accepted by the owner on 2026-12-09):
+// a configuration change that denies a path governs mutations from at most this long after it.
+const gitCheckEvery = 50 * time.Millisecond
+
 // gitConfig reads the effective git configuration of the worktree and derives the denied paths it
 // names. Before every mutating request the file server asks current(), which stats the files that
-// answered and reads again when one changed: there is no watcher and no window.
+// answered, at most once per gitCheckEvery, and reads again when one changed: there is no watcher.
 type gitConfig struct {
 	root        string                 // the worktree's root
 	home        string                 // for "~/"
 	list        func() ([]byte, error) // `git config --list --show-origin -z`, in the worktree
 	head        string                 // the repository's HEAD, on which includeIf "onbranch:" depends
 	configFiles []string               // include configured paths even while they have no entries
+	now         func() time.Time
 
 	mu       sync.Mutex
 	loaded   bool
+	checked  time.Time // when the signatures were last found unchanged, or taken for a read
 	watched  map[string]fileSig
 	computed [][]string
 }
@@ -369,7 +377,11 @@ func (a fileSig) same(b fileSig) bool {
 func (g *gitConfig) current() ([][]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	now := g.now()
 	if g.loaded {
+		if d := now.Sub(g.checked); d >= 0 && d < gitCheckEvery {
+			return g.computed, nil
+		}
 		changed := false
 		for name, sig := range g.watched {
 			if !sigOf(name).same(sig) {
@@ -378,6 +390,7 @@ func (g *gitConfig) current() ([][]string, error) {
 			}
 		}
 		if !changed {
+			g.checked = now
 			return g.computed, nil
 		}
 	}
@@ -458,7 +471,7 @@ func (g *gitConfig) current() ([][]string, error) {
 			}
 		}
 	}
-	g.watched, g.computed, g.loaded = watched, computed, true
+	g.watched, g.computed, g.loaded, g.checked = watched, computed, true, now
 	return computed, nil
 }
 

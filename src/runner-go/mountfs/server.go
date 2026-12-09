@@ -315,7 +315,7 @@ func newGitConfig(root string, env []string) *gitConfig {
 		cmd.Env = env
 		return cmd.Output()
 	}
-	g := &gitConfig{root: root, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
+	g := &gitConfig{root: root, now: time.Now, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
 	for _, kv := range env {
 		key, value, _ := strings.Cut(kv, "=")
 		switch key {
