@@ -26,7 +26,7 @@ import (
 // The supervisor's tests run it against fakes of its helpers: this test binary, linked as qemu-system-x86_64,
 // qemu-img, passt and swtpm. The fake QEMU speaks QMP and serves the real agent package on the agent socket, with the
 // guest's answers set by fake.json in the scratch directory. SIGUSR1 makes it report a guest panic, and SIGUSR2
-// makes its agent go silent.
+// makes its agent go silent. system_powerdown powers it off.
 
 type fakeConfig struct {
 	Profile      string  `json:"profile"`
@@ -37,6 +37,7 @@ type fakeConfig struct {
 	Breach       bool    `json:"breach"`
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
+	Path         string  `json:"path"` // put before the guest's PATH: the bake tests' powershell.exe
 }
 
 func TestMain(m *testing.M) {
@@ -44,8 +45,13 @@ func TestMain(m *testing.M) {
 	case "qemu-system-x86_64":
 		os.Exit(fakeQEMU(os.Args[1:]))
 	case "qemu-img":
+		// create … PATH [SIZE] and convert … SRC DST: the file it makes is the last path.
 		args := os.Args[1:]
-		f, err := os.OpenFile(args[len(args)-1], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		out := args[len(args)-1]
+		if !strings.Contains(out, "/") {
+			out = args[len(args)-2]
+		}
+		f, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			os.Exit(1)
 		}
@@ -148,6 +154,9 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 	if err != nil || cfg.NoAgent {
 		return
 	}
+	if cfg.Path != "" {
+		_ = os.Setenv("PATH", cfg.Path+":"+os.Getenv("PATH"))
+	}
 	a := agent.New(cfg.Profile, "test", filepath.Join(cfg.Root, "exec"))
 	a.Root = cfg.Root
 	a.SetTime = func(time.Time) error { return nil }
@@ -224,7 +233,7 @@ func fakeQMP(l net.Listener, cfg fakeConfig, panics <-chan os.Signal) {
 			_ = os.WriteFile(cmd.Arguments["filename"].(string), b.Bytes(), 0o600)
 		case "migrate":
 			_ = os.WriteFile(strings.TrimPrefix(cmd.Arguments["uri"].(string), "file:"), []byte("state"), 0o600)
-		case "quit":
+		case "quit", "system_powerdown":
 			send(map[string]any{"return": ret, "id": cmd.ID})
 			os.Exit(0)
 		}

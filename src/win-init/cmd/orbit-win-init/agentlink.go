@@ -151,14 +151,17 @@ func (l *agentLink) close() {
 	_ = l.rw.Close()
 }
 
-// greet sends PID 1's hello every second until the agent's: a restored agent answers it, and a freshly booted one
-// sends its own when it opens the port.
-func (l *agentLink) greet(ctx context.Context, profile string) (wire.Hello, error) {
+// greet waits for the agent's hello. A restored agent answers PID 1's, which greet sends every second when send is
+// set; a freshly booted one sends its own when it opens the port, so a cold boot waits without sending (a guest with
+// its port closed takes nothing, and the hellos would wait in QEMU's socket for it).
+func (l *agentLink) greet(ctx context.Context, profile string, send bool) (wire.Hello, error) {
 	t := time.NewTicker(helloEvery)
 	defer t.Stop()
 	for {
-		if err := l.mc.SendControl(wire.Agent{Hello: &wire.Hello{Proto: wire.Proto, Profile: profile, Session: l.session}}); err != nil {
-			return wire.Hello{}, err
+		if send {
+			if err := l.mc.SendControl(wire.Agent{Hello: &wire.Hello{Proto: wire.Proto, Profile: profile, Session: l.session}}); err != nil {
+				return wire.Hello{}, err
+			}
 		}
 		select {
 		case h := <-l.hello:

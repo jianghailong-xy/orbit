@@ -112,7 +112,7 @@ func start(t *testing.T, cfg fakeConfig, tweak func(*supervisor)) *harness {
 	if err := os.WriteFile(filepath.Join(p.scratch, "fake.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	img := image{Profile: cfg.Profile, Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4", BakedFreeBytes: bakedFree}
+	img := image{Profile: cfg.Profile, Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4", CPUs: 4, MemoryMiB: 6144, BakedFreeBytes: bakedFree}
 	set := settings{bootLimit: 10 * time.Second, network: probe.Network{
 		Targets:   []netip.AddrPort{netip.MustParseAddrPort("10.66.0.3:6443")},
 		DNS:       netip.MustParseAddrPort("10.43.0.10:53"),
@@ -675,10 +675,10 @@ func TestTermination(t *testing.T) {
 
 func TestArgv(t *testing.T) {
 	p := paths{base: "/opt/orbit/base", scratch: "/scratch"}
-	img := image{Profile: "win11-dev", Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4"}
+	img := image{Profile: "win11-dev", Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4", CPUs: 4, MemoryMiB: 6144}
 	win11 := strings.Join(qemuArgs(machineSpec{img: img, prof: profiles["win11-dev"], p: p, disk: p.overlay(), vars: p.vars(), incoming: true}), " ")
 	for _, want := range []string{
-		"-machine pc-q35-10.0,accel=kvm,smm=on", "-cpu Skylake-Client-v4,hv_relaxed,", "-display none -vnc none -monitor none",
+		"-machine pc-q35-10.0,accel=kvm,smm=on", "-cpu Skylake-Client-v4,hv_relaxed,", "-smp 4 -m 6144", "-display none -vnc none -monitor none",
 		"-incoming defer", "-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
 		"name=org.orbit.agent.0", "path=/scratch/run/agent.sock", "file=/scratch/disk.qcow2,", "romfile=,",
 		"OVMF_CODE_4M.secboot.fd", "file=/scratch/vars.fd", "tpm-crb", "property=secure,value=on", "-nodefaults",
@@ -725,9 +725,10 @@ func TestSettingsAndImage(t *testing.T) {
 	dir := t.TempDir()
 	p := paths{base: dir}
 	for raw, ok := range map[string]bool{
-		`{"profile":"win2025-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","bakedFreeBytes":1}`: true,
-		`{"profile":"win10","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","bakedFreeBytes":1}`:       false,
-		`{"profile":"win11-dev","machine":"","cpu":"Skylake-Client-v4","bakedFreeBytes":1}`:              false,
+		`{"profile":"win2025-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`: true,
+		`{"profile":"win2025-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"bakedFreeBytes":1}`:                  false,
+		`{"profile":"win10","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:       false,
+		`{"profile":"win11-dev","machine":"","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:              false,
 		`{"profile":"win11-dev"`: false,
 	} {
 		_ = os.WriteFile(p.imageConfig(), []byte(raw), 0o600)
@@ -790,7 +791,7 @@ func TestAgentLinkRules(t *testing.T) {
 			guest.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: hello}))
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if _, err := l.greet(ctx, "win2025-dev"); err != nil {
+			if _, err := l.greet(ctx, "win2025-dev", true); err != nil {
 				t.Fatal(err)
 			}
 			c.send(guest)

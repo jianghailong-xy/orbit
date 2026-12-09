@@ -1,0 +1,195 @@
+//go:build linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// bakeHarness is a bake against the fakes: a work directory, install media, and a guest whose powershell.exe is a
+// script answering the bake's three commands. Files in the guest's root change its answers: provision-fails and
+// encrypted.
+type bakeHarness struct {
+	b    *baker
+	work string
+	root string
+	out  *syncBuffer
+}
+
+func newBakeHarness(t *testing.T, profileName string, evalDays float64) *bakeHarness {
+	r := setup(t)
+	work, iso, root, bin := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "c", "work"), 0o700); err != nil { // C:\work, where commands start
+		t.Fatal(err)
+	}
+	shell := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+*orbit-provision.ps1*)
+	echo "provisioning"
+	[ -e %[1]s/provision-fails ] && exit 3
+	exit 0 ;;
+*toolchain.json*)
+	printf '{"go":"go1.26.11"}' ;;
+*Win32_EncryptableVolume*)
+	[ -e %[1]s/encrypted ] && { echo "C: is not fully decrypted"; exit 1; }
+	echo "C: is fully decrypted." ;;
+*)
+	exit 9 ;;
+esac
+`, root)
+	if err := os.WriteFile(filepath.Join(bin, "powershell.exe"), []byte(shell), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fakeConfig{Profile: profileName, Root: root, EvalDays: evalDays, FreeBytes: 12 << 30, SecureBootOK: true, Path: bin}
+	raw, _ := json.Marshal(cfg)
+	vars := filepath.Join(t.TempDir(), "OVMF_VARS.fd")
+	for path, body := range map[string]string{filepath.Join(work, "fake.json"): string(raw), vars: "vars",
+		filepath.Join(iso, profileName+".iso"): "", filepath.Join(iso, "virtio-win.iso"): "", filepath.Join(work, "cfg.iso"): ""} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prof := profiles[profileName]
+	prof.ovmfVars = vars
+	out := &syncBuffer{}
+	b := &baker{img: image{Profile: profileName, Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4", CPUs: guestCPUs, MemoryMiB: guestMemoryMiB},
+		prof: prof, p: paths{base: filepath.Join(work, "base"), scratch: work}, iso: iso, r: r,
+		log: log.New(testWriter{t}, "bake: ", 0), out: out}
+	return &bakeHarness{b: b, work: work, root: root, out: out}
+}
+
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimRight(string(p), "\n"))
+	return len(p), nil
+}
+
+func bakeContext(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func TestBake(t *testing.T) {
+	h := newBakeHarness(t, "win11-dev", 85)
+	ctx := bakeContext(t)
+	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "no provisioned disk") {
+		t.Fatalf("a capture before the install: %v", err)
+	}
+	if err := h.b.install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"disk.qcow2", "vars.fd", "run/tpm", "toolchain.json"} {
+		if !exists(filepath.Join(h.work, f)) {
+			t.Errorf("the install left no %s", f)
+		}
+	}
+	if !strings.Contains(h.out.String(), "provisioning") {
+		t.Errorf("the provisioning's output did not reach stdout: %q", h.out.String())
+	}
+	// A second install finds Windows on the disk and only provisions again.
+	if err := os.WriteFile(filepath.Join(h.work, "vars.fd"), []byte("written by the guest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.work, "vars.fd")); string(b) != "written by the guest" {
+		t.Errorf("a second install replaced the UEFI variables: %q", b)
+	}
+
+	if err := h.b.capture(ctx); err != nil {
+		t.Fatal(err)
+	}
+	img, prof, err := readImage(h.b.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !prof.secureBoot || img.Profile != "win11-dev" || img.Machine != "pc-q35-10.0" || img.CPU != "Skylake-Client-v4" ||
+		img.CPUs != 4 || img.MemoryMiB != 6144 || img.BakedFreeBytes != 12<<30 || img.AgentVersion != "test" || img.CapturedAt == "" {
+		t.Errorf("vm.json: %+v", img)
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.b.p.base, "toolchain.json")); string(b) != `{"go":"go1.26.11"}` {
+		t.Errorf("toolchain.json: %q", b)
+	}
+	for _, f := range []string{"disk.qcow2", "clean.state", "vars.fd", "tpm", "toolchain.json", "vm.json"} {
+		fi, err := os.Stat(filepath.Join(h.b.p.base, f))
+		if err != nil {
+			t.Errorf("base/%s: %v", f, err)
+			continue
+		}
+		if want := os.FileMode(0o644); fi.IsDir() && fi.Mode().Perm() != 0o755 || !fi.IsDir() && fi.Mode().Perm() != want {
+			t.Errorf("base/%s has mode %v", f, fi.Mode())
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.b.p.base, "vars.fd")); string(b) != "written by the guest" {
+		t.Errorf("base/vars.fd is not the captured machine's: %q", b)
+	}
+}
+
+func TestBakeRefusals(t *testing.T) {
+	h := newBakeHarness(t, "win2025-dev", 170)
+	ctx := bakeContext(t)
+	if err := os.WriteFile(filepath.Join(h.root, "provision-fails"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.install(ctx); err == nil || !strings.Contains(err.Error(), "provisioning exited with code 3") {
+		t.Fatalf("a failed provisioning: %v", err)
+	}
+	if exists(filepath.Join(h.work, "toolchain.json")) {
+		t.Error("a failed provisioning recorded a toolchain")
+	}
+	if err := os.Remove(filepath.Join(h.root, "provision-fails")); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.root, "encrypted"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "decrypted") {
+		t.Fatalf("an encrypted C: was captured: %v", err)
+	}
+	if err := os.Remove(filepath.Join(h.root, "encrypted")); err != nil {
+		t.Fatal(err)
+	}
+
+	expired := newBakeHarness(t, "win2025-dev", 9.5)
+	if err := expired.b.install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := expired.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "was it activated") {
+		t.Fatalf("an unactivated evaluation was captured: %v", err)
+	}
+	if exists(expired.b.p.imageConfig()) {
+		t.Error("a refused capture wrote vm.json")
+	}
+}
+
+func TestCdrom(t *testing.T) {
+	got := strings.Join(cdrom(cdrom(nil, 0, "/iso/win11-dev.iso", true), 1, "/iso/virtio-win.iso", false), " ")
+	want := "-drive file=/iso/win11-dev.iso,if=none,id=cd0,media=cdrom,readonly=on -device ide-cd,drive=cd0,bus=ide.0,bootindex=1 " +
+		"-drive file=/iso/virtio-win.iso,if=none,id=cd1,media=cdrom,readonly=on -device ide-cd,drive=cd1,bus=ide.1"
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	var b bytes.Buffer
+	c := &capped{w: &b, n: 4}
+	if _, err := c.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("de")); err == nil {
+		t.Error("capped took more than its limit")
+	}
+}
