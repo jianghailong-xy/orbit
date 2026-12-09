@@ -88,12 +88,14 @@ struct OwnerRequestCard: View {
     @Environment(\.opensPagesOverConsole) private var overConsole
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
 
-    init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil) {
+    /// `keyDrafts` starts a multi-key card part-filled: the shots draw the board's states with it.
+    init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil,
+         keyDrafts: [OwnerRequests.SecretDraft]? = nil) {
         self.model = model
         self.source = request
         self.onChat = onChat
         _draft = State(initialValue: OwnerRequests.SecretDraft(spec: request.secretSpec))
-        _keyDrafts = State(initialValue: (OwnerRequests.multiSecretKeys(request) ?? []).map {
+        _keyDrafts = State(initialValue: keyDrafts ?? (OwnerRequests.multiSecretKeys(request) ?? []).map {
             OwnerRequests.SecretDraft(name: $0.name)
         })
         _chosen = State(initialValue: request.recommendedOption)
