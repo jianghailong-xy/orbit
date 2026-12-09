@@ -40,7 +40,8 @@ const ctlUsage = `usage:
   init ctl df
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
-  init ctl unmount [ID]`
+  init ctl unmount [ID]
+  init ctl mount-stats     (the mount daemon's latency totals, as JSON)`
 
 func ctlMain(args []string) int {
 	if len(args) == 0 {
@@ -60,6 +61,8 @@ func ctlMain(args []string) int {
 			return exitRefused
 		}
 		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
+	case op == "mount-stats" && len(args) == 0:
+		return ctlMountStats(volRoot, os.Stdout, os.Stderr)
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:
