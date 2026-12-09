@@ -383,7 +383,7 @@ describe('the mode a session is actually running in (docs/mocks/permission-mode-
       '⛉ Mode set back to Auto by the runner — Claude had started in Default',
       'Ran it against',
       '⛉ Mode set to Plan by you, on the web',
-      '⛉ Mode set to Accept Edits by you, on iOS',
+      '⛉ Mode set to Accept Edits by you, on iPhone',
       '⛉ Mode set to Auto by you, on Android',
       'Good. Now drop',
       'Dropped it. Nothing',
