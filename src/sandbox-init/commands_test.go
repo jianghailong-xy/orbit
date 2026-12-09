@@ -25,6 +25,24 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "__mount-launch", "__mountd":
+			if os.Args[1] == "__mountd" {
+				if err := secureMountDaemon(); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				if dir := os.Getenv("ORBIT_TEST_MOUNT_PROBE"); dir != "" {
+					if err := unix.Mount("none", dir, "tmpfs", 0, ""); err != unix.EPERM {
+						if err == nil {
+							_ = unix.Unmount(dir, unix.MNT_DETACH)
+						}
+						fmt.Fprintln(os.Stderr, "daemon mount probe:", err)
+						os.Exit(1)
+					}
+				}
+			}
+			main()
+			os.Exit(0)
 		case execHelperArg:
 			os.Exit(execHelperMain(os.Args[2:]))
 		case tarInArg, tarOutArg:

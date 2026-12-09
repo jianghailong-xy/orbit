@@ -141,7 +141,7 @@ final class FileHandoffWiringTests: XCTestCase {
     func testEverySurfaceSaysSoWhenAFileIsOnlyShown() throws {
         let surfaces = [
             "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift": 2,
-            "src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift": 2,
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift": 3,
             "src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeFilePreview.swift": 1,
         ]
         for (path, count) in surfaces {

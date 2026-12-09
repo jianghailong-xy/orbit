@@ -59,9 +59,236 @@ struct ProviderMark: View {
     }
 }
 
-/// Engine picker opened from the new-session hero — which CLI runs this session, as opposed to the
-/// agent switcher (where it runs). One row per engine, by its CLI's name (board iOS 4 ①), landing on
-/// the credential of it the draft would spend (`SessionProviderChoices.engines`), which it does not
+/// Adaptive presentation for the new-session engine picker: macOS and regular-width iPad layouts
+/// open a compact, content-sized anchored `.popover` directly below the hero (web parity with
+/// `NewSessionProviderHero`), while compact iOS layouts present a fitted bottom `.sheet`.
+struct EnginePickerPresentation: ViewModifier {
+    @Binding var isPresented: Bool
+    let engines: [EngineChoice]
+    let current: EngineChoice
+    let agentName: String
+    let onSelect: (_ engine: String, _ provider: String) -> Void
+    var onFixRunner: ((String) -> Void)?
+    var onConnectProvider: (() -> Void)?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            EngineSwitchPopover(
+                engines: engines, current: current,
+                onSelect: onSelect, onFixRunner: onFixRunner,
+                onConnectProvider: onConnectProvider)
+        }
+        #else
+        if horizontalSizeClass == .regular {
+            content.popover(isPresented: $isPresented, arrowEdge: .bottom) {
+                EngineSwitchPopover(
+                    engines: engines, current: current,
+                    onSelect: onSelect, onFixRunner: onFixRunner,
+                    onConnectProvider: onConnectProvider)
+            }
+        } else {
+            content.sheet(isPresented: $isPresented) {
+                EngineSwitchSheet(
+                    engines: engines, current: current, agentName: agentName,
+                    onSelect: onSelect, onFixRunner: onFixRunner,
+                    onConnectProvider: onConnectProvider)
+            }
+        }
+        #endif
+    }
+}
+
+/// Compact anchored popover for the new-session engine hero on macOS and regular-width iPad.
+/// Mirrors web's `NewSessionProviderHero` list: content-sized rows with rounded hover/active
+/// pills, no header bar, no modal Done button, and `+ Connect a provider…` below a divider.
+struct EngineSwitchPopover: View {
+    let engines: [EngineChoice]
+    let current: EngineChoice
+    let onSelect: (_ engine: String, _ provider: String) -> Void
+    var onFixRunner: ((String) -> Void)?
+    var onConnectProvider: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+
+    private var displayed: [EngineChoice] {
+        engines.contains { $0.slug == current.slug } ? engines : [current] + engines
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(displayed) { engine in
+                EnginePopoverRow(
+                    engine: engine,
+                    selected: engine.slug == current.slug,
+                    onTap: { select(engine) }
+                )
+            }
+            if let onConnectProvider {
+                Divider()
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
+                EngineConnectRow {
+                    dismiss()
+                    onConnectProvider()
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 336)
+        .accessibilityIdentifier("engine-switch-popover")
+    }
+
+    private func select(_ engine: EngineChoice) {
+        let greyed = engine.unavailable != nil && engine.fixEngine == nil
+        dismiss()
+        if engine.unavailable != nil {
+            if !greyed { onFixRunner?(engine.fixEngine ?? engine.slug) }
+        } else if let provider = engine.provider,
+                  engine.slug != current.slug || provider.slug != current.provider?.slug {
+            onSelect(engine.slug, provider.slug)
+        }
+    }
+}
+
+/// One hoverable row inside `EngineSwitchPopover`, isolated so pointer hover updates only this row.
+private struct EnginePopoverRow: View {
+    let engine: EngineChoice
+    let selected: Bool
+    let onTap: () -> Void
+    @State private var hovering = false
+
+    private var greyed: Bool { engine.unavailable != nil && engine.fixEngine == nil }
+    private var reasonBelow: Bool { SessionProviderChoices.engineReasonBelowName(engine) }
+    private var trailingText: String {
+        guard let provider = engine.provider, !reasonBelow else { return "" }
+        if let reason = SessionProviderChoices.engineReasonText(engine) { return reason }
+        return provider.note ?? provider.modelLabel
+    }
+
+    private var rowFill: Color {
+        #if os(macOS)
+        if selected { return OrbitTokens.Palette.brandTint }
+        if hovering && !(greyed && !selected) { return OrbitTokens.Palette.bgHover }
+        return .clear
+        #else
+        return selected ? Color.accentColor.opacity(0.12) : .clear
+        #endif
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 10) {
+                Group {
+                    ProviderMark(provider: engine.slug, size: 22, brandKey: engine.brandKey, label: engine.label)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(engine.label)
+                            .font(.orbitSubtext.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine) {
+                            Text(text)
+                                .font(.orbitLabel)
+                                .foregroundStyle(greyed ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
+                                .lineLimit(1)
+                        }
+                    }
+                    .layoutPriority(1)
+                }
+                .opacity(engine.unavailable != nil ? 0.5 : 1)
+                Spacer(minLength: 8)
+                if !trailingText.isEmpty {
+                    Text(trailingText)
+                        .font(.orbitLabel)
+                        .foregroundStyle(engine.unavailable == nil || greyed ? AnyShapeStyle(.secondary)
+                                                                             : AnyShapeStyle(Color.accentColor))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(rowFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(greyed && !selected)
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
+    }
+}
+
+/// `+ Connect a provider…` action row at the bottom of the engine popover (web `.np-connect`).
+private struct EngineConnectRow: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var rowFill: Color {
+        #if os(macOS)
+        hovering ? OrbitTokens.Palette.bgHover : .clear
+        #else
+        .clear
+        #endif
+    }
+
+    private var badgeFill: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.fillMuted
+        #else
+        Color.secondary.opacity(0.10)
+        #endif
+    }
+
+    private var badgeStroke: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.border
+        #else
+        Color.secondary.opacity(0.35)
+        #endif
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .background(badgeFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(badgeStroke, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    )
+                Text("Connect a provider…")
+                    .font(.orbitSubtext.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(rowFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("engine-connect-provider")
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
+    }
+}
+
+/// Engine picker sheet opened from the new-session hero on compact iOS — which CLI runs this session,
+/// as opposed to the agent switcher (where it runs). One row per engine, by its CLI's name (board iOS 4 ①),
+/// landing on the credential of it the draft would spend (`SessionProviderChoices.engines`), which it does not
 /// name: which provider and which account is the composer's Provider menu's question, as on a session
 /// already running. Each row previews the model it would switch to, so the consequence is visible
 /// before the tap (web's `NewSessionProviderHero`).
@@ -74,6 +301,8 @@ struct EngineSwitchSheet: View {
     /// Where to send a row this machine can't run: the runner whose Engines section holds its
     /// install / Sign in. Nil leaves such a row inert, which is all an unknown runner allows.
     var onFixRunner: ((String) -> Void)?
+    /// Opens the web provider picker (`+ Connect a provider…`).
+    var onConnectProvider: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     private var displayed: [EngineChoice] {
@@ -85,12 +314,34 @@ struct EngineSwitchSheet: View {
             List {
                 Section {
                     ForEach(displayed) { row($0) }
-                } footer: {
-                    Text("Pick the provider and account in the composer's model menu.")
                 }
-                Section {
-                    Text("Switching is remembered as \(agentName)'s default.")
-                        .font(.orbitListSubtitle).foregroundStyle(.secondary)
+                if let onConnectProvider {
+                    Section {
+                        Button {
+                            dismiss()
+                            onConnectProvider()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "plus")
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(Color.secondary.opacity(0.10),
+                                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .strokeBorder(Color.secondary.opacity(0.35),
+                                                          style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                                    )
+                                Text("Connect a provider…")
+                                    .foregroundStyle(Color.accentColor)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("engine-connect-provider")
+                    }
                 }
             }
             .navigationTitle("Engine")
@@ -111,10 +362,7 @@ struct EngineSwitchSheet: View {
         }
         #if os(iOS)
         .presentationDetents([.medium, .large])
-        #else
-        // A macOS sheet takes its content's ideal size, and a List has none: without a frame the
-        // sheet collapsed to its title and first header, and no row could be picked.
-        .frame(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 520)
+        .presentationDragIndicator(.visible)
         #endif
     }
 
@@ -123,7 +371,7 @@ struct EngineSwitchSheet: View {
         // A pool the server says cannot run at all is greyed out: no machine gives it an account that
         // can, so unlike a row a runner can fix it goes nowhere, and says why instead.
         let greyed = engine.unavailable != nil && engine.fixEngine == nil
-        let reasonBelow = Self.reasonBelowName(engine)
+        let reasonBelow = SessionProviderChoices.engineReasonBelowName(engine)
         Button {
             // Dismiss first, then switch, so the sheet
             // never tears down through a view the switch has already rebuilt.
@@ -142,13 +390,13 @@ struct EngineSwitchSheet: View {
                     ProviderMark(provider: engine.slug, size: 28, brandKey: engine.brandKey, label: engine.label)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(engine.label).foregroundStyle(.primary).lineLimit(1)
-                        // DeepSeek Harness with no DeepSeek key to run on, and Cursor CLI where this machine
-                        // can't run it: the way there goes under the name, since the row's end has no
-                        // room for it (board iOS 4 ②, Cursor board iOS 1 ④).
-                        if reasonBelow, let reason = engine.unavailable {
-                            Text("\(reason)\(SessionProviderChoices.fixSuffix(engine.fixEngine, unavailable: reason))")
+                        // DeepSeek Harness with no DeepSeek key to run on, or Cursor CLI with a long
+                        // reason ("Not signed in, sign in →"): the way there goes under the name,
+                        // while short reasons ("Not installed →") stay inline with sibling rows.
+                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine) {
+                            Text(text)
                                 .font(.orbitListSubtitle)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(greyed ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
                                 .lineLimit(1)
                         }
                     }
@@ -156,17 +404,17 @@ struct EngineSwitchSheet: View {
                     // beside it gives way first (board iOS 4 ①).
                     .layoutPriority(1)
                 }
-                .opacity(greyed ? 0.5 : 1)
+                .opacity(engine.unavailable != nil ? 0.5 : 1)
                 Spacer(minLength: 8)
                 // The reason replaces the model on a row that can't run, and doubles as the row's call
                 // to action, so it takes the accent the way web's does — except on a greyed row, where
                 // there is nothing to do. A spent pool's note takes the model's place too, in its grey.
-                Text(trailing(engine, greyed: greyed))
+                Text(trailing(engine))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(engine.unavailable == nil || greyed ? AnyShapeStyle(.secondary)
                                                                          : AnyShapeStyle(Color.accentColor))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
                 if engine.slug == current.slug {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
@@ -178,18 +426,10 @@ struct EngineSwitchSheet: View {
         .disabled(greyed && engine.slug != current.slug)
     }
 
-    private func trailing(_ engine: EngineChoice, greyed: Bool) -> String {
-        guard let provider = engine.provider, !Self.reasonBelowName(engine) else { return "" }
-        guard let reason = engine.unavailable else { return provider.note ?? provider.modelLabel }
-        // The runner's Claude region names no fix: the row still opens the machine's page, which explains.
-        return greyed || engine.regionBlocked
-            ? reason : "\(reason)\(SessionProviderChoices.fixSuffix(engine.fixEngine, unavailable: reason))"
-    }
-
-    /// Whether a row says why it can't run under its name rather than at its end: DeepSeek Harness with
-    /// no key to land on, and Cursor CLI, whose reasons outrun the row's end ("Not signed in, sig…").
-    private static func reasonBelowName(_ engine: EngineChoice) -> Bool {
-        engine.unavailable != nil && (engine.provider == nil || engine.slug == CursorRuntime.engine)
+    private func trailing(_ engine: EngineChoice) -> String {
+        guard let provider = engine.provider, !SessionProviderChoices.engineReasonBelowName(engine) else { return "" }
+        if let reason = SessionProviderChoices.engineReasonText(engine) { return reason }
+        return provider.note ?? provider.modelLabel
     }
 }
 

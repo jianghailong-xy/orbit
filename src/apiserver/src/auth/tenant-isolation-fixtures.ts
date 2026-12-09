@@ -378,13 +378,6 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         crossingFact: { kind: 'SELF_STARTED_TURN' },
       },
     })).id;
-    const settingChangeId = (await db.projectSettingChange.create({
-      data: {
-        ownerId, projectId, field: 'LANDING_CHECK', origin: 'COORDINATOR', reason: 'CENSUS', writtenBySessionId: randomUUID(),
-        oldValue: { command: null, timeoutSeconds: null, none: false },
-        newValue: { command: 'true', timeoutSeconds: null, none: false },
-      },
-    })).id;
     const handoffTargetId = await project(`${name} handoff target`);
     const handoffId = randomUUID();
     const payloadDigest = 'a'.repeat(64);
@@ -668,6 +661,21 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         expiresAt: new Date(Date.now() + 600_000),
       },
     });
+    const feishuSetupUserCode = `FS${createHash('sha256').update(`${name}-${RUN}`).digest('hex').slice(0, 3).toUpperCase().replace(/0/g, '2').replace(/1/g, '3')}-7K8M9`;
+    await db.feishuSetupSession.create({
+      data: {
+        userCode: feishuSetupUserCode,
+        pollTokenHash: createHash('sha256').update(`${feishuSetupUserCode}-poll-${name}`).digest('hex'),
+        platform: 'FEISHU',
+        appId: `cli_${createHash('sha256').update(`feishu-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
+        requesterIp: '127.0.0.1',
+        status: 'APPROVED',
+        decidedById: ownerId,
+        decidedAt: new Date(),
+        approvalExpiresAt: new Date(Date.now() + 600_000),
+        pollExpiresAt: new Date(Date.now() + 1_800_000),
+      },
+    });
     const device = await db.deviceToken.create({
       data: {
         userId: ownerId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
@@ -800,6 +808,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       codexResetOperationId,
       deviceUserCode,
       cliLoginUserCode,
+      feishuSetupUserCode,
       deviceToken: device.token,
       deviceRegistrationId: device.id,
       workspaceId,
@@ -832,7 +841,6 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       doneRequestItemId,
       blockerId,
       fuseEpisodeId,
-      settingChangeId,
       handoffId,
       promotionId,
       integrationJobId,

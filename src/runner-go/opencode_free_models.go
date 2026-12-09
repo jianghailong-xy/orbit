@@ -7,9 +7,9 @@ import "strings"
 // to FREE_MODEL_UNAVAILABLE in src/shared/src/openCodeFreeModels.ts.
 const freeModelUnavailableCode = "FREE_MODEL_UNAVAILABLE"
 
-// openCodeFreeModelFailures are what OpenCode 1.19.6 answered for a free model that cannot run
-// (testdata/opencode/free-model-failures.jsonl).
-var openCodeFreeModelFailures = []string{"has been deprecated", "Model is unavailable", "Unexpected server error"}
+// openCodeFreeModelFailures are what OpenCode answers for a free model that cannot run
+// (testdata/opencode/free-model-failures.jsonl plus OpenCode Zen's free quota limit).
+var openCodeFreeModelFailures = []string{"has been deprecated", "Model is unavailable", "Unexpected server error", "Free usage limit reached"}
 
 // isOpenCodeFreeModel reports a model OpenCode serves free: `opencode/*-free`, and big-pickle, which carries no
 // suffix. Read from the id rather than from Orbit's offered list, so a model that has since left the list still

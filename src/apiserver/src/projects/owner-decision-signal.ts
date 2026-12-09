@@ -14,8 +14,9 @@ import {
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
-import { mainBranchOf } from './project-criterion-landing';
+import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import {
@@ -401,20 +402,19 @@ async function readDispatchedEvidenceSignals(
  * the items still owed (`openItemOwed`): one about a candidate or a task that has moved on waits on
  * nobody, whether or not anything has closed it yet.
  *
- * THE CONVERSATION, NOT THE SWITCH. `coordinatorEnabled` is deliberately NOT part of this
- * predicate, and it used to be. That column is the authority: whether the coordinator may ACT —
- * `deliver()` reads it to decide whether an item can be handed to the conversation at all, and
- * hands it to the owner when it cannot; the four wake producers read it the same way. Where the
+ * THE CONVERSATION, NOT THE SWITCH. The project's Automatic switch was deliberately NOT part of
+ * this predicate, and it used to be. That switch was the authority: whether the coordinator might
+ * ACT — `deliver()` read it to decide whether an item could be handed to the conversation at all,
+ * and handed it to the owner when it could not; the wake producers read it the same way. Where the
  * CARD is drawn is a different fact, and it is the binding: the client's read is
  * `session.projectId` (`sessions.service.ts`, from `Project.coordinatorSessionId`) and it never
- * looks at the switch, so a project whose coordinator is switched off still draws its owner items
+ * looked at the switch, so a project whose coordinator was switched off still drew its owner items
  * in that conversation. Gating the count on the switch therefore broke the very rule this file
  * works under — the badge and the card disagreeing — and it broke it in the worst direction: a
  * dark row over a conversation that does hold an unanswered card, on a project where nothing else
  * will ever pick the item up (the account owner's report, 2026-09-22: a project confirmed but
  * never started, three escalations drawn in its coordinator conversation, nothing pointing at
- * them). The switch still decides everything it decided before; it just no longer decides where
- * the badge points.
+ * them). Since every project is Automatic there is no switch to read at all.
  */
 async function readOwnerItemSignals(
   tx: Prisma.TransactionClient,
@@ -440,6 +440,7 @@ async function readOwnerItemSignals(
       assignee: true,
       assigneeReason: true,
       title: true,
+      payload: true,
       waitingSince: true,
       projectId: true,
       project: {
@@ -465,6 +466,7 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
+    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -475,9 +477,74 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
+      ...(dms ? {
+        coordinatorHealthReason: dms.reason,
+        coordinatorHealthDetail: dms.detail,
+      } : {}),
     });
     bySession.set(sessionId, signal);
   }
+
+  // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
+  // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session.
+  const awaitingCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          ownerId,
+          state: 'AWAITING_OWNER',
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          projectId: true,
+          upstreamRef: true,
+          sourceTaskIds: true,
+          gateVerdict: true,
+          createdAt: true,
+        },
+      })
+    : [];
+  if (awaitingCandidates.length > 0) {
+    const candidateProjectIds = [...new Set(awaitingCandidates.map((c) => c.projectId))];
+    const candidateProjects = await tx.project.findMany({
+      where: {
+        id: { in: candidateProjectIds },
+        ownerId,
+        coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+        coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
+      },
+      select: { id: true, title: true, coordinatorSessionId: true },
+    });
+    const projectById = new Map(candidateProjects.map((p) => [p.id, p]));
+    for (const candidate of awaitingCandidates) {
+      const project = projectById.get(candidate.projectId);
+      const sessionId = project?.coordinatorSessionId;
+      if (!project || !sessionId) continue;
+      const targetBranch = branchName(candidate.upstreamRef);
+      const taskCount = candidate.sourceTaskIds.length;
+      const title = candidate.gateVerdict === 'NEEDS_OWNER'
+        ? `Policy Gate flagged landing into ${targetBranch} for owner review`
+        : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
+      const signal = bySession.get(sessionId) ?? {
+        sessionId,
+        projectId: candidate.projectId,
+        count: 0,
+        kind: 'OWNER_ITEM' as const,
+        items: [],
+      };
+      signal.count += 1;
+      signal.items?.push({
+        itemId: candidate.id,
+        kind: 'PROMOTION_APPROVAL',
+        title,
+        since: candidate.createdAt,
+        need: ownerItemNeed('PROMOTION_APPROVAL'),
+        mainBranch: targetBranch,
+      });
+      bySession.set(sessionId, signal);
+    }
+  }
+
   return [...bySession.values()];
 }
 

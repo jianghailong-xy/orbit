@@ -62,6 +62,9 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// Settings › Model routing › Run pinned tasks elsewhere (docs/routing-account-health-design.md §7.5): when the
     /// account a task is pinned to can't run, let it run on another account. Absent means off. Tolerant like the above.
     public let relaxBlockedPins: Bool?
+    /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
+    /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
+    public let sandboxesEnabled: Bool?
 
     /// Whether smart model selection is on for this account — on unless explicitly turned off.
     public var smartModelSelection: Bool { modelRouting != false }
@@ -69,11 +72,13 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var suggestedReplies: Bool { promptSuggestions != false }
     /// Whether session recaps are on for this account — on unless explicitly turned off.
     public var showRecaps: Bool { recaps != false }
+    /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
+    public var sandboxesOn: Bool { sandboxesEnabled != false }
 
     private enum CodingKeys: String, CodingKey {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
-        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor
+        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled
         case relaxBlockedPins
     }
 
@@ -97,6 +102,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         promptOptimizer = (try? c.decodeIfPresent(Bool.self, forKey: .promptOptimizer)) ?? nil
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
         relaxBlockedPins = (try? c.decodeIfPresent(Bool.self, forKey: .relaxBlockedPins)) ?? nil
+        sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
     }
 }
 
@@ -141,6 +147,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var optimizeFor: String?
     /// Settings › Model routing › Run pinned tasks elsewhere.
     public var relaxBlockedPins: Bool?
+    /// Settings › Sandboxes' switch.
+    public var sandboxesEnabled: Bool?
     public init(theme: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
@@ -150,10 +158,11 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationAgentLanguage: String? = nil,
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
-                optimizeFor: String? = nil, relaxBlockedPins: Bool? = nil) {
+                optimizeFor: String? = nil, relaxBlockedPins: Bool? = nil, sandboxesEnabled: Bool? = nil) {
         self.relaxBlockedPins = relaxBlockedPins
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor
+        self.sandboxesEnabled = sandboxesEnabled
         self.theme = theme
         self.defaultModel = defaultModel
         self.defaultPermissionMode = defaultPermissionMode

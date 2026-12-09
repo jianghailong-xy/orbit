@@ -622,7 +622,7 @@ export interface SessionLandingView<Instant = string> {
   /** The LANDING session's id: `project_landing.session_id`, pre-generated. */
   sessionId: string;
   projectId: string;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   taskId: string | null;
   promotionId: string | null;
   episode: number;
@@ -652,6 +652,8 @@ export interface SessionLandingView<Instant = string> {
   /** The subject's newest pull request, open or settled (docs/design/protected-branch-landing.md §8); null when it
    *  never needed one. Absent from a server that predates it. */
   pullRequest?: LandingPullRequestView | null;
+  /** Candidate details when `subject === 'CANDIDATE'` (Agent-First Landing §10.2). */
+  candidate?: import('./dto').ProjectLandingCandidateDto | null;
 }
 
 /**
@@ -1416,6 +1418,37 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
    *  server that predates it, which reads as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
+   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
+   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
+   *  window. */
+  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
+}
+
+/**
+ * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
+ * (Agent-First Landing §8.2, R6).
+ */
+export const COORDINATOR_HEALTH_REASONS = [
+  'NO_COORDINATOR',
+  'COORDINATOR_SESSION_DELETED',
+  'COORDINATOR_SESSION_FAILED',
+  'COORDINATOR_SESSION_ENDED',
+  'COORDINATOR_RUNNER_OFFLINE',
+  'COORDINATOR_IDLE_NO_ACTIVITY',
+] as const;
+export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
+
+/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
+export interface DeadMansSwitchEscalation<Instant = string> {
+  reason: CoordinatorHealthReason;
+  detail: string;
+  livenessWindowSeconds: number;
+  triggeredAt: Instant;
 }
 
 /**
@@ -1698,6 +1731,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */
   'CRITERIA_REJECTED',
+  /** The orphan sweep: a task's pending item that nobody can move, or nobody was told of. */
+  'NOBODY_HAS_THIS',
+  /** The orphan sweep: a revision of a task's evidence the coordinator took up still has no decision. */
+  'EVIDENCE_UNDECIDED',
 ] as const;
 
 export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number];
@@ -1721,8 +1758,9 @@ export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number
 export interface CoordinatorDeliveryCard {
   kind: CoordinatorDeliveryKind;
   /**
-   * The task the fact is about, by the title the coordinator was told — for the five facts that
-   * name one (evidence, a task that can start, a refused start, a blocker, a stopped run). Null for the rest.
+   * The task the fact is about, by the title the coordinator was told — for the facts that name one
+   * (evidence, a task that can start, a refused start, a blocker, a stopped run, an item nobody has,
+   * evidence still undecided), the orphan sweep's two by the task's title as it reads now. Null for the rest.
    */
   task: { id: string; title: string } | null;
   /** The evidence revision the sentence names (`EVIDENCE_SUBMITTED`, `EVIDENCE_MOVED_IN`). Null otherwise. */
@@ -2085,9 +2123,9 @@ export interface ProjectSidebarTaskCounts {
   total: number;
 }
 
-/** Why a project is paused (`project.paused_reason`): Pause project, the older Automatic switch, or an
- *  Automatic project's coordinator conversation having ended with evidence waiting for it. */
-export type ProjectPausedReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF' | 'COORDINATOR_ENDED';
+/** Why a project is paused (`project.paused_reason`): Pause project, or the project's coordinator
+ *  conversation having ended with evidence waiting for it. */
+export type ProjectPausedReason = 'OWNER' | 'COORDINATOR_ENDED';
 
 /**
  * The project's open spend-fuse pause, as `GET /projects/sidebar` serves it: the daily limit paused
@@ -2176,6 +2214,10 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
+  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
+  coordinatorHealthReason?: CoordinatorHealthReason;
+  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
+  coordinatorHealthDetail?: string;
 }
 
 /**

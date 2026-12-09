@@ -68,7 +68,7 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  *          with the same standard writes nothing more;
  *   (idle) with no live run the coordinator gets it to act on (task_start, or change the standard),
  *          and nothing is started by itself;
- *   (none) with no coordinator to tell — Manual, or none at all — nobody is messaged, the owner's
+ *   (none) with no coordinator to tell, nobody is messaged, the owner's
  *          pending row carries `ownerAction: RESTART_TASK`, and pressing it starts the task;
  *
  * and in every state, no row the pending read returns has a required action its reader cannot take.
@@ -245,7 +245,7 @@ async function project(
   stack: Stack,
   ids: Ids,
   title: string,
-  coordinator: 'automatic' | 'manual' | 'none',
+  coordinator: 'automatic' | 'none',
   criteria: readonly string[],
 ): Promise<{ id: string; coord: string | null; criteria: string[] }> {
   const coord = coordinator === 'none' ? null : await conversation(stack.db, ids, `Coordinator: ${title}`);
@@ -255,7 +255,6 @@ async function project(
       id,
       ownerId: ids.ownerId,
       title,
-      coordinatorEnabled: coordinator === 'automatic',
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId: coord,
     },
@@ -278,7 +277,7 @@ async function project(
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinator?: 'automatic' | 'manual' | 'none'; runEnded?: boolean } = {},
+  options: { coordinator?: 'automatic' | 'none'; runEnded?: boolean } = {},
 ): Promise<World> {
   const db = stack.db;
   const ids = await owner(db, label);
@@ -674,11 +673,11 @@ test('reworded after the revision was handed to the coordinator: the request is 
     }
   });
 
-test('reworded, Manual project: nobody is messaged, the owner row offers Restart and pressing it starts the task',
+test('reworded, a project with no coordinator at all: nobody is messaged, the owner row offers Restart and pressing it starts the task',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'reworded-manual', { coordinator: 'manual', runEnded: true });
+      const w = await world(stack, 'reworded-none', { coordinator: 'none', runEnded: true });
       const before = await told(stack.db, w);
       await reword(stack, w);
       await assertOwnerRestarts(stack, w, before);
@@ -686,22 +685,6 @@ test('reworded, Manual project: nobody is messaged, the owner row offers Restart
       await stack.db.$disconnect();
     }
   });
-
-test('reworded, Manual project with a live run: the run is steered and nobody else is told', { skip, timeout: 180_000 }, async () => {
-  const stack = await connect();
-  try {
-    const w = await world(stack, 'reworded-manual-live', { coordinator: 'manual' });
-    const before = await told(stack.db, w);
-    await reword(stack, w);
-    const after = await told(stack.db, w);
-    assert.equal(newSince(before.run, after.run).length, 1);
-    assert.deepEqual(after.coord, before.coord, 'a Manual project\'s coordinator was told');
-    assert.equal(rowFor(await read(stack, w, w.coord!), w.task), null);
-    await assertReadsHoldTheInvariant(stack, w);
-  } finally {
-    await stack.db.$disconnect();
-  }
-});
 
 // ── DELETED ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -756,9 +739,8 @@ test('deleted, a project with no coordinator at all: the owner row offers Restar
 async function moveToB(
   stack: Stack,
   w: World,
-  coordinator: 'automatic' | 'manual',
 ): Promise<{ projectB: string; coordB: string; criterionB: string }> {
-  const b = await project(stack, w, `${w.label} project B`, coordinator, [WANTS_B]);
+  const b = await project(stack, w, `${w.label} project B`, 'automatic', [WANTS_B]);
   let asked: Refusal;
   try {
     await stack.tasks.update(w.ownerId, w.task, {
@@ -796,7 +778,7 @@ test('moved, live run: one steer naming the target criterion, one message to the
       const w = await world(stack, 'moved-live');
       const runBefore = await messagesOn(stack.db, w.run);
       const sourceBefore = await messagesOn(stack.db, w.coord);
-      const moved = await moveToB(stack, w, 'automatic');
+      const moved = await moveToB(stack, w);
       // Read as the target's world: its coordinator is the one told.
       const target: World = { ...w, coord: moved.coordB };
       const before = { run: runBefore, coord: [] as Awaited<ReturnType<typeof messagesOn>> };
@@ -815,7 +797,7 @@ test('moved, no live run: the Automatic target coordinator gets it to act on', {
   try {
     const w = await world(stack, 'moved-idle', { runEnded: true });
     const runBefore = await messagesOn(stack.db, w.run);
-    const moved = await moveToB(stack, w, 'automatic');
+    const moved = await moveToB(stack, w);
     const target: World = { ...w, coord: moved.coordB };
     await assertCoordinatorToActOn(stack, target, { run: runBefore, coord: [] },
       { kind: 'PROJECT_CRITERION', key: criterionKeyOf(moved.criterionB), text: WANTS_B });
@@ -826,20 +808,6 @@ test('moved, no live run: the Automatic target coordinator gets it to act on', {
     await stack.db.$disconnect();
   }
 });
-
-test('moved into a Manual project with no live run: the owner row offers Restart and pressing it starts the task',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'moved-manual', { runEnded: true });
-      const runBefore = await messagesOn(stack.db, w.run);
-      const moved = await moveToB(stack, w, 'manual');
-      const target: World = { ...w, coord: moved.coordB };
-      await assertOwnerRestarts(stack, target, { run: runBefore, coord: [] });
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
 
 test('the undecidable-evidence PostgreSQL target is explicitly disposable', { skip }, () => {
   assertCoordinatorPgUrlIsIsolated(URL);

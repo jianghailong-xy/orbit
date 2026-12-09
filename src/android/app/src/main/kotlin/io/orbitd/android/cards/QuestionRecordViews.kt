@@ -68,7 +68,9 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)))
+                Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_question_bubble), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = secondary)
+                }
                 Text(CoordinatorQuestions.recordHeading(record), Modifier.weight(1f).testTag("${card.key}:heading"),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 CoordinatorQuestions.time(record)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = secondary) }

@@ -183,7 +183,7 @@ interface World extends Ids {
 async function world(
   stack: Stack,
   label: string,
-  coordinator: 'automatic' | 'manual' | 'ended' | 'none' = 'automatic',
+  coordinator: 'live' | 'ended' | 'none' = 'live',
 ): Promise<World> {
   const ids = await owner(stack.db, label);
   const coord = coordinator === 'none'
@@ -197,7 +197,6 @@ async function world(
       id: project,
       ownerId: ids.ownerId,
       title: `${label} project`,
-      coordinatorEnabled: coordinator === 'automatic' || coordinator === 'ended',
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId: coord,
     },
@@ -336,14 +335,14 @@ test('2026-11-12: an undecidable latest revision, an idle run, an Automatic coor
   }
 });
 
-test('evidence with an addressee that was told: the owner\'s card in a project the coordinator does not decide; the coordinator, once its notice is written', { skip }, async () => {
+test('evidence with an addressee that was told: the owner\'s card in a project with no coordinator; the coordinator, once its notice is written', { skip }, async () => {
   const stack = await connect();
   try {
-    const manual = await world(stack, 'evidence-manual', 'manual');
-    const t = await task(stack, manual, 'manual task');
-    const run = await conversation(stack.db, manual, 'manual run', { taskId: t });
-    await submit(stack, manual, t, run);
-    assertTold(await itemOf(stack, manual, t), 'EVIDENCE', 'OWNER', null);
+    const uncoordinated = await world(stack, 'evidence-uncoordinated', 'none');
+    const t = await task(stack, uncoordinated, 'uncoordinated task');
+    const run = await conversation(stack.db, uncoordinated, 'uncoordinated run', { taskId: t });
+    await submit(stack, uncoordinated, t, run);
+    assertTold(await itemOf(stack, uncoordinated, t), 'EVIDENCE', 'OWNER', null);
 
     // Undecidable with no live run: the Automatic coordinator's to act on, told by the shared path.
     const auto = await world(stack, 'evidence-auto');
@@ -358,7 +357,7 @@ test('evidence with an addressee that was told: the owner\'s card in a project t
     await tellEvidenceUndecidable(stack.prisma, stack.sessions, { ownerId: auto.ownerId, taskId: u, cause: { kind: 'CRITERIA_CHANGED' } });
     assertTold(await itemOf(stack, auto, u), 'EVIDENCE', 'COORDINATOR', auto.coord);
 
-    for (const w of [manual, auto]) {
+    for (const w of [uncoordinated, auto]) {
       const before = await messagesOn(stack.db, w.coord);
       assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.project, later()), [], 'an item that was told is reported');
       assert.deepEqual(await messagesOn(stack.db, w.coord), before);
@@ -553,10 +552,10 @@ test('a task waiting on dependencies: its prerequisite\'s addressee; one report 
   }
 });
 
-test('no coordinator to tell — none at all, or a Manual one — the owner is told, once, and no conversation is written to', { skip }, async () => {
+test('no coordinator to tell — none at all, or one whose conversation is over — the owner is told, once, and no conversation is written to', { skip }, async () => {
   const stack = await connect();
   try {
-    for (const mode of ['none', 'manual'] as const) {
+    for (const mode of ['none', 'ended'] as const) {
       const w = await world(stack, `owner-${mode}`, mode);
       const quiet = await task(stack, w, `${mode} quiet task`);
       const run = await conversation(stack.db, w, `${mode} quiet run`, { taskId: quiet, at: hoursAgo(3) });

@@ -106,24 +106,45 @@ function bucketGroup(bucket: PlanUsageBucket): string {
 }
 
 /**
- * The windows that cap a whole Antigravity or Cursor account, not one model of it, with the name a
- * reason calls each by: Antigravity's shared buckets (`gemini-5h`, `3p-weekly`), whose group names no
- * model — a group of one model's own (`gemini-argon-wtu`) only rules out that model, as Opus's weekly
- * window does on Claude — and the usage limit a Cursor account met this period (cursorWindows). Cursor's
- * reading is not one: past its included usage a paid plan goes on, on demand. Empty for other engines.
+ * The windows that cap a whole Cursor account, with the name a reason calls each by: the usage
+ * limit a Cursor account met this period (cursorWindows). Cursor's reading is not one: past its
+ * included usage a paid plan goes on, on demand. Antigravity's buckets are not whole-account caps
+ * either — every Antigravity bucket belongs to a model group (`gemini`, `3p`, or a model's own
+ * like `gemini-argon-wtu`), so a spent `3p-weekly` never caps a Gemini model; each Antigravity
+ * model is judged on its own group ({@link antigravityModelQuota}). Empty for other engines.
  */
 export function accountCapWindows(snapshot: PlanUsageSnapshot): Array<[PlanUsageWindow, string]> {
-  const buckets = (snapshot.buckets ?? [])
-    .filter((bucket) => !bucketGroup(bucket).includes('-'))
-    .map((bucket): [PlanUsageWindow, string] => [bucketWindow(bucket), bucket.window === '5h' ? '5-hour' : bucket.window]);
   const limit = cursorWindows(snapshot).limit;
-  return limit ? [...buckets, [limit, 'usage limit']] : buckets;
+  return limit ? [[limit, 'usage limit']] : [];
 }
 
 /** Whether a Cursor snapshot carries any reading of its included usage: the quota was read, spent or not. */
 export function cursorUsageRead(snapshot: PlanUsageSnapshot): boolean {
   const { limit, reading } = cursorWindows(snapshot);
   return Boolean(limit || reading);
+}
+
+/**
+ * The Antigravity buckets that a run on `model` actually spends: a group of the model's own first
+ * (`gemini-argon-wtu` for `gemini-4-argon`), else its family's (`gemini` for `gemini-*`, `3p` for
+ * any other model). Empty when no bucket of that group was reported — another group's bucket (e.g.
+ * `3p-weekly` for a Gemini model) is never one this model spends. Every bucket when no model is
+ * named.
+ */
+export function antigravitySpentBuckets(
+  buckets: readonly PlanUsageBucket[],
+  model: string | null | undefined,
+): PlanUsageBucket[] {
+  const name = model?.trim().toLowerCase() ?? '';
+  if (!name) return [...buckets];
+  const family = name.startsWith('gemini-') ? 'gemini' : '3p';
+  const words = new Set(name.split('-'));
+  const own = buckets.filter((bucket) => {
+    const group = bucketGroup(bucket);
+    return group.startsWith(`${family}-`) && group.slice(family.length + 1).split('-').some((word) => words.has(word));
+  });
+  if (own.length > 0) return own;
+  return buckets.filter((bucket) => bucketGroup(bucket) === family);
 }
 
 /**
@@ -140,17 +161,62 @@ export function antigravityModelBuckets(
   buckets: readonly PlanUsageBucket[],
   model: string | null | undefined,
 ): PlanUsageBucket[] {
-  const name = model?.trim().toLowerCase() ?? '';
-  if (!name) return [...buckets];
-  const family = name.startsWith('gemini-') ? 'gemini' : '3p';
-  const words = new Set(name.split('-'));
-  const own = buckets.filter((bucket) => {
-    const group = bucketGroup(bucket);
-    return group.startsWith(`${family}-`) && group.slice(family.length + 1).split('-').some((word) => words.has(word));
-  });
-  if (own.length > 0) return own;
-  const shared = buckets.filter((bucket) => bucketGroup(bucket) === family);
-  return shared.length > 0 ? shared : [...buckets];
+  const matched = antigravitySpentBuckets(buckets, model);
+  return matched.length > 0 ? matched : [...buckets];
+}
+
+/** Quota standing for one model on an Antigravity account, judged strictly on the bucket group that model spends. */
+export interface AntigravityModelQuota {
+  /** Fullest live bucket the model spends; null when none is live (past reset or no matching group). */
+  quota: { utilization: number; window: string; group: string; groupName: string } | null;
+  /** Whether any live bucket the model spends is nearly spent (quotaNearLimit). */
+  nearLimit: boolean;
+  /** When the model's longest live bucket resets (quotaExpiry); null when none is ahead. */
+  expiresAt: number | null;
+  expiryWindowMins: number | null;
+  /** Whether the snapshot reported at least one bucket for this model's group. */
+  matched: boolean;
+}
+
+/**
+ * Standing of one Antigravity model against its account's reported buckets: fullness, near-limit
+ * status, and reset expiry computed strictly from {@link antigravitySpentBuckets}. A spent `3p-weekly`
+ * bucket never blocks or marks near-limit a `gemini-*` model, and a spent `gemini-weekly` bucket never
+ * blocks a third-party model.
+ */
+export function antigravityModelQuota(
+  buckets: readonly PlanUsageBucket[],
+  model: string | null | undefined,
+  now: Date,
+): AntigravityModelQuota {
+  const mine = antigravitySpentBuckets(buckets, model);
+  if (mine.length === 0) {
+    return { quota: null, nearLimit: false, expiresAt: null, expiryWindowMins: null, matched: false };
+  }
+  let quota: AntigravityModelQuota['quota'] = null;
+  for (const bucket of mine) {
+    const window = bucketWindow(bucket);
+    if (Date.parse(window.resetsAt ?? '') <= now.getTime()) continue;
+    const utilization = Math.round(window.utilization * 100) / 100;
+    if (!quota || utilization > quota.utilization) {
+      const group = bucketGroup(bucket);
+      quota = {
+        utilization,
+        window: bucket.window === '5h' ? '5-hour' : bucket.window,
+        group,
+        groupName: antigravityGroupName(group),
+      };
+    }
+  }
+  const scoped: PlanUsageSnapshot = { buckets: mine };
+  const { at, mins } = quotaExpiry(scoped, now);
+  return {
+    quota,
+    nearLimit: quotaNearLimit(scoped, now),
+    expiresAt: Number.isFinite(at) ? at : null,
+    expiryWindowMins: Number.isFinite(at) ? mins : null,
+    matched: true,
+  };
 }
 
 /** The shortest window read as weekly or monthly: a week, less the 5% Codex's own window labels allow
@@ -588,8 +654,9 @@ export function usageLimitResetsAt(
   provider: string,
   now: Date,
   account?: string | null,
+  model?: string | null,
 ): Date | null {
-  const blocked = planUsageBlockedUntil(usage, provider, now, account);
+  const blocked = planUsageBlockedUntil(usage, provider, now, account, model);
   if (blocked || provider !== AgentProvider.CURSOR || !usage) return blocked;
   const resets = Date.parse(spentSnapshot(usage, provider, account)?.includedUsage?.resetsAt ?? '');
   return resets > now.getTime() ? new Date(resets) : null;
@@ -612,19 +679,25 @@ export function usageLimitResetsAt(
  *
  * A runner can hold several Codex or Claude accounts, each with its own quota, so what is judged is
  * the account the run will spend (`account`, as for {@link planUsageReported}): Default's exhausted
- * windows hold back a run on Default, never one on another account.
+ * windows hold back a run on Default, never one on another account. For Antigravity, when `model` is
+ * given, only the buckets that model spends ({@link antigravitySpentBuckets}) are checked so a spent
+ * `3p-weekly` bucket never holds back a Gemini model.
  */
 export function planUsageBlockedUntil(
   usage: PlanUsage | null | undefined,
   provider: string,
   now: Date,
   account?: string | null,
+  model?: string | null,
 ): Date | null {
   if (!usage) return null;
   const snapshot = spentSnapshot(usage, provider, account);
   if (!snapshot) return null;
+  const scoped = provider === AgentProvider.ANTIGRAVITY && model?.trim() && snapshot.buckets
+    ? { ...snapshot, buckets: antigravitySpentBuckets(snapshot.buckets, model) }
+    : snapshot;
   let latest: number | null = null;
-  for (const window of windowsOf(snapshot)) {
+  for (const window of windowsOf(scoped)) {
     if (window.utilization < EXHAUSTED_UTILIZATION) continue;
     if (!window.resetsAt) continue;
     const resetsAt = Date.parse(window.resetsAt);
@@ -695,12 +768,12 @@ export function accountToStartOn(
   accounts: readonly RunnerEngineAccount[] | null | undefined,
   usage: PlanUsage | null | undefined,
   now: Date,
-  options: { defaultRemoved?: boolean } = {},
+  options: { defaultRemoved?: boolean; model?: string | null } = {},
 ): string | null {
   const removed = options.defaultRemoved === true;
   const pool = removed ? accounts?.filter((account) => account.id !== CODEX_DEFAULT_ACCOUNT) : accounts;
   if (!pool || pool.length < (removed ? 1 : 2)) return null;
-  const candidates = rankAccounts(engine, pool, usage, now);
+  const candidates = rankAccounts(engine, pool, usage, now, options.model);
   const usable = candidates.filter((c) => c.spentUntil === null);
   const share = accountShare(candidates, now, 1);
   const within = usable.find((c) => !c.nearLimit && withinShare(c, share));
@@ -738,10 +811,10 @@ export function accountToMoveTo(
   usage: PlanUsage | null | undefined,
   now: Date,
   from: string,
-  options: { beyondShare?: boolean } = {},
+  options: { beyondShare?: boolean; model?: string | null } = {},
 ): string | null {
   if (!accounts || accounts.length < 2) return null;
-  const ranked = rankAccounts(engine, accounts, usage, now);
+  const ranked = rankAccounts(engine, accounts, usage, now, options.model);
   const share = accountShare(ranked, now, 0);
   const room = ranked.filter((c) => c.id !== from && c.spentUntil === null);
   return (room.find((c) => withinShare(c, share)) ?? (options.beyondShare ? room[0] : undefined))?.id ?? null;
@@ -771,9 +844,10 @@ export function accountToMoveToAt(
   usage: PlanUsage | null | undefined,
   now: Date,
   from: string,
+  model?: string | null,
 ): Date | null {
   if (!accounts || accounts.length < 2) return null;
-  const ranked = rankAccounts(engine, accounts, usage, now);
+  const ranked = rankAccounts(engine, accounts, usage, now, model);
   const share = accountShare(ranked, now, 0);
   const others = ranked.filter((c) => c.id !== from && withinShare(c, share));
   if (others.some((c) => c.spentUntil === null)) return now;
@@ -838,12 +912,17 @@ function rankAccounts(
   accounts: readonly RunnerEngineAccount[],
   usage: PlanUsage | null | undefined,
   now: Date,
+  model?: string | null,
 ): Array<{ id: string; spentUntil: number | null; nearLimit: boolean; activeSessions?: number }> {
   const reported = usage ? snapshotFor(usage, engine) : undefined;
   return accounts
     .filter((account) => account.auth !== 'no')
     .map((account) => {
-      const snapshot = reported ? codexAccountSnapshot(reported, account.id) : undefined;
+      const rawSnapshot = reported ? codexAccountSnapshot(reported, account.id) : undefined;
+      const snapshot =
+        rawSnapshot && engine === AgentProvider.ANTIGRAVITY && model?.trim() && rawSnapshot.buckets
+          ? { ...rawSnapshot, buckets: antigravitySpentBuckets(rawSnapshot.buckets, model) }
+          : rawSnapshot;
       const windows = snapshot ? windowsOf(snapshot) : [];
       const spent = windows.filter(
         (w) => w.utilization >= EXHAUSTED_UTILIZATION && !(Date.parse(w.resetsAt ?? '') <= now.getTime()),

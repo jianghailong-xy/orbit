@@ -282,6 +282,56 @@ public enum GuestTranscript {
     }
 }
 
+/// The guest's own messages the door lists as not delivered yet (`GET :id/turns`), as the guest view
+/// draws them. A message held for its translation (TRANSLATING / FAILED) stays in the conversation
+/// under the words the guest wrote, wearing the owner's own chip or failure line — Retry, Send as
+/// written and Cancel included (board docs/mocks/guest-held-message, frames 1–2). A queued-to-run
+/// message is left to the send drawing that already shows it with its queue line.
+public enum GuestHeldTurns {
+    /// The held ones (TRANSLATING or FAILED), oldest first as the door lists them.
+    public static func held(_ turns: [GuestQueuedTurn]) -> [GuestQueuedTurn] {
+        turns.filter(\.held)
+    }
+
+    /// A held turn drawn as the `user` event its bubble is read from: the guest's own words, headed
+    /// as the reader's, carrying the turn's translation so the bubble draws its state and its foot.
+    /// The seq is the sentinel, so it never moves a cursor.
+    public static func event(_ turn: GuestQueuedTurn) -> RunEvent {
+        var payload: [String: JSONValue] = [
+            "text": .string(turn.content),
+            "externalSender": .object(["source": .string(ExternalSender.readerSource)]),
+        ]
+        if let translation = raw(turn.turnTranslation) { payload["translation"] = translation }
+        if !turn.attachments.isEmpty {
+            payload["attachments"] = .array(turn.attachments.map {
+                .object(["id": .string($0.id), "mime": .string($0.mimeType)])
+            })
+        }
+        return RunEvent(seq: RunEvent.sentinelSeq, type: .user,
+                        ts: turn.createdAt.isEmpty ? nil : turn.createdAt,
+                        turnId: turn.turnId, payload: .object(payload))
+    }
+
+    /// The line under a held bubble, from the same reader the owner's console uses
+    /// (`SessionTranslation.userFoot`): the "Translating…" chip, or the failure sentence with its
+    /// Retry · Send as written · Cancel. Empty for a turn that is not held.
+    public static func foot(_ turn: GuestQueuedTurn) -> [SessionTranslation.FootPart] {
+        guard turn.held else { return [] }
+        return SessionTranslation.userFoot(turn.turnTranslation, flipped: false, cancellable: true)
+    }
+
+    /// The words Cancel takes back into the composer: what the guest wrote, never a translation.
+    public static func cancelWords(_ turn: GuestQueuedTurn) -> String {
+        let original = turn.turnTranslation?.original ?? ""
+        return original.isEmpty ? turn.content : original
+    }
+
+    private static func raw(_ translation: TurnTranslation?) -> JSONValue? {
+        guard let translation, let data = try? JSONEncoder().encode(translation) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+}
+
 /// Shared with me: the rows, and whether the group is drawn at all.
 public enum SharedWithMe {
     /// How often the list is read again: a session can be shared with you, or stop being, at any time.

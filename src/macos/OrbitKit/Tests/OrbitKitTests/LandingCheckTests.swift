@@ -19,15 +19,6 @@ final class LandingCheckTests: XCTestCase {
                 ("LABEL", LandingCheckCopy.label),
                 ("CONFIRM_TITLE", LandingCheckCopy.confirmTitle),
                 ("CONFIRM_ACTION", LandingCheckCopy.confirmAction),
-                ("COMMAND", LandingCheckCopy.command),
-                ("TIMEOUT", LandingCheckCopy.timeout),
-                ("HINT", LandingCheckCopy.hint),
-                ("INHERITS", LandingCheckCopy.inherits),
-                ("COMMAND_PLACEHOLDER", LandingCheckCopy.commandPlaceholder),
-                ("INHERITS_TIMEOUT", LandingCheckCopy.inheritsTimeout),
-                ("TIMEOUT_PLACEHOLDER", LandingCheckCopy.timeoutPlaceholder),
-                ("TIMEOUT_HINT", LandingCheckCopy.timeoutHint),
-                ("MAIN", LandingCheckCopy.main),
                 ("APPLIES", LandingCheckCopy.applies),
                 ("WAITING", LandingCheckCopy.waiting),
                 ("RESUMES", LandingCheckCopy.resumes),
@@ -37,48 +28,6 @@ final class LandingCheckTests: XCTestCase {
                 ("TIP", LandingCheckCopy.tip),
                 ("BASELINE", LandingCheckCopy.baseline),
                 ("VIEW_HELD", LandingCheckCopy.viewHeld),
-            ],
-            // Revision 42 part two (docs/mocks/landing-measured): the three values, who set it, the
-            // coordinator's changes and a task's exemption.
-            "LANDING_MODE_COPY": [
-                ("MERGE_CHECK", LandingProvenanceCopy.modeMergeCheck),
-                ("COMMAND", LandingProvenanceCopy.modeCommand),
-                ("NONE", LandingProvenanceCopy.modeNone),
-                ("NONE_HEAD", LandingProvenanceCopy.noneLead),
-                ("NONE_BODY", LandingProvenanceCopy.noneBody),
-                ("COMMAND_NOTE", LandingProvenanceCopy.commandNote),
-                ("WHO_CAN_SET", LandingProvenanceCopy.whoCanSet),
-            ],
-            "LANDING_CHECK_ORIGIN_COPY": [
-                ("OWNER", LandingProvenanceCopy.you),
-                ("COORDINATOR", LandingProvenanceCopy.coordinator),
-                ("CARD", LandingProvenanceCopy.card),
-                ("START", LandingProvenanceCopy.start),
-            ],
-            "CHANGES_COPY": [
-                ("TITLE", LandingProvenanceCopy.changesTitle),
-                ("INTRO", LandingProvenanceCopy.changesIntro),
-                ("EMPTY", LandingProvenanceCopy.noChanges),
-                ("LANDING_CHECK", LandingProvenanceCopy.landingCheck),
-                ("CHECK_EXEMPT", LandingProvenanceCopy.checkExemptHead),
-                ("USES_MERGE_CHECK", LandingProvenanceCopy.usesMergeCheck),
-                ("NO_CHECK", LandingProvenanceCopy.modeNone),
-                ("EXEMPT", LandingProvenanceCopy.exemptValue),
-                ("NOT_EXEMPT", LandingProvenanceCopy.notExemptValue),
-                ("REVERT", LandingProvenanceCopy.revert),
-                ("YOUR_CHANGE", LandingProvenanceCopy.yourChangeHead),
-                ("YOUR_CHANGE_NOTHING", LandingProvenanceCopy.yourChange),
-                ("CONFIRM_TITLE", LandingProvenanceCopy.revertTitle),
-                ("CONFIRM_CONSEQUENCE", LandingProvenanceCopy.revertAfter),
-                ("CANCEL", LandingProvenanceCopy.cancel),
-            ],
-            "TASK_EXEMPT_COPY": [
-                ("LABEL", LandingProvenanceCopy.landingCheck),
-                ("BADGE", LandingProvenanceCopy.exempt),
-                ("REMOVE", LandingProvenanceCopy.removeExemption),
-                ("SKIPPED", LandingProvenanceCopy.skipped),
-                ("MERGE_CHECK_STILL_RUNS", LandingProvenanceCopy.mergeCheckStillRuns),
-                ("STILL_RUNS", LandingProvenanceCopy.stillRuns),
             ],
         ]
         let block = try NSRegularExpression(pattern: "(?s)export const ([A-Z_]+) = \\{\\n(.*?)\\n\\} as const;")
@@ -102,49 +51,14 @@ final class LandingCheckTests: XCTestCase {
             XCTAssertEqual(Set(keys.keys), Set(pairs.map { $0.0 }), "A missing parity counterpart in \(name) must fail")
             for (key, value) in pairs { XCTAssertEqual(keys[key], value, "\(name).\(key)") }
         }
-        // Who can set it, under No check: every note in the web's order and words, and no other.
-        for entry in LandingProvenanceCopy.originNotes {
-            XCTAssertTrue(web.contains("{ by: '\(entry.by)', note: '\(entry.note)' }"), "the note for \(entry.by)")
+        // Dead v1 copy objects are pruned from landingCheck.ts.
+        for pruned in ["LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY"] {
+            XCTAssertFalse(web.contains(pruned), "\(pruned) must be removed from landingCheck.ts")
         }
-        let notes = try NSRegularExpression(pattern: "\\{ by: '([A-Z_]+)'")
-            .matches(in: web, range: NSRange(web.startIndex..., in: web))
-            .compactMap { Range($0.range(at: 1), in: web).map { String(web[$0]) } }
-        XCTAssertEqual(notes, LandingProvenanceCopy.originNotes.map(\.by))
-        let originLabels = Dictionary(uniqueKeysWithValues: objects["LANDING_CHECK_ORIGIN_COPY"]!)
-        for entry in LandingProvenanceCopy.originNotes {
-            XCTAssertEqual(entry.label, originLabels[entry.by], "the note for \(entry.by) wears another badge")
-        }
-        XCTAssertEqual(LandingCheckCopy.inheritedCommand("make all"), "Uses merge check: make all")
-        XCTAssertEqual(LandingCheckCopy.inheritedTimeout(900), "Uses merge check timeout: 900 seconds")
         XCTAssertEqual(LandingCheckCopy.title("project/payments"), "Baseline checks failing on project/payments")
-        // The functions beside the objects: the count row, the revert line, the exemption's reason.
-        XCTAssertTrue(web.contains("`${count} ${count === 1 ? 'change' : 'changes'}`"))
-        XCTAssertEqual(LandingProvenanceCopy.changesCount(3), "3 changes")
-        XCTAssertEqual(LandingProvenanceCopy.changesCount(1), "1 change")
-        XCTAssertTrue(web.contains("`Reverted by you · ${when} · coordinator needs a card for this field`"))
-        XCTAssertEqual(LandingProvenanceCopy.revertedByYou("just now"),
-                       "Reverted by you · just now · coordinator needs a card for this field")
-        XCTAssertTrue(web.contains("`Exempt: ${reason}`"))
-        XCTAssertEqual(LandingProvenanceCopy.exemptBecause("why"), "Exempt: why")
     }
 
-    func testSettingsDecodeAndWriteExactCommandAndIndependentNulls() throws {
-        let view = try JSONDecoder().decode(ProjectIntegrationView.self, from: Data("""
-            {"landingCheckCommand":"  make fast  ","landingCheckTimeoutSeconds":600,
-             "landingCheckCommandAbsentReason":null,"mergeCheckTimeoutSeconds":900}
-            """.utf8))
-        XCTAssertEqual(view.landingCheckCommand, "  make fast  ")
-        XCTAssertEqual(view.landingCheckTimeoutSeconds, 600)
-        XCTAssertEqual(view.mergeCheckTimeoutSeconds, 900)
-        XCTAssertNil(RunSettings.landingCheckWrite(view, command: "  make fast  ", timeout: 600))
-        let write = try XCTUnwrap(RunSettings.landingCheckWrite(view, command: "", timeout: nil))
-        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(write)) as! [String: Any]
-        XCTAssertTrue(json["landingCheckCommand"] is NSNull)
-        XCTAssertTrue(json["landingCheckTimeoutSeconds"] is NSNull)
-        XCTAssertNil(json["mergeCheckCommand"])
-    }
-
-    func testConfirmationSnapshotPreservesOmittedFieldsAndNullInherits() throws {
+    func testConfirmationSnapshotPreservesOmittedFields() throws {
         let input = try JSONDecoder().decode(JSONValue.self, from: Data("""
             {"currentLandingCheckCommand":"  make fast  ","currentLandingCheckTimeoutSeconds":300,
              "currentMergeCheckCommand":"make all","currentMergeCheckTimeoutSeconds":900,
@@ -154,7 +68,7 @@ final class LandingCheckTests: XCTestCase {
         XCTAssertEqual(preview.commandLine("landing", after: true), "  make fast  ")
         XCTAssertEqual(preview.commandLine("merge", after: true), "make all")
         XCTAssertEqual(preview.budgetLine("landing", after: false), "300 seconds")
-        XCTAssertEqual(preview.budgetLine("landing", after: true), "Uses merge check timeout: 900 seconds")
+        XCTAssertNil(preview.budgetLine("landing", after: true))
     }
 
     func testThreeLandingVerdictsAndBothAttributionsHaveSeparateRows() {

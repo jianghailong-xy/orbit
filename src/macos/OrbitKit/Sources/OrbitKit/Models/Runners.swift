@@ -139,11 +139,12 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     /// Cursor CLI's ACP catalogue (`cursor/list_available_models`, docs/cursor-runtime-contract.md §10):
     /// Auto is `default`, and each other model carries its effort as `reasoningLevels`.
     public let cursor: [RunnerModelInfo]?
+    public let grok: [RunnerModelInfo]?
 
     public init(claude: [RunnerModelInfo]? = nil, codex: [RunnerModelInfo]? = nil,
                 kimi: [RunnerModelInfo]? = nil, opencode: [RunnerModelInfo]? = nil,
                 antigravity: [RunnerModelInfo]? = nil, dsh: [RunnerModelInfo]? = nil,
-                cursor: [RunnerModelInfo]? = nil) {
+                cursor: [RunnerModelInfo]? = nil, grok: [RunnerModelInfo]? = nil) {
         self.claude = claude
         self.codex = codex
         self.kimi = kimi
@@ -151,6 +152,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         self.antigravity = antigravity
         self.dsh = dsh
         self.cursor = cursor
+        self.grok = grok
     }
 
     public func models(for provider: String) -> [ModelOption]? {
@@ -162,6 +164,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh":      rows = dsh
         case "cursor":   rows = cursor
+        case "grok":     rows = grok
         default:         rows = claude
         }
         guard let rows, !rows.isEmpty else { return nil }
@@ -171,7 +174,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     public func contextWindow(for id: String) -> Int? {
         // A list rather than one `(rows ?? []) + …` chain: at five runtimes that expression is past
         // what the Swift type-checker resolves in reasonable time, and it fails the build outright.
-        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor]
+        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor, grok]
         let all = runtimes.flatMap { $0 ?? [] }
         return all.first { $0.value == id }?.contextWindow
     }
@@ -188,6 +191,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh": rows = dsh
         case "cursor": rows = cursor
+        case "grok": rows = grok
         default: rows = claude
         }
         if let row = rows?.first(where: { $0.value == model }) { return row }
@@ -1256,6 +1260,58 @@ public enum PlanUsageSheetLayout {
     }
 }
 
+/// One grouped block of rows for the usage sheet (Option B, board docs/mocks/android-usage-sheet):
+/// Antigravity buckets (`gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, or model-specific
+/// buckets like `gemini-argon-wtu-weekly`) are grouped by model family so the window period is not
+/// repeated on two lines; other engines start a new group wherever a row carries a `groupLabel`
+/// (such as a secondary Codex rate-limit bucket). Matches Android's `usageDisplayGroups`.
+public struct PlanUsageDisplayGroup: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let header: String?
+    public let rows: [PlanUsageRow]
+
+    public static func group(_ rows: [PlanUsageRow], provider: String?) -> [PlanUsageDisplayGroup] {
+        guard !rows.isEmpty else { return [] }
+        if provider == "antigravity" {
+            var order: [String] = []
+            var byFamily: [String: [PlanUsageRow]] = [:]
+            for row in rows {
+                let lowered = row.key.lowercased()
+                let family: String
+                if lowered.hasSuffix("-weekly") {
+                    family = String(lowered.dropLast("-weekly".count))
+                } else if lowered.hasSuffix("-5h") {
+                    family = String(lowered.dropLast("-5h".count))
+                } else {
+                    family = lowered
+                }
+                if byFamily[family] == nil { order.append(family) }
+                byFamily[family, default: []].append(row)
+            }
+            return order.map { family in
+                let header: String
+                switch family {
+                case "gemini": header = "Gemini"
+                case "3p": header = "Third-party (3P)"
+                default: header = family
+                }
+                return PlanUsageDisplayGroup(id: family, header: header, rows: byFamily[family] ?? [])
+            }
+        }
+        var groups: [(header: String?, rows: [PlanUsageRow])] = []
+        for row in rows {
+            if row.groupLabel != nil || groups.isEmpty {
+                groups.append((row.groupLabel, [row]))
+            } else {
+                groups[groups.count - 1].rows.append(row)
+            }
+        }
+        return groups.enumerated().map { index, group in
+            PlanUsageDisplayGroup(id: "\(index)-\(group.header ?? "default")", header: group.header, rows: group.rows)
+        }
+    }
+}
+
 private func isApproximateWindow(_ minutes: Int, _ expected: Int) -> Bool {
     Double(minutes) >= Double(expected) * 0.95 && Double(minutes) <= Double(expected) * 1.05
 }
@@ -1385,9 +1441,7 @@ public extension PlanUsageSnapshot {
 /// When a window resets, or nil when it names no time this can read.
 private func planUsageResetDate(_ window: PlanUsageWindow) -> Date? {
     guard let at = window.resetsAt else { return nil }
-    let withFraction = ISO8601DateFormatter()
-    withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return withFraction.date(from: at) ?? ISO8601DateFormatter().date(from: at)
+    return RelativeTime.parse(at)
 }
 
 public extension PlanUsage {

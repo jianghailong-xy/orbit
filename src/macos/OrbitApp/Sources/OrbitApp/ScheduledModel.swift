@@ -39,6 +39,8 @@ final class ScheduledModel {
     var inspectedID: String? { didSet { inspectedRunID = nil } }
     /// The past run whose row was clicked to open that panel: the Mac tints its row, not the schedule's.
     var inspectedRunID: String?
+    /// That schedule's sheet was opened from the chat's sheet: its head says ‹ Chat (board scheduled-chat 01 part 4 ③).
+    var inspectedFromChat = false
     /// The schedule whose title the Mac's detail panel is editing in place (Rename…, §8.4).
     var renamingID: String?
     /// The draft panel: the sentence typed and the session it opened.

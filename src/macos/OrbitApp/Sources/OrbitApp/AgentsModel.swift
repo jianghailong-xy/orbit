@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import OrbitKit
 
-/// Drives the Agents section: its Workspace list plus edit/delete. macOS keeps the historical
-/// runner grouping; iOS follows the web's workspace order and shows Runner as row metadata.
+/// Drives the Agents section: its Workspace list plus edit/delete. Both macOS and iOS follow the
+/// web's flat workspace order and show Runner as row metadata.
 /// Owned by `AppModel` so the list and the edit form share it. Runner names are best-effort.
 @MainActor
 @Observable
@@ -82,13 +82,20 @@ final class AgentsModel {
     private(set) var agentSessions: [Session] = []
     /// The same scope across every Workspace, for project wording and coordinator placement (and a
     /// project's sessions page, on every shell).
-    private(set) var allSessions: [Session] = []
+    private(set) var allSessions: [Session] = [] {
+        didSet {
+            let projectRows = allSessions.filter { $0.projectMembership != nil }
+            if projectRows != allProjectSessions { allProjectSessions = projectRows }
+        }
+    }
+    /// Project-affiliated rows from `allSessions` only, so workspace lists that need cross-workspace
+    /// project coordinators / member summaries do not invalidate when an unrelated non-project
+    /// session updates in another workspace.
+    private(set) var allProjectSessions: [Session] = []
     private(set) var sessionsLoading = false
     /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
     /// list without the view having to thread the agent id / tab back in.
     private var lastSessionQuery: (agentID: String, view: SessionView)?
-    private var scheduledSnapshot: (address: SessionFolderAddress, sessions: [Session])?
-    private var scheduledRequest = 0
     /// Sessions being moved to Trash from this device (`AppModel.deleteSession`), kept out of this
     /// pane's own Completed / Trash reads until the move has settled: a read already on the wire when
     /// Delete was pressed — this pane's poll, or the re-read a delete just before it started — would
@@ -208,6 +215,46 @@ final class AgentsModel {
             reading = .unreachable(APIClient.failureReason(error))
         }
         if deepSeekBalances[id] != reading { deepSeekBalances[id] = reading }
+    }
+
+    // MARK: editing one of the account's own keys
+
+    /// Save an edit of one of the account's own keys, then read the keys again so its page and the
+    /// pickers say it. Why it didn't save (the server's sentence), or nil.
+    func updateKey(_ id: String, _ edit: ProviderKeyEdit) async -> String? {
+        do {
+            try await api.updatePersonalProvider(id, edit)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        // A new key or endpoint may be another DeepSeek account's: its balance is asked for again.
+        let key = PublicID.storageKey(id)
+        if edit.apiKey != nil || edit.baseUrl != nil,
+           let row = personalProviders.first(where: { $0.providerID.map(PublicID.storageKey) == key }),
+           DeepSeekBalance.applies(to: row) {
+            await readBalance(id, refresh: true)
+        }
+        return nil
+    }
+
+    /// Delete one of the account's own keys: it is gone from the lists. Why it didn't, or nil.
+    func deleteKey(_ id: String) async -> String? {
+        do {
+            try await api.deletePersonalProvider(id)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        return nil
+    }
+
+    private func reloadKeys() async {
+        if let mine = try? await api.personalProviders() {
+            assignIfChanged(\.personalProviders, mine)
+            assignIfChanged(\.ownKeys, mine)
+        }
+        if let providers = try? await api.providers() { assignIfChanged(\.configuredProviders, providers) }
     }
 
     // MARK: a Cursor key's last check (P2 follow-up)
@@ -514,7 +561,6 @@ final class AgentsModel {
     /// list may otherwise retain a tappable ghost row until its next successful polling response.
     func discardSession(_ id: String) {
         agentSessions = SessionFilter.removing(id, from: agentSessions)
-        scheduledSnapshot?.sessions.removeAll { $0.id == id }
     }
 
     /// Take a row being moved to Trash out of this pane's lists on the tap, and keep it out of the
@@ -523,31 +569,10 @@ final class AgentsModel {
         trashing.insert(id)
         agentSessions = SessionFilter.removing(id, from: agentSessions)
         allSessions = SessionFilter.removing(id, from: allSessions)
-        scheduledSnapshot?.sessions.removeAll { $0.id == id }
     }
 
     func revealTrashedSession(_ id: String) {
         trashing.remove(id)
-    }
-
-    func scheduledRuns(in address: SessionFolderAddress) -> [Session]? {
-        guard let snapshot = scheduledSnapshot, snapshot.address == address else { return nil }
-        return snapshot.sessions
-    }
-
-    func scheduledRunSession(id: String) -> Session? {
-        scheduledSnapshot?.sessions.first { $0.id == id }
-    }
-
-    func loadScheduledRuns(_ address: SessionFolderAddress) async {
-        scheduledRequest += 1
-        let request = scheduledRequest
-        guard let rows = try? await api.listScheduledRuns(workspaceID: address.agentID, view: address.view),
-              !Task.isCancelled, request == scheduledRequest else { return }
-        let sessions = SessionFilter.removing(trashing, from: rows)
-        if scheduledRuns(in: address) != sessions {
-            scheduledSnapshot = (address, sessions)
-        }
     }
 
     /// Load one agent's sessions for a view. The list endpoint filters by view only, so narrow to

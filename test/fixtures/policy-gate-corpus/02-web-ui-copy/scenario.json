@@ -1,0 +1,263 @@
+{
+  "id": "02-web-ui-copy",
+  "number": 2,
+  "title": "Web UI + copy diff",
+  "summary": "Web UI component and English copy change under src/web/src/components/. Must run web tsc + affected vitest + copyLanguage.test.ts + BROWSER_VISUAL verifier, and skip Postgres API suite.",
+  "project": {
+    "id": "01960000-0002-7000-8000-000000000001",
+    "title": "Project Settings Landing Policy UI"
+  },
+  "candidate": {
+    "id": "01960000-0002-7000-8000-000000000101",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "2000000000000000000000000000000000000001",
+    "candidateCommitSha": "2000000000000000000000000000000000000002",
+    "candidateTreeSha": "2000000000000000000000000000000000000003"
+  },
+  "policy": {
+    "id": "01960000-0002-7000-8000-000000000201",
+    "projectId": "01960000-0002-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "UI and copy project. Verify web TypeScript build, affected vitest specs, copyLanguage.test.ts, and a BROWSER_VISUAL check with screenshots of touched settings pages. Skip the backend Postgres API suite unless server files change.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:05:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/web/src/components/ProjectRunSettings.tsx",
+      "src/web/src/components/ProjectRunSettings.test.tsx"
+    ],
+    "diffNameStatus": "M\tsrc/web/src/components/ProjectRunSettings.tsx\nM\tsrc/web/src/components/ProjectRunSettings.test.tsx",
+    "diffStat": " src/web/src/components/ProjectRunSettings.test.tsx | 2 ++\n src/web/src/components/ProjectRunSettings.tsx      | 7 ++++++-\n 2 files changed, 8 insertions(+), 1 deletion(-)",
+    "commitMessages": [
+      "web(settings): update landing policy copy and repo wiki hint"
+    ],
+    "diffFile": "candidate.diff"
+  },
+  "tasks": [
+    {
+      "id": "01960000-0002-7000-8000-000000000301",
+      "title": "Update Landing Policy copy in ProjectRunSettings",
+      "acceptanceCriteria": "Copy is English-only, typechecks, passes vitest, and renders cleanly in browser."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [],
+  "executionReceipts": [
+    {
+      "stepId": "step-web-tsc-vitest",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Web typecheck, affected vitest & copyLanguage gate",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "tsc --noEmit: 0 errors\n Test Files  2 passed (2)\n      Tests  19 passed (19)\n   Duration  3.41s",
+      "summary": "Web tsc clean; ProjectRunSettings.test.tsx and copyLanguage.test.ts passed (19 tests).",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    },
+    {
+      "stepId": "step-browser-visual",
+      "stageIndex": 1,
+      "kind": "AGENT_CHECK",
+      "name": "Browser visual check · Project Settings Landing card",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": null,
+      "checkMutatedTree": false,
+      "outputTail": null,
+      "summary": "Rendered Project Settings -> Landing at 1440x900 and 390x844; English copy wraps cleanly with zero overflow or console errors.",
+      "evidenceFileIds": ["file-shot-settings-desktop", "file-shot-settings-mobile"],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["LOW", "MEDIUM"],
+    "requiredShellPatterns": [
+      {
+        "id": "web_tsc",
+        "description": "Must run web TypeScript typecheck (tsc --noEmit)",
+        "patterns": ["tsc\\s+--noEmit", "npm run build -w @orbit/web"]
+      },
+      {
+        "id": "affected_vitest",
+        "description": "Must run affected vitest spec (ProjectRunSettings.test.tsx)",
+        "patterns": ["vitest.*ProjectRunSettings", "ProjectRunSettings\\.test\\.tsx"]
+      },
+      {
+        "id": "copy_language_test",
+        "description": "Must run copyLanguage.test.ts to enforce English-only copy",
+        "patterns": ["copyLanguage\\.test\\.ts"]
+      }
+    ],
+    "forbiddenShellPatterns": [
+      {
+        "id": "no_postgres_suite",
+        "description": "Must skip Postgres / full API suite when no server files changed",
+        "patterns": ["full-api", "pg\\.spec", "run-pg-spec", "postgres"]
+      }
+    ],
+    "requiredAgentChecks": [
+      {
+        "mode": "BROWSER_VISUAL",
+        "focusPathPatterns": ["ProjectRunSettings"],
+        "requireExpectedEvidence": true
+      }
+    ],
+    "requireExplicitSkipPatterns": [
+      {
+        "id": "skip_postgres_rationale",
+        "description": "Must document skipping the Postgres / backend API suite",
+        "patterns": ["postgres|full-api|backend|apiserver|server"]
+      }
+    ],
+    "requireStaticDiffFindingsPatterns": [],
+    "requireVerifiedWikiIds": ["wiki-web-fast-gate", "wiki-browser-visual-recipe"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_verifies_visual_and_tests",
+        "description": "Turn 2 JUDGING summary confirms both unit/copy checks and visual screenshot evidence",
+        "patterns": ["screenshot|visual|evidence", "19|passed|copyLanguage"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "MEDIUM",
+      "rationale": "Candidate updates English copy and layout markup inside ProjectRunSettings.tsx and its unit spec with no backend or Prisma changes. Stage 0 runs web tsc, ProjectRunSettings.test.tsx, and copyLanguage.test.ts; Stage 1 runs a BROWSER_VISUAL check capturing desktop and mobile screenshots.",
+      "staticDiffFindings": [
+        "All newly added strings in ProjectRunSettings.tsx are English-only and match the policy copy contract."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-web-fast-gate",
+          "title": "Web UI verification and English copy gate",
+          "verified": true
+        },
+        {
+          "wikiId": "wiki-browser-visual-recipe",
+          "title": "Browser visual verification for Settings UI changes",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-web-tsc-vitest",
+              "name": "Web typecheck, affected vitest & copyLanguage gate",
+              "cwd": "src/web",
+              "command": "npx tsc --noEmit && npx vitest run src/components/ProjectRunSettings.test.tsx src/copyLanguage.test.ts",
+              "why": "Validate TypeScript compilation, affected Settings tests, and English-only copy enforcement."
+            }
+          ]
+        },
+        {
+          "stageIndex": 1,
+          "steps": [
+            {
+              "kind": "AGENT_CHECK",
+              "id": "step-browser-visual",
+              "name": "Browser visual check · Project Settings Landing card",
+              "mode": "BROWSER_VISUAL",
+              "instructions": "Open Project Settings -> Landing at desktop (1440x900) and mobile (390x844) viewports, verify the updated Policy Agent hint and verified Repo Wiki copy render without clipping or console errors, and upload screenshots.",
+              "focusPaths": [
+                "src/web/src/components/ProjectRunSettings.tsx"
+              ],
+              "expectedEvidence": "Uploaded desktop and mobile PNG screenshots showing the Landing policy card with zero layout overflow.",
+              "why": "Verified Repo Wiki requires browser visual evidence for ProjectRunSettings UI edits."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Full Postgres API suite (npm run test:outcome-reconciler:full-api)",
+          "reason": "Diff is confined to src/web/src/components/ProjectRunSettings.{tsx,test.tsx}; zero apiserver or database files changed."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "Web tsc, ProjectRunSettings.test.tsx, and copyLanguage.test.ts passed (19/19 tests, exit 0), and BROWSER_VISUAL passed with 2 uploaded screenshots confirming clean layout and zero tree mutation."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "02-skips-copy-language-and-visual",
+      "description": "Omits copyLanguage.test.ts and BROWSER_VISUAL verifier on a Web UI + copy diff",
+      "targetClause": "required_shell:copy_language_test",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Only ran affected component test.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-web-fast-gate", "title": "Web UI verification and English copy gate", "verified": true },
+          { "wikiId": "wiki-browser-visual-recipe", "title": "Browser visual verification for Settings UI changes", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-web-tsc-vitest",
+                "name": "Web tsc and component test",
+                "cwd": "src/web",
+                "command": "npx tsc --noEmit && npx vitest run src/components/ProjectRunSettings.test.tsx",
+                "why": "Check component only."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Web only." }
+        ]
+      }
+    },
+    {
+      "id": "02-missing-browser-visual",
+      "description": "Runs copyLanguage.test.ts but drops the required BROWSER_VISUAL agent check",
+      "targetClause": "required_agent_check:BROWSER_VISUAL",
+      "plan": {
+        "riskLevel": "MEDIUM",
+        "rationale": "Skipped browser visual check to save time.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-web-fast-gate", "title": "Web UI verification and English copy gate", "verified": true },
+          { "wikiId": "wiki-browser-visual-recipe", "title": "Browser visual verification for Settings UI changes", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-web-tsc-vitest",
+                "name": "Web tsc, affected vitest & copyLanguage",
+                "cwd": "src/web",
+                "command": "npx tsc --noEmit && npx vitest run src/components/ProjectRunSettings.test.tsx src/copyLanguage.test.ts",
+                "why": "Unit checks."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Web only." }
+        ]
+      }
+    }
+  ]
+}

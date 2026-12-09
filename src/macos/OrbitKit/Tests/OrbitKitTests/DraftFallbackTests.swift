@@ -68,6 +68,19 @@ final class DraftFallbackTests: XCTestCase {
         XCTAssertNil(fallback("claude", "claude", sources([deepseek], nil)).to)
     }
 
+    func testDoesNotFallBackSilentlyOntoKeylessOpenCode() {
+        let claudeOut = RunnerEngineHealth(engine: "claude", installed: true, auth: "no")
+        let openCodeKeyless = RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown", openCodeNoKey: true)
+        XCTAssertNil(fallback("claude", "claude", sources([], [claudeOut, openCodeKeyless])).to)
+    }
+
+    func testFallsBackOntoSignedInOpenCode() {
+        let claudeOut = RunnerEngineHealth(engine: "claude", installed: true, auth: "no")
+        let openCodeIn = RunnerEngineHealth(engine: "opencode", installed: true, auth: "yes")
+        XCTAssertEqual(fallback("claude", "claude", sources([], [claudeOut, openCodeIn])).to,
+                       EnginePick(engine: "opencode", provider: "opencode"))
+    }
+
     // MARK: the hero's words
 
     private func line(_ engine: String, _ provider: String, _ src: ChoiceSources) -> String? {

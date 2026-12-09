@@ -953,7 +953,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
   //        ingestion transaction maintains it, and the session payload and the counts endpoint
   //        decide freshness against it when they read.
   //   0290 dropped `project_dispatch_authority_fanout` — the 0122 AFTER trigger on `project` that
-  //        rewrote `dispatch_authority` on every task of a project whose `coordinator_enabled` had
+  //        rewrote `dispatch_authority` on every task of a project whose Automatic switch had
   //        just flipped, in the caller's transaction. Read against every claim above: it is two
   //        `DROP`s, one trigger and one function, and it carries no DML at all — so no task row is
   //        read, locked or written by it, and the 0177 pair, `task_executable_acceptance_pair`,
@@ -3831,7 +3831,100 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2204_feishu_alerts_in_feishu',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2209_managed_runner_max_concurrent_four'],
+      '2209_managed_runner_max_concurrent_four',
+      // 2210 makes every project Automatic: the Automatic column true with a config_revision bump on the Manual
+      // projects (their completion contracts refresh through the existing trigger), the column default true,
+      // LEGACY_AUTOMATIC_OFF pauses rewritten to OWNER, and one project_orphan_notice row per started Manual project
+      // whose coordinator conversation is over. Task rows are only read (to name the notice's task); no task,
+      // preserved relation, trigger, function or DONE fence is changed.
+      '2210_all_projects_automatic',
+      // 2215 adds the sandboxes' no-room queue (docs/sandbox-design.md §16): the value QUEUED of managed_sandbox_state,
+      // QUEUED and QUEUE_ENDED of managed_sandbox_event_kind, the enum managed_sandbox_queue_outcome, five columns of
+      // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
+      // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2215_managed_sandbox_queue',
+      // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
+      '2216_subagent_run_running_idx',
+      // 2222 creates `drive_direct_grant` (direct chunk transfer: one row per grant to PUT a chunk to its own name in
+      // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2222_drive_direct_grant',
+      // 2223 adds the enum managed_sandbox_queue_cause, a nullable queue_cause column on managed_sandbox and on
+      // managed_sandbox_event, and clears state_deadline_at on QUEUED managed_sandbox rows (S35). The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2223_managed_sandbox_queue_cause',
+      // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
+      // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2224_managed_sandbox_mount',
+      // 2225 drops project.coordinator_enabled (docs/all-projects-automatic-design.md §3.3): 2210's backfill and legacy
+      // pause rewrite again for rows an older replica wrote; project_completion_contract_snapshot without the key
+      // coordinatorEnabled; the two 0118 event-source functions without their coordinator_enabled predicate; the
+      // completion-contract trigger rebuilt without the column; project_paused_shape without LEGACY_AUTOMATIC_OFF; the
+      // column; and every project_completion_contract row refreshed. Project rows and contracts only: no task row,
+      // none of the six preserved triggers/functions, no project_acceptance_* object and no DONE fence is named.
+      '2225_drop_project_coordinator_enabled',
+      // 2226 drops the removed "Delivers: Code / Not code" mark's columns — project.non_code,
+      // non_code_set_by, non_code_set_by_session_id, non_code_set_at (0535) and non_code_reason
+      // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
+      // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
+      // relation, ledger table, trigger, function or DONE fence is named.
+      '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine',
+      // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
+      '2227_managed_sandbox_kind',
+      // 2230 adds Agent-First Landing Phase 1 tables (project_landing_policy, project_landing_candidate,
+      // project_landing_plan, project_landing_plan_step) with FK-free UUID history references, J1 partial unique index,
+      // J4 project_landing_candidate_terminal_guard trigger, and widens CHECK constraints on session (NOT VALID for
+      // POLICY_GATE, LANDING_VERIFIER, CANDIDATE_COMMIT), project_landing (CANDIDATE), project_integration_job
+      // (PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE), and owner_request (LANDING_POLICY_CHANGE + partial
+      // unique pending index). No task, preserved relation, trigger, function or DONE fence is named.
+      '2230_agent_first_landing_phase1',
+      // 2231 validates the four NOT VALID CHECK constraints added on session by 2230 outside ACCESS EXCLUSIVE.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2231_agent_first_landing_phase1_validate',
+      // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
+      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
+      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2232_wiki_topic_own_categories',
+      // 2233 adds only the default branch to wiki_repo_snapshot.
+      '2233_wiki_snapshot_default_branch',
+      '2234_wiki_isolation_withdrawal',
+      // 2235 relaxes 0270's project_codebase_integration_lock() for integration_ref while preserving
+      // repository identity, authority, integration_started_at non-clearing, and active-candidate
+      // upstream_ref protection; adds task_dependency.wait_for_upstream (BOOLEAN NOT NULL DEFAULT false);
+      // widens project_integration_job_kind_chk for STAGE_TASK and project_coordinator_wake_event_chk
+      // for LANDING_WORK_READY. No task row, preserved trigger/function, or DONE fence is named.
+      '2235_agent_first_landing_phase2',
+      // 2236 widens three LAND_TASK constraints/indexes for STAGE_TASK parity:
+      // project_integration_job_event_main_sync_held_chk (1582), project_integration_job_retry_kind_chk
+      // (0368), and project_integration_job_task_inflight_key (1527). No task row, preserved
+      // trigger/function, or DONE fence is named.
+      '2236_stage_task_constraints',
+      // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // from 1890-1891 above main's 2227 and every other branch's 2234 when main took 1900-2227.
+      '2246_session_schedule_chat',
+      '2247_session_schedule_chat_index',
+      // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
+      '2248_conversation_turn_schedule_context',
+      // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
+      '2253_wiki_snapshot_index_version',
+      // 2254 adds runner_presence.subagent_slots (INTEGER NOT NULL DEFAULT 0) only, catalog-only on UNLOGGED
+      // runner_presence; no preserved rows, triggers or DONE fence change, and no row is written.
+      '2254_runner_presence_subagent_slots',
+      // 2255 retires v1 hardcoded landing/merge check columns on project_codebase and task (Phase 3e,
+      // docs/design/agent-first-landing.md §10.4): backfills any remaining unmigrated primary
+      // project_codebase.merge_check_command into project_landing_policy.hard_guardrails, drops their
+      // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
+      // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
+      // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
+      '2255_retire_v1_landing_checks'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
@@ -3891,6 +3984,10 @@ test('after 0246, no migration number is used twice: a duplicate reorders the le
   // not matter. Exactly this pair: any other number shared after 0246 still fails below.
   const APPLIED_SHARED: Readonly<Record<string, readonly string[]>> = {
     '0990': ['0990_runner_keep_free_default', '0990_schedule_land'],
+    // 2227_managed_sandbox_kind (the Android sandbox rollout line) was applied on production at 2026-12-07 09:32Z
+    // while main took 2227_grok_engine in v0.1.261-beta.191; renaming the first would run it again there. One
+    // touches managed_sandbox and the other the task engine check and dispatch slugs, so their order does not matter.
+    '2227': ['2227_grok_engine', '2227_managed_sandbox_kind'],
   };
   const byNumber = new Map<string, string[]>();
   for (const dir of dirs) {

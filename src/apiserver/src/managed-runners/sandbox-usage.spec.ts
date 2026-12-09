@@ -40,10 +40,16 @@ test('this month by UTC day: split at midnight, last month left out, each sandbo
     'the days add up to the month',
   );
   assert.deepEqual(usage.months.map((month) => [month.month, month.coreHours]), [['2026-12', 13.5], ['2026-11', 4]]);
+  assert.deepEqual(usage.months[0].days, usage.days, 'current month days mirror top-level days');
+  assert.deepEqual(usage.months[1].days, [
+    { day: '2026-11-30', coreHours: 4, sandboxes: 1 },
+  ], 'earlier month carries its own UTC day breakdown');
 });
 
-test('a month with no run yet has no day', () => {
+test('a month with no run yet has no day, while earlier months keep theirs', () => {
   const usage = sandboxUsage([run('a', 1000, '2026-11-10T10:00:00.000Z', '2026-11-10T11:00:00.000Z')], new Date('2026-12-01T00:10:00.000Z'));
   assert.deepEqual(usage.days, []);
+  assert.deepEqual(usage.months[0].days, []);
   assert.equal(usage.months[0].coreHours, 0);
+  assert.deepEqual(usage.months[1].days, [{ day: '2026-11-10', coreHours: 1, sandboxes: 1 }]);
 });

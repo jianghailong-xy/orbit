@@ -173,6 +173,7 @@ import {
   credentialIsAnthropicBound,
   type WikiChatContext,
   type DriveChatContext,
+  type SchedulePageChatContext,
   type TranslationActionResponse,
   type TranslationLanguage,
   type ApprovalTranslation,
@@ -191,6 +192,7 @@ import {
   type TaskRunsWith,
 } from '../workspaces/start-anchor';
 import {
+  LANDING_INTERNAL_OPENED_BY,
   lastProviderByWorkspace,
   SESSION_OPENED_BY_PERSON,
   type AgentProviderSeed,
@@ -245,7 +247,7 @@ import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
-import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/session-tree-sql';
+import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
 import { grantRunNow, refuseRunNowForSession } from './run-now';
@@ -261,6 +263,7 @@ import {
   sessionWaitingKind,
 } from '../projects/owner-decision-signal';
 import {
+  candidateCommitSourceColumns,
   chatSourceColumns,
   decideSessionSource,
   forkSourceLine,
@@ -268,13 +271,19 @@ import {
   type SessionSourceDecision,
   type SessionSourceTaskRow,
 } from '../projects/session-source';
+import type { SourceCodebaseInput } from '../projects/source-selector';
 import { SourceResolutionRefusal } from '../projects/source-selector';
 import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
+import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../schedules/schedule-page-chat-note';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
-import { chatFiledItsOpening } from './chat-opening';
+import { chatFiledItsOpening, sessionChatOrigin } from './chat-opening';
+import {
+  LANDING_FIX_TURN_KEY_PREFIX,
+  deterministicTurnAttachmentCopyId,
+} from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
@@ -439,6 +448,7 @@ import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readine
 import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
+  GROK_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -707,7 +717,8 @@ interface ListedQueuedTurn extends TurnCards {
   turnId: string;
   kind: string;
   content: string;
-  attachments: Array<{ id: string; mimeType: string }>;
+  /** `name` is what the file was called when it was attached, absent when nobody said. */
+  attachments: Array<{ id: string; mimeType: string; name?: string }>;
   /** The control plane wrote this turn itself (`isOrbitAuthoredTurn`): nobody typed its words, so a
    *  client taking it off the queue unrun hands none of them back to the composer. Absent on every
    *  turn somebody sent. */
@@ -775,11 +786,7 @@ function resumeRequestFingerprint(dto: SessionResumeDto): string {
  * re-send read as a different payload.
  */
 function resentAttachmentId(sessionId: string, clientTurnId: string, sourceId: string): string {
-  const b = createHash('sha256').update(`resend:${sessionId}:${clientTurnId}:${sourceId}`).digest();
-  b[6] = (b[6] & 0x0f) | 0x80; // RFC 9562 version 8, "custom"
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = b.subarray(0, 16).toString('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return deterministicTurnAttachmentCopyId(sessionId, clientTurnId, sourceId);
 }
 
 /** The ids a turn written for this request holds, sorted: each one it named, except that a file an
@@ -1522,6 +1529,22 @@ export class SessionsService {
        */
       changeSchedule?: { scheduleId: string; opening: unknown };
       /**
+       * Agent-First Landing §10.2: read-only `POLICY_GATE` or `LANDING_VERIFIER` session pinned to
+       * `refs/heads/orbit/candidate/<candidateId>` at `candidateCommitSha` (`SourceKind = CANDIDATE_COMMIT`).
+       * Written in the session's own INSERT so no claim sees an unbound selector. Internal.
+       */
+      candidateCommit?: {
+        codebase: SourceCodebaseInput;
+        candidateId: string;
+        candidateCommitSha: string;
+      };
+      /**
+       * This session is the Scheduled page's chat (docs/scheduled-chat-design.md §4.3). Internal: set only by its door
+       * (schedules/schedule-page-chat.ts). `session.schedule_chat_at` is written in the row's own INSERT, and 2246's
+       * guard refuses every later write of it; the session is otherwise an ordinary MANUAL one.
+       */
+      scheduleChat?: boolean;
+      /**
        * The run this session replaces: its task's run the reaper kept held for its lost runner, whose retry is spent
        * (sessions/lost-runner-run.ts). Released by `releaseLostRun` in the transaction that inserts this session, after
        * its run request's fence and before the insert, so the task has one live session throughout and the old run is
@@ -1747,8 +1770,9 @@ export class SessionsService {
     // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
     const onFreeTrial = !!freeTrial
       || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
-    // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
-    const bringsOwnCredentials = resolved.credential.kind !== 'login';
+    // A key or an account pool brings its own credential; an engine's own sign-in and OpenCode's own
+    // configuration are the runner's, not credentials the session arrives with.
+    const bringsOwnCredentials = resolved.credential.kind === 'key' || resolved.credential.kind === 'pool';
     await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
     // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
     // makes has no environment of its own yet.
@@ -1796,6 +1820,7 @@ export class SessionsService {
     if (
       runtime !== AgentProvider.DSH &&
       runtime !== AgentProvider.CURSOR &&
+      runtime !== AgentProvider.GROK &&
       requestedMode &&
       ROOT_REFUSED_PERMISSION_MODES.has(requestedMode)
     ) {
@@ -1841,9 +1866,11 @@ export class SessionsService {
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = wikiChat
-      ? { columns: chatSourceColumns(wikiChat.repository) }
-      : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = opts?.candidateCommit
+      ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
+      : wikiChat
+        ? { columns: chatSourceColumns(wikiChat.repository) }
+        : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
           // SR55's resolution-time refusal (a binding added to the project after the fork was filed),
           // answered in the shape the task's create door answers it in, rather than as a bare error.
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
@@ -1904,7 +1931,8 @@ export class SessionsService {
       sourceKind: source.columns.sourceKind ?? null,
       task: sourceTask,
     });
-    let branch = (enableWorktree && !codelessRun) || source.columns.sourceKind === 'SESSION_FORK'
+    let branch = (enableWorktree && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT')
+      || source.columns.sourceKind === 'SESSION_FORK'
       ? makeBranchName(title)
       : null;
     // Refuse now if the machine this is bound for cannot start it at all, rather than creating a
@@ -1941,6 +1969,10 @@ export class SessionsService {
     // Cursor CLI likewise only on a runner whose heartbeat declares it (migration 0426), refused here
     // rather than left waiting for one. A mode the caller named has to be one it keeps; a session nobody
     // named one for starts in one it does (cursorDefaultPermissionMode, below).
+    if (runtime === AgentProvider.GROK && (!targetRunner?.capabilitiesReportedAt ||
+        !targetRunner.capabilities?.includes('provider:grok'))) {
+      throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+    }
     if (runtime === AgentProvider.CURSOR) {
       if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:cursor')) {
         throw new ConflictException(cursorRunnerRefusal(targetRunner));
@@ -2030,7 +2062,7 @@ export class SessionsService {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
-        freeTrial: !!freeTrial,
+        freeTrial: onFreeTrial,
         workspaceEnv,
         runner: targetRunner,
       });
@@ -2118,6 +2150,8 @@ export class SessionsService {
             scheduleChangeOpening: opts.changeSchedule.opening as Prisma.InputJsonValue,
           }
           : {}),
+        // The page chat for its whole life, from this statement (migration 2246); the guard refuses every later write.
+        ...(opts?.scheduleChat ? { scheduleChatAt: new Date() } : {}),
         startsTaskWork: opts?.startsTaskWork ?? false,
         // A task session must remain discoverable in Open even if an internal caller
         // accidentally asks for the legacy "system" provenance.
@@ -3629,6 +3663,9 @@ export class SessionsService {
         // conversations. Landing containers are reached by their link, or through the project
         // grouping's `includeLanding` (a later task), never here.
         sessionKind: SESSION_KIND_CONVERSATION,
+        // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions belong to
+        // their landing candidate record, never flat conversation lists.
+        openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] },
         // A scheduled task's run is reached by id (session_get), not listed (scheduled-tasks-design.md §7.4).
         runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
@@ -4382,6 +4419,8 @@ export class SessionsService {
       // LS6: a landing in flight is not a conversation waiting on anybody, and its AWAITING_INPUT
       // means only that its subject is open. It counts in no workspace tally.
       sessionKind: SESSION_KIND_CONVERSATION,
+      // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions count in no flat tally.
+      openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
@@ -4683,14 +4722,14 @@ export class SessionsService {
       includeLanding?: boolean;
       /** The workspaces a token confined to them may see (`workspaceConfinement`). */
       confinedTo?: readonly string[];
-      view?: 'open' | 'completed' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
+      view?: 'open' | 'completed' | 'all' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
       limit?: number;
       /** A workspace's Scheduled runs folder: its scheduled runs' sessions alone, which every other read leaves out. */
       scheduled?: boolean;
     },
   ) {
     // Open = neither completed nor deleted; Completed = completed but not deleted;
-    // Trash = deleted, regardless of completion state. Legacy view names remain aliases.
+    // All = Open and Completed together (not deleted); Trash = deleted, regardless of completion state. Legacy view names remain aliases.
     // `system` is a removed scope retained only for installed older clients; explicitly
     // return no rows so it can never fall through and duplicate Open.
     const view =
@@ -4708,15 +4747,17 @@ export class SessionsService {
     const includeLanding = filters.includeLanding === true && filters.projectId !== undefined;
     const kindAllowed = includeLanding && view !== 'trash' && view !== 'system'
       ? Prisma.sql`(s.kind = 'CONVERSATION' OR s.kind = 'LANDING')`
-      : Prisma.sql`s.kind = 'CONVERSATION'`;
+      : Prisma.sql`s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
     const visibility: Prisma.Sql =
       view === 'trash'
-        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION'`
+        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`
         : view === 'system'
           ? Prisma.sql`FALSE`
           : view === 'completed'
-            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND ${kindAllowed}`
-            : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND ${kindAllowed}`;
+            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND (${kindAllowed})`
+            : view === 'all'
+              ? Prisma.sql`s.deleted_at IS NULL AND (${kindAllowed})`
+              : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND (${kindAllowed})`;
     const runnerFilter = filters.runnerId
       ? Prisma.sql`AND s.assigned_runner_id = ${filters.runnerId}::uuid`
       : Prisma.empty;
@@ -4805,7 +4846,7 @@ export class SessionsService {
       includeLanding?: boolean;
       /** The workspaces a token confined to them may see (`workspaceConfinement`). */
       confinedTo?: readonly string[];
-      view?: 'open' | 'completed' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
+      view?: 'open' | 'completed' | 'all' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
       limit?: number;
       /** A workspace's Scheduled runs folder: its scheduled runs' sessions alone, which every other read leaves out. */
       scheduled?: boolean;
@@ -5039,10 +5080,6 @@ export class SessionsService {
       taskTitle: string | null;
       taskProjectId: string | null;
       contextProjectId: string | null;
-      rootId: string | null;
-      rootKind: string | null;
-      rootTaskProjectId: string | null;
-      rootContextProjectId: string | null;
       turnAt: Date | null;
       subagentTitle: string | null;
     };
@@ -5062,10 +5099,6 @@ export class SessionsService {
         t.title AS "taskTitle",
         t.project_id AS "taskProjectId",
         ctx.project_id AS "contextProjectId",
-        root.id AS "rootId",
-        root.kind::text AS "rootKind",
-        rt.project_id AS "rootTaskProjectId",
-        rctx.project_id AS "rootContextProjectId",
         CASE WHEN ${sessionTurnStateSql('s')} IN ('IN_FLIGHT', 'QUEUED') THEN (
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
@@ -5076,9 +5109,6 @@ export class SessionsService {
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
-      LEFT JOIN session root ON root.id = s.root_session_id AND root.id <> s.id
-      LEFT JOIN task rt ON rt.id = root.task_id
-      LEFT JOIN task rctx ON rctx.id = root.context_task_id
       WHERE s.owner_id = ${o}
         ${query.scope}
         AND (${query.visibility})
@@ -5148,11 +5178,9 @@ export class SessionsService {
         row.own, row.taskTitle, row.turnAt, row.subagentTitle,
         freshRunningBgJobs(row.runningBgJobs, row.runningBgJobActivity, nowMs).length,
         workspace,
-        // Every project a membership candidate of the row or its root can name.
+        // Every project a direct membership candidate of the row can name.
         project(row.taskProjectId), project(row.contextProjectId),
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
-        row.rootId, project(row.rootTaskProjectId), project(row.rootContextProjectId),
-        project(row.rootId ? coordinatorOf.get(row.rootId) : null), project(row.rootId ? wakeOf.get(row.rootId) : null),
         watching.has(row.id), shared.has(row.id), guests.has(row.id),
         createdTasks.get(row.id) ?? null,
       ]);
@@ -5166,7 +5194,7 @@ export class SessionsService {
         runningBgShells: row.runningBgShells,
         runningSubagentCount: row.runningSubagentCount,
         token,
-        always: unknown || row.status === 'PENDING' || row.rootKind === 'LANDING',
+        always: unknown || row.status === 'PENDING',
         coordinator: coordinatorOf.has(row.id),
       };
     }) };
@@ -5208,7 +5236,7 @@ export class SessionsService {
    */
   async projectPlacement(
     ownerId: string,
-    opts: { projectIds: readonly string[]; view: 'open' | 'completed'; confinedTo?: readonly string[] },
+    opts: { projectIds: readonly string[]; view: 'open' | 'completed' | 'all'; confinedTo?: readonly string[] },
   ): Promise<ProjectPlacement[]> {
     const requested = [...new Set(opts.projectIds)];
     if (requested.length === 0) return [];
@@ -5345,7 +5373,7 @@ export class SessionsService {
       deletedAt: null,
       ...(opts.view === 'open'
         ? { completedAt: null, archivedAt: null }
-        : { NOT: { completedAt: null, archivedAt: null } }),
+        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
     };
@@ -5461,7 +5489,7 @@ export class SessionsService {
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
       lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
     });
-    if (view !== 'open' || scoped.length === 0) return scoped.map((s) => place(s, null));
+    if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
     const [cards, decisions] = await Promise.all([
       this.liveCardCounts(scoped),
       readOwnerDecisionsBySession(this.prisma, ownerId, { sessionIds: scoped.map((s) => s.id) }),
@@ -5539,6 +5567,10 @@ export class SessionsService {
       lastUserFromSessionId: string | null;
       lastUserFromTitle: string | null;
       lastUserFromOrbit: Prisma.JsonValue | null;
+      // Which chat door opened it (`sessionChatOrigin`): read, never spread.
+      wikiChatSpaceId: string | null;
+      openedBy: string;
+      scheduleChatAt: Date | null;
       lastUserFromExternalSource: string | null;
       lastUserFromExternalName: string | null;
       // The rolling recap and when it was written (0418): the line the list prefers to the raw
@@ -5595,10 +5627,6 @@ export class SessionsService {
       queuedActive: number | null;
       queuedLimit: number | null;
       queuedHeldByJobs: number | bigint | null;
-      queuedRunnerActive: number | bigint | null;
-      queuedRunnerHeld: number | bigint | null;
-      queuedRunnerLimit: number | null;
-      queuedRunnerBurst: number | null;
       queuedRunnerOverflow: boolean | null;
       queuedPassPending: boolean | null;
       runnerLabel: string | null;
@@ -5672,6 +5700,10 @@ export class SessionsService {
         s.effort,
         s.fast_mode       AS "fastMode",
         s.run_source      AS "runSource",
+        -- The chat door that opened it, for the row's origin tag (From Wiki, From Drive, From Scheduled).
+        s.wiki_chat_space_id AS "wikiChatSpaceId",
+        s.opened_by       AS "openedBy",
+        s.schedule_chat_at AS "scheduleChatAt",
         left(s.last_assistant_text, ${SessionsService.PREVIEW_LEN}::int) AS "lastAssistantText",
         s.last_tool_use   AS "lastToolUse",
         left(s.last_user_text, ${SessionsService.PREVIEW_LEN}::int) AS "lastUserText",
@@ -5835,12 +5867,8 @@ export class SessionsService {
         q.active  AS "queuedActive",
         q."limit" AS "queuedLimit",
         q.held    AS "queuedHeldByJobs",
-        -- Run now (docs/mocks/queued-run-now): what the runner's counts, burst and capability say about starting
-        -- this queued message over the limit (runNowOf), and the name its sentences use.
-        q."runnerActive" AS "queuedRunnerActive",
-        q."runnerHeld"   AS "queuedRunnerHeld",
-        q."runnerLimit"  AS "queuedRunnerLimit",
-        q."runnerBurst"  AS "queuedRunnerBurst",
+        -- Run now (docs/mocks/queued-run-now): what the runner's capability says about starting this queued message
+        -- over the limit (runNowOf), and the name its sentences use.
         q."runnerOverflow" AS "queuedRunnerOverflow",
         q."passPending"  AS "queuedPassPending",
         COALESCE(NULLIF(btrim(r.display_name), ''), r.name) AS "runnerLabel",
@@ -5849,6 +5877,7 @@ export class SessionsService {
         CASE WHEN ${sessionTurnStateSql('s')} = 'IN_FLIGHT' AND s.over_capacity_turn_id IS NOT NULL THEN
           ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`)}
             + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`)}
+            + ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)}
         END AS "overLimitActive",
         CASE WHEN ${sessionTurnStateSql('s')} = 'IN_FLIGHT' AND s.over_capacity_turn_id IS NOT NULL THEN r.max_concurrent END AS "overLimitLimit",
         -- A claimed turn the runner has no slot for yet (enginePhase waiting_for_slot): what holds the runner's slots
@@ -5857,6 +5886,7 @@ export class SessionsService {
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
           ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
             + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
+            + ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)}
         END AS "slotWaitActive",
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
           ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
@@ -5943,6 +5973,8 @@ export class SessionsService {
         effort: r.effort,
         fastMode: r.fastMode,
         runSource: r.runSource,
+        // Which chat door opened it, for the row's origin tag (@orbit/shared SESSION_ORIGIN_TAGS); null for the rest.
+        chatOrigin: sessionChatOrigin(r),
         lastAssistantText: r.lastAssistantText,
         lastToolUse: r.lastToolUse,
         lastUserText: r.lastUserText,
@@ -6009,7 +6041,7 @@ export class SessionsService {
         queuedHeldByJobs: r.queuedHeldByJobs == null ? null : Number(r.queuedHeldByJobs),
         // Only beside queuedReason 'runner_updating'; null on every other row.
         queuedRunnerUpdate: queuedRunnerUpdateOf(r),
-        // Run now (docs/mocks/queued-run-now) beside a slot gate, and how far over the runner may go.
+        // Run now (docs/mocks/queued-run-now) beside a slot gate.
         ...queuedRunNowOf(r),
         // Beside enginePhase waiting_for_slot only: what holds the runner's slots, the part background jobs hold, the limit.
         slotWait: r.slotWaitActive == null || r.slotWaitHeld == null || r.slotWaitLimit == null
@@ -6401,8 +6433,8 @@ export class SessionsService {
     const detail = withSessionCapabilities({
       ...rest,
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
-      // Drive); null for every other session. `openedBy` itself stays internal.
-      chatOrigin: rest.wikiChatSpaceId ? 'WIKI_CHAT' : openedBy === 'DRIVE_CHAT' ? 'DRIVE_CHAT' : null,
+      // Drive, From Scheduled); null for every other session. `openedBy` itself stays internal.
+      chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
       engine,
       // What its Trash note says when a file is keeping it there past the 30 days.
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,
@@ -8328,25 +8360,64 @@ export class SessionsService {
       where: { id: { in: ids }, ownerId, sessionId, expiredAt: null },
       select: { id: true, turnId: true },
     });
-    if (found.length !== ids.length) {
+    const foundById = new Map(found.map((a) => [a.id, a]));
+    const missingIds = ids.filter((id) => !foundById.has(id));
+
+    // Agent-First Landing §8.1 (W7 verifier evidence handoff): a `landing-fix:v1:` turn may attach
+    // owner-scoped `LANDING_VERIFIER` evidence files (screenshots/reports uploaded in the verifier's
+    // own session). Copy each into `sessionId` under deterministic `resentAttachmentId` so the author
+    // session can read them (`readableInSession`) while keeping the verifier's receipts immutable and
+    // G6 replay byte-for-byte identical.
+    const verifierSourceIds = new Set<string>();
+    if (missingIds.length > 0 && clientTurnId.startsWith(LANDING_FIX_TURN_KEY_PREFIX)) {
+      const verifierAttachments = await tx.attachment.findMany({
+        where: {
+          id: { in: missingIds },
+          ownerId,
+          expiredAt: null,
+          OR: [
+            { session: { openedBy: 'LANDING_VERIFIER' } },
+            { sessionId: null, taskId: null },
+          ],
+        },
+        select: { id: true },
+      });
+      for (const a of verifierAttachments) verifierSourceIds.add(a.id);
+    }
+
+    if (found.length + verifierSourceIds.size !== ids.length) {
       throw new BadRequestException('one or more attachments are unknown or not yours');
     }
-    const copyOf = new Map(
+    const sameSessionCopyOf = new Map(
       found
         .filter((a) => a.turnId != null)
         .map((a) => [a.id, resentAttachmentId(sessionId, clientTurnId, a.id)] as const),
     );
-    if (copyOf.size === 0) return ids;
+    const verifierCopyOf = new Map(
+      [...verifierSourceIds].map((sourceId) => [sourceId, resentAttachmentId(sessionId, clientTurnId, sourceId)] as const),
+    );
+    if (sameSessionCopyOf.size === 0 && verifierCopyOf.size === 0) return ids;
     // In the database, so the bytes are not carried through this process under the session lock. The
     // copy names the same stored bytes (sha256) as the row it copies, or carries `data` for a row from
     // before Drive.
-    await tx.$executeRaw`
-      INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
-      SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
-        FROM unnest(ARRAY[${Prisma.join([...copyOf.keys()])}]::uuid[],
-                    ARRAY[${Prisma.join([...copyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
-        JOIN "attachment" a ON a.id = c.source_id`;
-    return ids.map((id) => copyOf.get(id) ?? id);
+    if (sameSessionCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
+        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...sameSessionCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...sameSessionCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id`;
+    }
+    if (verifierCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, label, sha256, data)
+        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.file_name, a.label, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...verifierCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...verifierCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id
+        ON CONFLICT (id) DO NOTHING`;
+    }
+    return ids.map((id) => sameSessionCopyOf.get(id) ?? verifierCopyOf.get(id) ?? id);
   }
 
   /**
@@ -8606,6 +8677,8 @@ export class SessionsService {
       assertEngineSessionRow(session);
       if (wikiContext && !session.wikiChatSpaceId) throw wikiContextOutsideChat();
       if (driveContext && session.openedBy !== 'DRIVE_CHAT') throw driveContextOutsideChat();
+      // A page chat's view; any other session ignores it.
+      const scheduleContext = session.scheduleChatAt ? readSchedulePageChatContext(dto.context) : null;
       turnRunnerId = session.assignedRunnerId;
       // A committed operation owns its key even after its Session later ends or moves to Trash.
       // Check the durable receipt while holding the Session lock before any lifecycle, attachment
@@ -8661,6 +8734,7 @@ export class SessionsService {
             && existing.requestFingerprint !== opts?.requestFingerprint)
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
+          || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
         ) {
           throw new ConflictException(
             'clientTurnId was already used with a different turn payload',
@@ -8687,8 +8761,8 @@ export class SessionsService {
       if (translateFrom && dto.content) {
         return {
           turn: await this.insertHeldTurnLocked(
-            tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, opts?.clearSettledWorktreeState === true,
-            opts?.listed === true,
+            tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, scheduleContext, opts?.clearSettledWorktreeState === true,
+            opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
           wakeQueue: false,
@@ -8877,6 +8951,7 @@ export class SessionsService {
         ...senderClientColumns(opts?.senderClient),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);
       await opts?.onTurnWritten?.(tx, turn);
@@ -9009,8 +9084,12 @@ export class SessionsService {
     intent: SessionTurnIntent | undefined,
     wikiContext: WikiChatContext | null,
     driveContext: DriveChatContext | null,
+    scheduleContext: SchedulePageChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
+    // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
+    externalSender?: ExternalTurnSender,
+    onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>,
   ): Promise<ConversationTurn> {
     const content = dto.content!;
     const attachmentIds = await this.assertLinkableAttachments(ownerId, session.id, dto.clientTurnId, dto.attachmentIds, tx);
@@ -9023,18 +9102,21 @@ export class SessionsService {
       ...(intent === 'NEXT_TURN' ? { sendIntent: 'NEXT_TURN' as const } : {}),
       ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+      ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
       ...heldTurnColumns(content, from),
+      ...externalSenderColumns(externalSender),
     });
     await this.linkAttachments(turn.id, attachmentIds, tx);
+    await onTurnWritten?.(tx, turn);
     await tx.session.update({
       where: { id: session.id },
       data: {
         lastTurnAt: new Date(),
         ...(listed ? { listedAt: new Date() } : {}),
-        // Held for translation only at the owner's own doors (session-owner-last-sent.ts).
-        ...ownerSentColumns(turn, { listed }),
-        // The owner's own words, as they wrote them.
-        ...pendingMessageColumns(content, null, null),
+        // The owner's own message is what the share sheet orders by (session-owner-last-sent.ts); a guest's is not.
+        ...ownerSentColumns(turn, { listed, externalSender }),
+        // The sender's own words, as they wrote them, and the guest who wrote them.
+        ...pendingMessageColumns(content, null, null, externalSenderOf(externalSenderColumns(externalSender))),
         // The owner took over, as in createTurn.
         retryAt: null,
         retryClaimedAt: null,
@@ -9672,7 +9754,7 @@ export class SessionsService {
         translationLang: true,
         translationFailureReason: true,
         translationHttpStatus: true,
-        attachments: { select: { id: true, mimeType: true } },
+        attachments: { select: { id: true, mimeType: true, fileName: true } },
       },
     });
     const initialClientTurnId = SessionsService.initialTurnClientId(id);
@@ -9736,6 +9818,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
@@ -9820,6 +9903,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
         };
       });
@@ -9863,7 +9947,7 @@ export class SessionsService {
     const attachments = await this.prisma.attachment.findMany({
       where: { sessionId: session.id, turnId: null },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, mimeType: true },
+      select: { id: true, mimeType: true, fileName: true },
     });
     return [{
       id: openingTurnId(session.id),
@@ -12247,6 +12331,7 @@ export class SessionsService {
     if (!session) throw new NotFoundException('session not found');
     if (wikiContext && !session.wikiChatSpaceId) throw wikiContextOutsideChat();
     if (driveContext && session.openedBy !== 'DRIVE_CHAT') throw driveContextOutsideChat();
+    const scheduleContext = session.scheduleChatAt ? readSchedulePageChatContext(dto.context) : null;
     // Reviving is an engine door: the platform's landing container has nothing to revive (§2.9 LS6).
     assertEngineSessionRow(session);
     // The run this request may stop is an engine door too, named in the body rather than the path.
@@ -12556,6 +12641,7 @@ export class SessionsService {
           )
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
+          || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
         ) {
           throw new ConflictException(
             'clientTurnId was already used with a different resume payload',
@@ -12612,6 +12698,10 @@ export class SessionsService {
       });
       // The engine it revives on is its own, whichever credential it now takes.
       const resumeRuntime = next.engine;
+      if (resumeRuntime === AgentProvider.GROK && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -12658,6 +12748,7 @@ export class SessionsService {
         ...externalSenderColumns(opts?.externalSender),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
         ...(reviveHeldFrom && dto.content ? heldTurnColumns(dto.content, reviveHeldFrom) : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);
@@ -13324,6 +13415,10 @@ export class SessionsService {
         !session.assignedRunner.capabilities?.includes('provider:dsh'))) {
         throw new ConflictException(DSH_RUNNER_UPGRADE_ERROR);
       }
+      if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {
         throw new ConflictException(cursorRunnerRefusal(session.assignedRunner));
@@ -13581,6 +13676,7 @@ export class SessionsService {
           engine: true,
           provider: true,
           providerBuiltin: true,
+          model: true,
           retryAt: true,
           // Whether a Cursor CLI session has a conversation to carry (cursorMoveRefusal).
           numTurns: true,
@@ -13598,7 +13694,7 @@ export class SessionsService {
           cursorAccountPinned: true,
           workspace: {
             select: {
-              env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
+              env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
             },
           },
           assignedRunnerId: true,
@@ -13647,7 +13743,8 @@ export class SessionsService {
         const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now) : null;
         const paused = runnerAccountPausedUntil(runner.accountPauses, engine, current, now) !== null;
         const block = paused ? null : accountBlockOn(engine, healthy, current, now);
-        const spent = paused || block !== null || planUsageBlockedUntil(usage, engine, now, current) != null;
+        const spent = paused || block !== null
+          || planUsageBlockedUntil(usage, engine, now, current, session.model ?? session.workspace?.model) != null;
         // Each with its pause, and an account health takes out read as paused (accountsOn).
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
         if (offDefault) {
@@ -13813,17 +13910,40 @@ export class SessionsService {
    * the commit, each is hinted, which delivers what the swap held. Null when the swap is not the pending one.
    */
   async applyClaudeAccountSwap(
-    runnerId: string, added: string, attempt: Date, formerDefaultEmail: string | null = null,
+    runnerId: string,
+    added: string,
+    attempt: Date,
+    formerDefaultEmail: string | null = null,
+    defaultMoved = true,
   ): Promise<ClaudeAccountSwapApplied | null> {
-    const applied = await withTransactionRetry(this.prisma, (tx) => swapClaudeAccountRecords(tx, runnerId, added, attempt, async (lockTx, id) => {
-      await lockTx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE`;
-      await this.insertTurnLocked(lockTx, id, {
-        kind: 'reload',
-        content: JSON.stringify({ provider: AgentProvider.CLAUDE }),
-        clientTurnId: randomUUID(),
-        senderClient: 'orbit',
-      });
-    }, formerDefaultEmail), loggedRetry(this.logger, 'sessions.applyClaudeAccountSwap'));
+    const applied = await withTransactionRetry(
+      this.prisma,
+      (tx) => swapClaudeAccountRecords(tx, runnerId, added, attempt, async (lockTx, ids) => {
+        await lockTx.$queryRaw`SELECT id FROM "session" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+        const content = JSON.stringify({ provider: AgentProvider.CLAUDE });
+        for (let i = 0; i < ids.length; i += 1000) {
+          const chunk = ids.slice(i, i + 1000);
+          const latest = await lockTx.conversationTurn.groupBy({
+            by: ['sessionId'],
+            where: { sessionId: { in: chunk } },
+            _max: { seq: true },
+          });
+          const maxSeq = new Map(latest.map((row) => [row.sessionId, row._max.seq ?? 0]));
+          await lockTx.conversationTurn.createMany({
+            data: chunk.map((sessionId) => ({
+              sessionId,
+              seq: (maxSeq.get(sessionId) ?? 0) + 1,
+              kind: 'reload',
+              content,
+              clientTurnId: randomUUID(),
+              status: 'PENDING',
+              senderClient: 'orbit',
+            })),
+          });
+        }
+      }, formerDefaultEmail, defaultMoved),
+      loggedRetry(this.logger, 'sessions.applyClaudeAccountSwap', { transaction: { maxWait: 10_000, timeout: 30_000 } }),
+    );
     for (const id of applied?.release ?? []) this.realtime.notifyInbox(id);
     return applied;
   }
@@ -14537,7 +14657,8 @@ export class SessionsService {
     const filed = folders.length
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
-          where: { ownerId, deletedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
+          // Open sessions only, as the list's Open view has them: a completed one is not counted.
+          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];

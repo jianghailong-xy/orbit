@@ -47,3 +47,22 @@ public enum SessionSearchHighlight {
         return out
     }
 }
+
+/// Pure keyboard-cursor stepping for the ⌘K search palette. Starting from `nil` keeps a freshly
+/// opened list visually calm; pressing Down enters at row 0, Up from `nil` enters at the last row,
+/// and Return with `nil` opens row 0 via `openIndex`.
+public enum SessionSearchSelection {
+    public static func step(current: Int?, delta: Int, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current else {
+            return delta >= 0 ? 0 : count - 1
+        }
+        return min(max(current + delta, 0), count - 1)
+    }
+
+    public static func openIndex(current: Int?, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current else { return 0 }
+        return min(max(current, 0), count - 1)
+    }
+}

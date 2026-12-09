@@ -28,7 +28,6 @@ interface ProjectRow {
   ownerId: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';
-  coordinatorEnabled: boolean;
 }
 
 const project = (status: ProjectRow['status']): ProjectRow => ({
@@ -36,7 +35,6 @@ const project = (status: ProjectRow['status']): ProjectRow => ({
   ownerId: OWNER,
   title: 'FineWeb corpus',
   status,
-  coordinatorEnabled: true,
 });
 
 /** Every column a `where` names has to match, as it would in PostgreSQL. */

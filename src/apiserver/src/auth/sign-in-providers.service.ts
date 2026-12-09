@@ -20,8 +20,10 @@ export interface SignInMethods {
   google: boolean;
   /** Google sign-in is on and creates an account for a Google account that has none. */
   googleSignup: boolean;
-  /** Sign in with Apple is on (APPLE_SIGN_IN_CLIENT_IDS, auth/apple-sign-in.ts): the Apple apps offer it. */
+  /** Sign in with Apple is on for native Apple apps (APPLE_SIGN_IN_CLIENT_IDS, auth/apple-sign-in.ts). */
   apple: boolean;
+  /** Sign in with Apple is on for web browsers (APPLE_SIGN_IN_WEB_CLIENT_ID, auth/apple-sign-in.ts). */
+  appleWeb: boolean;
   /** Sign in with Apple is on and creates an account for an Apple ID that has none (APPLE_SIGN_IN_SIGNUP=open). */
   appleSignup: boolean;
 }
@@ -107,7 +109,11 @@ export class SignInProvidersService {
 
   async methods(): Promise<SignInMethods> {
     const appleConfig = appleSignInConfig();
-    const apple = { apple: appleConfig !== null, appleSignup: appleConfig?.signup ?? false };
+    const apple = {
+      apple: (appleConfig?.clientIds.length ?? 0) > 0,
+      appleWeb: appleConfig?.webClientId !== null && appleConfig !== null,
+      appleSignup: appleConfig?.signup ?? false,
+    };
     const row = await this.google();
     if (!googleIsOn(row)) return { password: true, google: false, googleSignup: false, ...apple };
     return { password: true, google: true, googleSignup: row.signupPolicy === 'OPEN', ...apple };

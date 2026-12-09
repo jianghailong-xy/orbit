@@ -3,7 +3,6 @@ import type { SessionMoveTarget, SessionMoveTargets } from '@orbit/shared';
 import { ApiError, type SessionFolder } from '../api';
 import {
   FOLDER_COPY,
-  SCHEDULED_RUNS_FOLDER,
   filedListPage,
   folderNameDraft,
   folderNameFailure,
@@ -34,8 +33,8 @@ describe('filedListPage: where a conversation opened by its address puts the lis
   it('is the folder it is filed in', () => {
     expect(filedListPage({ runSource: 'MANUAL', folderId })).toBe(folderId);
   });
-  it('is Scheduled runs for a scheduled run, filed or not', () => {
-    expect(filedListPage({ runSource: 'SCHEDULE', folderId })).toBe(SCHEDULED_RUNS_FOLDER);
+  it('is the workspace\'s own list for a scheduled run, even if filed', () => {
+    expect(filedListPage({ runSource: 'SCHEDULE', folderId })).toBeNull();
   });
   it('is the workspace\'s own list for a session in no folder', () => {
     expect(filedListPage({ runSource: 'MANUAL', folderId: null })).toBeNull();

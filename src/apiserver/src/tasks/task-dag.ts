@@ -16,7 +16,7 @@ import {
  * that moment is long enough to start the wrong work.
  */
 export type DagOp =
-  | { op: 'add'; taskId: string; dependsOnTaskId: string }
+  | { op: 'add'; taskId: string; dependsOnTaskId: string; waitForUpstream?: boolean }
   | { op: 'remove'; taskId: string; dependsOnTaskId: string };
 
 // Ids are uuid or base62 -- [0-9a-zA-Z-] -- so a space cannot occur inside one and the join is

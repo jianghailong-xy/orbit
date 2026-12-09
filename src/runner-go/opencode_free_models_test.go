@@ -86,3 +86,11 @@ func TestOpenCodeFreeModelOtherErrorIsNotRemapped(t *testing.T) {
 		t.Fatalf("error event = %#v, want no code", failure)
 	}
 }
+
+func TestOpenCodeFreeModelUsageLimitIsRemapped(t *testing.T) {
+	line := `{"type":"error","sessionID":"ses_x","error":{"name":"APIError","data":{"message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go","statusCode":429}}}`
+	_, failure := openCodeErrorTurn(t, "opencode/deepseek-v4.1-flash-free", line)
+	if failure["code"] != "FREE_MODEL_UNAVAILABLE" || failure["model"] != "opencode/deepseek-v4.1-flash-free" {
+		t.Fatalf("error event = %#v, want FREE_MODEL_UNAVAILABLE", failure)
+	}
+}

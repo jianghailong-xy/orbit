@@ -202,7 +202,7 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'finished work lands by the commit it delivered',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       ...(options.started ? { startedAt: new Date() } : {}),
     },
   });
@@ -1264,8 +1264,6 @@ test('(8) §10.5 O-L8: what those words promise: a fix is a candidate of its own
       const { item } = await servedError(stack, w, 'INTEGRATION_CONFLICT');
       const assignedAt = () => stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item.id }, select: { assignedAt: true, state: true } });
       const before = await assignedAt();
-      const { coordinatorEnabled } = await stack.db.project.findUniqueOrThrow({ where: { id: w.projectId }, select: { coordinatorEnabled: true } });
-      assert.equal(coordinatorEnabled, true, 'CONTROL: Automatic is on, so "whatever the Automatic setting says" is what is being measured');
 
       // The rerun its words do not offer is one the door refuses.
       await assert.rejects(

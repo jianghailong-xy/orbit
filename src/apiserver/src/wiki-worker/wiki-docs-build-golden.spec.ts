@@ -6,6 +6,7 @@ import type { WikiDocMaterialRecord, WikiRepoFileRead } from '@orbit/shared';
 
 import { WikiDocsSnapshotRepo } from './wiki-docs-build-job';
 import {
+  WIKI_DOCS_BUILD_SYSTEM_PROMPT,
   wikiDocApplyMerge,
   wikiDocBodyOf,
   wikiDocDispositions,
@@ -205,6 +206,16 @@ test('each section comes out of the server\'s writer exactly as it comes out of 
   const done = wikiDocOverviewFootnotes(repo, wikiDocStripHeading(wikiDocBodyOf(FIXTURE.answers.overview)), material.notes);
   assert.equal(done.markdown, overview.markdown);
   assert.deepEqual(plain(done.footnotes.map((footnote) => wikiDocFootnoteWire(footnote))), overview.footnotes);
+});
+
+test('the system prompt and the prompts built for a space name no product', () => {
+  const forbidden = /Orbit|technical writer for Orbit|SR50|PAC §12/;
+  assert.doesNotMatch(WIKI_DOCS_BUILD_SYSTEM_PROMPT, forbidden);
+  assert.match(WIKI_DOCS_BUILD_SYSTEM_PROMPT, /^You are a technical writer for the repository/);
+  for (const section of FIXTURE.sections) {
+    for (const prompt of [section.mergePrompt, section.writePrompt, section.againPrompt, section.repairPrompt]) assert.doesNotMatch(prompt, forbidden);
+  }
+  assert.doesNotMatch(FIXTURE.overview.prompt, forbidden);
 });
 
 test('a quote\'s lines, a line\'s sentences and a sentence\'s fact tokens are the runner\'s', () => {

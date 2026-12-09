@@ -184,9 +184,8 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "return ProjectDone.requestWaiting(askedAt)",
                      "Text(request.judgment)", "ProjectDone.doneWhenHead(count)",
                      "Text(ProjectDone.cardTally(subject))",
-                     "ProjectDone.criterionRowState(criterion, nonCode: subject.nonCode, main: subject.main)",
+                     "ProjectDone.criterionRowState(criterion, main: subject.main)",
                      "ProjectDone.confirmationLine(criterion.confirmation?.current)",
-                     "NonCodeBanner(mark: subject.nonCodeMark, onChange: followUps.openDelivers)",
                      "DoneFindingsView(subject: subject, findings: findings, openTask: followUps.openTask,",
                      "MoveCriterionSheet(subject: moving, move: move, openProjects: followUps.openProjects)",
                      "ConfirmCriterionSheet(subject: confirming, confirm: confirm, upload: followUps.upload)",
@@ -238,10 +237,10 @@ final class ProjectDoneWiringTests: XCTestCase {
         let row = code(try section(page, from: "private func doneItem(", to: "private func reviewStart("))
         XCTAssertTrue(row.contains("ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }"))
         XCTAssertTrue(row.contains("ProjectOwnDoneRow(busy: store.busy) { pageSheet = .done }"))
-        let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mergeCheck:"))
+        let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mainBranch:"))
         XCTAssertTrue(sheets.contains("case .done: ProjectDoneSheet(store: store, openTask: { taskID in"))
         let sheet = code(try section(page, from: "private struct ProjectDoneSheet: View {",
-                                     to: "/// The merge check, where a command has room"))
+                                     to: "private extension View {"))
         for call in ["ProjectDone.live(openItems: store.openItems, status: document.status.rawValue)",
                      "ProjectDoneCard(", "await store.loadDoneCard()",
                      "ProjectDone.body(subject: subject, requestID: row?.itemId,",
@@ -250,7 +249,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten)", "store.setStatus(.open)"] {
             XCTAssertTrue(sheet.contains(call), "the card over the page no longer \(call)")
         }
-        let menu = code(try section(page, from: "private func menu(", to: "Label(\"Record as cancelled\""))
+        let menu = code(try section(page, from: "private func menu(", to: "OrbitMenuAction(\"Record as cancelled\""))
         XCTAssertTrue(menu.contains("if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }"),
                       "Record as done opens the owner's door on a current server and keeps the old one on an older")
         let header = code(try section(page, from: "private func header(", to: "// MARK: open items"))
@@ -301,7 +300,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                                        to: "/// The start card itself"))
         XCTAssertTrue(notDone.contains("owner: OwnerCardTranslations.ownerLanguage(model.user),"))
         let sheet = code(try section(try source(Self.projects), from: "private struct ProjectDoneSheet: View {",
-                                     to: "/// The merge check, where a command has room"))
+                                     to: "private extension View {"))
         XCTAssertTrue(sheet.contains("subject: subject.shown(owner: owner, showOriginal: showOriginal),"))
         XCTAssertTrue(sheet.contains("translationFoot: OwnerCardTranslations.doneCardFoot(subject: subject, request: row, owner: owner,"))
         XCTAssertTrue(sheet.contains("onRecord: { await recordDone(subject, row: row, digest: digest) },"),

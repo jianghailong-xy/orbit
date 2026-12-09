@@ -325,7 +325,7 @@ test('a decision card that becomes the owner’s pushes them once, where the car
     const coordinator = await conversation('coordinates the bookkeeping');
     const projectId = randomUUID();
     await db.project.create({
-      data: { id: projectId, ownerId, title: 'Bookkeeping', coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
+      data: { id: projectId, ownerId, title: 'Bookkeeping', coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
     });
     const at = new Date();
     const item = await db.projectOpenItem.create({

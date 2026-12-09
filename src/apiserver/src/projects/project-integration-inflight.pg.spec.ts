@@ -190,10 +190,10 @@ function read(db: PrismaClient, f: Fixture) {
     startedAt: new Date('2026-09-25T13:00:00.000Z'),
     landingCheckCommand: null,
     landingCheckTimeoutSeconds: null,
-    landingCheckCommandAbsentReason: 'FALLS_BACK_TO_MERGE_CHECK',
-    mergeCheckCommand: 'npm test',
-    mergeCheckCommandAbsentReason: null,
-    mergeCheckTimeoutSeconds: 900,
+    landingCheckCommandAbsentReason: null,
+    mergeCheckCommand: null,
+    mergeCheckCommandAbsentReason: 'NOT_CONFIGURED',
+    mergeCheckTimeoutSeconds: null,
     escalationSeconds: 3600,
   });
 }
@@ -607,18 +607,26 @@ test('the landing line describes running work before the queue, on real PostgreS
         });
 
       await t.test('(h) while checking, the limit is the check budgets plus the lease', async () => {
-        for (const [label, silent, timedOut] of [['checking', 39, false], ['overdue', 41, true]] as const) {
+        for (const [label, silent, timedOut] of [['checking', 24, false], ['overdue', 26, true]] as const) {
           const f = await fixture(db, `check-${label}`);
-          await db.projectCodebase.update({
-            where: { id: f.codebaseId },
-            data: { mergeCheckCommand: 'npm test', mergeCheckTimeoutSeconds: 900 },
-          });
+          const machine = await usableRunner(db, f, `check-runner-${label}`);
+          const ws = await workspaceOn(db, f, machine, `check-ws-${label}`);
           const taskId = await task(db, f, 'C2b');
+          await db.task.update({
+            where: { id: taskId },
+            data: {
+              completionCriterion: 'EXECUTABLE',
+              acceptanceCommand: 'npm test',
+              acceptanceExpectedExitCode: 0,
+              acceptanceTimeoutSeconds: 900,
+            },
+          });
+          const sessionId = await sessionOf(db, f, ws, { taskId, finished: true });
           await job(db, f, { at: minutesAgo(silent + 2), claimedAt: minutesAgo(silent + 1), state: 'RUNNING',
-            taskId, phase: 'CHECK', heartbeatAt: minutesAgo(silent), idempotency: label });
+            taskId, sessionId, phase: 'CHECK', heartbeatAt: minutesAgo(silent), idempotency: label });
           const only = await onlyJob(db, f);
-          // Combined landing check plus possible K3 baseline attribution, then the lease.
-          assert.equal(only.limitSeconds, 2 * 900 + 600, label);
+          // Task acceptance budget (900) plus the lease (600); legacy merge checks retired in Phase 3e.
+          assert.equal(only.limitSeconds, 900 + 600, label);
           assert.equal(only.timedOut, timedOut, label);
         }
       });
@@ -791,8 +799,8 @@ test('the landing line describes running work before the queue, on real PostgreS
           const jobs = (await read(db, f)).inFlightJobs ?? [];
           assert.deepEqual(jobs.find((entry) => entry.jobId === waiting)?.blockingReason, {
             code: 'WAITING_AUTOMATIC_RUNNER',
-            summary: 'Waiting for runner plain-runner: it cannot land a merge the Automatic setting '
-              + 'approved, which needs promotion-automatic-land/v1',
+            summary: 'Waiting for runner plain-runner: it cannot land a merge the platform approved, '
+              + 'which needs promotion-automatic-land/v1',
           });
           assert.equal(jobs.find((entry) => entry.jobId === dispatch)?.blockingReason?.code,
             'WAITING_DISPATCH', 'a runner that declares it is handed the merge');

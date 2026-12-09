@@ -32,7 +32,6 @@ export interface RunningOverLimit {
 
 export const RUN_NOW = 'Run now';
 export const RUN_NOW_FAILED = "Couldn't run now";
-export const EXTRA_SESSIONS_ON_DEMAND = 'Extra sessions on demand';
 
 const ordinalRules = new Intl.PluralRules('en', { type: 'ordinal' });
 

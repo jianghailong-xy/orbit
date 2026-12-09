@@ -142,6 +142,11 @@ type fakeSandbox struct {
 	// progressDuringRun is how many progress reports arrived while a run was under way.
 	progressDuringRun int
 	running           bool
+	// tarInCuts tells each tar-in in order what to do instead of extracting: "1012" closes the socket after the
+	// tar's first bytes, as a deploy's apiserver handover does; "exit2" answers a non-zero exit in the sandbox.
+	tarInCuts []string
+	// refuseNext answers the next exec's upgrade with an HTTP status, as a stopping apiserver's 503.
+	refuseNext int
 }
 
 func newFakeSandbox(t *testing.T) *fakeSandbox {
@@ -186,12 +191,38 @@ func (f *fakeSandbox) exec(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f.mu.Lock()
 	f.ops = append(f.ops, q.Get("op")+" "+q.Get("path"))
+	refuse := f.refuseNext
+	f.refuseNext = 0
 	f.mu.Unlock()
+	if refuse != 0 {
+		relayRefuse(w, refuse, "", "The apiserver is stopping: try again")
+		return
+	}
 	c := relayAccept(f.t, w, r)
 	c.SetReadLimit(8 << 20)
 	ctx := context.Background()
 	switch q.Get("op") {
 	case "tar-in":
+		f.mu.Lock()
+		cut := ""
+		if len(f.tarInCuts) > 0 {
+			cut = f.tarInCuts[0]
+			f.tarInCuts = f.tarInCuts[1:]
+		}
+		f.mu.Unlock()
+		if cut == "exit2" {
+			relaySend(c, sandboxKindStderr, "tar: this tar is refused\n")
+			relayControl(c, map[string]interface{}{"type": "exit", "code": 2})
+			_ = c.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+		if cut == "1012" {
+			go func() {
+				_, _, _ = c.Read(ctx)
+				_ = c.Close(websocket.StatusServiceRestart, "The apiserver is stopping: reattach")
+			}()
+			return
+		}
 		pr, pw := io.Pipe()
 		go func() {
 			for {
@@ -425,6 +456,119 @@ func TestSandboxSeederReportsItsFailure(t *testing.T) {
 			t.Fatalf("a failed sandbox was seeded: ends %+v, execs %v", f.ends, f.ops)
 		}
 	})
+}
+
+// retrySoon makes a retried copy start again at once.
+func retrySoon(t *testing.T) {
+	old := sandboxSeedRetryWait
+	sandboxSeedRetryWait = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { sandboxSeedRetryWait = old })
+}
+
+// A copy cut mid-stream by a deploy's apiserver handover (close 1012) starts over, whole: the seed lands in
+// /work as an uncut seed's does, over what the cut attempt left in the staging directory.
+func TestSandboxSeederRetriesACutCopy(t *testing.T) {
+	shortSeedPoll(t)
+	retrySoon(t)
+	checkout, _ := seedTestRepo(t)
+	f := newFakeSandbox(t)
+	f.tarInCuts = []string{"1012"}
+	newTestSeeder(t, f, checkout, "SEEDING").run(context.Background())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := "tar-in " + sandboxSeedStaging + "|tar-in " + sandboxSeedStaging + "|run |tar-in /work"
+	if got := strings.Join(f.ops, "|"); got != want {
+		t.Errorf("the seed's execs = %s", got)
+	}
+	if len(f.ends) != 1 || f.ends[0]["failure"] != nil {
+		t.Fatalf("seed ends = %+v, want one with no failure", f.ends)
+	}
+	work := filepath.Join(f.root, "work")
+	out, err := exec.Command("git", "-C", work, "status", "--porcelain", "--untracked-files=all").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := strings.TrimRight(string(out), "\n")
+	wantStatus := []string{" M a.txt", " D dir/b.txt", " D gone.txt", "?? link", "?? new.txt", "?? u.txt"}
+	if got := strings.Split(status, "\n"); strings.Join(got, "|") != strings.Join(wantStatus, "|") {
+		t.Errorf("git status in /work =\n%s\nwant\n%s", status, strings.Join(wantStatus, "\n"))
+	}
+	if data, _ := os.ReadFile(filepath.Join(work, "a.txt")); string(data) != "one\ntwo\n" {
+		t.Errorf("a.txt = %q", data)
+	}
+}
+
+// Neither a refusal nor a non-zero exit in the sandbox is a dropped connection: neither is retried.
+func TestSandboxSeederDoesNotRetryARefusalOrAFailure(t *testing.T) {
+	shortSeedPoll(t)
+	t.Run("refused", func(t *testing.T) {
+		retrySoon(t)
+		checkout, _ := seedTestRepo(t)
+		f := newFakeSandbox(t)
+		f.refuseNext = http.StatusServiceUnavailable
+		newTestSeeder(t, f, checkout, "SEEDING").run(context.Background())
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if got := strings.Join(f.ops, "|"); got != "tar-in "+sandboxSeedStaging {
+			t.Errorf("the seed's execs = %s, want the one refused attempt", got)
+		}
+		failure, _ := f.ends[0]["failure"].(string)
+		if len(f.ends) != 1 || !strings.Contains(failure, "The apiserver is stopping: try again") {
+			t.Errorf("ends = %+v", f.ends)
+		}
+	})
+	t.Run("failed in the sandbox", func(t *testing.T) {
+		retrySoon(t)
+		checkout, _ := seedTestRepo(t)
+		f := newFakeSandbox(t)
+		f.tarInCuts = []string{"exit2"}
+		newTestSeeder(t, f, checkout, "SEEDING").run(context.Background())
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if got := strings.Join(f.ops, "|"); got != "tar-in "+sandboxSeedStaging {
+			t.Errorf("the seed's execs = %s, want the one failed attempt", got)
+		}
+		failure, _ := f.ends[0]["failure"].(string)
+		if len(f.ends) != 1 || !strings.Contains(failure, "the copy failed in the sandbox (exit 2)") {
+			t.Errorf("ends = %+v", f.ends)
+		}
+	})
+}
+
+// A connection that keeps dropping ends the seed after a bounded number of attempts, naming the cause; the
+// bundle's copy is the only step that ran, so /work is untouched.
+func TestSandboxSeederGivesUpAfterBoundedRetries(t *testing.T) {
+	shortSeedPoll(t)
+	retrySoon(t)
+	checkout, _ := seedTestRepo(t)
+	f := newFakeSandbox(t)
+	f.tarInCuts = []string{"1012", "1012", "1012", "1012"}
+	newTestSeeder(t, f, checkout, "SEEDING").run(context.Background())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	attempts := 0
+	for _, op := range f.ops {
+		if strings.HasPrefix(op, "tar-in") {
+			attempts++
+		}
+	}
+	if attempts != sandboxSeedCopyAttempts {
+		t.Errorf("the bundle's copy ran %d times, want the bounded %d", attempts, sandboxSeedCopyAttempts)
+	}
+	if len(f.ops) != attempts {
+		t.Errorf("the seed's execs = %v, want only the bundle's attempts: the clone never ran", f.ops)
+	}
+	failure, _ := f.ends[0]["failure"].(string)
+	if len(f.ends) != 1 || !strings.Contains(failure, "the server restarted during the copy (close 1012: The apiserver is stopping: reattach)") {
+		t.Errorf("ends = %+v", f.ends)
+	}
+	if _, err := os.Lstat(filepath.Join(f.root, "work")); err == nil {
+		t.Error("/work was made for a seed that never got its bundle in")
+	}
 }
 
 // seed checkout needs a session to seed from; from one, the create answers what became of the request to its runner.

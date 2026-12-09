@@ -537,7 +537,7 @@ func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	}
 }
 
-// The sandboxes' six control commands (docs/sandbox-design.md §7.2) are pre-approved only while their switch is on,
+// The sandboxes' control commands are pre-approved only while their switch is on,
 // each as its own rule. Nothing ever pre-approves `orbit sandbox exec` or `cp`, or the whole of `orbit sandbox`: they
 // run, or plant, whatever they are given in a sandbox, and a command run in one is answered by the owner on its card
 // or by a SandboxBash rule (§7.3), never by a rule for the CLI that carries it.
@@ -548,8 +548,8 @@ func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
 			control = append(control, cli.words)
 		}
 	}
-	if len(control) != 6 {
-		t.Fatalf("the catalogue's sandbox commands = %q, want the six control commands", control)
+	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unmount, sandbox wake" {
+		t.Fatalf("unexpected sandbox control commands: %q", control)
 	}
 	for _, on := range []bool{true, false} {
 		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, on), "\n")

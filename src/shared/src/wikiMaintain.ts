@@ -202,7 +202,7 @@ export interface WikiMaintenanceReport {
   dossiers: number;
   unchanged: number;
   offTopic: number;
-  entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number };
+  entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
   /** The pass that only checks the agent's notes (`maintenance.job.report`); absent from a run before it was wired in. */
   claims?: WikiMaintenanceClaimsReport;
   /**
@@ -287,3 +287,32 @@ export const WIKI_MAINTENANCE_DOCS_RULES = {
 export const WIKI_MAINTENANCE_DOCS_SKIPPED = ['no_confirmed_plan', 'no_server_support', 'catching_up', 'no_repository'] as const;
 export type WikiMaintenanceDocsSkipped = (typeof WIKI_MAINTENANCE_DOCS_SKIPPED)[number];
 
+
+// ── Platform knowledge in a space that is not Orbit's ───────────────────────────────────────────
+
+/**
+ * What reads an item as a rule of the Orbit platform itself (its tools, hooks, landing, evidence), with no model call: it
+ * names the platform (an ANCHOR) and the part of it a rule is about (a TOPIC WORD). Both must be there — "hook" alone is
+ * every repository's word, and "Orbit" alone is a product's name. Used by extraction in a space marked off_topic and by
+ * `ops:wiki-platform-knowledge list`, so the two read an item the same way.
+ */
+export const WIKI_PLATFORM_ANCHORS: ReadonlyArray<{ name: string; test: RegExp }> = [
+  { name: 'the word "orbit"', test: /\borbit\b/iu },
+  { name: 'an mcp__orbit__ tool', test: /\bmcp__orbit__\w+/u },
+  { name: 'an Orbit tool name', test: /\b(?:task|session|wiki|project|tasklist|sandbox|schedule|watch|criterion|integration)_[a-z]+(?:_[a-z]+)*\b|\bbg_(?:run|kill|list|output)\b|\brun_in_background\b/u },
+];
+
+/** The words that say which part of the platform a rule is about. */
+export const WIKI_PLATFORM_TOPIC_WORDS: readonly string[] = [
+  'hook', 'tool', 'landing', 'land', 'evidence', 'run_in_background', 'merge check', 'coordinator', 'completion criterion',
+  'acceptance', 'runner', 'sub-agent', 'subagent', 'blocked', 'refused', 'receipt', 'worktree',
+];
+
+/** Why an item reads as a platform rule: the anchor it names and the topic words it carries; null when it does not. */
+export function wikiPlatformRuleReads(text: string): { anchor: string; words: string[] } | null {
+  const anchor = WIKI_PLATFORM_ANCHORS.find((candidate) => candidate.test.test(text));
+  if (!anchor) return null;
+  const lower = text.toLowerCase();
+  const words = WIKI_PLATFORM_TOPIC_WORDS.filter((word) => lower.includes(word));
+  return words.length > 0 ? { anchor: anchor.name, words } : null;
+}

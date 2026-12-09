@@ -369,7 +369,7 @@ describe('the mode a session is actually running in (docs/mocks/permission-mode-
     expect(capsule()?.dataset.modeGap).toBe('lasting');
     await openMode();
     expect(menuHead()).toBe('Running in Auto. You asked for Bypass, but Bypass can’t run on a root runner.');
-    expect(checked()).toBe('Bypass — unavailable on a root runner, runs as Auto');
+    expect(checked()).toBe('Bypass — unavailable on a root runner');
     expect(transcript()).toContain('⛉ Started in Auto, not Bypass — Bypass can’t run on a root runner (amber)');
   });
 

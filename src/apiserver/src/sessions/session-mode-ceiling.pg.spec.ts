@@ -594,7 +594,6 @@ test('a session cannot start a session wider than itself', {
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: coordinator,
         startedAt: started ? new Date() : null,
-        coordinatorEnabled: true,
       },
     });
     await prisma.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
@@ -689,7 +688,6 @@ test('a session cannot start a session wider than itself', {
         id: projectId,
         ownerId,
         title: `a project whose coordinator is ${shape} ${projectId}`,
-        coordinatorEnabled: true,
         ...(shape === 'none' ? {} : { coordinatorWorkspaceId: workspaceId }),
       },
     });

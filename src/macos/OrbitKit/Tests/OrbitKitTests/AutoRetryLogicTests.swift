@@ -303,4 +303,26 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertNil(state(notice(.apiError, stale: true), live: false,
                            takenOver: handedOver).takenOver)
     }
+
+    /// Antigravity's relative "Resets in 40m27s." anchors to the error event's timestamp so toggling
+    /// auto-retry back on later does not drift the reset forward, and hides the switch once past it.
+    func testAntigravityRelativeQuotaResetAnchorsToEventTimestamp() {
+        let msg = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+        let emittedAt = now.addingTimeInterval(-10 * 60)
+        let active = AutoRetryLogic.state(
+            notice: AutoRetryNotice(id: "n", message: msg, variant: .quota, seq: 1, ts: emittedAt),
+            live: true, retryAt: nil, attempts: 0, provider: "Antigravity CLI",
+            runnerName: "HPC", hasRetryText: true, now: now,
+        )
+        XCTAssertTrue(active.canArm)
+        XCTAssertEqual(active.rearmAt, emittedAt.addingTimeInterval(40 * 60 + 27))
+
+        let expired = AutoRetryLogic.state(
+            notice: AutoRetryNotice(id: "n", message: msg, variant: .quota, seq: 1, ts: now.addingTimeInterval(-60 * 60)),
+            live: true, retryAt: nil, attempts: 0, provider: "Antigravity CLI",
+            runnerName: "HPC", hasRetryText: true, now: now,
+        )
+        XCTAssertFalse(expired.canArm)
+        XCTAssertNil(expired.rearmAt)
+    }
 }

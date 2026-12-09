@@ -1,0 +1,21 @@
+[
+  {
+    "id": "wiki-prisma-trigger-pitfall",
+    "kind": "pitfall",
+    "status": "active",
+    "trust": "owner",
+    "title": "Prisma migrations dropping triggers have non-local blast radius (verification-tiering.md)",
+    "summary": "A change touching only src/apiserver/prisma/migrations/ selects ZERO sibling specs in fast-gate. Dropping the seven completion-ack triggers broke 21 distant specs in sessions/ and runner-api/. Every migration touching triggers, functions, or table columns MUST escalate to: (1) migration dry-run against a disposable Postgres database, (2) full Postgres API suite (`npm run test:outcome-reconciler:full-api`), and (3) static lock-safety review of ACCESS EXCLUSIVE lock duration on hot tables (`sessions`, `tasks`).",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/apiserver/prisma/migrations" },
+      { "path": "docs/verification-tiering.md" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/apiserver/prisma/migrations/"]
+    }
+  }
+]

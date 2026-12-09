@@ -61,6 +61,7 @@ import {
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
 import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
+import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { AuthCredential } from '../common/current-user.decorator';
 import {
   DEFAULT_AGENT_PROVIDER,
@@ -120,6 +121,7 @@ import { FilesService } from '../files/files.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { endIdleWorkOfDoneTask } from '../realtime/parked-session-end';
+import { reclaimFailedTaskSessions } from './reclaim-failed-task-sessions';
 import { ConditionsService, type ConditionFiring } from '../conditions/conditions.service';
 import {
   START_WHEN_VIEW_SELECT,
@@ -303,6 +305,10 @@ import {
   recordForkDispatchRefusal,
 } from './task-dispatch-refusal';
 import {
+  deliverDispatchRefusalToCreator,
+  deliverTaskMarkedFailedToCreator,
+} from './task-failure-to-creator';
+import {
   TASK_RUN_ACTION,
   TASK_RUN_LEASE_MS,
   readBatchPlan,
@@ -451,8 +457,6 @@ import {
   taskCodelessHasCommitsBody,
   taskCodelessReasonRequiredBody,
 } from './task-codeless';
-import { type LandingCheckExemptColumns, type LandingCheckExemptWrite, landingCheckExemptWrite } from './task-landing-check-exempt';
-import { recordSettingChange } from '../projects/project-setting-change';
 import {
   assertForkCallerOnRunner,
   assertForkPlacement,
@@ -1378,7 +1382,7 @@ const DEPENDENCY_TOKEN_TASK_SQL = Prisma.sql`
  * `dispatch_authority` was deliberately NOT read here, nor in SCHEDULED_DUE_SQL, nor at execute()'s
  * automatic door. It named the Coordinator's dispatch pass as the starter for a coordinated
  * Project's tasks, and that pass was removed with the control loop — so the column stopped naming a
- * second starter and started naming none at all: every task in a `coordinator_enabled` Project
+ * second starter and started naming none at all: every task in a coordinated Project
  * (0122's `task_dispatch_authority_derive` gave them COORDINATOR at birth) fell out of this
  * candidate set and never ran, with nothing else scanning for it. Whether a task runs by itself is
  * now answered by the task's own auto-run opt-in and its prerequisites — and, for a task filed under
@@ -2754,9 +2758,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * on the task whatever this delivery comes to.
    */
   async deliverDispatchRefusalAfterCommit(taskId: string): Promise<void> {
-    if (!this.completionInputs) return;
-    await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
-      this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+    if (this.completionInputs) {
+      await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
+        this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+      );
+    }
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((e) =>
+      this.logger.warn(`dispatch-refusal creator delivery failed: ${e?.message ?? e}`),
     );
   }
 
@@ -3552,6 +3560,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       status: TaskStatus;
       supersededByTaskId: string | null;
       terminalReason: string | null;
+      waitForUpstream: boolean;
     };
     const byTask = new Map<string, ChainFact[]>();
     const statusOf = new Map<string, TaskStatus>();
@@ -3566,6 +3575,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         select: {
           taskId: true,
           dependsOnTaskId: true,
+          waitForUpstream: true,
           dependsOnTask: {
             select: { status: true, supersededByTaskId: true, terminalReason: true },
           },
@@ -3577,6 +3587,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           status: e.dependsOnTask.status as unknown as TaskStatus,
           supersededByTaskId: e.dependsOnTask.supersededByTaskId ?? null,
           terminalReason: e.dependsOnTask.terminalReason ?? null,
+          waitForUpstream: e.waitForUpstream === true,
         };
         statusOf.set(entry.id, entry.status);
         successorOf.set(entry.id, entry.supersededByTaskId);
@@ -3610,7 +3621,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const resolvedByTask = new Map<string, Array<{ id: string; status: TaskStatus }>>();
+    const resolvedByTask = new Map<string, Array<{ id: string; status: TaskStatus; waitForUpstream: boolean }>>();
     for (const [taskId, entries] of byTask) {
       resolvedByTask.set(taskId, entries.map((entry) => {
         const walked = successorChain(entry.id, successorOf);
@@ -3619,9 +3630,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const deletedSuccessor = terminalReasonOf.get(tailId) === 'SUPERSEDED'
           && (successorOf.get(tailId) ?? null) === null;
         if (walked.truncated || tailStatus == null || deletedSuccessor) {
-          return { id: tailId, status: TaskStatus.OPEN };
+          return { id: tailId, status: TaskStatus.OPEN, waitForUpstream: entry.waitForUpstream };
         }
-        return { id: tailId, status: tailStatus };
+        return { id: tailId, status: tailStatus, waitForUpstream: entry.waitForUpstream };
       }));
     }
     const epochs = await loadVerificationEpochGates(
@@ -3657,7 +3668,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         verificationGateStalled: dependencyEpochStalled(entry.id, epochs, dependents.get(taskId)),
         // Absent — not `false` — for anything this read said nothing about, which is what the field
         // means: a prerequisite with no landing to do (`task-dependencies.ts`).
-        landed: landing.get(entry.id),
+        landed: (() => {
+          const result = landing.get(entry.id);
+          if (result === undefined) return undefined;
+          return entry.waitForUpstream ? result.onUpstream : result.onLine;
+        })(),
       }))]));
   }
 
@@ -3722,8 +3737,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async prerequisiteLandingOf(
     ownerId: string,
     taskIds: string[],
-  ): Promise<Map<string, boolean>> {
-    const landed = new Map<string, boolean>();
+  ): Promise<Map<string, { onLine: boolean; onUpstream: boolean }>> {
+    const landed = new Map<string, { onLine: boolean; onUpstream: boolean }>();
     const uniqueIds = [...new Set(taskIds)];
     for (let offset = 0; offset < uniqueIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const rows = await this.prisma.task.findMany({
@@ -3767,7 +3782,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // read existed carries none of these, and indexing into an absent list would turn "this
         // fixture says nothing about landing" into a crash on the task page.
         const work = row.sessions?.[0];
-        landed.set(row.id, prerequisiteLanded({
+        const baseFacts = {
           projectId: row.projectId,
           codebase: row.project?.codebases?.[0] ?? null,
           work: work
@@ -3780,7 +3795,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           deliveredBaseSha: row.deliveredBaseSha,
           sessions: row.sessions,
           workStillMoving: (row.sessions ?? []).some((session) => session.finishedAt === null),
-        }));
+        };
+        landed.set(row.id, {
+          onLine: prerequisiteLanded({ ...baseFacts, waitForUpstream: false }),
+          onUpstream: prerequisiteLanded({ ...baseFacts, waitForUpstream: true }),
+        });
       }
     }
     return landed;
@@ -4517,11 +4536,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const forkColumns = await resolveTaskFork(
       this.prisma, ownerId, creatorSessionId, { ...dto, projectId: scopedProjectId }, null,
     );
-    // §12.15 P-C2, over the project the scope admitted, before any transaction.
-    const landingCheckExempt = await landingCheckExemptWrite(this.prisma, {
-      ownerId, projectId: scopedProjectId, actingSessionId: creatorSessionId,
-      exempt: dto.landingCheckExempt, reason: dto.landingCheckExemptReason, currentlyExempt: false,
-    });
     // Against the project this write was ADMITTED into, for the reason stated above: a coordinator
     // that names no project still files its work under the one it coordinates, and refusing that
     // request on the DTO's empty `projectId` would be a refusal of a task that lands in a project.
@@ -4562,8 +4576,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ownerId, [{ projectId: scopedProjectId, criterionKey: dto.criterionKey }],
     )).get(0) ?? null;
     // Against the same project and the criterion that declaration resolved to, still before the
-    // transaction: an agent cannot hand this task to the owner in an Automatic project unless that
-    // criterion asks for them, nor anywhere else without saying why only the owner can settle it.
+    // transaction: an agent cannot hand this task to the owner in a project unless that criterion
+    // asks for them, nor in no project without saying why only the owner can settle it.
     await this.assertOwnerConfirmationDelegated(ownerId, creatorSessionId, [{
       itemIndex: null,
       completionCriterion: dto.completionCriterion,
@@ -4604,7 +4618,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       await this.pausedListIds(ownerId, [dto.listId]),
       criterionDeclaration,
       forkColumns,
-      landingCheckExempt?.columns ?? null,
     );
     // Initial edges and their task must become visible atomically. Taking the same owner lock
     // used by add/replace prevents a concurrent reverse-edge write from observing the new task
@@ -4725,13 +4738,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             tx, ownerId, dependencyCrossings.edges, now,
           );
           const created = await tx.task.create({ data });
-          // §12.15 P-R1: the coordinator's cardless exemption leaves its record in this transaction.
-          if (landingCheckExempt?.record && created.projectId) {
-            await recordSettingChange(tx, {
-              ownerId, projectId: created.projectId, taskId: created.id, field: 'TASK_LANDING_CHECK_EXEMPT',
-              ...landingCheckExempt.record,
-            });
-          }
           // Its startWhen, in this transaction: the condition, the approved command's hash and the baseline
           // (docs/condition-triggers-design.md §6.2). A refusal (the account's 20) takes the task with it.
           if (dto.startWhen) {
@@ -4767,6 +4773,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               data: dependsOnTaskIds.map((dependsOnTaskId) => ({
                 taskId: created.id,
                 dependsOnTaskId,
+                ...(dto.waitForUpstream !== undefined ? { waitForUpstream: dto.waitForUpstream } : {}),
               })),
             });
           }
@@ -5036,8 +5043,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     criterionDeclaration: { criterionDefinitionId: string; criterionRevision: number } | null,
     /** Migration 0615: the fork `resolveTaskFork` checked, or null/absent for a task not forked. */
     fork?: TaskForkColumns | null,
-    /** Migration 1350: the landing-check exemption `landingCheckExemptWrite` admitted, or null/absent. */
-    landingCheckExempt?: LandingCheckExemptColumns | null,
   ): Prisma.TaskUncheckedCreateInput {
     const sessionId = origin?.sessionId;
     return {
@@ -5089,8 +5094,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // SR55's five facts, in this INSERT and never again (0615's `task_fork_guard`). Absent on a task
       // that was not forked, so the columns stay out of the statement, as on every task before them.
       ...(fork ?? {}),
-      // §12.15 P-C2, judged by the door before this (writer, reason, line). Absent leaves the defaults.
-      ...(landingCheckExempt ?? {}),
       dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
       // Omitted means unscheduled. The `undefined` is what makes that true without a default:
       // Prisma leaves the column out of the INSERT, so the row is born NULL exactly as every task
@@ -5721,16 +5724,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const fork = await resolveTaskFork(this.prisma, ownerId, creatorSessionId, item, index);
       if (fork) forkColumns.set(index, fork);
     }
-    // §12.15 P-C2, per item and over the project each was admitted into, like the fork above.
-    const exemptions = new Map<number, LandingCheckExemptWrite>();
-    for (const [index, item] of items.entries()) {
-      if (frozen.has(index)) continue;
-      const exemption = await landingCheckExemptWrite(this.prisma, {
-        ownerId, projectId: item.projectId, actingSessionId: creatorSessionId,
-        exempt: item.landingCheckExempt, reason: item.landingCheckExemptReason, currentlyExempt: false,
-      });
-      if (exemption) exemptions.set(index, exemption);
-    }
     // Item by item, over the project each one was ADMITTED into, and above the dry run for the
     // same reason the bound below is. A frozen item is a replay whose row already exists:
     // re-judging it could only refuse a write that already happened.
@@ -5966,16 +5959,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               heldListIds,
               criterionDeclarations.get(index) ?? null,
               forkColumns.get(index) ?? null,
-              exemptions.get(index)?.columns ?? null,
             ),
           }));
-        const exemptionRecord = existing ? undefined : exemptions.get(index)?.record;
-        if (exemptionRecord && task.projectId) {
-          await recordSettingChange(tx, {
-            ownerId, projectId: task.projectId, taskId: task.id, field: 'TASK_LANDING_CHECK_EXEMPT',
-            ...exemptionRecord,
-          });
-        }
         if (!existing) {
           insertedIds.push(task.id);
           // Its startWhen, in this transaction, as the single door writes one (task-start-when.ts).
@@ -6020,6 +6005,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             data: dependsOnTaskIds.map((dependsOnTaskId) => ({
               taskId: task.id,
               dependsOnTaskId,
+              ...(item.waitForUpstream !== undefined ? { waitForUpstream: item.waitForUpstream } : {}),
             })),
           });
         // §13.6 SU7 in a batch, and only for a task this call actually created: a re-delivered
@@ -6672,9 +6658,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * `owner-confirmed-automatic-delegation.ts` and `owner-confirmation-reason.ts`, over the rows
-   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in an Automatic
-   * project unless the criterion that work serves asks for the owner, nor on work anywhere else
-   * without naming why only the owner can settle it.
+   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in a project
+   * unless the criterion that work serves asks for the owner, nor on work in no project without
+   * naming why only the owner can settle it.
    *
    * Asked by all three write doors after every declaration check and before the transaction, so a
    * refused write leaves no row and a refused batch none of its items. `criterionDefinitionId` is
@@ -6701,29 +6687,27 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const filedIn = [...new Set(declared
       .map((item) => item.projectId)
       .filter((id): id is string => !!id))];
-    const automatic = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
-      where: { id: { in: filedIn }, ownerId, coordinatorEnabled: true },
+    const projects = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
+      where: { id: { in: filedIn }, ownerId },
       select: { id: true },
     });
-    const automaticIds = automatic.map((project) => project.id);
+    const projectIds = projects.map((project) => project.id);
     const isGoverned = (item: { projectId: string | null | undefined }) =>
-      !!item.projectId && automaticIds.includes(item.projectId);
+      !!item.projectId && projectIds.includes(item.projectId);
     const definitionIds = [...new Set(declared
       .filter(isGoverned)
       .map((item) => item.criterionDefinitionId)
       .filter((id): id is string => !!id))];
     const served = definitionIds.length === 0 ? [] : await this.prisma
       .projectAcceptanceCriterionDefinition.findMany({
-        where: { id: { in: definitionIds }, projectId: { in: automaticIds } },
+        where: { id: { in: definitionIds }, projectId: { in: projectIds } },
         select: { id: true, projectId: true, verificationMethod: true },
       });
     for (const item of declared) {
       if (!isGoverned(item)) {
-        // In no project, or in one whose Automatic is off: the agent names the owner's reason.
+        // In no project: the agent names the owner's reason.
         if (item.ownerConfirmationReason !== null) continue;
-        throw new ConflictException(
-          ownerConfirmationReasonRequiredBody(item.itemIndex, !!item.projectId),
-        );
+        throw new ConflictException(ownerConfirmationReasonRequiredBody(item.itemIndex));
       }
       const criterion = served.find((definition) =>
         definition.id === item.criterionDefinitionId && definition.projectId === item.projectId);
@@ -7549,8 +7533,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * A revision the decision door would take in the target is routed through the evidence door again,
    * keyed with the target (`completionEvidenceRevisedFact`'s `movedFromProjectId`). One it would
    * refuse takes the shared undecidable path (`tellEvidenceUndecidable`): each live run of the task
-   * is steered with the standard it is held to now, and an Automatic target's live coordinator is
-   * told the task arrived owing a new revision. Each message is keyed by the revision and the
+   * is steered with the standard it is held to now, and the target's live coordinator is told the
+   * task arrived owing a new revision. Each message is keyed by the revision and the
    * standard, so a repeat says nothing twice; neither revives a conversation that has ended.
    *
    * Like every delivery on this edge, a failure is logged and never reported as a failed move: the
@@ -7613,8 +7597,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Not decidable there: the one shared path every undecidable revision takes
-      // (`undecidable-evidence.ts`) — the live runs are steered, an Automatic target's coordinator
-      // is told, each once per revision and standard.
+      // (`undecidable-evidence.ts`) — the live runs are steered, the target's live coordinator is
+      // told, each once per revision and standard.
       const from = await this.prisma.project.findFirst({
         where: { id: move.fromProjectId, ownerId },
         select: { id: true, title: true },
@@ -10642,18 +10626,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const commits = await readTaskCommitEvidence(this.prisma, id);
       if (commits.length > 0) throw new ConflictException(taskCodelessHasCommitsBody(commits));
     }
-    // §12.15 P-C2: the landing-check exemption, over the project the task is in after this write.
-    // Before the transaction, like every refusal on this path.
-    const landingCheckExempt = await landingCheckExemptWrite(this.prisma, {
-      ownerId,
-      projectId: dto.projectId === undefined ? before.projectId : dto.projectId,
-      actingSessionId,
-      exempt: dto.landingCheckExempt,
-      reason: dto.landingCheckExemptReason,
-      currentlyExempt: before.landingCheckExempt,
-      currentReason: before.landingCheckExemptReason,
-      ownerHasWritten: before.landingCheckExemptOwnerSetAt != null,
-    });
     if (dto.assigneeId) await this.assertOwnedWorkspace(ownerId, dto.assigneeId);
     if (dto.listId) await this.assertOwnedList(ownerId, dto.listId);
     if (dto.projectId) await this.assertOwnedProject(ownerId, dto.projectId);
@@ -10855,8 +10827,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // explaining a declaration it no longer makes.
       codeless: declaresCodeless || withdrawsCodeless ? dto.codeless : undefined,
       codelessReason: declaresCodeless ? codelessReason : withdrawsCodeless ? null : undefined,
-      // The exemption and its reason and writer move together (§12.15 P-C2); absent when not named.
-      ...(landingCheckExempt?.columns ?? {}),
       // Three-state like the pins above: omitted keeps the conclusion, null revokes it. Revoking is
       // a real operation rather than an undo — a subject completed by VERIFICATION_PASSED goes back
       // to OPEN on the next reconcile, which is the point of storing the verdict rather than
@@ -11231,7 +11201,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // fence is a check the rotation it exists for can simply commit past. An agent edit inside a
       // project therefore takes the transaction; nothing else changes shape.
       !restructures && !(touchesAcceptanceFacts && before.projectId) && !scopeFence
-        && !landingCheckExempt?.record
         ? assertMaySettleWhatThisMoves(this.prisma).then(() => this.prisma.task.update({ where: { id }, data }))
         // Retried whole, on the transaction branch only. The one-statement branch is an
         // autocommit UPDATE with nothing to re-run: it has no transaction of its own, so a
@@ -11516,16 +11485,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             // Every verifier has the same carrier lifecycle. `data.status` above derives DONE from
             // any verdict before this transaction decides an optional evidence-bound request.
             let task = await tx.task.update({ where: { id }, data });
-            // §12.15 P-R1: the coordinator's cardless exemption change leaves its record in this transaction.
-            if (landingCheckExempt?.record) {
-              const recordedProjectId = task.projectId;
-              if (recordedProjectId) {
-                await recordSettingChange(tx, {
-                  ownerId, projectId: recordedProjectId, taskId: id, field: 'TASK_LANDING_CHECK_EXEMPT',
-                  ...landingCheckExempt.record,
-                });
-              }
-            }
             if (retiresAfter) {
               await writeSupersession();
               task = await tx.task.findUniqueOrThrow({ where: { id } });
@@ -11614,7 +11573,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               await tx.taskDependency.deleteMany({ where: { taskId: id } });
               if (dependsOnTaskIds.length) {
                 await tx.taskDependency.createMany({
-                  data: dependsOnTaskIds.map((dependsOnTaskId) => ({ taskId: id, dependsOnTaskId })),
+                  data: dependsOnTaskIds.map((dependsOnTaskId) => ({
+                    taskId: id,
+                    dependsOnTaskId,
+                    ...(dto.waitForUpstream !== undefined ? { waitForUpstream: dto.waitForUpstream } : {}),
+                  })),
                 });
               }
             }
@@ -11631,6 +11594,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
+      await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
+    }
     // The other direction: something whose criterion derived DONE has been put back. That is the
     // verifier's rejection path (it has no verdict API — it just moves the task, deliberately),
     // but a human does it the same way and `update` carries no actor, so the note states the
@@ -11714,6 +11680,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // this door just filed is handed to whoever is responsible for it (contract §4.2, §4.4).
     await this.openItems?.resolveByFact([id]);
     await this.openItems?.deliverForTasks([id]);
+    if (
+      updated.status === TaskStatus.FAILED
+      && before.status !== TaskStatus.FAILED
+      && actingSessionId
+      && updated.projectId === null
+      && before.creatorSessionId
+      && before.creatorSessionId !== actingSessionId
+    ) {
+      await deliverTaskMarkedFailedToCreator(
+        this.prisma, this.sessions, id, actingSessionId, updated.updatedAt,
+      ).catch((error) => this.logger.warn(
+        `task failure of ${id} not handed to its creating session: ${(error as Error)?.message ?? error}`,
+      ));
+    }
     // §2.9 LS3 rule 2: a task written CANCELLED settles its open segment. FAILED, a reopen and
     // every retry are deliberately not settlement facts (they keep the segment open for the next
     // generation). Own transaction, after the write committed.
@@ -11772,6 +11752,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // dependents, at that session's finish — which the DONE requests here, rather than leaving it
     // to the reaper's next sweep. Every DONE door comes through this edge after its commit. The
     // finish arrives through the runner's finalize (`dispatchDependentsOfSettledWork`).
+    await this.reclaimFailedRuns({ ownerId, taskIds: [doneTaskId], settledStatus: TaskStatus.DONE });
     await this.requestEndOfIdleWork(ownerId, doneTaskId);
     let undecided: string[] = [];
     try {
@@ -11828,6 +11809,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await endIdleWorkOfDoneTask(this.prisma, this.realtime, this.logger, { ownerId, taskId }).catch((error) =>
       this.logger.warn(`the end of task ${taskId}'s idle work was not requested: ${
         error instanceof Error ? error.message : error}`));
+  }
+
+  // Start and settlement have committed. Take the session locks in a separate transaction so
+  // neither edge acquires rank 30 under task locks. A filing failure cannot undo the resolution.
+  private async reclaimFailedRuns(input: Parameters<typeof reclaimFailedTaskSessions>[1]): Promise<void> {
+    try {
+      const filed = await withTransactionRetry(this.prisma,
+        (tx) => reclaimFailedTaskSessions(tx, input),
+        this.transientWriteRetry('tasks.reclaimFailedRuns'));
+      for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
+    } catch (error) {
+      this.logger.warn(`could not file failed runs for ${input.taskIds.join(', ')}: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   /**
@@ -12151,9 +12145,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * same goal, which is the only relation they have.
    *
    * Three things decide. Whether the Project moves by itself is the switch: started by its owner
-   * and not paused (projectMovesSql). It used to be `coordinator_enabled`, the Automatic setting,
-   * when Automatic doubled as the project's on switch; Automatic now says who decides for the owner,
-   * and a started, unpaused project releases its next independent task whichever way it is set.
+   * and not paused (projectMovesSql). It used to be the Automatic setting, while that doubled as
+   * the project's on switch; there is no such setting since every project is Automatic.
    * `max_concurrent_tasks` is the Project's own budget, counted over the Project's outstanding tasks
    * that a work session carries (PROJECT_OCCUPIED_SQL), and it bounds what one completion may start.
    * Everything about the candidate itself is PROJECT_INDEPENDENT_READY_SQL, which is the sweep's
@@ -13357,6 +13350,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
+      model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string } | null;
     }>,
   ): Promise<{ blocked: Map<string, Date>; blind: Set<string> }> {
@@ -13370,7 +13364,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (runnerIds.length === 0) return { blocked, blind };
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: runnerIds } },
-      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true },
+      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
     // Which Codex or Claude account a run spends is its workspace's to say, so only those tasks' are
@@ -13389,7 +13383,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             await this.prisma.workspace.findMany({
               where: { id: { in: accountWorkspaceIds } },
               select: {
-                id: true, env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
+                id: true, env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
                 cursorAccount: true,
               },
             })
@@ -13452,7 +13446,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (!planUsageReported(usage, assignee.provider, account)) blind.add(t.id);
-      const until = planUsageBlockedUntil(usage, assignee.provider, now, account);
+      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
+      const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
     return { blocked, blind };
@@ -13518,8 +13513,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // own" is how they come to disagree, and the flags they read are on the task itself.
     //
     // The project join is both the gate and the entry point. Whether the project moves by itself is
-    // the switch — started by its owner and not paused (projectMovesSql); it was `coordinator_enabled`
-    // while the Automatic setting doubled as the project's on switch — and it is also the only
+    // the switch — started by its owner and not paused (projectMovesSql); it was the Automatic
+    // setting while that doubled as the project's on switch — and it is also the only
     // SELECTIVE thing this scan has, standing where AUTO_RUN_READY_SQL puts its dependency anchor: a
     // candidate has to belong to one of the few projects that move, rather than be any OPEN task in
     // the deployment. The condition is on the project row (77 of them on 2026-09-29), so the plan is
@@ -13890,8 +13885,32 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              -- The word derived from the facts (plan §3.1); null once the run's row is gone.
              CASE WHEN run.id IS NOT NULL THEN ${legacySessionStatusSql('run')} END AS "sessionStatus",
              run.finished_at AS "finishedAt", run.kind AS "sessionKind", run.end_reason AS "endReason",
-             run.completed_at AS "completedAt",
-             run.archived_at AS "archivedAt", run.deleted_at AS "deletedAt",
+             -- A failed run that was auto-filed by reclaimFailedTaskSessions solely because a newer
+             -- work run started on the same task (and that newer run was not stopped on request) is
+             -- superseded, not a user-requested stop of the task's auto-run retry policy.
+             CASE WHEN run.last_turn_outcome = 'FAILED' AND run.end_reason IS NULL AND EXISTS (
+               SELECT 1 FROM session newer
+                WHERE newer.task_id = t.id
+                  AND newer.starts_task_work = true
+                  AND newer.id <> run.id
+                  AND newer.created_at >= run.finished_at
+                  AND newer.end_reason IS NULL
+                  AND newer.completed_at IS NULL
+                  AND newer.archived_at IS NULL
+                  AND newer.deleted_at IS NULL
+             ) THEN NULL ELSE run.completed_at END AS "completedAt",
+             CASE WHEN run.last_turn_outcome = 'FAILED' AND run.end_reason IS NULL AND EXISTS (
+               SELECT 1 FROM session newer
+                WHERE newer.task_id = t.id
+                  AND newer.starts_task_work = true
+                  AND newer.id <> run.id
+                  AND newer.created_at >= run.finished_at
+                  AND newer.end_reason IS NULL
+                  AND newer.completed_at IS NULL
+                  AND newer.archived_at IS NULL
+                  AND newer.deleted_at IS NULL
+             ) THEN NULL ELSE run.archived_at END AS "archivedAt",
+             run.deleted_at AS "deletedAt",
              run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
              t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
@@ -14149,7 +14168,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // tool call, a re-delivered turn — settles instead of colliding on the unique key.
       if (additions.length > 0) {
         await tx.taskDependency.createMany({
-          data: additions.map((o) => ({ taskId: o.taskId, dependsOnTaskId: o.dependsOnTaskId })),
+          data: additions.map((o) => ({
+            taskId: o.taskId,
+            dependsOnTaskId: o.dependsOnTaskId,
+            ...(o.waitForUpstream !== undefined ? { waitForUpstream: o.waitForUpstream } : {}),
+          })),
           skipDuplicates: true,
         });
       }
@@ -14206,7 +14229,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Add a "task depends on dependsOnTaskId" edge; rejects self-deps and cycles. */
-  async addDependency(ownerId: string, taskId: string, dependsOnTaskId: string, actingSessionId?: string) {
+  async addDependency(
+    ownerId: string,
+    taskId: string,
+    dependsOnTaskId: string,
+    actingSessionId?: string,
+    waitForUpstream?: boolean,
+  ) {
     if (taskId === dependsOnTaskId) {
       throw new BadRequestException(codedRefusal(400, 'DEPENDENCY_SELF', 'A task cannot depend on itself', { taskId }));
     }
@@ -14234,7 +14263,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             taskId, dependsOnTaskId,
           }));
         }
-        await tx.taskDependency.create({ data: { taskId, dependsOnTaskId } });
+        await tx.taskDependency.create({
+          data: {
+            taskId,
+            dependsOnTaskId,
+            ...(waitForUpstream !== undefined ? { waitForUpstream } : {}),
+          },
+        });
       }, this.transientWriteRetry('tasks.addDependency'));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -14409,7 +14444,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // `lock_not_available`, which `classifyTransactionError` deliberately does not call transient —
     // it is a decision, not a fault. Retrying it would spend the attempts re-earning the same
     // correct refusal; untranslated it reaches the caller as a 500 with a SQLSTATE in it.
-    const { deleted, runs, links, projectIds, deletedTaskIds } = await this.runTaskWorkTranslatingFences(
+    const { deleted, runs, links, projectIds, deletedTaskIds, filed } = await this.runTaskWorkTranslatingFences(
       () => withTransactionRetry(
         this.prisma,
       async (tx) => {
@@ -14497,10 +14532,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           where: { ownerId, taskId: { in: doomed }, ...heldFilter() },
           select: { id: true },
         });
+        // The failed runs these tasks have already released go to Completed, while `task_id` still says
+        // whose they were: after the DELETE sets it NULL nothing can tell them from an ordinary chat.
+        // Their rows are among the rank-30 ones taken above.
+        const filed = await reclaimFailedTaskSessions(tx, { ownerId, taskIds: doomed });
         const res = await tx.task.deleteMany({ where: { ownerId, id: { in: ids } } });
         return {
           deleted: res.count,
           runs: occupying.map((s) => s.id),
+          filed,
           links: locked,
           // Every task the DELETE removed, cascaded verifiers included: a landing segment about
           // one of them settles DELETED after the commit (§2.9 LS3, rule 2).
@@ -14523,6 +14563,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
     // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
     if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
     for (const sessionId of runs) {
@@ -16271,6 +16312,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
       },
     );
+    await this.reclaimFailedRuns({
+      ownerId,
+      taskIds: [task.id],
+      excludeSessionId: session.id,
+      ...(plan.releasesLostRunId ? { alsoExcludeSessionIds: [plan.releasesLostRunId] } : {}),
+    });
     await this.clearStaleDispatchRefusal(task.id, session.id);
     return session.id;
   }
@@ -16426,6 +16473,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       this.prisma, taskId, { code: body.code, message: String(body.message ?? '') }, new Date(),
     ).catch((err) =>
       this.logger.warn(`fork refusal of task ${taskId} not recorded: ${err?.message ?? err}`));
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((err) =>
+      this.logger.warn(`fork refusal of task ${taskId} not handed to its creating session: ${err?.message ?? err}`));
   }
 
   /**
@@ -16977,6 +17026,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const settled = await this.resolveAppliedArtifact(ownerId, task, target.plan);
       if (settled.kind === 'TRANSIENT') throw e;
       if (settled.kind === 'DONE') {
+        if (target.plan.kind === 'CREATE') {
+          await this.reclaimFailedRuns({ ownerId, taskIds: [target.taskId], excludeSessionId: settled.sessionId });
+        }
         this.logger.log(
           `task ${uuidToBase62(target.taskId)}: the planned effect was already on the row; ` +
             'answering from it rather than from the failure',

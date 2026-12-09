@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// An SVG path (absolute `M`/`L`/`C`/`Z` only) rendered as a SwiftUI `Shape`, aspect-fit and
 /// centered into the target rect from a 24×24 viewBox.
@@ -81,8 +84,8 @@ struct VectorMark: Shape {
 /// `providerPresets.ts` — with the glyphs normalized offline into the absolute `M L C Z` subset
 /// `VectorMark` parses (relative commands, H/V, S/T shorthand and elliptical arcs are all resolved
 /// there, and each result was diffed against the browser rendering before being pasted in).
-enum AgentBrand {
-    case claude, codex, gemini, deepseek, kimi, glm, minimax, qwen, cursor, generic
+enum AgentBrand: Hashable {
+    case claude, codex, gemini, deepseek, kimi, glm, minimax, qwen, cursor, grok, generic
 
     /// Resolve from a preset key or provider slug. Engine slugs map to the preset they run
     /// (`claude` → Anthropic, `codex` → OpenAI), mirroring web's `ENGINE_PRESET`; the Antigravity CLI
@@ -100,8 +103,15 @@ enum AgentBrand {
         case "qwen", "qwen-coding-plan", "dashscope": return .qwen
         // Cursor CLI, the engine, and a Cursor key (`cursor-api`) wear Cursor's cube (the owner's D3).
         case "cursor", "cursor-api":       return .cursor
+        case "grok", "xai":                return .grok
         default:                           return .generic
         }
+    }
+
+    /// First letter of the display label (web's `NEUTRAL_BRAND`), falling back to the slug, then "?".
+    static func monogram(provider: String?, label: String?) -> String {
+        let source = (label?.trimmingCharacters(in: .whitespaces).isEmpty == false ? label : provider) ?? ""
+        return source.first.map { String($0).uppercased() } ?? "?"
     }
 
     /// The official mark, or `nil` for `.generic` (which renders a monogram instead).
@@ -116,6 +126,7 @@ enum AgentBrand {
         case .minimax:  return Self.minimaxMark
         case .qwen:     return Self.qwenMark
         case .cursor:   return Self.cursorMark
+        case .grok:     return Self.grokMark
         case .generic:  return nil
         }
     }
@@ -124,20 +135,28 @@ enum AgentBrand {
     /// marks share one 24×24 viewBox, so a single ratio keeps the set optically even.
     var markScale: CGFloat { self == .generic ? 0 : 0.56 }
 
+    /// sRGB gradient stops (`from` → `to`), straight from the web preset's `brand.from`/`brand.to`.
+    var gradientRGB: (from: (CGFloat, CGFloat, CGFloat), to: (CGFloat, CGFloat, CGFloat)) {
+        switch self {
+        case .claude:   return ((0.851, 0.467, 0.341), (0.757, 0.373, 0.235)) // #d97757 → #c15f3c
+        case .codex:    return ((0.294, 0.318, 0.345), (0.122, 0.133, 0.149)) // #4b5158 → #1f2226
+        case .gemini:   return ((0.259, 0.522, 0.957), (0.608, 0.447, 0.796)) // #4285f4 → #9b72cb
+        case .deepseek: return ((0.357, 0.486, 1.000), (0.227, 0.341, 0.910)) // #5b7cff → #3a57e8
+        case .kimi:     return ((0.227, 0.227, 0.227), (0.067, 0.067, 0.067)) // #3a3a3a → #111111
+        case .glm:      return ((0.200, 0.714, 0.690), (0.118, 0.557, 0.557)) // #33b6b0 → #1e8e8e
+        case .minimax:  return ((1.000, 0.357, 0.463), (0.882, 0.114, 0.282)) // #ff5b76 → #e11d48
+        case .qwen:     return ((0.478, 0.447, 1.000), (0.310, 0.275, 0.898)) // #7a72ff → #4f46e5
+        case .cursor:   return ((0.169, 0.169, 0.169), (0.000, 0.000, 0.000)) // #2b2b2b → #000000
+        case .grok:     return ((0.153, 0.153, 0.153), (0.000, 0.000, 0.000)) // #272727 → #000000
+        case .generic:  return ((0.604, 0.627, 0.659), (0.420, 0.443, 0.471)) // #9aa0a8 → #6b7178
+        }
+    }
+
     /// The tile's gradient stops, straight from the web preset's `brand.from`/`brand.to`.
     var gradient: (from: Color, to: Color) {
-        switch self {
-        case .claude: return (Color(red: 0.851, green: 0.467, blue: 0.341), Color(red: 0.757, green: 0.373, blue: 0.235))   // #d97757 → #c15f3c
-        case .codex: return (Color(red: 0.294, green: 0.318, blue: 0.345), Color(red: 0.122, green: 0.133, blue: 0.149))   // #4b5158 → #1f2226
-        case .gemini: return (Color(red: 0.259, green: 0.522, blue: 0.957), Color(red: 0.608, green: 0.447, blue: 0.796))   // #4285f4 → #9b72cb
-        case .deepseek: return (Color(red: 0.357, green: 0.486, blue: 1.000), Color(red: 0.227, green: 0.341, blue: 0.910))   // #5b7cff → #3a57e8
-        case .kimi: return (Color(red: 0.227, green: 0.227, blue: 0.227), Color(red: 0.067, green: 0.067, blue: 0.067))   // #3a3a3a → #111111
-        case .glm: return (Color(red: 0.200, green: 0.714, blue: 0.690), Color(red: 0.118, green: 0.557, blue: 0.557))   // #33b6b0 → #1e8e8e
-        case .minimax: return (Color(red: 1.000, green: 0.357, blue: 0.463), Color(red: 0.882, green: 0.114, blue: 0.282))   // #ff5b76 → #e11d48
-        case .qwen: return (Color(red: 0.478, green: 0.447, blue: 1.000), Color(red: 0.310, green: 0.275, blue: 0.898))   // #7a72ff → #4f46e5
-        case .cursor: return (Color(red: 0.169, green: 0.169, blue: 0.169), Color(red: 0.000, green: 0.000, blue: 0.000))   // #2b2b2b → #000000
-        case .generic: return (Color(red: 0.604, green: 0.627, blue: 0.659), Color(red: 0.420, green: 0.443, blue: 0.471))   // #9aa0a8 → #6b7178
-        }
+        let rgb = gradientRGB
+        return (Color(red: rgb.from.0, green: rgb.from.1, blue: rgb.from.2),
+                Color(red: rgb.to.0, green: rgb.to.1, blue: rgb.to.2))
     }
 
     /// Path data for each mark, normalized offline from the web glyph table to the absolute
@@ -154,4 +173,149 @@ enum AgentBrand {
     /// `cursor` and `cursor-api` keys (providerGlyphs.ts). Its facet is the second subpath, wound against
     /// the first, so the non-zero fill leaves it cut out as the source's even-odd rule does.
     static let cursorMark = "M22.106 5.68 L12.5 0.135 C12.1912 -0.0433 11.8108 -0.0433 11.502 0.135 L1.893 5.68 C1.6339 5.83 1.4743 6.1066 1.474 6.406 L1.474 17.592 C1.474 17.892 1.634 18.169 1.894 18.319 L11.501 23.866 C11.8098 24.0441 12.1902 24.0441 12.499 23.866 L22.107 18.319 C22.3668 18.169 22.5268 17.8919 22.527 17.592 L22.527 6.407 C22.5265 6.1074 22.3664 5.8308 22.107 5.681 Z M21.503 6.856 L12.228 22.92 C12.165 23.028 12 22.984 12 22.859 L12 12.34 C11.9997 12.1296 11.8873 11.9352 11.705 11.83 L2.595 6.57 C2.488 6.508 2.532 6.342 2.657 6.342 L21.207 6.342 C21.471 6.342 21.635 6.628 21.503 6.856 Z"
+    /// LobeHub's xAI / Grok icon (MIT), normalized from providerGlyphs.ts (`xai`/`grok`).
+    static let grokMark = "M14.234 10.162 L22.977 0 L20.905 0 L13.314 8.824 L7.251 0 L0.258 0 L9.426 13.343 L0.258 24 L2.33 24 L10.346 14.682 L16.749 24 L23.742 24 Z M11.397 13.461 L10.468 12.132 L3.076 1.56 L6.258 1.56 L12.223 10.092 L13.152 11.421 L20.906 22.511 L17.724 22.511 Z"
 }
+
+#if os(macOS)
+/// Native `NSImage` provider marks for macOS `Menu` and `Picker(.menu)` items.
+///
+/// AppKit's `NSMenu` only renders `Image` (never arbitrary SwiftUI views like `ProviderMark`),
+/// so menu rows draw their brand tiles and engine glyphs as `NSImage`s backed by the same
+/// `VectorMark` paths and `AgentBrand` colours (no asset catalog — see `VectorMark`).
+/// Each drawing handler re-runs at the display's backing scale so marks stay sharp on Retina.
+@MainActor
+enum ProviderMenuIcon {
+    private struct TileKey: Hashable {
+        let brand: AgentBrand
+        let monogram: String
+        let size: Int
+    }
+
+    private struct GlyphKey: Hashable {
+        let brand: AgentBrand
+        let monogram: String
+        let size: Int
+    }
+
+    private static var tileCache: [TileKey: NSImage] = [:]
+    private static var glyphCache: [GlyphKey: NSImage] = [:]
+
+    /// The 16pt rounded-square vendor tile — the menu counterpart of `ProviderMark` / web's `BrandMark`.
+    /// Marked non-template so AppKit preserves the vendor's gradient and white mark inside menus.
+    static func tile(provider: String?, brandKey: String? = nil, label: String? = nil, size: CGFloat = 16) -> NSImage {
+        let brand = AgentBrand.from(brandKey ?? provider)
+        let monogram = brand == .generic ? AgentBrand.monogram(provider: provider, label: label) : ""
+        let key = TileKey(brand: brand, monogram: monogram, size: Int(size.rounded()))
+        if let cached = tileCache[key] { return cached }
+
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let radius = size * 0.26
+            let tilePath = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+
+            ctx.saveGState()
+            tilePath.addClip()
+            let rgb = brand.gradientRGB
+            let from = NSColor(srgbRed: rgb.from.0, green: rgb.from.1, blue: rgb.from.2, alpha: 1)
+            let to = NSColor(srgbRed: rgb.to.0, green: rgb.to.1, blue: rgb.to.2, alpha: 1)
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                         colors: [from.cgColor, to.cgColor] as CFArray,
+                                         locations: [0, 1]) {
+                ctx.drawLinearGradient(gradient,
+                                       start: CGPoint(x: rect.minX, y: rect.minY),
+                                       end: CGPoint(x: rect.maxX, y: rect.maxY),
+                                       options: [])
+            } else {
+                from.setFill()
+                rect.fill()
+            }
+            ctx.restoreGState()
+
+            let borderRect = rect.insetBy(dx: 0.5, dy: 0.5)
+            let border = NSBezierPath(roundedRect: borderRect, xRadius: max(0, radius - 0.5), yRadius: max(0, radius - 0.5))
+            border.lineWidth = 1
+            NSColor.white.withAlphaComponent(0.16).setStroke()
+            border.stroke()
+
+            if let pathData = brand.markPath {
+                let markSide = size * brand.markScale
+                let markRect = CGRect(x: rect.midX - markSide / 2, y: rect.midY - markSide / 2,
+                                      width: markSide, height: markSide)
+                ctx.saveGState()
+                ctx.addPath(VectorMark(pathData: pathData).path(in: markRect).cgPath)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.fillPath()
+                ctx.restoreGState()
+            } else {
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedSystemFont(ofSize: size * 0.44, weight: .bold),
+                    .foregroundColor: NSColor.white,
+                ]
+                let text = NSAttributedString(string: monogram, attributes: attrs)
+                let textSize = text.size()
+                let origin = NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2)
+                text.draw(at: origin)
+            }
+            return true
+        }
+        image.isTemplate = false
+        tileCache[key] = image
+        return image
+    }
+
+    static func tileImage(provider: String?, brandKey: String? = nil, label: String? = nil, size: CGFloat = 16) -> Image {
+        Image(nsImage: tile(provider: provider, brandKey: brandKey, label: label, size: size))
+    }
+
+    /// Unboxed engine brand glyph for the model menu's engine title row (web `.composer-engine-title-glyph`).
+    /// Vibrant vendor marks keep their brand colour; near-black marks (Codex, Kimi, Cursor, Grok) and
+    /// neutral monograms stay template images so AppKit adapts them to light and dark menus.
+    static func engineTitleGlyph(engine: String, label: String, size: CGFloat = 16) -> NSImage {
+        let brand = AgentBrand.from(engine)
+        let monogram = brand == .generic ? AgentBrand.monogram(provider: engine, label: label) : ""
+        let key = GlyphKey(brand: brand, monogram: monogram, size: Int(size.rounded()))
+        if let cached = glyphCache[key] { return cached }
+
+        let useTemplate: Bool = switch brand {
+        case .codex, .kimi, .cursor, .grok, .generic: true
+        case .claude, .gemini, .deepseek, .glm, .minimax, .qwen: false
+        }
+
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let rgb = brand.gradientRGB
+            let color = useTemplate
+                ? NSColor.black
+                : NSColor(srgbRed: rgb.from.0, green: rgb.from.1, blue: rgb.from.2, alpha: 1)
+            if let pathData = brand.markPath {
+                let glyphSide = size * 0.875 // 14pt inside a 16pt menu icon box
+                let glyphRect = CGRect(x: rect.midX - glyphSide / 2, y: rect.midY - glyphSide / 2,
+                                       width: glyphSide, height: glyphSide)
+                ctx.saveGState()
+                ctx.addPath(VectorMark(pathData: pathData).path(in: glyphRect).cgPath)
+                ctx.setFillColor(color.cgColor)
+                ctx.fillPath()
+                ctx.restoreGState()
+            } else {
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedSystemFont(ofSize: size * 0.72, weight: .bold),
+                    .foregroundColor: color,
+                ]
+                let text = NSAttributedString(string: monogram, attributes: attrs)
+                let textSize = text.size()
+                let origin = NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2)
+                text.draw(at: origin)
+            }
+            return true
+        }
+        image.isTemplate = useTemplate
+        glyphCache[key] = image
+        return image
+    }
+
+    static func engineTitleImage(engine: String, label: String, size: CGFloat = 16) -> Image {
+        Image(nsImage: engineTitleGlyph(engine: engine, label: label, size: size))
+    }
+}
+#endif

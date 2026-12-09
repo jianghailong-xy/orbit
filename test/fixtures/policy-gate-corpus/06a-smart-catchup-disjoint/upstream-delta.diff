@@ -1,0 +1,9 @@
+diff --git a/docs/help/get-started/quickstart.md b/docs/help/get-started/quickstart.md
+index 3f11a92801..9a48d112ef 100644
+--- a/docs/help/get-started/quickstart.md
++++ b/docs/help/get-started/quickstart.md
+@@ -12,4 +12,5 @@
+ 1. Install the Orbit runner on your workstation.
+ 2. Connect a repository workspace.
+ 3. Create your first project and confirm its landing policy on the Start Card.
++4. Track live landing receipts in the Landings window.

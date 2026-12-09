@@ -1,3 +1,4 @@
+import { uuidToBase62 } from '@orbit/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -53,7 +54,6 @@ function card(over: Partial<SkipCheckApprovalFacts> = {}): SkipCheckApprovalFact
 function facts(over: Partial<IntegrationSkipCheckFacts> = {}): IntegrationSkipCheckFacts {
   return {
     requester: 'COORDINATOR',
-    coordinatorEnabled: true,
     taskStatus: 'DONE',
     newestLanding: { id: 'job-1', generation: 1, state: 'CHECK_FAILED', checks: [RED] },
     openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }],
@@ -122,6 +122,18 @@ test('a card about another landing, or filed by another conversation, is not thi
   // A card filed under some other question — an integration retry's, say — is not this door's.
   const wrongTool = refusalOf(facts({ approval: card({ toolName: 'orbit_blocker_resolve' }) }));
   assert.equal(wrongTool.code, INTEGRATION_SKIP_CHECK_APPROVAL_MISMATCHED);
+});
+
+test('a card written with public ids matches the landing held as uuids, and another task still does not', () => {
+  const projectUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6b';
+  const taskUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6c';
+  const otherUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6d';
+  const held = { projectId: projectUuid, taskId: taskUuid };
+  const written = (taskId: string) => card({ input: { projectId: uuidToBase62(projectUuid), taskId } });
+  assert.equal(decideIntegrationSkipCheck(facts({ ...held, approval: written(uuidToBase62(taskUuid)) })).ok, true);
+  assert.equal(decideIntegrationSkipCheck(facts({ ...held, approval: written(taskUuid) })).ok, true);
+  assert.equal(refusalOf(facts({ ...held, approval: written(uuidToBase62(otherUuid)) })).code,
+    'INTEGRATION_SKIP_CHECK_APPROVAL_MISMATCHED');
 });
 
 test('a standing rule is not the account owner\'s yes', () => {
@@ -194,7 +206,7 @@ test('a conflict, an error and a landing already in flight are each refused wher
   assert.equal(landed.code, INTEGRATION_RETRY_NOT_APPLICABLE);
 });
 
-/** What `checksFor` reads off a claimed row. Only the fields the two checks are built from. */
+/** What `checksFor` reads off a claimed row. */
 function claimed(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     kind: 'LAND_TASK',
@@ -202,8 +214,6 @@ function claimed(over: Record<string, unknown> = {}): Record<string, unknown> {
     acceptanceCommand: 'exit 0',
     acceptanceExpectedExitCode: 0,
     acceptanceTimeoutSeconds: 60,
-    mergeCheckCommand: 'npm test && go test ./...',
-    mergeCheckTimeoutSeconds: 3_600,
     skipMergeCheck: false,
     ...over,
   };
@@ -211,33 +221,22 @@ function claimed(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 const named = (checks: { name: string }[]): string[] => checks.map((check) => check.name);
 
-test('the generation the owner approved is handed no merge check at all — and the next one is', () => {
-  // The one that was approved: the project's check is what was skipped, so no MERGE_CHECK spec is
-  // built and the runner's CHECK phase never happens for it.
+test('skipMergeCheck never waives TASK_ACCEPTANCE, and retired legacy project checks are never built', () => {
+  // The task's own acceptance command is NOT skipped by skipMergeCheck: a task that cannot pass
+  // its own criterion on the combined tree is a statement about that task, which no skip waived.
   assert.deepEqual(named(checksFor(claimed({ skipMergeCheck: true }) as never)), ['TASK_ACCEPTANCE']);
-  // The task's own acceptance command is NOT skipped with it: a task that cannot pass its own
-  // criterion on the combined tree is a statement about that task, which no approval here waived.
   const skipped = checksFor(claimed({ skipMergeCheck: true, acceptanceCommand: null }) as never);
   assert.deepEqual(skipped, [], 'nothing but the task acceptance was left to run');
 
-  // ONE generation: the next landing of the same task is queued with the flag false — which is every
-  // other row ever written — and is handed the check exactly as before.
-  assert.deepEqual(named(checksFor(claimed() as never)), ['TASK_ACCEPTANCE', 'LANDING_CHECK']);
-  const mergeCheck = checksFor(claimed() as never)[1]!;
-  assert.equal(mergeCheck.command, 'npm test && go test ./...');
-  assert.equal(mergeCheck.timeoutSeconds, 3_600);
-
-  // A project with no check command of its own is the other way an empty list arises, and it is not
-  // a skip: the flag is what tells them apart on the row.
-  assert.deepEqual(named(checksFor(claimed({ mergeCheckCommand: null }) as never)), ['TASK_ACCEPTANCE']);
+  // Legacy project merge/landing check columns are retired in Phase 3e, so a normal LAND_TASK
+  // runs only TASK_ACCEPTANCE when declared.
+  assert.deepEqual(named(checksFor(claimed() as never)), ['TASK_ACCEPTANCE']);
+  assert.deepEqual(named(checksFor(claimed({ acceptanceCommand: null }) as never)), []);
 });
 
-test('a promotion\'s check is never skipped — this door is a landing\'s', () => {
-  // 0393's CHECK refuses the flag on anything but a LAND_TASK. A row that arrived saying otherwise
-  // still gets the check it was queued for: what the owner approved was one landing's check, and a
-  // promotion is the merge into main that they decide separately.
+test('a promotion carries no retired legacy MERGE_CHECK', () => {
   const promotion = checksFor(claimed({ kind: 'CHECK_PROMOTION', skipMergeCheck: true }) as never);
-  assert.deepEqual(named(promotion), ['MERGE_CHECK']);
+  assert.deepEqual(named(promotion), []);
 });
 
 test('a skipped landing says so on its own row, with who approved it and why', () => {
@@ -323,29 +322,24 @@ function inFlight(over: Partial<InFlightSkipFacts> = {}): InFlightSkipFacts {
     progressProtocol: 'v2',
     pushReportedGeneration: null,
     claimGeneration: 1n,
-    landingCheckCommand: null,
-    mergeCheckCommand: 'npm test',
     ...over,
   };
 }
-
-test('a landing still checking, or still queued, may be skipped', () => {
-  assert.equal(inFlightSkipRefusal(inFlight()), null);
-  assert.equal(inFlightSkipRefusal(inFlight({ state: 'QUEUED', phase: null })), null);
-  assert.equal(inFlightSkipRefusal(inFlight({ landingCheckCommand: 'npm run check', mergeCheckCommand: null })), null);
-});
 
 test('a landing past the push, already stopping, already unchecked or with no check is refused', () => {
   assert.equal(inFlightSkipRefusal(inFlight({ phase: 'PUSH' }))?.code, INTEGRATION_SKIP_CHECK_PUSHED);
   assert.equal(inFlightSkipRefusal(inFlight({ phase: 'VERIFY', progressProtocol: null }))?.code,
     INTEGRATION_SKIP_CHECK_PUSHED);
   assert.equal(inFlightSkipRefusal(inFlight({ pushReportedGeneration: 1n }))?.code, INTEGRATION_SKIP_CHECK_PUSHED);
-  // A PUSH reported under an earlier claim says nothing about this one.
-  assert.equal(inFlightSkipRefusal(inFlight({ pushReportedGeneration: 1n, claimGeneration: 2n })), null);
+  // Legacy project-level landing/merge checks are retired in Phase 3e, so LAND_TASK runs none to skip.
+  assert.equal(inFlightSkipRefusal(inFlight({ pushReportedGeneration: 1n, claimGeneration: 2n }))?.code,
+    INTEGRATION_SKIP_CHECK_NO_CHECK);
   assert.equal(inFlightSkipRefusal(inFlight({ cancelRequestedAt: new Date() }))?.code,
     INTEGRATION_SKIP_CHECK_ALREADY_ASKED);
   assert.equal(inFlightSkipRefusal(inFlight({ skipMergeCheck: true }))?.code, INTEGRATION_SKIP_CHECK_ALREADY_ASKED);
-  assert.equal(inFlightSkipRefusal(inFlight({ mergeCheckCommand: null }))?.code, INTEGRATION_SKIP_CHECK_NO_CHECK);
+  assert.equal(inFlightSkipRefusal(inFlight())?.code, INTEGRATION_SKIP_CHECK_NO_CHECK);
+  assert.equal(inFlightSkipRefusal(inFlight({ state: 'QUEUED', phase: null }))?.code,
+    INTEGRATION_SKIP_CHECK_NO_CHECK);
   assert.equal(inFlightSkipRefusal(inFlight({ kind: 'CHECK_PROMOTION' }))?.code,
     INTEGRATION_SKIP_CHECK_NOT_A_CHECK_FAILURE);
 });

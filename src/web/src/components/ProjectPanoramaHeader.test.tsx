@@ -1518,8 +1518,11 @@ describe('the project’s main branch, by name', () => {
     expect(jobWords()).toEqual(JOB_WORDS);
     expect(jobWords('main')).toEqual({
       LAND_TASK: 'Landing', CHECK_PROMOTION: 'Merge check', LAND_PROMOTION: 'Merge to main', OBSERVE_LANDING: 'Observation',
+      STAGE_TASK: 'Staging', PREPARE_CANDIDATE: 'Preparing candidate', LANDING_STEP_SHELL: 'Verifying', LAND_CANDIDATE: 'Landing to main',
     });
-    expect(jobWords('master')).toEqual({ ...JOB_WORDS, LAND_PROMOTION: 'Merge to master' });
+    expect(jobWords('master')).toEqual({
+      ...JOB_WORDS, LAND_PROMOTION: 'Merge to master', LAND_CANDIDATE: 'Landing to master',
+    });
     expect(jobPhases()).toEqual(JOB_PHASES);
     expect(jobPhases('main').MAIN_SYNC).toBe('syncing main');
     expect(jobPhases('master')).toEqual({ ...JOB_PHASES, MAIN_SYNC: 'syncing master' });

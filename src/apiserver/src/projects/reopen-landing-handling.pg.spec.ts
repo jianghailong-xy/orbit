@@ -229,7 +229,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'a reopened landing is still somebody\'s work',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

@@ -166,5 +166,8 @@ class SettingsLogicTest {
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.",
             KeyEngines.footer(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code.", KeyEngines.footer(listOf("Claude Code")))
+        assertEquals("Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.",
+            KeyEngines.turnOffNote(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
+        assertNull(KeyEngines.turnOffNote(emptyList()))
     }
 }

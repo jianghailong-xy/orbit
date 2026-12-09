@@ -70,6 +70,7 @@ const canvas = (theme) => {
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
+  ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
   ['bgSunken', '--bg-sunken', 'inline code\'s chip'],
   ['border', '--border', ''],
@@ -88,6 +89,7 @@ const COLORS = [
   ['warningBorder', '--warning-border', 'a warning pill\'s edge'],
   ['error', '--error', 'words that refuse: the Drive full'],
   ['bgSubtle', '--bg-subtle', 'a table\'s day heading, a quiet tag'],
+  ['dotIdle', '--dot-idle', 'an idle project or status dot'],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
 
@@ -120,13 +122,19 @@ const SCALARS = [
   ['Radius', 'inlineCode', '.md code', 'border-radius', 0, 'An inline code chip.'],
   ['Radius', 'pill', '.status-pill', 'border-radius', 0, 'A status pill: fully round.'],
   ['Radius', 'row', '.tp-item', 'border-radius', 0, '`.tp-item`: a sidebar row\'s selection.'],
+  ['Radius', 'railItem', '.tp-rail-item', 'border-radius', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
   ['ListRow', 'sessionHeight', '.session-row', 'min-height', 0, 'A session row: title and preview.'],
+  ['ListRow', 'folderHeight', '.session-folder-row', 'height', 0, 'A session folder row.'],
   ['ListRow', 'taskHeight', '.task-row', 'height', 0, 'A task row (one line in the web\'s table).'],
   ['Sidebar', 'width', '.app-nav', 'width', 0, 'The rail\'s width.'],
   ['Sidebar', 'rowHeight', '.tp-item', 'height', 0, '`.tp-item`.'],
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
   ['Sidebar', 'brandHeight', '.tp-brand', 'height', 0, '`.tp-brand`.'],
   ['Sidebar', 'accountHeight', '.tp-user-trigger', 'height', 0, '`.tp-user-trigger`.'],
+  ['Sidebar', 'collapsedWidth', '.app-nav.collapsed', 'width', 0, '`.app-nav.collapsed`: the collapsed icon rail\'s width.'],
+  ['Sidebar', 'railItemSize', '.tp-rail-item', 'width', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
+  ['Sidebar', 'railAvatarSize', '.tp-rail-avatar', 'width', 0, '`.tp-rail-avatar`: a collapsed rail workspace monogram circle.'],
+  ['Sidebar', 'railDividerWidth', '.tp-rail-divider', 'width', 0, '`.tp-rail-divider`: the line between nav icons and workspaces.'],
 ];
 const scalar = ([, name, sel, prop, idx]) => {
   let raw;

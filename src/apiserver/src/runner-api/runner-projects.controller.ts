@@ -28,6 +28,7 @@ import {
   CreateProjectDto,
   HandOverOpenItemDto,
   ObserveIntegrationDto,
+  ProposeLandingPolicyChangeDto,
   RecordProjectRulingDto,
   RecordMergeEvidenceDto,
   RequestProjectDoneDto,
@@ -42,6 +43,8 @@ import {
 } from '../projects/dto';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { PolicyGateService } from '../projects/policy-gate.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from '../projects/project-handoff';
 import { ProjectHandoffService } from '../projects/project-handoff.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -126,6 +129,10 @@ export class RunnerProjectsController {
      * routes here; absent, that one route answers 503.
      */
     @Optional() private readonly ownerRequests?: OwnerRequestsService,
+    /** Agent-First Landing Phase 1 (§6, §10.3): Turn 1/Turn 2 POLICY_GATE endpoints. */
+    @Optional() private readonly policyGate?: PolicyGateService,
+    /** Agent-First Landing Phase 1 (§6.4, §7.2): LANDING_VERIFIER step result endpoint. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {}
 
   /**
@@ -647,6 +654,26 @@ export class RunnerProjectsController {
   }
 
   /**
+   * A project coordinator proposing an edit to its project's sealed landing policy
+   * (`landing_policy_propose_change`, docs/design/agent-first-landing.md §9.3, §10.3).
+   *
+   * Files a dedicated `LANDING_POLICY_CHANGE` OwnerRequest (never a generic Approval card).
+   * Only the project's current coordinator session may file it; nothing is written to
+   * `project_landing_policy` until the account owner confirms interactively via
+   * `POST /owner-requests/:id/apply-landing-policy`.
+   */
+  @Post('projects/:id/landing-policy/propose-change')
+  proposeLandingPolicyChange(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionHeader: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ProposeLandingPolicyChangeDto,
+  ) {
+    if (!this.ownerRequests) throw new HttpException('owner requests are not available on this server', 503);
+    return this.ownerRequests.fileLandingPolicyChange(runner.ownerId, { runnerId: runner.id, sessionHeader }, id, dto);
+  }
+
+  /**
    * A coordinator closing an item it has carried (contract §4.7's "标记已处理").
    *
    * The item is the coordinator's because a landing of its project did not go through, and the one
@@ -766,7 +793,7 @@ export class RunnerProjectsController {
    * the project's coordinator pointer (a missing or blank header is NOT read as the account owner),
    * refused for a conflict, while anything about the candidate is in flight, and when an item about it
    * is the owner's. What it queues is the candidate's next check and nothing past it: the merge stays
-   * the owner's card or the Automatic setting's own rule.
+   * the owner's card or the platform's own rule.
    */
   @Post('projects/:id/promotions/:promotionId/integration/retry')
   retryPromotionCheck(
@@ -858,6 +885,135 @@ export class RunnerProjectsController {
   }
 
   /**
+   * MCP `landing_submit_candidate` (agent-first-landing.md §5.1, §9.4, §10.3): submit 1 task or a
+   * batch of N staged tasks (`taskIds[]` / `commits[]`) as a `ProjectLandingCandidate` targeting
+   * `ProjectCodebase.upstreamRef`. Scoped strictly to the project's active coordinator session.
+   */
+  @Post('projects/:id/landings/candidates')
+  @HttpCode(201)
+  submitLandingCandidate(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing candidates are not available on this server', 503);
+    }
+    return this.landingCandidates.submitCandidate({
+      ownerId: runner.ownerId,
+      projectId: id,
+      caller: { kind: 'COORDINATOR', sessionId: sessionId?.trim() },
+      taskIds: body?.taskIds,
+      commits: body?.commits,
+      note: body?.note,
+    });
+  }
+
+  /**
+   * MCP `project_landing_get` (agent-first-landing.md §7.3, §10.3): observe landing candidates,
+   * Inspection Plans, step liveness (`quiet`/`quietSeconds`), and Policy Agent sign-offs for a
+   * project. Scoped strictly to a session belonging to this project and owner.
+   */
+  @Get('projects/:id/landings')
+  getProjectLandings(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Query('candidateId', PublicIdPipe) candidateId?: string,
+    @Query('state') state?: string,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing candidates are not available on this server', 503);
+    }
+    return this.landingCandidates.listLandingsForAgent({
+      ownerId: runner.ownerId,
+      projectId: id,
+      sessionId: sessionId?.trim(),
+      candidateId,
+      state: state?.trim() || undefined,
+    });
+  }
+
+  /**
+   * Policy Agent Turn 1 (`PLANNING` -> `policy_gate_submit_plan`, §6.3, §10.3).
+   * Only the candidate's active `POLICY_GATE` session may submit a guardrail-validated `InspectionPlan`.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/plan')
+  @HttpCode(200)
+  submitPolicyGatePlan(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.submitPlan({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawPlan: body,
+    });
+  }
+
+  /**
+   * Policy Agent Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2, §10.3).
+   * Only the candidate's active `POLICY_GATE` session may sign `PASS | FAIL | NEEDS_OWNER`.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/verdict')
+  @HttpCode(200)
+  recordPolicyGateVerdict(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.recordVerdict({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawVerdict: body,
+    });
+  }
+
+  /**
+   * Isolated `LANDING_VERIFIER` result submission (`verifier_report_step_result`, §6.4, §10.3).
+   * Enforces honesty (`PASS` without `evidenceFileIds` when `expectedEvidence` is declared ->
+   * `INCONCLUSIVE` + retry once) and auto-stops `SANDBOX_SMOKE` sandboxes on settle.
+   */
+  @Post('projects/:id/landings/:candidateId/steps/:stepId/verifier-result')
+  @HttpCode(200)
+  reportLandingVerifierResult(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Param('stepId', PublicIdPipe) stepId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing verifier is not available on this server', 503);
+    }
+    return this.landingCandidates.reportVerifierStepResult({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      stepId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawReport: body,
+    });
+  }
+
+  /**
    * Permanently remove an empty project through the same guarded service as the user door.
    * ProjectsService owns both tenant scoping and the atomic no-tasks check, so this route cannot
    * turn deletion into an implicit task delete or detach.
@@ -885,10 +1041,10 @@ export class RunnerProjectsController {
     // `expectedConfigRevision` is NOT one of them, and deliberately: it grants nothing, it only
     // refuses. An agent stating the revision it read is an agent that will be told when the owner
     // changed something underneath it, which is the opposite of widening its own authority.
-    const named = [
-      ...ProjectsService.AUTHORIZATION_FIELDS,
-      ...('coordinatorAgentId' in dto ? ['coordinatorAgentId' as const] : []),
-    ].filter((field) => (dto as unknown as Record<string, unknown>)[field] !== undefined);
+    // The two retired names of the Automatic switch are still among them, whatever the value: an
+    // agent that sends either is told so rather than answered as if it had written something.
+    const named = ProjectsService.GOVERNANCE_FIELDS
+      .filter((field) => (dto as unknown as Record<string, unknown>)[field] !== undefined);
     if (named.length === 0) return;
     throw new ForbiddenException(
       `${named.join(', ')} ${named.length === 1 ? 'is' : 'are'} the account owner’s to set, not ` +

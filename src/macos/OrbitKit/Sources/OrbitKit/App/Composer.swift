@@ -394,6 +394,7 @@ public enum ComposerLogic {
                                 attachmentIds: [String], queueForNextTurn: Bool = false,
                                 wikiContext: WikiChatContext? = nil,
                                 driveContext: DriveChatContext? = nil,
+                                context: SchedulePageChatContext? = nil,
                                 skipTranslation: Bool = false,
                                 optimizedTranslation: String? = nil) -> SessionTurnRequest {
         SessionTurnRequest(clientTurnId: clientTurnId,
@@ -403,6 +404,7 @@ public enum ComposerLogic {
                            intent: queueForNextTurn ? "NEXT_TURN" : nil,
                            wikiContext: wikiContext,
                            driveContext: driveContext,
+                           context: context,
                            // Only ever `true` or absent: a body without it is what every send was.
                            skipTranslation: skipTranslation ? true : nil,
                            optimizedTranslation: optimizedTranslation)
@@ -676,6 +678,77 @@ public enum ComposerSlash {
     public static func opening(text: String) -> String {
         if text.isEmpty || (text.last?.isWhitespace ?? false) { return text + "/" }
         return text + " /"
+    }
+}
+
+/// One row of the composer's `+` menu, shared by macOS and iOS so both platforms draw the web
+/// composer's exact top-to-bottom order, copy, icons and availability gates (`WorkspaceView.tsx`).
+public struct ComposerAddMenuRow: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case file
+        case image
+        case drive
+        case pasteImage
+        case separator
+        case shell
+        case skill
+        case command
+    }
+
+    public let kind: Kind
+    public let title: String
+    public let systemImage: String
+    public let disabled: Bool
+
+    public init(kind: Kind, title: String, systemImage: String, disabled: Bool = false) {
+        self.kind = kind
+        self.title = title
+        self.systemImage = systemImage
+        self.disabled = disabled
+    }
+}
+
+/// Top-to-bottom layout of the composer's `+` menu, matching the web composer (`WorkspaceView.tsx`):
+/// attachments first (`File`, `Image`, optional `Drive`, iOS-only `Paste image`), a rule, then the
+/// command group nearest the `+` (`Shell`, `Skill`, `Command`).
+public enum ComposerAddMenu {
+    public static func rows(
+        driveShown: Bool,
+        pasteImageShown: Bool = false,
+        shellUnavailable: Bool = false,
+        skillsEnabled: Bool = true,
+        commandsEnabled: Bool = true
+    ) -> [ComposerAddMenuRow] {
+        var items: [ComposerAddMenuRow] = [
+            ComposerAddMenuRow(kind: .file, title: "File", systemImage: "paperclip"),
+            ComposerAddMenuRow(kind: .image, title: "Image", systemImage: "photo"),
+        ]
+        if driveShown {
+            items.append(ComposerAddMenuRow(kind: .drive, title: DriveLogic.fromDrive, systemImage: "folder"))
+        }
+        if pasteImageShown {
+            items.append(ComposerAddMenuRow(kind: .pasteImage, title: "Paste image", systemImage: "doc.on.clipboard"))
+        }
+        items.append(ComposerAddMenuRow(kind: .separator, title: "", systemImage: ""))
+        items.append(ComposerAddMenuRow(
+            kind: .shell,
+            title: shellUnavailable ? "Shell (session unavailable)" : "Shell",
+            systemImage: "terminal",
+            disabled: shellUnavailable
+        ))
+        items.append(ComposerAddMenuRow(
+            kind: .skill,
+            title: "Skill",
+            systemImage: "bolt",
+            disabled: !skillsEnabled
+        ))
+        items.append(ComposerAddMenuRow(
+            kind: .command,
+            title: "Command",
+            systemImage: "chevron.left.forwardslash.chevron.right",
+            disabled: !commandsEnabled
+        ))
+        return items
     }
 }
 

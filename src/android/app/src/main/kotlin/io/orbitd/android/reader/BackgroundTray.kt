@@ -151,9 +151,10 @@ internal fun BackgroundTray(procs: List<JsonObject>, clearedAt: String?, session
         is BackgroundRow.Name.Rotate -> name.items[turn % name.items.size]
     }
     val shape = RoundedCornerShape(8.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(shape)
-        .background(accent.copy(alpha = 0.04f)).border(1.dp, accent.copy(alpha = 0.10f), shape).testTag("background-tray")) {
+    // iOS `composerBandCard` (`Color.primary` 4% fill / 10% border) in `ComposerBand`'s 16dp gutter, matching `WorktreeBar` and `SessionTasksCard`.
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).clip(shape)
+        .background(ink.copy(alpha = 0.04f)).border(1.dp, ink.copy(alpha = 0.1f), shape).testTag("background-tray")) {
         if (open) {
             OpenHeader(procs, sessionLive) { open = false }
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
@@ -205,7 +206,7 @@ internal fun FoldedRow(row: BackgroundRow.Row, item: BackgroundRow.Item, icon: I
             contentDescription = row.accessibilityLabel; role = Role.Button; onClick { open(); true }
             set(SemanticsProperties.TestTag, "$tagPrefix:row"); set(BackgroundTrayLogic.ShownName, item.name); set(BackgroundTrayLogic.NameChange, change)
         }
-        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp),
+        .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(icon), null, Modifier.size(14.dp), tint = secondary)
         Text(row.label, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
@@ -218,7 +219,7 @@ internal fun FoldedRow(row: BackgroundRow.Row, item: BackgroundRow.Item, icon: I
                         (slideOutVertically(tween(ms)) { -it } + fadeOut(tween(ms)))
                 }
             }, contentKey = { it.id }, label = "background-name") { shown ->
-            Text(shown.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall,
+            Text(shown.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary, maxLines = 1,
                 overflow = if (shown.truncate == BackgroundRow.Truncate.MIDDLE) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
         }
@@ -254,7 +255,7 @@ internal fun StatusIcon(status: String) {
 private fun OpenHeader(procs: List<JsonObject>, sessionLive: Boolean, close: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Hide background processes", onClick = close)
-        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("background-tray:header"),
+        .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("background-tray:header"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(14.dp), tint = secondary)
         Text(BackgroundTrayLogic.TITLE, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
@@ -269,14 +270,18 @@ private fun OpenHeader(procs: List<JsonObject>, sessionLive: Boolean, close: () 
 private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, toggle: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val id = proc.text("shellId").orEmpty()
+    val status = BackgroundTrayLogic.status(proc, sessionLive)
+    val kindLabel = BackgroundTrayLogic.kindLabel(proc)
+    val isTask = kindLabel != null
+    val progress = if (isTask) LocalTaskActivity.current?.progress(proc.text("toolUseId")) ?: TaskProgress.from(proc["progress"]) else null
     var confirming by remember { mutableStateOf(false) }
     if (confirming) StopJobDialog(id) { confirming = false }
     Column(Modifier.fillMaxWidth().testTag("background-proc:$id")) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "Hides the output" else "Shows the output", onClick = toggle)
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 31.dp).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusIcon(BackgroundTrayLogic.status(proc, sessionLive))
-            BackgroundTrayLogic.kindLabel(proc)?.let {
+            StatusIcon(status)
+            kindLabel?.let {
                 Text(it, Modifier.background(secondary.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = secondary, maxLines = 1)
             }
@@ -285,24 +290,34 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, t
             proc.text("startedTs")?.let { TaskTime.relative(it) }?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             }
-            // A running bg_run job its runner can stop (R3): Stop, behind the Job card's own confirmation.
+            // A running bg_run job its runner can stop (R3): Stop, behind the Job card's own confirmation (iOS `.buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)`).
             if (BackgroundTrayLogic.stoppable(proc, sessionLive) && LocalJobCards.current.stop != null) {
-                TextButton(onClick = { confirming = true }, Modifier.testTag("background-proc:$id:stop")) {
-                    Text(BgJob.stop, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
+                Text(BgJob.stop, Modifier.clickable(role = Role.Button) { confirming = true }
+                    .padding(horizontal = 4.dp, vertical = 2.dp).testTag("background-proc:$id:stop"),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Icon(if (expanded) WatchIcons.chevronDown else WatchIcons.chevronRight, null, Modifier.size(12.dp), tint = secondary.copy(alpha = 0.6f))
         }
+        // Where a running workflow is, or what a running agent is on — the row's second line (iOS `BackgroundRow`).
+        if (isTask && status == "running") progress?.let(TaskProgressCopy::trayLine)?.let { line ->
+            Text(line, Modifier.padding(start = 38.dp, end = 12.dp, bottom = 5.dp),
+                style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).testTag("background-proc:$id:output"),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val command = proc.text("command")?.takeIf { it.isNotBlank() }
-            if (!proc.text("description").isNullOrBlank() && command != null) Text("$ $command", style = MaterialTheme.typography.labelSmall
-                .copy(fontFamily = FontFamily.Monospace), color = secondary)
-            val tail = proc.text("latestOutput").orEmpty()
-            if (tail.isEmpty()) Text(BackgroundTrayLogic.NO_OUTPUT, style = MaterialTheme.typography.labelSmall, color = secondary)
-            else Text(tail.lines().takeLast(16).joinToString("\n"), Modifier.fillMaxWidth()
-                .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+            if (isTask) {
+                if (progress != null) TaskProgressView(progress)
+                else Text("No progress reported yet.", style = MaterialTheme.typography.labelSmall, color = secondary)
+            } else {
+                val command = proc.text("command")?.takeIf { it.isNotBlank() }
+                if (!proc.text("description").isNullOrBlank() && command != null) Text("$ $command", style = MaterialTheme.typography.labelSmall
+                    .copy(fontFamily = FontFamily.Monospace), color = secondary)
+                val tail = proc.text("latestOutput").orEmpty()
+                if (tail.isEmpty()) Text(BackgroundTrayLogic.NO_OUTPUT, style = MaterialTheme.typography.labelSmall, color = secondary)
+                else Text(tail.lines().takeLast(16).joinToString("\n"), Modifier.fillMaxWidth()
+                    .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+            }
         }
     }
 }

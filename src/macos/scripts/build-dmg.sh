@@ -205,17 +205,20 @@ echo "▶ create DMG (drag-to-Applications layout)"; rm -f "$dmg"
 # maps to the 660x400-pt window (a bare 2x PNG would overflow the window and show only its corner).
 bgtiff="$out/dmg-background.tiff"
 tiffutil -cathidpicheck "$here/assets/dmg-background.png" "$here/assets/dmg-background@2x.png" -out "$bgtiff"
-# create-dmg lays out the window: Orbitd.app on the left + an /Applications drop-link on the right
-# (the arrow + wording live in the background art). It can exit non-zero on CI Finder/AppleScript
-# hiccups while still producing the DMG, so verify the artifact rather than trusting the exit code.
+# create-dmg lays out the window: Orbitd.app on the left pedestal + an /Applications drop-link in
+# the right drop well (the staging, arrow, and wording live in the background art). --volicon uses
+# the app's compiled .icns so Finder's titlebar and mounted disk show the branded icon instead of
+# the generic white disk image. It can exit non-zero on CI Finder/AppleScript hiccups while still
+# producing the DMG, so verify the artifact rather than trusting the exit code.
 create-dmg \
   --volname "$APP_NAME" \
+  --volicon "$app/Contents/Resources/AppIcon.icns" \
   --background "$bgtiff" \
   --window-pos 200 120 \
   --window-size 660 400 \
-  --icon-size 120 \
-  --icon "$APP_NAME.app" 175 190 \
-  --app-drop-link 485 190 \
+  --icon-size 112 \
+  --icon "$APP_NAME.app" 180 181 \
+  --app-drop-link 480 181 \
   --hide-extension "$APP_NAME.app" \
   --no-internet-enable \
   "$dmg" "$app" || true

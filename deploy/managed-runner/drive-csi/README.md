@@ -12,6 +12,7 @@ packages `csi` and `parent`).
 | [csidriver.yaml](csidriver.yaml) | `drive.orbit.dev`: no attach, inline (ephemeral) volumes only, the Pod's name, namespace and UID passed to the plugin. |
 | [rbac.yaml](rbac.yaml) | The plugin may `get` Secrets in `orbit-drive-system`, nothing else. The manager may `get`, `create`, `update`, `delete` Secrets there. |
 | [daemonset.yaml](daemonset.yaml) | The plugin (privileged, `hostPID`), with the stock `node-driver-registrar` and `livenessprobe` sidecars. `updateStrategy: OnDelete`. |
+| [network-policy.template.yaml](network-policy.template.yaml) | NetworkPolicy `drive-csi-egress`: egress to cluster DNS, the Kubernetes API server and public IPv4 only ([Network](#network)). |
 | [admission-policy.yaml](admission-policy.yaml) | Cluster-wide ValidatingAdmissionPolicy `orbit-drive-driver`: no Pod outside the managed-runner namespace may name the driver. |
 | [Dockerfile](Dockerfile) | One static binary on `scratch`, with the CA bundle. |
 
@@ -50,6 +51,51 @@ its digest.
 The node needs `/dev/fuse`. If its init did not mount fusectl at `/sys/fs/fuse/connections`, the plugin mounts it
 in its own mount namespace: the watchdog aborts a frozen daemon through it.
 
+## Network
+
+The plugin's Pod is not on the host network, and every runner's daemon runs inside it: one network namespace speaks
+to the Orbit server for all of the node's drives. `network-policy.template.yaml` limits what it reaches, as the
+runners' policy does for runner Pods ([../network/README.md](../network/README.md)):
+
+- cluster DNS, and public IPv4 minus the same blocked list: how the daemons reach the server;
+- the Kubernetes API server, by its one address and port: the plugin reads each runner's mount credential from it
+  (rbac.yaml). The rule names the endpoint behind the `kubernetes` Service, since the policy is judged after the
+  Service's DNAT. On k3s that is the node's address and port 6443.
+
+Everything else private is refused. The plugin container is privileged and `hostPID`, so this is no boundary for
+the plugin itself. It is one for the daemons, which hold no capability and parse what agents write.
+
+Render and apply (the blocked list is the runners', one CIDR per line of `except`):
+
+```sh
+read -r address port <<<"$(kubectl get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip} {.subsets[0].ports[0].port}')"
+sed -e "s/__KUBE_APISERVER_ADDRESS__/$address/" -e "s/__KUBE_APISERVER_PORT__/$port/" network-policy.template.yaml \
+  | awk -v blocked="203.0.113.7/32 203.0.113.8/32" '
+      /__RUNNER_BLOCKED_CIDRS__/ { n = split(blocked, cidr, " "); for (i = 1; i <= n; i++) { line = $0; sub("__RUNNER_BLOCKED_CIDRS__", cidr[i], line); print line }; next }
+      { print }' > network-policy.yaml
+kubectl apply -f network-policy.yaml
+```
+
+**With an internal route** (the profile's `runner.hostAliases`,
+[docs/self-hosting.md](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)), the
+daemons take it too: uncomment `hostAliases` in daemonset.yaml with the profile's address and name, and give this
+policy the same one hole the runners' policy gets
+([../network/README.md](../network/README.md#the-deployments-internal-address)): that address as a `/32`, TCP 443,
+as its own rule. Apply the policy first, then the DaemonSet, then roll the plugin Pod as in
+[Restart and upgrade](#restart-and-upgrade-review-a8-row-55): a change of `hostAliases` is a template change like an
+image, and nothing restarts until you delete the Pod. To switch it off, apply the DaemonSet without the block, delete
+the Pod again, then take the rule out.
+
+A private destination the owner has agreed to is a named exception, added as for the runners
+([../network/README.md](../network/README.md#a-named-exception)): `kubectl create --dry-run=client -o json -f
+network-policy.yaml` gives the JSON that recipe edits.
+
+Verify it as the runners' is verified, with `../network/verify.sh --namespace orbit-drive-system …`; the namespace's
+Pod Security level admits the canary. Then check the plugin still reads its Secrets: start a runner that has the
+Drive, read `/run/orbit-drive/status.json` in it, and look for a `secrets` error in the plugin's log. A mistake in
+the API server rule fails every new Drive mount on the node, while mounted drives keep working. To remove the
+policy: `kubectl -n orbit-drive-system delete networkpolicy drive-csi-egress`.
+
 ## Restart and upgrade (review A8, row 55)
 
 The daemons run in the plugin container. When it stops, each daemon commits its open writes and exits; the mounts
@@ -66,7 +112,7 @@ for a deleted plugin Pod, and 6.8 s for a plugin killed with `SIGKILL` and resta
 **Upgrade** with `updateStrategy: OnDelete`, one node at a time, when the node's runners are asleep or in a stated
 maintenance window:
 
-1. Apply the DaemonSet with the new image digest. Nothing restarts.
+1. Apply the DaemonSet with the new image digest (or the new `hostAliases`, [Network](#network)). Nothing restarts.
 2. On one node: `kubectl -n orbit-drive-system delete pod <orbit-drive-csi pod of that node>`. The DaemonSet starts the
    new image there, and it adopts that node's drives.
 3. Check its log (`adopted N drives`) and one runner's `/run/orbit-drive/status.json`, then go on to the next node.

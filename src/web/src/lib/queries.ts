@@ -367,7 +367,8 @@ export const avatarQuery = (version: string | null | undefined) =>
  * tagId, limit]` — so every scope is its own cache entry while the broad `['sessions']` prefix
  * still invalidates them all.
  */
-export type SessionListView = SessionLifecycleView;
+/** All is Open and Completed together (`view=all`): the list's widest slice short of Trash. */
+export type SessionListView = SessionLifecycleView | 'all';
 
 /**
  * Rows in one page of the console's session column. The list asks for a single page on open
@@ -389,7 +390,6 @@ async function fetchSessions(
   view: SessionListView | null,
   tagId: string | null,
   limit: number | null,
-  scheduled = false,
 ): Promise<SessionListItem[]> {
   const path = (requestedView: string | null, since?: string): string => {
     const qs = new URLSearchParams();
@@ -398,13 +398,10 @@ async function fetchSessions(
     if (requestedView) qs.set('view', requestedView);
     if (tagId) qs.set('tagId', tagId);
     if (limit) qs.set('limit', String(limit));
-    if (scheduled) qs.set('scheduled', '1');
     if (since !== undefined) qs.set('since', since);
     const suffix = qs.toString();
     return `/sessions${suffix ? `?${suffix}` : ''}`;
   };
-  // A workspace's Scheduled runs folder is a plain read: the server answers it with no delta.
-  if (scheduled) return api<SessionListItem[]>(path(view));
   // A whole Open list is read as a delta against the copy this scope last read (lib/openListDelta).
   // A page is not: the delta read answers the whole scope and has no page size.
   if (view === 'open' && !limit) {
@@ -412,7 +409,8 @@ async function fetchSessions(
       api<OpenListAnswer<SessionListItem>>(path(view, since)));
   }
   const rows = await api<SessionListItem[]>(path(view));
-  if (!view || view === 'open') return rows;
+  // All mixes lifecycles, so no row can say the server misread it: it is read as it comes.
+  if (!view || view === 'open' || view === 'all') return rows;
   const expected = view === 'completed' ? 'COMPLETED' : 'TRASH';
   // Older APIs silently interpret unknown view values as Open rather than returning 4xx.
   // A non-empty correctly scoped response proves canonical support; otherwise retry the
@@ -430,8 +428,6 @@ export const sessionsQuery = (
     view?: SessionListView | null;
     tagId?: string | null;
     limit?: number | null;
-    /** A workspace's Scheduled runs folder: the sessions its scheduled runs opened, which every other list leaves out. */
-    scheduled?: boolean;
   } = {},
 ) => {
   const runnerId = opts.runnerId ?? null;
@@ -441,19 +437,14 @@ export const sessionsQuery = (
   const view = opts.view ?? 'open';
   const tagId = opts.tagId ?? null;
   const limit = opts.limit ?? null;
-  const scheduled = opts.scheduled === true;
   return queryOptions({
-    // The folder's key carries one more part, so it is never taken for an Open list (useControlPlane isOpenList).
-    queryKey: (scheduled
-      ? ['sessions', runnerId, workspaceId, view, tagId, limit, 'scheduled']
-      : ['sessions', runnerId, workspaceId, view, tagId, limit]) as readonly unknown[],
-    // A session's event reads this list again only when the session is in its workspace or in it (lib/sessionReach);
-    // the Scheduled runs folder, which the server builds whole on every read, only when the event can move it.
+    queryKey: ['sessions', runnerId, workspaceId, view, tagId, limit] as const,
+    // A session's event reads this list again only when the session is in its workspace or in it (lib/sessionReach).
     meta: {
       entities: ['session', 'workspace', 'tag', 'folder', 'project'],
-      sessionReach: (scheduled ? { scheduledRuns: workspaceId } : { workspace: workspaceId }) satisfies SessionReach,
+      sessionReach: { workspace: workspaceId } satisfies SessionReach,
     },
-    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit, scheduled),
+    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit),
     // The stream marks a list stale the moment an event touches it, so while it is live what was
     // just read is still good to show: the console mounting on the list the splash read moments ago
     // (BootGate) reads it once, not twice (docs/list-freshness-design.md W5).
@@ -480,7 +471,7 @@ export const sessionsQuery = (
 export const sessionListingQuery = (opts: {
   runnerId?: string | null;
   workspaceId: string | null;
-  view: 'open' | 'completed';
+  view: 'open' | 'completed' | 'all';
   folderId?: string | null;
 }) => {
   const runnerId = opts.runnerId ?? null;
@@ -591,7 +582,7 @@ export interface ProjectPlacement {
  * its projects, or about one of the projects, reads it once a coalescing window. The answer carries an
  * ETag, so the safety read is answered 304 when nothing moved.
  */
-export const projectPlacementQuery = (opts: { view: 'open' | 'completed'; projectIds: readonly string[] }) => {
+export const projectPlacementQuery = (opts: { view: 'open' | 'completed' | 'all'; projectIds: readonly string[] }) => {
   const ids = [...new Set(opts.projectIds)].sort().join(',');
   return queryOptions({
     queryKey: ['project-placement', opts.view, ids] as const,

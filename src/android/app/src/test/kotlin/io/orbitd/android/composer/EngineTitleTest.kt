@@ -14,8 +14,9 @@ class EngineTitleTest : ComposerShellTest() {
         ComposerShell.session = mapOf("provider" to JsonPrimitive("deepseek"), "model" to JsonPrimitive("deepseek-chat"))
         signIn(); openSession(); openModelMenu()
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
-        assertEquals("the engine leads what the menu offers", listOf("Model and account", "Claude Code"), dialogLines().take(2))
-        assertTrue(dialogLines().none { it.startsWith("Current:") })
+        assertEquals("the engine leads what the menu offers", "Claude Code", menuLines().firstOrNull())
+        assertTrue(menuLines().none { it.startsWith("Current:") })
+        assertTrue(menuLines().none { it == "Model and account" })
     }
 
     /** On the split the session's recorded engine names the menu, whatever key it spends: a DeepSeek key on OpenCode says OpenCode. */

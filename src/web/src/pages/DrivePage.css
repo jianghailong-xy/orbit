@@ -220,9 +220,9 @@ span.files-title-parent {
 }
 .files-list col.files-col-writer {
   /* The writer column gives way first: Name keeps 240px of the list's width, then the column goes (below). */
-  width: clamp(160px, calc(100cqw - 496px), 340px);
+  width: clamp(160px, calc(100cqw - 528px), 340px);
 }
-@container (max-width: 655px) {
+@container (max-width: 687px) {
   .files-list .files-col-writer {
     display: none;
   }
@@ -234,11 +234,11 @@ span.files-title-parent {
   width: 120px;
 }
 .files-list col.files-col-more {
-  width: 40px;
+  width: 72px;
 }
 .files-list td.files-col-more {
-  padding: 0;
-  text-align: center;
+  padding: 0 4px;
+  text-align: right;
   overflow: visible;
 }
 .files-list.no-writer .files-col-writer {
@@ -298,10 +298,6 @@ span.files-title-parent {
   margin-right: 6px;
   font-size: 13px;
 }
-.files-row:hover td.files-col-writer a.files-writer-agent {
-  color: var(--brand);
-  text-decoration: underline;
-}
 .files-list td.files-col-size,
 .files-list td.files-col-when {
   color: var(--text-3);
@@ -313,33 +309,111 @@ span.files-title-parent {
   text-align: right;
 }
 .files-col-more {
-  width: 40px;
+  width: 72px;
 }
-.files-row .files-row-more {
+.files-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.files-row .files-row-more,
+.files-row .files-row-download {
   opacity: 0;
 }
 .files-row:hover .files-row-more,
 .files-row.selected .files-row-more,
 .files-row .files-row-more:focus-visible,
-.files-row .files-row-more[aria-expanded='true'] {
+.files-row .files-row-more[aria-expanded='true'],
+.files-row:hover .files-row-download,
+.files-row.selected .files-row-download,
+.files-row .files-row-download:focus-visible,
+.files-row .files-row-download.busy {
   opacity: 1;
 }
 .files-row-more,
+.files-row-download,
 .files-pane-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border: 0;
   background: none;
   color: var(--text-3);
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 0;
+  border-radius: 6px;
 }
 .files-row-more:hover,
 .files-pane-more:hover {
   background: var(--bg-hover-strong);
+  color: var(--text-1);
+}
+.files-row-download:hover:not(:disabled) {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.files-row-download.busy {
+  color: var(--brand);
+  cursor: default;
 }
 .files-pane-more {
   border: 1px solid var(--border);
+  width: auto;
   height: 32px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+/* Contextual multi-select bar above the file table (docs/mocks/drive-list-download/01-board.png frame 3 A). */
+.files-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: 9px;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  font-size: 13.5px;
+}
+.files-selection-count {
+  font-weight: 600;
+  color: var(--brand-strong);
+}
+.files-selection-meta {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.files-selection-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.files-selection-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.files-selection-clear:hover {
+  background: var(--bg-hover-strong);
+  color: var(--text-1);
+}
+/* Invisible anchor for a row's right-click context menu. */
+.files-menu-point {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
 .files-shared-mark {
   color: var(--brand);

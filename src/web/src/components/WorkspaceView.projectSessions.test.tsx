@@ -1072,7 +1072,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     expect(button().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('folds the column on Esc, but not while focus is in a field', async () => {
+  it('leaves the column open on Esc', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
@@ -1083,8 +1083,9 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     expect(column()).not.toBeNull();
     await act(async () => composer!.blur());
     await pressEscape();
-    await until(() => expect(column()).toBeNull());
-    expect(button().getAttribute('aria-pressed')).toBe('false');
+    expect(column()).not.toBeNull();
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
     expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
   });
 
@@ -1216,7 +1217,7 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
-    // Esc is the task's (its panel goes back one level); the column under it is not folded.
+    // Esc does not fold the column under a docked task.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();
     expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
@@ -1926,7 +1927,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     const start = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-start');
     await until(() => expect(start()?.textContent).toContain('Ready to start'));
     expect(start()!.textContent).toContain('asked ');
-    expect(start()!.querySelector('.session-project-start-suggestion')?.textContent).toBe('Project branch · Automatic on · 2 at a time');
+    expect(start()!.querySelector('.session-project-start-suggestion')?.textContent).toBe('Project branch · 2 at a time');
     const press = start()!.querySelector<HTMLButtonElement>('.session-project-start-press')!;
     expect(press.textContent).toBe('Review and start');
     expect(press.classList.contains('is-primary')).toBe(true);
@@ -1951,7 +1952,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     startRequest = asking({ upstreamRef: 'refs/heads/master' });
     await mount();
     await openSessions();
-    await until(() => expect(suggestion()).toBe('Directly into master · Automatic off · 1 at a time'));
+    await until(() => expect(suggestion()).toBe('Directly into master · 1 at a time'));
     await unmount();
     // The owner's last choice for the repository outranks a suggestion that names none, as on the card.
     startRequest = asking({});
@@ -1962,7 +1963,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     };
     await mount();
     await openSessions();
-    await until(() => expect(suggestion()).toBe('Directly into develop · Automatic off · 1 at a time'));
+    await until(() => expect(suggestion()).toBe('Directly into develop · 1 at a time'));
   });
 
   it('draws no start for a project already started, though it reads the open items for the Not yet note', async () => {

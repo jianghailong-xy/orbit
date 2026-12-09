@@ -226,6 +226,7 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
   - 会话所在 workspace「没有 wiki」（没有行，或行指向回收站里的 wiki；且没有 `repo_url`，或同仓库没有在用的 space）时（`binding.unbound`，设计 §3.3）：
     `GET search` 回 `200`，`{ q, semantic: false, hits: [], unavailable }`，`unavailable` 是闭集 `searchUnavailable`：`no_wiki`，或仓库的 wiki（没有仓库时是行指向的那个）在回收站里时 `wiki_in_trash`，不记曝光；
     `GET entries/:id` 回 `404 WIKI_SPACE_UNBOUND`，`This workspace has no wiki.`；`POST changesets`、`drafts`、`notes` 回 `409 WIKI_SPACE_UNBOUND`，原话是 `No wiki for this repository yet, so nothing was recorded. Only the owner can start one: if they asked for a wiki here, file request_owner_action with kind WIKI_CREATE; otherwise carry on without it.`，仓库的 wiki 在回收站里时换成 `The wiki for this repository is in Trash: the owner restores it from Trash.`。
+    带会话的调用只读写它 workspace 所在的 space，请求里写什么 `spaceId` 都一样：没有 wiki 的 workspace 点名 owner 的另一个 space 照样被拒。`spaceId` 只对没有会话的 headless propose 生效（它没有 workspace 可推）。
     被留在外面的 workspace 照旧在每个工具上返回 `WIKI_SPACE_UNBOUND`，并说明这一点。项目通过其 codebase 的仓库地址找到 space，没有单独的表。
   - Wiki 设置的 Workspaces 卡（web、macOS/iOS、Android，在 Review mode 和 Maintenance 之间，效果图 38）读 `GET /api/wiki/spaces/:id/workspaces`：`{ workspaces, addable }`，每行 `{ id, name, runner, inWiki }`。`workspaces` 是这个仓库上、或这个 space 的行点名的活 workspace，按名字排（不分大小写），切开关时行不跳，被留在外面的留在列表里，`inWiki` 为 false。`addable` 是 `Add workspace…` 能加的：没有仓库、也不在任何 wiki 里（被别的 space 留在外面的算不在）。
 - **回收站**（`space.trash`，迁移 0486，效果图 `docs/mocks/wiki-trash`，owner 2026-11-07 定）：删除 wiki 改为移进回收站，保留 365 天，期间可以恢复；到期或 owner 永久删除后，在后台分批删掉。
@@ -424,6 +425,8 @@ JSON 的 `kinds.<kind>.fields` 与 TS 的 `KIND_SPECS[kind].fields` 用同一套
   由服务端的 verify 作业替调用命令的会话核实（`reviewModes.verification.who.server`，§24.7）。安全底线照常：principle 拒
   `WIKI_KIND_OWNER_ONLY`，tainted 待审，熔断，每个变更集至多 30 个 op。变更集上记的是跑 `orbit wiki import` 的那个会话：等核实的 op
   按它的核实，每轮、每会话的待审配额按它算。登记 note 的路由要带 `X-Orbit-Session-Id`（无会话 400），别的 owner 的 space 是 404。
+  导入的每条路由只让会话进它 workspace 绑定的那个 space：workspace 不在任何 wiki 里是 `WIKI_SPACE_UNBOUND`（409），绑在别的 space 是
+  `WIKI_SPACE_MISMATCH`（409），什么都不读不写；同一 space 里后来的会话照样能领走前一个会话留下的作业。
 - **`orbit wiki import --from <dir|file> --space <id> [--max-ops N] [--concurrency N] [--state FILE] [--json]`**（runner-go `wiki_import.go`、
   `wiki_import_server.go`）：在 runner 上逐文件登记还不是 note 的文件 → 交给服务端的一个导入作业（见下）：System model 从每条 note
   的脱敏正文里抽至多 6 条 → 整批 dryRun 自检 → 提议；命令等作业结束、打印它的报告。每次运行至多 30 个 op；因内容被拒的 op 丢弃并计数，
@@ -819,6 +822,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 | --- | --- | --- | --- |
 | `WIKI_DISABLED` | 404 | 请求 | 这个账号的 wiki 关着（`ORBIT_WIKI` 灰度） |
 | `WIKI_SPACE_UNBOUND` | 409 | 请求 | 调用会话的 workspace 不在任何 space 里、也没能自动绑上，或者被 owner 留在了外面 |
+| `WIKI_SPACE_MISMATCH` | 409 | 请求 | 会话的 `orbit wiki import` 点名了它 workspace 所绑定之外的、本 owner 的另一个 space |
 | `WIKI_SCHEMA` | 400 | op | 形状不对：字段、限制、阶段 3 的 kind、amend 一条 decision、该带或不该带 baseRevision、该是行 id 的出处 ref 解不出 id（`sourceInput.rowIdKinds`）；`errors[]` 列出每个出错字段 |
 | `WIKI_KIND_OWNER_ONLY` | 403 | op | 非 owner 对只有 owner 能写的类型 add / amend / supersede |
 | `WIKI_SOURCE_UNRESOLVED` | 422 | op | 出处在本 owner 内解析不到（`errors[]` 按 path 点名那条）、引用了 wiki 条目或视图、引用了读 wiki 的调用（§5、§22.8），或该带出处却没带 |
@@ -1138,6 +1142,14 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
 - `settings.maintenance = { enabled, workspaceId, provider, dailyRunLimit, lookbackDays, listId }`，默认
   `{ false, null, 'local-vllm', 8, 14, null }`。只能经用户门 `PATCH /api/wiki/spaces/:id` 改，带会话头一律 `WIKI_OWNER_CHANNEL_ONLY`；
   runner 门没有改设置的路由。只写 `maintenance` 这一个键，在 SQL 里合并，其他设置的并发写不会互相覆盖。
+- `platformKnowledge`（可选，只有 `'off_topic'` 一个取值，不在 `default` 里）：这个 space 不是 Orbit 自己的，Orbit 平台本身的规则
+  （工具、hook、落地、证据）不算它仓库的知识。没有这个键就保留，所以上线时没有任何已有 space 变化，Orbit 的 space 永远不被代码标记，
+  代码里也没有写死任何仓库地址。标了之后：抽取提示多一段「不要抽取 Orbit 平台本身的规则」；条目的标题、摘要和字段同时带「锚词」
+  （词 orbit、`mcp__orbit__` 工具、Orbit 工具名）和「话题词」（hook、tool、landing、evidence 等，见 `wikiMaintain.ts` 的锚词表和话题词表，不调模型）就丢弃，计入运行报告的 `entries.platform`（大于 0 才出现），与 `dropped`、`foreign` 分开。
+  `POST /api/wiki/spaces` 建出的 space 写入这个标记（`createSpaceRow`）；属主的维护设置写入保留已存的值；没有请求能设它，客户端也不显示。
+  只有命令 `wiki-platform-knowledge.cli.ts`（`ops:wiki-platform-knowledge`）能改：`list [--space <id>]` 只读，列出生效条目里读起来像平台规则的
+  （id、标题、kind、为什么命中，JSON 加 Markdown 表）；`mark --space <id>` / `--all-except <id>` 默认只演练、打印前后的值，`--apply`
+  （要 `--reason`）才写，只写这一个键。两者都不改任何条目。
 - `lookbackDays`：打开维护时游标从多少天前起读，整数 0–365（`bounds.lookbackDays`），默认 14；0 只读打开之后的事实，
   `null` 是「全部历史」，从最早的事实读起。`null` 是一个取值，不是没传：请求里不带这个键才是不改。存着的值越界或不是整数，
   读出来是默认的 14。怎么写起点见 16.2。
@@ -1369,10 +1381,13 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 
 ### 18.1 主题与大类
 
-- `wiki_topic` 的 `title` 就是显示名，新增 `category`：六类闭集（CHECK），顺序照演示：`platform` 平台核心、`runner` Runner 与引擎、
-  `clients` 客户端与界面、`data` 数据与后端、`engineering` 工程流程、`collaboration` 协作。界面上用英文名（`categories[].title`）。
-- space 还没有任何主题时，写作者第一次要它的计划（`WikiArticles.plan`；P11 之前也可以是 runner 门的 `POST …/article-plan`）就写入 `articles.defaultTopics`：演示的 22 个主题，各带显示名、
-  大类、描述和路径前缀。已有主题的 space 不动。演示里「`src/apiserver` 一律算会话」的兜底规则去掉了。
+- `wiki_topic` 的 `title` 就是显示名，`category` 是大类的 key，`category_title`（迁移 2232）是大类的显示名：大类是每个 space 自己的，
+  不再是闭集。2232 去掉了 0317 的六类 CHECK（`wiki_topic_category_chk`），并按 key 给旧行补上原来的英文名（Platform core、Runner & engines、
+  Clients & UI、Data & backend、Engineering workflow、Collaboration）。目录列出本 space 的主题所归的大类，按显示名 A→Z。
+- 主题从条目推导（`articles.derivation`，空间隔离 D2a）：`articles` 作业在计划之前，为条目自报而本 space 还没有的每个 slug 推导一个主题——
+  System model 看 slug、条目数和几条标题，给出显示名、描述、大类 key 和大类名；服务端逐项检查后写入，`derived = true`，没有路径模式。
+  每个作业都推导，所以条目里后来出现的新 slug 会在下一个作业变成主题；推导只增不改、不删，而且只在「每个主题都是推导写的」space 里做：
+  有任何非推导主题的 space（2232 之前旧的种子行）完全不动。不再有默认主题：`articles.defaultTopics` 和种子都删了。
 - `GET /api/wiki/spaces/:id/topics/:slug` 从此读得到这一行的显示名（§15 第 9 条说的「阶段 2 写下 wiki_topic 行之后」）。
 
 ### 18.2 条目归哪个主题（先路径，后文本）
@@ -1383,8 +1398,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
      各投一票给「匹配最长」的那个主题；票多者得，平票看匹配更长，再平看主题顺序。路径先去掉 `./` 和 checkout 的绝对前缀
      （`/root/orbit/`、`…/.orbit/worktrees/<id>/`）。`path_prefixes` 里既有前缀也有后缀：前缀按字符数计，以 `/` 结尾的也匹配
      目录本身（锚点写成 `src/web` 等同 `src/web/`）；`*` 开头的是后缀（`*.swift` 匹配裸文件名 `ConsoleModel.swift`），按 `*` 之后的
-     字符数计，所以目录前缀总是压过后缀。默认主题表照演示的路径规则写：runner-go 里除引擎、MCP / CLI、worktree 与 git、wiki
-     之外都归 Runner，另补演示原有的后缀规则（`*.swift`、`*.sql`、`*_test.go`、`*.spec.ts` 等）。
+     字符数计，所以目录前缀总是压过后缀。路径模式只来自本 space 自己的主题行；推导出的主题没有模式。
   2. **自报**：否则取条目 `topics[]` 里第一个是本 space 主题的 slug。
   3. **文本**：否则按标题、摘要、别名的 tf-idf（英文词 + 中文二字组）余弦，找最近的主题；主题的向量是它自己的名称和描述，
      加上前两步归给它的条目。一个都不近就不归任何主题。
@@ -1432,7 +1446,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 - **写**：只有服务端自己的文章作业（principal 为 `origin: 'maintenance'`、无会话、无用户，修订署名 `system`，§18.8），以及 API 服务器容器里的
   一次性导入（principal 为 `origin: 'import'`、无会话、无用户，给预览 space 用）。哪道门都不写文章，user 门也没有写文章的路由：别的调用方
   是服务端自己代码的错误（`WikiArticles.assertWriter`）。
-- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；空 space 先写默认主题）、`GET …/articles/:slug/input`
+- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；P11 时空 space 先写默认主题，2232 起不再有）、`GET …/articles/:slug/input`
   （主题的条目，按出处数、时间排好，带归组用的路径和指纹）、`POST …/articles/:slug`（写入）——在 P11 随维护会话删除；作业在进程里调
   同样的 `WikiArticles.plan`、`input`、`write`。
 - **读**：owner 经 user 门：`GET /api/wiki/spaces/:id/articles`（大类 → 主题 → 文章与子主题）、`GET …/articles/:slug`、
@@ -1461,15 +1475,17 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
   排队中的作业运行时才读计划，挂起等快照的作业重放时会重读，所以都能覆盖之后结束的运行；已经在跑的
   作业可能读过计划了，下一次运行结束就在它后面再排一个。排作业失败只记日志，不影响运行本身的结束。
 - **作业做什么**：
-  1. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划；空间没有主题时照常先写默认主题；只取指纹变了的主题，一个都没有就直接成功、
-     不调模型。
-  2. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
+  1. **推导主题**（`articles.derivation`，§18.1）：为条目自报而空间还没有的 slug 推导主题，每 40 个 slug 一次调用，unit 是
+     `topics@<这批 slug 的 sha256 前 12 位>`；没有这样的 slug，或空间有非推导的主题，就不调模型。模型没给出可用答案的 slug 不写，留给下一个作业。
+  2. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划（只读本空间自己的主题）；只取指纹变了的主题，一个都没有就直接成功、
+     不再调模型。
+  3. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
      （`waiting_for = 'repo'`，最多 `articles.job.snapshotWaitSeconds` = 900 秒），快照落地后作业回到队列、从头重放。请求过却没拿到（操作失败，
      或没在时限内完成），或者空间没有可读的 checkout，就不带 ref 写，报告里写明原因——文章是从条目写的，不读仓库原文。
-  3. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
+  4. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
      （设计 §4.5）；按组依次起名、每次告诉模型已用的名字；子主题文章和总览（或小主题的一篇文章）每次 4 个并行；保留字数不到 400 的稿子、
      素材够 8 条时再要一次（字数用服务端自己的校验来数）。
-  4. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
+  5. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
      `model` 是 System model 的名字。
 - **提示词**：与 P11 之前 runner 的写作器逐字相同（系统提示、文章/子主题/总览提示、条目行、起名提示、再要一次的后缀）。
   `src/shared/src/wiki-article-writer.fixture.json` 存着一个答案——同一个主题的每一次调用、大主题的每一组——由 runner 的 Go 写作器在 P11 之前
@@ -1477,11 +1493,11 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
 - **调用即断点**：每次调用是队列里的一条请求，step `articles`，unit 是 `<slug>@<指纹前 12 位>/name-<n>`、`/part-<n>` 或 `/part-<n>/again`；
   作业被重放时答过的调用直接复用，主题条目在两次尝试之间变了就重新问。5xx、429、断连由队列退避重试；401 让整个队列停下（§25.6）。
   `max_tokens`：文章、总览、子主题 4096，起名 512（`articles.job`）。
-- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（seeded、ref 与 refWhy、各主题的结果、written / unchanged /
+- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（derived——推导出的主题 slug、ref 与 refWhy、各主题的结果、written / unchanged /
   failed、调用数、token、校验统计）。有主题没写成（调用以作业自己的原因结束，或写入被拒，包括 `WIKI_ARTICLE_STALE`）：其余主题照常写完，
   然后作业以 content 失败结束，报告留在作业行上，下一个作业按当时的条目重写。平台的失败（请求等待超限、数据库）
   按 infra 处理；worker 停机不算失败，作业交还、不计次（§24.3）。两种情况重放时都从计划重新开始；报告仍是整个作业的：交还前写成的
-  主题、种下的默认主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
+  主题、推导出的主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
 - **runner 门**：没有（P11 删除，§18.6、§18.7）。
 
 ## 19. 维护作业：由事实建任务、`orbit wiki maintain` 与 `orbit wiki check`（判据 3）
@@ -1964,7 +1980,7 @@ JSON 里是 `plan.jobs.server`；迁移 `0404_wiki_plan_server_draft`；实现�
 - **材料上限**（字符，沿用 runner 流水线的数）：出目录读概览 14,000、模块结构 32,000、docs 标题树 45,000；按大类补细节读 10,000 / 26,000 /
   30,000；逐篇出大纲读概览 8,000，代码符号摘录 16,000 字节。会话标题照旧按 TF-IDF k-means 聚类，每算 20 毫秒让出一次事件循环。
 - **仓库**：都在作业那个 sha 的快照索引上读：文件和大小（模块结构、`hasPath`）、每篇文档的标题（标题树、
-  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
+  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`；什么算源文件、列它的什么见 §26.10，八种语言）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
   找这个词——原文在这一轮过闸之前按该 sha 读，读的是**整个文件**（`repoOps.read`，owner 2026-10-08）。索引只记对象的键：JSON 是数组或空对象的
   契约读作「非 JSON」（P11 之前这是和 runner 在 checkout 里读的仅剩的一处可能不同）；原文本身不再有窗口。空间的 runner 只声明了 `wiki-repo-op/v1` 时仍是旧窗口，
   写明的缺失会说明这一点（§26.5）。
@@ -2326,7 +2342,7 @@ P11（2026-10-19）删除了这条命令（`orbit wiki docs build --space <id> [
 
 1. **读**：已确认的 plan 与已写的状态（`docs.reads.writerState`）；仓库读 space 快照指向的 origin/main 提交（`repoSha`，22.13 的「仓库」）。
 2. **取材**（`docs.build.repository`）：设计文档章节——从匹配的标题行到下一个同级或更高级标题；代码符号——定义连同上面的注释，到花括号合上
-   为止（Go 方法按接收者、TS 方法按所在类找）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
+   为止（Go 方法按接收者、TS 方法按所在类找；Java、Kotlin、Scala、Python、SQL 照索引的写法找，见 §26.10）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
    ——整个文件。都在行边界上截到限额，带文件、行号。文件在那个提交上整个读回（runner 的 `read` 仓库操作）：路径里有未转义的 `*`、`?` 或 `[`、
    又不是该提交里的文件或目录时，读作一个空文件，和 `git show` 把它当成 pathspec、退出 0、什么都不打印时一样（22.13）。有会话条件的节再取
    22.10 的服务端材料。
@@ -2796,7 +2812,7 @@ P11（2026-10-19）删除：没有执行器开关（24.5），也就没有「不
   报告。同一次尝试里并行写成的几节，写入一个接一个（`wikiJobCarryWriter`），后写的不会被先写的覆盖；流水线等写入落库才往下走，所以
   停机打断时没有写到一半的。成功、content 失败时报告覆盖它；重试上限结束时清空——这种结束以前就没有报告（P11 删掉的回退清扫取消作业时也清空）。
 - **各种作业带什么**（`jobs.carry.kinds`）：
-  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、种下的默认主题数、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
+  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、推导出的主题、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
     尝试又拿起的主题以本次为准；本次没有要写的主题时，ref 用之前的。没写成的主题不带：它仍是 changed，重放会再拿起。
   - `verify`：服务端记下的结论，按结论计数——这些 op 不在重放读的列表里了。`looked`、`verified` 和各结论数加上带过来的；没有结论的 op
     不带，重放会再问。
@@ -2927,6 +2943,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 `wiki_plan_repo.go` 的索引和 `wiki_anchors.go` 的锚点检查）；共享常量在 `src/shared/src/wikiRepoOps.ts`。
 仓库分档（`docs/wiki-repo-tiers-design.md`，2026-11-11）加了失败的原因（26.7）、文件夹快照（26.8）和探测（26.9），runner 侧在
 `wiki_repo_folder.go` 与 `wiki_repo_probe.go`，迁移 `0521_wiki_repo_snapshot_source` 与 `0530_wiki_repo_probe`。
+什么算源文件、索引里记它的什么（八种语言，2026-12-04）在 26.10。
 
 ### 26.1 表与状态
 
@@ -3114,6 +3131,95 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 - **打开维护**：把维护打开、或维护开着时换 workspace 的 `PATCH /api/wiki/spaces/:id`，先问同一个探测；`canTurnOn` 为 false 时以 409
   `WIKI_MAINTENANCE_WRONG_REPOSITORY` 拒绝，消息就是探测的那一句，什么都不写。`POST /api/wiki/spaces` 不问：要问的 space 还不存在，
   而且它的表单只列这个仓库的 workspace。
+
+### 26.10 什么算源文件，索引里记它的什么（`repoOps.source`，`docs/wiki-space-isolation-design.md` 计划第 5 步）
+
+索引里关于代码的东西，是源文件和它们的声明。原来只读 Go、TypeScript、Swift：plan 在 Java 文件里点名的符号全被检查闸拒绝，而且列不出这个文件
+声明了什么。现在读八种语言。读声明的是 runner（`src/runner-go/wiki_plan_repo.go` 的 `wikiPlanLanguageTable`），列文件、核引用的是服务端
+（`src/apiserver/src/wiki-worker/wiki-plan-repo.ts`）；「什么算源文件」两边按同一张表回答，表在契约里，shared 的 `WIKI_REPO_SOURCE` 照抄。
+
+- **一张表，按扩展名**（`languages`）：
+
+  | 语言 | 扩展名 | 自己的测试（`tests`） | 主源码集（`main`） |
+  |---|---|---|---|
+  | Go | `.go` | — | — |
+  | TypeScript | `.ts`、`.tsx` | — | — |
+  | Swift | `.swift` | — | — |
+  | Java | `.java` | 测试源码集；`*Test.java`、`*Tests.java`、`*TestCase.java`、`*ITCase.java`、`*IT.java` | `src/main/`、`src/*Main/` |
+  | Kotlin | `.kt`、`.kts` | 测试源码集；`*Test.kt`、`*Tests.kt` | 同上 |
+  | Scala | `.scala` | 测试源码集；`*Spec.scala`、`*Test.scala`、`*Tests.scala`、`*Suite.scala` | 同上 |
+  | Python | `.py` | `tests/` 目录；`test_*.py`、`*_test.py`、`conftest.py`、`tests.py` | — |
+  | SQL | `.sql` | 测试源码集；`test/`、`tests/` 目录 | — |
+
+  测试源码集是构建工具的写法：`src/test/`、`src/it/`、`src/testFixtures/` 这样的 `src/test*/`，和 `src/androidTest/`、`src/jvmTest/` 这样的
+  `src/*Test*/`。`testFile`、`tests`、`main`、`vendored` 都是对仓库根起的路径的正则，Go 的 regexp 和 JavaScript 的 RegExp（`u`）读法相同。
+- **规则**（`rule`）：扩展名属于某种语言、不是测试、也不是构建写出来的，才是源文件。对每种语言都问：路径里没有 `node_modules/`，不匹配
+  `testFile`（`.spec.ts`、`_test.go`、`.fixture.json`、`/Tests/`、`/testdata/` 等，原有的）。给自己的测试起了名字的五种语言再问三件：
+  1. 匹配 `tests` 的是测试——除非同时匹配 `main`：主源码集里的文件叫什么都是源文件（JUnit 自己的 `Test.java`、Spark 的 `WindowSpec.scala`）。
+  2. 匹配 `vendored` 的不是源文件：`.gradle/`、`__pycache__/`、`.venv/`、`venv/`，任意深度。
+  3. 在 `buildOutput` 列的目录之下、而且这个目录旁边有它的构建文件的，是构建写出来的（`buildOutputRule`）：`target/` 旁边有 `pom.xml` 或
+     `build.sbt`，`build/` 旁边有 `build.gradle`、`build.gradle.kts`、`setup.py` 或 `pyproject.toml`。只按名字排除不行——包也会叫 build 或
+     target（`com/google/devtools/build`），那是源文件。这一件要看整棵树才答得了，所以两边都拿快照自己的文件清单来问
+     （runner 的 `wikiPlanBuilt`，服务端的 `WikiPlanRepo.isSource`）。文件夹档的走目录在提问之前就按名字把这些目录在任意深度排除了（26.8 的
+     `exclude`），所以文件夹里叫 `target` 的包不进索引。
+
+  Go、TypeScript、Swift 没有自己的测试规则：照加入另外五种之前原样读，这三件一件也不问它们——它们原有的索引逐字节不变
+  （`wiki-plan.fixture.json` 没有改动）。
+- **入口**：模块结构里算作入口（`entry points and wiring`）的文件名加了 `pom.xml`、`build.gradle`、`build.gradle.kts`、`build.sbt`、`pyproject.toml`、`setup.py`。
+- **模块结构放得进上限**（`wiki-plan-repo.ts` 的 `layoutText`；上限是 21.10 的材料上限，32,000 / 26,000 字符）：源文件清单按包、按路径顺序
+  一个目录一行地列，原来超出上限就从末尾截。SQL 和 Python 算作源文件以后，一次迁移一个目录的仓库（Prisma：几百个
+  `migrations/<名字>/migration.sql`）加上 `docs/` 下成堆的脚本，在 `src/` 的第一个包之前就把上限用完了——plan 拿到的结构里一个程序都没有。
+  现在两条：
+  1. 同一个父目录下超过 40 个兄弟目录放着同名的一组文件，合成一行：`- <父目录>/*/ (N directories): <文件名>`。照别的行那样「目录加文件名」
+     拼出来的路径（`…/migrations/*/migration.sql`）是这棵树上的 glob，检查闸认。40 个以内照旧一个目录一行。父目录下有了这样一串以后，
+     它其余的子目录里彼此放着同名文件的（比如那十几个多带一个 `down.sql` 的迁移），哪怕只有两个也各合成一行：它们是同一类东西，一个一行地列
+     会把这个包分到的字符占掉。文件独一份的子目录，和没有这样一串的父目录下的子目录，照旧一个一行。
+  2. 整篇超出上限时，让的是各包的清单：顶层目录、包与入口、数据模型照写，余下的字符各包的清单平分，短清单用不完的让给长的；截短的清单只留
+     开头的若干整行，末尾注明 `… (rest of <包> omitted)`。于是每个包都在结构里。只有当一份连包的标题和这一行都放不下时（上限远小于 plan
+     用的数，或者包有几百个），才照旧从末尾截。
+
+  放得进上限的结构一个字不变（`wiki-plan.fixture.json` 的三段 `layout/*` 没有改动）。测试是 `wiki-plan-layout.spec.ts`。
+- **符号怎么写**（`symbols.spelling`）：照 plan 引用它、检查闸比较它的写法——类型写裸名，成员写 `Type.member`，不属于任何类型的函数写
+  `name()`，常量写裸名。正则级、一次一行：声明在格式化工具放它的地方才认——顶层，或直接缩进在某个类型里面；文件私有或类型私有的不列。
+  Java、Kotlin、Scala、Python 按缩进读嵌套，注释里的、跨行字符串里的和只有括号的行不算声明。
+
+  | 语言 | 列什么 |
+  |---|---|
+  | Go | 类型、函数 `name()`、方法 `Type.name`、顶层的 const 与 var（原有） |
+  | TypeScript | 导出的类及其公开方法 `Class.name`（Nest 路由写在处理方法旁边：`Class.name [GET /api/…]`）、导出的函数 `name()`、导出的常量、接口、类型、枚举（原有） |
+  | Swift | struct、class、enum、protocol、actor，扩展写 `ext Name`，非 private 的函数 `name()`（原有） |
+  | Java | 类、接口、枚举、record、注解类型，嵌套的也算；每个类型的方法和常量（大写命名并赋了值的字段）写 `Type.name`。不列构造器，不列 private |
+  | Kotlin | 类、接口、object、类型别名，嵌套的也算；类型的函数和 `const val` 写 `Type.name`，伴生对象的成员记在类型自己名下；扩展写 `Receiver.name`；顶层函数 `name()`，顶层的 `val` 写名字。不列 private |
+  | Scala | 类、trait、object、枚举、类型别名，嵌套的也算；类型的方法写 `Type.name`，它的常量（大写开头的 `val`）同样；顶层方法 `name()`，顶层的 `val` 写名字。只对自己私有的不列，`private[pkg]` 列 |
+  | Python | 类及其方法 `Class.name`，模块级函数 `name()`，常量——模块级赋值的全大写名字，类里的写 `Class.NAME`。下划线开头的不列 |
+  | SQL | `CREATE` 语句点名的东西：表、视图（物化视图也算）、索引写名字，函数和存储过程写 `name()`；写了 schema 的带上，引号去掉 |
+- **单个源文件的大小上限**（`maxFileBytes`、`maxFileRule`，2 MB = 2,097,152 字节）：超过它的源文件不读声明。取这个数，是因为单个文件的读取
+  本来就停在这里（26.5 的 `read.wholeFileBytes`），索引里不会列出一个之后谁也读不到的文件；本仓库最大的手写源文件约 1 MB，而数据仓库的
+  `.sql` 转储和生成代码能到几百 MB。runner 在向 git 要 blob 之前按 `git ls-tree -l` 给的大小决定（`wikiPlanSourceFileBytes`），超限的 blob
+  一个字节也不读；恰好等于上限的照读。文件夹档的扫描本来就不留超过这个数的原文。超限的文件照旧在快照的文件清单里（带大小），在模块结构里算
+  源文件，索引不列它的任何声明。在它里面点名的符号**被拒绝**：服务端不为它走下面的原文兜底，不要它的原文（`wiki-plan-repo.ts` 的
+  `hasText`）。更老的 runner 做的快照仍可能列出这种文件的声明，索引列了的照样接受。文档和契约不受这个上限约束。
+- **检查闸没有改**：`wiki-plan-gate.ts` 照旧——索引列了的符号接受；索引没列的，读该 sha 上的文件原文，名字的每一段都是原文里的一个词才接受；
+  否则拒绝，并列出这个文件声明了什么。变的只是索引现在装着什么。
+- **版本错位**（`skew`）：比某种语言更老的 runner 做的快照不列这种语言的符号。服务端照样把这些文件算作源文件（它只看路径，不看索引），所以模块
+  结构里有它们；在里面点名的符号照上面「索引没列」的办法定。服务端已经有的 sha 不重做快照（`input.skipSha`），符号随升级后的 runner 索引的
+  下一个提交到来。
+- **跟进作业也读得到它们**：合并改到的文件要是文本，才另给一节当材料（§29.3；`wiki-docs-follow-job.ts` 的 `WIKI_DOCS_FOLLOW_TEXT_FILE`）。
+  这张扩展名清单是在索引读 Scala 之前写的，漏了 `.scala`：改了 Scala 文件的合并，到不了没点名这个文件的节。现在补上，而且表里每种语言的
+  扩展名都得在这张清单里（`wiki-docs-follow-job.spec.ts`）。
+- **文档写作者找符号所在的行**（`writer`；`wiki-docs-writer.ts` 的 `wikiDocSymbolLine`，22.11 第 2 步）：这五种语言照上面的写法找。
+  `Type.member` 从声明这个类型的那一行找起：先看这一行本身（record 的分量、case class 的参数、data class 的属性），再往下，函数先于同名的值；
+  Kotlin 的扩展按接收者找；只有名字的，哪里声明就在哪里，写成 `name()` 的先找函数。SQL 找点名它的 `CREATE` 语句：先按符号写的全名，再只按
+  最后一段（索引带着文件里写的 schema，plan 不一定带）。Go、Swift、TypeScript 的找法没有动。
+  runner 自己的写作者在 P11 就删了，那时还不读这五种语言：冻结的 `src/shared/src/wiki-docs-build.fixture.json` 里没有它们，这次也没有改它。
+  这五种换一个办法由 runner 钉住——写 `wiki-plan-languages.fixture.json` 的那个 Go 测试，把索引里每个符号声明在文件的第几行也写进去
+  （`lines`，`wikiPlanDeclaringLines`），服务端的 `wiki-docs-writer.spec.ts` 要在同一行找到每一个。
+- **钉住它的测试**：契约 ↔ shared 的 `WIKI_REPO_SOURCE`（`wikiContract.spec.ts`）↔ runner 的表（`TestWikiPlanLanguagesAreTheContracts`）。
+  `src/shared/src/wiki-plan-languages.fixture.json` 是八种语言的一棵树：`files` 手写；`sources`、`index`、`lines` 由 runner 写
+  （在 `src/runner-go` 里 `ORBIT_UPDATE_WIKI_LANGUAGES_FIXTURE=1 go test -run TestWikiPlanLanguagesFixtureIsTheRunnersSnapshot .`），`paths` 和
+  `built` 是 runner 自己的路径用例（`wiki_plan_repo_lang_test.go`）。平时那个测试拿 runner 的快照和它逐字节比；服务端的
+  `wiki-plan-golden.spec.ts`（源文件、模块结构、检查闸在五种语言上各接受一个声明了的符号、拒绝一个没声明的）、`wiki-plan-wholefile.spec.ts`
+  （老 runner 的快照）和 `wiki-docs-writer.spec.ts` 读的是同一份。
 
 ## 27. 服务端执行的维护运行：`maintain` 作业（服务端执行 P8）
 
@@ -3576,7 +3682,9 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 
 - 别的都不排：没有时钟、没有定时、没有扫（硬约束 5），没有事实就没有作业。Orbit 之外直接推到 main 的提交没有事实，下一次跟进或维护比到当时的 main 时一并带上；
   合进别的分支的，等落地线把它带进 main 才算。
-- 哪些 space：回执所属 owner、仓库与回执相同的 space（会话的 workspace、或项目 codebase 的仓库，按 `repo_url_norm` 规范化）；没有已确认 plan 的 space 不写文档，不排。
+- 哪些 space：回执所属 owner、仓库与回执相同的 space——回执的仓库是它的提交所在的那个，按 `repo_url_norm` 规范化。先看会话 workspace 的仓库；只有 workspace 没有仓库时才看回执项目的
+  codebase，而且只看这段提交可能在的那个：落地作业（integration job）落进的 codebase，否则会话取源的 codebase，否则项目各 codebase 只指一个仓库时的那个仓库。说不清是哪个时这条回执不算事实：
+  项目可以跨仓库，一个仓库的提交从不排给另一个仓库的 wiki。没有已确认 plan 的 space 不写文档，不排。
 - **每个 space 最多排一个**：排队中再来的事实在一次写里并进去——强制节和它们的按压、合并都追加，优先级取所带最高——运行中再来的等它结束后再排一个。
   并入在 space 行锁（`wiki_space FOR NO KEY UPDATE`，space 的 plan 与维护写入方取的同一把锁）下做，同时来的两个事实只建一个作业；同一次 main 的改动
   ——重复送达的回执，或一次晋升为它的每个任务各写的回执，都是同一段提交——只带一次。
@@ -3597,7 +3705,7 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 - 标 `auto` 的事实不给这场聊天的原话（设计 §7.2）：没经按压就发布 owner 的话不对，它能被引成脚注、在开了 Footnotes 的分享链接上被访客读到。
   只由 `auto` 事实要求的节没有聊天的 turn；同一节也有 owner 的按压时，给到最新那次按压为止的原话。另外（D11）：生成自己的记录搜索
   （§22.10 `docs.material.search`）对任何节都不取 wiki 聊天的 turn——聊天里的话只经按压进入一节。
-- 合并的节另给这些提交改到的文件，按 §22.13 切一节来源的办法切，在作业的快照上读。
+- 合并的节另给这些提交改到的文件，按 §22.13 切一节来源的办法切，在作业的快照上读。只给文本文件；索引读的八种语言的文件都算（§26.10）。
 - 句子照旧逐句引一手原文、逐字核对。
 
 ### 29.4 追赶与每日上限

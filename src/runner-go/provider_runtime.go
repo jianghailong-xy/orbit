@@ -12,6 +12,8 @@ import (
 // or changing an engine is one entry here instead of a branch in the session loop — and
 // so callers can ask what a provider's transport IS without knowing which one it is.
 
+const providerGrok = "grok"
+
 // providerTransport is how an engine process is driven across a session's turns.
 type providerTransport string
 
@@ -52,6 +54,7 @@ type sessionProcessArgs struct {
 	onLeaseLost       leaseLossHandler
 	dshLaunchSpec     *DshLaunchSpec
 	cursorLaunchSpec  *CursorLaunchSpec
+	grokLaunchSpec    *GrokLaunchSpec
 }
 
 type providerRuntime struct {
@@ -74,8 +77,12 @@ type providerRuntime struct {
 // not a provider (runtimeProvider falls back to the default for anything else).
 var providerRuntimes = map[string]providerRuntime{
 	providerDsh: {
-		transport: transportJSONRPC,
-		run:       runDshSessionProcess,
+		// One resident `dsh --profile acp` per session (dsh_acp.go), with the Orbit `orbit-steer`
+		// Cordis plugin exposing `agent.steer()` + claim receipts (dsh_steer.go).
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionDshSteerV1,
+		run:             runDshSessionProcess,
 	},
 	providerClaude: {
 		transport:     transportStreamJSON,
@@ -100,9 +107,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerKimi: {
-		transport: transportJSONRPC,
+		// One resident `kimi server --json` per session (kimi_server.go), supporting mid-turn
+		// steering via `POST /api/v1/sessions/{id}/steer` with continuation-turn handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionKimiSteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runKimiSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runKimiServerSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},
@@ -116,12 +127,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerAntigravity: {
-		// One resident agy per session, a `user` line per turn over a stdin that stays open. It
-		// steers nothing: agy queues a line written mid-turn as the next turn rather than taking
-		// it into the running one (docs/antigravity-runtime-contract.md §8).
-		transport: transportStreamJSON,
+		// One resident `agy acp` per session (antigravity_acp.go), supporting mid-turn steering
+		// via concurrent `session/prompt` handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionAntigravitySteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runAntigravitySessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runAntigravityACPSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},
@@ -132,6 +144,13 @@ var providerRuntimes = map[string]providerRuntime{
 		// for the next turn (docs/cursor-runtime-contract.md §3.2).
 		transport: transportJSONRPC,
 		run:       runCursorSessionProcess,
+	},
+	providerGrok: {
+		// One resident `grok agent stdio` per session (grok_acp.go). A second `session/prompt`
+		// sent mid-turn queues behind the running turn (`_x.ai/queue/changed`) rather than steering
+		// it (docs/grok-build-runtime-contract.md), so mid-turn messages wait in Orbit's queue.
+		transport: transportJSONRPC,
+		run:       runGrokSessionProcess,
 	},
 }
 

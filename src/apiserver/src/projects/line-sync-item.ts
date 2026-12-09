@@ -76,7 +76,7 @@ export async function legacyMainSyncTaskIds(
      WHERE i."project_id" = ${input.projectId}::uuid
        AND i."kind" = 'INTEGRATION_CONFLICT' AND i."state" = 'OPEN'
        AND i."task_id" IS NOT NULL
-       AND f."kind" = 'LAND_TASK' AND f."phase" = 'MAIN_SYNC' AND f."serial_key" = ${input.serialKey}
+       AND f."kind" IN ('LAND_TASK', 'STAGE_TASK') AND f."phase" = 'MAIN_SYNC' AND f."serial_key" = ${input.serialKey}
        AND t."status" = 'DONE'
        ${input.exceptTaskId ? Prisma.sql`AND i."task_id" <> ${input.exceptTaskId}::uuid` : Prisma.empty}
      ORDER BY 1`);

@@ -23,7 +23,7 @@ import { runNotCounted } from '../common/run-not-counted';
 import { routingHealthIndex } from '../providers/account-health.service';
 import { runnerSubjectAccount, subjectKey } from '../providers/account-health';
 import { runnerWithHealth } from '../providers/account-health-blocked';
-import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { sanitizeRunnerEngines, usedRunnerEngines } from '../common/runner-engines';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
 import { firstRuntimeCatalogModel, sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { normalizeEffortForProvider } from '../common/runtime-provider';
@@ -37,7 +37,7 @@ import {
 } from '../providers/engine-provider';
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
 import { ACCOUNT_CHOICE } from '../providers/account';
-import { automaticAccount, runAccount } from '../providers/plan-usage-accounts';
+import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
 import { signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -352,10 +352,13 @@ export function quotaTiming(
   expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean;
   opusUtilization: number | null; fableUtilization: number | null;
 } {
-  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit) caps that family, not the account: it
-  // moves the family's rows (opusUtilization, fableUtilization), never the account's place.
-  // modelLimits is display-only for the account's place too: it never fed quotaExpiry or quotaNearLimit.
-  const account = snapshot ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined } : snapshot;
+  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit, and Antigravity's
+  // per-model-group buckets) caps that family, not the account: it moves the family's rows, never
+  // the account's place. modelLimits is display-only for the account's place too: it never fed
+  // quotaExpiry or quotaNearLimit.
+  const account = snapshot
+    ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined, buckets: undefined }
+    : snapshot;
   const { at, mins } = quotaExpiry(account, now);
   const opus = snapshot?.sevenDayOpus;
   const live = opus && !(Date.parse(opus.resetsAt ?? '') <= now.getTime());
@@ -385,7 +388,7 @@ export function fullestWindow(snapshot: PlanUsageSnapshot | null | undefined, no
       [snapshot.monthCode, 'monthly'],
       [snapshot.primary, windowName(snapshot.primary, 'primary')],
       [snapshot.secondary, windowName(snapshot.secondary, 'secondary')],
-      // Antigravity's shared buckets and a Cursor account's usage limit (accountCapWindows).
+      // A Cursor account's usage limit (accountCapWindows). Antigravity's buckets are per model group and judged per row.
       ...accountCapWindows(snapshot),
     ]
     : [];
@@ -395,6 +398,35 @@ export function fullestWindow(snapshot: PlanUsageSnapshot | null | undefined, no
     if (!quota || window.utilization > quota.utilization) quota = { utilization: window.utilization, window: name };
   }
   return quota;
+}
+
+/**
+ * The account of `engine` a route judges a run on this runner by, and so the one the run has to be launched on: the
+ * agent's pick, else Automatic's, as runAccount resolves it (null: a credential or directory of the agent's own).
+ * With it, the choices and the runner (with what health says of its accounts) it was decided from.
+ */
+export function routedAccount(
+  engine: AccountEngine,
+  agent: RouteAgent,
+  runner: RouteRunner,
+  now: Date,
+  health?: ReadonlyMap<string, RoutingHealthEntry[]>,
+  /** This account choice in place of Automatic's pick (engineState's `choice`). */
+  choice?: { account: string | null },
+) {
+  // Automatic's account skips one account health set aside, as it skips a paused one (§7.6), so a second account on
+  // the engine is the one judged here; with every account out the pick is today's, and health removes the engine.
+  const healthy = runnerWithHealth(runner, 'id' in runner ? (runner.id as string | null) : null, health, now);
+  const automatic = choice ? choice.account : automaticAccount(engine, agent, healthy, now);
+  const accounts = {
+    codexAccount: agent.codexAccount,
+    claudeAccount: agent.claudeAccount,
+    kimiAccount: agent.kimiAccount,
+    antigravityAccount: agent.antigravityAccount,
+    cursorAccount: agent.cursorAccount,
+    ...(automatic ? { [ACCOUNT_CHOICE[engine]]: automatic } : {}),
+  };
+  return { healthy, accounts, account: runAccount(engine, agent.env, accounts, healthy, now) };
 }
 
 /**
@@ -413,19 +445,11 @@ export function engineState(
   runner: RouteRunner,
   now: Date,
   health?: ReadonlyMap<string, RoutingHealthEntry[]>,
+  /** Judge this account choice instead of Automatic's pick: one account of the runner's, or a SubAgent parent's own
+   *  pinned account (claudeAccountStates). Absent: the account a run there would use, as above. */
+  choice?: { account: string | null },
 ): ModelRoutingEngineState {
-  // Automatic's account skips one account health set aside, as it skips a paused one (§7.6), so a second account on
-  // the engine is the one judged here; with every account out the pick is today's, and health removes the engine.
-  const healthy = runnerWithHealth(runner, 'id' in runner ? (runner.id as string | null) : null, health, now);
-  const automatic = automaticAccount(engine, agent, healthy, now);
-  const accounts = {
-    codexAccount: agent.codexAccount,
-    claudeAccount: agent.claudeAccount,
-    kimiAccount: agent.kimiAccount,
-    antigravityAccount: agent.antigravityAccount,
-    cursorAccount: agent.cursorAccount,
-    ...(automatic ? { [ACCOUNT_CHOICE[engine]]: automatic } : {}),
-  };
+  const { healthy, accounts, account } = routedAccount(engine, agent, runner, now, health, choice);
   const signedOut = signedOutEngineRefusal({
     runtime: engine,
     bringsOwnCredentials: false,
@@ -434,7 +458,6 @@ export function engineState(
     runner,
     nowMs: now.getTime(),
   }) !== null;
-  const account = runAccount(engine, agent.env, accounts, healthy, now);
   // Antigravity's reading travels with its engine health, not in planUsage: folded in as every quota reader does.
   const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
   const snapshot = account === null ? undefined : spentPlanUsage(usage, engine, account);
@@ -457,10 +480,59 @@ export function engineState(
   // The weekly and monthly quotas of that very account, each with its own share, reset and length (docs/model-routing-design.md §6.1): what a
   // task run's pace is read from, per model. Only with the account named, so the reading is the one a run spends.
   const paceBuckets = subject ? longBuckets(engine, snapshot) : [];
+  // Antigravity's per-model-group buckets (gemini, 3p, model-own) are judged per model in model-routing.ts.
+  const buckets = engine === AgentProvider.ANTIGRAVITY && snapshot?.buckets?.length ? snapshot.buckets : undefined;
   return {
     signedOut, quota, ...quotaTiming(snapshot, now), ...(quotaUnread ? { quotaUnread } : {}), ...(regionBlocked ? { regionBlocked } : {}), ...(paused ? { paused } : {}),
+    ...(buckets ? { buckets } : {}),
     ...(entries?.length ? { health: entries } : {}),
     ...(paceBuckets.length ? { paceBuckets, paceSubject: subject! } : {}),
+  };
+}
+
+/** One Claude account of a runner as a SubAgent's route judges it (claudeAccountStates). */
+export interface RouteAccountState {
+  /** The runner's slot id (`default` for its own sign-in): what the child's exec is built on. */
+  id: string;
+  /** What the Why line calls it: the name it has in Orbit, quoted, else its id. */
+  label: string;
+  /** The account the parent's route judged before there were several (engineState's: Automatic's pick). */
+  primary: boolean;
+  state: ModelRoutingEngineState;
+}
+
+/**
+ * The Claude accounts a SubAgent's route judges, for the parent session's account and whether it was picked by hand
+ * (docs/subagent-design.md §4.2). Pinned — the workspace does not leave the account to Orbit, or the session's pick is
+ * ACCOUNT_PINNED — it is the one account the child runs on, the session's choice else the workspace's, and the answer
+ * is that account's engineState alone (`pinned`). Otherwise every account the runner reports, each judged by
+ * engineState as if it were the one chosen, the one engineState judges today (Automatic's pick) marked `primary`;
+ * null when the runner reports fewer than two, and the route reads the engine as it always has. Task runs never ask.
+ */
+export function claudeAccountStates(
+  agent: RouteAgent,
+  runner: RouteRunner,
+  now: Date,
+  health: ReadonlyMap<string, RoutingHealthEntry[]> | undefined,
+  parent: { account: string | null; pinned: boolean },
+): { pinned: ModelRoutingEngineState } | { accounts: RouteAccountState[] } | null {
+  const engine = AgentProvider.CLAUDE;
+  if (parent.pinned || !workspaceLeavesAccountToOrbit(engine, agent, runner)) {
+    return { pinned: engineState(engine, agent, runner, now, health, { account: parent.account ?? agent.claudeAccount }) };
+  }
+  const listed = usedRunnerEngines({ engines: runner.engines, accountNames: runner.accountNames, defaultRemoved: runner.defaultRemoved })
+    ?.find((entry) => entry.engine === engine)?.accounts ?? [];
+  if (listed.length < 2) return null;
+  const healthy = runnerWithHealth(runner, 'id' in runner ? (runner.id as string | null) : null, health, now);
+  const primary = automaticAccount(engine, agent, healthy, now)
+    ?? runAccount(engine, agent.env, { claudeAccount: agent.claudeAccount }, healthy, now);
+  return {
+    accounts: listed.map((account) => ({
+      id: account.id,
+      label: account.name ? `"${account.name}"` : account.id,
+      primary: account.id === primary,
+      state: engineState(engine, agent, runner, now, health, { account: account.id }),
+    })),
   };
 }
 

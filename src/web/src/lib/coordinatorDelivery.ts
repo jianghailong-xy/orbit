@@ -41,6 +41,8 @@ export const COORDINATOR_DELIVERY_SENTENCES: Readonly<Record<CoordinatorDelivery
   MERGED_INTO_MAIN: 'Merged into main: {count}',
   CRITERIA_APPROVED: 'Criteria proposal approved',
   CRITERIA_REJECTED: 'Criteria proposal rejected',
+  NOBODY_HAS_THIS: 'Nobody has this: {task}',
+  EVIDENCE_UNDECIDED: 'Evidence still undecided: {task}',
 };
 
 /** How `{count}` is said, by what is counted: `one` when there is one, `many` (with `{n}`) otherwise. */

@@ -499,4 +499,96 @@ test('Set as default for Claude Code accounts: the swap relay and the records th
     assert.deepEqual((await records(old, [])).names, { claude: { default: 'Work' }, formerDefault: { claude: { [WORK]: '' } } });
     assert.deepEqual(await claudeAccounts(old), [{ id: 'default', name: 'Work' }, { id: WORK, formerDefault: true }]);
   });
+
+  await t.test('(5) a previously removed Default is restored on done, and an empty removed Default does not resurrect its stale alias', async () => {
+    const swap = async (m: Machine, now: Record<string, unknown>) => {
+      await runners.setDefaultAccount(m.ownerId, m.runnerId, 'claude', WORK);
+      const command = (await drain(m.runnerId))!;
+      assert.deepEqual(await report(m.runnerId, { account: WORK, attempt: command.attempt, status: 'done', now }),
+        { ok: true, applied: true });
+    };
+
+    // Case A: Default was removed from Orbit and signed out (a move, not a swap: now.accountAccountUuid is empty).
+    const moved = await machine('removed-empty-default');
+    await db.runner.update({
+      where: { id: moved.runnerId },
+      data: { defaultRemoved: ['codex', 'claude'] },
+    });
+    await swap(moved, { defaultAccountUuid: 'acct-work', accountAccountUuid: '', accountEmail: '' });
+    const movedRow = (await sql.query(`SELECT default_removed FROM "runner" WHERE id = $1::uuid`, [moved.runnerId])).rows[0];
+    assert.deepEqual(movedRow.default_removed, ['codex'], 'claude is restored from default_removed while other engines stay');
+    const movedServed = (await runners.getRunner(moved.ownerId, moved.runnerId)) as unknown as { engines: RunnerEngineHealth[] | null };
+    const movedClaude = movedServed.engines?.find((e) => e.engine === 'claude');
+    assert.equal(movedClaude?.removedDefault, undefined, 'promoted Default is active, not hidden under removedDefault');
+    assert.deepEqual(await claudeAccounts(moved), [
+      { id: 'default', name: 'Work' },
+      { id: WORK, name: 'Work' },
+    ], 'the stale alias of the removed signed-out Default is not resurrected onto the emptied slot');
+    const movedRecs = await records(moved, []);
+    assert.deepEqual(movedRecs.names, { claude: { default: 'Work' }, formerDefault: { claude: {} } });
+    assert.deepEqual(movedRecs.pauses, { claude: {} }, 'the stale pause of the removed signed-out Default is not moved onto the emptied slot');
+
+    // Case B: Default was removed from Orbit while still signed in (a real swap: now.accountAccountUuid is non-empty).
+    const swapped = await machine('removed-signed-in-default');
+    await db.runner.update({
+      where: { id: swapped.runnerId },
+      data: { defaultRemoved: ['claude'] },
+    });
+    await swap(swapped, { defaultAccountUuid: 'acct-work', accountAccountUuid: 'acct-personal', accountEmail: 'me@home.example' });
+    const swappedRow = (await sql.query(`SELECT default_removed FROM "runner" WHERE id = $1::uuid`, [swapped.runnerId])).rows[0];
+    assert.deepEqual(swappedRow.default_removed, [], 'claude is restored from default_removed');
+    assert.deepEqual(await claudeAccounts(swapped), [
+      { id: 'default', name: 'Work' },
+      { id: WORK, name: 'Personal', formerDefault: true, email: 'me@home.example' },
+    ], 'a signed-in login swapped out of Default keeps its identity in the added slot');
+  });
+
+  await t.test('(6) batched swap updates many unchosen and live sessions and allocates reload seq after existing turns', async () => {
+    const m = await machine('batch');
+    const liveUnchosen: string[] = [];
+    const endedUnchosen: string[] = [];
+    const liveChosen: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      liveUnchosen.push(await session(m, m.automatic, RunStatus.AWAITING_INPUT));
+      endedUnchosen.push(await session(m, m.automatic, RunStatus.SUCCEEDED));
+      const chosenId = await session(m, m.onWork, RunStatus.AWAITING_INPUT, { claudeAccount: WORK });
+      liveChosen.push(chosenId);
+      // Seed an existing turn on half of the chosen sessions to verify next-seq calculation in bulk.
+      if (i % 2 === 0) {
+        await db.conversationTurn.create({
+          data: { sessionId: chosenId, seq: 3, clientTurnId: randomUUID(), kind: 'message', content: 'hi', status: 'ANSWERED' },
+        });
+      }
+    }
+
+    await runners.setDefaultAccount(m.ownerId, m.runnerId, 'claude', WORK);
+    const command = (await drain(m.runnerId))!;
+    assert.deepEqual(await report(m.runnerId, {
+      account: WORK, attempt: command.attempt, status: 'done',
+      now: { defaultAccountUuid: 'acct-work', accountAccountUuid: 'acct-personal', accountEmail: 'me@home.example' },
+    }), { ok: true, applied: true });
+
+    const all = [...liveUnchosen, ...endedUnchosen, ...liveChosen];
+    const after = await records(m, all);
+    for (const id of [...liveUnchosen, ...endedUnchosen]) {
+      assert.equal(after.sessions[id].account, WORK, `unchosen ${id} pinned to moved slot`);
+    }
+    for (const id of liveChosen) {
+      assert.equal(after.sessions[id].account, 'default', `chosen ${id} moved to default`);
+    }
+    const reloadRows = (await sql.query(
+      `SELECT session_id::text AS id, seq, kind, sender_client FROM "conversation_turn"
+        WHERE session_id = ANY($1::uuid[]) AND kind = 'reload'`,
+      [all],
+    )).rows as Array<{ id: string; seq: number; kind: string; sender_client: string }>;
+    assert.equal(reloadRows.length, liveUnchosen.length + liveChosen.length, 'every live session got one reload and no ended session did');
+    const byId = new Map(reloadRows.map((r) => [r.id, r]));
+    for (const id of liveUnchosen) {
+      assert.equal(byId.get(id)?.seq, 1);
+      assert.equal(byId.get(id)?.sender_client, 'orbit');
+    }
+    for (let i = 0; i < liveChosen.length; i++) {
+      assert.equal(byId.get(liveChosen[i])?.seq, i % 2 === 0 ? 4 : 1);
+    }
+  });
 });

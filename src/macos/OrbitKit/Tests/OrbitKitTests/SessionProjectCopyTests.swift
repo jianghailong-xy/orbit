@@ -34,22 +34,22 @@ final class SessionProjectCopyTests: XCTestCase {
     func testTheSuggestionSaysDirectlyIntoTheMainBranchTheStartOpensWith() {
         let suggested = ProjectStartSettings(line: .main, upstreamRef: "refs/heads/master", automatic: true,
                                              maxConcurrentTasks: 2)
-        XCTAssertEqual(SessionProjectCopy.startSuggestion(suggested), "Directly into master · Automatic on · 2 at a time")
+        XCTAssertEqual(SessionProjectCopy.startSuggestion(suggested), "Directly into master · 2 at a time")
         // The owner's own choice for this project outranks the suggestion, as on the start card.
         let chosen = ProjectIntegrationView(upstreamRef: "trunk", upstreamChosenAt: "2026-10-10T00:00:00Z",
                                             repository: "acme/payments")
         let main = StartProject.mainBranch(suggested: suggested.upstreamRef, standing: chosen)
         XCTAssertEqual(SessionProjectCopy.startSuggestion(suggested, main: main),
-                       "Directly into trunk · Automatic on · 2 at a time")
+                       "Directly into trunk · 2 at a time")
         XCTAssertEqual(SessionProjectCopy.startSuggestion(ProjectStartSettings(line: .main, automatic: false,
                                                                                maxConcurrentTasks: 1)),
-                       "Directly into main · Automatic off · 1 at a time")
+                       "Directly into main · 1 at a time")
         // A project branch names no main branch.
         XCTAssertEqual(SessionProjectCopy.startSuggestion(ProjectStartSettings(line: .projectBranch,
                                                                                upstreamRef: "refs/heads/master",
                                                                                automatic: true, maxConcurrentTasks: 3),
                                                           main: "master"),
-                       "Project branch · Automatic on · 3 at a time")
+                       "Project branch · 3 at a time")
     }
 
     /// The same cases as the web's `projectAbbreviation` tests and Android's ProjectAbbreviationTest.

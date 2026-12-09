@@ -21,7 +21,7 @@ import { TaskDetailPanel } from './TaskDetailPanel';
  * run conversation is remembered there (lib/taskRunSidebar).
  *
  * Docked, it takes the project column's slot (docs/mocks/right-panel-stack): its head reads "‹ project",
- * which closes the task and the project column comes back, as Esc does; ✕ closes both. It draws inside that
+ * which closes the task and the project column comes back; ✕ closes both. It draws inside that
  * column (lib/taskColumnProject `host`), at the column's width, so nothing beside the conversation moves.
  */
 export function TaskOverPagePanel({ taskId }: { taskId: string }) {

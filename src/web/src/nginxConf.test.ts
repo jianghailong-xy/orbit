@@ -250,7 +250,12 @@ describe('nginx: the app link files', () => {
   it('names the iOS app and the page paths it opens natively', () => {
     const [detail] = read('apple-app-site-association').applinks.details;
     expect(detail.appIDs).toEqual(['S27N9A88JC.io.orbitd.app']);
-    expect(detail.components.map((c: { '/': string }) => c['/'])).toEqual(['/enroll', '/tasks/*', '/sessions/*', '/projects/*', '/lists/*']);
+    const opened = detail.components.filter((c: { exclude?: boolean }) => !c.exclude).map((c: { '/': string }) => c['/']);
+    expect(opened).toEqual(expect.arrayContaining(['/enroll', '/tasks/*', '/sessions/*', '/projects/*', '/lists/*', '/runners', '/runners/*']));
+    // An excluded path has to come before the wider one it carves out of: the first match decides.
+    const order = detail.components.map((c: { '/': string }) => c['/']);
+    expect(order.indexOf('/runners/*/browser')).toBeLessThan(order.indexOf('/runners/*'));
+    expect(order.indexOf('/settings/machines/new')).toBeLessThan(order.indexOf('/settings/machines/*'));
   });
 
   it('names the Android release app by its signing certificate', () => {

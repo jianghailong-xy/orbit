@@ -49,7 +49,6 @@ internal object NavShell {
     @Volatile var scopeStatus: Int? = null
     /** More rows than the two sessions, by view, as [row] spells them; the account's folders and tags; a read of the workspaces that fails. */
     @Volatile var extra: Map<String, List<String>> = emptyMap()
-    @Volatile var scheduled: Map<String, List<String>> = emptyMap()
     @Volatile var scheduleHistory = false
     @Volatile var folders = "[]"
     /** The folder each of the fixture's own sessions is filed in, on its row and its detail alike. */
@@ -71,7 +70,7 @@ internal object NavShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state
         // and post its toast here.
         holdDelete = null; holdOpen = null; holdDeletes.clear()
-        holdScope = null; scopeStatus = null; extra = emptyMap(); scheduled = emptyMap(); scheduleHistory = false
+        holdScope = null; scopeStatus = null; extra = emptyMap(); scheduleHistory = false
         folders = "[]"; filedIn = emptyMap(); tags = "[]"; failWorkspaces = null; routes = null
     }
 
@@ -147,11 +146,6 @@ internal object NavShell {
                 "state":"CHANGED","sessionId":"$RUN","summary":"Found a change."}]}""")
             path == "schedules/drafts" && scheduleHistory -> ok("""{"drafts":[]}""")
             path == "sessions/search" -> ok("""{"q":"Review","contentSearched":true,"total":1,"hits":[{"id":"$SESSION","title":"Found by search","status":"RUNNING"}]}""")
-            path == "sessions" && ("scheduled" to "1") in api.query -> {
-                val query = api.query.toMap()
-                val rows = scheduled[query["view"]].orEmpty().takeIf { ObjectId.same(query["workspaceId"], ALPHA) }.orEmpty()
-                ok(rows.joinToString(",", "[", "]"))
-            }
             path == "sessions" -> {
                 val name = api.query.firstOrNull { it.first == "view" }?.second ?: "open"
                 val answer = view(name)

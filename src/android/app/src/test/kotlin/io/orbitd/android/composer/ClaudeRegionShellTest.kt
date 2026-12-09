@@ -145,8 +145,9 @@ class ClaudeRegionShellTest : ComposerShellTest() {
     @Test fun theProviderMenuMarksAnthropicCredentialsAndNamesNoFix() {
         held(); openHeld()
         openModelMenu()
+        openProviderSubmenu()
         await { shows("Personal Max — Region not supported") }
-        val lines = dialogLines()
+        val lines = menuLines()
         assertTrue(lines.toString(), "Work — Region not supported" in lines)
         assertTrue(lines.toString(), "DeepSeek" in lines && "Local vLLM" in lines)
         assertTrue("the sign-in is on HPC, signed in or not", "On HPC" in lines)
@@ -173,6 +174,7 @@ class ClaudeRegionShellTest : ComposerShellTest() {
         assertFalse(has(hasTestTag("session-run-start:line:1"), unmerged = true))
         assertFalse("only where the runner checks at all", has(press("CHECK_AGAIN")))
         openModelMenu()
+        openProviderSubmenu()
         await { shows("Personal Max") }
         assertFalse(has(hasText("Region not supported", substring = true)))
     }

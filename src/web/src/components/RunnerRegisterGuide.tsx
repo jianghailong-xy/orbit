@@ -9,7 +9,7 @@ import { encodeId } from '../lib/idCodec';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useManagedRunner } from '../lib/managedRunner';
 import { REGISTER_NEXT, REGISTER_NEXT_IN_SETTINGS, START_A_SESSION } from '../lib/machineSetupCopy';
-import { RUNNER_WINDOWS_NOTE } from '../lib/runnerCopy';
+import { RUNNER_WINDOWS_NOTE, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import {
   ADD_RUNNER_LEAD,
@@ -91,7 +91,7 @@ function buildInstallCommands(origin: string): Record<OS, string> {
   return {
     macOS: `curl -fsSL ${origin}/install.sh | bash`,
     Linux: `curl -fsSL ${origin}/install.sh | bash`,
-    Windows: `curl -fsSL ${origin}/install.sh | bash`, // run inside WSL; RUNNER_WINDOWS_NOTE says so
+    Windows: runnerInstallCommandWindows(origin),
   };
 }
 

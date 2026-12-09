@@ -54,6 +54,7 @@ import java.time.Instant
  *  are the shared [SessionSandbox] port's, identical with the web and the Apple clients. */
 internal object SandboxesCopy {
     const val STOP = "Stop"
+    const val STOP_WAITING = "Stop waiting"
     const val CANCEL = "Cancel"
     const val STOP_TITLE = "Stop this sandbox?"
     const val STOP_BODY = "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
@@ -73,11 +74,18 @@ internal object SandboxesCopy {
  * any runs (owner decision 2026-12-04: no ✕, stop or dash mark otherwise). Opened it lists them running first, then
  * stopped and failed, then deleted, each newest first; the only action is Stop on a running one, behind its question
  * (owner ruling 2026-12-04: no Delete here — a stopped sandbox is deleted by itself 30 days after its last stop, and
- * Settings keeps Delete), and a deleted row is muted with no actions. It reads again every 3 s while any sandbox is
- * between states, else every 30 s, and right after a Stop.
+ * Settings keeps Delete), and a deleted row is muted with no actions. A queued one (§16.8) says it waits for room, with
+ * its place and since when, and has Stop waiting in Stop's place: the same stop. It reads again every 3 s while any
+ * sandbox is between states, else every 30 s, and right after a Stop.
  */
 @Composable
-internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean = false, clock: () -> Instant = { Instant.now() }) {
+internal fun SandboxesTray(
+    door: SandboxDoor,
+    sessionId: String,
+    folded: Boolean = false,
+    clock: () -> Instant = { Instant.now() },
+    onRows: (List<SessionSandbox>) -> Unit = {},
+) {
     var rows by remember(sessionId) { mutableStateOf<List<SessionSandbox>>(emptyList()) }
     var off by remember(sessionId) { mutableStateOf(false) }
     var tick by remember(sessionId) { mutableIntStateOf(0) }
@@ -86,8 +94,9 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
         while (true) {
             try {
                 val list = door.list()
-                if (list == null) { off = true; return@LaunchedEffect }
+                if (list == null) { off = true; onRows(emptyList()); return@LaunchedEffect }
                 rows = SessionSandbox.ordered(list.map(SessionSandbox::of), sessionId)
+                onRows(rows)
                 now = clock()
             } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {}
             delay(if (rows.any { it.transitioning }) 3_000L else 30_000L)
@@ -116,6 +125,17 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
     // The rule names a running sandbox whenever one runs (web: rotate mode, or the one name wearing the running mark).
     val anyRunning = row.name is BackgroundRow.Name.Rotate || item.mark == BackgroundRow.Mark.RUNNING
     var stopping by remember { mutableStateOf<SessionSandbox?>(null) }
+    // Stop waiting is the same stop with nothing running to ask about.
+    val scope = rememberCoroutineScope()
+    val stopWaiting: (SessionSandbox) -> Unit = { sandbox ->
+        scope.launch {
+            try {
+                door.stop(sandbox.id)
+                tick++
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { OrbitToasts.show(SandboxesCopy.refusal(error), tone = ToastTone.ERROR) }
+        }
+    }
     stopping?.let { sandbox -> StopQuestion(sandbox, door, refresh = { tick++ }) { stopping = null } }
     val shape = RoundedCornerShape(8.dp)
     val accent = MaterialTheme.colorScheme.primary
@@ -127,7 +147,7 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("sandboxes-tray:list")) {
                 rows.forEachIndexed { index, sandbox ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    SandboxRow(sandbox, now) { stopping = sandbox }
+                    SandboxRow(sandbox, now, stop = { stopping = sandbox }, stopWaiting = { stopWaiting(sandbox) })
                 }
             }
         } else {
@@ -153,11 +173,12 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
     }
 }
 
-/** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one and nothing else
+/** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one, Stop waiting on a
+ * queued one and nothing else
  * (owner ruling 2026-12-04: no Delete here); under the head the image's short name and digest (when the purpose heads
  * it), its disk and the time left or how long it is kept. */
 @Composable
-private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit) {
+private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val facts = listOfNotNull(
         if (sandbox.purposeLine != null) sandbox.imageLine else null,
@@ -174,8 +195,14 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit) 
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop")) {
                 Text(SandboxesCopy.STOP, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
+            if (sandbox.state == "QUEUED") TextButton(onClick = stopWaiting,
+                Modifier.testTag("sandbox-row:${sandbox.id}:stop-waiting")) {
+                Text(SandboxesCopy.STOP_WAITING, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
-        Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // A queued one's place and time are the point of its line: it may take a second one.
+        Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary,
+            maxLines = if (sandbox.state == "QUEUED") 2 else 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

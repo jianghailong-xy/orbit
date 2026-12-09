@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/coder/websocket"
 
@@ -98,6 +100,13 @@ func streamIntoSandbox(ctx context.Context, c *sandboxExecClient, dir string, wr
 	select {
 	case err := <-sent:
 		if err != nil {
+			if copyConnDead(err) {
+				// The read side's error says more: the close's code and reason.
+				if rerr := <-end; rerr != nil {
+					return rerr
+				}
+				return lostCopyConnection(err)
+			}
 			return fmt.Errorf("the copy into the sandbox failed: %w", err)
 		}
 		return <-end
@@ -107,6 +116,46 @@ func streamIntoSandbox(ctx context.Context, c *sandboxExecClient, dir string, wr
 		}
 		return err
 	}
+}
+
+// copyConnectionLost is a copy that ended because its connection dropped before the sandbox answered the copy's
+// exit: transient (a deploy's apiserver handover closes 1012, a gateway reload), so the seed starts the copy
+// over. A refusal or a non-zero exit in the sandbox is a different error and is never retried.
+type copyConnectionLost struct{ why error }
+
+func (e *copyConnectionLost) Error() string { return e.why.Error() }
+func (e *copyConnectionLost) Unwrap() error { return e.why }
+
+// lostCopyConnection words a dropped copy connection for a person, keeping what the close said: a deploy's
+// apiserver handover closes 1012 ("The apiserver is stopping: reattach"), which reads "the server restarted".
+// A cancelled context is not a lost connection.
+func lostCopyConnection(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	var cerr websocket.CloseError
+	if errors.As(err, &cerr) {
+		reason := strings.TrimSpace(cerr.Reason)
+		if cerr.Code == websocket.StatusServiceRestart {
+			if reason == "" {
+				reason = "the apiserver is stopping"
+			}
+			return &copyConnectionLost{fmt.Errorf("the server restarted during the copy (close %d: %s)", cerr.Code, reason)}
+		}
+		if reason != "" {
+			return &copyConnectionLost{fmt.Errorf("the connection to the sandbox closed during the copy (close %d: %s)", cerr.Code, reason)}
+		}
+		return &copyConnectionLost{fmt.Errorf("the connection to the sandbox closed during the copy (close %d)", cerr.Code)}
+	}
+	return &copyConnectionLost{fmt.Errorf("connection to the sandbox lost during the copy: %w", err)}
+}
+
+// copyConnDead is whether a write's failure is the connection having dropped rather than the tar itself
+// (a file that changed as it was read is the copy's own failure and is not retried).
+func copyConnDead(err error) bool {
+	var cerr websocket.CloseError
+	return errors.As(err, &cerr) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
 }
 
 // sandboxMessageWriter writes stdin messages of at most 1 MiB.
@@ -134,7 +183,7 @@ func readCopyEnd(ctx context.Context, conn *websocket.Conn, errW io.Writer, out 
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			return errors.New("connection to the sandbox lost during the copy")
+			return lostCopyConnection(err)
 		}
 		if len(data) == 0 {
 			continue

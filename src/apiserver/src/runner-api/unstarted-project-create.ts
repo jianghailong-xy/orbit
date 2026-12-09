@@ -10,9 +10,9 @@ import type { PrismaService } from '../prisma/prisma.service';
  * plan it asks the owner to start — and nothing in a project runs before its owner starts it, so a
  * card per create would ask the same question twice, the first time without the plan around it.
  *
- * And since 2026-10-08, in a project whose Automatic is on: Automatic is the owner's standing answer
- * that the coordinator decides for them, and what work the project needs next is one of those
- * decisions. A card per create stopped the coordinator's turn on a question the owner had already
+ * And since 2026-10-08, in a started project: Automatic is the owner's standing answer that the
+ * coordinator decides for them, and what work the project needs next is one of those decisions.
+ * Every project is Automatic since 2026-12-04 (docs/all-projects-automatic-design.md §2.5 item 5). A card per create stopped the coordinator's turn on a question the owner had already
  * answered. A pause does not change it: a pause holds what starts, not what is filed. That answer
  * covers a coordinator that may start work in Auto. When Auto is wider than its running mode,
  * the card goes to a person.
@@ -25,7 +25,7 @@ import type { PrismaService } from '../prisma/prisma.service';
  * All three facts, or it is asked as before:
  *   - the card is a task create — `orbit_task_create` or `orbit_task_batch`;
  *   - every item NAMES the same project, and that project is OPEN and either not started or
- *     Automatic with a coordinator allowed to start work in Auto. An item that names no
+ *     started with a coordinator allowed to start work in Auto. An item that names no
  *     project is asked even from a coordinator: which project an unnamed create lands in is the
  *     write's own derivation (`project-scope-admission.ts`), and this door does not re-run it;
  *   - the session asking is that project's coordinator.
@@ -52,14 +52,12 @@ export async function coordinatorCreateAllowedBy(
       },
       select: {
         startedAt: true,
-        coordinatorEnabled: true,
         coordinatorSession: { select: { permissionMode: true, actualPermissionMode: true, engine: true } },
         owner: { select: { preferences: true } },
       },
     });
     if (!project) return null;
     if (project.startedAt === null) return START_CARD_REVIEWS_MESSAGE;
-    if (!project.coordinatorEnabled) return null;
     const starter = {
       // R3: the mode the coordinator is actually running in.
       mode: project.coordinatorSession

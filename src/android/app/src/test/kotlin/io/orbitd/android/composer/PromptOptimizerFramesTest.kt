@@ -65,9 +65,9 @@ class PromptOptimizerFramesTest : ComposerShellTest() {
         gate.complete(Unit)
         await { has(hasTestTag("composer-optimization-card")) }
         PromptOptimizerFrames.shot(compose, "4-suggestion", sheet = true)
-        // The card opens on the gloss (D2); the toggle shows the prompt in the agent's language.
+        // The sheet opens on the gloss (D2); Show expands the prompt in the agent's language beneath it.
         compose.onNodeWithTag("composer-optimization-gloss").performClick()
-        await { has(hasTestTag("composer-optimization-text") and hasText("After signing in", substring = true)) }
+        await { has(hasTestTag("composer-optimization-prompt") and hasText("After signing in", substring = true)) }
         PromptOptimizerFrames.shot(compose, "4b-prompt", sheet = true)
         compose.onNodeWithTag("composer-optimization-use").performClick()
         await { has(hasTestTag("composer-optimization-undo-toast")) }
@@ -75,6 +75,23 @@ class PromptOptimizerFramesTest : ComposerShellTest() {
         compose.onNodeWithTag("composer-optimization-undo").performClick()
         await { !has(hasTestTag("composer-optimization-undo-toast")) }
         PromptOptimizerFrames.shot(compose, "5b-undone")
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun frame4Dark() {
+        PromptOptimizerFixture.install()
+        signIn(); openSession()
+        compose.onNodeWithTag("composer-input").performTextInput(PromptOptimizerFixture.DRAFT)
+        await { has(button) }
+        compose.onNode(button).performClick()
+        await { has(hasTestTag("composer-optimization-card")) }
+        PromptOptimizerFrames.shot(compose, "4-suggestion-dark", sheet = true)
+        compose.onNodeWithTag("composer-optimization-gloss").performClick()
+        await { has(hasTestTag("composer-optimization-prompt") and hasText("After signing in", substring = true)) }
+        PromptOptimizerFrames.shot(compose, "4b-prompt-dark", sheet = true)
+        compose.onNodeWithTag("composer-optimization-use").performClick()
+        await { has(hasTestTag("composer-optimization-undo-toast")) }
+        PromptOptimizerFrames.shot(compose, "5-after-use-dark")
     }
 
     @Test fun frame6() {

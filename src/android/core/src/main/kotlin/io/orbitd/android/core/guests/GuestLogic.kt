@@ -9,7 +9,10 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 // The guest view's and Shared with me's words and states, OrbitKit's GuestSession.swift and the web's
 // (src/web/src/components/SharedWithMe.tsx, src/web/src/pages/GuestSessionPage.tsx), in the web's words.
@@ -243,4 +246,23 @@ object SharedWithMe {
             else -> "${minutes / (24 * 60)}d"
         }
     }
+}
+
+/** The guest's own held messages as the guest view draws them (board docs/mocks/guest-held-message, frames 5–6; OrbitKit
+ * `GuestHeldTurns`): a message held for its translation (TRANSLATING / FAILED) stays in the conversation under the words the guest
+ * wrote, wearing the owner's own chip or failure line with Retry, Send as written and Cancel. A queued-to-run one is left to the
+ * send's own drawing, which shows it with its queue line. */
+object GuestHeldTurns {
+    /** The held ones, oldest first as the door lists them. */
+    fun held(turns: List<GuestOwnTurn>): List<GuestOwnTurn> = turns.filter { it.held }
+
+    /** A held turn as the `user` event its bubble is drawn from: the guest's own words, headed as the reader's, at [seq]. */
+    fun event(turn: GuestOwnTurn, seq: Long) = RunEvent(type = "user", seq = seq, turnId = turn.turnId, ts = turn.createdAt.ifEmpty { null },
+        payload = buildJsonObject {
+            put("text", turn.content)
+            putJsonObject("externalSender") { put("source", GuestTranscript.READER_SOURCE) }
+        })
+
+    /** The words Cancel takes back into the composer: what the guest wrote, never a translation. */
+    fun cancelWords(turn: GuestOwnTurn): String = turn.translation?.original?.takeIf { it.isNotEmpty() } ?: turn.content
 }

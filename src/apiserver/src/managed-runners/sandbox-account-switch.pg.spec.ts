@@ -103,7 +103,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     const runner = await db.runner.findUniqueOrThrow({ where: { id: session.assignedRunnerId! } });
     return { sessionId, runner, caller: { accountId, runnerId: runner.id, sessionHeader: sessionId } satisfies SandboxCaller };
   };
-  const purposeful: SandboxCreateDto = { purpose: 'Run the apiserver pg specs', image: 'postgres:17', diskGiB: 1 };
+  const purposeful: SandboxCreateDto = { purpose: 'Run the apiserver pg specs', image: 'postgres:17' };
   const history = async (id: string) =>
     (await db.managedSandboxEvent.findMany({ where: { sandboxId: id }, orderBy: [{ at: 'asc' }, { id: 'asc' }] })).map((event) => [event.kind, event.stopReason]);
   const sandboxesOf = (accountId: string) => db.managedSandbox.count({ where: { accountId } });
@@ -143,7 +143,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     await w.lifecycle.stop(accountId, earlier.id, 'AGENT');
     const stoppedEarlier = await w.drive(earlier.id, 'STOPPED');
     const live = await w.running(accountId, sessionId);
-    const onItsWay = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const onItsWay = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17' });
     const strangers = await w.running(stranger, null);
     w.later(30 * MINUTE);
 
@@ -191,7 +191,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
       assert.deepEqual(create.settings, [{ key: 'sandboxesEnabled', title: 'Sandboxes', path: '/settings/sandboxes', link: 'orbit-settings:sandboxesEnabled' }], door);
       await refused(control.wake(who, live.id, {}), 403, SANDBOXES_TURNED_OFF);
     }
-    await refused(w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, diskGiB: 1 }), 403, SANDBOXES_TURNED_OFF);
+    await refused(w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null }), 403, SANDBOXES_TURNED_OFF);
     await refused(w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null }), 403, SANDBOXES_TURNED_OFF);
     assert.equal(await sandboxesOf(accountId), before, 'a refused create writes no row');
     const still = await w.row(live.id);

@@ -944,6 +944,12 @@ func renderAgentToolsWorkflows() string {
 			fmt.Fprintf(&b, "| %d%s | %s | %s | %s | %s |\n", i+1, optional, mcp, cli, op.Approval, escapeTable(step.Why))
 		}
 		fmt.Fprintf(&b, "\n**Done when:** %s\n\n", topic.Done)
+		if topic.ID == "sandbox" {
+			b.WriteString("#### Worktree mounts\n\n")
+			for _, paragraph := range worktreeMountGuide {
+				fmt.Fprintf(&b, "%s\n\n", paragraph)
+			}
+		}
 	}
 	return b.String()
 }

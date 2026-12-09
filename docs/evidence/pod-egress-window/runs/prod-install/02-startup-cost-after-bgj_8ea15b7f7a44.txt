@@ -1,0 +1,31 @@
+== after 2026-12-05T23:56:00Z gate unit: active
+== 1. runner Pods now in orbit-cloud (created -> Ready, created -> first runner link connection)
+mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a created 2026-12-05T23:35:40Z ready_s 7 link_connected_s 21
+mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b created 2026-12-05T23:35:46Z ready_s 7 link_connected_s 8
+mr-01a20751-3d80-7539-abd5-7fbdb46d425f created 2026-12-05T02:36:58Z ready_s 5 link_connected_s 7
+mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 created 2026-12-05T23:35:52Z ready_s 11 link_connected_s 13
+== 2. runner image (10.66.0.3:30500/orbit-cloud-runner@sha256:d04f4fdb0aca8d3e9bf604b8e26de04bd0a43f55f5870018ba10d59341b77c41), glibc resolver, N=10
+glibc 1 phase=Succeeded created->started_s=1 DNS 5.01 ok RGW 5.12 ok
+glibc 2 phase=Succeeded created->started_s=0 DNS 5.01 ok RGW 5.03 ok
+glibc 3 phase=Succeeded created->started_s=0 DNS 5.00 ok RGW 5.01 ok
+glibc 4 phase=Succeeded created->started_s=1 DNS 5.01 ok RGW 5.02 ok
+glibc 5 phase=Succeeded created->started_s=0 DNS 5.01 ok RGW 5.04 ok
+glibc 6 phase=Succeeded created->started_s=1 DNS 5.01 ok RGW 5.02 ok
+glibc 7 phase=Succeeded created->started_s=0 DNS 5.01 ok RGW 5.01 ok
+glibc 8 phase=Succeeded created->started_s=1 DNS 5.01 ok RGW 5.01 ok
+glibc 9 phase=Succeeded created->started_s=1 DNS 5.01 ok RGW 5.01 ok
+glibc 10 phase=Succeeded created->started_s=0 DNS 5.06 ok RGW 5.07 ok
+glibc: N=10, DNS ok 10; first DNS lookup s: min 5.00 median 5.01 max 5.06; first RGW :7480 connect s: min 5.01 median 5.02 max 5.12
+== 3. musl probe image, N=10
+musl 1 phase=Succeeded created->started_s=0 DNS 2.51 ok RGW 2.52 ok
+musl 2 phase=Succeeded created->started_s=1 DNS 2.50 ok RGW 2.50 ok
+musl 3 phase=Succeeded created->started_s=1 DNS 3.06 ok RGW 3.07 ok
+musl 4 phase=Succeeded created->started_s=1 DNS 2.50 ok RGW 2.58 ok
+musl 5 phase=Succeeded created->started_s=1 DNS 2.51 ok RGW 2.51 ok
+musl 6 phase=Succeeded created->started_s=0 DNS 2.50 ok RGW 2.58 ok
+musl 7 phase=Succeeded created->started_s=0 DNS 2.50 ok RGW 2.51 ok
+musl 8 phase=Succeeded created->started_s=1 DNS 2.51 ok RGW 2.51 ok
+musl 9 phase=Succeeded created->started_s=1 DNS 2.51 ok RGW 2.51 ok
+musl 10 phase=Succeeded created->started_s=1 DNS 2.51 ok RGW 2.53 ok
+musl: N=10, DNS ok 10; first DNS lookup s: min 2.50 median 2.51 max 3.06; first RGW :7480 connect s: min 2.50 median 2.51 max 3.07
+probe Pods left: 0

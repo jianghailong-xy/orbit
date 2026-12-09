@@ -18,7 +18,7 @@ enum ApprovalReviewTarget: Identifiable {
 }
 
 private struct OpenApprovalReviewKey: EnvironmentKey {
-    static let defaultValue: (ApprovalReviewTarget) -> Void = { _ in }
+    static let defaultValue = EquatableAction<ApprovalReviewTarget>(id: "default") { _ in }
 }
 
 private struct ApprovalReviewTargetKey: EnvironmentKey {
@@ -50,7 +50,7 @@ private struct ReviewRecordKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var openApprovalReview: (ApprovalReviewTarget) -> Void {
+    var openApprovalReview: EquatableAction<ApprovalReviewTarget> {
         get { self[OpenApprovalReviewKey.self] }
         set { self[OpenApprovalReviewKey.self] = newValue }
     }
@@ -335,7 +335,7 @@ struct ApprovalReviewSheet: View {
             .environment(\.inApprovalReview, true)
             .environment(\.dismissApprovalReview, { dismiss() })
             // Over this sheet rather than the console's: a view presents one sheet at a time.
-            .environment(\.openEvidenceFiles, { evidenceFiles = $0 })
+            .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { evidenceFiles = $0 })
             .sheet(item: $evidenceFiles) { target in
                 EvidenceFilesPage(console: console, target: target)
             }

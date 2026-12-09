@@ -92,6 +92,10 @@ import {
  * the event it already holds. The window bounds the scan behind the cursor; a translation lands
  * within seconds of its reply, so it is never far behind.
  */
+/** The view a listing or placement read names: Open when it names none, or null for one it cannot list. */
+const listingLifecycle = (view: string | undefined): 'open' | 'completed' | 'all' | null =>
+  view === undefined || view === 'open' ? 'open' : view === 'completed' || view === 'all' ? view : null;
+
 const SSE_TRANSLATION_WINDOW = 500;
 const SSE_TRANSLATION_RESEND = 10;
 
@@ -223,7 +227,7 @@ export class SessionsController {
     // Keep accepting the removed `system` scope for installed older clients. The service
     // answers it with an empty list rather than accidentally falling through to Open.
     @Query('view')
-    view?: 'open' | 'completed' | 'trash' | 'active' | 'archived' | 'deleted' | 'system',
+    view?: 'open' | 'completed' | 'all' | 'trash' | 'active' | 'archived' | 'deleted' | 'system',
     // Page size. Omitted (every native client) means the whole list, as before.
     @Query('limit') limit?: string,
     @Query('projectId', PublicIdPipe) projectId?: string,
@@ -325,8 +329,8 @@ export class SessionsController {
     @Headers('if-none-match') ifNoneMatch?: string,
     @Res({ passthrough: true }) res?: Response,
   ) {
-    const lifecycle = view === undefined || view === 'open' ? 'open' : view === 'completed' ? 'completed' : null;
-    if (!lifecycle) throw new BadRequestException('view must be open or completed');
+    const lifecycle = listingLifecycle(view);
+    if (!lifecycle) throw new BadRequestException('view must be open, completed or all');
     const parts = (projectIdsParam ?? '').split(',').map((part) => part.trim()).filter(Boolean);
     if (parts.length > SessionsController.PLACEMENT_MAX_PROJECTS) {
       throw new BadRequestException(`at most ${SessionsController.PLACEMENT_MAX_PROJECTS} projectIds`);
@@ -375,8 +379,8 @@ export class SessionsController {
     @Res({ passthrough: true }) res?: Response,
   ) {
     if (!workspaceId) throw new BadRequestException('workspaceId is required');
-    const lifecycle = view === undefined || view === 'open' ? 'open' : view === 'completed' ? 'completed' : null;
-    if (!lifecycle) throw new BadRequestException('view must be open or completed');
+    const lifecycle = listingLifecycle(view);
+    if (!lifecycle) throw new BadRequestException('view must be open, completed or all');
     const parsed = limitParam === undefined ? SessionsController.LISTING_PAGE : Number(limitParam);
     if (!Number.isInteger(parsed) || parsed < 1) throw new BadRequestException('limit must be a positive whole number');
     const limit = Math.min(parsed, SessionsController.LISTING_MAX_PAGE);

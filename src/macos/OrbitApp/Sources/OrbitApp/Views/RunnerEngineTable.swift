@@ -55,13 +55,14 @@ struct RunnerEngineTableRow: View {
                         .fixedSize()
                         .disabled(offline)
                 }
-                Menu {
-                    if let open { Button("Open engine page") { open() } }
-                } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(OrbitTokens.Palette.text3)
+                OrbitMenu(align: .trailing, minWidth: 180) {
+                    if let open {
+                        OrbitMenuAction("Open engine page", systemImage: "arrow.up.right", action: open)
+                    }
+                } label: { isOpen in
+                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 8,
+                                       foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
                 .disabled(open == nil)
             }

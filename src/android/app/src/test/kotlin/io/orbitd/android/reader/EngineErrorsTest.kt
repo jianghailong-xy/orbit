@@ -93,7 +93,10 @@ class EngineErrorsTest {
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)"))
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your weekly limit · resets 1pm (UTC)"))
         assertTrue(EngineErrors.isUsageLimitErrorText("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage"))
+        assertTrue(EngineErrors.isUsageLimitErrorText("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."))
+        assertTrue(EngineErrors.isUsageLimitErrorText("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"))
         assertFalse(EngineErrors.isUsageLimitErrorText("I checked the logs and the run failed because the account had hit your usage limit yesterday."))
+        assertFalse(EngineErrors.isUsageLimitErrorText("The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /** Antigravity losing the connection to Google before the model answered is retried; Google's own refusal, with a status, is not. */

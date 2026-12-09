@@ -84,11 +84,12 @@ export function answerListing(
 ): SessionListingPage {
   const q = new URL(path, 'http://test').searchParams;
   const workspaceId = q.get('workspaceId');
-  const view = q.get('view') === 'completed' ? 'completed' : 'open';
+  const asked = q.get('view');
+  const view = asked === 'completed' || asked === 'all' ? asked : 'open';
   const folderId = q.get('folderId') || null;
   const limit = Number(q.get('limit') || 40);
   const after = q.get('after');
-  const inScope = rows.filter((row) => workspaceOf(row) === workspaceId && lifecycleOf(row) === view &&
+  const inScope = rows.filter((row) => workspaceOf(row) === workspaceId && (view === 'all' ? lifecycleOf(row) !== 'trash' : lifecycleOf(row) === view) &&
     row.runSource !== 'SCHEDULE' && row.runSource !== 'SCHEDULE_CHANGE');
   const byId = new Map(rows.map((row) => [uuid(row.id)!, row]));
   const coordinators = new Map<string, unknown>();

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma, TaskStatus } from '@prisma/client';
 import {
   uuidToBase62,
@@ -6,14 +6,12 @@ import {
   type IntegrationCheckResult,
   type IntegrationJobGeneration,
   type IntegrationJobState,
-  type LandingCheckSetBy,
   type ProjectBranchCandidates,
   type ProjectIntegrationRead,
   type ProjectIntegrationSettings as SharedProjectIntegrationSettings,
   type ProjectIntegrationView as SharedProjectIntegrationView,
   type ProjectLastMainBranch,
   type ProjectListIntegration,
-  type ProjectStartRecord,
   type ProjectIntegrationInFlight,
   type ProjectIntegrationJob,
   type ProjectIntegrationCheck,
@@ -32,13 +30,6 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { baselineHoldSql } from './baseline-hold';
 import { lineSyncHoldSql } from './line-sync-hold';
-import {
-  landingCheckValueOf,
-  recordSettingChange,
-  requiredChangeReason,
-  sameSettingValue,
-  type LandingCheckValue,
-} from './project-setting-change';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
 import {
@@ -67,7 +58,11 @@ import {
   type RunnerWait,
   readProjectLandTaskViews,
 } from './project-task-integration';
-import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
+import {
+  IN_FLIGHT_CANDIDATE_STATES_SQL,
+  IN_FLIGHT_JOB_STATES,
+  IN_FLIGHT_JOB_STATES_SQL,
+} from './in-flight-job-states';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -201,14 +196,6 @@ const LINE_COLUMNS = {
   integrationRef: true,
   integrationRefSource: true,
   integrationStartedAt: true,
-  landingCheckCommand: true,
-  landingCheckTimeoutSeconds: true,
-  landingCheckNone: true,
-  landingCheckSetBy: true,
-  landingCheckSetBySessionId: true,
-  landingCheckSetAt: true,
-  mergeCheckCommand: true,
-  mergeCheckTimeoutSeconds: true,
   deliveryMode: true,
   deliveryModeChosenAt: true,
 } satisfies Prisma.ProjectCodebaseSelect;
@@ -281,18 +268,23 @@ export async function readProjectListBindings(
   // so the two rows cannot state one job differently. The title travels with it: `task_id` is a
   // history reference with no foreign key (0423), so a job still in flight may name a task that was
   // deleted under it — and its line then says "a landing" rather than refusing to be drawn.
-  const inFlight = await readInFlightJobsForProjects(prisma, rows.map((row) => row.projectId));
+  const boundProjectIds = rows.map((row) => row.projectId);
+  const { jobs: inFlight, uncoveredCandidates: activeCandidates } =
+    await readInFlightJobsForProjects(prisma, boundProjectIds);
   const bindings = new Map<string, ProjectListBinding>();
   for (const row of rows) {
     const binding: ProjectListBinding = { integration: null, mainBranch: branchName(row.upstreamRef) };
     bindings.set(row.projectId, binding);
-    const line = decidedLine(row);
+    const extraCandidates = activeCandidates.get(row.projectId) ?? 0;
+    const line = decidedLine(row) ?? (extraCandidates > 0
+      ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
+      : null);
     if (!line) continue;
     const lead = inFlight.get(row.projectId)?.[0];
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs,
+      activeJobCount: row._count.integrationJobs + extraCandidates,
       ...(lead ? { inFlight: inFlightOf(lead) } : {}),
     };
   }
@@ -364,20 +356,18 @@ export function projectIntegrationView(
     source: row && line ? (row.integrationRefSource as IntegrationRefSource) : null,
     locked: !!row?.integrationStartedAt,
     startedAt: row?.integrationStartedAt ?? null,
-    landingCheckCommand: row?.landingCheckCommand ?? null,
-    landingCheckTimeoutSeconds: row?.landingCheckTimeoutSeconds ?? null,
-    landingCheckCommandAbsentReason: row?.landingCheckNone
-      ? 'NONE'
-      : row?.landingCheckCommand == null ? 'FALLS_BACK_TO_MERGE_CHECK' : null,
+    landingCheckCommand: null,
+    landingCheckTimeoutSeconds: null,
+    landingCheckCommandAbsentReason: null,
     landingCheck: {
-      command: row?.landingCheckNone ? 'NONE' : row?.landingCheckCommand ?? null,
-      setBy: (row?.landingCheckSetBy ?? null) as LandingCheckSetBy | null,
-      setBySessionId: row?.landingCheckSetBySessionId ?? null,
-      setAt: row?.landingCheckSetAt ?? null,
+      command: null,
+      setBy: null,
+      setBySessionId: null,
+      setAt: null,
     },
-    mergeCheckCommand: row?.mergeCheckCommand ?? null,
-    mergeCheckCommandAbsentReason: row?.mergeCheckCommand ? null : 'NOT_CONFIGURED',
-    mergeCheckTimeoutSeconds: row?.mergeCheckTimeoutSeconds ?? null,
+    mergeCheckCommand: null,
+    mergeCheckCommandAbsentReason: 'NOT_CONFIGURED',
+    mergeCheckTimeoutSeconds: null,
     escalationSeconds,
     // The column's default when there is no row: the mode a binding starts with (§10.4).
     deliveryMode: (row?.deliveryMode ?? 'PLATFORM') as DeliveryMode,
@@ -440,7 +430,9 @@ export async function readProjectIntegrationView(
      LIMIT 1`);
   // The Landings window's jobs: an observation is not an integration attempt (§10.6, A-Q23), so it is
   // left out here and on the project list, while the line's own queue still holds it.
-  const jobs = (await readInFlightJobsForProjects(prisma, [projectId])).get(projectId) ?? [];
+  const inFlightWork = await readInFlightJobsForProjects(prisma, [projectId]);
+  const jobs = inFlightWork.jobs.get(projectId) ?? [];
+  const uncoveredCandidates = inFlightWork.uncoveredCandidates.get(projectId) ?? 0;
   // Each current LAND_TASK through the task read model, so this page and the task's own describe
   // one landing in the same words (§2.7a).
   const landTasks = await readProjectLandTaskViews(prisma, projectId);
@@ -456,7 +448,7 @@ export async function readProjectIntegrationView(
     commitsAheadOfUpstreamAbsentReason: ahead === null ? 'NO_LANDING_YET' : null,
     lastUpstreamSyncAt: synced?.at ?? null,
     lastUpstreamSyncAbsentReason: synced ? null : 'NEVER_SYNCED',
-    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length,
+    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length + uncoveredCandidates,
     queuedCount: jobs.filter((job) => job.state === 'QUEUED').length,
     mergeCheckOnTip: lastLandingCheck(newest?.checks),
     landTasks,
@@ -894,9 +886,6 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
       progressProtocol: row.progressProtocol,
       pushReportedGeneration: row.pushReportedGeneration,
       claimGeneration: row.claimGeneration,
-      landingCheckCommand: row.landingCheckCommand ?? null,
-      landingCheckNone: row.landingCheckNone ?? false,
-      mergeCheckCommand: row.mergeCheckCommand,
     }) === null,
     skipCheck: row.skipMergeCheck ? 'SKIPPED' : row.stoppingToSkip ? 'STOPPING' : null,
   };
@@ -1038,11 +1027,20 @@ async function readInFlightJobsForProjects(
    *  attempt (§10.6, A-Q23), so the Landings window and the project list leave it out; the queue's own
    *  readers — its timeouts (J-T9), its doors and the integration line's queue — read every job. */
   observations: 'INCLUDE' | 'EXCLUDE' = 'EXCLUDE',
-): Promise<Map<string, ProjectIntegrationJob<Date>[]>> {
-  if (projectIds.length === 0) return new Map();
+): Promise<{
+  jobs: Map<string, ProjectIntegrationJob<Date>[]>;
+  uncoveredCandidates: Map<string, number>;
+}> {
+  if (projectIds.length === 0) return { jobs: new Map(), uncoveredCandidates: new Map() };
   const ids = Prisma.join(projectIds.map((id) => Prisma.sql`${id}::uuid`));
-  const rows = await prisma.$queryRaw<InFlightJobRow[]>(Prisma.sql`
-    SELECT j."project_id" AS "projectId", j."owner_id" AS "ownerId",
+  type InFlightWorkRow = Omit<InFlightJobRow, 'id' | 'projectId'> & {
+    id: string | null;
+    projectId: string;
+    uncoveredCandidateCount?: number | null;
+  };
+  const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
+    WITH in_flight_jobs AS (
+    SELECT j."project_id" AS "jobProjectId", j."owner_id" AS "ownerId",
            j."id", j."state", j."kind", j."phase", j."generation",
            j."task_id" AS "taskId", t."title" AS "taskTitle",
            j."promotion_id" AS "promotionId",
@@ -1063,11 +1061,6 @@ async function readInFlightJobsForProjects(
            st."acceptance_command" AS "acceptanceCommand",
            st."acceptance_expected_exit_code" AS "acceptanceExpectedExitCode",
            st."acceptance_timeout_seconds" AS "acceptanceTimeoutSeconds",
-           cb."landing_check_command" AS "landingCheckCommand",
-           cb."landing_check_timeout_seconds" AS "landingCheckTimeoutSeconds",
-           cb."landing_check_none" AS "landingCheckNone",
-           cb."merge_check_command" AS "mergeCheckCommand",
-           cb."merge_check_timeout_seconds" AS "mergeCheckTimeoutSeconds",
            j."skip_merge_check" AS "skipMergeCheck",
            j."push_reported_generation" AS "pushReportedGeneration",
            (j."cancel_requested_at" IS NOT NULL AND EXISTS (
@@ -1203,20 +1196,47 @@ async function readInFlightJobsForProjects(
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
        ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
-     ORDER BY j."project_id" ASC,
+    ),
+    uncovered_candidates AS (
+      SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
+        FROM "project_landing_candidate" plc
+       WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
+         AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}
+         AND NOT EXISTS (
+           SELECT 1 FROM "project_integration_job" j
+            WHERE j."landing_id" = plc."landing_id"
+              AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+         )
+       GROUP BY plc."project_id"
+    )
+    SELECT j.*,
+           COALESCE(j."jobProjectId", uc."candidateProjectId") AS "projectId",
+           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount"
+      FROM in_flight_jobs j
+      FULL OUTER JOIN uncovered_candidates uc ON false
+     ORDER BY (j."id" IS NULL) ASC,
+              j."jobProjectId" ASC,
               (j."state" = 'RUNNING') DESC,
-              COALESCE(j."claimed_at", j."created_at") ASC, j."id" ASC`);
-  const typical = await readTypicalCheckMs(prisma, [...new Set(rows
+              COALESCE(j."claimedAt", j."createdAt") ASC,
+              j."id" ASC`);
+  const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
+  const uncoveredCandidates = new Map<string, number>();
+  for (const row of rows) {
+    if (row.id == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
+      uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
+    }
+  }
+  const typical = await readTypicalCheckMs(prisma, [...new Set(jobRows
     .filter((row) => row.state === 'RUNNING'
       && ['MERGE_CHECK', 'LANDING_CHECK'].includes(currentCheckOf(row.currentCheck)?.name ?? ''))
     .map((row) => row.projectId))]);
   const byProject = new Map<string, ProjectIntegrationJob<Date>[]>();
-  for (const row of rows) {
+  for (const row of jobRows) {
     const list = byProject.get(row.projectId) ?? [];
     list.push(inFlightJobOf(row, typical));
     byProject.set(row.projectId, list);
   }
-  return byProject;
+  return { jobs: byProject, uncoveredCandidates };
 }
 
 /** Every job this project has RUNNING and QUEUED, in `inFlight`'s order (§1.6 `inFlightJobs`), its
@@ -1228,7 +1248,7 @@ export async function readInFlightJobs(
   /** Read just this job — how the retry door judges a timeout by the rule the page shows. */
   jobId?: string,
 ): Promise<ProjectIntegrationJob<Date>[]> {
-  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).get(projectId) ?? [];
+  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).jobs.get(projectId) ?? [];
 }
 
 /** The page selectors `GET /runner/projects/:id/integration` reserves for the timeline and log
@@ -1702,152 +1722,17 @@ export async function stopInFlightJob(
     : { outcome: 'NONE', errorCode: null };
 }
 
-/** What a request may set (L5). Each field is written only when sent; null clears the merge check. */
+/** What a request may set (L5). Each field is written only when sent. */
 export interface IntegrationSettings {
   line?: IntegrationLine;
   /** A full `refs/heads/…` ref; sending one chooses `PROJECT_BRANCH`. */
   projectBranchName?: string;
   /** A full `refs/heads/…` ref. */
   upstreamRef?: string;
-  landingCheckCommand?: string | null;
-  landingCheckTimeoutSeconds?: number | null;
-  /**
-   * `NONE`: run no project landing check, so a landing runs only the task's own acceptance
-   * (§12.15 P-C1). A landing-check command written in the same request is refused; writing
-   * `landingCheckCommand` later (a command, or null to fall back to the merge check) lifts it.
-   */
-  landingCheck?: 'NONE';
-  /**
-   * Why the project's coordinator is changing the landing check without a card (§12.15 P-R1): required
-   * and at most 280 characters on that cardless write, ignored on every other. Not a setting.
-   */
-  landingCheckReason?: string;
-  mergeCheckCommand?: string | null;
-  mergeCheckTimeoutSeconds?: number | null;
   /** This project's escalation window in seconds (§4.6). The column's CHECK bounds it, 300 to a week. */
   exceptionEscalationSeconds?: number;
   /** How finished work reaches the upstream (§10.5 O-L1). Not locked by L4; `AGENT_PUSH` needs `MAIN`. */
   deliveryMode?: DeliveryMode;
-}
-
-/**
- * Who writes a landing check (§12.14): the account owner at their own door, a session through a
- * merge-check card the owner answered, the project's coordinator with no card (§12.15 P-C1), or the
- * owner's Start press confirming the value the coordinator proposed (`START`, §12.12 P2). A Start
- * press that writes a value of the owner's own is `OWNER` (`startLandingCheckWriter`).
- */
-export type LandingCheckWriter =
-  | { by: 'OWNER' }
-  | { by: 'CARD' }
-  | { by: 'COORDINATOR'; sessionId: string }
-  | { by: 'START' };
-
-/**
- * Who a Start press writes the landing check as: `START` when every landing-check field it names is
- * the value the start request it answers proposed — the owner confirmed the coordinator's running
- * mode, which stays the coordinator's to change (§12.12 P2) — and `OWNER` when one differs or no
- * request was named, because then the value is the owner's own words. A command is compared as it
- * is written (trimmed, blank as none) and a missing field as null.
- */
-export function startLandingCheckWriter(
-  started: Pick<StartLineSettings, 'landingCheckCommand' | 'landingCheckTimeoutSeconds'>,
-  proposed: Pick<StartLineSettings, 'landingCheckCommand' | 'landingCheckTimeoutSeconds'> | undefined,
-): LandingCheckWriter {
-  if (!proposed) return { by: 'OWNER' };
-  const command = (value: string | null | undefined) => value?.trim() || null;
-  const sameCommand = started.landingCheckCommand === undefined
-    || command(started.landingCheckCommand) === command(proposed.landingCheckCommand);
-  const sameTimeout = started.landingCheckTimeoutSeconds === undefined
-    || (started.landingCheckTimeoutSeconds ?? null) === (proposed.landingCheckTimeoutSeconds ?? null);
-  return sameCommand && sameTimeout ? { by: 'START' } : { by: 'OWNER' };
-}
-
-/** Why the project's coordinator may not write its landing check without a card (§12.15 P-C1). */
-export type CoordinatorLandingCheckRefusal = 'NOT_PROJECT_BRANCH' | 'NO_MERGE_CHECK' | 'SET_BY_OWNER';
-
-/**
- * Whether the project's coordinator may write this binding's landing check with no card, read off
- * the binding alone (P-C1): the line is `PROJECT_BRANCH`, so the landing check guards the project
- * branch rather than main; a merge check is configured, so a gate still stands before main; and the
- * owner has not written the landing check themselves or through a card, which keeps it theirs
- * (§12.15 P-R1). Null when it may. That the writer is the project's current coordinator is the
- * caller's to check, against the project row it holds.
- */
-export function coordinatorLandingCheckRefusal(
-  row: ProjectCodebaseLine | null,
-): CoordinatorLandingCheckRefusal | null {
-  if (!row || decidedLine(row) !== 'PROJECT_BRANCH') return 'NOT_PROJECT_BRANCH';
-  if (!row.mergeCheckCommand) return 'NO_MERGE_CHECK';
-  if (row.landingCheckSetBy === 'OWNER' || row.landingCheckSetBy === 'CARD') return 'SET_BY_OWNER';
-  return null;
-}
-
-/** The sentence a refused cardless landing-check write is answered with, per reason. */
-export function coordinatorLandingCheckRefusalReason(refusal: CoordinatorLandingCheckRefusal): string {
-  switch (refusal) {
-    case 'NOT_PROJECT_BRANCH':
-      return 'this project does not land on a project branch, so its landing check is the check work '
-        + 'passes on its way to main';
-    case 'NO_MERGE_CHECK':
-      return 'this project has no merge check, so its landing check is the only check before main';
-    case 'SET_BY_OWNER':
-      return 'the account owner set this landing check, at their own door or on a card, so it stays '
-        + 'theirs';
-  }
-}
-
-/** 403 for a cardless landing-check write that lost one of P-C1's conditions under the lock. */
-export function coordinatorLandingCheckRefused(refusal: CoordinatorLandingCheckRefusal): ForbiddenException {
-  return new ForbiddenException({
-    statusCode: 403,
-    code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
-    message: `the landing check cannot be changed from this session without the owner's card: `
-      + `${coordinatorLandingCheckRefusalReason(refusal)}. Nothing was written. Call project_update `
-      + 'with the change: it puts the question in front of them and performs the write once they answer',
-  });
-}
-
-/** The provenance columns a landing-check write leaves on the binding: who, and always when; the
- *  session only for the coordinator's cardless write. */
-function landingCheckProvenance(
-  writer: LandingCheckWriter = { by: 'OWNER' },
-): Prisma.ProjectCodebaseUpdateInput {
-  return {
-    landingCheckSetBy: writer.by,
-    landingCheckSetBySessionId: writer.by === 'COORDINATOR' ? writer.sessionId : null,
-    landingCheckSetAt: new Date(),
-  };
-}
-
-/**
- * The owner putting a recorded landing check back (§12.15 P-R1): under the binding's lock, when the field still
- * holds `ifCurrent` it is written as `value`, with the owner's provenance, so the coordinator's next cardless
- * write is refused and goes to the card. Returns the value it replaced, or null (nothing written) when the field
- * has moved on. `beforeWrite` runs under the lock, for the caller's own refusals.
- */
-export async function restoreLandingCheck(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-  ifCurrent: LandingCheckValue,
-  value: LandingCheckValue,
-  beforeWrite: () => Promise<void>,
-): Promise<LandingCheckValue | null> {
-  const row = await lockCodebase(tx, projectId);
-  if (!row) throw new ConflictException({ code: 'SETTING_CHANGE_NO_BINDING', message: 'this project has no code binding any more' });
-  await beforeWrite();
-  const now = landingCheckValueOf(row);
-  if (!sameSettingValue('LANDING_CHECK', ifCurrent, now)) return null;
-  await tx.projectCodebase.update({
-    where: { id: row.id },
-    data: {
-      landingCheckCommand: value.command,
-      landingCheckTimeoutSeconds: value.timeoutSeconds,
-      landingCheckNone: value.none,
-      ...landingCheckProvenance({ by: 'OWNER' }),
-    },
-    select: { id: true },
-  });
-  return now;
 }
 
 /** The binding, locked for the rest of this transaction. Rank 55: after `task`, before its children. */
@@ -1861,14 +1746,6 @@ async function lockCodebase(
            "integration_ref" AS "integrationRef",
            "integration_ref_source" AS "integrationRefSource",
            "integration_started_at" AS "integrationStartedAt",
-           "landing_check_command" AS "landingCheckCommand",
-           "landing_check_timeout_seconds" AS "landingCheckTimeoutSeconds",
-           "landing_check_none" AS "landingCheckNone",
-           "landing_check_set_by" AS "landingCheckSetBy",
-           "landing_check_set_by_session_id" AS "landingCheckSetBySessionId",
-           "landing_check_set_at" AS "landingCheckSetAt",
-           "merge_check_command" AS "mergeCheckCommand",
-           "merge_check_timeout_seconds" AS "mergeCheckTimeoutSeconds",
            "delivery_mode" AS "deliveryMode",
            "delivery_mode_chosen_at" AS "deliveryModeChosenAt"
       FROM "project_codebase"
@@ -1914,7 +1791,6 @@ async function bind(
 ): Promise<ProjectCodebaseLine> {
   const upstreamRef = await rememberedUpstreamRef(tx, binding.ownerId, binding.canonicalRepoUrl)
     ?? DEFAULT_UPSTREAM_REF;
-  const mergeCheck = await startedWithMergeCheck(tx, binding.projectId);
   await tx.projectCodebase.createMany({
     data: [{
       ownerId: binding.ownerId,
@@ -1924,34 +1800,10 @@ async function bind(
       integrationRef: upstreamRef,
       refAuthority: 'REMOTE',
       remoteName: 'origin',
-      ...mergeCheck,
     }],
     skipDuplicates: true,
   });
   return (await lockCodebase(tx, binding.projectId))!;
-}
-
-/**
- * The merge check a start with no line recorded (D8): where a project that started before it had a
- * binding keeps the check its owner chose on the start card, until `bind` makes the binding that
- * carries it. Nothing for a project not started, or started with a line — that start wrote its
- * check on the binding it made.
- */
-async function startedWithMergeCheck(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-): Promise<{ mergeCheckCommand: string | null; mergeCheckTimeoutSeconds: number | null } | Record<string, never>> {
-  const start = await tx.projectStandardSetConfirmation.findFirst({
-    where: { projectId, startedWith: { not: Prisma.DbNull } },
-    orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }],
-    select: { startedWith: true },
-  });
-  const settings = (start?.startedWith as unknown as ProjectStartRecord | null)?.settings;
-  if (!settings || settings.line !== undefined) return {};
-  return {
-    mergeCheckCommand: settings.mergeCheckCommand ?? null,
-    mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds ?? null,
-  };
 }
 
 function repositoryUnknown(message: string): ConflictException {
@@ -2011,29 +1863,15 @@ export async function configureProjectIntegration(
     ownerId: string;
     projectId: string;
     settings: IntegrationSettings;
-    /**
-     * Who is writing the landing check, recorded on the binding when the settings name it
-     * (§12.14). Left out is the account owner at their own door.
-     */
-    landingCheckWriter?: LandingCheckWriter;
   },
 ): Promise<ProjectIntegrationSettingsView> {
   const { ownerId, projectId, settings } = input;
   if (Object.values(settings).every((value) => value === undefined)) {
     throw new BadRequestException('name at least one integration setting to change');
   }
-  if (settings.landingCheck !== undefined && settings.landingCheck !== 'NONE') {
-    throw new BadRequestException('landingCheck takes one value, NONE: send landingCheckCommand to set a command, or null to fall back to the merge check');
-  }
-  if (settings.landingCheck === 'NONE' && settings.landingCheckCommand) {
-    throw new BadRequestException('landingCheck NONE runs no landing check, so it cannot be sent with a landingCheckCommand');
-  }
   if (settings.line === 'MAIN' && settings.projectBranchName !== undefined) {
     throw new BadRequestException('a project that integrates straight into main has no project branch to name');
   }
-  const cardlessReason = input.landingCheckWriter?.by === 'COORDINATOR'
-    ? requiredChangeReason(settings.landingCheckReason, 'LANDING_CHECK_REASON_REQUIRED', 'landingCheckReason')
-    : null;
 
   // The escalation window is the PROJECT's column, not the binding's (§4.1): it says how long a
   // person waits, and a project with no code at all still has exceptions waiting on somebody. So it
@@ -2046,28 +1884,15 @@ export async function configureProjectIntegration(
       data: { exceptionEscalationSeconds: settings.exceptionEscalationSeconds },
     });
   }
-  // `!== undefined` rather than a falsy test, because `null` is a setting: it clears the merge check.
-  const landingNamed = settings.landingCheckCommand !== undefined
-    || settings.landingCheckTimeoutSeconds !== undefined
-    || settings.landingCheck !== undefined;
   const bindingNamed = settings.line !== undefined
     || settings.projectBranchName !== undefined
     || settings.upstreamRef !== undefined
-    || landingNamed
-    || settings.mergeCheckCommand !== undefined
-    || settings.mergeCheckTimeoutSeconds !== undefined
     || settings.deliveryMode !== undefined;
   if (!bindingNamed) {
     return settingsViewOf(tx, projectId, await readProjectCodebase(tx, projectId));
   }
 
   let row = await lockCodebase(tx, projectId);
-  // A cardless coordinator write (P-C1) is decided before the transaction, and decided again here,
-  // under the binding's lock: an owner write or a line change that committed in between wins.
-  if (input.landingCheckWriter?.by === 'COORDINATOR') {
-    const refusal = coordinatorLandingCheckRefusal(row);
-    if (refusal) throw coordinatorLandingCheckRefused(refusal);
-  }
   if (!row) {
     const repository = await coordinationRepository(tx, ownerId, projectId);
     if (!repository) {
@@ -2122,19 +1947,6 @@ export async function configureProjectIntegration(
       ...(settings.upstreamRef !== undefined ? { upstreamRefChosenAt: new Date() } : {}),
       integrationRef,
       ...(chosen ? { integrationRefSource: 'EXPLICIT' } : {}),
-      ...(settings.landingCheckCommand !== undefined
-        ? { landingCheckCommand: settings.landingCheckCommand?.trim() || null, landingCheckNone: false } : {}),
-      // After the command, so NONE beside a null command (both clear it) ends with NONE.
-      ...(settings.landingCheck === 'NONE' ? { landingCheckCommand: null, landingCheckNone: true } : {}),
-      ...(settings.landingCheckTimeoutSeconds !== undefined
-        ? { landingCheckTimeoutSeconds: settings.landingCheckTimeoutSeconds } : {}),
-      ...(landingNamed ? landingCheckProvenance(input.landingCheckWriter) : {}),
-      ...(settings.mergeCheckCommand !== undefined
-        ? { mergeCheckCommand: settings.mergeCheckCommand?.trim() || null }
-        : {}),
-      ...(settings.mergeCheckTimeoutSeconds !== undefined
-        ? { mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds }
-        : {}),
       // Recorded like the upstream: named is chosen, even where it is the mode already there.
       ...(settings.deliveryMode !== undefined
         ? { deliveryMode: settings.deliveryMode, deliveryModeChosenAt: new Date() }
@@ -2144,22 +1956,6 @@ export async function configureProjectIntegration(
   });
   if (settings.deliveryMode === 'AGENT_PUSH' && row.deliveryMode !== 'AGENT_PUSH') {
     await deliveryModeTurnedAgentPush(tx, { ownerId, projectId });
-  }
-  // §12.15 P-R1: the history of the landing check, in this transaction, under the lock. The coordinator's cardless
-  // write is always one row, with its reason and session; the owner's own write and a card's are rows when they
-  // change the value, and are never revertible. A Start press (START) is the owner confirming the coordinator's
-  // proposal, which the start card already shows, and writes none.
-  const writer = input.landingCheckWriter ?? { by: 'OWNER' as const };
-  if (landingNamed && writer.by !== 'START') {
-    const oldValue = landingCheckValueOf(row);
-    const newValue = landingCheckValueOf(written);
-    if (writer.by === 'COORDINATOR' || !sameSettingValue('LANDING_CHECK', oldValue, newValue)) {
-      await recordSettingChange(tx, {
-        ownerId, projectId, field: 'LANDING_CHECK', origin: writer.by, oldValue, newValue,
-        reason: writer.by === 'COORDINATOR' ? cardlessReason : null,
-        sessionId: writer.by === 'COORDINATOR' ? writer.sessionId : null,
-      });
-    }
   }
   return settingsViewOf(tx, projectId, written);
 }
@@ -2292,23 +2088,16 @@ export async function defaultStartLine(
   projectId: string,
 ): Promise<StartLineSettings & { line: IntegrationLine }> {
   const row = await readProjectCodebase(tx, projectId);
-  const mergeCheckCommand = row?.mergeCheckCommand ?? null;
-  const mergeCheckTimeoutSeconds = row?.mergeCheckTimeoutSeconds ?? null;
-  const landingSettings = {
-    ...(row?.landingCheckCommand != null ? { landingCheckCommand: row.landingCheckCommand } : {}),
-    ...(row?.landingCheckTimeoutSeconds != null
-      ? { landingCheckTimeoutSeconds: row.landingCheckTimeoutSeconds } : {}),
-  };
   const decided = row ? decidedLine(row) : null;
   if (row && decided) {
     return decided === 'PROJECT_BRANCH'
-      ? { line: decided, projectBranchName: row.integrationRef, mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings }
-      : { line: decided, mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+      ? { line: decided, projectBranchName: row.integrationRef, mergeCheckCommand: null, mergeCheckTimeoutSeconds: null }
+      : { line: decided, mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
   }
   if (!row && !(await coordinationRepository(tx, ownerId, projectId))) {
-    return { line: 'MAIN', mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+    return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
   }
-  return { line: await projectDefaultLine(tx, projectId), mergeCheckCommand, mergeCheckTimeoutSeconds, ...landingSettings };
+  return { line: await projectDefaultLine(tx, projectId), mergeCheckCommand: null, mergeCheckTimeoutSeconds: null };
 }
 
 /**
@@ -2346,85 +2135,50 @@ export async function startProjectLine(
     ownerId: string;
     projectId: string;
     settings: StartLineSettings;
-    /** Who the landing check the start names is written as (`startLandingCheckWriter`); left out,
-     *  the owner's own. */
-    landingCheckWriter?: LandingCheckWriter;
   },
 ): Promise<StartLineSettings & { locked: boolean }> {
   const { ownerId, projectId, settings } = input;
-  const mergeCheckCommand = settings.mergeCheckCommand?.trim() || null;
-  // P-M2: a start that names no line writes nothing about the line or the landing check, and needs
-  // no repository. The line is decided by the default rule when the first task with commits is
-  // done. The merge check the owner set on the card is kept (D8): on the binding when the project
-  // has one, and otherwise in the start's own record, which `bind` starts the binding from.
+  // P-M2: a start that names no line writes nothing about the line, and needs no repository.
   if (settings.line === undefined) {
-    const namedBudget = settings.mergeCheckTimeoutSeconds !== undefined
-      ? { mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds } : {};
-    if (!(await lockCodebase(tx, projectId))) {
-      return { mergeCheckCommand, mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds ?? null, locked: false };
-    }
-    const written = await configureProjectIntegration(tx, {
-      ownerId, projectId, settings: { mergeCheckCommand, ...namedBudget },
-    });
-    return {
-      mergeCheckCommand: written.mergeCheckCommand,
-      mergeCheckTimeoutSeconds: written.mergeCheckTimeoutSeconds,
-      locked: false,
-    };
+    return { mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
   }
-  // Only when the start NAMED a budget: absent is a client that does not know the field, and
-  // reading that as "no budget" would clear one its owner never saw (`StartProjectDto`). `null` is
-  // the naming that says "back to the default", and it is written like any other value.
-  const namedLanding = {
-    ...(settings.landingCheckCommand !== undefined ? { landingCheckCommand: settings.landingCheckCommand } : {}),
-    ...(settings.landingCheckTimeoutSeconds !== undefined
-      ? { landingCheckTimeoutSeconds: settings.landingCheckTimeoutSeconds } : {}),
-  };
-  const namedTimeout = settings.mergeCheckTimeoutSeconds !== undefined
-    ? { mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds }
-    : {};
   const row = await lockCodebase(tx, projectId);
   const locked = !!row?.integrationStartedAt;
   if (!row && !(await coordinationRepository(tx, ownerId, projectId))) {
-    if (settings.line === 'PROJECT_BRANCH' || mergeCheckCommand !== null
-      || settings.mergeCheckTimeoutSeconds != null || settings.landingCheckCommand != null
-      || settings.landingCheckTimeoutSeconds != null || settings.upstreamRef !== undefined
+    if (settings.line === 'PROJECT_BRANCH' || settings.upstreamRef !== undefined
       || settings.deliveryMode === 'AGENT_PUSH') {
       throw repositoryUnknown('this project has no repository to integrate into, so it can have '
-        + 'no project branch, main branch, merge check or AGENT_PUSH delivery: its coordination '
+        + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
         + 'workspace has no recorded remote. Wait for the runner to detect origin, or set '
         + 'Repository URL in the workspace settings. A project without a repository can start on '
-        + 'main with no merge check.');
+        + 'main.');
     }
     return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
   }
   const namedDelivery = settings.deliveryMode !== undefined ? { deliveryMode: settings.deliveryMode } : {};
-  await configureProjectIntegration(tx, {
-    ownerId,
-    projectId,
-    landingCheckWriter: input.landingCheckWriter ?? { by: 'OWNER' },
-    settings: locked
-      ? { mergeCheckCommand, ...namedLanding, ...namedTimeout, ...namedDelivery }
-      : {
-        line: settings.line,
-        ...(settings.line === 'PROJECT_BRANCH' && settings.projectBranchName !== undefined
-          ? { projectBranchName: settings.projectBranchName }
-          : {}),
-        ...(settings.upstreamRef !== undefined ? { upstreamRef: settings.upstreamRef } : {}),
-        mergeCheckCommand,
-        ...namedLanding,
-        ...namedTimeout,
-        ...namedDelivery,
-      },
-  });
+  const nextSettings: IntegrationSettings = locked
+    ? { ...namedDelivery }
+    : {
+      line: settings.line,
+      ...(settings.line === 'PROJECT_BRANCH' && settings.projectBranchName !== undefined
+        ? { projectBranchName: settings.projectBranchName }
+        : {}),
+      ...(settings.upstreamRef !== undefined ? { upstreamRef: settings.upstreamRef } : {}),
+      ...namedDelivery,
+    };
+  if (Object.values(nextSettings).some((value) => value !== undefined)) {
+    await configureProjectIntegration(tx, {
+      ownerId,
+      projectId,
+      settings: nextSettings,
+    });
+  }
   const written = (await readProjectCodebase(tx, projectId))!;
   const line = decidedLine(written)!;
   const stands = {
     upstreamRef: written.upstreamRef,
-    landingCheckCommand: written.landingCheckCommand,
-    landingCheckTimeoutSeconds: written.landingCheckTimeoutSeconds,
-    mergeCheckCommand: written.mergeCheckCommand,
-    mergeCheckTimeoutSeconds: written.mergeCheckTimeoutSeconds,
+    mergeCheckCommand: null,
+    mergeCheckTimeoutSeconds: null,
     locked,
   };
   return line === 'PROJECT_BRANCH'

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { WIKI_ARTICLES_JOB } from '@orbit/shared';
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -16,12 +17,12 @@ import type { PrismaService } from '../prisma/prisma.service';
  * ONE ENTRY. `enqueueWikiArticlesJob` is the one way an articles job is made: the server's maintenance job's
  * end calls it through `queueWikiArticlesAfterRun` with its own run's facts (`finishWikiMaintenanceJob`).
  *
- * ONE QUEUED JOB PER SPACE. A queued job has not read the plan yet, and a job parked on its snapshot
+ * ONE REGULAR QUEUED JOB PER SPACE. A queued job has not read the plan yet, and a job parked on its snapshot
  * (`waiting`) reads it again when it is replayed — either one covers every run that ends before it does, so a
  * second is not made beside it. A job that is already running may have read the plan, so the next run's end
  * queues one behind it (one job per space runs at a time). The check is a read of the same table, not a lock:
  * two run ends at once can make two jobs, and the second then finds every fingerprint written and writes
- * nothing.
+ * nothing. Restructure gets its own job because it also groups unassigned entries before deriving topics.
  *
  * AFTER THE RUN'S END IS RECORDED, never inside it, and never as its failure: a job row is a fact about a run
  * that has ended, and a database hiccup here is logged and swallowed — the run's end stands, and the next run
@@ -45,16 +46,24 @@ export function wikiArticlesDueAfterRun(run: WikiRunEndFacts): boolean {
   return run.outcome === 'succeeded' && run.catchUp === null && run.recordedOps;
 }
 
+type ArticlesJobWriter = PrismaService | Prisma.TransactionClient;
+
 /**
  * Queue one `articles` job for the space, at background priority, unless one is queued or parked there
- * already. Answers whether a row was made.
+ * already. A restructure request always queues its own job. Answers whether a row was made.
  */
-export async function enqueueWikiArticlesJob(prisma: PrismaService, input: { ownerId: string; spaceId: string }): Promise<boolean> {
+export async function enqueueWikiArticlesJob(prisma: ArticlesJobWriter, input: {
+  ownerId: string;
+  spaceId: string;
+  restructure?: { jobId: string; excludedSlugs: string[] };
+}): Promise<boolean> {
+  const restructure = input.restructure;
+  const jobInput = restructure ? { restructure: { excludedSlugs: restructure.excludedSlugs } } : {};
   const inserted = await prisma.$executeRaw`
     INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
-    SELECT ${randomUUID()}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, 'articles', '{}'::jsonb,
+    SELECT ${restructure?.jobId ?? randomUUID()}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, 'articles', ${JSON.stringify(jobInput)}::jsonb,
            ${WIKI_ARTICLES_JOB.priority}, 'queued'
-    WHERE NOT EXISTS (
+    WHERE ${restructure !== undefined} OR NOT EXISTS (
       SELECT 1 FROM "wiki_job" j
       WHERE j."space_id" = ${input.spaceId}::uuid
         AND j."kind" = 'articles'

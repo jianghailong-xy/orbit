@@ -13,10 +13,10 @@ import {
   type SessionProjectRow,
   type SessionProjectRowOptions,
 } from './sessionProjects';
-import { sessionLifecycleStateOf } from './sessionState';
+import { drawnAsOpen, listedInView, sessionLifecycleStateOf } from './sessionState';
 
 export interface SessionListingViewOptions<T> extends SessionProjectRowOptions<T> {
-  view: 'open' | 'completed';
+  view: 'open' | 'completed' | 'all';
   /** The folder page being read, or null for the workspace's own list. */
   folderId: string | null;
   /** The workspace the list is. */
@@ -34,7 +34,7 @@ export interface SessionListingViewOptions<T> extends SessionProjectRowOptions<T
 export function listingFolderRows(
   pages: readonly SessionListingPage[],
   folders: readonly SessionFolder[],
-  opts: { view: 'open' | 'completed'; folderId: string | null; runnerOffline?: boolean },
+  opts: { view: 'open' | 'completed' | 'all'; folderId: string | null; runnerOffline?: boolean },
 ): SessionFolderRow[] {
   if (opts.folderId) return [];
   const tallies = new Map((pages[0]?.folders ?? []).map((tally) => [tally.folderId, tally]));
@@ -67,7 +67,7 @@ export function listingProjectRow<T extends SessionListItem>(
   const here = (session: T) => !!opts.workspaceId && session.workspace?.id === opts.workspaceId;
   const members = new Map<string, T>();
   if (coordinator && here(coordinator) &&
-    sessionLifecycleStateOf(coordinator).toLowerCase() === opts.view) members.set(coordinator.id, coordinator);
+    listedInView(sessionLifecycleStateOf(coordinator), opts.view)) members.set(coordinator.id, coordinator);
   for (const session of opts.contentSessions ?? []) {
     if (session.projectMembership?.projectId === entry.projectId && here(session)) members.set(session.id, session);
   }
@@ -118,7 +118,7 @@ export function sessionListingView<T extends SessionListItem>(
     sessions.push(entry.session as T);
     return [sessionEntry(entry.session as T, summaries)];
   }));
-  if (opts.view === 'open') {
+  if (drawnAsOpen(opts.view)) {
     entries.sort((a, b) => {
       if (!!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
       const left = instant(a.listedAt ?? a.createdAt);

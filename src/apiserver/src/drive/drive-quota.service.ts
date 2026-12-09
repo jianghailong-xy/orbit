@@ -119,14 +119,17 @@ export class DriveQuotaService {
    * Read without a lock and, while a write fits, from the stored figure and a cache: writes racing at the limit can pass
    * it by what they carry. A write that would not fit is decided on a figure computed now (design §5 step 3), so a stale
    * stored figure refuses nothing that fits, and the refusal names what the Drive keeps now.
+   *
+   * `openBytes` is what the account's open direct grants may still write (drive-direct.service.ts): bytes on their way
+   * that no chunk row counts yet, which take room as kept bytes do.
    */
-  async assertRoom(ownerId: string, addBytes: number, sha256?: string): Promise<void> {
+  async assertRoom(ownerId: string, addBytes: number, sha256?: string, openBytes = 0): Promise<void> {
     if (addBytes <= 0) return;
     const limit = await this.limitOf(ownerId);
     if (limit === null) return;
-    if ((await this.usedBytes(ownerId)) + addBytes <= limit) return;
+    if ((await this.usedBytes(ownerId)) + openBytes + addBytes <= limit) return;
     const used = await this.usedBytes(ownerId, true);
-    if (used + addBytes <= limit) return;
+    if (used + openBytes + addBytes <= limit) return;
     if (sha256) {
       const [version, staging] = await Promise.all([
         this.prisma.driveVersionChunk.findFirst({ where: { ownerId, sha256 }, select: { sha256: true } }),
@@ -138,8 +141,9 @@ export class DriveQuotaService {
       {
         code: DRIVE_STORAGE_FULL,
         message:
-          `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use, so this write of ${binarySize(addBytes)} `
-          + 'was not kept. Empty Trash or delete files to make room, or ask your administrator for a larger quota.',
+          `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use${openBytes > 0 ? `, and ${binarySize(openBytes)} more is being written` : ''}, `
+          + `so this write of ${binarySize(addBytes)} was not kept. Empty Trash or delete files to make room, or ask your `
+          + 'administrator for a larger quota.',
         usedBytes: used,
         quotaBytes: limit,
       },

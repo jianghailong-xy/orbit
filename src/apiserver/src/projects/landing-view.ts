@@ -1,7 +1,15 @@
 import type {
+  GateVerdict,
   IntegrationJobKind,
   IntegrationJobLiveness,
   IntegrationJobPhase,
+  LandingPlanRiskLevel,
+  LandingPlanStepKind,
+  LandingPlanStepStatus,
+  ProjectLandingCandidateDto,
+  ProjectLandingCandidateState,
+  ProjectLandingPlanDto,
+  ProjectLandingPlanStepDto,
   SessionLandingAttempt,
   SessionLandingTodo,
   SessionLandingView,
@@ -9,6 +17,7 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { computeStepQuiet } from './landing-candidate';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
 import { readLandingTimeline } from './landing-timeline';
@@ -110,17 +119,27 @@ export async function readLandingView(
     }),
   ]);
 
+  const candidateRow = landing.subject === 'CANDIDATE'
+    ? await prisma.projectLandingCandidate.findFirst({
+        where: { landingId: landing.id, ownerId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : null;
+
   const todos = await readLandingTodos(prisma, ownerId, {
     projectId: landing.projectId,
     taskId: landing.taskId,
     promotionId: landing.promotionId,
+    candidateId: candidateRow?.id ?? null,
     jobIds: jobRows.map((row) => row.id),
   });
 
   const generations = await prisma.projectLanding.findMany({
     where: landing.subject === 'TASK'
       ? { ownerId, subject: 'TASK', taskId: landing.taskId }
-      : { ownerId, subject: 'PROMOTION', projectId: landing.projectId, codebaseId: landing.codebaseId },
+      : landing.subject === 'CANDIDATE'
+        ? { ownerId, subject: 'CANDIDATE', projectId: landing.projectId, codebaseId: landing.codebaseId }
+        : { ownerId, subject: 'PROMOTION', projectId: landing.projectId, codebaseId: landing.codebaseId },
     orderBy: [{ episode: 'asc' }, { openedAt: 'asc' }],
     select: { sessionId: true, episode: true, openedAt: true, settledAt: true, settledAs: true },
   });
@@ -128,6 +147,10 @@ export async function readLandingView(
   // §2.9 LS2/LS4: the ordered timeline — one section per attempt, the facts each recorded, and the
   // lines derived from the rows that kept the decisions. Read-only and bounded.
   const timeline = await readLandingTimeline(prisma, landing);
+
+  const candidateDto = candidateRow
+    ? await buildLandingViewCandidateDto(prisma, ownerId, candidateRow, landing.sessionId, pullRequestRow)
+    : null;
 
   const checks = Array.isArray(job?.checks)
     ? (job!.checks as unknown as Array<Record<string, unknown>>)
@@ -167,7 +190,7 @@ export async function readLandingView(
   return {
     sessionId: landing.sessionId,
     projectId: landing.projectId,
-    subject: landing.subject as 'TASK' | 'PROMOTION',
+    subject: landing.subject as 'TASK' | 'PROMOTION' | 'CANDIDATE',
     taskId: landing.taskId,
     promotionId: landing.promotionId,
     episode: landing.episode,
@@ -184,6 +207,145 @@ export async function readLandingView(
     generations,
     timeline,
     pullRequest: pullRequestRow ? pullRequestViewOf(pullRequestRow) : null,
+    ...(candidateDto ? { candidate: candidateDto } : {}),
+  };
+}
+
+async function buildLandingViewCandidateDto(
+  prisma: PrismaService,
+  ownerId: string,
+  candidateRow: {
+    id: string;
+    projectId: string;
+    codebaseId: string;
+    landingId: string;
+    serialKey: string;
+    policyRevision: number;
+    upstreamRef: string;
+    sourceTaskIds: string[];
+    sourceCommits: Prisma.JsonValue;
+    baseSha: string | null;
+    candidateCommitSha: string | null;
+    candidateTreeSha: string | null;
+    candidateRef: string | null;
+    state: string;
+    failureCode: string | null;
+    catchUpFromId: string | null;
+    catchUpAttempt: number;
+    policySessionId: string | null;
+    policyRetryCount: number;
+    gateVerdict: string | null;
+    gateSummary: string | null;
+    pullRequestId: string | null;
+    landedSha: string | null;
+    createdAt: Date;
+    settledAt: Date | null;
+  },
+  landingSessionId: string,
+  pullRequestRow: Parameters<typeof pullRequestViewOf>[0] | null,
+): Promise<ProjectLandingCandidateDto> {
+  const [planRow, stepRows] = await Promise.all([
+    prisma.projectLandingPlan.findUnique({ where: { candidateId: candidateRow.id } }),
+    prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: candidateRow.id, ownerId },
+      orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
+    }),
+  ]);
+  const now = new Date();
+  let candidateQuiet = false;
+  let candidateQuietSeconds: number | null = null;
+  let plan: ProjectLandingPlanDto | null = null;
+  if (planRow) {
+    const steps = stepRows.map((s): ProjectLandingPlanStepDto => {
+      const { quiet, quietSeconds } = computeStepQuiet(s.status, s.outputMovedAt, now);
+      if (quiet) {
+        candidateQuiet = true;
+        if (quietSeconds !== null && (candidateQuietSeconds === null || quietSeconds > candidateQuietSeconds)) {
+          candidateQuietSeconds = quietSeconds;
+        }
+      }
+      return {
+        id: s.id,
+        planId: s.planId,
+        candidateId: s.candidateId,
+        stageIndex: s.stageIndex,
+        kind: s.kind as LandingPlanStepKind,
+        name: s.name,
+        why: s.why,
+        spec: s.spec as unknown as ProjectLandingPlanStepDto['spec'],
+        fromHardGuardrail: s.fromHardGuardrail,
+        status: s.status as LandingPlanStepStatus,
+        integrationJobId: s.integrationJobId,
+        verifierSessionId: s.verifierSessionId,
+        verifierRetryCount: s.verifierRetryCount,
+        reusedStepId: s.reusedStepId,
+        originalReceiptBaseSha: s.originalReceiptBaseSha,
+        exitCode: s.exitCode,
+        summary: s.summary,
+        evidenceFileIds: Array.isArray(s.evidenceFileIds)
+          ? s.evidenceFileIds.filter((id): id is string => typeof id === 'string')
+          : [],
+        outputMovedAt: s.outputMovedAt?.toISOString() ?? null,
+        quiet,
+        quietSeconds,
+        startedAt: s.startedAt?.toISOString() ?? null,
+        finishedAt: s.finishedAt?.toISOString() ?? null,
+      };
+    });
+    plan = {
+      id: planRow.id,
+      candidateId: planRow.candidateId,
+      candidateCommitSha: planRow.candidateCommitSha,
+      candidateTreeSha: planRow.candidateTreeSha,
+      riskLevel: planRow.riskLevel as LandingPlanRiskLevel,
+      rationale: planRow.rationale,
+      staticDiffFindings: Array.isArray(planRow.staticDiffFindings)
+        ? planRow.staticDiffFindings.filter((item): item is string => typeof item === 'string')
+        : [],
+      wikiSourcesUsed: Array.isArray(planRow.wikiSourcesUsed)
+        ? (planRow.wikiSourcesUsed as unknown as ProjectLandingPlanDto['wikiSourcesUsed'])
+        : [],
+      explicitlySkipped: Array.isArray(planRow.explicitlySkipped)
+        ? (planRow.explicitlySkipped as unknown as ProjectLandingPlanDto['explicitlySkipped'])
+        : [],
+      requiresOwnerNote: planRow.requiresOwnerNote,
+      createdAt: planRow.createdAt.toISOString(),
+      steps,
+    };
+  }
+  return {
+    id: candidateRow.id,
+    projectId: candidateRow.projectId,
+    codebaseId: candidateRow.codebaseId,
+    landingId: candidateRow.landingId,
+    landingSessionId,
+    serialKey: candidateRow.serialKey,
+    policyRevision: candidateRow.policyRevision,
+    upstreamRef: candidateRow.upstreamRef,
+    sourceTaskIds: candidateRow.sourceTaskIds,
+    sourceCommits: Array.isArray(candidateRow.sourceCommits)
+      ? (candidateRow.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
+      : [],
+    baseSha: candidateRow.baseSha,
+    candidateCommitSha: candidateRow.candidateCommitSha,
+    candidateTreeSha: candidateRow.candidateTreeSha,
+    candidateRef: candidateRow.candidateRef,
+    state: candidateRow.state as ProjectLandingCandidateState,
+    failureCode: candidateRow.failureCode,
+    catchUpFromId: candidateRow.catchUpFromId,
+    catchUpAttempt: candidateRow.catchUpAttempt,
+    policySessionId: candidateRow.policySessionId,
+    policyRetryCount: candidateRow.policyRetryCount,
+    gateVerdict: (candidateRow.gateVerdict as GateVerdict | null) ?? null,
+    gateSummary: candidateRow.gateSummary,
+    pullRequestId: candidateRow.pullRequestId,
+    pullRequest: pullRequestRow ? pullRequestViewOf(pullRequestRow) : null,
+    landedSha: candidateRow.landedSha,
+    quiet: candidateQuiet,
+    quietSeconds: candidateQuietSeconds,
+    createdAt: candidateRow.createdAt.toISOString(),
+    settledAt: candidateRow.settledAt?.toISOString() ?? null,
+    plan,
   };
 }
 
@@ -206,11 +368,12 @@ export async function readLandingView(
 async function readLandingTodos(
   prisma: PrismaService,
   ownerId: string,
-  subject: { projectId: string; taskId: string | null; promotionId: string | null; jobIds: string[] },
+  subject: { projectId: string; taskId: string | null; promotionId: string | null; candidateId?: string | null; jobIds: string[] },
 ): Promise<SessionLandingTodo<Date>[]> {
   const tiers = [
     ...(subject.taskId ? [Prisma.sql`item."task_id" = ${subject.taskId}::uuid`] : []),
     ...(subject.promotionId ? [Prisma.sql`item."promotion_id" = ${subject.promotionId}::uuid`] : []),
+    ...(subject.candidateId ? [Prisma.sql`item."payload"->>'candidateId' = ${subject.candidateId}`] : []),
     ...(subject.jobIds.length > 0
       ? [Prisma.sql`item."integration_job_id" IN (${Prisma.join(subject.jobIds.map((id) => Prisma.sql`${id}::uuid`))})`]
       : []),

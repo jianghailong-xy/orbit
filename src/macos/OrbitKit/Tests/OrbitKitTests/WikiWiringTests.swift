@@ -542,11 +542,10 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains(".wikiEntryListStyle()"))
         XCTAssertTrue(view.contains("self.listStyle(.insetGrouped)"), "grouped cards on iOS")
         let toolbar = try slice(page, from: ".toolbar {", to: "private var head: some View {")
-        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "Menu {",
-                              "Label(WikiCopy.supersede, systemImage:",
-                              "Button(role: .destructive, action: actions.retire)",
-                              "Label(WikiCopy.retire, systemImage:", "Divider()",
-                              "Label(WikiCopy.copyLink, systemImage:", "Image(systemName: \"ellipsis\")"],
+        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "OrbitMenu(",
+                              "OrbitMenuAction(WikiCopy.supersede, systemImage:",
+                              "OrbitMenuAction(WikiCopy.retire, systemImage:", "role: .destructive, action: actions.retire)",
+                              "OrbitMenuAction(WikiCopy.copyLink, systemImage:", "\"ellipsis\""],
                     "the entry's actions")
         let sections = try slice(page, from: "private func section(_ section: WikiLogic.EntrySection) -> some View {",
                                  to: "private func countedHeader")
@@ -582,8 +581,8 @@ final class WikiWiringTests: XCTestCase {
                               "Text(WikiCopy.accept)", "Text(WikiCopy.reviewEdit)", "Text(WikiCopy.reject)"],
                     "a card's answers — a challenge's between a retirement's and the rest")
         XCTAssertTrue(answers.contains("actions.decide(card, .reject, .notTrue)"), "Keep is a rejection as Not true")
-        XCTAssertTrue(answers.contains("Section(WikiCopy.rejectReasonFoot)"))
-        XCTAssertTrue(answers.contains("ForEach(WikiRejectReason.allCases, id: \\.self)"))
+        XCTAssertTrue(answers.contains("OrbitMenuSection(WikiCopy.rejectReasonFoot)"))
+        XCTAssertTrue(answers.contains("for reason in WikiRejectReason.allCases"))
         XCTAssertEqual(answers.components(separatedBy: ".approvalActionLabel()").count - 1, 8,
                        "every answer spans the card, as the approval cards' do")
         let challenge = try slice(answers, from: "} else if isChallenge {", to: "} else {")

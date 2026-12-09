@@ -183,31 +183,30 @@ struct MainCheckoutCardView: View {
     }
 
     private func more(_ ctx: MainCheckoutContext) -> some View {
-        Menu {
-            Button {
+        OrbitMenu(align: .trailing, minWidth: 280, maxWidth: 400, wrapLabels: true) {
+            OrbitMenuAction(MainCheckoutCopy.saveAndClean, subtitle: MainCheckoutCopy.saveAndCleanHint) {
                 guard let workspaceID = ctx.workspaceID else { return }
                 Task {
                     if await console.mainCheckout.act(workspaceID: workspaceID, { requestId, from in
                         .rescue(root: notice.root, fingerprint: notice.fingerprint, requestId: requestId, from: from)
                     }) { app.refreshMainCheckoutSoon() }
                 }
-            } label: {
-                Text(MainCheckoutCopy.saveAndClean)
-                Text(MainCheckoutCopy.saveAndCleanHint)
             }
-            Button {
+            OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
                 console.composerText = MainCheckoutCopy.askAboutChangesPrompt(root: notice.root,
                                                                              paths: notice.files.map(\.path))
                 console.focusRequests &+= 1
-            } label: {
-                Text(MainCheckoutCopy.askAgent)
-                Text(MainCheckoutCopy.askAgentHint)
             }
-            Button(MainCheckoutCopy.leaveAsIs) { console.mainCheckout.dismissedCards.insert(item.id) }
-        } label: {
+            OrbitMenuAction(MainCheckoutCopy.leaveAsIs) {
+                console.mainCheckout.dismissedCards.insert(item.id)
+            }
+        } label: { isOpen in
+            #if os(macOS)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8)
+            #else
             Image(systemName: "ellipsis").font(.orbitGlyph).frame(minWidth: 28, minHeight: 24)
+            #endif
         }
-        .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More")
     }
@@ -772,59 +771,62 @@ struct MainCheckoutReviewSheet: View {
     /// Board main-checkout-more-menu ②: what acts on the chosen files first, then, under a divider, what acts on
     /// the whole checkout. Move is left out when there is no other session to move to.
     private func moreMenu(_ read: MainCheckoutRead, chosen: [String]) -> some View {
-        Menu {
+        OrbitMenu(side: .top, align: .trailing, minWidth: 280, maxWidth: 420, wrapLabels: true) {
             if !targets.isEmpty {
-                if model.selection.canMove {
-                    Menu(MainCheckoutCopy.moveFiles(chosen: chosen.count)) {
-                        ForEach(targets) { session in
-                            let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
-                                                                   runningSubagents: session.runningSubagentCount, sending: false)
-                            Button {
-                                send { requestId, from in
-                                    .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
-                                          targetSessionId: session.id, requestId: requestId, from: from)
+                OrbitMenuSection {
+                    if model.selection.canMove {
+                        OrbitMenuSubmenu(MainCheckoutCopy.moveFiles(chosen: chosen.count), maxWidth: 340, wrapLabels: true) {
+                            for session in targets {
+                                let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
+                                                                       runningSubagents: session.runningSubagentCount, sending: false)
+                                let note: String? = busy ? MainCheckoutCopy.targetBusy
+                                    : (session.id == console?.sessionID ? MainCheckoutCopy.targetOpenedFrom : nil)
+                                OrbitMenuAction(
+                                    "\(session.title ?? "Untitled") · \(session.branch ?? "")",
+                                    subtitle: note,
+                                    disabled: busy
+                                ) {
+                                    send { requestId, from in
+                                        .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
+                                              targetSessionId: session.id, requestId: requestId, from: from)
+                                    }
                                 }
-                            } label: {
-                                Text("\(session.title ?? "Untitled") · \(session.branch ?? "")")
-                                if busy { Text(MainCheckoutCopy.targetBusy) }
-                                else if session.id == console?.sessionID { Text(MainCheckoutCopy.targetOpenedFrom) }
                             }
-                            .disabled(busy)
                         }
+                    } else {
+                        OrbitMenuAction(
+                            MainCheckoutCopy.moveFiles(chosen: 0),
+                            subtitle: MainCheckoutCopy.chooseFilesFirst,
+                            disabled: true
+                        ) {}
                     }
-                } else {
-                    Button {} label: {
-                        Text(MainCheckoutCopy.moveFiles(chosen: 0))
-                        Text(MainCheckoutCopy.chooseFilesFirst)
+                }
+            }
+            OrbitMenuSection {
+                OrbitMenuAction(
+                    MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated),
+                    subtitle: MainCheckoutCopy.saveAndCleanHint
+                ) {
+                    send { requestId, from in
+                        .rescue(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, requestId: requestId, from: from)
                     }
-                    .disabled(true)
                 }
-                Divider()
-            }
-            Button {
-                send { requestId, from in
-                    .rescue(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, requestId: requestId, from: from)
-                }
-            } label: {
-                Text(MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated))
-                Text(MainCheckoutCopy.saveAndCleanHint)
-            }
-            if let console {
-                Button {
-                    console.composerText = MainCheckoutCopy.askAboutChangesPrompt(root: read.snapshot.root, paths: chosen)
-                    console.focusRequests &+= 1
-                    dismiss()
-                } label: {
-                    Text(MainCheckoutCopy.askAgent)
-                    Text(MainCheckoutCopy.askAgentHint)
+                if let console {
+                    OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
+                        console.composerText = MainCheckoutCopy.askAboutChangesPrompt(root: read.snapshot.root, paths: chosen)
+                        console.focusRequests &+= 1
+                        dismiss()
+                    }
                 }
             }
-        } label: {
+        } label: { isOpen in
+            #if os(macOS)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 32, cornerRadius: 8)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+            #else
             Image(systemName: "ellipsis").frame(minWidth: 28, minHeight: 22)
+            #endif
         }
-        .menuStyle(.button)
-        .controlSize(.large)
-        .menuIndicator(.hidden)
         .fixedSize()
         .help(MainCheckoutCopy.moreActions)
         .accessibilityLabel(MainCheckoutCopy.moreActions)

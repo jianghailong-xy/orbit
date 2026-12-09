@@ -19,6 +19,11 @@
  *   7. So is a Codex account pool of the owner's own: after a usage limit the run moves onto the pool's account
  *      that can run (not the spent one), on a gateway token minted for the child that names that account, recorded
  *      on the attempt — and the parent session's pool fields are unchanged.
+ *   8. A runner with several Claude accounts: a usage limit (or a failed login) first moves the run to the same model on
+ *      the next untried account, a named model too, with that account's CLAUDE_CONFIG_DIR and the Why line "Moved to
+ *      account …". Account moves are not counted: four accounts in a row do not hit SUBAGENT_FALLBACK_SPENT, and once
+ *      they are spent the model moves still cap at 2. A pinned account gets no account move, and a named model's
+ *      refusal stands as before.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/subagent-fallback.pg.spec.ts
  *
@@ -402,5 +407,168 @@ test('SubAgent quota fallback: moves, attempts, the reason, the bound and the re
       "the parent session's pool fields are unchanged");
     assert.equal(await prisma.poolLoginToken.count({ where: { sessionId, accountId: null, keyId: null } }), 0,
       'the parent holds no pool token of its own');
+  });
+});
+
+test('SubAgent account fallback: the same model on the next untried Claude account before any other move', {
+  skip, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const prisma: PrismaClient = prismaClientFor(url);
+  t.after(async () => {
+    await prisma.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  const ownerId = randomUUID();
+  await prisma.user.create({
+    data: { id: ownerId, email: `account-fallback-${ownerId}@runner-door.invalid`, name: 'The account owner', passwordHash: 'x',
+      preferences: { optimizeFor: 'cost' } },
+  });
+  const runnerId = randomUUID();
+  const runner = (await prisma.runner.create({
+    data: {
+      id: runnerId, name: 'the machine with several accounts', ownerId, tokenHash: sha256(`account-fallback-${runnerId}`),
+      planUsage: { claude: { fiveHour: { utilization: 10, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } } },
+      engines: [{
+        engine: 'claude', installed: true, auth: 'yes',
+        accounts: [
+          { id: 'default', home: '/home/u/.claude', auth: 'yes' },
+          ...['aaaaaaaa', 'bbbbbbbb', 'cccccccc'].map((id) => ({ id, name: id.toUpperCase(), home: `/home/u/.claude-${id}`, auth: 'yes' })),
+        ],
+      }],
+      modelCatalog: {
+        claude: [
+          { value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 0 },
+          { value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 1 },
+          { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 },
+        ],
+      },
+    },
+  })) as Runner;
+  const tag = runnerId.slice(-8);
+  const first = `acct-metered-a-${tag}`;
+  const second = `acct-metered-b-${tag}`;
+  await prisma.modelProvider.createMany({
+    data: [
+      { slug: first, label: 'Metered A', runtime: 'claude', baseUrl: 'https://a.invalid/anthropic', apiKeyEnc: encryptSecret('sk-a'),
+        models: [{ value: 'a-coder', label: 'A Coder', outputPricePerMTok: 1 }], modelTiers: { 'a-coder': 'M' }, ownerId, position: 1 },
+      { slug: second, label: 'Metered B', runtime: 'claude', baseUrl: 'https://b.invalid/anthropic', apiKeyEnc: encryptSecret('sk-b'),
+        models: [{ value: 'b-coder', label: 'B Coder', outputPricePerMTok: 2 }], modelTiers: { 'b-coder': 'M' }, ownerId, position: 2 },
+    ],
+  });
+  t.after(async () => {
+    await prisma.modelProvider.deleteMany({ where: { slug: { in: [first, second] } } });
+  });
+  const subagents = new RunnerSubagentsController(prisma as never, silent(), silent());
+  const dirOf = (account: string | undefined) => (account === 'default' ? undefined : `/home/u/.claude-${account}`);
+
+  async function parentSession(pinned?: string) {
+    const workspaceId = randomUUID();
+    await prisma.workspace.create({
+      data: { id: workspaceId, ownerId, runnerId, name: `orbit-worker-${workspaceId.slice(-8)}`, enabled: true },
+    });
+    const sessionId = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
+        title: 'fix the flaky test', prompt: 'fix the flaky test', provider: 'claude', engine: 'claude',
+        model: 'claude-sonnet-5-5', effort: 'medium', turnState: null, numTurns: 1,
+        ...(pinned ? { claudeAccount: pinned, claudeAccountPinned: true } : {}),
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false,
+      },
+    });
+    return sessionId;
+  }
+  const rowOf = async (runId: string) => {
+    const row = await prisma.subagentRun.findUniqueOrThrow({ where: { id: runId } });
+    return { ...row, attempts: row.attempts as unknown as SubagentAttempt[], decision: row.decision as unknown as SubagentDecision };
+  };
+  const brief = (a: SubagentAttempt) => [a.attempt, a.provider, a.model, a.outcome];
+
+  await t.test('a named Fable moves to the next untried account on a usage limit, and again, without hitting the cap', async () => {
+    const sessionId = await parentSession();
+    const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_acct_fable', model: 'claude-fable-5-2' }));
+    assert.equal(opened.decision.tierSource, 'named-model');
+    assert.equal(opened.decision.model, 'claude-fable-5-2');
+    const used: string[] = [(await rowOf(opened.runId)).attempts[0].account!];
+    assert.ok(used[0], 'the first attempt records its account');
+    // Four accounts: three moves, more than the cap of 2, since an account move is not counted.
+    for (let n = 2; n <= 4; n += 1) {
+      const moved = await subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(SESSION_LIMIT));
+      const row = await rowOf(opened.runId);
+      const now = row.attempts.at(-1)!;
+      t.diagnostic(`attempt ${n}: ${moved.reason}; account ${now.account}; dir ${moved.exec.env?.CLAUDE_CONFIG_DIR}`);
+      assert.equal(moved.attempt, n);
+      assert.match(moved.reason, /^Moved to account .* after claude-fable-5-2's account hit its limit$/);
+      assert.equal(moved.exec.model, 'claude-fable-5-2', 'the model is unchanged');
+      assert.equal(moved.exec.provider, 'claude');
+      assert.equal(now.model, 'claude-fable-5-2');
+      assert.ok(now.account && !used.includes(now.account), 'an account not tried yet');
+      assert.equal(moved.exec.env?.CLAUDE_CONFIG_DIR, dirOf(now.account), "the next account's own config directory");
+      used.push(now.account);
+    }
+    const row = await rowOf(opened.runId);
+    assert.deepEqual(row.attempts.map((a) => a.outcome), ['USAGE_LIMIT', 'USAGE_LIMIT', 'USAGE_LIMIT', 'RUNNING']);
+    assert.equal(row.decision.moves?.length, 3);
+    assert.equal(row.decision.model, 'claude-fable-5-2');
+    // None left: a named model is not moved to another model, and nothing is spent by the cap.
+    const none = await refused(subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(SESSION_LIMIT)));
+    t.diagnostic(`accounts spent: ${none.code}: ${none.message}`);
+    assert.notEqual(none.code, 'SUBAGENT_FALLBACK_SPENT');
+  });
+
+  await t.test('a failed login on a named model moves to the next account; with none left it refuses as before', async () => {
+    const sessionId = await parentSession();
+    const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_acct_login', model: 'claude-opus-5-5' }));
+    for (let n = 2; n <= 4; n += 1) {
+      const moved = await subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(OAUTH_EXPIRED));
+      assert.match(moved.reason, /^Moved to account .* after claude-opus-5-5's login failed$/);
+      assert.equal(moved.exec.model, 'claude-opus-5-5');
+    }
+    const kept = await refused(subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(OAUTH_EXPIRED)));
+    assert.equal(kept.code, 'SUBAGENT_NAMED_MODEL_NOT_MOVED');
+    const row = await rowOf(opened.runId);
+    assert.equal(new Set(row.attempts.map((a) => a.account)).size, 4, 'each account tried once');
+  });
+
+  await t.test('after the accounts are spent, model moves still cap at 2', async () => {
+    const sessionId = await parentSession();
+    const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_acct_cap', size: 'M' }));
+    assert.equal(opened.decision.provider, 'claude');
+    // Three account moves on the same model, then the models of the tier: a-coder, b-coder.
+    for (let n = 2; n <= 4; n += 1) {
+      const moved = await subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(SESSION_LIMIT));
+      assert.equal(moved.exec.model, 'claude-sonnet-5-5');
+      assert.match(moved.reason, /^Moved to account /);
+    }
+    const one = await subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(SESSION_LIMIT));
+    assert.equal(one.reason, `Moved to a-coder on ${first} after claude-sonnet-5-5's account hit its limit`);
+    const two = await subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(USAGE_LIMIT));
+    assert.equal(two.reason, `Moved to b-coder on ${second} after a-coder's account hit its limit`);
+    const spent = await refused(subagents.nextSubagentCandidate(runner, sessionId, opened.runId, fallback(WEEKLY_LIMIT)));
+    assert.equal(spent.code, 'SUBAGENT_FALLBACK_SPENT');
+    const row = await rowOf(opened.runId);
+    t.diagnostic(`attempts ${JSON.stringify(row.attempts.map(brief))}`);
+    assert.equal(row.attempts.length, 6);
+  });
+
+  await t.test('a pinned account gets no account move; a named model refuses as today', async () => {
+    const sessionId = await parentSession('aaaaaaaa');
+    const named = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_pin_named', model: 'claude-opus-5-5' }));
+    assert.equal((await rowOf(named.runId)).attempts[0].account, 'aaaaaaaa');
+    const kept = await refused(subagents.nextSubagentCandidate(runner, sessionId, named.runId, fallback(OAUTH_EXPIRED)));
+    assert.equal(kept.code, 'SUBAGENT_NAMED_MODEL_NOT_MOVED');
+    assert.deepEqual((await rowOf(named.runId)).attempts.map(brief), [[1, 'claude', 'claude-opus-5-5', 'AUTH_FAILED']]);
+
+    const routed = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_pin_routed', size: 'M' }));
+    const moved = await subagents.nextSubagentCandidate(runner, sessionId, routed.runId, fallback(SESSION_LIMIT));
+    assert.equal(moved.reason, `Moved to a-coder on ${first} after claude-sonnet-5-5's account hit its limit`,
+      'the model moves, not the account');
+    assert.equal((await rowOf(routed.runId)).attempts.some((a) => a.provider === 'claude' && a.attempt > 1), false);
   });
 });

@@ -1,10 +1,12 @@
 # 确认卡的审查：审查方、先审后呈与审查记录（契约）
 
-**状态**：草案，待 owner 在 app 里确认（任务 `34Z35urx0kEB2qZaLeikc`，项目 `34Z2usxH1u0wBMagUPqlM`「确认卡：审查意见、确认后果与少打扰」）。**修订 3**（任务 `34ugU32krhXotXkNdcR90`，项目 `34ugEgaBTN55G7DKcU8jD`，待 owner 在 app 里确认）把 Automatic 项目从「卡片立刻显示、多一栏审查」改成「先持有、再呈上」，并把执行会话的提问和 `notify` 一起纳入：见 §13–§19。确认后冻结为 v1。服务端（任务 `34Z35uusJWkeA99O23btE`）与三端（任务 `34Z35v1nS4l48MjxDIDXX`）都按本文实现，不另造表、状态、错误码或界面用词。实现中要偏离本文，先改本文、在附录 B 写修订记录，再改代码。
+> **修订（2026-12-05，项目「Every project is Automatic」）**：项目不再有 Automatic 开关，每个项目都由协调会话运行（迁移 2210 把所有项目的 `coordinator_enabled` 置为真）。下文凡以「Automatic 开着/关着」「非 Automatic」为条件的分支，一律只剩「开着」这一支；`COORDINATOR_DISABLED`、`AUTOMATIC_OFF` 不再产生。旧客户端想关掉它，得到 409 `PROJECT_ALWAYS_AUTOMATIC`。历史修订记录按当时的写法保留。
+
+**状态**：草案，待 owner 在 app 里确认（任务 `34Z35urx0kEB2qZaLeikc`，项目 `34Z2usxH1u0wBMagUPqlM`「确认卡：审查意见、确认后果与少打扰」）。**修订 3**（任务 `34ugU32krhXotXkNdcR90`，项目 `34ugEgaBTN55G7DKcU8jD`，待 owner 在 app 里确认）把 项目从「卡片立刻显示、多一栏审查」改成「先持有、再呈上」，并把执行会话的提问和 `notify` 一起纳入：见 §13–§19。确认后冻结为 v1。服务端（任务 `34Z35uusJWkeA99O23btE`）与三端（任务 `34Z35v1nS4l48MjxDIDXX`）都按本文实现，不另造表、状态、错误码或界面用词。实现中要偏离本文，先改本文、在附录 B 写修订记录，再改代码。
 
 **依据**：效果图 `docs/mocks/owner-confirmation-review-ios.html` 第③④台手机与第二排（整页截图 `owner-confirmation-review-ios.png`，第④台单独一张 `owner-confirmation-review-ios-4.png`），以及项目说明里写好的默认决定：首行用方案 B；超时在项目内沿用 `exceptionEscalationSeconds`、项目外 30 分钟；审查方可以退回，这项新权限由 owner 批准。
 
-**范围**：OWNER_CONFIRMED 任务确认卡上的「审查方先审」，以及 Automatic 项目里执行会话走向 owner 的三条路：确认请求（§0.1、§13）、提问（§14）、`notify`（§15）。工具权限审批不在范围内，照旧直达 owner（§18 U1）。
+**范围**：OWNER_CONFIRMED 任务确认卡上的「审查方先审」，以及 项目里执行会话走向 owner 的三条路：确认请求（§0.1、§13）、提问（§14）、`notify`（§15）。工具权限审批不在范围内，照旧直达 owner（§18 U1）。
 - 卡片上的「If you confirm」、以及报告改取声明完成那一轮，归任务 `34Z35udELdL3GuuzpZJDQ` / `34Z35ujH0aejOiDNxcONf`。本文只规定审查栏夹在它们之间（§6 H1）。
 - 「机器能验的工作由审查方结案」（B 线，任务 `34Z35v5J1Oftbjf8vazKr`）不在本文范围内。本文不给审查方任何结案的权力（§10 G9）。
 
@@ -18,7 +20,7 @@
 
 执行会话声明完成并停下时，Orbit 记下确认请求，同时把它交给审查方。之后按审查方是谁分两种：
 
-- **Automatic 项目（审查方是项目协调会话）：先持有，再呈上。** 协调会话持有期间，owner 这边什么都没有：没有卡片、不计 needs-you、不推送、没有飞书卡。协调会话三选一：呈上（`task_confirmation_review`，它的结论和要 owner 决定的点成为卡片的开头）、退回执行会话（`task_confirmation_return`），或者不作为，由 §16 的兜底把卡片交给 owner，并标明 `Not reviewed by the coordinator`。持有判定在读的时候算，不加定时任务。
+- **项目（审查方是项目协调会话）：先持有，再呈上。** 协调会话持有期间，owner 这边什么都没有：没有卡片、不计 needs-you、不推送、没有飞书卡。协调会话三选一：呈上（`task_confirmation_review`，它的结论和要 owner 决定的点成为卡片的开头）、退回执行会话（`task_confirmation_return`），或者不作为，由 §16 的兜底把卡片交给 owner，并标明 `Not reviewed by the coordinator`。持有判定在读的时候算，不加定时任务。
 - **项目外（审查方是派活的会话）：与修订 3 之前相同。** 审查期间卡片照常显示、按钮照常能按，只是不计入 needs-you。
 
 能按确认的仍然只有 owner。
@@ -26,7 +28,7 @@
 ### 0.2 不变的事
 
 - **G1 只有 owner 能确认。** 决定「谁能确认」的三处一个字不改：`task-owner-confirmation.ts#ownerConfirmationPrincipalRefusal`；`task_owner_decision` 的 CHECK（`decided_by_type = 'USER' AND decided_by_id = owner_id`）；0267 在 DONE fence 里那条 lane。审查相关的表不进 fence，`evaluateTaskCompletion` 不读它们。同一个文件里要改的只有两处，见 G2。
-- **G2 持有挡的是呈现，不是门。** Automatic 项目里，协调会话持有期间卡片不呈现（§13 A2），这是唯一的变化：确认门照常受理 owner 的决定，任务面板上的 Confirm done 也照常可用（§13 A4），agent 写的任何东西都拦不住 owner 确认。项目外的审查不隐藏卡片。卡片一旦呈现，在审查中（仅项目外）、已审、未经审查、已过期这几种状态下，Confirm done 和 Chat about this 都照常可按：不预选，不禁用，不改顺序。审查对确认门只改三处：
+- **G2 持有挡的是呈现，不是门。** 项目里，协调会话持有期间卡片不呈现（§13 A2），这是唯一的变化：确认门照常受理 owner 的决定，任务面板上的 Confirm done 也照常可用（§13 A4），agent 写的任何东西都拦不住 owner 确认。项目外的审查不隐藏卡片。卡片一旦呈现，在审查中（仅项目外）、已审、未经审查、已过期这几种状态下，Confirm done 和 Chat about this 都照常可按：不预选，不禁用，不改顺序。审查对确认门只改三处：
   1. 当前那份审查里有「要你判断」的条目时，认识审查的客户端要带上逐条答案（§7）。答案由 owner 自己填，默认项已经选好，所以随时可以一按就确认；不认识审查的旧客户端照旧受理，不会因为审查被拒。
   2. 被审查方退回的请求，视同已被回答（§8 B3）。
   3. 持有期间在任务面板上确认（`requestId` 为空）视同回答被持有的那份请求（§13 A4）。
@@ -68,13 +70,13 @@
 
 ## 1. 审查方（S）
 
-**S1（在请求那一刻定下）**：`runnerApi.turnComplete` 写确认请求的那个事务里，同时把审查方解析一次，写进审查行（§3.1）。之后不管任务换项目、项目换协调会话，还是 Automatic 开关变化，这一行的审查方都不改，只按 §4 改变状态。理由与 SRR §3.1「请求不跟着项目换人」相同。
+**S1（在请求那一刻定下）**：`runnerApi.turnComplete` 写确认请求的那个事务里，同时把审查方解析一次，写进审查行（§3.1）。之后不管任务换项目、项目换协调会话，还是协调会话换人，这一行的审查方都不改，只按 §4 改变状态。理由与 SRR §3.1「请求不跟着项目换人」相同。
 
 **S2（解析顺序）**：在同一事务里读请求所属任务的行，依次判断：
 
 1. 任务在项目里（`task.project_id` 非空）时：
-   - `project.coordinator_enabled = false`：**没有审查方**，不写审查行。先例是证据投给协调者：`CompletionEvidenceProducer` 只在 Automatic 开着时投递，`coordinatorHolds` 在开关关掉时把卡片还给 owner。开关关着，就由 owner 自己审。
-   - 否则审查方是**项目的协调会话**：`reviewer_kind = 'PROJECT_COORDINATOR'`，`reviewer_session_id = project.coordinator_session_id`，这个值可能为空（见 S4）。**任务是谁建的不影响这一条**（修订 3）：Automatic 项目里 owner 在 app 里建的任务，也由协调会话持有。今天的 `resolveReviewer` 先判 `creator_session_id` 为空就返回，这样的任务会绕过协调者，I1 要把这条判断挪到项目分支之后。
+   - （已取消：不再有「协调会话关着」的项目，这一支不会出现。）
+   - 否则审查方是**项目的协调会话**：`reviewer_kind = 'PROJECT_COORDINATOR'`，`reviewer_session_id = project.coordinator_session_id`，这个值可能为空（见 S4）。**任务是谁建的不影响这一条**（修订 3）：项目里 owner 在 app 里建的任务，也由协调会话持有。今天的 `resolveReviewer` 先判 `creator_session_id` 为空就返回，这样的任务会绕过协调者，I1 要把这条判断挪到项目分支之后。
 2. 任务不在项目里且 `task.creator_session_id` 为空：**没有审查方**，不写审查行。owner 在 app 里建的任务（用户 API `TasksController.create` 从不写这一列）、用不带会话头的 CLI 建的任务、建它的会话后来被删掉的任务（外键 SET NULL）都是这一种：没有可以请来审的会话。
 
    不按 `creator_type` 判断。runner 门在请求不带 `X-Orbit-Agent-Id` 时也会记成 `USER`，在会话里建的任务可能因此带着会话却记成 `USER`；`creator_session_id` 才是「有没有派活的会话」本身。
@@ -83,7 +85,7 @@
 **S3（审查方不能是执行会话）**：执行会话是为这个任务开的会话（`session.task_id = task.id`）。建任务的会话在任务出现之前就已存在，跑的是别的任务或者不跑任务，所以它不可能是执行会话。协调会话也不跑任务。本文仍把这一点写成规则：解析出的会话如果 `task_id = task.id`，投递以 `REVIEWER_IS_THE_RUN` 被拒（§2 D4）。判定条件与 `task-evidence-decision.ts#decidingSessionDisqualification` 的第一条相同。
 
 **S4（找不到审查方，或审查方已结束）**：审查行照写，状态直接就是「未经审查」（§4）。
-- Automatic 项目没有协调会话（`reviewer_session_id` 为空）：D1 直接写 `delivery = 'REFUSED'`、拒绝码 `NO_COORDINATOR`，不做 D2。
+- 项目没有协调会话（`reviewer_session_id` 为空）：D1 直接写 `delivery = 'REFUSED'`、拒绝码 `NO_COORDINATOR`，不做 D2。
 - 审查方会话已结束（`sessionHasEnded`，与 `coordinator-delivery.service.ts#bindQueuedDelivery` 用同一个判定）：由 D2 以 `REVIEWER_ENDED` 拒绝。之后审查方的会话行如果被删掉，T1 读不到它，也按「已结束」处理。
 - 审查方是 `PROJECT_COORDINATOR` 时，「已结束」改用 `conversationIsOver`，暂停的协调会话不算结束（§16 F3）。
 
@@ -119,7 +121,7 @@ SessionsService.createTurn(ownerId, reviewerSessionId,
   2. 审查方会话不是这个任务的执行会话，否则 `REVIEWER_IS_THE_RUN`；
   3. 请求仍是任务最新的一条，否则 `SUPERSEDED`；
   4. 请求没有被 owner 退回，否则 `SENT_BACK`；
-  5. 仅 `PROJECT_COORDINATOR`：项目仍是 Automatic，否则 `AUTOMATIC_OFF`；
+  5. （已取消：项目不再有 Automatic 开关，没有 `AUTOMATIC_OFF`。）
   6. 仅 `PROJECT_COORDINATOR`：项目没有进行中的暂停段（`project-fuse.ts#openFuseEpisodeId`），否则 `COORDINATOR_PAUSED`。
   
   全部成立，就把审查行改成 `DELIVERED`，写上 `delivery_turn_client_id` 和 `delivered_at`。
@@ -480,7 +482,7 @@ export interface OwnerConfirmationAnswer {
 | 7 | 字段合法：长度和个数符合 §3.4；`whyNotProven` / `coordinatorChecked` 只出现在 notChecked；`options` / `recommendedOption` 只出现在 needsYou；请求有 `branch_sha` 时 `reviewedSha` 必填，且为 40 位小写十六进制；请求没有 `branch_sha` 时 `reviewedSha` 必须不给 | 400 |
 | 8 | owner 已经对这份请求做了决定时，`needsYou` 必须为空 | 400 `CONFIRMATION_REVIEW_NEEDS_YOU_AFTER_DECISION`，requiredAction `RETURN_IT_IF_SOMETHING_MUST_CHANGE` |
 
-项目在审查期间关掉了 Automatic，审查方照样可以交记录：开关只管新请求有没有审查方（S2）和退回（§8 B5）。卡片这一侧，持有立即结束、按兜底显示（§16 F2）；协调者之后补交的记录按 §13 A7 处理。
+项目不再有 Automatic 开关，审查期间不会被关掉；协调会话结束时，持有立即结束、按兜底显示（§16 F2）；协调者之后补交的记录按 §13 A7 处理。
 
 - 全部通过后，在任务行锁（rank 50）下插入 REVIEW 记录，`recorded_at` 取拿锁后的 `clock_timestamp()`。`reviewed_sha` 照收，不要求等于请求或分支当前的提交；不相等就是 §4 的「已过期」。
 - 提交后发 `TASK_CHANGED`（该任务）和 `publishSessionUpdated(执行会话)`，让卡片和列表行重读。
@@ -507,7 +509,7 @@ export interface OwnerConfirmationAnswer {
 
 第 4 行的每一个条件都只增不减：一旦成立，以后的任何写入都不会让它再不成立。所以一份请求一旦变成「未经审查」，就不会退回「审查中」、再从 needs-you 里消失。能把它变走的只有审查方补交的记录（第 1–3 行）。
 
-**以上是 `TASK_CREATOR` 的读法。`PROJECT_COORDINATOR` 的第 4 行按 §16 F2 读**，有三处不同：不读 `reviewer_ended_at`，协调会话是否结束读 `conversationIsOver`，暂停不算结束；Automatic 被关掉立即兜底；投递轮次没被读到时看协调会话是否暂停。第 1–3 行不变，有记录时不进第 4 行。owner 自己把 Automatic 重新打开或恢复协调会话时，持有可能恢复；这是 owner 的动作，不是系统的反复。
+**以上是 `TASK_CREATOR` 的读法。`PROJECT_COORDINATOR` 的第 4 行按 §16 F2 读**，有三处不同：不读 `reviewer_ended_at`，协调会话是否结束读 `conversationIsOver`，暂停不算结束；投递轮次没被读到时看协调会话是否暂停。第 1–3 行不变，有记录时不进第 4 行。owner 自己恢复协调会话时，持有可能恢复；这是 owner 的动作，不是系统的反复。
 
 **T2（未经审查的原因）**：`notReviewedReason` 按下面的顺序，取第一个成立的：
 1. 投递被拒（`REFUSED`），按拒绝码映射：`NO_COORDINATOR`、`REVIEWER_ENDED`、`AUTOMATIC_OFF`、`COORDINATOR_PAUSED` 原样保留；`REVIEWER_IS_THE_RUN`、`SESSION_UNAVAILABLE`、`SUPERSEDED`、`SENT_BACK` 记为 `UNREACHABLE`。其中 `SUPERSEDED` 和 `SENT_BACK` 两种请求已经不在 owner 面前，不会被画出来。`COORDINATOR_PAUSED` 只会来自投递那一刻（D2 第 6 条，指项目熔断）。`AUTOMATIC_OFF` 来自投递那一刻（D2 第 5 条），`PROJECT_COORDINATOR` 还会来自读的时刻（§16 F2）。
@@ -654,7 +656,6 @@ confirmationUnderReview?: {
   - `REVIEWER_ENDED`：`The reviewer’s session ended before it answered.`
   - `REVIEWER_STOPPED`：`The reviewer stopped without answering.`
   - `COORDINATOR_PAUSED`：`This project’s coordinator is paused.`
-  - `AUTOMATIC_OFF`：`Automatic was switched off for this project.`
   - `NO_COORDINATOR`：`This project has no coordinator conversation.`
   - `UNREACHABLE`：`The reviewer could not be reached.`
   
@@ -775,7 +776,6 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 - 每份请求至多一次 RETURN（唯一键保证）。
 - 同一任务在 owner 最近一次决定之后（没有决定过就从头算），至多退回 `CONFIRMATION_RETURNS_BEFORE_OWNER = 3` 次。第 4 次返回 409 `CONFIRMATION_RETURN_LIMIT`，requiredAction `RECORD_A_REVIEW_FOR_THE_OWNER`：这时应改为交一份 REVIEW，把剩下的问题放进 needsYou 或 notChecked，由 owner 决定。计数方法：该任务的 RETURN 记录中，`recorded_at` 晚于该任务最新一条 `task_owner_decision.decided_at` 的条数。这个上限与 ILC X-C3 的链上限取同一个数，理由也相同：agent 之间来回的环，要在 owner 那里收住。
 - 审查方是 `PROJECT_COORDINATOR` 时：
-  - 项目不是 Automatic，返回 409 `COORDINATOR_DISABLED`；
   - 项目处在暂停段里，返回 409 `PROJECT_FUSE_PAUSED`。按 ILC F7，暂停期间协调会话自己发起的动作要挂起，而退回挂起之后就过时了，所以直接拒绝，卡片照常交给 owner。
 
 **B6（看得见）**：
@@ -799,7 +799,7 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 | 10 | 任务已经结算（DONE、CANCELLED、FAILED） | 409 `CONFIRMATION_RETURN_TASK_SETTLED` |
 | 11 | 执行会话已经结束 | 409 `CONFIRMATION_RETURN_RUN_ENDED`，requiredAction `RECORD_A_REVIEW_FOR_THE_OWNER` |
 | 12 | 已到 B5 的次数上限 | 409 `CONFIRMATION_RETURN_LIMIT` |
-| 13 | `PROJECT_COORDINATOR`：项目不是 Automatic / 在暂停段里 | 409 `COORDINATOR_DISABLED` / `PROJECT_FUSE_PAUSED` |
+| 13 | `PROJECT_COORDINATOR`：项目在暂停段里 | 409 `PROJECT_FUSE_PAUSED` |
 | 14 | 审查方不能这样碰执行会话（SRR §2.5）：它比执行会话窄，并且是 Plan 或者不直接相关；或者执行会话跑的是复核任务，而它不是这个项目的协调者或判定会话 | 403 `SESSION_WIDER_THAN_CALLER`，文字说用 `task_confirmation_review` 把要改的写进 needsYou 或 notChecked / 403 `VERIFIER_MESSAGE_REFUSED` |
 | — | 以上都没命中 | 按 B3 退回 |
 
@@ -847,7 +847,7 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 
 三处都不能让 agent 确认，也不能让 agent 拦住 owner 确认：旧客户端从不因审查被拒；认识审查的客户端遇到 409，重读后就能作答。
 
-**G2（Automatic 项目里的委托规则）**：`owner-confirmed-automatic-delegation.ts` 不改。Automatic 项目里，agent 只能为写着 OWNER_CONFIRMED 的判据声明这类任务。这些任务现在由协调会话持有，呈上后才到 owner 面前（§13）。
+**G2（项目里的委托规则）**：`owner-confirmed-automatic-delegation.ts` 不改。项目里，agent 只能为写着 OWNER_CONFIRMED 的判据声明这类任务。这些任务现在由协调会话持有，呈上后才到 owner 面前（§13）。
 
 **G3（From Orbit 署名的含义）**：卡片上的 From Orbit 表示：这张卡由 Orbit 从行里组出来，按钮由 Orbit 授权、直接打到确认门，中间不经过任何 agent。agent 写的字只能以一种方式出现在卡上：放在写明作者的框里，原样显示。今天的 `WHAT THE AGENT SAID · <时间>` 是一例，审查栏 `REVIEW · <审查方> · <时间> · <提交>` 是第二例。agent 的字不会出现在这些地方：卡片标题、From Orbit 那一行、首行的计数与措辞、按钮、If you confirm，以及 Orbit 自己的任何句子。首行是 Orbit 推出来的；它引用的 needsYou 问题文字位于同一个署名框里，原样照录，不改写。
 
@@ -901,13 +901,13 @@ owner 确认卡的署名提示改为 `Orbit composed this card and authorised it
 
 **pg spec 清单**（新文件 `tasks/owner-confirmation-review.pg.spec.ts`，每条注明对应条款）：
 
-1. 解析审查方（修订 3：项目外才是这样，Automatic 项目里按 S2 仍由协调会话持有）：`creator_session_id` 为空的任务（owner 在 app 里建的、不带会话建的）没有审查行；在会话里建、却因缺 `X-Orbit-Agent-Id` 记成 `USER` 的任务照样有审查方；Automatic 项目 → 协调会话；非 Automatic 项目 → 没有审查行；项目外 → 建任务的会话；Automatic 项目没有协调会话 → `NO_COORDINATOR`；审查方已结束 → `REVIEWER_ENDED`；暂停中 → `COORDINATOR_PAUSED`。（S2、S4、D2）
+1. 解析审查方（修订 3：项目外才是这样，项目里按 S2 仍由协调会话持有）：`creator_session_id` 为空的任务（owner 在 app 里建的、不带会话建的）没有审查行；在会话里建、却因缺 `X-Orbit-Agent-Id` 记成 `USER` 的任务照样有审查方；项目 → 协调会话；项目外 → 建任务的会话；项目没有协调会话 → `NO_COORDINATOR`；审查方已结束 → `REVIEWER_ENDED`；暂停中 → `COORDINATOR_PAUSED`。（S2、S4、D2）
 2. 同一事务：`turnComplete` 之后第一次读，就是 `UNDER_REVIEW`，执行会话的 needs-you 为 0，`confirmationUnderReview` 非空，任务行 `awaitingOwnerConfirmation = false`、`confirmationUnderReview = true`。（D1、N1、N3）
 3. 只投一次：`deliver` 调两次只得到一条轮次；被拒之后不再重投，拒绝码按 `ReviewDeliveryRefused` 的码写下；D5 能补投 `PENDING` 的行。（D2、D4、D5）
 4. 项目外：派活的会话收到 `owner-confirmation-review:v1:` 轮次；排队时队列里显示审查块；交出时内容里带审查块；这一轮失败时 auto-retry 重发的是它自己。（D2、D3、D6）
 5. 窗口：`readAt >= due_at` → `NOT_REVIEWED / TIMED_OUT` 并计数；项目内取冻结的 `exceptionEscalationSeconds`，事后改设置不影响；项目外为 1800。（N4、T1）
 6. 空闲：审查方收到审查轮次、结束这一轮时没交记录，又没有唤醒源 → 立刻 `REVIEWER_STOPPED`；有一个在跑的后台作业时仍是 `UNDER_REVIEW`。（T5）
-7. 不回头：审查方会话失败（没有排上重试）→ 触发器写 `reviewer_ended_at`，状态 `NOT_REVIEWED`；之后它被人叫醒、重新跑起来，状态仍是 `NOT_REVIEWED`。排上重试的失败不写；重试放弃时才写。审查轮次被打断删掉，或在排空时被收成 `ANSWERED` 而 `delivered_at` 为空 → `REVIEWER_STOPPED`。审查期间关掉 Automatic，`TASK_CREATOR` 不适用，`PROJECT_COORDINATOR` 按 F2 立即兜底，审查方仍能交记录。（§3.1、T1、F2）
+7. 不回头：审查方会话失败（没有排上重试）→ 触发器写 `reviewer_ended_at`，状态 `NOT_REVIEWED`；之后它被人叫醒、重新跑起来，状态仍是 `NOT_REVIEWED`。排上重试的失败不写；重试放弃时才写。审查轮次被打断删掉，或在排空时被收成 `ANSWERED` 而 `delivered_at` 为空 → `REVIEWER_STOPPED`。协调会话在审查期间结束，`PROJECT_COORDINATOR` 按 F2 立即兜底，审查方仍能交记录。（§3.1、T1、F2）
 8. 交回 REVIEW → `REVIEWED` 并计数；首行三种都覆盖；`judgment` 不出现在首行。（§3.5、H2）
 9. 已过期：`session.branch_sha` 移动 → `OUTDATED / BRANCH_MOVED`；有了新请求 → 旧记录 `OUTDATED / NEWER_REPORT`。（T1、T3）
 10. 工具门：非审查方 403；一轮之外 409；被顶替 409；重复记录 409；同一轮重试即使请求已被顶替也返回已有记录；`reviewedSha` 必填或必须不给；owner 决定后交 needsYou → 400。（§3.5）
@@ -918,7 +918,7 @@ owner 确认卡的署名提示改为 `Orbit composed this card and authorised it
 15. 保留前缀：三个前缀在所有允许调用方指定 `clientTurnId` 的入口都被拒。（G6）
 
 **要一并更新的旧钉子**（把旧行为写成断言的 spec，开工前先全仓 grep 一遍，以 grep 结果为准）：
-- `tasks/task-owner-confirmation.pg.spec.ts`：现有夹具都是 `CreatorType.USER` 且没有 `creatorSessionId`，按 S2 没有审查方，行为不变，应保持绿色；「协调会话行保持暗」那条断言不动，另加一条「Automatic 项目里审查中的执行会话行也是暗的」。
+- `tasks/task-owner-confirmation.pg.spec.ts`：现有夹具都是 `CreatorType.USER` 且没有 `creatorSessionId`，按 S2 没有审查方，行为不变，应保持绿色；「协调会话行保持暗」那条断言不动，另加一条「项目里审查中的执行会话行也是暗的」。
 - 任务列表的 spec 里断言 `awaitingOwnerConfirmation` 的地方（`git grep -n awaitingOwnerConfirmation -- '*.spec.ts'`）：加上 `confirmationUnderReview`。
 - `sessions/needs-you-owner-decision.pg.spec.ts`：整行 deepEqual `readOwnerDecisionSignals`。
 - 三个假 prisma：`realtime/stream-for-user.spec.ts`、`sessions/session-capabilities-payload.spec.ts`、`sessions/workspace-session-counts.spec.ts`。
@@ -990,9 +990,9 @@ owner 确认卡的署名提示改为 `Orbit composed this card and authorised it
 
 ---
 
-## 13. Automatic 项目：先持有、再呈上（A）
+## 13. 项目：先持有、再呈上（A）
 
-修订 3 的主体。今天的问题是：Automatic 项目里，执行会话一声明完成，确认卡就出现在 owner 面前，协调者只是在卡上多一栏。改完之后，执行会话只跟协调者说话，owner 面前只出现协调者带着判断呈上来的事，或者协调者没接住、由兜底直接交来的事。
+修订 3 的主体。今天的问题是：项目里，执行会话一声明完成，确认卡就出现在 owner 面前，协调者只是在卡上多一栏。改完之后，执行会话只跟协调者说话，owner 面前只出现协调者带着判断呈上来的事，或者协调者没接住、由兜底直接交来的事。
 
 **A1（什么是持有）**：一份确认请求被持有，当且仅当它的审查行 `reviewer_kind = 'PROJECT_COORDINATOR'`，并且 §4 算出的状态是 `UNDER_REVIEW`。判定只在 `owner-confirmation-review.ts#confirmationReviewStates` 一处（T6），不另存「已持有」字段。
 
@@ -1047,7 +1047,7 @@ lead: {
 
 下面这些**不是**提问，照旧走 §18 U1：`ExitPlanMode`（它批准的是把执行会话放到更宽的权限，属于权限边界）、任何工具权限审批、工作区写入卡、`orbit_task_create` 这类卡片。
 
-**R2（哪些会话被持有）**：提问会话是任务的 run（`session.task_id` 非空），任务在项目里，项目 `coordinator_enabled = true`。解析协调会话用 `project.coordinator_session_id` 当下的值。下面任一情况不持有，直接按 §16 兜底：没有协调会话、协调会话已结束（`sessionHasEnded`）、协调会话暂停（`conversationIsPaused`：`createTurn` 总是写 `retryAt: null`，往排了重试的会话里写一轮会撤掉它的重试）、协调会话就是提问的会话本身、账号关了 Session orchestration（协调会话没有 `session_reply`）、项目在熔断暂停段里。
+**R2（哪些会话被持有）**：提问会话是任务的 run（`session.task_id` 非空），任务在项目里，项目有协调会话。解析协调会话用 `project.coordinator_session_id` 当下的值。下面任一情况不持有，直接按 §16 兜底：没有协调会话、协调会话已结束（`sessionHasEnded`）、协调会话暂停（`conversationIsPaused`：`createTurn` 总是写 `retryAt: null`，往排了重试的会话里写一轮会撤掉它的重试）、协调会话就是提问的会话本身、账号关了 Session orchestration（协调会话没有 `session_reply`）、项目在熔断暂停段里。
 
 **R3（复用什么）**：两样现成的东西，加一个新种类，不造新通道：
 
@@ -1131,7 +1131,7 @@ questionWithCoordinator?: { count: number; since: string; dueAt: string } | null
 
 执行会话页在问题的位置画一行只读提示 `Asking the coordinator · since <HH:MM>`，没有按钮，客户端按 N5 的规则在 `dueAt` 后重读。答完之后，转录里的问题记录写 `Answered by the coordinator`：`toApprovalInfo` 加 `answeredBy: 'COORDINATOR' | null`，由 `decided_credential_kind` 算出。
 
-**R10（兜底时响一次）**：问题的结局由现有路径写下：`NO_REPLY`（协调会话的 `turnComplete`）、`RECIPIENT_ENDED`（0350 触发器）、`UNDELIVERED`、`EXPIRED`（现有 `SessionRequestWorker`，5 秒一轮）。读的一侧不等这些写入：到了 `reply_by` 就按兜底显示（§16 F2）。**响铃**放在现有 worker 的那一轮里，加一个查询，不加新的定时器：`kind = 'RUN_QUESTION'`、结局不是 `REPLIED`/`OWNER_ANSWERED`、审批仍是 `PENDING`、`owner_alerted_at` 为空的行，发 `approval_request` 帧，发推送（正文前面加 `Not reviewed by the coordinator · `，飞书卡加同样的标签），写 `owner_alerted_at`。这里**不走** `claimApprovalAlert`：持有期间同一会话的工具审批可能已经响过，这条迟到的问题会被它判成不是新的一段；只响一次由 `owner_alerted_at` 的条件更新保证，多副本也一样。Automatic 被 owner 关掉时持有立刻读作兜底，但没有结局可写，不响：是 owner 自己的动作，他在 app 里。
+**R10（兜底时响一次）**：问题的结局由现有路径写下：`NO_REPLY`（协调会话的 `turnComplete`）、`RECIPIENT_ENDED`（0350 触发器）、`UNDELIVERED`、`EXPIRED`（现有 `SessionRequestWorker`，5 秒一轮）。读的一侧不等这些写入：到了 `reply_by` 就按兜底显示（§16 F2）。**响铃**放在现有 worker 的那一轮里，加一个查询，不加新的定时器：`kind = 'RUN_QUESTION'`、结局不是 `REPLIED`/`OWNER_ANSWERED`、审批仍是 `PENDING`、`owner_alerted_at` 为空的行，发 `approval_request` 帧，发推送（正文前面加 `Not reviewed by the coordinator · `，飞书卡加同样的标签），写 `owner_alerted_at`。这里**不走** `claimApprovalAlert`：持有期间同一会话的工具审批可能已经响过，这条迟到的问题会被它判成不是新的一段；只响一次由 `owner_alerted_at` 的条件更新保证，多副本也一样。协调会话被 owner 结束时持有立刻读作兜底，但没有结局可写，不响：是 owner 自己的动作，他在 app 里。
 
 **R11（run 不等了）**：审批被收成 `ABANDONED` 的路有四条（`abandoned-approvals.ts` 的 `reapApprovalsOfEndedTurns`、`reapApprovalsOfReturnedCalls`、`reapApprovalsOfReturnedCallsIn`、`reapApprovalsOfReplacedSupervisor`），不逐条改。持有判定只认 `PENDING` 的审批，所以读的一侧立刻正确；结案放在现有 worker 的同一轮：`kind = 'RUN_QUESTION'`、`state = 'OPEN'`、审批已不是 `PENDING` 的行，审批是 `decided_by_id` 非空就写 `OWNER_ANSWERED`，否则写 `UNDELIVERED`（`close_reason = 'QUESTION_ABANDONED'`）。worker 的响铃查询要求审批仍是 `PENDING`，所以不响。
 
@@ -1155,14 +1155,14 @@ questionWithCoordinator?: { count: number; since: string; dueAt: string } | null
 
 ## 15. 执行会话的 notify（M）
 
-**M1（决定：投递给协调者，不拒绝）**：Automatic 项目里，任务的 run 调 `notify`，交给项目的协调会话，不响 owner 的设备。理由：
+**M1（决定：投递给协调者，不拒绝）**：项目里，任务的 run 调 `notify`，交给项目的协调会话，不响 owner 的设备。理由：
 
 1. `notify` 的用途是「我需要人来做点什么」或者「他在等的事做完了」。拒绝等于把这句话丢回给模型，指望它换一个工具再说一遍；Session orchestration 关着时，run 连 `project_send` 都没有，这句话就只留在转录里，没有人会看到。
 2. 项目目标写的是「执行会话要放到 owner 面前的东西，先给协调者」。投递正好做到这一点：协调者能结合项目状态判断，要不要用 `ask_owner` 带着判断告诉 owner。
 3. 成本有界：现有的每会话每分钟一次限制照旧（M3）。
 4. 对 run 来说语义清楚：结果说明谁收到了（M5），它不会以为 owner 看到了。
 
-**M2（路径）**：`RunnerNotifyController` 不变，判断放在 `PushService.notifyAgentMessage` 之前的一层，`input.sessionId` 对应的会话是 Automatic 项目的 run 时进入这一节。协调会话可达（有、没结束、没暂停、不是调用者自己、项目不在熔断里）就走投递，否则按 M6 兜底。R2 的 orchestration 条件不适用：`notify` 不需要协调者有 `session_reply`。没有 `sessionId` 的 headless `orbit notify`、非 run 的会话不变。协调会话自己的 `notify` 不变：它就是把事情带给 owner 的那一方。
+**M2（路径）**：`RunnerNotifyController` 不变，判断放在 `PushService.notifyAgentMessage` 之前的一层，`input.sessionId` 对应的会话是 项目的 run 时进入这一节。协调会话可达（有、没结束、没暂停、不是调用者自己、项目不在熔断里）就走投递，否则按 M6 兜底。R2 的 orchestration 条件不适用：`notify` 不需要协调者有 `session_reply`。没有 `sessionId` 的 headless `orbit notify`、非 run 的会话不变。协调会话自己的 `notify` 不变：它就是把事情带给 owner 的那一方。
 
 **M3（投递）**：先走一次 `claimAgentNotify` 的每分钟限制，这条规则不变，投递和 M6 的兜底都不再 claim 第二次。然后 `createTurn(ownerId, coordinatorSessionId, { clientTurnId: 'run-notify:v1:<requestId>', content: '', intent: 'NEXT_TURN' }, { onTurnWritten })`，`onTurnWritten` 里插 `session_request` 行：`kind = 'RUN_NOTIFY'`，`request_preview` 取消息前 200 字（兜底推送就用这一段，与锁屏截断的长度相同），`options` 为 NULL，`reply_by = now + exceptionEscalationSeconds`。账号的 `notifyAgentMessage` 偏好不适用，它管的是 owner 的设备。接线（平台轮次、块、保留前缀、`from-mode`）与 R5 相同。协调会话收到：
 
@@ -1206,14 +1206,13 @@ export type RunItemHold =
 export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 ```
 
-`RunItemFacts`：Automatic 是否开着（按事项产生时的项目）；协调会话（无 / 已结束 / 暂停 / 活着）；投递状态（未写下、已写下未读、已读、被拒及其码）；事项的结局（仅 `session_request`）；到期时刻。不加 `setInterval`、worker、sweep，不写「已兜底」字段。R10 和 M6 只在现有 `SessionRequestWorker` 里多一个查询，确认卡的兜底不需要任何写入。
+`RunItemFacts`：协调会话（无 / 已结束 / 暂停 / 活着）；投递状态（未写下、已写下未读、已读、被拒及其码）；事项的结局（仅 `session_request`）；到期时刻。不加 `setInterval`、worker、sweep，不写「已兜底」字段。R10 和 M6 只在现有 `SessionRequestWorker` 里多一个查询，确认卡的兜底不需要任何写入。
 
 **F2（判定表，从上往下，先命中先得）**：
 
 | # | 条件 | 确认请求 | 提问 | notify |
 |---|---|---|---|---|
 | 1 | 协调者答过 | `ANSWERED`：有 REVIEW 或 RETURN 记录，后面几行都不看（T1 第 1–3 行） | `ANSWERED`：`REPLIED` | `ANSWERED`：`READ` |
-| 2 | Automatic 被关掉（读的时刻） | 兜底 `AUTOMATIC_OFF` | 同左 | 不判：投递后不再看开关 |
 | 3 | 没有协调会话 | 兜底 `NO_COORDINATOR`（D1 写 `REFUSED`） | 不持有，`approval.coordinator_fallback = NO_COORDINATOR` | 调用时兜底 |
 | 4 | 协调会话已结束 | 兜底 `REVIEWER_ENDED`（`conversationIsOver`，或会话行已删；不读 `reviewer_ended_at`） | 兜底 `REVIEWER_ENDED`（SRR `RECIPIENT_ENDED`） | 调用时兜底；投递后未读时由结局兜底 |
 | 5 | 投递被拒 | 兜底，按 T2 映射 | 不持有，`coordinator_fallback` 写当时的原因，读不出原因时写 `UNREACHABLE` | 调用时兜底 |
@@ -1222,7 +1221,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | 8 | 到期（`now >= 到期时刻`） | 兜底 `TIMED_OUT` | 同左 | 同左 |
 | 9 | 其余 | 持有 | 持有 | 持有 |
 
-`kind` 和项目条件不满足（非 Automatic、不在项目里）时根本不进这张表（§18）。
+`kind` 和项目条件不满足（不在项目里）时根本不进这张表（§18）。
 
 **F3（协调会话暂停时）**：协调会话因额度、429、登录失效等失败而停下、还没结束（`conversationIsPaused`）时：
 
@@ -1239,7 +1238,6 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | `REVIEWER_ENDED` | `The coordinator’s session ended before it answered.` |
 | `REVIEWER_STOPPED` | `The coordinator stopped without answering.` |
 | `COORDINATOR_PAUSED` | `This project’s coordinator is paused.` |
-| `AUTOMATIC_OFF` | `Automatic was switched off for this project.` |
 | `NO_COORDINATOR` | `This project has no coordinator conversation.` |
 | `UNREACHABLE` | `The coordinator could not be reached.` |
 
@@ -1251,11 +1249,11 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
 ## 17. 简报与工具描述（W）
 
-**W1（`task-execution-prompt.ts`）**：`buildTaskExecutionPrompt` 的 `project` 入参加 `coordinatorEnabled?: boolean`，`TASK_DELIVERY_SELECT` 同步选这一列。`coordinatorEnabled !== true` 时一个字节都不变。为 true 时做两处改动：
+**W1（`task-execution-prompt.ts`）**：`buildTaskExecutionPrompt` 的 `project` 入参加 `coordinatorEnabled?: boolean`，`TASK_DELIVERY_SELECT` 同步选这一列。不在项目里的 run 一个字节都不变。为 true 时做两处改动：
 
-1. 紧接交付句之后（「Follow these steps」之前，这个标题是 `wiki-dossier.ts` 的切分点，不能动）加一段，所有 Automatic 项目的 run 都有：
+1. 紧接交付句之后（「Follow these steps」之前，这个标题是 `wiki-dossier.ts` 的切分点，不能动）加一段，所有 项目的 run 都有：
 
-   > This project is Automatic: its coordinator is your channel to the account owner. A question you ask (AskUserQuestion) is answered by the coordinator, and notify reaches the coordinator, not the owner's devices. Tool permission prompts still go to the owner.
+   > This project has a coordinator: it is your channel to the account owner. A question you ask (AskUserQuestion) is answered by the coordinator, and notify reaches the coordinator, not the owner's devices. Tool permission prompts still go to the owner.
 
 2. OWNER_CONFIRMED 的第 3 步，把「Only that declaration puts a confirmation card in front of the account owner…」到「…and declare again once you are done again.」整段换成：
 
@@ -1263,7 +1261,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
    后面的「Do not call task_evidence_submit, and do not write status.」不变。
 
-要跟着动的钉子：`task-list-instructions.spec.ts` 的字节比对；`task-start-card.ts` 重建简报用的 select（要同样带 `coordinatorEnabled`）。Automatic 开关在 run 开始之后被翻动时，重建结果和当时发出的不一样，卡片退化成普通气泡，这与部署前派发的简报是同一种已知退化，不处理。
+要跟着动的钉子：`task-list-instructions.spec.ts` 的字节比对；`task-start-card.ts` 重建简报用的 select（要同样带 `coordinatorEnabled`）。run 开始之后项目的协调会话变了，重建结果和当时发出的不一样，卡片退化成普通气泡，这与部署前派发的简报是同一种已知退化，不处理。
 
 **W2（协调会话的开场）**：`projects/coordinator-opening.ts` 的说明加两句：收到 `<orbit-confirmation-review>` 要么 `task_confirmation_review` 呈上，要么 `task_confirmation_return` 退回；收到 `<orbit-run-question>` 用 `session_reply` 回答，只有 owner 能定的事用 `ask_owner` 带 `forRunQuestion` 和推荐项。
 
@@ -1271,9 +1269,9 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
 | 工具 | 改动 |
 |---|---|
-| `notify`（`mcp.go`，以及 `notify_cli.go` 的 help 与 capability） | 句首加：`In a task run of an Automatic project this goes to the project's coordinator, not to the owner's devices.`；结果说明加：`Read recipient in the result to see who got it: coordinator, or owner when Orbit fell back.` |
-| `task_request_confirmation` | 末句换成：`In an Automatic project the request goes to the coordinator first and the owner sees nothing until it raises it, or until Orbit falls back to the owner. Outside a project, if the task has a reviewer, Orbit asks it first and the owner's card waits until the review is in.` |
-| `task_confirmation_review` | 加：`In an Automatic project this raises the request: your judgment leads the owner's card, then needsYou.` |
+| `notify`（`mcp.go`，以及 `notify_cli.go` 的 help 与 capability） | 句首加：`In a task run of a project this goes to the project's coordinator, not to the owner's devices.`；结果说明加：`Read recipient in the result to see who got it: coordinator, or owner when Orbit fell back.` |
+| `task_request_confirmation` | 末句换成：`In a project the request goes to the coordinator first and the owner sees nothing until it raises it, or until Orbit falls back to the owner. Outside a project, if the task has a reviewer, Orbit asks it first and the owner's card waits until the review is in.` |
+| `task_confirmation_review` | 加：`In a project this raises the request: your judgment leads the owner's card, then needsYou.` |
 | `session_reply` | 加 `answers` 参数及说明（R6） |
 | `ask_owner` | 加 `forRunQuestion` 参数及说明（R8） |
 
@@ -1285,7 +1283,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
 **U1（工具权限审批）**：`AskUserQuestion` 之外的审批，一行都不改：`notifyApprovalRequest`、`needsYouSessions`、会话行计数、飞书审批卡照旧直达 owner，同一个会话里的问题被持有时也一样。这是安全边界，一个 agent 不能给另一个 agent 授权。`ExitPlanMode` 归这一类。
 
-**U2（Automatic 关着的项目）**：没有审查行（S2），确认卡、提问、`notify` 与今天相同。`runItemHold` 不进入。
+**U2**：已取消，不再有 Automatic 关着的项目。
 
 **U3（不在项目里的任务）**：确认请求的审查按 §1–§9 不变：卡片照常显示，`TASK_CREATOR` 审查，不隐藏。提问、`notify` 与今天相同。
 
@@ -1310,7 +1308,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | **C** | web、OrbitKit（iOS/macOS）、Android：开头块、兜底标签、`Under review` 与 `Coordinator` 署名、`Asking the coordinator`、`Answered by the coordinator`、`runQuestion` 只读卡片；对照 `docs/mocks/coordinator-raised-confirmation/` | H1、H3，S5（画法），A3，F5，R5（卡片），R9，§12 新增文案 |
 | **W** | 简报、协调会话开场、其余工具描述；修订 ILC §0.3（G6 的五个前缀）与 `docs/completion-input-routing.md` 的相关段落；`docs/task-completion-criteria.md`；全量套件 | W1、W2、W3 第 2、3 行，G6，U1–U5 的回归 |
 
-要一并更新的旧钉子（开工前按 grep 为准）：`owner-confirmation-review.pg.spec.ts` 里「审查期间关 Automatic，审查照常走完」的用例（F2 第 2 行改了它）；`task-owner-confirmation.pg.spec.ts` 夹具的「没有 `creatorSessionId` 就没有审查方」（S2 在 Automatic 项目里改了它）；`task-list-instructions.spec.ts`（W1）。
+要一并更新的旧钉子（开工前按 grep 为准）：`owner-confirmation-review.pg.spec.ts` 里「审查期间协调会话结束，审查照常走完」的用例（F2 第 2 行改了它）；`task-owner-confirmation.pg.spec.ts` 夹具的「没有 `creatorSessionId` 就没有审查方」（S2 在 项目里改了它）；`task-list-instructions.spec.ts`（W1）。
 
 ### 19.2 待 owner 定的问题
 
@@ -1323,7 +1321,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | **O3** | 呈上的卡片画在哪里？ | 画在任务自己的会话里（和今天相同），needs-you 指向那里（A2、§13）。上下文、报告、改动都在这一页，实现最小 | 画在协调会话里，和 owner item 放一起。三端都要新做一个列表读面，回执的位置也要重定 |
 | **O4** | 卡片开头是结论加「一个点」，还是「所有点」？ | 结论 + 全部要决定的点，第一条最靠前（A3）。项目目标写的是 one point，任务说明写的是 points；有几条问题就要几条答案，只露一条会重演 2026-09-29 一次确认吞掉 7 个决定的事 | 只露第一条，其余折叠在 `+N more` 里 |
 | **O5** | 协调会话因额度等原因暂停时，run 的问题怎么办？ | 问题立即兜底给你（F3），因为 run 卡着占着名额；确认请求继续持有到窗口 | 问题也持有到窗口，和确认请求一致 |
-| **O6** | 任务 run 结束时的「Finished / Failed」推送（`notifySessionSettled`）要不要也归协调者？ | 这次不动：它是平台事实，不是 run 主动说的话，也不在项目列的三条路里。要改另开任务 | 在 Automatic 项目里也静音 |
+| **O6** | 任务 run 结束时的「Finished / Failed」推送（`notifySessionSettled`）要不要也归协调者？ | 这次不动：它是平台事实，不是 run 主动说的话，也不在项目列的三条路里。要改另开任务 | 在 项目里也静音 |
 | **O7** | run 派生的子会话（`parent_session_id` 非空、`task_id` 为空）提问怎么办？ | 这次不动，按 U4 仍到 owner。先看实际有多少，再决定 | 沿派生树找到 run，同样持有 |
 
 ---
@@ -1332,14 +1330,14 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
 下面每一条都已写成具体规则。owner 不同意哪一条，在确认卡上用 Send back 写明，改完再确认。
 
-1. **Automatic 关着的项目没有审查方**（S2），与证据投给协调者只在 Automatic 开着时投递是同一条线。另一种做法是照样由协调会话审。审查期间关掉 Automatic，持有立即结束，卡片按兜底显示（§16 F2）；协调者仍可补交记录，但不能再退回（§3.5 末段、B5）。
-2. **不在项目里、又没有派活会话的任务没有审查方**：owner 在 app 里建的任务都属于这一种，不带会话建的任务也是（S2）。判据是 `creator_session_id` 为空，不看 `creator_type`。Automatic 项目里，这样的任务也由协调会话持有（修订 3）。
+1. **不在项目里的任务没有协调会话这个审查方**（S2）。审查期间协调会话结束，持有立即结束，卡片按兜底显示（§16 F2）；协调者仍可补交记录，但不能再退回（§3.5 末段、B5）。
+2. **不在项目里、又没有派活会话的任务没有审查方**：owner 在 app 里建的任务都属于这一种，不带会话建的任务也是（S2）。判据是 `creator_session_id` 为空，不看 `creator_type`。项目里，这样的任务也由协调会话持有（修订 3）。
 3. **审查方读过、空闲下来、又没有唤醒源，就提前结束审查**（T5）。项目里的窗口默认两小时，不提前结束的话，忘了调工具的审查会让卡片白等两小时。
 4. **「未经审查」只进不退**（T1、§3.1 的触发器）：审查方结束后又被叫醒，卡片也不会回到「审查中」。
 5. **投递被拒即终局**，不重投，也不改投给后来的协调会话（D4）。
 6. **有 needsYou 时，认识审查的客户端要逐条作答；旧客户端照样受理**，代记推荐项并标明 owner 没看到（Q3）。另一种做法是拒绝旧客户端，但那样一个 agent 的审查就能挡住 owner 确认。
 7. **答案写成任务评论（与决定同一个事务），并提醒审查方**（Q5）。
-8. **退回由 Orbit 转交，不是会话间消息**（B3）：署名来自审查行，不依赖 Session orchestration 开关。边界：每份请求一次；owner 两次决定之间最多 3 次；Automatic 关着或在暂停期间不能退回（B5）。
+8. **退回由 Orbit 转交，不是会话间消息**（B3）：署名来自审查行，不依赖 Session orchestration 开关。边界：每份请求一次；owner 两次决定之间最多 3 次；暂停期间不能退回（B5）。
 9. **owner 确认之后发现的问题会推送**，正文只有 Orbit 的话；只是后到的 REVIEW 不推送（L5）。
 10. **窗口在请求那一刻冻结**，并且从请求时起算，不从投递时起算（N4）。
 11. **效果图说明里写的 expectReply 改为平台投递**（§2.1）。
@@ -1356,6 +1354,6 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | 初稿 | 2026-10-02 | 按任务 `34Z35urx0kEB2qZaLeikc` 的 1–11 条写成 |
 | 初稿修订 | 2026-10-02 | 送 owner 前，对照代码独立审读一遍后改了这些：<br>- 审查方按 `creator_session_id` 判，不按 `creator_type`；<br>- `requestId` 沿用原始 UUID；<br>- 旧客户端不因审查被拒（`NOT_SHOWN`）；<br>- 「未经审查」只进不退（触发器、排空的判定）；<br>- 审查期间关 Automatic 不打断审查；<br>- 退回改由 Orbit 转交，并按记录 id 派生轮次键；<br>- 空正文平台轮次接进队列显示与 auto-retry；<br>- 任务行的 Under review；<br>- 读面类型写全；<br>- 答案评论与决定同一个事务；<br>- 工具门把重试放在顶替之前；<br>- `branch_sha` 的三处上报与看不到的边界；<br>- 审查方本身是执行会话时的顺序 |
 | 修订 2 | 2026-11-04 | 所有者 2026-11-03 决定：确认退回按 SRR §2.5 判。<br>- B2、B8 加第 14 条，排在表里其他每一行之后，第 4 条的重试和第 8 条的 PROBLEMS 不问；<br>- B3 的块加 `from-session`、`from-mode`，审查方更窄时加 SRR §2.2 那句话；<br>- §2.1、G7 相应改；<br>- 被拒的审查方用 `task_confirmation_review`，那个门不变 |
-| 修订 3 | 2026-11-10 | 任务 `34ugU32krhXotXkNdcR90`：Automatic 项目从「卡片立刻显示、多一栏审查」改为「先持有、再呈上」。<br>- §0.1、G2、S2（项目分支先于 `creator_session_id`）、S4、S5、S6、D2、D5、D6、T1 末段、T2、N1、N6、H1–H3、G5、G8、§12 相应改；<br>- 新增 §13 持有与呈上（A）、§14 提问（R）、§15 notify（M）、§16 兜底（F）、§17 简报与工具描述（W）、§18 不变的情况（U）、§19 切分与待定问题（O）；<br>- 效果图 `docs/mocks/coordinator-raised-confirmation/`；<br>- 实现按 §19.1 拆给任务 F、I1、I2、I3、C、W |
+| 修订 3 | 2026-11-10 | 任务 `34ugU32krhXotXkNdcR90`：项目从「卡片立刻显示、多一栏审查」改为「先持有、再呈上」。<br>- §0.1、G2、S2（项目分支先于 `creator_session_id`）、S4、S5、S6、D2、D5、D6、T1 末段、T2、N1、N6、H1–H3、G5、G8、§12 相应改；<br>- 新增 §13 持有与呈上（A）、§14 提问（R）、§15 notify（M）、§16 兜底（F）、§17 简报与工具描述（W）、§18 不变的情况（U）、§19 切分与待定问题（O）；<br>- 效果图 `docs/mocks/coordinator-raised-confirmation/`；<br>- 实现按 §19.1 拆给任务 F、I1、I2、I3、C、W |
 | 修订 3 审读 | 2026-11-10 | 送 owner 前，对照代码独立审读一遍后改了这些：<br>- R5 的 `session_request` 行改在 `onTurnWritten` 写（`turn_id` NOT NULL），R4 补状态 CHECK 与 `reply_text`；<br>- 回答走 `answerRunQuestion`，不走 `reply`；worker、`hasPendingWakeSource`、`chargeOpenRequest` 按 `kind` 过滤；<br>- 暂停的协调会话不持有问题（`createTurn` 会撤掉重试）；<br>- 兜底响铃绕过 `claimApprovalAlert`，后者排除持有的问题；<br>- F2 把「已答」提到第一行、加 `ANSWERED`，暂停不再越过到期；<br>- `PROJECT_COORDINATOR` 不读 `reviewer_ended_at`；D5 重投用条件更新改指新轮次；<br>- 不持有的问题把原因存在 `approval.coordinator_fallback`；<br>- notify 只 claim 一次；<br>- R8 用 `escalated_item_id` 连到待办，`answerOpenItem` 改 `reply_by`；<br>- R11 不改四个 reaper，由 worker 结案；<br>- A6 与 A7 的条件、W1 的替换范围、G6 的前缀、切分归属 |
 | 实现修订 1 | 2026-10-03 | 服务端实现（任务 `34Z35uusJWkeA99O23btE`）落下的细节，规则本身不变：<br>- 迁移号取 `0370_owner_confirmation_review`（写的时候是 0365；落地前 main 先后用了 0365、0366、0369、0367，0368 又被项目「项目收尾重做」的 `0368_open_item_coordinator_handling` 先占了，所以改成 0370）；外键照 0267 带 `ON UPDATE CASCADE`（Prisma 的默认），§3.1 的 DDL 没写这一句；<br>- CLI 的输入写作 `orbit task confirmation-review [task-id] (--input JSON \| --input-file -) [--json]`（`confirmation-return` 同），不是 `--json <文件\|->`：每条 CLI 命令的 `--json` 都是「输出紧凑 JSON」，不能在这两条上改作输入；`[task-id]` 可代替输入里的 `taskId`，两者都给时必须一致，不取 `ORBIT_TASK_ID`；<br>- §3.5 第 7 条与 Q3 的 400 不带新码，只有说明哪个字段错了的 message，与确认门对自身畸形请求体的回答一样；<br>- 本文没指定的 requiredAction 取值：`CALL_FROM_THE_REVIEWER_SESSION`（`CONFIRMATION_REVIEW_REQUIRES_SESSION`）、`LEAVE_IT_TO_ITS_REVIEWER`（`…_NOT_THE_REVIEWER`）、`CALL_FROM_INSIDE_A_TURN`（`…_OUTSIDE_TURN`）、`REVIEW_THE_NEWEST_REQUEST`（`…_SUPERSEDED`，另带 `latestRequestId`）、`END_YOUR_TURN`（`…_ALREADY_RECORDED`）、`USE_SESSION_SEND_TO_ADD_TO_IT`（`CONFIRMATION_RETURN_ALREADY_SENT_BACK`）、`REOPEN_THE_TASK_FIRST`（`CONFIRMATION_RETURN_TASK_SETTLED`）；`COORDINATOR_DISABLED` 与 `PROJECT_FUSE_PAUSED` 用 `RECORD_A_REVIEW_FOR_THE_OWNER`；`OWNER_CONFIRMATION_ANSWERS_REQUIRED` 另带 `missingKeys`；<br>- B8 第 11 条也覆盖 `createTurn` 自己因执行会话已结束或在 Trash 而拒绝的情况，同样答 409 `CONFIRMATION_RETURN_RUN_ENDED`；<br>- D2 的「auto-retry 重发它自己」：失败的审查轮次与退回轮次由 sweep 以 `owner-confirmation-review:v1:<reviewId>:retry:<uuid>`、`confirmation-return:v1:<recordId>:retry:<uuid>` 重发，正文仍为空，交出时照行重新渲染；审查行的 `delivery_turn_client_id` 仍指原轮次（它已被读到，T1 不因此判「未经审查」）；<br>- Q5 第 2 条的提醒轮次正文写成 `<orbit-confirmation-answers task=\"…\">` 块；<br>- 三个前缀同时登记进 `orbit-authored-turn.ts#isOrbitAuthoredTurn`：没有人打过这些字，撤回时不还给输入框；<br>- 共享类型另加 `ConfirmationUnderReview`（N3 的形状）、`ConfirmationReviewRequestCard`（D7）、`ConfirmationReturnCard`（B3），都在 `src/shared/src/owner-confirmation-review.ts` |

@@ -248,8 +248,6 @@ public enum SubagentSettings {
     public static let providers = "Providers"
     public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it."
     public static let edit = "Edit"
-    public static let runningAtOnce = "Running at once"
-    public static let runningAtOnceDetail = "Per session: delegated SubAgents and workflow calls together"
     public static let providersLoadFailed = "Couldn't load providers"
     public static let saveBlockedFailed = "Couldn't save blocked providers"
 
@@ -279,14 +277,6 @@ public enum SubagentSettings {
     public static let tiers = ["S", "M", "L", "XL"]
 
     // MARK: workspace fields
-
-    public static let defaultMaxRunning = 4
-    public static let maxRunningRange = 1...16
-
-    /// A stored count, held to the range the server accepts; absent is the default.
-    public static func maxRunning(_ stored: Int?) -> Int {
-        min(max(stored ?? defaultMaxRunning, maxRunningRange.lowerBound), maxRunningRange.upperBound)
-    }
 
     /// What the Workflows switch shows: it follows SubAgents, since every call of a workflow is a SubAgent, so it reads
     /// off (and cannot be turned on) while SubAgents is off, and its own stored value otherwise.

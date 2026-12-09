@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.*
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -28,10 +31,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,11 +54,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.ui.LocalOrbitColors
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** The drawer's spacing rhythm, iOS `DrawerMetrics`: roomy ~44 dp rows, a hair between them, and a rounded selection pill inset
@@ -99,16 +110,89 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
 
 /** iOS `CompactShell`: the drawer stays put at the leading edge and the page slides right off it as a card — corners rounding and
  * its shadow growing in with the peek — kept fully bright, with no scrim. A press on the page's peek, a drag back or Back closes it;
- * a horizontal drag anywhere opens it, past halfway or with a fling. Closed, the drawer is moved one width off screen, where
- * Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
+ * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, and a 200 dp
+ * left-edge strip takes Android's system Back for the drawer. On pushed pages ([gesturesEnabled] = false), both the open drag and
+ * the edge exclusion stay off so the left edge and horizontal drags belong to Back and the page's own content. Closed, the drawer is
+ * moved one width off screen, where Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
-fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val surface = LocalOrbitColors.current.drawer
     val page = MaterialTheme.colorScheme.background
     val fling = with(density) { 400.dp.toPx() }
-    BoxWithConstraints(Modifier.fillMaxSize().background(surface).draggable(state.drag, Orientation.Horizontal,
+    val systemLeft = with(density) { WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr).toDp() }
+    val exclusionWidth = max(systemLeft, 32.dp)
+    // Leading edge reserved for opening the drawer before child row-swipe gestures (`CircleSwipeRow`):
+    // covers the system gesture inset plus an 18 dp strip beside it (at least 24 dp when system inset is 0),
+    // matching iOS's 18 pt leading drawer edge while leaving drags starting further inside a row to row actions.
+    val edgeDragWidthPx = with(density) { max(systemLeft + 18.dp, 24.dp).toPx() }
+    // If gestures turn off mid-drag (e.g. a pushed page arrives while pulling the drawer), settle back closed.
+    LaunchedEffect(gesturesEnabled) { if (!gesturesEnabled && !state.isOpen && state.offset > 0f) state.close() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(surface)
+        .pointerInput(gesturesEnabled, edgeDragWidthPx) {
+            if (!gesturesEnabled) return@pointerInput
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (state.offset > 0f || down.position.x > edgeDragWidthPx) return@awaitEachGesture
+                var dragging = false
+                var settled = false
+                var totalDx = 0f
+                val velocityTracker = VelocityTracker()
+                velocityTracker.addPosition(down.uptimeMillis, Offset.Zero)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!dragging) {
+                            if (!change.pressed) break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            val absX = abs(dx)
+                            val absY = abs(dy)
+                            if (absX >= slop || absY >= slop) {
+                                if (dx > 0f && absX > absY) {
+                                    dragging = true
+                                    change.consume()
+                                    totalDx = dx
+                                    velocityTracker.addPosition(change.uptimeMillis, Offset(totalDx, 0f))
+                                    state.drag.dispatchRawDelta(dx)
+                                } else {
+                                    // Vertical scroll or leftward drag: yield untouched to child lists / rows.
+                                    break
+                                }
+                            }
+                        } else {
+                            if (!change.pressed) {
+                                change.consume()
+                                val vx = velocityTracker.calculateVelocity().x
+                                settled = true
+                                scope.launch {
+                                    state.settle(when {
+                                        vx > fling -> true
+                                        vx < -fling -> false
+                                        else -> state.offset > state.width / 2
+                                    }, vx)
+                                }
+                                break
+                            }
+                            val stepX = change.positionChange().x
+                            change.consume()
+                            totalDx += stepX
+                            velocityTracker.addPosition(change.uptimeMillis, Offset(totalDx, 0f))
+                            state.drag.dispatchRawDelta(stepX)
+                        }
+                    }
+                } finally {
+                    if (dragging && !settled) {
+                        scope.launch { state.settle(state.offset > state.width / 2, 0f) }
+                    }
+                }
+            }
+        }
+        .draggable(state.drag, Orientation.Horizontal,
+        enabled = gesturesEnabled,
         onDragStopped = { velocity ->
             state.settle(when {
                 velocity > fling -> true
@@ -138,6 +222,12 @@ fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, co
             if (shown) Box(Modifier.fillMaxSize().testTag("drawer-scrim")
                 .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
+        }
+        // Closed at a destination root (`gesturesEnabled`), the left edge's swipe opens the drawer instead of going Back. Android
+        // honours at most 200 dp of exclusion per edge, so a 200 dp strip mid-height takes it; the edge above and below still goes
+        // Back. On pushed pages (`!gesturesEnabled`) the exclusion is omitted so the whole left edge belongs to system Back.
+        if (gesturesEnabled && !shown) {
+            Box(Modifier.align(Alignment.CenterStart).width(exclusionWidth).height(200.dp).testTag("drawer-edge").systemGestureExclusion())
         }
     }
 }
@@ -188,12 +278,18 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one. */
+/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one
+ * (`drawerRaisedChip`: white in light, a lighter step above the drawer in dark). */
 @Composable
 private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val fill = when {
+        !raised -> colors.onSurface.copy(alpha = 0.08f)
+        colors.surface.luminance() < 0.5f -> colors.surfaceVariant
+        else -> Color.White
+    }
     Surface(onClick = onClick, modifier = modifier.size(44.dp), shape = CircleShape,
-        color = if (raised) colors.surface else colors.onSurface.copy(alpha = 0.08f), contentColor = colors.onSurface,
+        color = fill, contentColor = colors.onSurface,
         shadowElevation = if (raised) 4.dp else 0.dp) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
     }

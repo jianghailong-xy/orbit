@@ -91,6 +91,7 @@ public enum WikiDocWithdrawReason: String, Codable, Sendable, CaseIterable {
     case rejected, retired, superseded
     case anchorChanged = "anchor_changed"
     case anchorMissing = "anchor_missing"
+    case outOfScope = "out_of_scope"
     case unknown
 
     public init(from decoder: Decoder) throws {

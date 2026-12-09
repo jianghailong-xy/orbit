@@ -219,6 +219,8 @@ export interface RunnerBeat {
   reconcileHash?: string | null;
   /** The sessions its background jobs hold slots for (runner-background-holders.ts); absent or empty for none. */
   backgroundJobSessionIds?: string[];
+  /** Runner slots occupied by executing SubAgents beyond active session turns; absent or 0 for none. */
+  subagentSlots?: number;
   at: Date;
 }
 
@@ -232,6 +234,7 @@ export async function recordRunnerBeat(prisma: PrismaService, beat: RunnerBeat):
     factsHash: beat.factsHash ?? null,
     reconcileHash: beat.reconcileHash ?? null,
     backgroundJobSessionIds: beat.backgroundJobSessionIds ?? [],
+    subagentSlots: beat.subagentSlots ?? 0,
   };
   await prisma.runnerPresence.upsert({
     where: { runnerId: beat.runnerId },

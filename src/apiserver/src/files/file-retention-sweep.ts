@@ -25,6 +25,12 @@ export const DRIVE_STAGING_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long the drive keeps a commit's answer and a change-feed row (docs/drive-technical-design.md §1.1). */
 export const DRIVE_FEED_KEEP_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * How long after a direct grant's URL closed the sweep waits before it settles the grant: a PUT has to start while the
+ * URL is open, and one of at most 8 MiB that started then has ended by now (docs/drive-direct-s3-transfer-design.md §4.3).
+ */
+export const DRIVE_DIRECT_GRANT_SETTLE_MS = 60 * 60 * 1000;
+
 /** How long the drive keeps who moved or renamed an entry (drive_move, 1780), what the activity view reads. */
 export const DRIVE_MOVE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -43,6 +49,8 @@ export interface FileSweepResult {
   /** Rows given a date: those whose task was deleted, and those no date was ever written for. */
   dated: number;
   tombstoned: number;
+  /** Chunks a direct PUT left at their name unconfirmed, given a file_blob row that nothing holds. */
+  adopted: number;
   /** Blobs whose bytes went. */
   deleted: number;
   /** Blobs it left this time because it could not reach their store. */
@@ -50,7 +58,7 @@ export interface FileSweepResult {
 }
 
 /**
- * Carries out §2.8's expiry (file-retention.ts says what the dates mean), in five steps, each of which can stop at any
+ * Carries out §2.8's expiry (file-retention.ts says what the dates mean), in six steps, each of which can stop at any
  * instant and is carried on from by the next sweep:
  *
  *   0. A drive staging (docs/drive-technical-design.md §2.4), a write no commit has taken, is removed once
@@ -64,6 +72,11 @@ export interface FileSweepResult {
  *      rolling upgrade.
  *   2. Every row past its date gets a tombstone (`expired_at`), and keeps everything else: its name, size, sha256, test
  *      summary and evidence. Nothing pinned, and nothing a door other than `file_upload` wrote.
+ *   2b. A grant to PUT a chunk straight to its name in the bucket, whose URL closed over an hour ago and which no confirm
+ *      took (docs/drive-direct-s3-transfer-design.md §4.3), is settled: what its PUT left there, if the bucket vouches
+ *      for it and no row has the bytes, gets a file_blob row that nothing holds, and the grant's row goes. Step 3 then
+ *      marks those bytes released and step 4 deletes them after the grace period, as it does any others: this step
+ *      deletes no bytes itself.
  *   3. Bytes no live row names are marked `released_at`, and bytes a live row names again lose the mark. A drive chunk row,
  *      of a version or of a staging, is live for as long as it exists: drive content never expires, and stops holding
  *      only when the owner deletes it for good, which deletes the row.
@@ -117,9 +130,9 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
     if (this.running) return;
     this.running = this.sweep()
       .then((done) => {
-        if (done.stagingsRemoved + done.feedRowsRemoved + done.dated + done.tombstoned + done.deleted + done.failed > 0) {
+        if (done.stagingsRemoved + done.feedRowsRemoved + done.dated + done.tombstoned + done.adopted + done.deleted + done.failed > 0) {
           this.logger.log(
-            `removed ${done.stagingsRemoved} idle drive write(s) and ${done.feedRowsRemoved} old drive feed row(s), gave ${done.dated} file(s) a date, tombstoned ${done.tombstoned}, deleted the bytes of ${done.deleted}, and could `
+            `removed ${done.stagingsRemoved} idle drive write(s) and ${done.feedRowsRemoved} old drive feed row(s), gave ${done.dated} file(s) a date, tombstoned ${done.tombstoned}, took in ${done.adopted} unconfirmed direct chunk(s), deleted the bytes of ${done.deleted}, and could `
               + `not reach the store of ${done.failed}`,
           );
         }
@@ -136,9 +149,44 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
     const feedRowsRemoved = await this.pruneDriveFeed(now);
     const dated = await this.dateUndatedFiles(now);
     const tombstoned = await this.tombstoneDue(now);
+    const adopted = await this.settleDirectGrants(now);
     await this.markReleased(now);
     const { deleted, failed } = await this.deleteReleased(now);
-    return { stagingsRemoved, feedRowsRemoved, dated, tombstoned, deleted, failed };
+    return { stagingsRemoved, feedRowsRemoved, dated, tombstoned, adopted, deleted, failed };
+  }
+
+  /**
+   * Step 2b, a batch at a time. A confirm removes its grant's row, so a row here is a grant nobody confirmed; whether its
+   * PUT wrote anything only the bucket knows, and `FilesService.adoptAtName` asks it. The grant's row goes once that
+   * is settled, and stays for the next sweep when the bucket could not be asked. A later grant for the same content has
+   * a row of its own, with its own hour.
+   */
+  private async settleDirectGrants(now: Date): Promise<number> {
+    const before = new Date(now.getTime() - DRIVE_DIRECT_GRANT_SETTLE_MS);
+    let adopted = 0;
+    for (;;) {
+      const grants = await this.prisma.driveDirectGrant.findMany({
+        where: { expiresAt: { lt: before } },
+        orderBy: { expiresAt: 'asc' },
+        take: SWEEP_BATCH,
+        select: { grant: true, sha256: true },
+      });
+      const settled = new Set<string>();
+      let unreached = false;
+      for (const sha256 of new Set(grants.map((grant) => grant.sha256))) {
+        try {
+          if (await this.files.adoptAtName(sha256)) adopted += 1;
+          settled.add(sha256);
+        } catch (error) {
+          unreached = true;
+          this.logger.warn(`the unconfirmed direct chunk ${sha256} waits for the next sweep: ${messageOf(error)}`);
+        }
+      }
+      await this.prisma.driveDirectGrant.deleteMany({
+        where: { grant: { in: grants.filter((grant) => settled.has(grant.sha256)).map((grant) => grant.grant) } },
+      });
+      if (unreached || grants.length < SWEEP_BATCH) return adopted;
+    }
   }
 
   /**

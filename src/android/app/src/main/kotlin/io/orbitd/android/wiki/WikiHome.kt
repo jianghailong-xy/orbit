@@ -58,6 +58,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** The maintenance workspace as this client holds it, and whether its runner is online — nil when unknown. */
 internal fun wikiMaintenanceRunnerOnline(space: WikiSpace?, data: DirectoryData): Boolean? {
@@ -584,7 +586,7 @@ internal fun WikiSpacePicker(space: WikiSpace, spaces: List<WikiSpace>, pick: (S
 @Composable
 private fun WikiSpaceMenu(expanded: Boolean, close: () -> Unit, space: WikiSpace, spaces: List<WikiSpace>, names: Map<String, String>,
     pick: (String) -> Unit, manage: () -> Unit, newWiki: () -> Unit) {
-    DropdownMenu(expanded, close) {
+    OrbitDropdownMenu(expanded, close) {
         WikiSpaceLogic.menuRows(spaces, names).forEach { row ->
             val current = row.id == space.id
             DropdownMenuItem(modifier = Modifier.testTag("wiki-space:${row.slug}").semantics { selected = current },
@@ -598,7 +600,7 @@ private fun WikiSpaceMenu(expanded: Boolean, close: () -> Unit, space: WikiSpace
                 trailingIcon = if (row.waiting > 0) ({ WikiWaitingBadge(row.waiting, WikiCopy.spaceWaiting(row.waiting).removePrefix("· ")) }) else null,
                 onClick = { close(); if (!current) pick(row.slug) })
         }
-        HorizontalDivider()
+        OrbitMenuDivider()
         DropdownMenuItem(modifier = Modifier.testTag("wiki-space-manage"), text = { Text(WikiCopy.manageSpaces) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null) }, onClick = { close(); manage() })
         DropdownMenuItem(modifier = Modifier.testTag("wiki-space-new"), text = { Text(WikiStartCopy.newWiki) },

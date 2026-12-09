@@ -123,7 +123,7 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("This session has a question waiting on you").assertIsDisplayed()
                 // The row menu's dialog fades out as this one fades in: capture once it is gone and the UI is idle.
                 compose.waitUntil(10_000) { compose.onAllNodes(hasText("Move to Trash")).fetchSemanticsNodes().isEmpty() }
-                compose.onNodeWithText("Rename").assertDoesNotExist()
+                compose.onNodeWithText("Rename…").assertDoesNotExist()
                 compose.waitForIdle()
                 instrumentation.uiAutomation.waitForIdle(500, 5_000)
                 SystemClock.sleep(500)

@@ -141,6 +141,10 @@ func (p *evalPlane) sandboxRoute(w http.ResponseWriter, r *http.Request, parts [
 		p.record("sandbox_created", evalSandboxID, "")
 		writeEvalJSON(w, 201, row)
 		return 201, ""
+	case r.Method == http.MethodGet && len(parts) == 3 && parts[2] == "page":
+		p.record("sandbox_listed", "", "")
+		writeEvalJSON(w, 200, map[string]interface{}{"items": []interface{}{}, "nextCursor": nil, "total": 0})
+		return 200, ""
 	case r.Method == http.MethodGet && len(parts) == 2:
 		p.record("sandbox_listed", "", "")
 		writeEvalJSON(w, 200, []interface{}{})

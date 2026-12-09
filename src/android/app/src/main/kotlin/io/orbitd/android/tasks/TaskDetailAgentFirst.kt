@@ -4,7 +4,6 @@ import io.orbitd.android.core.cards.*
 import kotlinx.serialization.json.*
 import java.time.Duration
 import java.time.Instant
-import java.util.Locale
 
 // The task page led by the agent's work (docs/mocks/task-detail-agent-first, boards 04–05), as OrbitKit's
 // TaskDetailAgentFirst.swift writes its rules: one status line, Now, Delivered, Done means with the brief folded,
@@ -30,7 +29,6 @@ sealed interface TaskActivityItem {
 /** An evidence version's number in the task's own order, as the server writes it ("1", "2", …). */
 fun evidenceRevision(row: JsonObject): String = (row["revision"] as? JsonPrimitive)?.content ?: "?"
 
-private fun JsonObject.double(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull
 private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
 
 // MARK: the status line
@@ -46,19 +44,6 @@ fun TaskDetailLogic.elapsedLabel(iso: String?, now: Instant = Instant.now()): St
     val hours = minutes / 60
     return if (minutes % 60 == 0L) "${hours}h" else "${hours}h ${minutes % 60}m"
 }
-
-/** A cost as the page prints it, or null when nothing has been booked. Half away from zero, as JavaScript's `toFixed(2)`. */
-fun TaskDetailLogic.costLabel(usd: Double?): String? {
-    if (usd == null || usd <= 0) return null
-    if (usd < 0.01) return "<$0.01"
-    return String.format(Locale.US, "$%.2f", Math.round(usd * 100) / 100.0)
-}
-
-/** What a run has cost so far (`SessionRef.costUsd`). */
-fun TaskDetailLogic.runCost(session: JsonObject): Double? = session.double("costUsd")
-
-/** What every run of the task has cost together. */
-fun TaskDetailLogic.totalCost(task: JsonObject): String? = costLabel(task.objects("sessions").sumOf { runCost(it) ?: 0.0 })
 
 /** The run going now: running first, else queued. Null when nothing is moving. */
 fun TaskDetailLogic.liveRun(task: JsonObject): JsonObject? {

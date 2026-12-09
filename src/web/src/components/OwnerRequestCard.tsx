@@ -16,7 +16,6 @@ import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import {
   BROWSER_SIGN_IN_COPY,
   CHANGE_COPY,
@@ -57,7 +56,7 @@ import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { NOTE_PROMPT, OWN_ANSWER_PROMPT, YOUR_ANSWER, QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import Markdown from './Markdown';
-import type { TranscriptInsert } from './Transcript';
+import { MarkdownImage, MarkdownLink, transcriptUrlTransform, type TranscriptInsert } from './Transcript';
 import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Checkbox } from './ui/Checkbox';
@@ -70,6 +69,7 @@ import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDi
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
 import { SettingsChangeCard, SettingsChangeFolded } from './SettingsChangeCard';
+import { LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
@@ -118,6 +118,7 @@ const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
   MANUAL_STEP: 'Mark done',
   CONFIRM: 'Confirm',
   WIKI_CREATE: 'Create wiki',
+  LANDING_POLICY_CHANGE: 'Confirm policy update',
   SETTINGS_CHANGE: 'Save changes',
   PROJECT_REOPEN: 'Reopen',
   BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
@@ -497,6 +498,14 @@ export function OwnerRequestCard(props: {
   // what they point at, so they draw their own body in the same frame.
   // A proposed change to the owner's Settings is drawn as a confirmation card (docs/settings-from-conversation-design.md
   // §8.1); answered, as its own one-line fold. Expired or withdrawn, it reads as any request does.
+  if (props.request.kind === 'LANDING_POLICY_CHANGE') {
+    if (props.request.state === 'PENDING') {
+      return <LandingPolicyChangeCard request={props.request} onChat={props.onChat} />;
+    }
+    if (props.request.state === 'DONE' || props.request.state === 'DECLINED') {
+      return <LandingPolicyChangeFolded request={props.request} />;
+    }
+  }
   if (props.request.kind === 'SETTINGS_CHANGE') {
     if (props.request.state === 'PENDING') return <SettingsChangeCard request={props.request} />;
     if (props.request.state === 'DONE' || props.request.state === 'DECLINED') return <SettingsChangeFolded request={props.request} />;
@@ -614,8 +623,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             <Markdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeCodeWords]}
-              urlTransform={referenceUrlTransform}
-              components={{ a: ReferenceLink }}
+              urlTransform={transcriptUrlTransform}
+              components={{ a: MarkdownLink, img: MarkdownImage }}
             >
               {request.why}
             </Markdown>

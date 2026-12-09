@@ -98,7 +98,7 @@ async function fixture(db: PrismaClient, label: string, tasks: TaskSeed[] = [{}]
     data: { id: agentId, ownerId, runnerId, name: `${label}-agent`, enabled: true, effort: AGENT_EFFORT },
   });
   // LEGACY dispatch authority: these presses go through `execute`, not through a Coordinator.
-  await db.project.create({ data: { id: projectId, ownerId, title: label, coordinatorEnabled: false } });
+  await db.project.create({ data: { id: projectId, ownerId, title: label } });
   const taskIds: string[] = [];
   for (const [index, seed] of tasks.entries()) {
     const task = await db.task.create({
@@ -222,7 +222,7 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
       assert.deepEqual(
         { applied: row.applied, policyVersion: row.policyVersion, level: row.level,
           provider: row.provider, model: row.model, effort: row.effort },
-        { applied: true, policyVersion: 9, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
+        { applied: true, policyVersion: 10, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
       );
       assert.equal(row.reasons[0], `[coordinator] Tier M: suggested by the coordinator — ${HINT_REASON}`);
       assert.deepEqual(row.baseline, {
@@ -525,7 +525,7 @@ test('earlier work runs feed the decision; task and session details carry each r
 
       const summary = {
         level: 'L', provider: 'claude', model: OPUS, effort: 'high', applied: true, escalated: true,
-        reasons: row.reasons, relaxedRun: null, policyVersion: 9, decidedAt: row.createdAt,
+        reasons: row.reasons, relaxedRun: null, policyVersion: 10, decidedAt: row.createdAt,
       };
       const detail = await services.tasks.get(target.ownerId, taskId) as unknown as {
         sessions: Array<{ id: string; route: Record<string, unknown> | null }>;
@@ -563,7 +563,7 @@ test('missing hint infers a tier from current features while hint and pin keep p
         const index = target.taskIds.indexOf(taskId);
         assert.equal(row.level, index === 0 ? 'L' : index === 1 ? 'S' : null);
         assert.equal(row.applied, index !== 2, 'a decided tier is applied; the pin decides none');
-        assert.equal(row.policyVersion, 9);
+        assert.equal(row.policyVersion, 10);
         if (index === 0) {
           assert.match(row.reasons[0], /\[rule\] Rule inference/);
           assert.equal((row.features as Record<string, unknown>).isForeman, true);
@@ -685,7 +685,7 @@ test('a dispatch reads a cell\'s standing and the Adaptive tiers switch, and an 
 
       const first = await runNow(services, target, read, randomUUID());
       const ranked = await decisionOf(read, first);
-      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 9]);
+      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 10]);
       assert.ok(ranked.reasons.includes('Claude Fable 5.2 is below the other tier L models (7 of 16 first runs passed)'),
         ranked.reasons.join(' | '));
       await assertSessionIsRoute(services.db, first, ranked, ranked.baseline);
@@ -777,7 +777,7 @@ test('a drawn first run goes to its tier\'s exploration queue: the cap holds wit
       for (const row of exploredRuns) {
         // Opus on the Agent's own account, at exactly the asked tier, in place of the own-engine pick (Fable).
         assert.deepEqual([row.level, row.pickLevel, row.provider, row.model, row.effort, row.trialRowId, row.policyVersion],
-          ['L', 'L', 'claude', OPUS, 'high', opusRowId, 9]);
+          ['L', 'L', 'claude', OPUS, 'high', opusRowId, 10]);
         assert.deepEqual((row.features as Record<string, unknown>).tierExplore, { tier: 'L', draw: tierDraw(row.taskId), part: 'below' });
         assert.ok(row.reasons.includes(EXPLORE_LINE), row.reasons.join(' | '));
         assert.equal(row.reasons.some((r) => r.startsWith('Engine claude:')), false, row.reasons.join(' | '));
@@ -872,7 +872,7 @@ test('a tier trial on the same draw: both arms recorded, the caps read at dispat
       for (const row of tried) {
         // Sonnet on the Agent's own account, recorded one tier below the asked one, at the effort L would be written at.
         assert.deepEqual([row.level, row.pickLevel, row.provider, row.model, row.effort, row.trialRowId, row.policyVersion],
-          ['L', 'M', 'claude', SONNET, 'high', rowId, 9]);
+          ['L', 'M', 'claude', SONNET, 'high', rowId, 10]);
         assert.deepEqual((row.features as Record<string, unknown>).tierTrial, { tier: 'L', arm: 'trial', draw: tierDraw(row.taskId) });
         assert.equal((row.features as Record<string, unknown>).tierSource, 'hint');
         await assertSessionIsRoute(services.db, row.sessionId!, row, row.baseline);

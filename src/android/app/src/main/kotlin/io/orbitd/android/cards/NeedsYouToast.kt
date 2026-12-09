@@ -262,7 +262,7 @@ private fun NeedsYouToastMore(count: Int) {
 /** The menu button's icon, carrying how many are waiting on you (iOS `DrawerToggleButton`): the count is the lists' to say, the
  * notices only say what started. */
 @Composable
-internal fun NeedsYouMenuIcon(app: OrbitApplication, description: String) {
+internal fun NeedsYouMenuIcon(app: OrbitApplication, description: String?) {
     val openRows by remember(app) {
         app.realtime.state.map { it.directory?.sessions?.get("open").orEmpty() }.distinctUntilChanged()
     }.collectAsState(emptyList())

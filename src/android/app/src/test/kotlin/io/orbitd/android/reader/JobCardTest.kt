@@ -158,14 +158,24 @@ class JobCardTest {
     // MARK: the card in place of the call (A1, R4)
 
     @Test fun aBgRunCallIsOneCardAndItsLaunchPairDrawsNothing() {
-        mount(call(2, "bgj_a1") + launchPair(4, "bgj_a1"), JobCards(live = true))
+        val bgRunning = ev(6, "background_task") {
+            put("shellId", "bgj_a1"); put("toolUseId", "bgj_a1"); put("status", "running")
+            put("kind", "watch"); put("command", "gh run watch 19632123456 --exit-status --interval 30")
+        }
+        val bgDone = ev(7, "background_task") {
+            put("shellId", "bgj_a1"); put("toolUseId", "bgj_a1"); put("status", "completed")
+            put("kind", "watch"); put("command", "gh run watch 19632123456 --exit-status --interval 30"); put("exitCode", 0)
+        }
+        mount(call(2, "bgj_a1") + launchPair(4, "bgj_a1") + listOf(bgRunning, bgDone), JobCards(live = true))
         all("job-row").assertCountEquals(1)
         on("job-icon").assertExists()
         assertEquals("Wait for CI JavaScript job on 4c8f5a8a1b", textOf(on("job-title")))
         assertEquals("watch", textOf(on("job-kind")))
-        // The generic call card and the runner's Bash pair are gone; the header never carries the word Job (R4).
+        // The generic call card, the runner's Bash pair and background_task events are gone; the header never carries the word Job (R4).
         compose.onAllNodesWithText("mcp__orbit__bg_run", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("Bash", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Background work", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Recorded by Orbit", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("Job", useUnmergedTree = true).assertCountEquals(0)
         assertFalse(texts("job-card:bgj_a1").any { Regex("\\bJob\\b").containsMatchIn(it) })
     }

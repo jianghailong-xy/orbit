@@ -8,6 +8,7 @@ import {
   isMovableOutcome,
   movableFailure,
   moveReason,
+  accountMoveReason,
   noProviderMessage,
   subjectOfKey,
   trialSubject,
@@ -78,6 +79,16 @@ test('countedMoves: each attempt moved off counts, except a refused trial (§6.5
   assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT')]), 1);
   assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), attempt(2, 'ACCOUNT_ACTION_REQUIRED', 'provider:x')]), 1);
   assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), attempt(2, 'ACCESS_DENIED', 'provider:x'), attempt(3, 'USAGE_LIMIT')]), 2);
+});
+
+test('accountMoveReason names the account; countedMoves leaves out a move to another account', () => {
+  assert.equal(accountMoveReason('"B"', 'claude-fable-5-2', 'USAGE_LIMIT'),
+    "Moved to account \"B\" after claude-fable-5-2's account hit its limit");
+  const moved = { ...attempt(2, 'USAGE_LIMIT'), accountMove: true } as SubagentAttempt;
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved]), 1, 'attempt 1 was moved off to an account: only attempt 2 counts');
+  const third = { ...attempt(3, 'RUNNING'), accountMove: true } as SubagentAttempt;
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved, third]), 1);
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved, attempt(3, 'USAGE_LIMIT'), attempt(4, 'USAGE_LIMIT')]), 3);
 });
 
 test('noProviderMessage: says what each new outcome was', () => {

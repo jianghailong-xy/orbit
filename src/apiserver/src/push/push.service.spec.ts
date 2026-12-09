@@ -622,7 +622,6 @@ function openItem(over: Record<string, unknown> = {}) {
     promotionId: null,
     project: {
       title: 'Integration line',
-      coordinatorEnabled: true,
       coordinatorSessionId: 'coordinator',
     },
     ...over,
@@ -766,11 +765,11 @@ test('the five owner item kinds push', async () => {
   }
 });
 
-test('a switched-off coordinator still routes the tap to the conversation the card is drawn in', async () => {
+test('an item handed to the owner still routes the tap to the conversation the card is drawn in', async () => {
   // The account owner's report, 2026-09-22: a project confirmed but never started — a bound
-  // coordinator conversation, `coordinatorEnabled` false, and its exceptions handed to the owner
-  // because `deliver()` had nowhere to put them. The card is drawn in that conversation (the
-  // client's read is the binding, never the switch), so the tap has to land on it.
+  // coordinator conversation, and its exceptions handed to the owner because `deliver()` had
+  // nowhere to put them. The card is drawn in that conversation (the client's read is the
+  // binding), so the tap has to land on it.
   const off = ownerItemHarness(
     openItem({
       kind: 'TASK_FAILED',
@@ -779,7 +778,6 @@ test('a switched-off coordinator still routes the tap to the conversation the ca
       payload: {},
       project: {
         title: 'FineWeb × Common Crawl → RocksDB 语料库',
-        coordinatorEnabled: false,
         coordinatorSessionId: 'coordinator',
       },
     }),
@@ -1147,7 +1145,7 @@ test('notify from an Automatic task run reaches the coordinator without alerting
   harness.prisma.session.findFirst = async (q: any) => {
     assert.equal(q.where.ownerId, 'owner-1');
     if (q.select.task) return { title: 'Run', agentNotifiedAt: harness.rang.sessions.get(run) ?? null, task: { id: taskId, title: 'Build', project: {
-      id: randomUUID(), coordinatorEnabled: true, coordinatorSessionId: coordinator, exceptionEscalationSeconds: 7200,
+      id: randomUUID(), coordinatorSessionId: coordinator, exceptionEscalationSeconds: 7200,
     } } };
     if (q.select.turnState) return live;
     return { id: q.where.id, title: 'Run', taskId, workspace: null, permissionMode: 'default', engine: 'codex', owner: { preferences: {} } };
@@ -1171,14 +1169,12 @@ test('notify from an Automatic task run reaches the coordinator without alerting
   assert.equal(harness.sent.length, 0);
 });
 
-for (const project of [null, { coordinatorEnabled: false }]) {
-  test(`notify from a task run ${project ? 'with Automatic off' : 'in no project'} alerts owner devices as before`, async () => {
-    const { service, sent } = agentNotifyHarness({ session: { title: 'Run', task: { project } } });
-    assert.deepEqual(await service.notifyAgentMessage(agentInput), { delivered: true, devices: 1 });
-    assert.equal(sent.length, 1);
-    assert.equal(JSON.parse(sent[0]).sessionID, agentInput.sessionId);
-  });
-}
+test('notify from a task run in no project alerts owner devices as before', async () => {
+  const { service, sent } = agentNotifyHarness({ session: { title: 'Run', task: { project: null } } });
+  assert.deepEqual(await service.notifyAgentMessage(agentInput), { delivered: true, devices: 1 });
+  assert.equal(sent.length, 1);
+  assert.equal(JSON.parse(sent[0]).sessionID, agentInput.sessionId);
+});
 
 for (const unavailable of ['missing', 'ended', 'paused', 'fused', 'refused']) {
   test(`Automatic run notify falls back once when coordinator is ${unavailable}`, async () => {
@@ -1190,7 +1186,7 @@ for (const unavailable of ['missing', 'ended', 'paused', 'fused', 'refused']) {
     (harness.prisma as any).$queryRaw = async () => unavailable === 'fused' ? [{ id: 'fuse' }] : [];
     harness.prisma.session.findFirst = async (q: any) => {
       if (q.select.task) return { title: 'Run', task: { id: randomUUID(), title: 'Build', project: {
-        id: randomUUID(), coordinatorEnabled: true, coordinatorSessionId: unavailable === 'missing' ? null : coordinator, exceptionEscalationSeconds: 7200,
+        id: randomUUID(), coordinatorSessionId: unavailable === 'missing' ? null : coordinator, exceptionEscalationSeconds: 7200,
       } } };
       if (q.select.turnState) return { status: unavailable === 'ended' ? 'COMPLETED' : 'RUNNING', turnState: 'IN_FLIGHT', finishedAt: null, endReason: null,
         completedAt: unavailable === 'ended' ? new Date() : null, archivedAt: null, deletedAt: null,
@@ -1336,7 +1332,7 @@ test('a session an agent, a task list or a coordinator started settles without r
     { runSource: 'TASK_LIST_AUTO' },
     { runSource: 'PROJECT_COORDINATOR' },
     { coordinatorForProject: { id: 'project-1' } },
-    { task: { project: { coordinatorEnabled: true } } },
+    { task: { projectId: 'project-1' } },
   ]) {
     const { service, sent } = settleHarness(settledSession(over));
     await service.notifySessionSettled('s-1');
@@ -1345,7 +1341,7 @@ test('a session an agent, a task list or a coordinator started settles without r
 });
 
 test('a session the owner started rings, and a session switched on rings whoever started it', async () => {
-  const mine = settleHarness(settledSession({ runSource: 'MANUAL', task: { project: { coordinatorEnabled: false } } }));
+  const mine = settleHarness(settledSession({ runSource: 'MANUAL' }));
   await mine.service.notifySessionSettled('s-1');
   assert.equal(mine.sent.length, 1);
 

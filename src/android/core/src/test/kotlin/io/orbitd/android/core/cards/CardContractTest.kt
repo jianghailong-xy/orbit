@@ -90,7 +90,7 @@ class CardContractTest {
         val body = Wire.json.parseToJsonElement(request.body!!.decodeToString()).jsonObject
         assertEquals("seal1", body.text("criteriaDigest")); assertEquals("start1", body.text("requestId"))
         assertEquals(2, body.number("maxConcurrentTasks"))
-        val resume = CardRequests.build(cardList().single { it.objectId == "f1" }, CardVerb.RESUME, CardInput(settings = ProjectStartSettings("MAIN", true, 100, null)))
+        val resume = CardRequests.build(cardList().single { it.objectId == "f1" }, CardVerb.RESUME, CardInput(settings = ProjectStartSettings("MAIN", 100, null)))
         assertEquals("{}", resume.body!!.decodeToString()); assertTrue(resume.path.endsWith(listOf("fuse", "fuse1", "resume")))
     }
 

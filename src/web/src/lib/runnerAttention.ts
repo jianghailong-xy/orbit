@@ -206,13 +206,14 @@ const DAY = 24 * HOUR;
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
-const LOGIN_ENGINES: LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+const LOGIN_ENGINES: LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 const LOGIN_NAME: Record<LoginEngine, string> = {
   claude: RUNNER_LOGIN_CLAUDE,
   codex: RUNNER_LOGIN_CODEX,
   kimi: RUNNER_LOGIN_KIMI,
   antigravity: 'Antigravity',
   cursor: ENGINE_CLI_NAME.cursor,
+  grok: ENGINE_CLI_NAME.grok,
 };
 /** A login CLI as the item for a machine with none signed in lists it: by its own name, but
  *  Antigravity's as the sign-in sentences say it. */
@@ -222,6 +223,7 @@ const LOGIN_CLI_NAME: Record<LoginEngine, string> = {
   kimi: ENGINE_CLI_NAME.kimi,
   antigravity: LOGIN_NAME.antigravity,
   cursor: ENGINE_CLI_NAME.cursor,
+  grok: ENGINE_CLI_NAME.grok,
 };
 /** Every engine a runner reports on, in the order its page lists them — Cursor CLI on a runner that
  *  knows it (webShowsEngine). */

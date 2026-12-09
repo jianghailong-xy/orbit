@@ -15,7 +15,7 @@ import {
 } from './queries';
 import { guestSessionsQuery } from '../components/SharedWithMe';
 import { anySessionQuery } from '../components/WelcomeCard';
-import { schedulesQuery, sessionScheduleCardsQuery } from './schedules';
+import { scheduleDetailQuery, schedulesQuery, sessionScheduleCardsQuery } from './schedules';
 
 /**
  * A session's event reads again only the views that can show that session (task 350wwd0BfOJPegSAOYpPY).
@@ -57,7 +57,6 @@ function answer(path: string): unknown {
     const q = new URLSearchParams(path.slice('/sessions?'.length));
     const ws = q.get('workspaceId');
     if (q.get('limit') === '1') return [row('S1')];
-    if (q.get('scheduled') === '1') return [row('R1')];
     if (q.get('view') === 'completed') return [row(ws === 'A' ? 'C1' : 'C9', 'COMPLETED')];
     if (q.has('since')) {
       if (q.get('since')) return { full: false, upserts: [], removedIds: [], cursor: 'c1' };
@@ -69,6 +68,7 @@ function answer(path: string): unknown {
   if (path.startsWith('/tasks/counts')) return { total: 1, running: 1, queued: 0, done: 0, failed: 0 };
   if (path === '/owner-requests?state=open') return { requests: h.openRequests };
   if (path.startsWith('/owner-requests')) return { requests: [] };
+  if (path === '/schedules/schA') return { schedule: { id: 'schA', workspaceId: 'A' }, lastRun: { sessionId: 'R1' }, recentRuns: [], pendingCards: [] };
   if (path.startsWith('/schedules')) return { schedules: [] };
   if (path.startsWith('/guest-sessions')) return { sessions: [] };
   if (path.endsWith('/created-tasks')) return { total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] };
@@ -117,7 +117,7 @@ const views = {
   openB: sessionsQuery({ runnerId: 'R', workspaceId: 'B', view: 'open' }),
   completedA: sessionsQuery({ runnerId: 'R', workspaceId: 'A', view: 'completed' }),
   completedB: sessionsQuery({ runnerId: 'R', workspaceId: 'B', view: 'completed' }),
-  scheduledA: sessionsQuery({ runnerId: 'R', workspaceId: 'A', view: 'open', scheduled: true }),
+  scheduleDetailA: scheduleDetailQuery('schA'),
   ownerRequests: ownerRequestsQuery('all'),
   schedules: schedulesQuery(),
   guestSessions: guestSessionsQuery(),
@@ -143,13 +143,13 @@ function viewOf(path: string): string {
     const q = new URLSearchParams(path.slice('/sessions?'.length));
     const ws = q.get('workspaceId');
     if (q.get('limit') === '1') return `welcome-${q.get('view')}`;
-    if (q.get('scheduled') === '1') return `scheduled${ws}`;
     return `${q.get('view')}${ws}`;
   }
   if (path.startsWith('/tasks/active')) return path.includes('projectId=P1') ? 'activeTasksP1' : 'activeTasks';
   if (path.startsWith('/tasks/counts')) return path.includes('projectId=P2') ? 'taskCountsP2' : 'taskCounts';
   if (path === '/owner-requests?state=open') return 'ownerRequestsOpen';
   if (path.startsWith('/owner-requests')) return 'ownerRequests';
+  if (path === '/schedules/schA') return 'scheduleDetailA';
   if (path.startsWith('/schedules')) return 'schedules';
   if (path.startsWith('/guest-sessions')) return 'guestSessions';
   if (path === '/sessions/S9/created-tasks') return 'otherCreatedTasks';
@@ -376,9 +376,9 @@ describe('a session event reads only the views that can show that session', () =
     expect(reads()).toEqual(['openA', 'openB']);
   });
 
-  it('the Scheduled runs folder is read only for an event that can change it', async () => {
+  it('a schedule detail view is read only for an event that can change its runs', async () => {
     const client = await mount();
-    await onScreen(client, ['openA', 'scheduledA']);
+    await onScreen(client, ['openA', 'scheduleDetailA']);
     await openStream(true);
 
     // A session the Open list holds is not a scheduled run.
@@ -387,16 +387,16 @@ describe('a session event reads only the views that can show that session', () =
     await advance(1_000);
     expect(reads()).toEqual([]);
 
-    // A run the folder holds.
+    // A run the schedule detail holds.
     await sessionEvent('session.updated', 'R1', 'A');
     await advance(1_000);
-    expect(reads()).toEqual(['scheduledA']);
+    expect(reads()).toEqual(['scheduleDetailA']);
 
     // A session of workspace A that no list holds may be a new scheduled run.
     h.asked = [];
     await sessionEvent('session.updated', 'R2', 'A');
     await advance(1_000);
-    expect(reads()).toEqual(['scheduledA']);
+    expect(reads()).toEqual(['scheduleDetailA']);
 
     // A scheduled run's creation publishes nothing, so a creation is never one; nor is another workspace's session.
     h.asked = [];

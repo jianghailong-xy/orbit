@@ -96,7 +96,7 @@ func workflowToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 			" all (a failed one is null); pipeline(items, stage1, stage2, …) runs each item through every stage with no" +
 			" barrier between stages (stage callbacks get (previous, item, index)); phase(title) groups later calls;" +
 			" log(message) writes a line under this call; args is the args you pass; budget.spentUsd()," +
-			" budget.remainingUsd() and budget.maxCostUsd read the spend. Calls share this session's SubAgent limit and" +
+			" budget.remainingUsd() and budget.maxCostUsd read the spend. Calls share the runner's concurrency limit and" +
 			" wait for a free place. SubAgents share your working tree: give parallel ones disjoint files." +
 			" Date.now(), Math.random() and new Date() without arguments throw; there is no file or network access." +
 			" Use a workflow for a fan-out you only need results from; use tasks for work that needs its own record.",

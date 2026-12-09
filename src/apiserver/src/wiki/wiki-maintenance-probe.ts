@@ -60,7 +60,7 @@ export async function probeWikiMaintenanceWorkspace(
     });
     const tier = settled.result?.tier;
     if (settled.state === 'succeeded' && (tier === 'git' || tier === 'folder')) {
-      return answer({ tier, origin: typeof settled.result?.origin === 'string' ? settled.result.origin : null });
+      return answer({ tier, defaultBranch: typeof settled.result?.defaultBranch === 'string' ? settled.result.defaultBranch : null, origin: typeof settled.result?.origin === 'string' ? settled.result.origin : null });
     }
     return answer({ reason: wikiRepoFailureReason(settled.result?.reason, settled.error), said: settled.error });
   } catch (error) {

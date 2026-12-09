@@ -63,6 +63,9 @@ type HeartbeatRequest struct {
 	// runs, yet the runner takes no work in their place. The control plane counts them as running.
 	// Omitted when there are none; an older runner never sends it, and is counted by turns alone.
 	BackgroundJobSessionIDs []string `json:"backgroundJobSessionIds,omitempty"`
+	// SubagentSlots is how many runner slots executing SubAgents (local non-exempt and remote
+	// hosted on this runner) currently consume beyond active session turns (sessionPool.subagentSlots).
+	SubagentSlots int `json:"subagentSlots,omitempty"`
 	// Executing states, for each session this process supervises, what is executing in it now, whole
 	// (session_executing.go): the control plane replaces its inferred sets with it. An older control
 	// plane ignores the member. Omitted when no session run has installed its probe.
@@ -410,6 +413,7 @@ type ModelCatalog struct {
 	Antigravity []ModelInfo `json:"antigravity,omitempty"`
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
+	Grok        []ModelInfo `json:"grok,omitempty"`
 }
 
 type ModelInfo struct {
@@ -772,18 +776,13 @@ type IntegrationJobCommand struct {
 	// must be checked again before anything lands.
 	UpstreamShaChecked string `json:"upstreamShaChecked,omitempty"`
 	MergeTreeSha       string `json:"mergeTreeSha,omitempty"`
-	// LAND_PROMOTION queued by the project's Automatic setting rather than the owner's press
+	// LAND_PROMOTION queued by the platform itself rather than the owner's press
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
-	Automatic bool                   `json:"automatic,omitempty"`
-	Checks    []IntegrationCheckSpec `json:"checks"`
-	// LandingCheckExemptReason is set on a LAND_TASK whose task the coordinator or the owner exempted
-	// from the project's landing check (contract §12.15 P-C2). The control plane has already left the
-	// landing check out of Checks, so a runner that ignores this field still runs exactly the task's
-	// acceptance; this one also records the skip and its reason in the result.
-	LandingCheckExemptReason string `json:"landingCheckExemptReason,omitempty"`
-	CancelRequested          bool   `json:"cancelRequested"`
+	Automatic       bool                   `json:"automatic,omitempty"`
+	Checks          []IntegrationCheckSpec `json:"checks"`
+	CancelRequested bool                   `json:"cancelRequested"`
 	// Earlier landings on this job's serial key whose push outcome the control plane could not know
 	// (ERROR / PUSH_OUTCOME_UNKNOWN) and that have no receipt yet (J12). After its fetch the runner
 	// asks git whether each one's tested commit is already an ancestor of the target, and reports
@@ -810,6 +809,16 @@ type IntegrationJobCommand struct {
 	// PullRequestOpen says the landing subject's pull request is open: the target is not tried, only the landing
 	// branch is pushed, and a commit already there with the tested tree on the same base is reused (§9 item 2).
 	PullRequestOpen bool `json:"pullRequestOpen,omitempty"`
+	// Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1):
+	// PREPARE_CANDIDATE, LANDING_STEP_SHELL, and LAND_CANDIDATE.
+	CandidateID            string                             `json:"candidateId,omitempty"`
+	CandidateRef           string                             `json:"candidateRef,omitempty"`
+	CandidateSourceCommits []IntegrationCandidateSourceCommit `json:"candidateSourceCommits,omitempty"`
+	CandidateCommitSha     string                             `json:"candidateCommitSha,omitempty"`
+	CandidateTreeSha       string                             `json:"candidateTreeSha,omitempty"`
+	PlanStepID             string                             `json:"planStepId,omitempty"`
+	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
+	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
 	// scratchRoot is where this job stages its throwaway worktree; empty means the runner's
 	// worktreesDir. It is never on the wire and no control plane sets it: it exists so a test
 	// that runs in parallel — and so cannot set ORBIT_HOME for the whole process — can give each
@@ -820,6 +829,10 @@ type IntegrationJobCommand struct {
 	// are never on the wire.
 	progressEvery    time.Duration
 	pushReportBudget time.Duration
+	// idleOutputTimeout and hardWallCeiling shorten LANDING_STEP_SHELL's 30m idle-output kill
+	// and 3h hard wall-clock ceiling for a test; zero means the package's constants. Never on the wire.
+	idleOutputTimeout time.Duration
+	hardWallCeiling   time.Duration
 	// outputSender uploads one chunk of a check's output (contract §2.2 J-T4's output route). It is
 	// set for a v2 claim only, so a legacy claim uploads nothing and keeps the 16 KB result tail it
 	// always had. outputEvery and outputChunkBytes shorten the uploader's two timings for a test;
@@ -832,6 +845,23 @@ type IntegrationJobCommand struct {
 	// onInterrupted is told when the runner's stop has ended a job that staged a scratch worktree, before
 	// that worktree is removed (runIntegrationJobAndReport). Never on the wire.
 	onInterrupted func(phase string)
+}
+
+// IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
+// onto upstreamRef (docs/design/agent-first-landing.md §7.1).
+type IntegrationCandidateSourceCommit struct {
+	TaskID string `json:"taskId,omitempty"`
+	Sha    string `json:"sha"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+// IntegrationShellStepSpec is the deterministic shell step specification a LANDING_STEP_SHELL job runs
+// on candidateCommitSha (docs/design/agent-first-landing.md §6.4, §7.1).
+type IntegrationShellStepSpec struct {
+	Name             string `json:"name"`
+	Command          string `json:"command"`
+	Cwd              string `json:"cwd,omitempty"`
+	ExpectedExitCode *int   `json:"expectedExitCode,omitempty"`
 }
 
 // IntegrationObserveTask is one task an OBSERVE_LANDING looks for (§10.6 O-S2): the commit its work
@@ -1723,6 +1753,11 @@ type ClaimedSession struct {
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy names the platform role that opened the session (e.g. POLICY_GATE, LANDING_VERIFIER,
+	// docs/design/agent-first-landing.md §6.1, §6.4, §9.2). When POLICY_GATE or LANDING_VERIFIER,
+	// the runner enforces strict MCP tool allowlists, read-only git credentials, and post-turn
+	// CHECK_MUTATED_TREE verification.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// SpawnDepth is how many spawn links sit above this session (a root is 0), injected as
 	// ORBIT_SPAWN_DEPTH. `orbit mcp` halves its session_create(wait) budget per level so a
 	// nested wait always settles inside the wait that is waiting on it.
@@ -1991,6 +2026,8 @@ type ReclaimSession struct {
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy, cf. ClaimedSession.OpenedBy.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// OrchestrationToken is freshly persisted for the reclaimed runtime, cf. ClaimedSession.
 	OrchestrationToken string `json:"orchestrationToken,omitempty"`
 	// Branch is the session's worktree branch, cf. ClaimedSession.Branch.
@@ -2233,8 +2270,10 @@ type Manifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision,omitempty"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision,omitempty"`
 	ContractDigest            string `json:"contractDigest,omitempty"`
-	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", …). A control plane older than
-	// the field publishes none; downloadAndSwap then installs unverified, with a warning.
+	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", "windows-x64", …), plus
+	// "launcher-windows-<arch>" for the orbit-launcher.exe install.ps1 places beside orbit.exe, which
+	// a self-update leaves as it is. A control plane older than the field publishes none;
+	// downloadAndSwap then installs unverified, with a warning.
 	Assets map[string]ManifestAsset `json:"assets,omitempty"`
 	// RunsAssignedRelease says a runner of this release runs the release its control plane assigns
 	// it (assignedManifest) rather than whatever /dl/version.json names — so it is a release that can

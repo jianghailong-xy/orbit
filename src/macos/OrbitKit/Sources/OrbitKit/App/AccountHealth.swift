@@ -93,7 +93,7 @@ public enum AccountHealth {
     public static func isClassified(_ block: AccountHealthBlock) -> Bool { block.kind != unclassifiedKind }
 
     private static let product = ["claude": "Claude Code", "codex": "Codex", "kimi": "Kimi Code",
-                                  "antigravity": "Antigravity", "cursor": "Cursor"]
+                                  "antigravity": "Antigravity", "cursor": "Cursor", "grok": "Grok Build"]
 
     /// `Needs action · Cursor said "Add a payment method to continue" · since Nov 22, 17:19 · tried again at 21:19`;
     /// the breaker's guess reads `Not used for now · failed to start 2 runs · since … · tried again at …`.
@@ -122,11 +122,9 @@ public enum AccountHealth {
     static func stamp(_ date: Date, now: Date?, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "en_US_POSIX"); time.timeZone = timeZone; time.dateFormat = "HH:mm"
-        if let now, calendar.isDate(date, inSameDayAs: now) { return time.string(from: date) }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX"); day.timeZone = timeZone; day.dateFormat = "MMM d, HH:mm"
-        return day.string(from: date)
+        if let now, calendar.isDate(date, inSameDayAs: now) {
+            return RelativeTime.formatDate(date, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
+        }
+        return RelativeTime.formatDate(date, format: "MMM d, HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
     }
 }

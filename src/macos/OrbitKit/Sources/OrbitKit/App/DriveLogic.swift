@@ -76,19 +76,12 @@ public enum DriveLogic {
 
     /// An ISO-8601 time as the server writes it, with or without fractional seconds.
     public static func date(_ iso: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: iso) { return date }
-        return ISO8601DateFormatter().date(from: iso)
+        RelativeTime.parse(iso)
     }
 
-    private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateFormat = format
-        return f
+    private static func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
+        RelativeTime.formatDate(date, format: pattern, locale: "en_US_POSIX",
+                                calendar: calendar, timeZone: calendar.timeZone)
     }
 
     private enum Day { case today, yesterday, thisYear, earlier }
@@ -105,10 +98,10 @@ public enum DriveLogic {
     public static func formatWhen(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return formatter("HH:mm", calendar).string(from: at)
+        case .today: return format(at, "HH:mm", calendar)
         case .yesterday: return "Yesterday"
-        case .thisYear: return formatter("MMM d", calendar).string(from: at)
-        case .earlier: return formatter("MMM d, yyyy", calendar).string(from: at)
+        case .thisYear: return format(at, "MMM d", calendar)
+        case .earlier: return format(at, "MMM d, yyyy", calendar)
         }
     }
 
@@ -116,12 +109,11 @@ public enum DriveLogic {
     /// "Nov 16, 2025".
     public static func formatWhenLong(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         guard let at = date(iso) else { return "" }
-        let clock = formatter("HH:mm", calendar).string(from: at)
         switch day(at, now: now, calendar: calendar) {
-        case .today: return "Today \(clock)"
-        case .yesterday: return "Yesterday \(clock)"
-        case .thisYear: return formatter("MMM d", calendar).string(from: at)
-        case .earlier: return formatter("MMM d, yyyy", calendar).string(from: at)
+        case .today: return "Today \(format(at, "HH:mm", calendar))"
+        case .yesterday: return "Yesterday \(format(at, "HH:mm", calendar))"
+        case .thisYear: return format(at, "MMM d", calendar)
+        case .earlier: return format(at, "MMM d, yyyy", calendar)
         }
     }
 
@@ -469,8 +461,8 @@ public enum DriveLogic {
                                         calendar: Calendar = .current) -> String? {
         var parts: [String] = []
         if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
-            let format = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
-            parts.append("as of \(formatter(format, calendar).string(from: asOf))")
+            let pattern = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+            parts.append("as of \(format(asOf, pattern, calendar))")
         }
         if usage.stale == true { parts.append("Updating…") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -667,7 +659,7 @@ public enum DriveLogic {
     public static func syncDetailsTitle(_ sync: DriveSync) -> String { "\(sync.sourceName)/ → \(sync.destPath)" }
 
     public static func syncDetailsSummary(_ sync: DriveSync, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let at = formatter("HH:mm", calendar).string(from: date(sync.endedAt ?? sync.updatedAt) ?? now)
+        let at = format(date(sync.endedAt ?? sync.updatedAt) ?? now, "HH:mm", calendar)
         var text = "Synced \(files(sync.filesDone))"
         if let session = sync.session { text += " from \(session.title)" }
         text += " at \(at). "

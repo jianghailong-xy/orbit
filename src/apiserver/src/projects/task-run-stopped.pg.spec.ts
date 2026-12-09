@@ -60,7 +60,7 @@ import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
-import { RUN_STOPPED_WAKE_COORDINATOR_DISABLED, TaskRunStoppedProducer } from './task-run-stopped.producer';
+import { TaskRunStoppedProducer } from './task-run-stopped.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import '../test-support/dequeue-under-lease';
 import { fixtureFacts, type SessionFixture, wordOf } from '../test-support/session-word';
@@ -150,7 +150,7 @@ type Coordinator = 'PARKED' | 'ENDED';
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean; coordinator?: Coordinator } = {},
+  options: { coordinator?: Coordinator } = {},
 ) {
   const { db, sessions, api } = stack;
   const ownerId = randomUUID();
@@ -189,7 +189,6 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, startedAt: new Date(),
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -486,26 +485,6 @@ test('a coordinator that has ended is not written to or revived, and the key goe
     assert.equal(wake!.refusalCode, DELIVERY_COORDINATOR_SESSION_UNAVAILABLE);
     const coordinator = await stack.db.session.findUniqueOrThrow({ where: { id: w.coordinator } });
     assert.equal(wordOf(coordinator), RunStatus.SUCCEEDED);
-  }));
-
-test('a run that stops under a switched-off coordinator is refused once, told nothing, and opens nothing',
-  { skip, timeout: 120_000 }, () => withStack(async (stack) => {
-    const w = await world(stack, 'switched-off', { coordinatorEnabled: false });
-    const { taskId, sessionId } = await w.run('switched off');
-    await w.oneTurn(sessionId, `initial-${sessionId}`);
-
-    assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-    // Exactly one row, and not zero: the ledger claims before it authorizes, so a fact refused on the
-    // switch travelled the whole way, and zero would also be a producer nobody calls.
-    const wakes = await w.wakes();
-    assert.equal(wakes.length, 1, 'the stop never reached the ledger');
-    const [row] = wakes;
-    assert.equal(row!.status, 'REFUSED');
-    assert.equal(row!.refusalCode, RUN_STOPPED_WAKE_COORDINATOR_DISABLED);
-    assert.equal(row!.sessionId, null);
-    assert.equal(row!.subjectId, taskId);
-    assert.deepEqual(await w.told(), [], 'the switched-off coordinator was told anyway');
-    assert.equal(await stack.db.projectConvergenceDecision.count({ where: { projectId: w.projectId } }), 0);
   }));
 
 test('a stopped-run fact refused during FAILED recovers on the reconcile tick without another event',

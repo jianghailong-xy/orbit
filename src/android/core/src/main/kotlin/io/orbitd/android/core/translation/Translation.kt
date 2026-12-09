@@ -92,8 +92,8 @@ object Translation {
     /** A source line wraps every this many characters, for the count: BILINGUAL_LINE_CHARS. */
     const val BILINGUAL_LINE_CHARS = 60
 
-    /** The English drawn under a translated message: its prose only — a fenced code block is drawn once, above (board mark D). An
-     *  unclosed fence is left as it is. The same rule as @orbit/shared `bilingualEnglish`. */
+    /** The English drawn under a translated message: its prose only — fenced code blocks and images are drawn once, above (board
+     *  mark D). An unclosed fence is left as it is. The same rule as @orbit/shared `bilingualEnglish`. */
     fun bilingualEnglish(text: String): String {
         val lines = text.split("\n")
         val out = mutableListOf<String>()
@@ -104,7 +104,7 @@ object Translation {
             if (close >= 0) { out.add(""); i = close + 1; continue }
             out.add(lines[i]); i += 1
         }
-        return out.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+        return stripImages(out.joinToString("\n")).replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
     /** How many lines [english] runs to: each non-blank source line, wrapped every [BILINGUAL_LINE_CHARS] (`bilingualLineCount`). */
@@ -144,15 +144,48 @@ object Translation {
     private val PAIR_FENCE = Regex("^ *(```|~~~)")
     private val PAIR_QUOTE = Regex("^ {0,3}>")
     private val PAIR_TABLE = Regex("^ *\\|")
-    private val PAIR_IMAGES = Regex("^(?:!\\[[^\\]]*\\]\\([^)]*\\)\\s*)+$")
+    private val PAIR_IMAGES = Regex("^(?:(?:\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\))\\s*)+$")
+    private val PAIR_IMAGE_OR_CODE = Regex("(`+)[^`\\n][^\\n]*?\\1|\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\)")
+    private val PAIR_EMPTY_MARKER = Regex("^(?:[-*+]|[0-9]{1,9}[.)]|>)$")
+    private val PAIR_MULTI_SPACE = Regex("[ \\t]{2,}")
     private val PAIR_HEADING_CLOSE = Regex("(?:^| +)#+ *$")
     private val PAIR_QUOTE_MARK = Regex("^ {0,3}> ?")
+
+    private fun stripImages(text: String): String {
+        if ("![" !in text) return text
+        val out = mutableListOf<String>()
+        for (line in text.split("\n")) {
+            if ("![" !in line) {
+                out.add(line)
+                continue
+            }
+            val lead = line.substring(0, indentOf(line))
+            var removed = false
+            val stripped = PAIR_IMAGE_OR_CODE.replace(line.substring(lead.length)) { m ->
+                if (m.groupValues[1].isNotEmpty()) {
+                    m.value
+                } else {
+                    removed = true
+                    ""
+                }
+            }
+            if (!removed) {
+                out.add(line)
+                continue
+            }
+            val cleaned = stripped.replace(PAIR_MULTI_SPACE, " ").trim()
+            if (cleaned.isEmpty() || PAIR_EMPTY_MARKER.containsMatchIn(cleaned)) continue
+            out.add(lead + cleaned)
+        }
+        return out.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+    }
 
     private fun indentOf(line: String): Int = line.takeWhile { it == ' ' }.length
     private fun dedent(line: String, n: Int): String = line.substring(minOf(n, indentOf(line)))
     private fun startsBlock(line: String): Boolean =
         PAIR_FENCE.containsMatchIn(line) || PAIR_HEADING.containsMatchIn(line) || PAIR_BREAK.containsMatchIn(line) ||
-            PAIR_ITEM.containsMatchIn(line) || PAIR_QUOTE.containsMatchIn(line) || PAIR_TABLE.containsMatchIn(line)
+            PAIR_ITEM.containsMatchIn(line) || PAIR_QUOTE.containsMatchIn(line) || PAIR_TABLE.containsMatchIn(line) ||
+            PAIR_IMAGES.containsMatchIn(line.trim())
 
     private fun bilingualBlocks(text: String): List<Block> {
         val lines = text.replace(Regex("\r\n?"), "\n").split("\n")
@@ -182,7 +215,10 @@ object Translation {
             }
             val heading = PAIR_HEADING.find(line)
             if (heading != null) {
-                push(BlockKind.HEADING, line.trim(), heading.groupValues[2].replace(PAIR_HEADING_CLOSE, "").trim())
+                val raw = heading.groupValues[2].replace(PAIR_HEADING_CLOSE, "").trim()
+                val words = stripImages(raw)
+                if ("![" in raw && words.isEmpty()) push(BlockKind.OTHER, line.trim())
+                else push(BlockKind.HEADING, line.trim(), words)
                 i++
                 continue
             }
@@ -199,14 +235,25 @@ object Translation {
                 i++
                 while (i < lines.size && !lines[i].isBlank() && !startsBlock(lines[i])) { body.add(dedent(lines[i], column)); i++ }
                 val joined = body.joinToString("\n")
-                blocks.add(Block(BlockKind.ITEM, depth, item.groupValues[2], joined, joined))
+                val words = stripImages(joined)
+                if (PAIR_IMAGES.containsMatchIn(joined.trim()) || ("![" in joined && words.isEmpty())) {
+                    push(BlockKind.OTHER, joined.trim())
+                } else {
+                    blocks.add(Block(BlockKind.ITEM, depth, item.groupValues[2], joined, words))
+                }
                 items.add(column)
                 continue
             }
             if (PAIR_QUOTE.containsMatchIn(line)) {
                 val body = mutableListOf<String>()
                 while (i < lines.size && PAIR_QUOTE.containsMatchIn(lines[i])) { body.add(lines[i].replaceFirst(PAIR_QUOTE_MARK, "")); i++ }
-                push(BlockKind.QUOTE, body.joinToString("\n"))
+                val joined = body.joinToString("\n")
+                val words = stripImages(joined)
+                if (PAIR_IMAGES.containsMatchIn(joined.trim()) || ("![" in joined && words.isEmpty())) {
+                    push(BlockKind.OTHER, joined.trim())
+                } else {
+                    push(BlockKind.QUOTE, joined, words)
+                }
                 continue
             }
             if (PAIR_TABLE.containsMatchIn(line)) {
@@ -215,11 +262,25 @@ object Translation {
                 push(BlockKind.OTHER, body.joinToString("\n"))
                 continue
             }
+            if (PAIR_IMAGES.containsMatchIn(line.trim())) {
+                val body = mutableListOf<String>()
+                while (i < lines.size && PAIR_IMAGES.containsMatchIn(lines[i].trim()) && indentOf(lines[i]) >= base) {
+                    body.add(lines[i].trim())
+                    i++
+                }
+                push(BlockKind.OTHER, body.joinToString("\n"))
+                continue
+            }
             val body = mutableListOf(dedent(line, indent))
             i++
             while (i < lines.size && !lines[i].isBlank() && !startsBlock(lines[i])) { body.add(dedent(lines[i], indent)); i++ }
             val joined = body.joinToString("\n")
-            push(if (PAIR_IMAGES.containsMatchIn(joined.trim())) BlockKind.OTHER else BlockKind.PARAGRAPH, joined)
+            val words = stripImages(joined)
+            if (PAIR_IMAGES.containsMatchIn(joined.trim()) || ("![" in joined && words.isEmpty())) {
+                push(BlockKind.OTHER, joined.trim())
+            } else {
+                push(BlockKind.PARAGRAPH, joined, words)
+            }
         }
         return blocks
     }

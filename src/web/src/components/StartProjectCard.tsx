@@ -1,4 +1,3 @@
-import { LANDING_CHECK_COPY, LANDING_MODE_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
   createContext,
   lazy,
@@ -17,6 +16,8 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   DeliveryMode,
+  HardGuardrailSpec,
+  LandingAuthority,
   ProjectBranchCandidates,
   ProjectIntegrationView,
   ProjectLastMainBranch,
@@ -26,6 +27,11 @@ import type {
   StartProjectRequestBody,
   OwnerCardTranslation,
 } from '@orbit/shared';
+import {
+  LANDING_POLICY_SETTINGS_COPY,
+  START_LANDING_POLICY_COPY,
+} from '../lib/landingPolicy';
+import './LandingPolicy.css';
 import { api } from '../api';
 import { acceptanceConfirmationKey, acceptanceConfirmationQuery } from '../lib/acceptanceConfirmation';
 import { markStatus, type ProjectDependencyGraphResponse } from '../lib/projectDependencyGraph';
@@ -36,22 +42,12 @@ import {
 import {
   DEFAULT_MAIN_BRANCH,
   RUN_AT_MOST,
-  RUN_AUTOMATIC,
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_PLATFORM,
-  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_PROJECT_BRANCH,
   RUN_LINE_PROJECT_BRANCH_HINT,
   RUN_MAIN_BRANCH,
-  RUN_MERGE_CHECK,
-  RUN_MERGE_CHECK_NONE,
-  RUN_MERGE_CHECK_NONE_SAYS,
-  RUN_MERGE_CHECK_PLACEHOLDER,
-  RUN_MERGE_CHECK_SET,
-  RUN_MERGE_CHECK_TIMEOUT,
-  RUN_MERGE_CHECK_TIMEOUT_HINT,
-  RUN_MERGE_CHECK_TIMEOUT_UNIT,
   RUN_TASKS_LAND_ON,
   START_COMES_TO_YOU,
   START_COORDINATOR,
@@ -83,8 +79,6 @@ import {
   runLastChoiceFor,
   runLineMain,
   runLineMainHint,
-  runMergeCheckHint,
-  runMergeCheckHintAgentPush,
   runTasksAtATime,
   startAskedLine,
   startBarCaption,
@@ -128,7 +122,6 @@ import { Drawer } from './ui/Drawer';
 import { NumberInput } from './ui/NumberInput';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
-import { Switch } from './ui/Switch';
 import { Textarea } from './ui/Textarea';
 import { streamPoll } from '../lib/listBudget';
 import { useProjectIntegration } from '../lib/pollOwner';
@@ -176,7 +169,6 @@ export interface StartSettingsDraft {
   /** The main branch by name, `refs/heads/` left off: what the menu shows and the reader types —
    *  null for a project with no repository, which has no main branch to choose. */
   upstream: string | null;
-  automatic: boolean;
   maxConcurrentTasks: number | null;
   mergeCheckCommand: string;
   landingCheckCommand?: string;
@@ -186,6 +178,13 @@ export interface StartSettingsDraft {
   /** How the work reaches main (§10.5 O-L1, A-Q21) — null where the card offers no choice: a read
    *  that does not say, or a server that predates it. AGENT_PUSH only while the line is main. */
   deliveryMode: DeliveryMode | null;
+  /** Agent-First Landing policy draft when proposed by `project_request_start` (§11.2). */
+  landingPolicy?: {
+    authority: LandingAuthority;
+    policyText: string;
+    hardGuardrails?: HardGuardrailSpec[];
+    wikiGuidesCount?: number;
+  } | null;
 }
 
 /** The most tasks a project may run at once, as the door bounds it (`MAX_PROJECT_CONCURRENT_TASKS`). */
@@ -195,11 +194,8 @@ export const START_MAX_CONCURRENT_TASKS = 100;
  *  default). */
 const DEFAULT_ESCALATION_SECONDS = 7_200;
 
-/**
- * The card's draft of what a suggestion says — with Automatic on whatever was suggested: delegating
- * is the owner's default (the owner, 2026-10-07), and a coordinator that would keep it off says so in
- * its own words, which the card quotes.
- */
+/** The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
+ *  `automatic`, from a coordinator that still sends one, is not read. */
 export function startDraftOf(
   settings: ProjectStartSettings,
   standing: Pick<
@@ -207,12 +203,17 @@ export function startDraftOf(
     'repository' | 'upstreamRef' | 'upstreamChosenAt' | 'lastMainBranch' | 'deliveryMode'
   > | null = null,
 ): StartSettingsDraft {
+  const lp = settings.landingPolicy;
+  const rawWikiCount = lp ? (lp as { wikiGuidesCount?: unknown }).wikiGuidesCount : undefined;
+  const wikiGuidesCount = typeof rawWikiCount === 'number' ? rawWikiCount : undefined;
   return {
     line: settings.line ?? null,
     // Only a project with a repository has a main branch to choose, and a request with no line offers
     // none (the line, and so the branch, is decided later); a read that does not say offers none.
-    upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,
-    automatic: true,
+    // Agent-First start requests with a landingPolicy always offer Target (`Lands into`).
+    upstream: lp
+      ? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)
+      : (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),
     maxConcurrentTasks: settings.maxConcurrentTasks,
     mergeCheckCommand: settings.mergeCheckCommand ?? '',
     landingCheckCommand: settings.landingCheckCommand ?? '',
@@ -225,6 +226,16 @@ export function startDraftOf(
     deliveryMode: standing?.deliveryMode === undefined
       ? null
       : settings.line === 'MAIN' && standing.deliveryMode === 'AGENT_PUSH' ? 'AGENT_PUSH' : 'PLATFORM',
+    ...(lp
+      ? {
+          landingPolicy: {
+            authority: lp.authority ?? 'ASK_OWNER',
+            policyText: lp.policyText,
+            ...(lp.hardGuardrails ? { hardGuardrails: lp.hardGuardrails } : {}),
+            ...(wikiGuidesCount !== undefined ? { wikiGuidesCount } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -255,7 +266,6 @@ export function startBody(
     ...(draft.line ? { line: draft.line } : {}),
     ...(draft.line === 'PROJECT_BRANCH' && branch ? { projectBranchName: branch } : {}),
     ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
-    automatic: draft.automatic,
     maxConcurrentTasks: draft.maxConcurrentTasks ?? request.settings.maxConcurrentTasks,
     mergeCheckCommand: draft.mergeCheckCommand.trim() || null,
     mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds,
@@ -266,6 +276,16 @@ export function startBody(
     // With a main line only: the door refuses AGENT_PUSH anywhere else (409
     // DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
     ...(draft.line === 'MAIN' && draft.deliveryMode ? { deliveryMode: draft.deliveryMode } : {}),
+    ...(draft.landingPolicy
+      ? {
+          landingPolicy: {
+            ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
+            authority: draft.landingPolicy.authority,
+            policyText: draft.landingPolicy.policyText.trim(),
+            ...(draft.landingPolicy.hardGuardrails ? { hardGuardrails: draft.landingPolicy.hardGuardrails } : {}),
+          },
+        }
+      : {}),
     requestId,
   };
 }
@@ -277,8 +297,6 @@ export interface StartPlanView {
   levels: PlanLevelTask[][] | null;
   /** Its OWNER_CONFIRMED tasks, by label and the rest of their title. */
   ownerConfirmed: Array<{ label: string; title: string }>;
-  /** How many of its tasks are settled by a judgment of their evidence. */
-  evidenceJudged: number;
   /** The labels of the tasks Orbit starts the moment the project does. */
   startsNow: string[];
 }
@@ -335,6 +353,7 @@ export function StartProjectCard({
   branches = null,
   lastMainBranch = null,
   draft,
+  wikiGuidesCount = 0,
   stale = null,
   busy = false,
   error = null,
@@ -369,6 +388,8 @@ export function StartProjectCard({
   /** The branch the owner last chose for this repository, which the menu tags. */
   lastMainBranch?: ProjectLastMainBranch | null;
   draft: StartSettingsDraft;
+  /** Number of verified Repo Wiki guides grounding the proposed landing policy (shown strictly inside open editor). */
+  wikiGuidesCount?: number;
   /** Why Start is dead, or null while it is live. */
   stale?: string | null;
   /** A press is on its way to the door, or the re-read after a refusal is. */
@@ -395,7 +416,7 @@ export function StartProjectCard({
   const [whyOpen, setWhyOpen] = useState(false);
   // The setting whose editor stands open under its row: one at a time. The two choices made in a menu
   // (Tasks land on, Delivery) are their rows' own menus, and opening one closes the editor.
-  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'count' | null>(null);
+  const [editing, setEditing] = useState<'upstream' | 'policy' | 'count' | null>(null);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -416,17 +437,15 @@ export function StartProjectCard({
   const startable = !busy && stale === null && startDraftComplete(draft);
   const editable = !busy && stale === null;
   const hasMergeCheck = draft.mergeCheckCommand.trim() !== '';
-  const opensCoordinator = draft.automatic && !facts.hasCoordinator;
+  const opensCoordinator = !facts.hasCoordinator;
   // The branch every sentence about where work goes names: the one on the card, or main for a
   // project with no repository to have another.
   const main = draft.upstream ?? DEFAULT_MAIN_BRANCH;
   // The agent pushes its own work only on a main line (§10.5 O-L2): no merge into main asks anybody.
   const agentPushes = draft.line === 'MAIN' && draft.deliveryMode === 'AGENT_PUSH';
   const comesToYou = startComesToYou({
-    automatic: draft.automatic,
     line: draft.line,
     ownerConfirmed: plan.ownerConfirmed,
-    evidenceJudged: plan.evidenceJudged,
     escalationSeconds: facts.escalationSeconds,
     main,
     deliveryMode: agentPushes ? 'AGENT_PUSH' : 'PLATFORM',
@@ -442,12 +461,28 @@ export function StartProjectCard({
     { value: 'PLATFORM' as const, label: RUN_DELIVERY_PLATFORM, hint: runDeliveryPlatformHint(main) },
     { value: 'AGENT_PUSH' as const, label: RUN_DELIVERY_AGENT_PUSH, hint: runDeliveryAgentPushHint(main) },
   ];
-  // The landing check's value: its command is set, switched off, or the merge check's stands in for it.
-  const landingValue = draft.line === 'MAIN'
-    ? RUN_LANDING_CHECK_NOT_USED
-    : draft.landingCheckCommand === 'NONE'
-      ? LANDING_MODE_COPY.NONE
-      : draft.landingCheckCommand?.trim() ? RUN_MERGE_CHECK_SET : LANDING_CHECK_COPY.INHERITS;
+  const landingPolicy = draft.landingPolicy ?? null;
+  const hasLandingPolicy = landingPolicy !== null;
+  const effectiveWikiGuidesCount = wikiGuidesCount || landingPolicy?.wikiGuidesCount || 0;
+  const policyEdited = landingPolicy !== null
+    && landingPolicy.policyText.trim() !== (request.settings.landingPolicy?.policyText ?? '').trim();
+  const policyRowValue = landingPolicy === null || landingPolicy.policyText.trim() === ''
+    ? START_LANDING_POLICY_COPY.POLICY_NONE
+    : policyEdited
+      ? START_LANDING_POLICY_COPY.POLICY_CUSTOM
+      : START_LANDING_POLICY_COPY.POLICY_PROPOSED;
+  const authorityOptions = [
+    {
+      value: 'AUTOMATIC' as const,
+      label: START_LANDING_POLICY_COPY.AUTHORITY_AUTOMATIC_VALUE,
+      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC_HINT,
+    },
+    {
+      value: 'ASK_OWNER' as const,
+      label: START_LANDING_POLICY_COPY.AUTHORITY_ASK_OWNER_VALUE,
+      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT,
+    },
+  ];
   // One setting's row: its name, its current value, and the chevron a press turns.
   const rowHead = (name: ReactNode, value: ReactNode, open = false) => (
     <>
@@ -556,26 +591,134 @@ export function StartProjectCard({
         ) : null}
         <p className="start-card-note">{startExplanation(items.length)}</p>
 
-        {/* How it runs: Automatic first, with what still comes to the owner under it — the switch's
-            consequence, listed — then one row per setting: its name, its current value and a chevron.
+        {/* How it runs: what the coordinator does first, with what still comes to the owner under it,
+            listed — then one row per setting: its name, its current value and a chevron.
             A press opens that setting's editor where the row is; every hint is inside an editor or a
             menu, none stands under a row (docs/design/start-card-system.md §5). */}
         <div className="start-card-section">{START_HOW_IT_RUNS}</div>
-        <div className="start-card-settings">
-          <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_AUTOMATIC}</span>
-              <Switch
-                checked={draft.automatic}
+        {hasLandingPolicy && landingPolicy ? (
+          <div className="start-card-settings" data-start-landing-policy="true">
+            <div className="start-card-row">
+              <div className="start-card-comes">
+                <div className="start-card-comes-head">{START_COMES_TO_YOU}</div>
+                <div className="start-card-hint">{START_LANDING_POLICY_COPY.COMES_TO_YOU_POLICY}</div>
+                {plan.ownerConfirmed.length > 0 ? (
+                  <ul>
+                    {plan.ownerConfirmed.map((task) => (
+                      <li key={task.label}>
+                        {task.label}
+                        {task.title ? <span className="start-card-comes-detail">{` · ${task.title}`}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
+            </div>
+            <div className="start-card-row">
+              {editorRow('upstream', <span>{START_LANDING_POLICY_COPY.LANDS_INTO}</span>,
+                <span className="main-branch-option">{main}</span>)}
+              {editing === 'upstream' ? (
+                <div className="start-card-editor">
+                  <MainBranchSelect
+                    className="start-card-editor-field"
+                    value={main}
+                    branches={branches}
+                    remembered={lastMainBranch?.branch ?? null}
+                    disabled={!editable}
+                    onChange={(upstream) => set({ upstream })}
+                  />
+                  {lastMainBranch && main === lastMainBranch.branch ? (
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <div className="start-card-row">
+              <Select
+                className="start-card-setting-select"
+                aria-label={START_LANDING_POLICY_COPY.INTO_BRANCH(main)}
+                value={landingPolicy.authority}
                 disabled={!editable}
-                aria-label={RUN_AUTOMATIC}
-                onCheckedChange={(automatic) => set({ automatic })}
+                matchTriggerWidth={false}
+                align="end"
+                showArrow={false}
+                variant="borderless"
+                onOpenChange={(open) => { if (open) setEditing(null); }}
+                onValueChange={(authority) => {
+                  if (authority) set({ landingPolicy: { ...landingPolicy, authority } });
+                }}
+                options={authorityOptions.map(({ value, label }) => ({ value, label }))}
+                renderValue={(value) => (
+                  <span className="start-card-row-head">
+                    {rowHead(
+                      <span>{START_LANDING_POLICY_COPY.INTO_BRANCH(main)}</span>,
+                      authorityOptions.find((entry) => entry.value === value)?.label,
+                    )}
+                  </span>
+                )}
+                renderOption={(option) => (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    <div className="start-card-hint">
+                      {authorityOptions.find((entry) => entry.value === option.value)?.hint}
+                    </div>
+                  </div>
+                )}
               />
             </div>
+            <div className="start-card-row" data-start-policy-row="true">
+              {editorRow('policy', <span>{START_LANDING_POLICY_COPY.LANDING_POLICY}</span>, policyRowValue)}
+              {editing === 'policy' ? (
+                <div className="start-card-editor" data-start-policy-editor="true">
+                  {effectiveWikiGuidesCount > 0 ? (
+                    <div className="start-policy-editor-head">
+                      <span className="start-policy-wiki-chip">
+                        {`✦ ${START_LANDING_POLICY_COPY.GROUNDED_IN_WIKI(effectiveWikiGuidesCount)}`}
+                      </span>
+                    </div>
+                  ) : null}
+                  <Textarea
+                    value={landingPolicy.policyText}
+                    placeholder={START_LANDING_POLICY_COPY.POLICY_PLACEHOLDER}
+                    disabled={!editable}
+                    aria-label={START_LANDING_POLICY_COPY.LANDING_POLICY}
+                    autoSize={{ minRows: 3, maxRows: 10 }}
+                    onChange={(event) => set({ landingPolicy: { ...landingPolicy, policyText: event.target.value } })}
+                  />
+                  <div className="start-card-hint">{START_LANDING_POLICY_COPY.POLICY_EDITOR_HINT}</div>
+                </div>
+              ) : null}
+            </div>
+            <div className="start-card-row">
+              {editorRow('count', <span>{RUN_AT_MOST}</span>,
+                `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+              {editing === 'count' ? (
+                <div className="start-card-editor">
+                  <span className="start-card-inline">
+                    <NumberInput
+                      className="start-card-count"
+                      min={1}
+                      max={START_MAX_CONCURRENT_TASKS}
+                      precision={0}
+                      value={draft.maxConcurrentTasks}
+                      disabled={!editable}
+                      aria-label={RUN_AT_MOST}
+                      onValueChange={(value) => set({ maxConcurrentTasks: value })}
+                    />
+                    <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+        <div className="start-card-settings">
+          <div className="start-card-row">
             <div className="start-card-hint">
               {agentPushes
-                ? runAutomaticSaysAgentPush(draft.automatic, main)
-                : runAutomaticSays(draft.automatic, draft.line, hasMergeCheck, main)}
+                ? runAutomaticSaysAgentPush(main)
+                : runAutomaticSays(draft.line, hasMergeCheck, main)}
             </div>
             {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
             <div className="start-card-comes">
@@ -688,67 +831,6 @@ export function StartProjectCard({
               ) : null}
             </div>
           ) : null}
-          {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
-            {editorRow('landing', <span>{LANDING_CHECK_COPY.LABEL}</span>, landingValue)}
-            {editing === 'landing' ? (
-              <div className="start-card-editor">
-                {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
-                  <Textarea className="start-card-mono" value={draft.landingCheckCommand ?? ''} disabled={!editable}
-                    aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
-                    autoSize={{ minRows: 1, maxRows: 6 }}
-                    onChange={(event) => set({ landingCheckCommand: event.target.value })} />
-                  <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
-                  {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
-                  <div className="start-card-budget">
-                    <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                      aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                      placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                      onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
-                  </div>
-                  <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
-                  {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
-                </>}
-              </div>
-            ) : null}
-          </div> : null}
-          <div className="start-card-row">
-            {editorRow('merge', <span>{RUN_MERGE_CHECK}</span>, hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE)}
-            {editing === 'merge' ? (
-              <div className="start-card-editor">
-                <Textarea
-                  className="start-card-mono"
-                  value={draft.mergeCheckCommand}
-                  placeholder={RUN_MERGE_CHECK_PLACEHOLDER}
-                  disabled={!editable}
-                  aria-label={RUN_MERGE_CHECK}
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                  onChange={(event) => set({ mergeCheckCommand: event.target.value })}
-                />
-                {!hasMergeCheck ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
-                {agentPushes ? (
-                  <div className="start-card-hint">{runMergeCheckHintAgentPush(main)}</div>
-                ) : (
-                  <div className="start-card-hint">{runMergeCheckHint(main)}</div>
-                )}
-                <div className="start-card-row-head start-card-budget">
-                  <span>{RUN_MERGE_CHECK_TIMEOUT}</span>
-                  <span className="start-card-inline">
-                    <NumberInput
-                      className="project-check-timeout"
-                      min={1}
-                      precision={0}
-                      value={draft.mergeCheckTimeoutSeconds}
-                      disabled={!editable}
-                      aria-label={RUN_MERGE_CHECK_TIMEOUT}
-                      onValueChange={(value) => set({ mergeCheckTimeoutSeconds: value })}
-                    />
-                    <span>{RUN_MERGE_CHECK_TIMEOUT_UNIT}</span>
-                  </span>
-                </div>
-                <div className="start-card-hint">{RUN_MERGE_CHECK_TIMEOUT_HINT}</div>
-              </div>
-            ) : null}
-          </div>
           <div className="start-card-row">
             {editorRow('count', <span>{RUN_AT_MOST}</span>,
               `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
@@ -771,8 +853,9 @@ export function StartProjectCard({
             ) : null}
           </div>
         </div>
+        )}
         <p className="start-card-note">
-          {startHowItRunsNote(asked, asked && request.settings.automatic === false)}
+          {startHowItRunsNote(asked)}
         </p>
         </div>
         <div className="start-card-side">
@@ -836,12 +919,20 @@ export function StartProjectCard({
           </CardActionButton>
         </CardActions>
         <p className="start-card-caption">
-          {startBarCaption({
-            opensCoordinator,
-            startsNow: plan.startsNow,
-            criteria: items.length,
-            seal: shortSeal(request.criteriaDigest),
-          })}
+          {(() => {
+            const base = startBarCaption({
+              opensCoordinator,
+              startsNow: plan.startsNow,
+              criteria: items.length,
+              seal: shortSeal(request.criteriaDigest),
+            });
+            return hasLandingPolicy
+              ? base.replace(
+                  /(confirms (?:this criterion|these \d+ criteria))/i,
+                  `$1 ${START_LANDING_POLICY_COPY.SEALS_LANDING_POLICY}`,
+                )
+              : base;
+          })()}
         </p>
       </div>
     </div>
@@ -874,7 +965,6 @@ export function startPlanView(
       count: graph?.taskCount ?? fallbackCount,
       levels: null,
       ownerConfirmed: [],
-      evidenceJudged: 0,
       startsNow: [],
     };
   }
@@ -900,7 +990,6 @@ export function startPlanView(
         const label = planTaskLabel(task.title);
         return { label, title: planTaskRest(task.title, label) };
       }),
-    evidenceJudged: planned.filter((task) => task.completionCriterion === 'EVIDENCE_JUDGMENT').length,
     startsNow: (levels?.[0] ?? []).filter((task) => task.now).map((task) => task.label),
   };
 }
@@ -1142,7 +1231,7 @@ export function SessionStartProjectCard({
  * The settings a start takes when nobody suggested any — the rule the older confirmation door
  * starts a project by (`defaultStartLine`), read off what the project page holds: the line the
  * project is already on or its owner chose, else a project branch when its tasks wait on one
- * another and main when they do not; Automatic on; the concurrency it has; the merge check it has.
+ * another and main when they do not; the concurrency it has; the merge check it has.
  *
  * The line half is the page's reading of that rule — over the dependency graph, where the server
  * counts its code tasks — and where the two differ (a project with no repository, where no branch
@@ -1163,7 +1252,6 @@ export function defaultStartSettings(
     // The main branch the project already stands on, where it has one: what a start that names none
     // would keep. The card's own order puts the owner's choices before it (`startMainBranch`).
     ...(view.upstreamRef ? { upstreamRef: mainBranchRef(view.upstreamRef) } : {}),
-    automatic: true,
     maxConcurrentTasks: project.maxConcurrentTasks ?? 1,
     landingCheckCommand: view.landingCheckCommand ?? null,
     landingCheckTimeoutSeconds: view.landingCheckTimeoutSeconds ?? null,

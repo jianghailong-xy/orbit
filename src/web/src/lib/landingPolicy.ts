@@ -1,0 +1,553 @@
+import {
+  PROJECT_LANDING_CANDIDATE_TERMINAL_STATES,
+  type ApproveLandingCandidateBody,
+  type DeclineOrCancelLandingCandidateBody,
+  type HardGuardrailSpec,
+  type LandingAuthority,
+  type LandingPolicyChangePayload,
+  type ProjectIntegrationView,
+  type ProjectLandingCandidateDto,
+  type ProjectLandingCandidateState,
+  type ProjectLandingPlanStepDto,
+  type ProjectLandingPolicyDto,
+  type ProjectLandingsResponse,
+  type SubmitLandingCandidateResponse,
+  type UpdateProjectLandingPolicyBody,
+} from '@orbit/shared';
+import { api } from '../api';
+import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
+
+/**
+ * Agent-First Landing UI copy constants, query helpers, and pure view derivations
+ * (docs/design/agent-first-landing.md §11.1–11.4).
+ *
+ * Canonical English copy source of truth: OrbitKit (`LandingCopyParityTests.swift`)
+ * and Android (`LandingSessionCopyParityTest.kt` / `LandingPolicyCopyParityTest.kt`)
+ * pin these exact strings byte for byte.
+ */
+
+// ── Copy constants: Project Settings → LANDING (§11.1) ────────────────────────────────────────
+
+export const LANDING_POLICY_SETTINGS_COPY = {
+  SECTION: 'LANDING',
+  TARGET: 'Target',
+  TARGET_HINT: 'Staging topology is fluid — the coordinator may batch tasks, use a staging branch, or land directly.',
+  TRANSPORT_DIRECT_PR: 'Direct push · PR fallback',
+  TRANSPORT_GITHUB_PR: 'GitHub PR',
+  TRANSPORT_PUSH_AS_ME: 'Push as me',
+  INTO_BRANCH: (branch: string = DEFAULT_MAIN_BRANCH): string => `Into ${branch}`,
+  AUTHORITY_AUTOMATIC: 'Automatic',
+  AUTHORITY_ASK_OWNER: 'Ask me',
+  AUTHORITY_AUTOMATIC_HINT:
+    'Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below.',
+  AUTHORITY_ASK_OWNER_HINT:
+    'Waits for your approval once an independent Policy Agent verifies the candidate tree against your policy below.',
+  POLICY_LABEL: 'Landing policy',
+  YOUR_POLICY: 'Your policy',
+  CONFIRMED_AT_START: 'Confirmed at start',
+  UNCONFIRMED_DRAFT: 'Not confirmed yet',
+  EDIT_POLICY: 'Edit policy',
+  DONE_EDITING: 'Done',
+  POLICY_PLACEHOLDER: 'Describe verification expectations, staging cadence, and high-risk paths…',
+  POLICY_HINT:
+    'Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation.',
+  HARD_GUARDRAILS: 'Hard guardrails',
+  HARD_GUARDRAILS_HINT: 'Optional floor (e.g. GitHub PR checks or mandatory command)',
+  HARD_GUARDRAILS_NONE: 'None',
+  HARD_GUARDRAILS_COUNT: (count: number): string => `${count} ${count === 1 ? 'guardrail' : 'guardrails'}`,
+  GUARDRAIL_REQUIRE_PR: 'Require GitHub PR checks',
+  GUARDRAIL_ADD_COMMAND: 'Add mandatory command',
+  GUARDRAIL_NAME_PLACEHOLDER: 'Guardrail name (e.g. Migration dry-run)',
+  GUARDRAIL_COMMAND_PLACEHOLDER: 'Command (e.g. npm run test:migrations)',
+  GUARDRAIL_REMOVE: 'Remove',
+  LEGACY_MERGE_CHECK_NOTE: 'Legacy merge check guardrail is active until you seal a landing policy.',
+} as const;
+
+// ── Copy constants: Project Start Card (§11.2, start-card-system.md §5) ───────────────────────
+
+export const START_LANDING_POLICY_COPY = {
+  COMES_TO_YOU_POLICY:
+    'Policy edits, coordinator stalls, and anything the Policy Agent flags as needing human judgment.',
+  LANDS_INTO: 'Lands into',
+  INTO_BRANCH: (branch: string = DEFAULT_MAIN_BRANCH): string => `Into ${branch}`,
+  AUTHORITY_AUTOMATIC_VALUE: 'Automatic when policy passes',
+  AUTHORITY_ASK_OWNER_VALUE: 'Ask me before merging',
+  LANDING_POLICY: 'Landing policy',
+  POLICY_PROPOSED: 'Proposed',
+  POLICY_CUSTOM: 'Custom',
+  POLICY_NONE: 'None',
+  GROUNDED_IN_WIKI: (count: number): string =>
+    `Grounded in ${count} verified Repo Wiki ${count === 1 ? 'guide' : 'guides'}`,
+  POLICY_EDITOR_HINT:
+    'Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler.',
+  POLICY_PLACEHOLDER: 'Describe verification rules and staging cadence for this project…',
+  SEALS_LANDING_POLICY: '& landing policy',
+} as const;
+
+// ── Copy constants: LANDING_POLICY_CHANGE owner request card (§9.3, §11.1) ────────────────────
+
+export const LANDING_POLICY_CHANGE_COPY = {
+  TAG: 'LANDING POLICY',
+  PRIMARY: 'Confirm policy update',
+  DECLINE: 'Decline',
+  KEEP: 'Keep it',
+  CHAT: 'Chat about this',
+  DECLINE_PLACEHOLDER: 'Why? The coordinator reads this.',
+  CURRENT_POLICY: 'Current policy',
+  PROPOSED_POLICY: 'Proposed policy',
+  PROPOSED_AUTHORITY: 'Into main',
+  PROPOSED_GUARDRAILS: 'Hard guardrails',
+  NO_PREVIOUS_POLICY: 'No policy sealed yet.',
+  FOOT: 'Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates.',
+  STALE: 'The landing policy changed since this proposal was filed.',
+  APPLIED: 'Landing policy updated',
+  DECLINED: 'Declined landing policy change',
+} as const;
+
+// ── Copy constants: Inline Live Landing Card & Landings Window Receipts (§11.3–11.4) ──────────
+
+export const INLINE_LANDING_COPY = {
+  TOOL_LABEL: 'landing_submit_candidate',
+  OPEN_LANDINGS: 'Open Landings',
+  LANDINGS: 'Landings',
+  EXPAND: 'Expand',
+  COLLAPSE: 'Collapse',
+  TRANSCRIPT: 'Transcript',
+  LOG: 'Log',
+  WATCH: 'Watch',
+  REPORT: 'Report',
+  NOTES: 'Notes',
+  SCREENSHOT: 'Screenshot',
+  PR: 'PR',
+  VIEW_DIFF: 'View diff',
+  OPEN_TASK_SESSION: 'Open task session',
+  CANCEL: 'Cancel',
+  CANCEL_LANDING: 'Cancel landing',
+  NOT_NOW: 'Not now',
+  MERGE_INTO: (branch: string = DEFAULT_MAIN_BRANCH): string => `Merge into ${branch}`,
+  LANDING_INTO: (branch: string, taskCount: number, batched: boolean): string =>
+    `Landing into ${branch} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}${batched && taskCount > 1 ? ' batched' : ''}`,
+  LANDED_INTO: (branch: string, taskCount: number, sha7?: string | null): string =>
+    sha7
+      ? `Landed into ${branch} · ${sha7} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
+      : `Landed into ${branch} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
+  READY_TO_MERGE: (branch: string, taskCount: number): string =>
+    `Ready to merge into ${branch} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
+  READY_FOR_APPROVAL: (branch: string = DEFAULT_MAIN_BRANCH): string => `Ready for your approval · ${branch}`,
+  LANDING_BLOCKED: 'Landing blocked',
+  LANDING_BLOCKED_AGENT: 'Landing blocked · Agent check failed',
+  LANDING_BLOCKED_SHELL: 'Landing blocked · Shell check failed',
+  LANDING_BLOCKED_CONFLICT: 'Landing blocked · Conflict',
+  AWAITING_APPROVAL: 'Awaiting your approval',
+  GATE_PASSED: 'Gate Passed',
+  HIGH_RISK_DIFF: 'High-risk diff',
+  WIKI_TRAP_MATCHED: 'Wiki trap matched',
+  FIXING_IN_AUTHOR: 'Fixing in author session',
+  POLICY_AGENT_INDEPENDENT: 'POLICY AGENT · INDEPENDENT GATE',
+  POLICY_AGENT_TURN1: 'POLICY AGENT · TURN 1 PLAN',
+  POLICY_AGENT_TURN2: 'POLICY AGENT · TURN 2 SIGN-OFF',
+  POLICY_AGENT_ESCALATED: 'POLICY AGENT · ESCALATED DEPTH',
+  INTENTIONALLY_SKIPPED: 'INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)',
+  SMART_CATCH_UP: 'Smart Catch-Up',
+  LIVENESS_HEALTHY_FULL: 'Liveness healthy · no static timeout',
+  LIVENESS_HEALTHY: 'liveness healthy',
+  QUIET_BADGE: 'QUIET',
+  QUIET_FOR: (minutes: number): string => `Quiet for ${Math.max(1, minutes)}m`,
+  VERIFIED_TREE: (sha7: string): string => `verified tree ${sha7}`,
+  VERIFIED_EQUALS_LANDED: (treeSha7: string, landedTreeSha7: string): string =>
+    `verified tree ${treeSha7} == landed tree ${landedTreeSha7}`,
+  ALL_CHECKS_VERIFIED: (count: number, sha7: string): string =>
+    `All ${count} ${count === 1 ? 'check' : 'checks'} verified on tree ${sha7}`,
+  NOTHING_PUSHED: (branch: string = DEFAULT_MAIN_BRANCH): string => `nothing pushed to ${branch}`,
+  SHELL_BADGE: 'SHELL',
+  AGENT_BADGE: 'AGENT',
+  GITHUB_BADGE: 'GITHUB',
+  REUSED_BADGE: 'REUSED',
+  VERIFIER_LIVE: 'Read-only verifier · live',
+  STAGES: {
+    PREPARE: 'Prepare',
+    PLAN: 'Plan',
+    VERIFY: 'Verify',
+    JUDGE: 'Judge',
+    LAND: 'Land',
+    APPROVE: 'Approve',
+  },
+} as const;
+
+// ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
+
+const TERMINAL_CANDIDATE_STATES: ReadonlySet<string> = new Set(PROJECT_LANDING_CANDIDATE_TERMINAL_STATES);
+
+export function isCandidateTerminal(state: ProjectLandingCandidateState): boolean {
+  return TERMINAL_CANDIDATE_STATES.has(state);
+}
+
+/** True when a project has an Agent-First landing policy row (sealed or drafted). */
+export function isAgentFirstLandingPolicy(
+  policy: ProjectLandingPolicyDto | null | undefined,
+): policy is ProjectLandingPolicyDto {
+  return policy != null && (policy.confirmedAt !== null || policy.id !== null);
+}
+
+/** Transport chip drawn next to Target in Project Settings → LANDING (§11.1). */
+export function landingTransportLabel(
+  policy: Pick<ProjectLandingPolicyDto, 'hardGuardrails'>,
+  integration: Pick<ProjectIntegrationView, 'deliveryMode'> | null | undefined,
+): string {
+  if (policy.hardGuardrails.some((g) => g.kind === 'REQUIRE_GITHUB_PR')) {
+    return LANDING_POLICY_SETTINGS_COPY.TRANSPORT_GITHUB_PR;
+  }
+  if (integration?.deliveryMode === 'AGENT_PUSH') {
+    return LANDING_POLICY_SETTINGS_COPY.TRANSPORT_PUSH_AS_ME;
+  }
+  return LANDING_POLICY_SETTINGS_COPY.TRANSPORT_DIRECT_PR;
+}
+
+export function formatDurationSeconds(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe < 60) return `${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return secs === 0 ? `${mins}m` : `${mins}m ${secs}s`;
+}
+
+export function stepDurationLabel(step: Pick<ProjectLandingPlanStepDto, 'startedAt' | 'finishedAt'>, now: number): string | null {
+  if (!step.startedAt) return null;
+  const start = Date.parse(step.startedAt);
+  if (!Number.isFinite(start)) return null;
+  const end = step.finishedAt ? Date.parse(step.finishedAt) : now;
+  if (!Number.isFinite(end)) return null;
+  return formatDurationSeconds((end - start) / 1000);
+}
+
+export function candidateDurationLabel(
+  candidate: Pick<ProjectLandingCandidateDto, 'createdAt' | 'settledAt'>,
+  now: number,
+): string | null {
+  const start = Date.parse(candidate.createdAt);
+  if (!Number.isFinite(start)) return null;
+  const end = candidate.settledAt ? Date.parse(candidate.settledAt) : now;
+  if (!Number.isFinite(end)) return null;
+  return formatDurationSeconds((end - start) / 1000);
+}
+
+export function quietLivenessLabel(quietSeconds: number | null | undefined): string {
+  const minutes = quietSeconds != null && quietSeconds > 0 ? Math.max(1, Math.round(quietSeconds / 60)) : 15;
+  return INLINE_LANDING_COPY.QUIET_FOR(minutes);
+}
+
+export function shortSha(sha: string | null | undefined): string | null {
+  if (!sha) return null;
+  const trimmed = sha.trim();
+  return trimmed.length >= 7 ? trimmed.slice(0, 7) : trimmed || null;
+}
+
+export type StagePillState = 'done' | 'active' | 'pending' | 'failed' | 'awaiting';
+
+export interface CandidateStagePill {
+  key: 'prepare' | 'plan' | 'verify' | 'judge' | 'land';
+  label: string;
+  state: StagePillState;
+}
+
+/** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
+export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {
+  const steps = candidate.plan?.steps ?? [];
+  const totalSteps = steps.length;
+  const doneSteps = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED').length;
+  const verifyLabel = totalSteps > 0
+    ? `${INLINE_LANDING_COPY.STAGES.VERIFY} ${doneSteps}/${totalSteps}`
+    : INLINE_LANDING_COPY.STAGES.VERIFY;
+  const judgeLabel = candidate.gateVerdict
+    ? `${INLINE_LANDING_COPY.STAGES.JUDGE} ${candidate.gateVerdict}`
+    : INLINE_LANDING_COPY.STAGES.JUDGE;
+  const finalLabel = candidate.state === 'AWAITING_OWNER'
+    ? INLINE_LANDING_COPY.STAGES.APPROVE
+    : INLINE_LANDING_COPY.STAGES.LAND;
+
+  switch (candidate.state) {
+    case 'PREPARING':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'active' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'pending' },
+        { key: 'verify', label: verifyLabel, state: 'pending' },
+        { key: 'judge', label: judgeLabel, state: 'pending' },
+        { key: 'land', label: finalLabel, state: 'pending' },
+      ];
+    case 'CONFLICT':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'failed' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'pending' },
+        { key: 'verify', label: verifyLabel, state: 'pending' },
+        { key: 'judge', label: judgeLabel, state: 'pending' },
+        { key: 'land', label: finalLabel, state: 'pending' },
+      ];
+    case 'PLANNING':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'active' },
+        { key: 'verify', label: verifyLabel, state: 'pending' },
+        { key: 'judge', label: judgeLabel, state: 'pending' },
+        { key: 'land', label: finalLabel, state: 'pending' },
+      ];
+    case 'VERIFYING':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'active' },
+        { key: 'judge', label: judgeLabel, state: 'pending' },
+        { key: 'land', label: finalLabel, state: 'pending' },
+      ];
+    case 'JUDGING':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'active' },
+        { key: 'land', label: finalLabel, state: 'pending' },
+      ];
+    case 'AWAITING_OWNER':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'done' },
+        { key: 'land', label: INLINE_LANDING_COPY.STAGES.APPROVE, state: 'awaiting' },
+      ];
+    case 'LANDING':
+    case 'PULL_REQUEST':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'done' },
+        { key: 'land', label: finalLabel, state: 'active' },
+      ];
+    case 'LANDED':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'done' },
+        { key: 'land', label: finalLabel, state: 'done' },
+      ];
+    case 'FAILED': {
+      const hasPlan = candidate.plan != null;
+      const hasStepFailure = steps.some((s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE');
+      const judgedFail = candidate.gateVerdict === 'FAIL';
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: hasPlan || candidate.candidateCommitSha ? 'done' : 'failed' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: hasPlan ? 'done' : candidate.candidateCommitSha ? 'failed' : 'pending' },
+        { key: 'verify', label: verifyLabel, state: hasStepFailure ? 'failed' : hasPlan ? 'done' : 'pending' },
+        { key: 'judge', label: judgeLabel, state: judgedFail ? 'failed' : hasStepFailure ? 'pending' : hasPlan ? 'done' : 'pending' },
+        { key: 'land', label: finalLabel, state: !judgedFail && !hasStepFailure && hasPlan ? 'failed' : 'pending' },
+      ];
+    }
+    case 'DECLINED':
+    case 'CANCELLED':
+    case 'SUPERSEDED':
+    default:
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: candidate.candidateCommitSha ? 'done' : 'pending' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: candidate.plan ? 'done' : 'pending' },
+        { key: 'verify', label: verifyLabel, state: doneSteps > 0 && doneSteps === totalSteps ? 'done' : 'pending' },
+        { key: 'judge', label: judgeLabel, state: candidate.gateVerdict ? 'done' : 'pending' },
+        { key: 'land', label: finalLabel, state: candidate.state === 'DECLINED' ? 'failed' : 'pending' },
+      ];
+  }
+}
+
+export function candidateBranchName(candidate: Pick<ProjectLandingCandidateDto, 'upstreamRef'>): string {
+  return mainBranchName(candidate.upstreamRef);
+}
+
+/** Recognizes every spelling of the `landing_submit_candidate` MCP tool call. */
+export function isLandingSubmitCandidateTool(toolName: string): boolean {
+  return (
+    toolName === 'landing_submit_candidate'
+    || toolName === 'mcp__orbit__landing_submit_candidate'
+    || toolName === 'orbit__landing_submit_candidate'
+  );
+}
+
+export interface ParsedLandingSubmitCall {
+  projectId: string | null;
+  candidateId: string | null;
+  landingId: string | null;
+  landingSessionId: string | null;
+  upstreamRef: string;
+  taskCount: number;
+}
+
+function tryParseJsonObject(raw: unknown): Record<string, unknown> | null {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.text === 'string') {
+      const parsed = tryParseJsonObject(obj.text);
+      if (parsed) return parsed;
+    }
+    if (Array.isArray(obj.content)) {
+      for (const block of obj.content) {
+        const parsed = tryParseJsonObject(block);
+        if (parsed) return parsed;
+      }
+    }
+    return obj;
+  }
+  if (Array.isArray(raw)) {
+    for (const block of raw) {
+      const parsed = tryParseJsonObject(block);
+      if (parsed) return parsed;
+    }
+    return null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      const start = trimmed.indexOf('{');
+      const end = trimmed.lastIndexOf('}');
+      if (start >= 0 && end > start) {
+        try {
+          const parsed = JSON.parse(trimmed.slice(start, end + 1));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+          }
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Extracts candidate metadata from a `landing_submit_candidate` tool_use input + tool_result content. */
+export function parseLandingSubmitCandidateCall(
+  input: unknown,
+  resultContent: unknown,
+): ParsedLandingSubmitCall {
+  const inp = (input && typeof input === 'object' && !Array.isArray(input)
+    ? input
+    : {}) as Record<string, unknown>;
+  const res = tryParseJsonObject(resultContent) as Partial<SubmitLandingCandidateResponse> & {
+    projectId?: unknown;
+    entity?: Partial<SubmitLandingCandidateResponse> & { projectId?: unknown };
+  } | null;
+  const data = res?.candidateId ? res : (res?.entity?.candidateId ? res.entity : res);
+
+  const projectId =
+    (typeof inp.projectId === 'string' && inp.projectId.trim()) ||
+    (typeof data?.projectId === 'string' && data.projectId.trim()) ||
+    null;
+  const candidateId = typeof data?.candidateId === 'string' && data.candidateId.trim() ? data.candidateId.trim() : null;
+  const landingId = typeof data?.landingId === 'string' && data.landingId.trim() ? data.landingId.trim() : null;
+  const landingSessionId =
+    typeof data?.landingSessionId === 'string' && data.landingSessionId.trim() ? data.landingSessionId.trim() : null;
+  const upstreamRef = typeof data?.upstreamRef === 'string' && data.upstreamRef.trim()
+    ? data.upstreamRef.trim()
+    : 'refs/heads/main';
+  const inputTasks = Array.isArray(inp.taskIds) ? inp.taskIds.length : 0;
+  const inputCommits = Array.isArray(inp.commits) ? inp.commits.length : 0;
+  const resultTasks = Array.isArray(data?.sourceTaskIds) ? data.sourceTaskIds.length : 0;
+  const resultCommits = Array.isArray(data?.sourceCommits) ? data.sourceCommits.length : 0;
+  const taskCount = resultTasks || inputTasks || resultCommits || inputCommits || 1;
+
+  return {
+    projectId,
+    candidateId,
+    landingId,
+    landingSessionId,
+    upstreamRef,
+    taskCount,
+  };
+}
+
+/** Safely parses a `LANDING_POLICY_CHANGE` owner request payload. */
+export function landingPolicyChangePayloadOf(payload: unknown): LandingPolicyChangePayload | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.projectId !== 'string' || typeof obj.proposedPolicyText !== 'string') return null;
+  return {
+    projectId: obj.projectId,
+    basePolicyRevision: typeof obj.basePolicyRevision === 'number' ? obj.basePolicyRevision : 0,
+    previousPolicyText: typeof obj.previousPolicyText === 'string' ? obj.previousPolicyText : '',
+    proposedPolicyText: obj.proposedPolicyText,
+    ...(obj.proposedAuthority === 'AUTOMATIC' || obj.proposedAuthority === 'ASK_OWNER'
+      ? { proposedAuthority: obj.proposedAuthority as LandingAuthority }
+      : {}),
+    ...(Array.isArray(obj.proposedHardGuardrails)
+      ? { proposedHardGuardrails: obj.proposedHardGuardrails as HardGuardrailSpec[] }
+      : {}),
+    reason: typeof obj.reason === 'string' ? obj.reason : '',
+  };
+}
+
+// ── REST API & React Query helpers ────────────────────────────────────────────────────────────
+
+export function projectLandingPolicyQuery(projectId: string) {
+  return {
+    queryKey: ['project-landing-policy', projectId] as const,
+    meta: { entities: ['project'] as const },
+    queryFn: () => api<ProjectLandingPolicyDto>(`/projects/${encodeURIComponent(projectId)}/landing-policy`),
+    retry: false,
+  };
+}
+
+export function updateProjectLandingPolicy(
+  projectId: string,
+  body: UpdateProjectLandingPolicyBody,
+): Promise<ProjectLandingPolicyDto> {
+  return api<ProjectLandingPolicyDto>(`/projects/${encodeURIComponent(projectId)}/landing-policy`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function projectLandingsQuery(projectId: string, candidateId?: string | null) {
+  const qs = candidateId ? `?candidateId=${encodeURIComponent(candidateId)}` : '';
+  return {
+    queryKey: ['project-landings', projectId, candidateId ?? 'all'] as const,
+    meta: { entities: ['project'] as const },
+    queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings${qs}`),
+    retry: false,
+  };
+}
+
+export function approveLandingCandidate(
+  projectId: string,
+  candidateId: string,
+  body: ApproveLandingCandidateBody,
+): Promise<ProjectLandingCandidateDto> {
+  return api<ProjectLandingCandidateDto>(
+    `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/approve`,
+    { method: 'POST', body },
+  );
+}
+
+export function declineLandingCandidate(
+  projectId: string,
+  candidateId: string,
+  body: DeclineOrCancelLandingCandidateBody = {},
+): Promise<ProjectLandingCandidateDto> {
+  return api<ProjectLandingCandidateDto>(
+    `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/decline`,
+    { method: 'POST', body },
+  );
+}
+
+export function cancelLandingCandidate(
+  projectId: string,
+  candidateId: string,
+  body: DeclineOrCancelLandingCandidateBody = {},
+): Promise<ProjectLandingCandidateDto> {
+  return api<ProjectLandingCandidateDto>(
+    `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/cancel`,
+    { method: 'POST', body },
+  );
+}

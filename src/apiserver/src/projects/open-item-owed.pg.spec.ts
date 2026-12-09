@@ -235,7 +235,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'only what somebody still owes is in front of anybody',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -644,8 +643,13 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
       const done = await task(stack, w, TaskStatus.DONE, 'done');
       const failureZombie = await openItem(stack, w, { kind: 'TASK_FAILED', taskId: done, ...due });
 
-      // The owed control must be eligible for the clock despite having taken its ITEM.
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+      // The owed control must be eligible for the clock despite having taken its ITEM: a live
+      // coordinator keeps what it took (§4.6), so its conversation is down for this sweep, released
+      // by a failed turn and holding no turn (session_turn_state_released_chk).
+      await stack.db.session.update({
+        where: { id: w.coordinatorSessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+      });
       const clock = new ProjectOpenItemEscalationService(stack.prisma);
       const escalated = (await clock.sweep()).filter((row) => row.projectId === w.projectId);
       assert.deepEqual(escalated.map((row) => row.itemId), [owed],

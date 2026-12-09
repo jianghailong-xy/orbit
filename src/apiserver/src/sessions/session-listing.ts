@@ -11,7 +11,8 @@ import { base62ToUuid, SESSION_PHASES, uuidToBase62 } from '@orbit/shared';
  * Pure: SessionsService.sessionListing reads the inputs and builds the rows of the page it cuts.
  */
 
-export type ListingView = 'open' | 'completed';
+/** All is Open and Completed together, drawn as Open is: in sections, with every folder. */
+export type ListingView = 'open' | 'completed' | 'all';
 
 /** One session in the list's scope, as narrow as the rules need. */
 export interface ListingSession {
@@ -204,12 +205,12 @@ export function buildSessionListing(input: {
   const known = new Set(input.folders.map((folder) => folder.id));
   const inScope = (id: string | null) => folderId ? id === folderId : !id || !known.has(id);
   const sectionOf = (pinnedAt: Date | null, needsYou: boolean, working: boolean): ListingSection =>
-    view !== 'open' ? 3 : pinnedAt != null ? 0 : needsYou ? 1 : working ? 2 : 3;
+    view === 'completed' ? 3 : pinnedAt != null ? 0 : needsYou ? 1 : working ? 2 : 3;
   // The order switches on whether anything is held, as the web's does (src/web/src/lib/sessionProjects.ts
   // `sessionProjectListing`): with no project group anywhere in the view — every folder counted — it keeps the
   // list's own order, which for Completed is GET /sessions?view=completed's; with one, it sorts every entry by
-  // listedAt ?? createdAt. Open is always drawn in sections.
-  const order: ListingOrder = view === 'open' ? 'sectioned'
+  // listedAt ?? createdAt. Open and All are always drawn in sections.
+  const order: ListingOrder = view !== 'completed' ? 'sectioned'
     : input.sessions.some((session) => heldBy(session) !== null) ? 'placed' : 'completed';
   const sessionPlace = (session: ListingSession) =>
     order === 'completed' ? time(session.completedAt) : time(session.listedAt ?? session.createdAt);
@@ -266,7 +267,7 @@ export function buildSessionListing(input: {
     }
     for (const folder of [...input.folders].sort(compareFolders)) {
       const filed = inside.get(folder.id) ?? [];
-      // Open shows every folder, the empty ones too; Completed only those a session of it is in.
+      // Open and All show every folder, the empty ones too; Completed only those a session of it is in.
       if (view === 'completed' && filed.length === 0) continue;
       const rows = new Set(filed.map((session) => {
         const held = heldBy(session);

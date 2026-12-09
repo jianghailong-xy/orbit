@@ -106,21 +106,20 @@ test('a running job may stay silent for the lease, or for its check budgets plus
   const landing = {
     kind: 'LAND_TASK', promotionSourceKind: null, skipMergeCheck: false,
     acceptanceCommand: 'npm test -w web', acceptanceExpectedExitCode: 0, acceptanceTimeoutSeconds: 300,
-    mergeCheckCommand: 'npm run build', mergeCheckTimeoutSeconds: null,
   };
   for (const phase of [null, 'FETCH', 'MAIN_SYNC', 'REBASE', 'MERGE', 'PUSH', 'VERIFY']) {
     assert.equal(integrationJobLimitSeconds({ ...landing, state: 'RUNNING', phase }), 600, String(phase));
   }
-  // Task acceptance (300), two landing-check budgets (combined and baseline), then the lease.
-  assert.equal(integrationJobLimitSeconds({ ...landing, state: 'RUNNING', phase: 'CHECK' }), 300 + 2 * 3600 + 600);
+  // Task acceptance (300) plus the lease (legacy project-level landing/merge checks retired in Phase 3e).
+  assert.equal(integrationJobLimitSeconds({ ...landing, state: 'RUNNING', phase: 'CHECK' }), 300 + 600);
   // A generation whose merge check was approved away runs the acceptance alone.
   assert.equal(integrationJobLimitSeconds({ ...landing, skipMergeCheck: true, state: 'RUNNING', phase: 'CHECK' }),
     300 + 600);
-  // A project-branch promotion runs the merge check and nothing else.
+  // A project-branch promotion carries no legacy project_codebase merge check; lease alone bounds it.
   assert.equal(integrationJobLimitSeconds({
-    ...landing, kind: 'LAND_PROMOTION', promotionSourceKind: 'PROJECT_BRANCH', mergeCheckTimeoutSeconds: 900,
+    ...landing, kind: 'LAND_PROMOTION', promotionSourceKind: 'PROJECT_BRANCH',
     state: 'RUNNING', phase: 'CHECK',
-  }), 900 + 600);
+  }), 600);
   assert.equal(integrationJobLimitSeconds({ ...landing, state: 'QUEUED', phase: null }), null);
   // A v2 claim reports every 30 seconds whatever it is doing, so the lease bounds every phase —
   // checking included (§2.2 J-T4).

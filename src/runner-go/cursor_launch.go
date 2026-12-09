@@ -289,6 +289,13 @@ func prepareCursorLaunch(job *ClaimedSession, execDir, exe, dir string) (CursorL
 		key, value, _ := strings.Cut(pair, "=")
 		fixed[key] = value
 	}
+	if isLandingReadOnlySession(job) {
+		fixed[envSessionRole] = job.OpenedBy
+		for _, pair := range readOnlySessionGitEnv() {
+			key, value, _ := strings.Cut(pair, "=")
+			fixed[key] = value
+		}
+	}
 	spec.Env = cursorOverlay(runnerChildEnv(cursorOverlay(cursorBaseEnv(), agent)), fixed)
 	if credential != "" {
 		// Orbit's choice replaces whatever key or token the workspace set, under the CLI's own name and

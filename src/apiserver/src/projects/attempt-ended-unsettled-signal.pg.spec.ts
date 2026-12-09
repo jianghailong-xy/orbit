@@ -130,7 +130,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label}-project`,
-      coordinatorEnabled: true,
       ...(options.landed ? { coordinatorWorkspaceId: workspaceId } : {}),
     },
   });

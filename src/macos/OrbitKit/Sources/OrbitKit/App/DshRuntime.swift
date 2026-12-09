@@ -67,7 +67,7 @@ public enum DshRuntime {
             case .updateRunner:
                 return "This runner predates DeepSeek Harness. It updates itself when no session is running on it."
             case .unsupportedPlatform:
-                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only."
+                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only."
             case .notInstalled: return "Install DeepSeek Harness on this runner from the Machines & models page."
             case .unsupportedVersion:
                 return "This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page."
@@ -126,7 +126,7 @@ public enum DshRuntime {
                 return "This runner predates DeepSeek Harness. It updates itself when no session is running on it."
             case .notInstalled: return "Install it from the Machines & models page, then send your message again."
             case .unsupportedPlatform:
-                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can."
+                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can."
             }
         }
 

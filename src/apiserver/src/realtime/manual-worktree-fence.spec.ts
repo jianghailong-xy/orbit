@@ -133,7 +133,7 @@ test('recovery redelivery carries the saved candidate, checks, and the same oper
   assert.equal(command.leaseOwner, NEW_OWNER);
   assert.equal(command.recoveryAction, 'apply');
   assert.deepEqual(command.recovery, { ...recovery, code: 'READY' });
-  assert.deepEqual(command.check, { command: 'npm test', timeoutSeconds: 45 });
+  assert.equal(command.check, undefined);
 });
 
 test('`[K6]` §7: the command carries the commit the checkpoint verified, and only then', async (t) => {

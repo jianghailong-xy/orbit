@@ -65,6 +65,17 @@
             "get",
             "create"
           ]
+        },
+        {
+          "apiGroups": [
+            ""
+          ],
+          "resources": [
+            "events"
+          ],
+          "verbs": [
+            "list"
+          ]
         }
       ]
     },

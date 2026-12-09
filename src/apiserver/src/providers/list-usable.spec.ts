@@ -51,12 +51,12 @@ test('every built-in engine is listed alongside the configured providers', async
 
   assert.deepEqual(
     listed.map((p) => p.slug),
-    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'deepseek'],
+    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok', 'deepseek'],
   );
   // Which of the two a slug is, since only one of them takes a label or a model list.
   assert.deepEqual(
     listed.filter((p) => p.builtin).map((p) => p.slug),
-    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor'],
+    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok'],
   );
   // Cursor CLI's own sign-in on the runner runs Cursor CLI alone (migration 0426 reserved the slug).
   assert.deepEqual(
@@ -98,14 +98,14 @@ test('the query matches the check task and session writes run', async () => {
 
   assert.deepEqual(captured.where, {
     // Not the compatibility rows migrations 0080, 0367, 0426 and 0436 parked on reserved names.
-    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'orbit'] },
+    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'orbit'] },
     AND: [{ OR: [{ enabled: true }, { slug: 'dsh' }] }],
     ownerId: 'user-1',
   });
 
   await serviceFor([], captured, [], 'ADMIN').listUsable('user-1');
   assert.deepEqual(captured.where, {
-    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'orbit'] },
+    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'orbit'] },
     AND: [{ OR: [{ enabled: true }, { slug: 'dsh' }] }],
     OR: [{ ownerId: null }, { ownerId: 'user-1' }],
   });

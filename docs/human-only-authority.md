@@ -31,7 +31,7 @@ It is deliberately limited to those actions. It does not redesign authentication
 What happens to a finished delivery that the platform could not land cleanly — files outside its
 declaration, a branch git refused, or a task's written reason for keeping a completion criterion
 Orbit questioned — is `DECIDE_TASK_LANDING`, graded `COORDINATOR_BOUNDED` in
-`coordinator-authority.ts`. In an Automatic project these observations become a `DELIVERY_REVIEW`
+`coordinator-authority.ts`. In a project these observations become a `DELIVERY_REVIEW`
 exception item for the coordinator; they reach the account owner only through the item's ordinary
 escalation or when no live coordinator exists. The coordinator may accept, return, replace, or
 explicitly retry where the failure class permits it, and every choice leaves a reason. It never

@@ -216,20 +216,13 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     assert.deepEqual(writeView.changedFiles, ['src/quota/poller.ts']);
   });
 
-  await t.test('the ninth concurrent POST is refused once eight are RUNNING, and a disabled agent is refused', async () => {
+  await t.test('opening many concurrent SubAgents is admitted (runner maxConcurrent queues them), and a disabled agent is refused', async () => {
     const sessionId = await parentSession();
-    for (let i = 1; i <= 8; i++) {
+    for (let i = 1; i <= 9; i++) {
       const run = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: `toolu_01Parallel${i}`, background: true }));
       assert.equal(run.status, 'RUNNING');
     }
-    await assert.rejects(
-      subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_01Parallel9', background: true })),
-      (e: unknown) =>
-        e instanceof ConflictException &&
-        (e.getResponse() as { code?: string }).code === 'SUBAGENT_LIMIT_REACHED',
-      'the ninth is refused while eight run',
-    );
-    assert.equal(await prisma.subagentRun.count({ where: { sessionId } }), 8, 'and wrote no row');
+    assert.equal(await prisma.subagentRun.count({ where: { sessionId } }), 9, 'all 9 runs are opened; runner maxConcurrent queues execution');
 
     const disabled = await parentSession({ subagentsEnabled: false });
     await assert.rejects(
@@ -411,7 +404,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     assert.equal(decision.model, 'claude-opus-5-5');
     assert.equal(decision.effort, 'high');
     assert.equal(decision.applied, true);
-    assert.equal(decision.policyVersion, 'p9-one-tier-below-1');
+    assert.equal(decision.policyVersion, 'p11-account-per-model-1');
     assert.equal(decision.tierNote, 'Tier L, set by the caller');
     assert.equal(decision.note, 'subscription pool, Bob with 80% quota left');
     // The pick names when Bob's quota resets: the fixture's window, relative to now (p5-expiry-first-1).

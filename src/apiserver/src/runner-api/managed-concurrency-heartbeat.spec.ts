@@ -5,6 +5,7 @@ import {
   MANAGED_RUNNER_GENERATION_HEADER,
   MANAGED_RUNNER_INSTANCE_CAPABILITY,
   MANAGED_RUNNER_POD_UID_HEADER,
+  RUNNER_BURST_UNBOUNDED,
   RunnerStatus,
 } from '@orbit/shared';
 
@@ -38,7 +39,7 @@ const mapping = {
 
 /** The heartbeat route over one runner row holding `maxConcurrent`, managed or not, under `runtime`. */
 function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: number; runtime?: unknown; switchOn?: boolean; linkBeat?: boolean }) {
-  const row = { id: RUNNER_ID, ownerId: OWNER_ID, maxConcurrent: options.maxConcurrent, burstConcurrent: 2, minFreeDiskMb: null, tokenHash: TOKEN_HASH, version: null };
+  const row = { id: RUNNER_ID, ownerId: OWNER_ID, maxConcurrent: options.maxConcurrent, minFreeDiskMb: null, tokenHash: TOKEN_HASH, version: null };
   const prisma = {
     runner: {
       update: async () => ({ ...row }),
@@ -52,7 +53,7 @@ function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: numbe
       if (options.linkBeat && renderRawQuery(args).text.includes('INSERT INTO "runner_presence"')) {
         return [{
           credentialHeld: true, ownerDisabled: false, managed: true, landingNamed: false, maxConcurrent: row.maxConcurrent,
-          burstConcurrent: row.burstConcurrent, minFreeDiskMb: null,
+          minFreeDiskMb: null,
           beaten: false, inserted: null, changes: null, factsHash: null, reconcileHash: null, reconciledMs: null, nowMs: Date.now(),
           leasesHeld: 0, planUsageRead: false, planUsage: null,
         }];
@@ -95,7 +96,7 @@ test('a managed runner can use spare permits within its memory ceiling', async (
   const w = heartbeatWorld({ maxConcurrent: 3, runtime: runtimeWith('4Gi') });
   const answer = wire(await w.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
   assert.equal(answer.maxConcurrent, 3);
-  assert.equal(answer.burstConcurrent, 1, 'the row allows 2 more, the 4 GiB ceiling of 4 only 1');
+  assert.equal(answer.burstConcurrent, 1, 'Run now has no ceiling of its own; the 4 GiB ceiling of 4 leaves 1');
 });
 
 test('an OOM recovery cap of one leaves no spare permits', async () => {
@@ -129,7 +130,7 @@ test('a self-registered runner whose row says 8 is answered 8, whatever the mana
   const w = heartbeatWorld({ maxConcurrent: 8, runtime: runtimeWith('4Gi') });
   const answer = wire(await w.controller.heartbeat(runner, beat));
   assert.equal(answer.maxConcurrent, 8);
-  assert.equal(answer.burstConcurrent, 2);
+  assert.equal(answer.burstConcurrent, RUNNER_BURST_UNBOUNDED);
 });
 
 test('with the managed runner switch off, or no profile, nothing is clamped', async () => {

@@ -270,6 +270,62 @@ public struct GuestTurnAccepted: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case turnId, revived, placement }
 }
 
+/// One of the guest's own messages not delivered yet (`GET /guest-sessions/:id/turns`): queued, or
+/// held for its translation (TRANSLATING / FAILED). Mirrors `@orbit/shared`'s `GuestQueuedTurn`; only
+/// the caller's own messages are listed. `translation` is held raw and read by `TurnTranslation.parse`
+/// so a state this build does not know is a message with no translation, never a list that fails.
+public struct GuestQueuedTurn: Decodable, Equatable, Sendable, Identifiable {
+    public struct Attachment: Decodable, Equatable, Sendable {
+        public let id: String
+        public let mimeType: String
+        public init(id: String, mimeType: String) {
+            self.id = id
+            self.mimeType = mimeType
+        }
+    }
+
+    public let turnId: String
+    /// `message` for a turn waiting for one, `steer` for one on its way into the turn running now.
+    public let kind: String
+    public let content: String
+    public let attachments: [Attachment]
+    public let translation: JSONValue?
+    public let createdAt: String
+
+    public var id: String { turnId }
+    public var turnTranslation: TurnTranslation? { TurnTranslation.parse(translation) }
+    /// Waiting on its translation, so not delivered: the "Translating…" chip or the failure line.
+    public var held: Bool { turnTranslation?.held == true }
+
+    public init(turnId: String, kind: String = "message", content: String,
+                attachments: [Attachment] = [], translation: TurnTranslation? = nil,
+                createdAt: String = "") {
+        self.turnId = turnId
+        self.kind = kind
+        self.content = content
+        self.attachments = attachments
+        self.translation = translation.flatMap(GuestQueuedTurn.raw)
+        self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        turnId = try c.decode(String.self, forKey: .turnId)
+        kind = ((try? c.decodeIfPresent(String.self, forKey: .kind)) ?? nil) ?? "message"
+        content = ((try? c.decodeIfPresent(String.self, forKey: .content)) ?? nil) ?? ""
+        attachments = ((try? c.decodeIfPresent([Attachment].self, forKey: .attachments)) ?? nil) ?? []
+        translation = (try? c.decodeIfPresent(JSONValue.self, forKey: .translation)) ?? nil
+        createdAt = ((try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? nil) ?? ""
+    }
+
+    private enum CodingKeys: String, CodingKey { case turnId, kind, content, attachments, translation, createdAt }
+
+    private static func raw(_ translation: TurnTranslation) -> JSONValue? {
+        guard let data = try? JSONEncoder().encode(translation) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+}
+
 /// A guest's message: text and images — no mode, model or effort can ride it (§5). `attachmentIds`
 /// names images uploaded through the guest door; nil omits the field (a text-only message).
 struct GuestTurnRequest: Encodable {

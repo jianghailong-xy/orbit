@@ -25,9 +25,9 @@ class EngineFirstShellTest : ComposerShellTest() {
         ComposerShell.providers = deepseek
         signIn(); openSession(); openModelMenu()
         assertFalse(has(note))
+        openProviderSubmenu()
         compose.onNode(hasTestTag("composer-provider:deepseek") and hasClickAction()).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
         await { has(note) }
         compose.onNode(note).assertTextEquals("The turn in flight finishes on Claude Code. Your next one uses DeepSeek.")
         assertFalse("the note says what the saved line did", shows("Selection saved."))
@@ -40,7 +40,7 @@ class EngineFirstShellTest : ComposerShellTest() {
     /** A model picked applies to its session only: the account-wide model memory is retired, so nothing PATCHes the preferences. */
     @Test fun aModelPickedSendsNoPreferencesPatch() {
         signIn(); openSession(); openModelMenu()
-        compose.onNode(hasText("Opus 5.5", substring = true) and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        compose.onNode(hasText("Opus 5.5", substring = true) and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().performClick()
         await { ComposerShell.body("PATCH sessions/${ComposerShell.SESSION}/config") != null }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), ComposerShell.calls.filter { it.startsWith("PATCH users/me") })

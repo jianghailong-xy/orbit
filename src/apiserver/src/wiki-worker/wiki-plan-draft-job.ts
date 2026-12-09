@@ -76,6 +76,7 @@ import {
   type WikiRepoOps,
   type WikiRepoOpWake,
   type WikiRepoSnapshotRead,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 
 /**
@@ -461,6 +462,7 @@ class WikiPlanDraftRun implements WikiPlanRunState {
         throw new WikiJobInfraError(`the space has no snapshot of its repository yet, and its runner could not take one (${readiness.look}): the draft waits for it`);
       }
       this.snapshot = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex;
+      this.snapshot.defaultBranch = snapshot.defaultBranch;
       this.repo = new WikiPlanRepo(this.snapshot);
       await this.progress({ step: 'materials' });
       const materials = await wikiPlanMaterials(prisma, job.ownerId, job.spaceId, new Date());
@@ -472,6 +474,7 @@ class WikiPlanDraftRun implements WikiPlanRunState {
       await saveWikiPlanJobMaterials(prisma, { planJobId: this.planJobId, wikiJobId: job.id, materials: frame as unknown as Record<string, unknown> });
     } else {
       this.snapshot = JSON.parse(snapshot!.index) as WikiPlanSnapshotIndex;
+      this.snapshot.defaultBranch = snapshot!.defaultBranch;
       // A replay takes no fresh snapshot (freshSnapshot), so how the runner reads is asked here: a whole-file runner
       // is still asked for whole files.
       const readiness = await readWikiRepoReadiness(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
@@ -483,7 +486,7 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     this.spaceTitle = frame.materials.title;
     this.date = frame.date;
     this.sessionsText = await wikiPlanSessionsText(frame.materials, this.deps.sliceMs);
-    this.say(`origin/main ${shortWikiHash(frame.sha)}: ${this.repo.files.length} files, ${this.repo.docFiles().length} documents; `
+    this.say(`origin/${this.repo.defaultBranch} ${shortWikiHash(frame.sha)}: ${this.repo.files.length} files, ${this.repo.docFiles().length} documents; `
       + `materials: ${frame.materials.projects.length} projects, ${frame.materials.sessions.items.length} of ${frame.materials.sessions.total} sessions, ${frame.materials.topics.length} topics.`);
   }
 
@@ -503,7 +506,8 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     const opId = wikiPlanOpId(`wiki-plan-snapshot:${job.id}:${job.attempts}`);
     try {
       if (!(await readWikiRepoOp(prisma, { id: opId, ownerId: job.ownerId }))) {
-        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha: held?.sha ?? null } });
+        const skipSha = await wikiRepoSnapshotSkipSha(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+        await this.deps.repoOps.enqueueWikiRepoOp({ id: opId, jobId: job.id, kind: 'snapshot', input: { skipSha } });
       }
       const settled = await waitForWikiRepoOp(prisma, {
         id: opId,

@@ -55,7 +55,7 @@ export function useSessionProjectData(opts: {
   const named = sessionProjectIds(opts.sessions, opts);
   const projectIds = opts.enabled && opts.view !== 'trash' && opts.projectIds?.length
     ? [...new Set([...named, ...opts.projectIds])].sort() : named;
-  const view = opts.view === 'completed' ? 'completed' : 'open';
+  const view = opts.view === 'trash' ? 'open' : opts.view;
   const enabled = projectIds.length > 0;
   const placement = useQuery({
     ...projectPlacementQuery({ view, projectIds }),

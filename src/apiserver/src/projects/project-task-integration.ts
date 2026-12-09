@@ -205,7 +205,7 @@ export function queueBlockingSummary(code: QueueBlockingCode, facts: QueueBlocki
         default: return `Waiting for ${runner}: it is offline`;
       }
     case 'WAITING_AUTOMATIC_RUNNER':
-      return `Waiting for ${runner}: it cannot land a merge the Automatic setting approved, which needs promotion-automatic-land/v1`;
+      return `Waiting for ${runner}: it cannot land a merge the platform approved, which needs promotion-automatic-land/v1`;
     case 'WAITING_DISPATCH':
       return `Waiting to land: next for ${runner}, which claims it on its next heartbeat`;
     case 'WAITING_LOCAL_LOCK': {

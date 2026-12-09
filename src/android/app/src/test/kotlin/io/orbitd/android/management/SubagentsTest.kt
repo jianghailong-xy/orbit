@@ -166,9 +166,9 @@ class SubagentsTest {
         // Not an object (a server before the route answers 404 or a list): no providers, not a crash.
         assertEquals(emptyList<SubagentProvider>(), Subagents.decode(JsonArray(emptyList())))
 
-        assertEquals(SubagentSettings(true, 4, true), SubagentSettings.of(buildJsonObject { put("name", "a") }))
-        assertEquals(SubagentSettings(false, 9, false), SubagentSettings.of(buildJsonObject {
-            put("subagentsEnabled", false); put("subagentsMaxRunning", 9); put("workflowsEnabled", false) }))
+        assertEquals(SubagentSettings(true, true), SubagentSettings.of(buildJsonObject { put("name", "a") }))
+        assertEquals(SubagentSettings(false, false), SubagentSettings.of(buildJsonObject {
+            put("subagentsEnabled", false); put("workflowsEnabled", false) }))
         assertEquals(listOf("kimi"), Subagents.blocked(Json.parseToJsonElement("""{"preferences":{"subagentBlockedProviders":["kimi"]}}""")))
         assertEquals(emptyList<String>(), Subagents.blocked(Json.parseToJsonElement("""{"preferences":{"theme":"system"}}""")))
     }
@@ -207,10 +207,10 @@ class SubagentsTest {
     @Test fun workspacePatchSendsSubagentFieldsOnlyWhenTheyMoved() {
         val saved = buildJsonObject { put("name", "app") }
         assertEquals(buildJsonObject { put("name", "app"); put("effort", ""); put("enabled", true) },
-            workspacePatch(saved, "app", "", "", "", true, SubagentSettings(true, 4, true)))
+            workspacePatch(saved, "app", "", "", "", true, SubagentSettings(true, true)))
         assertEquals(buildJsonObject { put("name", "app"); put("effort", ""); put("enabled", true); put("subagentsEnabled", false)
-            put("subagentsMaxRunning", 16); put("workflowsEnabled", false) },
-            workspacePatch(saved, "app", "", "", "", true, SubagentSettings(false, 16, false)))
+            put("workflowsEnabled", false) },
+            workspacePatch(saved, "app", "", "", "", true, SubagentSettings(false, false)))
     }
 
     @Test fun theGroupsRowsSayTheMocksWordsAndDoneSendsWhatMoved() {
@@ -219,25 +219,20 @@ class SubagentsTest {
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
         await("5 of 6 · Edit")
         listOf(Subagents.GROUP, Subagents.SWITCH_DETAIL, Subagents.WORKFLOWS, Subagents.WORKFLOWS_DETAIL, Subagents.PROVIDERS,
-            Subagents.PROVIDERS_DETAIL, Subagents.RUNNING, Subagents.RUNNING_DETAIL).forEach {
+            Subagents.PROVIDERS_DETAIL).forEach {
             assertTrue("$it is drawn", compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         }
         // Optimize For is the account's, on Settings › Providers › Model routing: the Agent's form draws and writes none of it.
         assertEquals(0, compose.onAllNodesWithText("Optimize For", useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("subagents-running", useUnmergedTree = true).assertTextEquals("4")
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
         compose.onNode(switch).assertIsOn()
         compose.onNode(hasText(Subagents.WORKFLOWS_DETAIL) and isToggleable()).assertIsOn()
 
         compose.onNode(switch).performScrollTo().performClick()
-        compose.onNodeWithContentDescription("More").performScrollTo().performClick().performClick()
-        compose.onNodeWithContentDescription("Fewer").performClick()
-        compose.onNodeWithTag("subagents-running", useUnmergedTree = true).assertTextEquals("5")
         compose.onNodeWithText("Done").performClick()
         compose.waitUntil(60_000) { done == 1 }
         val patch = written("PATCH workspaces/${ManagementFixture.WORKSPACE}").single()
         assertEquals(JsonPrimitive(false), patch["subagentsEnabled"])
-        assertEquals(JsonPrimitive(5), patch["subagentsMaxRunning"])
         assertTrue("no runner route", fixture.calls.none { it.contains("runner/") })
     }
 
@@ -263,7 +258,7 @@ class SubagentsTest {
     }
 
     @Test fun storedSubagentFieldsPrefillAndAnUnchangedFormWritesNothing() {
-        fixture.workspaceExtra = ""","subagentsEnabled":false,"subagentsMaxRunning":16"""
+        fixture.workspaceExtra = ""","subagentsEnabled":false"""
         val api = api()
         var done = 0
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
@@ -271,8 +266,6 @@ class SubagentsTest {
         compose.onNode(hasText(Subagents.SWITCH_DETAIL) and isToggleable()).assertIsOff()
         // Workflows follows SubAgents: off, and not to be turned on while SubAgents is off.
         compose.onNode(hasText(Subagents.WORKFLOWS_DETAIL) and isToggleable()).assertIsOff().assertIsNotEnabled()
-        compose.onNodeWithTag("subagents-running", useUnmergedTree = true).assertTextEquals("16")
-        compose.onNodeWithContentDescription("More").assertIsNotEnabled()
         compose.onNodeWithText("Done").performClick()
         compose.waitUntil(60_000) { done == 1 }
         assertEquals(emptyList<String>(), fixture.writes("workspaces/${ManagementFixture.WORKSPACE}"))

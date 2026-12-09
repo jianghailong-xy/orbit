@@ -20,31 +20,63 @@ import OrbitKit
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
 /// the one state it reports for the sessions inside it plus how many there are.
 struct SessionFolderRowView: View {
+    @Environment(\.folderRowHovered) private var folderRowHovered
     private let name: String
-    private let icon: String
     private let sessionCount: Int
     private let status: WorkspaceNavigationStatus
-    private let runningDot: Bool
 
     init(row: SessionFolderRow) {
         name = row.folder.name
-        icon = "folder"
         sessionCount = row.sessionCount
         status = row.status
-        runningDot = false
-    }
-
-    init(scheduledRuns: ScheduledRunsFolder.Summary) {
-        name = ScheduledRunsCopy.title
-        icon = "clock"
-        sessionCount = scheduledRuns.sessionCount
-        status = scheduledRuns.needsYou > 0 ? .needsYou(scheduledRuns.needsYou) : .idle
-        runningDot = scheduledRuns.running
     }
 
     var body: some View {
+        #if os(macOS)
+        // Matches web's `.session-folder-row`: 44pt height, 8pt side inset, 16pt indigo folder glyph
+        // so folder names align with session titles, a 6pt brand dot on the icon while a session runs,
+        // amber needs-you pill without a raw total count, and a quiet 10pt `--text-4` chevron.
         HStack(spacing: 12) {
-            Image(systemName: icon)
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "folder")
+                    .font(.orbitGlyph)
+                    .foregroundStyle(OrbitTokens.Palette.folderIcon)
+                    .frame(width: 16, height: 16)
+                if status == .running {
+                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 6, height: 6)
+                        .background(Circle().fill(ring).frame(width: 9, height: 9))
+                        .offset(x: 3, y: 1)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+            Text(name)
+                .font(.orbitListTitle)
+                .lineLimit(1)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .layoutPriority(2)
+            Spacer(minLength: 6)
+            if case .needsYou(let count) = status {
+                NeedsYouCountCapsule(count: count)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(OrbitTokens.Palette.text4)
+                .frame(width: 16)
+                .opacity(folderRowHovered ? 0 : 1)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, OrbitTokens.Space.listRowH)
+        .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.folderHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(folderStatusWords)
+        #else
+        HStack(spacing: 12) {
+            Image(systemName: "folder")
                 .font(.orbitGlyph)
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 24)
@@ -66,10 +98,6 @@ struct SessionFolderRowView: View {
             case .idle:
                 EmptyView()
             }
-            if runningDot {
-                Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-            }
             // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
             // total's place, and the total moves into what VoiceOver reads.
             if !waitsOnYou {
@@ -81,25 +109,29 @@ struct SessionFolderRowView: View {
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(.tertiary)
+                .opacity(folderRowHovered ? 0 : 1)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue(runningDot ? "\(folderStatusWords), session running" : folderStatusWords)
+        .accessibilityValue(folderStatusWords)
+        #endif
     }
 
+    #if !os(macOS)
     private var waitsOnYou: Bool {
         if case .needsYou = status { return true }
         return false
     }
+    #endif
 
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
         switch status {
         case .needsYou(let count): return "\(count) waiting for you, \(sessionCount) sessions"
-        case .running:             return "Session running"
+        case .running:             return "Session running, \(sessionCount) sessions"
         case .idle:                return "\(sessionCount) sessions"
         }
     }
@@ -109,6 +141,88 @@ struct SessionFolderRowView: View {
 struct SessionFolderDeletion: Equatable {
     let folder: SessionFolder
 }
+
+private struct FolderRowHoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct FolderRowShowsDividerKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var folderRowHovered: Bool {
+        get { self[FolderRowHoveredKey.self] }
+        set { self[FolderRowHoveredKey.self] = newValue }
+    }
+
+    var folderRowShowsDivider: Bool {
+        get { self[FolderRowShowsDividerKey.self] }
+        set { self[FolderRowShowsDividerKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// macOS: gives a folder row the web's hover background (`--bg-hover`) and swaps its trailing
+    /// chevron for a `⋯` actions menu (`Rename…`, `Delete Folder…`) while hovered. No-op on iOS.
+    @ViewBuilder func orbitFolderRow(onRename: @escaping () -> Void, onDelete: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        self.modifier(MacFolderRowHighlight(onRename: onRename, onDelete: onDelete))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct MacFolderRowHighlight: ViewModifier {
+    @Environment(\.folderRowShowsDivider) private var showsDivider
+    let onRename: () -> Void
+    let onDelete: () -> Void
+    @State private var hovering = false
+    @State private var hoveringMore = false
+    @State private var menuOpen = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.folderRowHovered, hovering || menuOpen)
+            .overlay(alignment: .trailing) {
+                if hovering || menuOpen {
+                    OrbitMenu(align: .trailing, minWidth: 180, onOpenChange: { menuOpen = $0 }) {
+                        OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", action: onRename)
+                        OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, action: onDelete)
+                    } label: { isOpen in
+                        Image(systemName: "ellipsis")
+                            .font(.orbitGlyph)
+                            .foregroundStyle((hoveringMore || isOpen) ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                    .fill((hoveringMore || isOpen) ? OrbitTokens.Palette.bgHoverStrong : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .onHover { hoveringMore = $0 }
+                    .accessibilityLabel("Folder actions")
+                    .padding(.trailing, 4)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showsDivider && !hovering {
+                    Rectangle()
+                        .fill(OrbitTokens.Palette.bgHover)
+                        .frame(height: 1)
+                }
+            }
+            .onHover { inside in
+                hovering = inside
+                if !inside { hoveringMore = false }
+            }
+            .orbitListRow(selected: false, hovered: hovering || menuOpen)
+            .environment(\.orbitListRowHorizontalInset, 0)
+    }
+}
+#endif
 
 /// One folder's page (§3.3, mock 02's middle phone): the sessions filed in it, under its name and
 /// its workspace's. Both shells render this same page — the compact shell pushes it onto the
@@ -177,8 +291,8 @@ struct SessionFolderPage: View {
     /// workspace list's `listInputs`).
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: address.agentID, sessions: app.agents?.agentSessions ?? [],
-                          tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.sessions,
-                          allSessions: app.agents?.allSessions ?? [], folders: app.sessionFolders,
+                          tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.openProjectSessions,
+                          allSessions: app.agents?.allProjectSessions ?? [], folders: app.sessionFolders,
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
                           view: view, groupByTag: groupByTag, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,
@@ -227,8 +341,7 @@ struct SessionFolderPage: View {
                                      attention: inputs.view == .open)
     }
     private var query: String {
-        guard !address.isScheduledRuns else { return "" }
-        return searchQuery?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        searchQuery?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
     private var isSearching: Bool { !query.isEmpty }
 
@@ -257,19 +370,14 @@ struct SessionFolderPage: View {
                 }
             }
             ToolbarItem(placement: .principal) { title }
-            // Scheduled runs' menu is the view alone, which a regular iPad draws over the list instead.
-            if !(address.isScheduledRuns && showsPersistentScope) {
-                ToolbarItem(placement: actionPlacement) { folderMenu }
-            }
-            if !address.isScheduledRuns {
-                ToolbarItem(placement: actionPlacement) {
-                    Button {
-                        app.startComposingSession(inFolder: address.folderID, of: address.agentID)
-                    } label: {
-                        Label("New session", systemImage: "square.and.pencil")
-                    }
-                    .accessibilityLabel("Start a new session in \(titleText)")
+            ToolbarItem(placement: actionPlacement) { folderMenu }
+            ToolbarItem(placement: actionPlacement) {
+                Button {
+                    app.startComposingSession(inFolder: address.folderID, of: address.agentID)
+                } label: {
+                    Label("New session", systemImage: "square.and.pencil")
                 }
+                .accessibilityLabel("Start a new session in \(titleText)")
             }
         }
         // The two management asks, in the same words the row's long-press menu asks them in.
@@ -299,10 +407,6 @@ struct SessionFolderPage: View {
             seededView = true
         }
         .task(id: shown) {
-            if address.isScheduledRuns {
-                await app.pollScheduledRuns(shown)
-                return
-            }
             await app.agents?.loadSessions(agentID: address.agentID, view: view)
             await app.projects?.load()
             guard view != .open else { return }
@@ -313,18 +417,37 @@ struct SessionFolderPage: View {
         .task(id: query) { await runSearch() }
     }
 
+    private func folderSelection(projectRows: [String: SessionProjectRow]) -> Binding<String?>? {
+        guard rowNavigation == .selection else { return nil }
+        #if os(macOS)
+        return Binding(
+            get: { app.selectedAgentSessionID },
+            set: { next in
+                if let id = next,
+                   let project = projectRows.values.first(where: { $0.coordinator?.id == id }) {
+                    app.openMacProjectRowBySelection(project, agentID: address.agentID, view: view)
+                } else {
+                    app.selectedAgentSessionID = next
+                }
+            })
+        #else
+        @Bindable var app = app
+        return $app.selectedAgentSessionID
+        #endif
+    }
+
     /// The page's list: an ordinary session list — the recency sections with their Pinned fold, the
     /// rows as every other list draws them (see `SessionListRow`), and the same pull-to-refresh.
     private func list(agent: Agent) -> some View {
         @Bindable var app = app
         // One grouping, regrouped only when its inputs change, which the list's closures and its
         // empty state share (see the workspace list's `body`).
-        let grouping = address.isScheduledRuns ? nil : listingMemo.value(for: listInputs, compute: Self.grouping)
-        let sessions = grouping?.folderListing.sessions ?? app.agents?.scheduledRuns(in: shown) ?? []
-        let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: view == .open)
-        let projectRows = grouping?.projectRows ?? [:]
-        let projectMarks = grouping?.projectListing.marks ?? [:]
-        return List(selection: rowNavigation == .selection ? $app.selectedAgentSessionID : nil) {
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let sessions = grouping.folderListing.sessions
+        let timeSections = grouping.timeSections
+        let projectRows = grouping.projectRows
+        let projectMarks = grouping.projectListing.marks
+        return List(selection: folderSelection(projectRows: projectRows)) {
             if isSearching {
                 searchResults
             } else if groupByTag {
@@ -345,6 +468,7 @@ struct SessionFolderPage: View {
         // 2026-11-12, docs/mocks/ios-header-soft-edge/04-board.html).
         .softTopEdgeEffect()
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
+        .sessionDragScrollHost(drag)
         #if os(iOS)
         .rowSwipeList(rowSwipe)
         // A regular iPad draws the view as the workspace list does, a segmented control over the
@@ -367,11 +491,7 @@ struct SessionFolderPage: View {
         }
         #endif
         .refreshable {
-            if address.isScheduledRuns {
-                await app.agents?.loadScheduledRuns(shown)
-            } else {
-                await app.agents?.loadSessions(agentID: address.agentID, view: view)
-            }
+            await app.agents?.loadSessions(agentID: address.agentID, view: view)
         }
         .overlay {
             if isSearching {
@@ -379,8 +499,6 @@ struct SessionFolderPage: View {
                     ContentUnavailableView("No matches", systemImage: "magnifyingglass",
                                            description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
                 }
-            } else if sessions.isEmpty && address.isScheduledRuns {
-                ContentUnavailableView(ScheduledRunsCopy.empty, systemImage: "clock")
             } else if sessions.isEmpty && !(app.agents?.sessionsLoading ?? false) {
                 ContentUnavailableView(emptyTitle, systemImage: "folder")
             }
@@ -416,13 +534,12 @@ struct SessionFolderPage: View {
     }
 
     /// On a folder's page the head — its title and its back button — is where a row dragged out of
-    /// the folder is dropped: No Folder, as the Move panel's first entry. Not on Scheduled runs,
-    /// which nobody files into or out of.
+    /// the folder is dropped: No Folder, as the Move panel's first entry.
     private var noFolderDropTarget: NoFolderDropTarget {
-        NoFolderDropTarget(enabled: !address.isScheduledRuns, workspaceID: address.agentID, drag: drag, app: app)
+        NoFolderDropTarget(enabled: true, workspaceID: address.agentID, drag: drag, app: app)
     }
 
-    private var titleText: String { address.isScheduledRuns ? ScheduledRunsCopy.title : folder?.name ?? "Folder" }
+    private var titleText: String { folder?.name ?? "Folder" }
 
     /// The way back to the workspace's list and the page's actions, where each platform's bar puts
     /// them (as the project's sessions page places its own).
@@ -443,12 +560,11 @@ struct SessionFolderPage: View {
 
     /// The workspace list's own ≡ menu (docs/mocks/ios-folder-page-scope, option A): the view, then
     /// Filter by Tag and Group by Tag, then the folder's Rename… and Delete Folder… where ⋯ held them.
-    /// Trash has no folders, so it leaves for the workspace's Trash (↗), as web's does. Scheduled runs,
-    /// which nobody renames or tags, has the view alone. On the Mac the view is an inline picker, as
-    /// its list head's menu has it.
+    /// Trash has no folders, so it leaves for the workspace's Trash (↗), as web's does. On the Mac
+    /// the view is an inline picker, as its list head's menu has it.
     private var folderMenu: some View {
+        #if os(iOS)
         Menu {
-            #if os(iOS)
             if !showsPersistentScope {
                 ForEach(SessionView.pickerCases) { v in
                     Button { pick(v) } label: {
@@ -458,30 +574,42 @@ struct SessionFolderPage: View {
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
             }
-            if !address.isScheduledRuns {
-                if !app.sessionTags.isEmpty {
-                    if !showsPersistentScope { Divider() }
-                    tagMenu
-                }
-                Divider()
-                folderActions
+            if !app.sessionTags.isEmpty {
+                if !showsPersistentScope { Divider() }
+                tagMenu
             }
-            #else
-            Picker("View", selection: Binding(get: { view }, set: { pick($0) })) {
-                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            if !address.isScheduledRuns {
-                Divider()
-                folderActions
-            }
-            #endif
+            Divider()
+            folderActions
         } label: {
             Image(systemName: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .accessibilityLabel(address.isScheduledRuns ? "Session view, \(view.title)"
-                                                    : "Folder view, filters and actions, \(view.title)")
+        .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        #else
+        OrbitMenu(align: .trailing, minWidth: 200) {
+            OrbitMenuSection {
+                for option in SessionView.pickerCases {
+                    OrbitMenuAction(option.title, selected: view == option) {
+                        pick(option)
+                    }
+                }
+            }
+            OrbitMenuSection {
+                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil") {
+                    renamingFolder = folder
+                }
+                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: folder == nil) {
+                    deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
+                }
+            }
+        } label: { isOpen in
+            MacMenuIconTrigger(
+                systemImage: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease",
+                isOpen: isOpen,
+                size: 28
+            )
+        }
+        .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        #endif
     }
 
     /// Solid while the page shows something narrower than its Open list: another view (where this
@@ -592,18 +720,28 @@ struct SessionFolderPage: View {
         if index == 0, section.title == "Today" {
             // The leading "Today" keeps no title, exactly as the workspace list draws it
             // (the first row drops its top separator with the title).
-            ForEach(section.sessions) { session in
-                if session.id == section.sessions.first?.id {
-                    listRow(session, projects: projects, marks: marks)
-                        .listRowSeparator(.hidden, edges: .top)
-                } else {
-                    listRow(session, projects: projects, marks: marks)
+            #if os(iOS)
+            let usesCircleSwipe: Bool = {
+                if #available(iOS 26.0, *) {
+                    return SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact
                 }
+                return false
+            }()
+            ForEach(section.sessions) { session in
+                listRow(session, projects: projects, marks: marks)
+                    .listRowSeparator(usesCircleSwipe || session.id == section.sessions.first?.id
+                                      ? .hidden : .automatic,
+                                      edges: .top)
             }
+            #else
+            ForEach(section.sessions) { session in
+                listRow(session, projects: projects, marks: marks)
+            }
+            #endif
         } else if let folded = sectionFold(section.title) {
             TitledListSection {
-                if !folded.wrappedValue {
-                    ForEach(section.sessions) { listRow($0, projects: projects, marks: marks) }
+                ForEach(folded.wrappedValue ? [] : section.sessions) {
+                    listRow($0, projects: projects, marks: marks)
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -625,7 +763,7 @@ struct SessionFolderPage: View {
             session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: address.agentID,
             navigation: rowNavigation, drag: drag,
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
-            dropTargets: !address.isScheduledRuns && !isSearching,
+            dropTargets: !isSearching,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
     }
 

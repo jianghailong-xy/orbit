@@ -36,8 +36,11 @@ class EngineOrderTest : ComposerShellTest() {
         assertEquals(listOf("Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode"), engineRows())
         compose.onNode(hasText("Done") and hasAnyAncestor(isDialog())).performClick()
         openModelMenu()
-        assertEquals("the draft's engine, its sign-in then the keys it runs", listOf("Default", "Signed in on Fixture runner", "✓ Default", "API keys", "DeepSeek"),
-            section("Provider", until = setOf("Close")))
+        compose.onNodeWithTag("composer-provider-value", useUnmergedTree = true).assertTextEquals("Default")
+        openProviderSubmenu()
+        assertEquals("the draft's engine, its sign-in then the keys it runs",
+            listOf("Signed in on Fixture runner", "Default\nCurrent", "API keys", "DeepSeek"),
+            menuLines().drop(1))
     }
 
     @Test fun anEngineTheRunnerHasNotReportedIsNotOffered() {

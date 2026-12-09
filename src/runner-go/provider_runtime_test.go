@@ -11,10 +11,12 @@ func TestProviderRuntimesDeclareOneTransportPerEngine(t *testing.T) {
 		providerCodex:    transportJSONRPC,
 		providerKimi:     transportJSONRPC,
 		providerOpenCode: transportOneShot,
-		// One resident agy, a `user` line per turn on a stdin that stays open.
-		providerAntigravity: transportStreamJSON,
+		// One resident `agy acp`, JSON-RPC over stdio with concurrent prompt steer handoff.
+		providerAntigravity: transportJSONRPC,
 		// One resident `agent acp`, a session/prompt per turn.
 		providerCursor: transportJSONRPC,
+		// One resident `grok agent stdio`, a session/prompt per turn.
+		providerGrok: transportJSONRPC,
 	}
 	if len(providerRuntimes) != len(want) {
 		t.Fatalf("providerRuntimes has %d entries, want %d — a new engine needs a transport here", len(providerRuntimes), len(want))
@@ -69,7 +71,7 @@ func TestDshACPDispatchPreservesLegacyDeepSeek(t *testing.T) {
 	if runtimeProvider(harness) != providerDsh || currentRuntimeSessionID(harness) != "" {
 		t.Fatalf("Harness must learn its own id from ACP: %+v", harness)
 	}
-	if providerRuntimeFor(providerDsh).steersMidTurn {
-		t.Fatal("dsh must not claim mid-turn steer")
+	if rt := providerRuntimeFor(providerDsh); !rt.steersMidTurn || rt.steerCapability != sessionDshSteerV1 {
+		t.Fatalf("dsh runtime = %+v, want steersMidTurn + %q", rt, sessionDshSteerV1)
 	}
 }

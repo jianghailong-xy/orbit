@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * WHERE SCHEDULED TASKS MEET THE CONSOLE (docs/mocks/scheduled-tasks/web/02-board.png).
  *
- * The owner's rulings: Scheduled lives in the left navigation. A workspace's session list draws no run session among
- * its own; since 2026-11-18 its runs' sessions are listed in one built-in folder, Scheduled runs, and nowhere else.
+ * The owner's rulings: Scheduled lives in the left navigation. A workspace's session list draws no run session and no
+ * Scheduled runs row at the top; run sessions are reached from Scheduled, notifications, or direct session links.
  * What the conversation does draw is read from the composition, as the landing's place is (WorkspaceView.landingSession.test.tsx): the cards and change
  * lines a session put up, and in a run's session the strip and the report; its page is otherwise any session's.
  */
@@ -14,26 +14,16 @@ const SOURCE = readFileSync(new URL('./WorkspaceView.tsx', import.meta.url), 'ut
 const CSS = readFileSync(new URL('./Scheduled.css', import.meta.url), 'utf8');
 
 describe('a workspace’s session list', () => {
-  it('draws run sessions only on the Scheduled runs folder’s page, even ones a server sent elsewhere', () => {
-    expect(SOURCE).toContain('const onScheduledRuns = !listProjectId && folderParam === SCHEDULED_RUNS_FOLDER;');
-    expect(SOURCE).toContain("row.runSource !== 'SCHEDULE_CHANGE' && (row.runSource === 'SCHEDULE') === onScheduledRuns);");
-    expect(SOURCE).toContain('scheduled: onScheduledRuns,');
+  it('leaves scheduled run sessions out of the list, even ones a server sent', () => {
+    expect(SOURCE).toContain("row.runSource !== 'SCHEDULE_CHANGE' && row.runSource !== 'SCHEDULE');");
     // Every list the column draws comes from those rows; nothing re-reads the raw answer for rows.
     expect(SOURCE).not.toMatch(/sessionsQ\.data \?\? \[\]\)\.slice\(\)/);
   });
 
-  it('has one Scheduled runs row on the list, only while the view has a run, and no folder rows on its page', () => {
-    // The column's items (docs/session-list-scale-design.md §4): the row, then the folder rows, off its own page.
-    expect(SOURCE).toContain('const hasScheduledRuns = scheduledRuns.length > 0;');
-    expect(SOURCE).toContain("...(!listProjectId && !openFolder && !onScheduledRuns && hasScheduledRuns\n      ? [{ kind: 'scheduled' as const, key: 'scheduled-runs' }] : []),");
-    expect(SOURCE).toContain("case 'scheduled':\n        return scheduledRunsRowView();");
-    expect(SOURCE).toContain('...(!listProjectId && !onScheduledRuns ? liveListing.folders.map((row): ColumnItem =>');
-    // A run's start reaches no list's stream, so the row's read polls.
-    expect(SOURCE).toMatch(/sessionsQuery\(\{ runnerId: runner\.id, workspaceId: scopeWorkspaceId, view: effectiveView, scheduled: true \}\),\n\s+enabled: [^\n]+,\n\s+refetchInterval: 30_000,/);
-  });
-
-  it('keeps the folder’s page when the folder is no folder of the workspace’s', () => {
-    expect(SOURCE).toContain('if (listProjectId || !folderParam || openFolder || onScheduledRuns || !foldersQ.isSuccess || !scopeWorkspaceId) return;');
+  it('draws no Scheduled runs row and does not poll scheduled=1', () => {
+    expect(SOURCE).not.toContain('session-scheduled-runs-row');
+    expect(SOURCE).not.toContain('SCHEDULED_RUNS_FOLDER');
+    expect(SOURCE).not.toContain('scheduledRunsQ');
   });
 });
 

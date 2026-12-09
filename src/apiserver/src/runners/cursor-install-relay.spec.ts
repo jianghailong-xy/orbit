@@ -5,7 +5,7 @@ import { RunnerStatus, type InstallCommand, type RunnerInstallState } from '@orb
 import type { AuthUser } from '../common/current-user.decorator';
 import { isInstallEngine } from '../common/runner-engines';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
-import { CURSOR_RUNNER_UPGRADE_ERROR, runnerKnowsCursor } from '../runner-api/runner-provider-support';
+import { CURSOR_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
 import { StartInstallDto } from './dto';
 import { RunnersController } from './runners.controller';
 import { RunnersService } from './runners.service';
@@ -140,16 +140,16 @@ test('Install relay: POST /runners/:id/install takes engine cursor, and the six 
 
 test('Install relay: a runner knows Cursor CLI when it declares provider:cursor or reports the engine, installed or not', () => {
   const at = new Date();
-  assert.equal(runnerKnowsCursor({ capabilities: ['provider:cursor'], capabilitiesReportedAt: at, engines: null }), true);
+  assert.equal(runnerKnowsEngine({ capabilities: ['provider:cursor'], capabilitiesReportedAt: at, engines: null }, 'cursor'), true);
   for (const cursor of [CURSOR_MISSING, CURSOR_PINNED, CURSOR_ANOTHER]) {
-    assert.equal(runnerKnowsCursor({ capabilities: [], capabilitiesReportedAt: at, engines: [...OLD_ENGINES, cursor] }), true);
+    assert.equal(runnerKnowsEngine({ capabilities: [], capabilitiesReportedAt: at, engines: [...OLD_ENGINES, cursor] }, 'cursor'), true);
   }
   // A release that predates Cursor CLI: neither, and a report it never sent says nothing either.
-  assert.equal(runnerKnowsCursor({ capabilities: OLD_PROVIDERS.split(',').map((p) => `provider:${p}`), capabilitiesReportedAt: at, engines: OLD_ENGINES }), false);
-  assert.equal(runnerKnowsCursor({ capabilities: [], capabilitiesReportedAt: null, engines: null }), false);
-  assert.equal(runnerKnowsCursor({ capabilities: ['provider:cursor'], capabilitiesReportedAt: null, engines: null }), false);
-  assert.equal(runnerKnowsCursor({ capabilities: [], capabilitiesReportedAt: at, engines: [{ engine: 'cursor-agent', installed: true }] }), false);
-  assert.equal(runnerKnowsCursor({ capabilities: [], capabilitiesReportedAt: at, engines: 'cursor' }), false);
+  assert.equal(runnerKnowsEngine({ capabilities: OLD_PROVIDERS.split(',').map((p) => `provider:${p}`), capabilitiesReportedAt: at, engines: OLD_ENGINES }, 'cursor'), false);
+  assert.equal(runnerKnowsEngine({ capabilities: [], capabilitiesReportedAt: null, engines: null }, 'cursor'), false);
+  assert.equal(runnerKnowsEngine({ capabilities: ['provider:cursor'], capabilitiesReportedAt: null, engines: null }, 'cursor'), false);
+  assert.equal(runnerKnowsEngine({ capabilities: [], capabilitiesReportedAt: at, engines: [{ engine: 'cursor-agent', installed: true }] }, 'cursor'), false);
+  assert.equal(runnerKnowsEngine({ capabilities: [], capabilitiesReportedAt: at, engines: 'cursor' }, 'cursor'), false);
 });
 
 test('Install relay: Cursor CLI is relayed to a runner that knows it, and settled by what the runner reports', async () => {
@@ -173,7 +173,7 @@ test('Install relay: Cursor CLI is relayed to a runner that knows it, and settle
   // The heartbeat right after: the pinned build, ready, and now declared.
   assert.equal(await h.beat(`${OLD_PROVIDERS},cursor`, [...OLD_ENGINES, CURSOR_PINNED]), undefined);
   assert.deepEqual(await h.state(), { status: null, engine: null, command: null, message: null, mode: null });
-  assert.equal(runnerKnowsCursor(h.row as never), true);
+  assert.equal(runnerKnowsEngine(h.row as never, 'cursor'), true);
 });
 
 test('Install relay: a runner that does not know Cursor CLI is refused the start with the upgrade notice, and nothing is written', async () => {

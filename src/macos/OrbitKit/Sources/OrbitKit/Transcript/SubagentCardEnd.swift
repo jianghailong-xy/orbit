@@ -90,10 +90,7 @@ public enum SubagentCardEnd {
     /// When the agent read the block, as the end's run line says it: the local 24-hour clock.
     public static func clock(_ iso: String) -> String? {
         guard let date = RelativeTime.parse(iso) else { return nil }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.dateFormat = "HH:mm"
-        return format.string(from: date)
+        return BgJobCard.clock(date)
     }
 
     /// What a SubAgent's end turn told the agent about one run, joined to its card by run id.
