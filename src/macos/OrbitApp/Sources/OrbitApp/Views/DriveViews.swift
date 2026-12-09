@@ -60,6 +60,8 @@ private struct DriveListColumn: View {
     @State private var syncDetails: DriveSync?
     /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
     @State private var rowDrag = DriveDragState()
+    /// Only the Folder column's visibility: it shows while searching, as the web's search list adds it.
+    @State private var columns = TableColumnCustomization<DriveEntry>()
     @FocusState private var renameFocused: Bool
 
     var body: some View {
@@ -184,7 +186,7 @@ private struct DriveListColumn: View {
     }
 
     private var table: some View {
-        Table(of: DriveEntry.self, selection: $model.selection) {
+        Table(of: DriveEntry.self, selection: $model.selection, columnCustomization: $columns) {
             // A TableRow is TableRowContent, not a View, so the drag lives on its cells: the name picks the
             // row up (with the compact card), and a folder's name takes the drop.
             TableColumn("Name") { entry in
@@ -196,47 +198,46 @@ private struct DriveListColumn: View {
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 160, ideal: 320)
-            // The web's list has Name, Size and Modified; a search adds the folder each hit is in.
-            TableColumn(model.searching ? "Folder" : "") { entry in
-                Group {
-                    if model.searching {
-                        Text(DriveLogic.searchFolder(entry.folderPath)).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.orbitListTitle)
-                .frame(minHeight: Self.rowHeight)
-                .modifier(MarkedCell(marked: marked(entry)))
-                .opacity(dragDim(entry))
-                .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
-                                 enabled: !model.searching && entry.isFolder,
-                                 folderName: entry.name, drag: rowDrag, model: model)
+            // The web's list has Name, Size and Modified; a search adds the folder each hit is in. The column is
+            // hidden, not zero wide, outside a search: a zero-wide column still drew its dividers and pushed the
+            // table past its width.
+            TableColumn("Folder") { entry in
+                Text(DriveLogic.searchFolder(entry.folderPath))
+                    .font(.orbitListTitle)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: Self.rowHeight)
+                    .modifier(MarkedCell(marked: marked(entry)))
+                    .opacity(dragDim(entry))
             }
-            .width(min: model.searching ? 110 : 0, ideal: model.searching ? 170 : 0, max: model.searching ? nil : 0)
+            .width(min: 110, ideal: 170)
+            .customizationID("folder")
+            .disabledCustomizationBehavior(.all)
+            // Size and Modified keep the web's widths (96, 120) with their values to the right; Name takes the rest.
             TableColumn("Size") { entry in
                 Text(DriveLogic.sizeColumn(entry, folderCount: model.folderCounts[entry.id]))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .monospacedDigit()
-                    .frame(minHeight: Self.rowHeight)
+                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
                     .modifier(MarkedCell(marked: marked(entry)))
                     .opacity(dragDim(entry))
                     .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
-            .width(min: 56, ideal: 90)
+            .width(96)
             TableColumn("Modified") { entry in
                 Text(DriveLogic.formatWhen(entry.mtime))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(minHeight: Self.rowHeight)
+                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
                     .modifier(MarkedCell(marked: marked(entry)))
                     .opacity(dragDim(entry))
                     .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
-            .width(min: 64, ideal: 110)
+            .width(120)
         } rows: {
             ForEach(model.rows) { entry in
                 TableRow(entry)
@@ -244,6 +245,9 @@ private struct DriveListColumn: View {
         }
         // No zebra stripes, as the web's list.
         .alternatingRowBackgrounds(.disabled)
+        .onChange(of: model.searching, initial: true) { _, searching in
+            columns[visibility: "folder"] = searching ? .visible : .hidden
+        }
         .contextMenu(forSelectionType: String.self) { ids in
             rowMenu(ids)
         } primaryAction: { ids in
