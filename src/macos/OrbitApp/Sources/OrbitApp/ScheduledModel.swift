@@ -42,8 +42,6 @@ final class ScheduledModel {
     /// The Mac's column shows the schedule's detail (Schedule ›, web `view=schedule`), not the run's session or the
     /// schedule's change conversation a row click opens there (docs/mocks/schedule-run-session 01 ①, 02 ①).
     var inspectedAsSchedule = false
-    /// The session the Mac's column draws (a run's, or a schedule's change conversation): it streams while shown.
-    var columnSessionID: String?
     /// Each schedule's change conversation as last read (`GET /schedules/:id/change`): the Mac's column draws it.
     private(set) var changes: [String: ScheduleChangeConversationResponse] = [:]
     /// The run the column's Run now just started, until the list's read carries it.
@@ -353,10 +351,28 @@ final class ScheduledModel {
         }
     }
 
-    /// Read a schedule's change conversation into `changes`; a failed read keeps what was there.
+    /// Read a schedule's change conversation into `changes`; a failed read keeps what was there. Not cancelled with
+    /// the view that asked: a column rebuilt mid-read still gets the answer.
     func loadChange(_ id: String) async {
-        guard let answer = try? await api.scheduleChangeConversation(id) else { return }
+        let api = api
+        guard let answer = try? await Task { try await api.scheduleChangeConversation(id) }.value else { return }
         if changes[id] != answer { changes[id] = answer }
+    }
+
+    /// The first message opened `sessionID` as `id`'s change conversation: the column draws it at once.
+    func noteChangeOpened(_ id: String, sessionID: String) {
+        guard let opening = changes[id]?.opening else { return }
+        changes[id] = ScheduleChangeConversationResponse(sessionId: sessionID, opening: opening)
+    }
+
+    /// The session the Mac's column draws, read off the selection (a run's, or the schedule's change conversation):
+    /// the one that streams while Scheduled is shown (`AppModel.syncConsoleFocus`), as a console on top of a stack
+    /// does, by state and not by a view's appearing.
+    var columnSessionID: String? {
+        guard let id = inspectedID, !inspectedAsSchedule, changeDraft == nil, draftPanel == nil,
+              schedule(id) != nil else { return nil }
+        if let runID = inspectedRunID, let run = run(runID, of: id) { return run.sessionId }
+        return changes[id]?.sessionId
     }
 
     /// The person's first words: opens the change conversation, or — `created` false, another device opened
