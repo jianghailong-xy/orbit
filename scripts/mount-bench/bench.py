@@ -184,12 +184,13 @@ class Bench:
         if not os.path.exists(text) or os.path.getsize(text) != 100 * MIB:
             with open(text, "wb") as out:
                 chunk = b""
-                for d, _, names in os.walk(os.path.join(self.mount, "src", "runner-go")):
+                # Go source from a tree no cold row reads, so making the payload warms none of them.
+                for d, _, names in os.walk(os.path.join(self.mount, "src", "sandbox-init")):
                     for n in sorted(names):
                         if n.endswith(".go"):
                             with open(os.path.join(d, n), "rb") as f:
                                 chunk += f.read()
-                    if len(chunk) > 4 * MIB:
+                    if len(chunk) > 2 * MIB:
                         break
                 written = 0
                 while written < 100 * MIB:
