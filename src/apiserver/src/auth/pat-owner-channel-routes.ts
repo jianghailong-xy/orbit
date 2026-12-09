@@ -157,6 +157,13 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // Who can use the Feishu bot (docs/feishu-bot-design.md §14.1): opening it lets everyone the app is available to in
   // Feishu start agents on the owner's machines, in the workspace and mode chosen here.
   'PUT /integrations/feishu/access',
+  // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1):
+  // reviewing, approving (with App Secret), or declining a staged setup code, and launching the Cloud Browser setup
+  // session are the signed-in owner's own decisions, never a personal access token's or an acting session's.
+  'POST /integrations/feishu/agent-setup',
+  'GET /integrations/feishu/setup-sessions/:userCode',
+  'POST /integrations/feishu/setup-sessions/:userCode/approve',
+  'POST /integrations/feishu/setup-sessions/:userCode/deny',
   // A terminal asking to be approved (docs/terminal-session-design.md, "The terminal credential"): approving mints a
   // credential that answers this machine's approval cards for 30 days, so the card, its Approve and its Deny are the
   // owner's own, signed in to the app — never a token's, a runner's or another terminal's.

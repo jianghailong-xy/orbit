@@ -2411,6 +2411,14 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'POST /access-tokens/device/poll':
     'the device code is the credential, found by its hash; it hands over only the token the request\'s own '
     + 'approver decided — pat-device-login.service.ts:93',
+  'POST /integrations/feishu/setup-sessions':
+    'opens a secret-free Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): writes a new '
+    + 'feishu_setup_session row of its own with zero outbound Feishu I/O and names no existing account object — '
+    + 'feishu/feishu-setup-sessions.service.ts:95',
+  'POST /integrations/feishu/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
+    + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
+    + 'feishu/feishu-setup-sessions.service.ts:138',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':

@@ -3,6 +3,7 @@ import { PushModule } from '../push/push.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { FeishuAdminController } from './feishu-admin.controller';
+import { FeishuAgentSetupService } from './feishu-agent-setup.service';
 import { FeishuAppService } from './feishu-app.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuController } from './feishu.controller';
@@ -14,6 +15,8 @@ import { FeishuOutbound } from './feishu-outbound';
 import { FeishuOutboxService } from './feishu-outbox';
 import { FeishuOwnerService } from './feishu-owner.service';
 import { FeishuRouter } from './feishu-router';
+import { FeishuSetupSessionsController } from './feishu-setup-sessions.controller';
+import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
 
 /**
  * The Feishu bot integration (docs/feishu-bot-design.md): each account's own Feishu (Lark) app, and the
@@ -28,9 +31,23 @@ import { FeishuRouter } from './feishu-router';
  */
 @Module({
   imports: [forwardRef(() => SessionsModule), forwardRef(() => PushModule)],
-  controllers: [FeishuController, FeishuAdminController],
+  controllers: [FeishuController, FeishuAdminController, FeishuSetupSessionsController],
   // AdminRoleGuard depends only on the global PrismaService, so it is provided here too (UsersModule does not export it).
-  providers: [FeishuAppService, AdminRoleGuard, FeishuRouter, FeishuInboxService, FeishuLinkService, FeishuOutbound, FeishuOwnerService, FeishuChatRouteService, FeishuDirectService, FeishuGroupService, FeishuOutboxService],
+  providers: [
+    FeishuAppService,
+    FeishuAgentSetupService,
+    FeishuSetupSessionsService,
+    AdminRoleGuard,
+    FeishuRouter,
+    FeishuInboxService,
+    FeishuLinkService,
+    FeishuOutbound,
+    FeishuOwnerService,
+    FeishuChatRouteService,
+    FeishuDirectService,
+    FeishuGroupService,
+    FeishuOutboxService,
+  ],
   // FeishuRouter for the card actions (feishu-actions.module.ts), which register with it.
   exports: [FeishuAppService, FeishuOutbound, FeishuRouter],
 })

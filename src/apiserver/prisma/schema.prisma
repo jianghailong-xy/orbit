@@ -420,6 +420,8 @@ model User {
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Its sessions' replies on their way back to Feishu (migration 0501).
   feishuOutbox     FeishuOutbox[]
+  /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
+  feishuSetupSessions FeishuSetupSession[]
   /// What Orbit has learned about its accounts from the runs it sent there (migration 1494).
   accountHealth         AccountHealth[]
   /// Its agents' directory syncs into Drive, as the upload tray shows them (migration 1560).
@@ -10949,6 +10951,41 @@ model FeishuOutbox {
   @@index([ownerId], map: "feishu_outbox_owner_id_idx")
   @@index([appId], map: "feishu_outbox_app_id_idx")
   @@map("feishu_outbox")
+}
+
+/// Secret-free Agent-First Feishu setup handoffs (docs/design/feishu-agent-setup.md, migration 2265):
+/// an agent stages `{ platform, appId }` with no Orbit credential and receives an approval URL (`?setup=XXXXX-XXXXX`)
+/// plus a scoped read-only `pollToken` (stored only as SHA-256). The signed-in owner verifies the code, requester IP
+/// and App ID, enters App Secret directly on the `OWNER_INTERACTIVE` approval card, and clicks Approve & connect.
+/// Two CHECKs carry the closed sets: `feishu_setup_session_platform_chk` and `feishu_setup_session_status_chk`.
+model FeishuSetupSession {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  /// 10-char `XXXXX-XXXXX` verification code from `generateUserCode()`, stored with hyphen.
+  userCode          String    @unique(map: "feishu_setup_session_user_code_key") @map("user_code")
+  /// Hex SHA-256 of the 32-byte random `pollToken` the staging agent polls with.
+  pollTokenHash     String    @unique(map: "feishu_setup_session_poll_token_hash_key") @map("poll_token_hash")
+  /// `FEISHU` (open.feishu.cn) | `LARK` (open.larksuite.com).
+  platform          String
+  /// Feishu App ID (`cli_` + 16 hex chars).
+  appId             String    @map("app_id")
+  /// Caller IP (`visitorAddress(req)`), for multi-replica Postgres pending caps and anti-phishing origin display.
+  requesterIp       String?   @map("requester_ip")
+  /// `PENDING` | `APPROVED` | `DENIED` | `EXPIRED`.
+  status            String    @default("PENDING")
+  /// Who approved or denied this setup session.
+  decidedById       String?   @map("decided_by_id") @db.Uuid
+  decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "feishu_setup_session_decided_by_id_fkey")
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// Deadline to approve or deny (10 minutes after creation).
+  approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)
+  /// Deadline for the read-only poll handle after approval (30 minutes after creation).
+  pollExpiresAt     DateTime  @map("poll_expires_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([requesterIp, status, approvalExpiresAt], map: "feishu_setup_session_ip_pending_idx")
+  @@index([pollExpiresAt], map: "feishu_setup_session_poll_expires_at_idx")
+  @@index([decidedById], map: "feishu_setup_session_decided_by_id_idx")
+  @@map("feishu_setup_session")
 }
 
 /// The inbound inbox of the Feishu bot integration (docs/feishu-bot-design.md §7.1, migration 0492): every event an

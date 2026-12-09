@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 42 |
-| `user` | 623 |
+| `public` | 44 |
+| `user` | 627 |
 | `admin` | 45 |
 | `runner` | 282 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **996** |
+| **Total** | **1002** |
 
 ## Public routes
 
@@ -120,6 +120,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |
 | `GET` | `/api/help/search` | query `lang`, `q` | `HelpController.search` |
+| `POST` | `/api/integrations/feishu/setup-sessions` | body `StartFeishuSetupDto` | `FeishuSetupSessionsController.start` |
+| `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
@@ -296,12 +298,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/integrations/feishu` | body `ChangeFeishuAppDto` | `FeishuController.change` |
 | `PUT` | `/api/integrations/feishu` | body `ConnectFeishuAppDto` | `FeishuController.connect` |
 | `PUT` | `/api/integrations/feishu/access` | body `SaveFeishuAccessDto` | `FeishuController.saveAccess` |
+| `POST` | `/api/integrations/feishu/agent-setup` | — | `FeishuController.agentSetupStart` |
 | `GET` | `/api/integrations/feishu/chats` | query `ticket` | `FeishuController.chatRoutes` |
 | `DELETE` | `/api/integrations/feishu/chats/:id` | path `id` | `FeishuController.removeChat` |
 | `PATCH` | `/api/integrations/feishu/chats/:id` | body `ChangeFeishuChatDto`; path `id` | `FeishuController.changeChat` |
 | `POST` | `/api/integrations/feishu/chats/confirm` | body `ConfirmFeishuChatDto` | `FeishuController.confirmChat` |
 | `POST` | `/api/integrations/feishu/connect-codes` | — | `FeishuController.connectCode` |
 | `DELETE` | `/api/integrations/feishu/owner` | — | `FeishuController.disconnectOwner` |
+| `GET` | `/api/integrations/feishu/setup-sessions/:userCode` | path `userCode` | `FeishuSetupSessionsController.lookup` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/approve` | body `ApproveFeishuSetupDto`; path `userCode` | `FeishuSetupSessionsController.approve` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/deny` | path `userCode` | `FeishuSetupSessionsController.deny` |
 | `POST` | `/api/integrations/feishu/test` | — | `FeishuController.sendTest` |
 | `DELETE` | `/api/integrations/github` | — | `GithubController.disconnect` |
 | `GET` | `/api/integrations/github` | — | `GithubController.read` |

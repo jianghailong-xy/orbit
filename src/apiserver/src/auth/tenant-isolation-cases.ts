@@ -37,6 +37,7 @@ export interface Tenant {
   deviceUserCode: string;
   /** An `orbit login` request this account approved. */
   cliLoginUserCode: string;
+  feishuSetupUserCode: string;
   /** A phone registered for the account's pushes: its token, and the key its registration answered. */
   deviceToken: string;
   deviceRegistrationId: string;
@@ -317,6 +318,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
   'PATCH /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.feishuChatRouteId }, body: { maxConcurrentSessions: 3 } }) },
   'DELETE /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.spare.feishuChatRouteId } }) },
+  // Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): once decided by one account, another
+  // account sees 404 (same as an unknown code).
+  'GET /integrations/feishu/setup-sessions/:userCode': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
+  'POST /integrations/feishu/setup-sessions/:userCode/approve': {
+    request: (of) => ({ params: { userCode: of.feishuSetupUserCode }, body: { appSecret: 'census-secret' } }),
+  },
+  'POST /integrations/feishu/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403

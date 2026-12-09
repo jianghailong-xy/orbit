@@ -607,6 +607,16 @@ test('the owner channel refuses a personal access token door by door and field b
           app.openMaxRunningTotal, app.openSessionsPerDayTotal, app.updatedAt.toISOString()];
       },
     },
+    // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1).
+    { route: 'POST /integrations/feishu/agent-setup', path: '/integrations/feishu/agent-setup', login: 409 },
+    { route: 'GET /integrations/feishu/setup-sessions/:userCode', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
+    {
+      route: 'POST /integrations/feishu/setup-sessions/:userCode/approve',
+      path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { appSecret: 'not-used' },
+      login: 404,
+    },
+    { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A terminal asking to be approved (docs/terminal-session-design.md): two real requests on the account's runner.
     { route: 'GET /terminals/requests', path: '/terminals/requests', login: 200 },
     {
