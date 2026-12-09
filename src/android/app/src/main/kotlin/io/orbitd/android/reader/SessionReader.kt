@@ -1017,6 +1017,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // replacement runs (the owner, 2026-11-15, coordinator-context-actions board 04, A; iOS `handingOverCapsule`).
         // A state the capsule reads, like `offTail`: the bar keeps the content it is first handed.
         val handingOver by rememberUpdatedState(CoordinatorHandoff.outgoing(snapshotDetail)?.locksComposer == true)
+        // The ⋯ and the project button read states too: handed the session as it was at first draw — none yet — the ⋯ stayed
+        // disabled until a later read happened to redraw the bar, a minute on a quiet session.
+        val menuSession by rememberUpdatedState(listed.takeUnless { state.denied })
+        val menuDetail by rememberUpdatedState(snapshotDetail)
+        val menuWritable by rememberUpdatedState(state.session?.fresh == true && data.fresh)
+        val menuProjectId by rememberUpdatedState(projectId)
         if (chat == null) PageBar.Bind(route, title = null, folds = foldsChrome, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
@@ -1028,9 +1034,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
             }
         }, actions = {
-            if (projectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
-            SessionMenu(listed.takeUnless { state.denied }, state.session?.snapshot?.detail, link, state.session?.fresh == true && data.fresh,
-                actions, open, { action = it }, { settings = true }, leave)
+            if (menuProjectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
+            SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave)
         })
         if (projectSheet && projectId != null) ProjectSessionsSheet(app, handle, projectId, route.workspaceId, data, api, open,
             close = { projectSheet = false }, onCount = { sheetCount = it }) { next ->
