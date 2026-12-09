@@ -2295,6 +2295,10 @@ struct NewSessionView: View {
             }
             await draft.prepareDraft()
         }
+        // New session again while this draft is showing (⌘N after a click elsewhere): back into the box.
+        .onChange(of: app.newSessionFocusRequests) { _, _ in
+            if focusesComposer { draft.focusRequests &+= 1 }
+        }
         // @State keeps this ConsoleModel alive while the parent AgentsModel finishes its
         // best-effort provider/runner requests. Push those later snapshots into the draft so a
         // custom provider adopts its real default even if the draft's own request failed.
