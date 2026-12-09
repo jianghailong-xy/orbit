@@ -278,8 +278,10 @@ final class TaskRunCardWiringTests: XCTestCase {
         let source = try view()
         XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path, hereSessionID: hereSessionID) {"))
         XCTAssertTrue(source.contains("ForEach(TaskRunCardLogic.blocks(state: state, hasBranch: cardSession?.branch != nil,"))
-        XCTAssertTrue(source.contains("if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }"),
+        XCTAssertTrue(source.contains("case .running:\n            if let run = TaskDetailLogic.liveRun(task) {"),
                       "Running is the page's own Now")
+        XCTAssertTrue(source.contains("if docked { webNowSection(task, run) } else { nowSection(task, run) }\n                #else\n                nowSection(task, run)"),
+                      "docked on the Mac, the web column's Now; the iPhone keeps its own")
         XCTAssertTrue(source.contains("acceptanceSection(task)\n                briefSection(task)"),
                       "the criteria text and the brief fold behind Show")
         XCTAssertTrue(source.contains("Task { _ = await tasks.rerunCheck(task.id) }"))
