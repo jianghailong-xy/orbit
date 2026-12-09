@@ -171,7 +171,7 @@ final class MacComposerHistoryTests: XCTestCase {
                    {"seq":2,"type":"assistant","turnId":"t1","payload":{"text":"done"}},
                    {"seq":3,"type":"turn_end","turnId":"t1","payload":{"subtype":"success"}}],"hasMore":false}
         """#.utf8))
-        reducer.applyInitialPage(page)
+        reducer.applyTailPage(page)
 
         let baseURL = URL(string: "https://orbit.test")!
         let tokens = InMemoryTokenStore()
