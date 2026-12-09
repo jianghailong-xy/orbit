@@ -239,7 +239,7 @@ func (d *mountDaemon) serveFuse(dev *os.File) {
 			d.mu.Unlock()
 			return
 		}
-		k := &fuseCall{op: native.Uint32(buf[4:]), unique: native.Uint64(buf[8:])}
+		k := &fuseCall{op: native.Uint32(buf[4:]), unique: native.Uint64(buf[8:]), start: time.Now()}
 		ino := native.Uint64(buf[16:])
 		p := buf[40:n]
 		switch k.op {
@@ -283,6 +283,7 @@ func (d *mountDaemon) kernelCall(dev io.Writer, k *fuseCall, ino uint64, p []byt
 	defer d.mu.Unlock()
 	b, e := handle(k, ino, p)
 	err := kernelReply(dev, k.unique, b, e)
+	d.stats.called(k)
 	for _, id := range k.mutations {
 		d.retire(id)
 	}
