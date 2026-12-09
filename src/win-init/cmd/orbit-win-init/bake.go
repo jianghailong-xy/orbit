@@ -254,8 +254,9 @@ func (b *baker) capture(ctx context.Context) error {
 	b.img.CapturedAt = time.Now().UTC().Format(time.RFC3339)
 	b.log.Printf("captured in %s with %d bytes free on C:; converting the disk", time.Since(start).Round(time.Millisecond), b.img.BakedFreeBytes)
 	m.stop()
-	if err := b.r.run("qemu-img", []string{qemuImgBin, "convert", "-c", "-O", "qcow2", "-o", "cluster_size=65536", p.overlay(), p.baseDisk()},
-		p.log("qemu-img"), convertLimit); err != nil {
+	// Out-of-order writes let the 8 requests compress in parallel; W1b's in-order convert took 36 minutes.
+	if err := b.r.run("qemu-img", []string{qemuImgBin, "convert", "-m", "8", "-W", "-c", "-O", "qcow2",
+		"-o", "compression_type=zstd,cluster_size=65536", p.overlay(), p.baseDisk()}, p.log("qemu-img"), convertLimit); err != nil {
 		return err
 	}
 	if err := copyFile(p.vars(), p.baseVars()); err != nil {
