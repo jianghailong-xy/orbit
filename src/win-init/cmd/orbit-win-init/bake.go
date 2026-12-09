@@ -82,6 +82,12 @@ func bakeMain(args []string) int {
 		return 2
 	}
 	syscall.Umask(0o022) // the image build and the Pod's user read base/
+	// The baker's /tmp is a link to /scratch/run (the Dockerfile), and the Pod's /scratch starts empty: passt mounts
+	// its sandbox's empty tmpfs on /tmp, and exits without the directory, leaving the guest with no network.
+	if err := os.MkdirAll("/scratch/run", 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	b := &baker{img: image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB},
@@ -316,6 +322,13 @@ func (b *baker) waitAgent(ctx context.Context, m *machine, limit time.Duration) 
 	}
 	if hello.Proto != wire.Proto || hello.Profile != b.img.Profile {
 		return hello, fmt.Errorf("the agent speaks protocol %d for profile %q, not %d for %q", hello.Proto, hello.Profile, wire.Proto, b.img.Profile)
+	}
+	// Without passt the guest has no network: the provisioning's downloads and activation would fail, and a capture
+	// would hold a NIC with no backend.
+	select {
+	case <-m.passt.exited():
+		return hello, fmt.Errorf("%s before the agent answered; see %s", m.passt.describe(), b.p.log("passt"))
+	default:
 	}
 	return hello, nil
 }

@@ -140,6 +140,19 @@ func TestBake(t *testing.T) {
 func TestBakeRefusals(t *testing.T) {
 	h := newBakeHarness(t, "win2025-dev", 170)
 	ctx := bakeContext(t)
+	// Without passt the guest has no network, and the install stops before provisioning.
+	if err := os.WriteFile(filepath.Join(h.work, "passt-exits"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.install(ctx); err == nil || !strings.Contains(err.Error(), "passt exited with code 1 before") {
+		t.Fatalf("an install without passt: %v", err)
+	}
+	if strings.Contains(h.out.String(), "provisioning") {
+		t.Error("an install without passt provisioned")
+	}
+	if err := os.Remove(filepath.Join(h.work, "passt-exits")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(h.root, "provision-fails"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

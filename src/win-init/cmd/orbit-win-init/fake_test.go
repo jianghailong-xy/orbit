@@ -63,13 +63,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeHelper listens where passt or swtpm would, and waits to be stopped.
+// fakeHelper listens where passt or swtpm would, and waits to be stopped. A passt-exits file in the scratch directory
+// makes passt exit once it listens, leaving its socket, as a passt that cannot sandbox itself does.
 func fakeHelper(args []string) int {
 	var path string
+	passt := false
 	for i, a := range args {
 		switch {
 		case a == "--socket" && i+1 < len(args):
-			path = args[i+1]
+			path, passt = args[i+1], true
 		case a == "--ctrl" && i+1 < len(args):
 			path = option(args[i+1], "path")
 		}
@@ -77,6 +79,10 @@ func fakeHelper(args []string) int {
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		return 1
+	}
+	if passt && exists(filepath.Join(filepath.Dir(filepath.Dir(path)), "passt-exits")) {
+		os.Stderr.WriteString("Failed to sandbox process, exiting\n")
+		os.Exit(1)
 	}
 	defer l.Close()
 	for {
