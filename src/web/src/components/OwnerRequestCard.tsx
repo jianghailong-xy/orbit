@@ -387,6 +387,14 @@ const emptyDraft = (spec: { name: string } | null): SecretDraft =>
 
 /** The server's note on a key that was not delivered only because another key of its request failed. */
 const SIBLING_NOT_DELIVERED = 'Not delivered: another key of this request did not reach the runner.';
+/** A multi-key request whose delivery failed: which key did not reach the runner, and that none was delivered. */
+function keysDidNotReach(grant: OwnerRequestSecretGrant, runner: string, keys: OwnerRequestSecretKey[]): string {
+  return `${grant.failedKey ?? 'A key'} did not reach ${runner}, so ${keys.length === 2 ? 'neither key was' : 'none of the keys were'} delivered`;
+}
+/** The runner's reason, when it gave one (a sibling's own note says only that another key failed). */
+function keysFailureNote(grant: OwnerRequestSecretGrant): string {
+  return grant.removalNote && grant.removalNote !== SIBLING_NOT_DELIVERED ? `${grant.removalNote} ` : '';
+}
 
 /** One key's part of a multi-key Provide, by the key's name as the agent filed it. */
 type SecretKeyBody = { name: string; value?: string; saveAs?: string; savedSecretId?: string };
@@ -773,6 +781,13 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {request.kind === 'SECRET' && request.secretSpec ? (
           delivering ? (
             <SecretOnItsWay grant={grant!} runner={runner} expiresAt={request.expiresAt} now={now} />
+          ) : removing && keys && grant!.endReason === 'DELIVERY_FAILED' ? (
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            <Alert
+              type="error"
+              title={keysDidNotReach(grant!, runner, keys)}
+              description={`${keysFailureNote(grant!)}You can enter ${keys.length === 2 ? 'both' : 'them all'} again once ${runner} confirms the one it received is gone.`}
+            />
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
@@ -822,8 +837,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {failed && keys ? (
           <Alert
             type="error"
-            title={`${grant.failedKey ?? 'A key'} did not reach ${runner}, so ${keys.length === 2 ? 'neither key was' : 'none of the keys were'} delivered`}
-            description={`${grant.removalNote && grant.removalNote !== SIBLING_NOT_DELIVERED ? `${grant.removalNote} ` : ''}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
+            title={keysDidNotReach(grant, runner, keys)}
+            description={`${keysFailureNote(grant)}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
           />
         ) : failed ? (
           <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />

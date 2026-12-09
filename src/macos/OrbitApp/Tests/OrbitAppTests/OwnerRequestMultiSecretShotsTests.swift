@@ -66,6 +66,9 @@ final class OwnerRequestMultiSecretShotsTests: XCTestCase {
                                                                                   keyDrafts: [typed, saved]))),
             ("5 · on its way to an offline runner", AnyView(OwnerRequestCard(model: model, request: Self.request(
                 grant: Self.grant(.pendingDelivery, online: false))))),
+            ("6a · one key failed, the other being removed", AnyView(OwnerRequestCard(model: model, request: Self.request(
+                grant: Self.grant(.removing, endReason: "DELIVERY_FAILED", note: "The runner could not hold the key.",
+                                  failedKey: "R2_SECRET_ACCESS_KEY"))))),
             ("6 · one key failed: neither delivered", AnyView(OwnerRequestCard(model: model, request: Self.request(
                 grant: Self.grant(.removed, endReason: "DELIVERY_FAILED", note: "The runner could not hold the key.",
                                   failedKey: "R2_SECRET_ACCESS_KEY"))))),

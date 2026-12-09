@@ -308,6 +308,8 @@ final class OwnerRequestsTests: XCTestCase {
         XCTAssertEqual(OwnerRequests.keysDeliveryFailed(failed.failedKey, runner: "HPC", count: 2),
                        "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered")
         XCTAssertEqual(OwnerRequests.keysDeliveryFailedDetail(failed, count: 2), "The runner could not hold the key. Enter both again.")
+        XCTAssertEqual(OwnerRequests.keysDeliveryFailedWhileRemoving(failed, runner: "HPC", count: 2),
+                       "The runner could not hold the key. You can enter both again once HPC confirms the one it received is gone.")
         let done = keyPair(state: .done, grant: OwnerRequestSecretGrant(state: .active, expiresAt: "2026-11-14T10:55:00Z", keyCount: 2))
         XCTAssertEqual(OwnerRequests.outcomeLine(done, runner: "HPC"), "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY")
         XCTAssertTrue(OwnerRequests.grantLine(done.secretGrant!, runner: "HPC", now: now)!.hasPrefix("Keys are in · expires"))

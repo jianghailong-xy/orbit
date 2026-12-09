@@ -156,10 +156,18 @@ public enum OwnerRequests {
     static let siblingNotDelivered = "Not delivered: another key of this request did not reach the runner."
     /// The line under that: the failed key's own reason, then what to do.
     public static func keysDeliveryFailedDetail(_ grant: OwnerRequestSecretGrant, count: Int) -> String {
-        let again = "Enter \(count == 2 ? "both" : "them all") again."
+        failureNote(grant) + "Enter \(count == 2 ? "both" : "them all") again."
+    }
+    /// The same line while the runner still drops the key it did receive (REMOVING): the keys can be entered again once
+    /// it confirms.
+    public static func keysDeliveryFailedWhileRemoving(_ grant: OwnerRequestSecretGrant, runner: String, count: Int) -> String {
+        failureNote(grant) + "You can enter \(count == 2 ? "both" : "them all") again once \(runner) confirms the one it received is gone."
+    }
+    /// The runner's reason and a space, when it gave one (a sibling's own note says only that another key failed).
+    private static func failureNote(_ grant: OwnerRequestSecretGrant) -> String {
         guard let note = grant.removalNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty,
-              note != siblingNotDelivered else { return again }
-        return "\(note) \(again)"
+              note != siblingNotDelivered else { return "" }
+        return "\(note) "
     }
 
     /// A multi-key Provide's body, by the names the agent filed the keys under, or nil until every key is filled.

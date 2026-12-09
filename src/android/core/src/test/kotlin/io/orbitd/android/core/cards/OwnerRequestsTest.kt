@@ -53,6 +53,8 @@ class OwnerRequestsTest {
         assertEquals("2 keys are on their way to HPC.", OwnerRequests.keysOnItsWay(2, "HPC"))
         assertEquals("R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered", OwnerRequests.keysDidNotReach(pair.secretGrant!!.failedKey, "HPC", 2))
         assertEquals("The runner could not hold the key. Enter both again.", OwnerRequests.keysFailedDetail(pair.secretGrant!!, 2))
+        assertEquals("The runner could not hold the key. You can enter both again once HPC confirms the one it received is gone.",
+            OwnerRequests.keysFailedWhileRemoving(pair.secretGrant!!, "HPC", 2))
         assertEquals("Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY", OwnerRequests.outcomeLine(pair.copy(state = "DONE"), "HPC"))
         assertEquals("Delivered to HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and at ~/r2/ca.pem",
             OwnerRequests.keysDelivered(keys + OwnerRequestSecretKey("CA", filePath = "~/r2/ca.pem"), "HPC"))
