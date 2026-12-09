@@ -435,7 +435,7 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 		}
 		walked := 0
 		began := s.clk.now()
-		s.viewMu.RLock()
+		s.viewRLock()
 		for len(queue) > 0 && size < replyChunkBytes && s.clk.now().Sub(began) < groupTime {
 			comps := queue[0]
 			queue = queue[1:]
@@ -494,7 +494,7 @@ func (s *Server) opListdir(ctx context.Context, epoch uint64, m *Message) {
 	if s.waitRoom(ctx, epoch) != nil {
 		return
 	}
-	s.viewMu.RLock()
+	s.viewRLock()
 	defer s.viewMu.RUnlock()
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e != OK {
@@ -651,6 +651,7 @@ func (s *Server) refreshAll(keys []string, flags map[string]int) []string {
 			if held != nil {
 				s.refresh(held, pkey, comps, flags[key], b, &budget)
 			}
+			s.yieldView(b)
 		}
 		if held != nil {
 			held.close()
@@ -1026,8 +1027,22 @@ func (s *Server) settleDueNow() (next time.Time) {
 		}
 		s.mu.Unlock()
 		b.add(s.itemOf(comps, v, changed))
+		s.yieldView(b)
 	}
 	b.flush()
 	s.viewMu.Unlock()
 	return next
+}
+
+// yieldView lets requests waiting for the view in between two paths of one of the change loop's
+// exclusive holds (fuse-optimization plan A4e): a settle pass or a refresh chunk otherwise holds a
+// mutation for as many paths as it has. What was looked at so far is queued first, so each path's
+// CHANGE still precedes anything a request answers after it.
+func (s *Server) yieldView(b *batch) {
+	if s.viewWaiting.Load() == 0 {
+		return
+	}
+	b.flush()
+	s.viewMu.Unlock()
+	s.viewMu.Lock()
 }

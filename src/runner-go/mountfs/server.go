@@ -168,6 +168,9 @@ type Server struct {
 	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
 	intakeMu sync.Mutex   // finish admitting an old frame before installing its replacement stream
 	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
+	// viewWaiting counts requests waiting for viewMu's read side; the change loop's exclusive holds
+	// let them in between two paths (yieldView) rather than at the end of a chunk.
+	viewWaiting atomic.Int32
 	listMu   sync.Mutex   // one listing is put together at a time
 
 	walkAt time.Time // the change loop's own: when its walk debt is paid
@@ -991,14 +994,15 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 	case OpBulkread:
 		s.opBulkread(ctx, m, func(body *ReplyBody, more bool) { s.reply(epoch, m, body, more) })
 	case OpRead:
-		body := s.perform(ctx, m, nil)
+		buf := readBufs.Get().(*[MaxReadSize]byte)
+		body := s.opRead(m.Body.(*RequestBody), buf[:])
 		s.lim.unread(int(m.Body.(*RequestBody).Size) - len(body.Data))
-		s.reply(epoch, m, body, false)
+		s.reply(epoch, m, body, false) // encodes a copy: buf is free after it
+		readBufs.Put(buf)
 	case OpFsync, OpFsyncdir, OpStatfs:
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 	default: // LOOKUP, GETATTR, READLINK, OPEN: an answer the daemon keeps, so under the view
-		s.viewMu.RLock()
-		locked = time.Since(started)
+		locked = s.viewRLock()
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 		s.viewMu.RUnlock()
 	}
@@ -1044,12 +1048,19 @@ func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time)
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:
-		t := time.Now()
-		s.viewMu.RLock()
-		locked = time.Since(t)
+		locked = s.viewRLock()
 		finish(s.perform(ctx, m, computed))
 		s.viewMu.RUnlock()
 	}
+}
+
+// viewRLock takes the view's read side for a request and returns how long that waited.
+func (s *Server) viewRLock() time.Duration {
+	t := time.Now()
+	s.viewWaiting.Add(1)
+	s.viewMu.RLock()
+	s.viewWaiting.Add(-1)
+	return time.Since(t)
 }
 
 // sendMode tells the daemon when the gate's answer has changed (§6.7.4), or in any case.

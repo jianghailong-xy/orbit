@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -221,7 +222,7 @@ func (s *Server) perform(ctx context.Context, m *Message, computed [][]string) *
 	case OpOpen:
 		return s.opOpen(b, computed)
 	case OpRead:
-		return s.opRead(b)
+		return s.opRead(b, nil)
 	case OpWrite:
 		return s.opWrite(b, computed)
 	case OpCreate:
@@ -352,7 +353,12 @@ func (s *Server) truncate(t *target, v view, size uint64) (objStat, Errno) {
 	return t.d.fstat(f)
 }
 
-func (s *Server) opRead(b *RequestBody) *ReplyBody {
+// readBufs holds READ's buffers (fuse-optimization plan A4d): each is garbage once its reply is
+// encoded, and a fresh 1 MiB per READ is what a sequential read otherwise allocates.
+var readBufs = sync.Pool{New: func() any { return new([MaxReadSize]byte) }}
+
+// opRead reads into buf when it is given and large enough; the reply's data is then buf's.
+func (s *Server) opRead(b *RequestBody, buf []byte) *ReplyBody {
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e == ESTALE {
 		return s.stale(v)
@@ -364,7 +370,7 @@ func (s *Server) opRead(b *RequestBody) *ReplyBody {
 	if e := notFile(v); e != OK {
 		return fail(e)
 	}
-	data, gen, e := s.readFile(t.d, t.name, v.st, int64(b.Offset), int(b.Size))
+	data, gen, e := s.readFile(t.d, t.name, v.st, int64(b.Offset), int(b.Size), buf)
 	if e != OK {
 		return fail(e)
 	}
@@ -374,7 +380,7 @@ func (s *Server) opRead(b *RequestBody) *ReplyBody {
 // readFile reads part of a regular file and says under which generation: the one after the read,
 // marked settled only when it was the same before the read and is settled by §6.3.3's rule, so
 // the daemon keeps no bytes that a write during the read could have changed.
-func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int) ([]byte, Generation, Errno) {
+func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int, buf []byte) ([]byte, Generation, Errno) {
 	f, e := d.openFile(name, st, false, false)
 	if e != OK {
 		return nil, Generation{}, e
@@ -384,7 +390,11 @@ func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int) 
 	if e != OK {
 		return nil, Generation{}, e
 	}
-	buf := make([]byte, size)
+	if cap(buf) >= size {
+		buf = buf[:size]
+	} else {
+		buf = make([]byte, size)
+	}
 	n, err := f.ReadAt(buf, off)
 	if err != nil && err != io.EOF {
 		return nil, Generation{}, errnoOf(err)
@@ -964,7 +974,7 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 			if waited && s.lim.read(ctx, int(v.st.size)) != nil {
 				return
 			}
-			data, gen, e := s.readFile(d, want.Name, v.st, 0, int(v.st.size))
+			data, gen, e := s.readFile(d, want.Name, v.st, 0, int(v.st.size), nil)
 			switch {
 			case e != OK || !sameGen(gen, want.Gen):
 				res.Outcome = BulkChanged
