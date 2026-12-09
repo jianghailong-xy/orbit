@@ -10,7 +10,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { API, S, WT, call, heartbeat, iso, services } from '../permission-mode-actual-stack/lib.mjs';
+import { API, MODEL_CATALOG, S, WT, call, iso, services } from '../permission-mode-actual-stack/lib.mjs';
 
 const dist = resolve(process.argv[2] ?? 'dist');
 const out = resolve(process.argv[3] ?? 'shots');
@@ -38,11 +38,17 @@ const ownerUuid = toUuid(boot.user.id);
 const enroll = await call('POST', '/runners/enrollment-tokens', owner, { label: 'HPC' });
 const reg = await call('POST', '/runner/register', undefined, { enrollmentToken: enroll.token, name: 'HPC', hostname: 'hpc-host', version, maxConcurrent: 4 });
 const runner = { name: 'HPC', runnerId: reg.runnerId, leaseOwner: randomUUID(), runsAsRoot: false, version };
-const beat = () => heartbeat(api, runner);
+// lib.mjs's heartbeat, with the capabilities header a runner holding secrets sends (X-Orbit-Runner-Capabilities).
+const beat = () => api.heartbeat(
+  { id: runner.runnerId, version: runner.version, lastHeartbeatAt: null },
+  { status: 'ONLINE', idleCapacity: 4, version: runner.version, runsAsRoot: false, leaseOwner: runner.leaseOwner, draining: false,
+    engines: [{ engine: 'claude', installed: true, version: '2.1.325 (Claude Code)', auth: 'yes', accounts: [{ id: 'default', home: '/root/.claude', auth: 'yes' }] }],
+    modelCatalog: MODEL_CATALOG },
+  OWNER_SECRET_CAPABILITY, 'claude', 'linux', undefined, undefined, {},
+);
 await beat();
-// The runner's capabilities header (X-Orbit-Runner-Capabilities) is read on the link's register/heartbeat, which this
-// stack does not carry, so the snapshot a runner with owner-secret/v1 reports is written as that path writes it.
-await prisma.runner.update({ where: { id: runner.runnerId }, data: { capabilities: [OWNER_SECRET_CAPABILITY], capabilitiesReportedAt: new Date() } });
+const { capabilities } = await prisma.runner.findUniqueOrThrow({ where: { id: runner.runnerId }, select: { capabilities: true } });
+if (!capabilities.includes(OWNER_SECRET_CAPABILITY)) throw new Error(`HPC's heartbeat left capabilities ${JSON.stringify(capabilities)}`);
 const publicRunner = (await call('GET', '/runners', owner)).find((r) => r.name === 'HPC');
 const ws = await call('POST', '/workspaces', owner, {
   name: 'orbit', description: 'Multi-key secret stack (no engine runs here)', runnerId: publicRunner.id,
