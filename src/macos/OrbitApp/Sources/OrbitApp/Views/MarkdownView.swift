@@ -1014,7 +1014,6 @@ private struct MarkdownFileLinkView: View {
             if let folder {
                 AttachmentFolderCard(folder: folder, linkText: ref.label)
             } else if let image {
-                #if os(iOS)
                 card
                     .imageTap({ openImage(image) }, sourceID: previewKey, ns: sessionPreview?.ns ?? previewNS)
                     .accessibilityElement(children: .ignore)
@@ -1022,12 +1021,6 @@ private struct MarkdownFileLinkView: View {
                     .accessibilityHint("Preview image")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { openImage(image) }
-                #else
-                Button { fetch() } label: { card }
-                    .buttonStyle(.plain)
-                    .disabled(fetching)
-                    .accessibilityLabel(label)
-                #endif
             } else if canFetch {
                 Button { fetch() } label: { card }
                     .buttonStyle(.plain)
@@ -1211,23 +1204,16 @@ private struct MarkdownFileLinkView: View {
             }
             // An old link may have lost its filename. Decode the bytes before choosing a reader:
             // a screenshot must open as an image even when its label only says "View screenshot".
-            var handoffName = fileName
             if let image = PlatformImage(data: data) {
                 localImage = image
                 if let id { store.seed(id, data: data) }
-                #if os(iOS)
                 openImage(image)
                 return
-                #else
-                if !ref.isImage {
-                    handoffName = AttachmentLink.suggestedFileName(id: id ?? "image", data: data)
-                }
-                #endif
             }
             if let preview = TextFilePreview(data: data, fileName: fileName) {
                 previewData = data
                 textPreview = preview
-            } else if !FileHandoff.deliver(data, named: handoffName, app: app) {
+            } else if !FileHandoff.deliver(data, named: fileName, app: app) {
                 app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
             }
         }
