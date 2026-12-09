@@ -1411,6 +1411,9 @@ export class QueueService {
       // A scheduled task's run (docs/scheduled-tasks-design.md §7.1): the runner spawns it with ORBIT_SCHEDULE_RUN=1,
       // which is what lists schedule_run_report in its `orbit mcp`. Absent for every other session.
       ...(session.scheduleRunId ? { scheduleRun: true } : {}),
+      // Isolated Agent-First Landing sessions (§6.1, §6.4, §9.2): the runner injects ORBIT_SESSION_ROLE, strips
+      // GitHub write credentials, enforces strict MCP allowlists, and runs post-turn CHECK_MUTATED_TREE.
+      ...(session.openedBy === 'POLICY_GATE' || session.openedBy === 'LANDING_VERIFIER' ? { openedBy: session.openedBy } : {}),
       // Lets `orbit mcp` shrink its wait budget with depth, so a nested session_create(wait)
       // cannot outlast the one waiting on it.
       spawnDepth: session.spawnDepth,

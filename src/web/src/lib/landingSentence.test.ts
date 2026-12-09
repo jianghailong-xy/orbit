@@ -65,4 +65,67 @@ describe('landingSentence', () => {
     expect(stepsLabel(steps(4), { generation: 2, title: 'Generation 2', kind: 'LAND_TASK' }, true)).toBe('Generation 2 · 4 steps');
     expect(stepsLabel(steps(2), { generation: 1, title: 'Merge to main · 1', kind: 'LAND_PROMOTION' }, true)).toBe('Merge to main · 1 · 2 steps');
   });
+
+  it('does not count Agent-First candidate sub-job sections as retries and handles AWAITING_OWNER / LANDED states', () => {
+    const candidateView = {
+      subject: 'CANDIDATE',
+      currentAttempt: { targetRef: 'refs/heads/main' },
+      candidate: { state: 'LANDED', upstreamRef: 'refs/heads/main', landedSha: 'a1b2c3d4e5f60000000000000000000000000000' },
+      timeline: {
+        sections: [
+          {
+            title: 'Prepare candidate · 1', jobId: 'j-prep', kind: 'PREPARE_CANDIDATE', generation: 1, state: 'READY',
+            entries: [{ id: 'e1', kind: 'RESULT', at: '2026-12-09T01:00:00.000Z', claim: 1, round: 1, check: null, phase: 'VERIFY',
+              step: null, actor: null, reason: null, data: { state: 'READY' }, text: 'Ready to merge into main' }],
+          },
+          {
+            title: 'Verification step · 1', jobId: 'j-sh1', kind: 'LANDING_STEP_SHELL', generation: 1, state: 'READY',
+            entries: [{ id: 'e2', kind: 'RESULT', at: '2026-12-09T01:01:00.000Z', claim: 1, round: 1, check: null, phase: 'CHECK',
+              step: null, actor: null, reason: null, data: { state: 'READY' }, text: 'Ready to merge into main' }],
+          },
+          {
+            title: 'Verification step · 2', jobId: 'j-sh2', kind: 'LANDING_STEP_SHELL', generation: 2, state: 'READY',
+            entries: [{ id: 'e3', kind: 'RESULT', at: '2026-12-09T01:02:00.000Z', claim: 1, round: 1, check: null, phase: 'CHECK',
+              step: null, actor: null, reason: null, data: { state: 'READY' }, text: 'Ready to merge into main' }],
+          },
+          {
+            title: 'Land to main · 1', jobId: 'j-land', kind: 'LAND_CANDIDATE', generation: 1, state: 'LANDED',
+            entries: [{ id: 'e4', kind: 'RESULT', at: '2026-12-09T01:03:00.000Z', claim: 1, round: 1, check: null, phase: 'VERIFY',
+              step: null, actor: null, reason: null, data: { state: 'LANDED', landedSha: 'a1b2c3d4e5f6' }, text: 'Landed on main · a1b2c3d' }],
+          },
+        ],
+        facts: [],
+        truncated: false,
+      },
+    } as unknown as SessionLandingView;
+
+    const landed = landingSentence(sentenceFacts({
+      kind: settledSentenceKind('LANDED', 'LANDED'),
+      task: 'Land into main · #1',
+      landing: candidateView,
+    }));
+    expect(sentenceText(landed)).toBe('Landed Land into main · #1 on main · a1b2c3d.');
+    expect(sentenceText(landed)).not.toContain('on try');
+
+    // Transitioning to LANDED before project_landing.settledAs is populated still reads LANDED, never Stopped landing.
+    expect(settledSentenceKind(null, 'LANDED')).toBe('LANDED');
+
+    // AWAITING_OWNER never falls through to STOPPED or Did not land.
+    expect(settledSentenceKind(null, 'AWAITING_OWNER')).toBe('AWAITING_OWNER');
+    expect(settledSentenceKind('AWAITING_OWNER')).toBe('AWAITING_OWNER');
+    const awaiting = landingSentence(sentenceFacts({
+      kind: settledSentenceKind(null, 'AWAITING_OWNER'),
+      task: 'Land into main · #1',
+      landing: { ...candidateView, candidate: { state: 'AWAITING_OWNER', upstreamRef: 'refs/heads/main', landedSha: null } } as unknown as SessionLandingView,
+    }));
+    expect(sentenceText(awaiting)).toContain('Ready to land Land into main · #1 on main');
+    expect(sentenceText(awaiting)).toContain('awaiting your approval');
+    expect(sentenceText(awaiting)).not.toContain('Stopped landing');
+    expect(sentenceText(awaiting)).not.toContain('Did not land');
+
+    // Active candidate states before settlement stay RUNNING, never STOPPED.
+    for (const activeState of ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING', 'LANDING', 'PULL_REQUEST']) {
+      expect(settledSentenceKind(null, activeState)).toBe('RUNNING');
+    }
+  });
 });

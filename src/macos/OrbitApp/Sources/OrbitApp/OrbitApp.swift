@@ -138,7 +138,9 @@ struct OrbitApp: App {
         // Isolate the label view so `OrbitApp.body` does not track `menuSummary` or `menuBarBadge`,
         // avoiding full root-scene invalidations and NSStatusItem replicant updates when menu items change.
         MenuBarExtra {
-            MenuBarContent().environment(model)
+            MenuBarContent()
+                .environment(model)
+                .preferredColorScheme(model.preferredColorScheme)
         } label: {
             MenuBarBadgeLabel(model: model)
         }
@@ -152,6 +154,7 @@ private struct MenuBarBadgeLabel: View {
     var body: some View {
         if let badge = model.menuBarBadge {
             Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
+                .labelStyle(.titleAndIcon)
         } else {
             Image(nsImage: MenuBarIcon.image)
         }

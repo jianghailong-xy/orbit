@@ -1,48 +1,59 @@
 import AppKit
 
-/// The menu-bar item's glyph: an agent head (rounded square, two eyes cut out) whose antenna ends in
-/// a four-point sparkle. Design: docs/mocks/macos-menubar-icon/03-board.html, candidate 10.
+/// The menu-bar item's glyph: a multi-agent orbital mark — two orbiting agent satellites along an
+/// open circular track around a central control-plane core.
 ///
 /// Drawn in code rather than loaded from an asset: the macOS app ships no compiled asset catalog
-/// (see `VectorMark`). The drawing handler re-runs at each backing scale, so it stays sharp on 1x and
-/// Retina screens, and `isTemplate` lets the menu bar tint it for light and dark bars.
+/// (see `VectorMark`). The drawing handler re-runs at each backing scale, so it stays sharp on 1x
+/// and Retina screens, and `isTemplate` lets the menu bar tint it for light and dark bars.
 enum MenuBarIcon {
     static let image: NSImage = {
-        // 17 pt matches the neighbouring menu-bar marks (Claude 16 pt, ChatGPT 17 pt of ink).
-        let side: CGFloat = 17
+        // 18 pt canvas (~15.7 pt optical diameter) matches neighbouring macOS menu-bar marks.
+        let side: CGFloat = 18
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
-            // Artwork is laid out in a 64-unit box, y down, as on the board.
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            // Artwork is laid out in a 64-unit box, y down.
             let s = side / 64
-            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
-                NSRect(x: x * s, y: y * s, width: w * s, height: h * s)
+            let center = CGPoint(x: 32 * s, y: 32 * s)
+            let orbitRadius = 25.5 * s
+            let strokeWidth = 4.8 * s
+
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(strokeWidth)
+            ctx.setLineCap(.round)
+
+            // Two symmetric orbital arcs broken cleanly around the two satellites (-42° and 138°).
+            // In flipped (y-down) coordinates, `clockwise: false` sweeps toward increasing angles.
+            func deg(_ d: CGFloat) -> CGFloat { d * .pi / 180 }
+
+            ctx.beginPath()
+            ctx.addArc(center: center, radius: orbitRadius,
+                       startAngle: deg(-10), endAngle: deg(108), clockwise: false)
+            ctx.strokePath()
+
+            ctx.beginPath()
+            ctx.addArc(center: center, radius: orbitRadius,
+                       startAngle: deg(170), endAngle: deg(288), clockwise: false)
+            ctx.strokePath()
+
+            // Central control-plane core.
+            func fillCircle(cx: CGFloat, cy: CGFloat, r: CGFloat) {
+                ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
             }
-            NSColor.black.setFill()
+            fillCircle(cx: center.x, cy: center.y, r: 8.8 * s)
 
-            // Head with the eyes knocked out (even-odd: the inner rounded rects become holes).
-            let head = NSBezierPath(roundedRect: r(5, 20, 54, 43), xRadius: 15 * s, yRadius: 15 * s)
-            head.append(NSBezierPath(roundedRect: r(17.5, 31, 10, 17), xRadius: 5 * s, yRadius: 5 * s))
-            head.append(NSBezierPath(roundedRect: r(36.5, 31, 10, 17), xRadius: 5 * s, yRadius: 5 * s))
-            head.windingRule = .evenOdd
-            head.fill()
+            // Two orbiting agent satellites on opposite sides of the track.
+            let sat1Angle = deg(-42)
+            fillCircle(cx: center.x + orbitRadius * cos(sat1Angle),
+                       cy: center.y + orbitRadius * sin(sat1Angle),
+                       r: 6.4 * s)
 
-            // Antenna stem.
-            NSBezierPath(rect: r(29.8, 13, 4.4, 8)).fill()
+            let sat2Angle = deg(138)
+            fillCircle(cx: center.x + orbitRadius * cos(sat2Angle),
+                       cy: center.y + orbitRadius * sin(sat2Angle),
+                       r: 5.4 * s)
 
-            // Sparkle at the tip: four quadratic curves bowing toward the centre, as cubics.
-            let cx: CGFloat = 32, cy: CGFloat = 9.5, R: CGFloat = 9.5, k: CGFloat = 1.6
-            func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x * s, y: y * s) }
-            let tips = [p(cx, cy - R), p(cx + R, cy), p(cx, cy + R), p(cx - R, cy)]
-            let controls = [p(cx + k, cy - k), p(cx + k, cy + k), p(cx - k, cy + k), p(cx - k, cy - k)]
-            let spark = NSBezierPath()
-            spark.move(to: tips[0])
-            for i in 0..<4 {
-                let a = tips[i], q = controls[i], b = tips[(i + 1) % 4]
-                spark.curve(to: b,
-                            controlPoint1: NSPoint(x: a.x + 2 / 3 * (q.x - a.x), y: a.y + 2 / 3 * (q.y - a.y)),
-                            controlPoint2: NSPoint(x: b.x + 2 / 3 * (q.x - b.x), y: b.y + 2 / 3 * (q.y - b.y)))
-            }
-            spark.close()
-            spark.fill()
             return true
         }
         image.isTemplate = true

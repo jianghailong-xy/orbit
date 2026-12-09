@@ -696,6 +696,14 @@ describe('the timeline’s ✓ reads the line’s fields, not its sentence', () 
     // A merge to main that answers READY handed the candidate back to be checked again (M-T12, J-T13).
     expect(landingEntryOk(result('READY', 'Ready to merge into main'), 'LAND_PROMOTION')).toBe(false);
     expect(landingEntryOk(result('READY', 'Ready to merge into main'), 'LAND_TASK')).toBe(false);
+    expect(landingEntryOk(result('READY', 'Ready to merge into main'), 'LAND_CANDIDATE')).toBe(false);
+    // Agent-First Landing prepare and shell verification stages end READY/PASSED on success.
+    expect(landingEntryOk(result('READY', 'Ready to merge into main'), 'PREPARE_CANDIDATE')).toBe(true);
+    expect(landingEntryOk(result('READY', 'Ready to merge into main'), 'LANDING_STEP_SHELL')).toBe(true);
+    expect(landingEntryOk(result('PASSED', 'Step passed'), 'LANDING_STEP_SHELL')).toBe(true);
+    expect(landingEntryOk(result('CHECK_FAILED', 'Check failed · nothing was pushed'), 'LANDING_STEP_SHELL')).toBe(false);
+    expect(landingEntryOk(result('CONFLICT', 'Could not merge · conflict'), 'PREPARE_CANDIDATE')).toBe(false);
+    expect(landingEntryOk(result('LANDED', 'Landed on main · 8ed0ea7'), 'LAND_CANDIDATE')).toBe(true);
     // The merge check's other answers keep their marks.
     expect(landingEntryOk(result('ALREADY_LANDED', 'Already on main · 8ed0ea7'), 'CHECK_PROMOTION')).toBe(true);
     expect(landingEntryOk(result('CHECK_FAILED', 'Check failed · nothing was pushed'), 'CHECK_PROMOTION')).toBe(false);
