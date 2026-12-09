@@ -5156,6 +5156,11 @@ final class AppModel {
         baseURL?.appendingPathComponent("sessions").appendingPathComponent(PublicID.toPublic(sessionID))
     }
 
+    /// The deployment's Help center (`/help`), opened from the account menu.
+    var helpCenterWebURL: URL? {
+        baseURL?.appendingPathComponent("help")
+    }
+
     /// Put `node` on screen in the Agents section — the one transition every Agents entry point
     /// lands on, which is why each of them is now a single line naming the page it opens.
     ///

@@ -108,7 +108,7 @@ struct OrbitApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(!model.signedIn)
                 // The sidebar has no Following row (docs/mocks/macos-sidebar, 01): its watches are opened from
-                // the cards and links that name them, from the account menu, and from here.
+                // the cards and links that name them, and from here.
                 Button(AppSection.following.title) { model.selectedSection = .following }
                     .disabled(!model.signedIn)
                 Divider()

@@ -1398,34 +1398,145 @@ extension SectionSidebar {
 }
 #endif
 
-/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: a monogram avatar plus the
-/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the account menu,
-/// which holds the places the rail has no row for: Settings (also ⌘,), Admin, Following.
+/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
+/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
+/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
+/// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
+/// Help center, Settings, Admin (role-gated), and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let isAdmin: Bool
     var collapsed: Bool = false
     @State private var hovering = false
+    @State private var addingRunner = false
 
     var body: some View {
         let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
-            OrbitMenu(side: .top, align: .leading, minWidth: 240) {
-                OrbitMenuSection(model.user?.email) {
-                    OrbitMenuAction(AppSection.settings.title, systemImage: "gearshape") {
-                        model.selectedSection = .settings
+            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
+                let profile = AccountMenuLogic.profile(user: model.user)
+                let theme = AccountMenuLogic.currentTheme(model.user?.preferences)
+                let runnerRows = model.agents?.runnerRows ?? []
+                let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
+                let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+                let machines = AccountMenuLogic.machines(
+                    runners: runners,
+                    managedRunnerID: managedID,
+                    managedStatus: model.managedRunner?.status
+                )
+
+                OrbitMenuSection {
+                    OrbitMenuAction(
+                        profile.title,
+                        id: "profile",
+                        boldTitle: true,
+                        subtitle: profile.subtitle,
+                        subtitleTone: .secondary,
+                        icon: .avatar(photo: model.avatarImage, name: profile.title),
+                        minHeight: 64
+                    ) {
+                        model.openSettings(page: .profile)
                     }
+                }
+
+                OrbitMenuSection {
+                    OrbitMenuSubmenu(
+                        AccountMenuLogic.appearanceTitle,
+                        id: "appearance",
+                        systemImage: "paintpalette",
+                        trailing: .text(theme.label, tone: .secondary),
+                        maxWidth: 240
+                    ) {
+                        for option in AccountMenuLogic.ThemeChoice.allCases {
+                            OrbitMenuAction(
+                                option.label,
+                                id: "theme-\(option.rawValue)",
+                                icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
+                                checked: option == theme
+                            ) {
+                                guard option != theme else { return }
+                                Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
+                            }
+                        }
+                    }
+
+                    if machines.isEmpty {
+                        OrbitMenuAction(
+                            AccountMenuLogic.machinesTitle,
+                            id: "machines",
+                            systemImage: "desktopcomputer",
+                            trailing: .text(machines.summary, tone: .secondary)
+                        ) {
+                            addingRunner = true
+                        }
+                    } else {
+                        OrbitMenuSubmenu(
+                            AccountMenuLogic.machinesTitle,
+                            id: "machines",
+                            systemImage: "desktopcomputer",
+                            trailing: .text(machines.summary, tone: .secondary),
+                            maxWidth: 280
+                        ) {
+                            if let cloud = machines.managedRow {
+                                OrbitMenuSection {
+                                    machineMenuAction(cloud, runners: runners)
+                                }
+                            }
+                            if !machines.ownRows.isEmpty {
+                                OrbitMenuSection {
+                                    for row in machines.ownRows {
+                                        machineMenuAction(row, runners: runners)
+                                    }
+                                }
+                            }
+                            OrbitMenuSection {
+                                OrbitMenuAction(
+                                    AccountMenuLogic.addMachineTitle,
+                                    id: "machines-add",
+                                    icon: .system("plus", tone: .quiet)
+                                ) {
+                                    addingRunner = true
+                                }
+                            }
+                        }
+                    }
+
+                    OrbitMenuAction(
+                        ModelRouting.title,
+                        id: "model-routing",
+                        systemImage: "list.number",
+                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences), tone: .secondary)
+                    ) {
+                        model.openSettings(page: .routing)
+                    }
+
+                    OrbitMenuAction(
+                        AccountMenuLogic.helpCenterTitle,
+                        id: "help",
+                        systemImage: "questionmark.circle"
+                    ) {
+                        if let url = model.helpCenterWebURL { openURL(url) }
+                    }
+
+                    OrbitMenuAction(AppSection.settings.title, id: "settings", systemImage: "gearshape") {
+                        model.openSettings(page: .general)
+                    }
+
                     if isAdmin {
-                        OrbitMenuAction(AppSection.admin.title, systemImage: "shield") {
+                        OrbitMenuAction(AppSection.admin.title, id: "admin", systemImage: "person.2") {
                             model.selectedSection = .admin
                         }
                     }
-                    OrbitMenuAction(AppSection.following.title, systemImage: "eye") {
-                        model.selectedSection = .following
-                    }
                 }
+
                 OrbitMenuSection {
-                    OrbitMenuAction("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    OrbitMenuAction(
+                        SettingsCopy.signOut,
+                        id: "sign-out",
+                        systemImage: "rectangle.portrait.and.arrow.right",
+                        role: .destructive
+                    ) {
                         model.logout()
                     }
                 }
@@ -1454,6 +1565,28 @@ struct AccountFooter: View {
             .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
+        .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
+    }
+
+    private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
+        let icon: OrbitMenuIcon
+        if row.isManaged {
+            icon = .system("cloud", tone: .brand)
+        } else if let path = MachineOSMark.path(row.os) {
+            icon = .vectorPath(path, tone: .quiet)
+        } else {
+            icon = .system("desktopcomputer", tone: .quiet)
+        }
+        return OrbitMenuAction(
+            row.name,
+            id: "machine-\(row.id)",
+            boldTitle: row.isManaged,
+            icon: icon,
+            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
+        ) {
+            model.runners?.seedIfEmpty(runners)
+            model.route(to: .runner(row.id))
+        }
     }
 }
 
