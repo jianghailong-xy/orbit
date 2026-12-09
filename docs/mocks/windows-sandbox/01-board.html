@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Windows 沙箱 · Web 会话面板与 Settings → Sandboxes（W7）</title>
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; }
+  .b-part { padding: 28px 32px 36px; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; }
+  .b-part + .b-part { border-top: 1px solid #d5d8de; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 0 0 4px; font-size: 19px; }
+  .b-lede { margin: 0 0 14px; color: #4b5563; max-width: 1180px; }
+  .b-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .b-pair figure { margin: 0; background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 10px; }
+  .b-pair figcaption { font-size: 13px; color: #6b7280; margin-bottom: 6px; }
+  .b-pair figcaption b { color: #1f2329; }
+  .b-pair img { width: 100%; display: block; border-radius: 6px; }
+  .b-notes { margin: 12px 0 0; padding-left: 22px; max-width: 1180px; }
+  .b-notes li { margin: 3px 0; }
+  .b-notes code, .b-q code { font: 13px "JetBrains Mono", monospace; background: #f3f4f6; padding: 1px 4px; border-radius: 4px; }
+  .b-q { background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 14px 18px; margin: 12px 0; max-width: 1180px; }
+  .b-q h3 { margin: 0 0 6px; font-size: 16px; }
+  .b-rec { color: #166534; font-weight: 600; }
+  table.b-t { border-collapse: collapse; background: #fff; max-width: 1180px; }
+  table.b-t td, table.b-t th { border: 1px solid #d5d8de; padding: 6px 10px; text-align: left; vertical-align: top; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Windows 沙箱 · Web 会话面板与 Settings → Sandboxes（W7）</h1>
+  <p class="b-lede">左边是今天（main 上的 Web）读到 Windows 沙箱的样子，右边是提议。两边都是真实 Web 构建的截图，数据是真实 apiserver 在 PostgreSQL 上写出、再经 <code>GET /api/sandboxes</code>、<code>/account/page</code>、<code>/usage</code> 回答的 payload（<code>windows-sandbox-wire.pg.spec.ts</code> → <code>sandboxWindowsPayloads.json</code>）。两个 profile 都在：<code>win2025-dev</code>、<code>win11-dev</code>。界面文案全是英文；这里的中文只是说明。</p>
+  <table class="b-t">
+    <tr><th>要求</th><th>今天</th><th>提议</th></tr>
+    <tr><td>标签</td><td><code>windows @cccccccccccc · 0 GB disk</code>（当成 Linux 镜像）</td><td><b>Windows · win2025-dev</b> / <b>Windows · win11-dev</b>，不显示镜像 digest 和磁盘</td></tr>
+    <tr><td>Queued · position N</td><td>有（Linux 的写法）</td><td>不变：<code>Waiting for room · position 2 · since 23:56</code>；Settings 本月有份额时写 <code>Queued · position 2</code></td></tr>
+    <tr><td>Running / Stopping</td><td>有，但带 <code>Disk 0 GB</code> 资源条</td><td>不变，去掉 Disk 条</td></tr>
+    <tr><td>Resetting</td><td>重置时显示 <code>Stopping</code></td><td><b>Resetting</b>（服务端的重置 = STOPPING 且无 stopReason）</td></tr>
+    <tr><td>停止确认</td><td>“Its disk is kept for 30 days, and it can be woken…”（错）</td><td><b>Stopping this Windows sandbox deletes its files and installed programs.</b></td></tr>
+    <tr><td>已清除的历史</td><td><code>Deleted 45m ago</code>，没有原因</td><td><b>Stopped: stopped by you · Files deleted</b> 45m ago（带停止原因）</td></tr>
+    <tr><td>Wake / 挂载 / 磁盘保留 / viewer</td><td>Web 本来就没有 Wake、挂载、viewer 按钮；但文案承诺了“保留 30 天、可唤醒”</td><td>Windows 行上不出现任何磁盘保留或唤醒的说法，也不加 viewer</td></tr>
+  </table>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>① 会话面板 · 运行中 + 排队（position 2）+ 两台已丢弃</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b></figcaption><img src="before/panel-running-queued.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/panel-running-queued.png"></figure>
+  </div>
+  <ul class="b-notes">
+    <li>第二行从 <code>windows @digest · 0 GB disk</code> 改成 <code>Windows · profile</code>，和 Android 的 <code>Android · api36-phone</code> 同一个位置、同一种字体。</li>
+    <li>已清除的行：<code>Stopped: &lt;原因&gt; · Files deleted 45m ago</code>，悬停显示绝对时间（沿用现在的行为）。仍然灰显、没有按钮。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>② 会话面板 · 停止确认</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b>：承诺保留磁盘、可唤醒，对 Windows 是错的</figcaption><img src="before/panel-stop-confirm.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/panel-stop-confirm.png"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>③ 会话面板 · Resetting 与 Stopping</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b>：重置也写 Stopping</figcaption><img src="before/panel-resetting-stopping.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/panel-resetting-stopping.png"></figure>
+  </div>
+  <ul class="b-notes"><li>win11-dev 在重置（STOPPING、stopReason 为空，TTL 保留，之后回到 Running）；win2025-dev 是 agent 停的（STOPPING、stopReason AGENT）。</li></ul>
+</section>
+
+<section class="b-part" id="part-5">
+  <h2>④ Settings → Sandboxes · Running and pending</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b>：<code>Disk 0 GB</code></figcaption><img src="before/settings-running-queued.png"></figure>
+    <figure><figcaption><b>提议</b>：<code>Windows · win2025-dev · Running · 1h 16m left</code>，只有 CPU 和内存</figcaption><img src="after/settings-running-queued.png"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-6">
+  <h2>⑤ Settings → Sandboxes · 停止确认</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b></figcaption><img src="before/settings-stop-confirm.png"></figure>
+    <figure><figcaption><b>提议</b>：“It stops adding core-hours.” + Windows 那句</figcaption><img src="after/settings-stop-confirm.png"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-7">
+  <h2>⑥ Settings → Sandboxes · Resetting 与 Stopping</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b></figcaption><img src="before/settings-resetting-stopping.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/settings-resetting-stopping.png"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-8">
+  <h2>⑦ Settings → Sandboxes · History → All sandboxes</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b></figcaption><img src="before/settings-history.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/settings-history.png"></figure>
+  </div>
+  <ul class="b-notes">
+    <li>排队的一行仍是 <code>Queued: waiting for room since 23:56</code>（这里一直不写位置，Linux 也一样）；位置在会话面板和 Running and pending 里。</li>
+    <li>已清除：<code>Stopped: its time ran out · Files deleted on Dec 8, 2026 · Windows · win2025-dev</code>。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-9">
+  <h2>⑧ Settings → 关闭沙箱开关时的提问</h2>
+  <div class="b-pair">
+    <figure><figcaption><b>今天</b>：“Each keeps its disk for 30 days.”（错）</figcaption><img src="before/settings-turn-off.png"></figure>
+    <figure><figcaption><b>提议</b></figcaption><img src="after/settings-turn-off.png"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-10">
+  <h2>待定 · 要你拍板</h2>
+  <div class="b-q">
+    <h3>Q1 已清除行的写法</h3>
+    <p>方案 A：<code>Stopped: its time ran out · Files deleted</code>（和 Android 的 <code>Stopped: … · Device discarded</code> 同一句式）。方案 B：<code>Stopped · Files deleted · its time ran out</code>。没有原因时两者都写 <code>Stopped · Files deleted</code>。<span class="b-rec">建议 A</span>：三种机器读法一致。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q2 Android 重置也改成 Resetting 吗？</h3>
+    <p>Android 重置在服务端也是 STOPPING + 无原因，Web 今天写 <code>Stopping</code>。方案 A：这次只改 Windows。方案 B：Android 一起改成 <code>Resetting</code>（一行代码，加测试）。<span class="b-rec">建议 B</span>：同一种状态不该两种叫法；你不同意就只做 Windows。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q3 Sandboxes 开关的说明文字</h3>
+    <p>开关下的说明（<code>settingsIndex.ts</code>，iOS/macOS/Android 各有一份镜像）现在写 “Linux disks are kept for 30 days. Android devices are discarded.”，没提 Windows。改它要三端一起改，所以<span class="b-rec">建议这次不动</span>，和原生客户端的 Windows 板子一起做。</p>
+  </div>
+  <h3>同时会改（不单独出图）</h3>
+  <ul class="b-notes">
+    <li>会话 transcript 里的沙箱卡片：Windows 已清除写 <code>Stopped: … · files deleted</code>（今天写 “Sandbox deleted”），重置写 <code>Resetting</code>。</li>
+    <li>没有 <code>kind</code> 的旧 payload 仍按 Linux 显示（镜像、digest、磁盘、30 天），测试覆盖。</li>
+  </ul>
+  <h3>原生客户端（只报告，不在本任务改）</h3>
+  <ul class="b-notes">
+    <li>OrbitKit（iOS/macOS）<code>SessionSandbox.kind</code> 和 Android <code>SessionSandbox.kind</code> 都按 <code>String?</code> 解码，<code>AccountSandbox</code> 两端都不解码 kind：<b>收到 WINDOWS 不会崩</b>。</li>
+    <li>但它们会把 Windows 当 Linux 画：镜像名 + digest + “0 GB disk”，停止确认写 “Its disk is kept for 30 days, and it can be woken…”，已清除写 “Deleted”。<b>需要各自的板子</b>。</li>
+  </ul>
+</section>
+
+</body>
+</html>
