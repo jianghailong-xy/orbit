@@ -53,7 +53,7 @@ private struct MacWikiCrumbLink: View {
         Button(action: action) {
             Text(title)
                 .font(.orbitNote)
-                .foregroundStyle(hovering ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                .foregroundStyle(hovering ? OrbitTokens.Palette.brandStrong : OrbitTokens.Palette.brand)
                 .underline(hovering)
                 .lineLimit(1)
                 .contentShape(Rectangle())
@@ -216,15 +216,10 @@ struct MacWikiLiveShareButton: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(OrbitTokens.Palette.successSolid)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(OrbitTokens.Palette.successSolid.opacity(hovering ? 0.16 : 0.10),
-                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.successSolid.opacity(0.35), lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+            .background(OrbitTokens.Palette.successSolid.opacity(hovering ? 0.18 : 0.12), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

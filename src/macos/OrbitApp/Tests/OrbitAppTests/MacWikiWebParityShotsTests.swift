@@ -470,7 +470,9 @@ final class MacWikiWebParityShotsTests: XCTestCase {
         @ViewBuilder detail: () -> Detail
     ) -> some View {
         let docGroups = WikiDocLogic.directoryGroups(directory)
-        return HStack(spacing: OrbitTokens.Space.panelGap) {
+        // Mirrors real `MacPagePanel`: ONE unified rounded panel containing the 248pt directory column,
+        // a single 1pt `borderSubtle` vertical hairline (`ListColumnDivider`), and the main detail pane.
+        return HStack(spacing: 0) {
             // 248pt Wiki directory column (matching `WikiContentsColumn` + `MacPagePanel.listWidth(.wiki)`)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -522,22 +524,23 @@ final class MacWikiWebParityShotsTests: XCTestCase {
             }
             .frame(width: 248)
             .background(OrbitTokens.Palette.bgBase)
-            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
-            )
+
+            // 1pt vertical hairline matching `ListColumnDivider` and web `.wk-dir-col` border-right
+            Rectangle()
+                .fill(OrbitTokens.Palette.borderSubtle)
+                .frame(width: 1)
 
             // Main Wiki detail panel
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(OrbitTokens.Palette.bgBase)
-                .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
-                )
         }
+        .background(OrbitTokens.Palette.bgBase)
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+        )
         .padding(OrbitTokens.Space.panelGap)
         .background(OrbitTokens.Palette.canvas)
     }
