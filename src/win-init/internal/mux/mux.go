@@ -13,6 +13,7 @@
 package mux
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -73,6 +74,17 @@ func New(rw io.ReadWriter, role Role) *Conn {
 	return c
 }
 
+// limits are the control payloads this side reads and sends: PID 1 holds the guest to wire.MaxControlPayload, and
+// the agent takes opens as large as a run request allows.
+func (c *Conn) limits() (l struct{ read, send int }) {
+	if c.role == Opener {
+		l.read, l.send = wire.MaxControlPayload, wire.MaxOpenPayload
+	} else {
+		l.read, l.send = wire.MaxOpenPayload, wire.MaxControlPayload
+	}
+	return l
+}
+
 // Done is closed when the connection has ended; Err says why.
 func (c *Conn) Done() <-chan struct{} { return c.done }
 
@@ -111,9 +123,21 @@ func (c *Conn) Open(req wire.Request) (*Stream, error) {
 	return s, nil
 }
 
+// marshal is JSON without HTML escaping, so that a command's < > and & stay one byte each and a long command fits
+// its open.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+
 // SendControl sends a stream 0 message.
 func (c *Conn) SendControl(v any) error {
-	b, err := json.Marshal(v)
+	b, err := marshal(v)
 	if err != nil {
 		return err
 	}
@@ -171,7 +195,7 @@ func (c *Conn) violation(format string, a ...any) error {
 
 func (c *Conn) read() {
 	for {
-		f, err := wire.ReadFrame(c.r)
+		f, err := wire.ReadFrame(c.r, c.limits().read)
 		if err != nil {
 			var fe *wire.FrameError
 			if errors.As(err, &fe) {
@@ -489,11 +513,11 @@ func (s *Stream) writeFrame(kind byte, p []byte) error {
 }
 
 func (s *Stream) sendControl(m wire.Control) error {
-	b, err := json.Marshal(m)
+	b, err := marshal(m)
 	if err != nil {
 		return err
 	}
-	if len(b) > wire.MaxControlPayload {
+	if len(b) > s.c.limits().send {
 		return fmt.Errorf("a control message of %d bytes is over the limit", len(b))
 	}
 	return s.c.write(wire.Frame{Stream: s.id, Kind: wire.KindControl, Payload: b})

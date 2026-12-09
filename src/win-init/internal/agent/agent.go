@@ -113,7 +113,9 @@ func (a *Agent) control(c *mux.Conn, b []byte) {
 	}
 	switch {
 	case m.Hello != nil:
-		_ = c.SendControl(wire.Agent{Hello: a.hello()})
+		h := a.hello()
+		h.Session = m.Hello.Session
+		_ = c.SendControl(wire.Agent{Hello: h})
 	case m.Ping != nil:
 		_ = c.SendControl(wire.Agent{Pong: &wire.Pong{Seq: m.Ping.Seq, UTC: time.Now().UTC().Format(time.RFC3339Nano)}})
 	case m.Call != 0:

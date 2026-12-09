@@ -47,12 +47,12 @@ func TestFrameLimits(t *testing.T) {
 	}
 	r := bytes.NewReader(b)
 	for _, want := range ok {
-		got, err := ReadFrame(r)
+		got, err := ReadFrame(r, MaxControlPayload)
 		if err != nil || got.Stream != want.Stream || got.Kind != want.Kind || !bytes.Equal(got.Payload, want.Payload) {
 			t.Fatalf("frame %+v: got stream %d kind %d %d bytes, %v", want.Stream, got.Stream, got.Kind, len(got.Payload), err)
 		}
 	}
-	if _, err := ReadFrame(r); err != io.EOF {
+	if _, err := ReadFrame(r, MaxControlPayload); err != io.EOF {
 		t.Fatalf("after the last frame: %v", err)
 	}
 
@@ -65,11 +65,21 @@ func TestFrameLimits(t *testing.T) {
 		"cut payload":         append(header(1, KindStdout, 10), 'a'),
 	}
 	for name, raw := range bad {
-		_, err := ReadFrame(bytes.NewReader(raw))
+		_, err := ReadFrame(bytes.NewReader(raw), MaxControlPayload)
 		var fe *FrameError
 		if !errors.As(err, &fe) {
 			t.Errorf("%s: %v, want a frame error", name, err)
 		}
+	}
+
+	// The agent takes an open as large as a run request allows, and no larger.
+	open := Frame{3, KindControl, bytes.Repeat([]byte("z"), MaxOpenPayload)}
+	if got, err := ReadFrame(bytes.NewReader(AppendFrame(nil, open)), MaxOpenPayload); err != nil || len(got.Payload) != MaxOpenPayload {
+		t.Fatalf("an open of %d bytes: %d bytes, %v", MaxOpenPayload, len(got.Payload), err)
+	}
+	var fe *FrameError
+	if _, err := ReadFrame(bytes.NewReader(header(3, KindControl, MaxOpenPayload+1)), MaxOpenPayload); !errors.As(err, &fe) {
+		t.Fatalf("an open over the limit: %v, want a frame error", err)
 	}
 }
 
@@ -91,5 +101,16 @@ func TestFinal(t *testing.T) {
 		if m.Final() {
 			t.Errorf("%+v is final", m)
 		}
+	}
+}
+
+func TestIDs(t *testing.T) {
+	for id, want := range map[string]bool{"0123456789abcdef": true, "0123456789ABCDEF": false, "0123456789abcde": false, "0123456789abcdeg": false} {
+		if ValidID(id) != want {
+			t.Errorf("ValidID(%q) = %v", id, !want)
+		}
+	}
+	if !ValidResetID("0123456789abcdef0123456789abcdef") || ValidResetID("0123456789abcdef") || ValidResetID("0123456789abcdef0123456789abcdeF") {
+		t.Error("ValidResetID takes exactly 32 lowercase hex digits")
 	}
 }

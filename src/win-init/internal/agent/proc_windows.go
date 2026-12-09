@@ -302,7 +302,8 @@ func (p *winProc) wait() exitStatus {
 		// Closing the console flushes its last output and ends the pipe the output pump reads.
 		go p.closeConsole()
 	}
-	return exitStatus{code: int(code)}
+	// As PowerShell's $LASTEXITCODE: an NTSTATUS such as 0xC0000005 is -1073741819, which fits a 32-bit column.
+	return exitStatus{code: int(int32(code))}
 }
 
 func (p *winProc) closeConsole() {

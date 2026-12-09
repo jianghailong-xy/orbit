@@ -38,6 +38,25 @@ func accept(t *testing.T, c *Conn) *Stream {
 	}
 }
 
+// A run request may be 64 KiB, four times a control payload: the agent takes the open, and PID 1 still holds the
+// agent to 16 KiB.
+func TestLargeOpen(t *testing.T) {
+	pid1, agent := pair(t)
+	argv := []string{"pwsh", "-c", string(bytes.Repeat([]byte("x"), wire.MaxRunRequest-100))}
+	if _, err := pid1.Open(wire.Request{Op: "run", Argv: argv}); err != nil {
+		t.Fatal(err)
+	}
+	if as := accept(t, agent); len(as.Request.Argv) != 3 || as.Request.Argv[2] != argv[2] {
+		t.Fatal("the open arrived changed")
+	}
+	if _, err := pid1.Open(wire.Request{Op: "run", Argv: []string{string(bytes.Repeat([]byte("x"), wire.MaxOpenPayload))}}); err == nil {
+		t.Fatal("an open over the limit was sent")
+	}
+	if err := agent.SendControl(wire.Agent{Error: string(bytes.Repeat([]byte("e"), wire.MaxControlPayload))}); err == nil {
+		t.Fatal("the agent sent a control payload over 16 KiB")
+	}
+}
+
 func TestCallRoundTrip(t *testing.T) {
 	pid1, agent := pair(t)
 	s, err := pid1.Open(wire.Request{Op: "run", Argv: []string{"pwsh"}})
