@@ -659,22 +659,28 @@ func anchorAtBottom(_ popover: UIPopoverPresentationController?, of view: UIView
 #endif
 
 #if os(macOS)
-/// Dark in-app preview sheet for images on macOS (mirroring `ImagePagerView` on iOS and
-/// `TaskInputImageSheet` / `EvidenceFileViewer` on macOS): click-to-preview with arrow-key paging,
-/// zoom (double-click, pinch, or ⌘+/⌘-/⌘0), drag-to-pan while zoomed, context-menu Copy, and Esc
-/// to dismiss.
+/// The image preview on macOS, laid out and sized as the web lightbox is: the window behind dimmed, the
+/// picture at its actual size (or enlarged to the fit, see `LightboxGeometry`), a close button in the
+/// top-right corner, arrows at the sides, and under the picture the position and the zoom controls. The
+/// scroll wheel moves a picture larger than the window, ⌘ with the wheel or a pinch zooms, a drag moves
+/// it, a double click goes between the actual size and the fit, ←/→ page, and Esc or a click on the
+/// dimmed window closes it. The context menu copies the picture.
 struct MacImagePreviewSheet: View {
     let images: [PreviewImage]
     @Environment(AttachmentImageStore.self) private var store: AttachmentImageStore?
     @Environment(\.dismiss) private var dismiss
 
     @State private var index: Int
-    @State private var scale: CGFloat = 1
+    /// The scale and offset the reader set; nil until they zoom or move it, when the picture rests where
+    /// it opens.
+    @State private var scale: CGFloat?
+    @State private var offset: CGSize?
     @GestureState private var pinch: CGFloat = 1
-    @State private var pan: CGSize = .zero
     @State private var panLive: CGSize = .zero
-
-    private static let maxScale: CGFloat = 6
+    @State private var area: CGSize = .zero
+    @State private var footerHeight: CGFloat = 0
+    @State private var sheetWindow = SheetWindowBox()
+    @State private var wheelMonitor: Any?
 
     init(images: [PreviewImage], startIndex: Int) {
         self.images = images
@@ -686,14 +692,6 @@ struct MacImagePreviewSheet: View {
         images.indices.contains(index) ? images[index] : nil
     }
 
-    private var liveScale: CGFloat {
-        min(max(1, scale * pinch), Self.maxScale)
-    }
-
-    private var zoomed: Bool {
-        liveScale > 1.01
-    }
-
     private var currentImage: PlatformImage? {
         guard let current else { return nil }
         switch current {
@@ -702,11 +700,43 @@ struct MacImagePreviewSheet: View {
         }
     }
 
+    private var backingScale: Double {
+        Double(sheetWindow.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+    }
+
+    /// The picture's size at scale 1: its pixels over the screen's.
+    private func geometry(_ image: PlatformImage) -> LightboxGeometry {
+        let backing = backingScale
+        let pixels = image.representations
+            .filter { $0.pixelsWide > 0 && $0.pixelsHigh > 0 }
+            .max { $0.pixelsWide < $1.pixelsWide }
+            .map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) }
+            ?? CGSize(width: image.size.width * backing, height: image.size.height * backing)
+        // The controls bar's top, less the web's 16 px gap.
+        let visibleBottom = footerHeight > 0 ? Double(area.height - Self.footerInset - footerHeight - 16) : nil
+        return LightboxGeometry(imageWidth: Double(pixels.width) / backing, imageHeight: Double(pixels.height) / backing,
+                                areaWidth: Double(area.width), areaHeight: Double(area.height),
+                                visibleBottom: visibleBottom, backingScale: backing)
+    }
+
+    private func restingScale(_ g: LightboxGeometry) -> Double {
+        scale.map { g.clampedScale(Double($0)) } ?? g.openingScale
+    }
+
+    private func restingOffset(_ g: LightboxGeometry) -> (x: Double, y: Double) {
+        guard let offset else { return g.openingOffset }
+        return g.rested(scale: restingScale(g), x: Double(offset.width), y: Double(offset.height))
+    }
+
+    private static let footerInset: CGFloat = 24
+
     var body: some View {
-        // Laid out as the web lightbox is: the image has the whole sheet, a close button sits in the
-        // top-right corner, the page arrows at the sides, and under the image a bar with the position,
-        // the title, and the zoom controls.
         ZStack {
+            // The web's mask: the window behind, dimmed; a click on it closes the preview.
+            Color.black.opacity(0.45)
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+
             if let current {
                 pageContent(current)
             }
@@ -722,12 +752,31 @@ struct MacImagePreviewSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { area = geo.size }
+                .onChange(of: geo.size) { _, size in area = size }
+        })
         .overlay(alignment: .topTrailing) { closeButton.padding(12) }
-        .overlay(alignment: .bottom) { footer.padding(.bottom, 24) }
-        .background(Color.black.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            footer
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { footerHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { _, height in footerHeight = height }
+                })
+                .padding(.bottom, Self.footerInset)
+        }
+        .background(SheetWindowSetup(box: sheetWindow))
+        .presentationBackground(.clear)
         .environment(\.colorScheme, .dark)
         .modifier(FillParentWindowSizing())
         .onChange(of: index) { _, _ in resetZoom() }
+        .onAppear { installWheelMonitor() }
+        .onDisappear {
+            if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
+            wheelMonitor = nil
+        }
     }
 
     private var closeButton: some View {
@@ -762,23 +811,23 @@ struct MacImagePreviewSheet: View {
                 .controlDisc(Capsule())
             }
 
-            if currentImage != nil {
+            if let image = currentImage {
+                let g = geometry(image)
+                let s = restingScale(g)
+                let actual = abs(s - 1) < 0.001
                 HStack(spacing: 4) {
-                    zoomButton("minus.magnifyingglass", label: "Zoom out", key: "-", disabled: !zoomed) {
-                        stepZoom(by: 1 / 1.5)
+                    zoomButton("minus.magnifyingglass", label: "Zoom out", key: "-", disabled: s <= g.minScale + 0.001) {
+                        zoom(g, to: s / LightboxGeometry.step)
                     }
-                    Button("\(Int(round(liveScale * 100)))%") {
-                        withAnimation(.easeOut(duration: 0.2)) { resetZoom() }
-                    }
-                    .buttonStyle(.plain)
-                    .font(.orbitLabel).monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(minWidth: 44)
-                    .keyboardShortcut("0", modifiers: .command)
-                    .disabled(!zoomed)
-                    .help("Reset zoom")
-                    zoomButton("plus.magnifyingglass", label: "Zoom in", key: "=", disabled: scale >= Self.maxScale) {
-                        stepZoom(by: 1.5)
+                    Button("\(Int((s * 100).rounded()))%") { toggleActualSize(g) }
+                        .buttonStyle(.plain)
+                        .font(.orbitLabel).monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(minWidth: 44)
+                        .keyboardShortcut("0", modifiers: .command)
+                        .help(actual ? "Fit to window" : "Actual size")
+                    zoomButton("plus.magnifyingglass", label: "Zoom in", key: "=", disabled: s >= LightboxGeometry.maxScale) {
+                        zoom(g, to: s * LightboxGeometry.step)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -819,55 +868,101 @@ struct MacImagePreviewSheet: View {
         }
     }
 
+    @ViewBuilder
     private func imageStage(_ image: PlatformImage) -> some View {
-        let magnify = MagnificationGesture()
-            .updating($pinch) { value, state, _ in state = value }
-            .onEnded { value in
-                let next = min(max(1, scale * value), Self.maxScale)
-                scale = next < 1.01 ? 1 : next
-                if scale <= 1.01 { pan = .zero }
-            }
-
-        let drag = DragGesture()
-            .onChanged { value in
-                guard zoomed else { return }
-                panLive = value.translation
-            }
-            .onEnded { value in
-                guard zoomed else {
-                    panLive = .zero
-                    return
-                }
-                pan.width += value.translation.width
-                pan.height += value.translation.height
-                panLive = .zero
-            }
-
-        return Image(platformImage: image)
-            .resizable()
-            .scaledToFit()
-            .padding(12)
-            .scaleEffect(liveScale)
-            .offset(x: pan.width + panLive.width, y: pan.height + panLive.height)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(drag)
-            .simultaneousGesture(magnify)
-            .onTapGesture(count: 2) {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    if zoomed {
-                        resetZoom()
-                    } else {
-                        scale = 2
+        if area != .zero {
+            let g = geometry(image)
+            let s = restingScale(g)
+            let o = restingOffset(g)
+            // A pinch scales around the area's centre, so the offset scales with it.
+            let live = s * Double(pinch)
+            let magnify = MagnificationGesture()
+                .updating($pinch) { value, state, _ in state = value }
+                .onEnded { value in zoom(g, to: s * Double(value), animated: false) }
+            let drag = DragGesture()
+                .onChanged { value in panLive = value.translation }
+                .onEnded { value in
+                    let to = g.rested(scale: s, x: o.x + Double(value.translation.width),
+                                      y: o.y + Double(value.translation.height))
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        offset = CGSize(width: to.x, height: to.y)
+                        panLive = .zero
                     }
                 }
-            }
-            .contextMenu {
-                Button("Copy Image") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.writeObjects([image])
+
+            Image(platformImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: CGFloat(g.imageWidth * live), height: CGFloat(g.imageHeight * live))
+                .contentShape(Rectangle())
+                .offset(x: CGFloat(o.x * Double(pinch)) + panLive.width,
+                        y: CGFloat(o.y * Double(pinch)) + panLive.height)
+                .gesture(drag)
+                .simultaneousGesture(magnify)
+                .onTapGesture(count: 2) { toggleActualSize(g) }
+                .contextMenu {
+                    Button("Copy Image") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.writeObjects([image])
+                    }
                 }
+                .frame(width: area.width, height: area.height)
+        }
+    }
+
+    /// The web's double click: from the actual size to the fit, from anything else back to the actual
+    /// size, and a picture whose fit is its actual size zooms in.
+    private func toggleActualSize(_ g: LightboxGeometry) {
+        let s = restingScale(g)
+        if abs(s - 1) < 0.001 {
+            if abs(g.fit - 1) > 0.001 {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    let to = g.rested(scale: g.fit, x: 0, y: 0)
+                    scale = CGFloat(g.fit)
+                    offset = CGSize(width: to.x, height: to.y)
+                }
+            } else {
+                zoom(g, to: s * LightboxGeometry.step)
             }
+        } else {
+            zoom(g, to: 1)
+        }
+    }
+
+    /// Zoom around the area's centre to `newScale`, held between the fit and the maximum.
+    private func zoom(_ g: LightboxGeometry, to newScale: Double, animated: Bool = true) {
+        let s = restingScale(g)
+        let o = restingOffset(g)
+        let next = g.clampedScale(newScale)
+        let to = g.zoomed(from: s, to: next, x: o.x, y: o.y)
+        withAnimation(animated ? .easeOut(duration: 0.2) : nil) {
+            scale = CGFloat(next)
+            offset = CGSize(width: to.x, height: to.y)
+        }
+    }
+
+    /// The wheel over the preview: with ⌘ it zooms, else it scrolls a picture larger than the window.
+    private func installWheelMonitor() {
+        guard wheelMonitor == nil else { return }
+        wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard let window = sheetWindow.window, event.window === window,
+                  let image = currentImage, area != .zero else { return event }
+            let g = geometry(image)
+            let s = restingScale(g)
+            if event.modifierFlags.contains(.command) {
+                let dy = Double(event.scrollingDeltaY)
+                guard dy != 0 else { return nil }
+                let ratio = 1 + min(abs(dy) / 100, 1) * (LightboxGeometry.step - 1)
+                zoom(g, to: dy > 0 ? s * ratio : s / ratio, animated: false)
+            } else {
+                let unit = event.hasPreciseScrollingDeltas ? 1.0 : 16.0
+                let o = restingOffset(g)
+                let to = g.rested(scale: s, x: o.x + Double(event.scrollingDeltaX) * unit,
+                                  y: o.y + Double(event.scrollingDeltaY) * unit)
+                offset = CGSize(width: to.x, height: to.y)
+            }
+            return nil
+        }
     }
 
     private func arrow(_ symbol: String, key: KeyEquivalent, to page: Int) -> some View {
@@ -899,22 +994,41 @@ struct MacImagePreviewSheet: View {
         .accessibilityLabel(label)
     }
 
-    private func stepZoom(by factor: CGFloat) {
-        withAnimation(.easeOut(duration: 0.2)) {
-            let next = min(max(1, scale * factor), Self.maxScale)
-            if next < 1.01 {
-                resetZoom()
-            } else {
-                scale = next
-            }
+    private func resetZoom() {
+        scale = nil
+        offset = nil
+        panLive = .zero
+    }
+}
+
+/// The preview's own window, once it has one: the wheel monitor answers only for it.
+private final class SheetWindowBox {
+    weak var window: NSWindow?
+}
+
+/// Makes the sheet's window see-through, so the dimmed window behind shows as the web's mask does.
+private struct SheetWindowSetup: NSViewRepresentable {
+    let box: SheetWindowBox
+
+    final class Probe: NSView {
+        var box: SheetWindowBox?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            box?.window = window
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
         }
     }
 
-    private func resetZoom() {
-        scale = 1
-        pan = .zero
-        panLive = .zero
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.box = box
+        return view
     }
+
+    func updateNSView(_ view: Probe, context: Context) {}
 }
 
 private extension View {
