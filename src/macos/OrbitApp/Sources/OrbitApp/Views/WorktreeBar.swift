@@ -1071,12 +1071,14 @@ struct BranchCommitRow: View {
                 Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
                     .font(.orbitLabel.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 5) {
-                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
+                    // The sha and the tag stay whole in a narrow row (the web's flex: none); the age gives way.
+                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine).layoutPriority(1)
                     Text(meta)
                     if let saved {
                         Text(saved)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                            .layoutPriority(1)
                     }
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
