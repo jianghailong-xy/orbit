@@ -47,6 +47,7 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
     }
 
     func testClickingProgressBarAreaOpensPlanUsagePopover() throws {
+        _ = NSApplication.shared
         let usage = try sampleUsage()
         let plan = FooterPlanUsage(
             usage: usage,
@@ -81,22 +82,23 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             backing: .buffered,
             defer: false
         )
+        window.isReleasedWhenClosed = false
         window.contentView = windowHost
         window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
         windowHost.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         // Locate the pill's center-bottom near y = 20 + 12 = 32pt in AppKit window coordinates
         // (left side of the pill is over the 4pt progress bar, and y = 24 is in the empty area
         // below the 4pt bar where clicks previously dropped without .contentShape).
         let barOffsetPoint = NSPoint(x: winSize.width / 2 - 14, y: 24)
         try sendClick(in: window, at: barOffsetPoint)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
 
         let popoverWindow = window.childWindows?.first(where: { $0.isVisible })
         XCTAssertNotNil(popoverWindow,
                         "Clicking the progress bar area (including vertical pill padding) should open the Plan usage popover")
-        window.close()
     }
 
     func testOtherAccountsSectionMeasuresCompactly() throws {
