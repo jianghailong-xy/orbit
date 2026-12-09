@@ -35,15 +35,20 @@ struct MacWikiHomePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            // The web's line starts 3 pt under where this pane starts, below the title bar's band (its text at 48 pt down
+            // the window), and its first card 6 pt under it; the cards keep their 16 pt gaps (parity run 48233256689).
+            VStack(alignment: .leading, spacing: 6) {
                 stateLine
-                if !principles.isEmpty {
-                    principlesCard
+                VStack(alignment: .leading, spacing: 16) {
+                    if !principles.isEmpty {
+                        principlesCard
+                    }
+                    documentsContent
                 }
-                documentsContent
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            .padding(.top, 3)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -289,13 +294,14 @@ struct MacWikiHomePage: View {
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .padding(.horizontal, 18)
                     .padding(.top, 14)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 11)
                 Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.horizontal, 18)
                 ForEach(Array(group.topics.enumerated()), id: \.element.id) { index, topic in
                     if index > 0 {
                         Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.horizontal, 18)
                     }
-                    MacWikiHoverRow(verticalPadding: 11, horizontalPadding: 18) {
+                    // The web's topic rows are 42 pt apart, hairline included.
+                    MacWikiHoverRow(verticalPadding: 12, horizontalPadding: 18) {
                         actions.openArticle(topic.slug)
                     } label: {
                         HStack(spacing: 8) {
