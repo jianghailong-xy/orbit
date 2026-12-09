@@ -873,7 +873,9 @@ struct MacImagePreviewSheet: View {
             Image(systemName: symbol)
                 .font(.orbitHeading(2)).foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .background(.white.opacity(0.16), in: Circle())
+                // Dark with a light rim, so the arrow reads over a light image as well as a dark one.
+                .background(.black.opacity(0.55), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .keyboardShortcut(key, modifiers: [])
