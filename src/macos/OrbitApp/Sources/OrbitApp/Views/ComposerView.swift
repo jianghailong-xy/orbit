@@ -185,8 +185,10 @@ extension View {
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
         }
         #else
-        background(Color.primary.opacity(0.04), in: shape).clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+        // Web's strip surface (`.wt-bar`, `.bg-tray`): `--bg-subtle` under a `--border-subtle` hairline,
+        // near-white on the white panel. The primary-opacity wash read as a grey block.
+        background(OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
+            .overlay(shape.strokeBorder(OrbitTokens.Palette.borderSubtle))
         #endif
     }
 

@@ -70,6 +70,7 @@ const canvas = (theme) => {
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgRaised', '--bg-raised', 'a raised surface: a card, a popover, the wiki chat\'s panel'],
+  ['bgSubtle', '--bg-subtle', 'a strip in the composer band: the git bar, the tray, Tasks created here'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
   ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
