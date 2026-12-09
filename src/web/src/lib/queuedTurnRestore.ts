@@ -1,4 +1,5 @@
 import { parseBackgroundWake } from './backgroundWake';
+import { resolutionTurnRequestId } from './ownerRequests';
 import { wakeupsOnly } from './bgJobCard';
 import { parseSubagentFinished } from './subagentFinished';
 import { parseWatchWake } from './watches';
@@ -30,7 +31,8 @@ export function returnsToComposer(turn: QueuedTurnOrigin): boolean {
     && !turn.sessionMessage
     && !parseWatchWake(turn.content)
     && !parseBackgroundWake(turn.content)
-    && !parseSubagentFinished(turn.content);
+    && !parseSubagentFinished(turn.content)
+    && resolutionTurnRequestId(turn.content) === null;
 }
 
 /**

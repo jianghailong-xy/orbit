@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android Context and Plan Usage Sheet — UI Optimization</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #eef0f4;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #1c1c1e;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board {
+    width: 1720px;
+    padding: 36px 40px 44px;
+    background: #f4f5f8;
+  }
+  .header {
+    margin-bottom: 28px;
+  }
+  .header h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #111318;
+    margin-bottom: 8px;
+  }
+  .header p {
+    font-size: 14px;
+    line-height: 1.55;
+    color: #555861;
+    max-width: 1220px;
+  }
+  .section-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1c1c1e;
+    margin: 28px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-title span.sub {
+    font-weight: 400;
+    font-size: 13px;
+    color: #63666f;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .col {
+    background: #ffffff;
+    border: 1px solid #e2e5ec;
+    border-radius: 18px;
+    padding: 18px 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .col.recommended {
+    border-color: #0066be;
+    box-shadow: 0 0 0 2px rgba(0, 102, 190, 0.12);
+  }
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.01em;
+  }
+  .pill.before { background: #fdecec; color: #b3261e; }
+  .pill.opt { background: #e8f1fb; color: #0066be; }
+  .pill.rec { background: #0066be; color: #ffffff; }
+  .pill.dark-tag { background: #2c2c2e; color: #f1f1f4; }
+  .col-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #1c1c1e;
+  }
+  .col-desc {
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #555861;
+    min-height: 54px;
+  }
+  /* Phone frame */
+  .phone {
+    width: 100%;
+    height: 670px;
+    border-radius: 34px;
+    border: 7px solid #1c1c1e;
+    overflow: hidden;
+    position: relative;
+    background: #9e9fa3;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.10);
+  }
+  .phone.dark-bg {
+    background: #0a0a0c;
+  }
+  .phone-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center bottom;
+    display: block;
+  }
+  .phone-backdrop {
+    position: absolute;
+    inset: 0;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+  .phone-status {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(0, 0, 0, 0.72);
+    margin-bottom: 14px;
+  }
+  .phone.dark-bg .phone-status { color: rgba(255, 255, 255, 0.78); }
+  .phone-nav {
+    width: 100%;
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .phone.dark-bg .phone-nav { color: rgba(255, 255, 255, 0.55); }
+
+  /* Sheet */
+  .sheet {
+    position: relative;
+    z-index: 2;
+    background: #f2f2f7;
+    border-radius: 26px 26px 0 0;
+    padding: 10px 15px 18px;
+    display: flex;
+    flex-direction: column;
+  }
+  .sheet.dark {
+    background: #1c1c1e;
+    color: #f1f1f4;
+  }
+  .grabber {
+    width: 34px;
+    height: 4px;
+    border-radius: 99px;
+    background: #c7c7cc;
+    margin: 0 auto 12px;
+  }
+  .sheet.dark .grabber { background: #5a5a5e; }
+  .sheet-title {
+    text-align: center;
+    font-size: 16px;
+    font-weight: 600;
+    color: #1c1c1e;
+    margin-bottom: 14px;
+  }
+  .sheet.dark .sheet-title { color: #f1f1f4; }
+
+  .sec-header {
+    font-size: 13.5px;
+    color: #63666f;
+    padding: 16px 14px 6px;
+    font-weight: 500;
+  }
+  .sheet.dark .sec-header { color: #9a9da6; }
+
+  .card {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 0 15px;
+  }
+  .sheet.dark .card { background: #2c2c2e; }
+
+  .card.pad { padding: 13px 15px; }
+  .card.pad-tight { padding: 12px 15px; }
+
+  .row-44 {
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 15px;
+  }
+  .divider {
+    height: 1px;
+    background: #e8e8ed;
+  }
+  .sheet.dark .divider { background: #3a3a3d; }
+
+  .muted { color: #63666f; }
+  .sheet.dark .muted { color: #a1a4ad; }
+  .tertiary { color: rgba(60, 60, 67, 0.45); font-size: 12px; }
+  .sheet.dark .tertiary { color: rgba(235, 235, 245, 0.42); }
+  .val { color: #63666f; font-variant-numeric: tabular-nums; }
+  .sheet.dark .val { color: #a1a4ad; }
+  .val.orange { color: #e07b00; font-weight: 600; }
+  .sheet.dark .val.orange { color: #ff9f0a; font-weight: 600; }
+  .val.red { color: #d93025; font-weight: 600; }
+  .sheet.dark .val.red { color: #ff453a; font-weight: 600; }
+
+  /* Progress gauge */
+  .gauge {
+    width: 100%;
+    height: 7px;
+    border-radius: 99px;
+    background: rgba(28, 28, 30, 0.08);
+    overflow: hidden;
+  }
+  .sheet.dark .gauge { background: rgba(255, 255, 255, 0.12); }
+  .gauge.thin { height: 4px; }
+  .gauge-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: #0066be;
+  }
+  .sheet.dark .gauge-fill { background: #5aa9ff; }
+  .gauge-fill.orange { background: #ff9500; }
+  .sheet.dark .gauge-fill.orange { background: #ff9f0a; }
+  .gauge-fill.red { background: #d93025; }
+  .sheet.dark .gauge-fill.red { background: #ff453a; }
+
+  /* Usage rows */
+  .stack-16 { display: flex; flex-direction: column; gap: 15px; }
+  .stack-12 { display: flex; flex-direction: column; gap: 11px; }
+  .win { display: flex; flex-direction: column; gap: 4px; }
+  .win-group { font-size: 13.5px; color: #63666f; }
+  .sheet.dark .win-group { color: #a1a4ad; }
+  .win-family {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #63666f;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .sheet.dark .win-family { color: #9a9da6; }
+  .win-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 14px;
+  }
+  .win-label { font-weight: 500; color: #1c1c1e; }
+  .sheet.dark .win-label { color: #f1f1f4; }
+  .win-label-regular { font-weight: 400; color: #1c1c1e; }
+  .sheet.dark .win-label-regular { color: #f1f1f4; }
+  .win-id-tag {
+    font-size: 11.5px;
+    color: rgba(60, 60, 67, 0.5);
+    margin-left: 6px;
+    font-weight: 400;
+  }
+  .sheet.dark .win-id-tag { color: rgba(235, 235, 245, 0.45); }
+
+  /* Compact context block */
+  .ctx-compact {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .ctx-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 15px;
+  }
+  .ctx-cap {
+    font-size: 12.5px;
+    color: #63666f;
+  }
+  .sheet.dark .ctx-cap { color: #a1a4ad; }
+
+  /* Account row */
+  .acct-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-bottom: 11px;
+    border-bottom: 1px solid #e8e8ed;
+  }
+  .sheet.dark .acct-block { border-bottom-color: #3a3a3d; }
+
+  /* Action rows */
+  .action-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 10px 0;
+  }
+  .action-ico {
+    width: 18px;
+    height: 18px;
+    color: #0066be;
+    flex-shrink: 0;
+    margin-top: 1px;
+    font-size: 14px;
+    text-align: center;
+    font-weight: 700;
+  }
+  .sheet.dark .action-ico { color: #5aa9ff; }
+  .action-title { font-size: 14.5px; font-weight: 500; color: #0066be; }
+  .sheet.dark .action-title { color: #5aa9ff; }
+  .action-sub { font-size: 12px; color: #63666f; line-height: 1.35; margin-top: 1px; }
+  .sheet.dark .action-sub { color: #a1a4ad; }
+
+  /* Callout badges on Today photo */
+  .badge {
+    position: absolute;
+    width: 21px;
+    height: 21px;
+    border-radius: 99px;
+    background: #e55300;
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    z-index: 5;
+  }
+
+  /* Notes box */
+  .notes {
+    margin-top: 22px;
+    background: #ffffff;
+    border: 1px solid #e2e5ec;
+    border-radius: 14px;
+    padding: 16px 20px;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 24px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #3a3d45;
+  }
+  .notes h3 {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #111318;
+    margin-bottom: 8px;
+  }
+  .notes ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .notes li { display: flex; gap: 8px; align-items: baseline; }
+  .n-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 99px;
+    background: #e55300;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .n-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #e8f1fb;
+    color: #0066be;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .home-ind {
+    width: 110px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(0, 0, 0, 0.22);
+    margin: 12px auto 0;
+  }
+  .sheet.dark .home-ind { background: rgba(255, 255, 255, 0.28); }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="header">
+    <h1>Android · Context and Plan Usage Sheet — UI Optimization</h1>
+    <p>Comparing today’s Android sheet (from the uploaded Antigravity session screenshot) against three layout options. All three options remove raw debug lines (<code>provider · model</code>, raw ISO <code>Updated</code>), replace Material’s fixed-width progress bar + stop dot with full-width capsule gauges, turn near-limit bars (<code>≥ 90%</code>) orange, and use <code>currentUsageRows()</code> so the expired epoch-0 reset on <code>3p-5h</code> no longer prints <code>Resets Thu, Jan 1 at 7:30 AM</code>.</p>
+  </div>
+
+  <div class="section-title">1. Same Antigravity state — Today vs. Options A / B / C <span class="sub">orbit-ws01 · Antigravity CLI · gemini-4-neon (no tokens reported yet)</span></div>
+  <div class="grid-4">
+    <!-- TODAY -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill before">Today</span>
+        <span class="col-title">Current Android sheet</span>
+      </div>
+      <div class="col-desc">Raw vertical stack of text, ISO timestamp, narrow Material bars with stop dots, blue bar at 91%, zero gap between buckets, and bogus 1970 reset.</div>
+      <div class="phone" style="background:#b0b1b4">
+        <img class="phone-photo" src="00-today.png" alt="Today">
+        <span class="badge" style="top: 398px; right: 24px;">1</span>
+        <span class="badge" style="top: 482px; right: 24px;">2</span>
+        <span class="badge" style="top: 542px; right: 54px;">3</span>
+        <span class="badge" style="top: 612px; right: 86px;">4</span>
+      </div>
+    </div>
+
+    <!-- OPTION A -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill opt">Option A</span>
+        <span class="col-title">Strict iOS parity</span>
+      </div>
+      <div class="col-desc">Mirrors current iOS <code>ContextActionsSheet</code> 1:1: inset-grouped cards, 44dp Context rows, raw <code>groupLabel</code> above each window, orange bar at 91%.</div>
+      <div class="phone">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← orbit-ws01</div>
+        </div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card">
+            <div class="row-44"><span>Context window</span><span class="val">—</span></div>
+            <div class="divider"></div>
+            <div class="row-44"><span class="muted">Not reported yet</span></div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-16">
+              <div class="win">
+                <div class="win-group">gemini-weekly</div>
+                <div class="win-head"><span class="win-label-regular">Weekly</span><span class="val">5%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:5%"></div></div>
+                <div class="tertiary">Resets Sun, Dec 13 at 10:34 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-group">gemini-5h</div>
+                <div class="win-head"><span class="win-label-regular">5-hour</span><span class="val">18%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:18%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="win">
+                <div class="win-group">3p-weekly</div>
+                <div class="win-head"><span class="win-label-regular">Weekly</span><span class="val">91%</span></div>
+                <div class="gauge"><div class="gauge-fill orange" style="width:91%"></div></div>
+                <div class="tertiary">Resets Wed, Dec 9 at 9:50 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-group">3p-5h</div>
+                <div class="win-head"><span class="win-label-regular">5-hour</span><span class="val">0%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OPTION B -->
+    <div class="col recommended">
+      <div class="col-head">
+        <span class="pill rec">Option B</span>
+        <span class="col-title">Compact + family groups ★</span>
+      </div>
+      <div class="col-desc">Tight Context card (no divider split). Groups Antigravity buckets under <b>Gemini</b> and <b>Third-party</b> (removes repeated <code>weekly</code>/<code>5h</code>). Orange % at ≥90%.</div>
+      <div class="phone">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← orbit-ws01</div>
+        </div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card pad-tight">
+            <div class="ctx-compact">
+              <div class="ctx-head"><span>Context window</span><span class="val">—</span></div>
+              <div class="ctx-cap">Not reported yet</div>
+            </div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-12">
+              <div class="win-family">Gemini</div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly</span><span class="val">5%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:5%"></div></div>
+                <div class="tertiary">Resets Sun, Dec 13 at 10:34 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour</span><span class="val">18%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:18%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="divider" style="margin: 2px 0;"></div>
+              <div class="win-family">Third-party (3P)</div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly</span><span class="val orange">91%</span></div>
+                <div class="gauge"><div class="gauge-fill orange" style="width:91%"></div></div>
+                <div class="tertiary">Resets Wed, Dec 9 at 9:50 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour</span><span class="val">0%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OPTION C -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill opt">Option C</span>
+        <span class="col-title">Compact + kept bucket IDs</span>
+      </div>
+      <div class="col-desc">Tight Context card + hairline dividers between buckets + orange % at ≥90%, while keeping agy’s exact bucket IDs inline (<code>Weekly · gemini-weekly</code>) without renaming.</div>
+      <div class="phone">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← orbit-ws01</div>
+        </div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card pad-tight">
+            <div class="ctx-compact">
+              <div class="ctx-head"><span>Context window</span><span class="val">—</span></div>
+              <div class="ctx-cap">Not reported yet</div>
+            </div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-12">
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly<span class="win-id-tag">gemini-weekly</span></span><span class="val">5%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:5%"></div></div>
+                <div class="tertiary">Resets Sun, Dec 13 at 10:34 AM</div>
+              </div>
+              <div class="divider"></div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour<span class="win-id-tag">gemini-5h</span></span><span class="val">18%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:18%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="divider"></div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly<span class="win-id-tag">3p-weekly</span></span><span class="val orange">91%</span></div>
+                <div class="gauge"><div class="gauge-fill orange" style="width:91%"></div></div>
+                <div class="tertiary">Resets Wed, Dec 9 at 9:50 AM</div>
+              </div>
+              <div class="divider"></div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour<span class="win-id-tag">3p-5h</span></span><span class="val">0%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Dark mode + Active session states -->
+  <div class="section-title">2. Dark mode &amp; active session states <span class="sub">Shown with Option B layout (same states apply to Options A &amp; C)</span></div>
+  <div class="grid-3">
+    <!-- Dark Antigravity -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill dark-tag">Dark mode</span>
+        <span class="col-title">Antigravity (Option B)</span>
+      </div>
+      <div class="col-desc">Elevated dark sheet (<code>#1C1C1E</code>) with <code>#2C2C2E</code> cards, soft accent blue, and high-contrast iOS dark orange (<code>#FF9F0A</code>) at 91%.</div>
+      <div class="phone dark-bg">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← orbit-ws01</div>
+        </div>
+        <div class="sheet dark">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card pad-tight">
+            <div class="ctx-compact">
+              <div class="ctx-head"><span>Context window</span><span class="val">—</span></div>
+              <div class="ctx-cap">Not reported yet</div>
+            </div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-12">
+              <div class="win-family">Gemini</div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly</span><span class="val">5%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:5%"></div></div>
+                <div class="tertiary">Resets Sun, Dec 13 at 10:34 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour</span><span class="val">18%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:18%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="divider" style="margin: 2px 0;"></div>
+              <div class="win-family">Third-party (3P)</div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly</span><span class="val orange">91%</span></div>
+                <div class="gauge"><div class="gauge-fill orange" style="width:91%"></div></div>
+                <div class="tertiary">Resets Wed, Dec 9 at 9:50 AM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour</span><span class="val">0%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active session with context bar + multi-account + actions (Light) -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill opt">Active session</span>
+        <span class="col-title">With context bar, account &amp; actions</span>
+      </div>
+      <div class="col-desc">Shows how Context bar (82% orange), runner <b>Account</b> row with <i>Automatic</i> note, Claude/Codex windows, and <b>Compact</b> / <b>Start a new coordinator</b> stack cleanly.</div>
+      <div class="phone">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← Fix login redirect</div>
+        </div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card pad-tight">
+            <div class="ctx-compact">
+              <div class="ctx-head"><span>Context window</span><span class="val orange">82%</span></div>
+              <div class="gauge thin"><div class="gauge-fill orange" style="width:82%"></div></div>
+              <div class="ctx-cap">820K / 1M tokens</div>
+            </div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-12">
+              <div class="acct-block">
+                <div class="win-head"><span class="win-label-regular">Account</span><span class="val">Default</span></div>
+                <div class="tertiary">Automatic — moves to another account when this one hits its limit</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">5h limit</span><span class="val">23%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:23%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly limit</span><span class="val">64%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:64%"></div></div>
+                <div class="tertiary">Resets Wed, Dec 9 at 9:50 AM</div>
+              </div>
+            </div>
+          </div>
+          <div style="height:14px"></div>
+          <div class="card">
+            <div class="action-row">
+              <div class="action-ico">⇕</div>
+              <div>
+                <div class="action-title">Compact</div>
+                <div class="action-sub">Summarize earlier turns and keep going here.</div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="action-row">
+              <div class="action-ico">→</div>
+              <div>
+                <div class="action-title">Start a new coordinator</div>
+                <div class="action-sub">This one writes a handoff note, then the project continues in a fresh conversation.</div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spent bucket + Cursor / dark actions -->
+    <div class="col">
+      <div class="col-head">
+        <span class="pill dark-tag">Dark · Spent</span>
+        <span class="col-title">Spent window &amp; actions (dark)</span>
+      </div>
+      <div class="col-desc">When a window reaches 100%, both the full-width bar and percentage turn red, matching iOS and web.</div>
+      <div class="phone dark-bg">
+        <div class="phone-backdrop">
+          <div class="phone-status"><span>12:34</span><span>5G · 95%</span></div>
+          <div class="phone-nav">← Fix login redirect</div>
+        </div>
+        <div class="sheet dark">
+          <div class="grabber"></div>
+          <div class="sheet-title">Context and plan usage</div>
+          <div class="card pad-tight">
+            <div class="ctx-compact">
+              <div class="ctx-head"><span>Context window</span><span class="val">41%</span></div>
+              <div class="gauge thin"><div class="gauge-fill" style="width:41%"></div></div>
+              <div class="ctx-cap">410K / 1M tokens</div>
+            </div>
+          </div>
+          <div class="sec-header">Plan usage</div>
+          <div class="card pad">
+            <div class="stack-12">
+              <div class="win">
+                <div class="win-head"><span class="win-label">5-hour limit</span><span class="val red">100%</span></div>
+                <div class="gauge"><div class="gauge-fill red" style="width:100%"></div></div>
+                <div class="tertiary">Resets 3:34 PM</div>
+              </div>
+              <div class="win">
+                <div class="win-head"><span class="win-label">Weekly · all models</span><span class="val">79%</span></div>
+                <div class="gauge"><div class="gauge-fill" style="width:79%"></div></div>
+                <div class="tertiary">Resets Sun, Dec 13 at 10:34 AM</div>
+              </div>
+            </div>
+          </div>
+          <div style="height:14px"></div>
+          <div class="card">
+            <div class="action-row" style="opacity:0.48">
+              <div class="action-ico">⇕</div>
+              <div>
+                <div class="action-title" style="color:#a1a4ad">Compact</div>
+                <div class="action-sub">Available when this turn ends.</div>
+              </div>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend / tradeoffs -->
+  <div class="notes">
+    <div>
+      <h3>Issues fixed from Today’s screenshot</h3>
+      <ul>
+        <li><span class="n-dot">1</span><span><b>Raw header clutter:</b> Drops <code>Context: 0 tokens</code>, <code>antigravity · gemini-4-neon</code>, and raw ISO <code>Updated 2026-12-06T04:30:39.000Z</code>; uses structured inset-grouped cards like iOS.</span></li>
+        <li><span class="n-dot">2</span><span><b>Cramped buckets &amp; repeated period labels:</b> Adds clear vertical spacing and splits label (left) from tabular percentage (right); Option B also removes the redundant <code>gemini-weekly</code> + <code>Weekly</code> double line.</span></li>
+        <li><span class="n-dot">3</span><span><b>Broken progress bars:</b> Replaces Material’s fixed-width <code>LinearProgressIndicator</code> (with trailing stop dot) with full-width capsule bars that turn orange at ≥ 90% (<code>3p-weekly 91%</code>) and red when spent.</span></li>
+        <li><span class="n-dot">4</span><span><b>Bogus 1970 reset timestamp:</b> Switches from <code>usageRows()</code> to <code>currentUsageRows()</code> so <code>3p-5h</code>’s expired epoch-0 reset no longer prints <code>Resets Thu, Jan 1 at 7:30 AM</code>.</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>How the three options differ</h3>
+      <ul>
+        <li><span class="n-tag">Option A</span><span><b>Exact current iOS:</b> 1:1 with iOS <code>ContextActionsSheet</code> (already committed on this branch as <code>a83d84ae4b</code>). Tall 44dp Context rows and two-line <code>gemini-weekly</code> / <code>Weekly</code> rows.</span></li>
+        <li><span class="n-tag">Option B</span><span><b>Compact + family groups (Recommended):</b> Matches the <code>composer-usage-tap</code> board’s tight Context card, tints ≥ 90% values orange, and groups Antigravity into <b>Gemini</b> and <b>Third-party (3P)</b> (can be aligned on iOS &amp; web too).</span></li>
+        <li><span class="n-tag">Option C</span><span><b>Compact + kept bucket IDs:</b> Same compact card &amp; orange % tint as Option B, with hairline dividers between buckets and agy’s raw bucket IDs kept inline so no cross-client renaming is needed.</span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

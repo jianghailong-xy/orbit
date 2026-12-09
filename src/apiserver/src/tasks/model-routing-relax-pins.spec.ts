@@ -15,6 +15,7 @@ import {
   type RoutingHealthEntry,
   type SubagentProvider,
 } from './model-routing';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -65,7 +66,7 @@ function taskInput(
       parent: { engine: 'codex', provider: 'codex', model: '', effort: null },
       providers, blockedProviders,
       engines: { claude: { installed: true }, codex: { installed: true } },
-      modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, now: NOW,
+      modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: STARTING_MODEL_TIERS, now: NOW,
     },
     ...rest,
   };

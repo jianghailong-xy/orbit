@@ -38,6 +38,7 @@ import {
   toolCallKey,
   toolCallOfOwner,
   toolCallReturnedSql,
+  toolUseIdsSharedWithOtherSessions,
   toolCallsInSession,
   toolCallsOfKeys,
   toolUseInputSql,
@@ -406,6 +407,12 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
         `carriers of ${toolUseId}${storedBefore ? ' stored before the op' : ''}`,
       );
     }
+
+    // wiki-dossier.ts: the ids of a session's calls that another of the owner's sessions made too.
+    assert.deepEqual([...await toolUseIdsSharedWithOtherSessions(prisma, s1.sessionId, a.ownerId)], ['toolu_shared']);
+    assert.deepEqual([...await toolUseIdsSharedWithOtherSessions(prisma, s2.sessionId, a.ownerId)], ['toolu_shared']);
+    assert.deepEqual([...await toolUseIdsSharedWithOtherSessions(prisma, s1.sessionId, b.ownerId)], [], "another account's sessions share nothing");
+    assert.deepEqual([...await toolUseIdsSharedWithOtherSessions(prisma, s3.sessionId, b.ownerId)], []);
   });
 
   await t.test('a session\'s calls by filter, and the newest one', async () => {

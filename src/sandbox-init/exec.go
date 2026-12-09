@@ -17,6 +17,8 @@ import (
 //   - CAP_SYS_ADMIN out of the bounding and inheritable sets, and the ambient set cleared, so that neither this
 //     exec nor any later one can give it back;
 //   - no_new_privs, so that no set-user-ID binary or file capability adds anything;
+//   - a seccomp filter that refuses new namespaces and every form of mount (seccomp.go), which a new user namespace
+//     would otherwise allow whatever the bounding set says;
 //   - chroot into the sandbox's root and chdir to the command's working directory.
 //
 // These are thread attributes; main is locked to its thread (main.go), and the execve comes from the same thread.
@@ -81,6 +83,9 @@ func tarHelperMain(mode string, args []string) int {
 // enterSandbox gives up what a command must not have, then enters the sandbox's root and the working directory.
 func enterSandbox(root, cwd string) error {
 	if err := dropPrivileges(); err != nil {
+		return err
+	}
+	if err := installCommandFilter(); err != nil {
 		return err
 	}
 	if err := unix.Chroot(root); err != nil {

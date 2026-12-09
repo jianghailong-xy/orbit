@@ -28,6 +28,8 @@
  *  10. A handover: a command started through apiserver A, A stopped as a deploy stops it (SIGTERM), the client's
  *      socket closed 1012; the client reattaches through B with its id and offset, gets the rest of the output from
  *      exactly there, and the test's own exit code, 7.
+ *  11. A handover with copies in flight: the stop does not cut them — one that ends inside COPY_DRAIN_MS finishes
+ *      with its exit 0 and a clean close; one still streaming past it is closed 1012, told to retry the copy.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +49,8 @@ import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+// The child apiserver preload requires this file from the specs-only build.
+import '../test-support/managed-runner-profile.fixture';
 import { settleExec, type SupervisorCommand } from './sandbox-exec-records';
 import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
 
@@ -240,6 +244,10 @@ class FakeSupervisor {
       say(3, Buffer.from(JSON.stringify({ code })));
       ws.close(1000);
     };
+    if (command[0] === '/.orbit/orbit-emu-init' && command[2] === 'adb') {
+      say(1, control({ type: 'started', id: command[4], offset: Number(command[5]), inputOffset: 0 }));
+      return;
+    }
     assert.equal(command[0], '/.orbit/init');
     assert.equal(command[1], 'ctl');
     const op = command[2];
@@ -355,6 +363,7 @@ interface ExecClient {
   out: string;
   controls: Array<Record<string, unknown>>;
   offset: number;
+  closeReason: string;
   closed: Promise<number>;
   waitFor(pred: () => boolean, what: string, ms?: number): Promise<void>;
   send(kind: number, payload: Buffer | string): void;
@@ -374,9 +383,13 @@ function openExec(server: Apiserver, sandbox: string, query: Array<[string, stri
       out: '',
       controls: [],
       offset: 0,
+      closeReason: '',
       closed: (() => {
         const closed = new Promise<number>((r, j) => {
-          ws.on('close', (code) => r(code));
+          ws.on('close', (code, reason) => {
+            client.closeReason = reason.toString();
+            r(code);
+          });
           setTimeout(() => j(new Error(`the socket did not close within 30 s; out=${JSON.stringify(client.out.slice(-200))} controls=${JSON.stringify(client.controls)}`)), 30_000).unref();
         });
         closed.catch(() => undefined); // awaited where a case needs it
@@ -490,7 +503,8 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
   const sOther = await session(a.id, r2.id);
 
   const JWT_SECRET = `sandbox-exec-${randomUUID()}`;
-  const env = { NODE_OPTIONS: `--require ${preload}`, SPEC_BUILD_DIR: BUILD, SPEC_BRIDGE: `ws://127.0.0.1:${(bridge.address() as AddressInfo).port}` };
+  // COPY_DRAIN_MS short so the handover cases wait seconds, not the production 15.
+  const env = { NODE_OPTIONS: `--require ${preload}`, SPEC_BUILD_DIR: BUILD, SPEC_BRIDGE: `ws://127.0.0.1:${(bridge.address() as AddressInfo).port}`, ORBIT_SANDBOX_COPY_DRAIN_MS: '4000' };
   const A = await startApiserver(url, JWT_SECRET, env);
   servers.push(A);
   const B = await startApiserver(url, JWT_SECRET, env);
@@ -509,7 +523,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
 
   /** A sandbox of A's, RUNNING with a run Pod, as the worker leaves one. */
   const runningSandbox = async () => {
-    const reply = await call(B, 'POST', '/api/runner/sandboxes', r1.token, {}, { 'x-orbit-session-id': uuidToBase62(s1) });
+    const reply = await call(B, 'POST', '/api/runner/sandboxes', r1.token, { purpose: 'Run commands through the exec relay' }, { 'x-orbit-session-id': uuidToBase62(s1) });
     assert.equal(reply.status, 202, reply.text);
     const id = toUuid(reply.json.id as string);
     await sql.query(
@@ -579,6 +593,44 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     const owner = opened(await openExec(B, sbx.spelled, [...q, ['access_token', ownerA]]));
     await owner.closed;
     assert.deepEqual(last(owner), { type: 'exit', code: 1 }, "the owner's web login may exec");
+  });
+
+  await t.test('Linux commands, copies and mounts on a device return a kind-specific 400', async () => {
+    const device = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET kind = 'ANDROID', android_profile = 'api36-phone', pvc_name = null,
+      disk_gib = 0, reserved_attachments = 0 WHERE id = $1`, [device.id]);
+    for (const [op, extra] of [['run', []], ['tar-in', [['path', '/work']]], ['tar-out', [['path', '/work']]],
+      ['mount', [['id', '0'.repeat(32)]]]] as Array<[string, [string, string][]]>) {
+      const result = await openExec(B, device.spelled, [['v', '1'], ['op', op], ...extra], asRunner(r1, s1));
+      assert.ok(!result.ok);
+      assert.deepEqual([result.status, result.body.code, result.body.operation], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', op]);
+    }
+    assert.deepEqual(await execRows(device.id), []);
+  });
+
+  await t.test('ADB attachment belongs to the opening caller across servers', async () => {
+    const device = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET kind = 'ANDROID', android_profile = 'api36-phone', pvc_name = null,
+      disk_gib = 0, reserved_attachments = 0 WHERE id = $1`, [device.id]);
+    const id = 'a'.repeat(32);
+    const open: Array<[string, string]> = [['v', '1'], ['op', 'adb'], ['id', id]];
+    const resume: Array<[string, string]> = [...open, ['resume', '1'], ['offset', '0']];
+    const first = opened(await openExec(A, device.spelled, open, asRunner(r1, s1)));
+    await first.waitFor(() => first.controls.length === 1, 'open Android transport');
+    for (const identity of [asRunner(r1), asRunner(r2, sOther), asRunner(rb)]) {
+      const denied = await openExec(B, device.spelled, resume, identity);
+      assert.ok(!denied.ok);
+      assert.equal(denied.status, 404);
+    }
+    const next = opened(await openExec(B, device.spelled, resume, asRunner(r1, s1)));
+    await next.waitFor(() => next.controls.length === 1, 'resume Android transport');
+    first.ws.terminate();
+    await first.closed;
+    const row = await rowOf(device.id, 'adb-' + id, r => r.mount_holder === 2);
+    assert.equal(row.attached_count, 1);
+    next.ws.terminate();
+    await next.closed;
+    await rowOf(device.id, 'adb-' + id, r => r.attached_count === 0);
   });
 
   await t.test('3. false exits 1, recorded with its session and id and without its command line', async () => {
@@ -748,5 +800,48 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     await stopping;
     assert.equal((await rowOf(sbx.id, id, (r) => r.state === 'EXITED')).exit_code, 7);
     assert.match(A.output(), /stopping/i);
+  });
+
+  await t.test('11. a handover with copies in flight: one finishes inside the drain, one past it is told to retry', async () => {
+    const C = await startApiserver(url, JWT_SECRET, env);
+    servers.push(C);
+    const since = new Date();
+    // Two copies through C: one that finishes inside COPY_DRAIN_MS (4 s here), one still streaming past it.
+    const drained = opened(await openExec(C, sbx.spelled, [['v', '1'], ['op', 'tar-in'], ['path', '/drained']], asRunner(r1, s1)));
+    const cut = opened(await openExec(C, sbx.spelled, [['v', '1'], ['op', 'tar-in'], ['path', '/cut']], asRunner(r1, s1)));
+    drained.send(0, Buffer.from('drained tar part 1 '));
+    cut.send(0, Buffer.from('cut tar part 1 '));
+    const stopping = C.stop();
+    // The stop does not cut them: both sockets are still open a second in, when a command's socket (test 10) is long closed.
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.equal(drained.ws.readyState, 1, 'a copy in flight is drained, not cut at the stop');
+    assert.equal(cut.ws.readyState, 1, 'a copy in flight is drained, not cut at the stop');
+    // A new exec on the stopping apiserver is refused: 503 while it still takes in what reached it, a refused
+    // connection once its listener has closed (graceful-stop.ts, step 1).
+    const late = await openExec(C, sbx.spelled, run(['false']), asRunner(r1, s1)).then(
+      (o) => (o.ok ? 101 : o.status),
+      (e: Error & { code?: string }) => e.code ?? e.message,
+    );
+    assert.ok(late === 503 || late === 'ECONNREFUSED', `a stopping apiserver takes no new exec, got ${late}`);
+    // The first copy ends inside the drain: its exit and a clean close, as if no deploy had happened.
+    drained.send(0, Buffer.from('and the rest'));
+    drained.send(0, Buffer.alloc(0));
+    assert.equal(await drained.closed, 1000);
+    assert.deepEqual(last(drained), { type: 'exit', code: 0 });
+    assert.deepEqual(supervisor.files.get('/drained'), Buffer.from('drained tar part 1 and the rest'));
+    // The second is still streaming when the drain runs out: closed 1012, told to retry the copy.
+    assert.equal(await cut.closed, 1012, 'a copy past the drain is told to retry, as before the drain it was cut');
+    assert.match(cut.closeReason, /retry the copy/);
+    await stopping;
+    assert.match(C.output(), /copies are in flight/);
+    // The rows say what really happened: the drained copy EXITED, the cut one LOST.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let rows: any[] = [];
+    for (let i = 0; i < 100; i++) {
+      rows = (await execRows(sbx.id)).filter((r) => r.command_id === null && (r.started_at as Date) >= since);
+      if (rows.length === 2 && rows.every((r) => r.state === 'EXITED' || r.state === 'LOST')) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.deepEqual(rows.map((r) => r.state).sort(), ['EXITED', 'LOST'], JSON.stringify(rows.map((r) => r.state)));
   });
 });

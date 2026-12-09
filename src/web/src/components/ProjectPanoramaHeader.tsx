@@ -317,11 +317,15 @@ export interface LandingLiveness {
   ticking: boolean;
 }
 
-export const JOB_WORDS = {
+export const JOB_WORDS: Record<IntegrationJobKind, string> = {
   LAND_TASK: 'Landing',
+  STAGE_TASK: 'Staging',
   CHECK_PROMOTION: 'Merge check',
   LAND_PROMOTION: 'Merge to main',
   OBSERVE_LANDING: 'Observation',
+  PREPARE_CANDIDATE: 'Preparing candidate',
+  LANDING_STEP_SHELL: 'Verifying',
+  LAND_CANDIDATE: 'Landing to main',
 };
 
 /** The two kinds that are about main: a check of a round, and the round's own push. Their rows are
@@ -330,8 +334,8 @@ const MERGE_JOB_KINDS: ReadonlySet<string> = new Set<string>(['CHECK_PROMOTION',
 
 /** The words above for a project whose main branch is `main` by name: a merge names the branch it
  *  goes into. */
-export function jobWords(main: string = DEFAULT_MAIN_BRANCH): typeof JOB_WORDS {
-  return { ...JOB_WORDS, LAND_PROMOTION: `Merge to ${main}` };
+export function jobWords(main: string = DEFAULT_MAIN_BRANCH): Record<IntegrationJobKind, string> {
+  return { ...JOB_WORDS, LAND_PROMOTION: `Merge to ${main}`, LAND_CANDIDATE: `Landing to ${main}` };
 }
 
 /**

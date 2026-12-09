@@ -42,10 +42,6 @@ internal object QueuedCapacity {
     /** The popover's button on a held message (docs/mocks/queued-run-now): start this one turn over the limit. */
     const val RUN_NOW = "Run now"
     const val RUN_NOW_FAILED = "Couldn't run now"
-    /** The runner setting that bounds how far over its limit Run now may take it. */
-    const val EXTRA_SESSIONS_ON_DEMAND = "Extra sessions on demand"
-    /** The ceiling the server enforces for `burstConcurrent` (web `MAX_EXTRA_SESSIONS`). */
-    const val MAX_EXTRA_SESSIONS = 32
 
     /**
      * The line under Run now (web `runNowNote`): the server's refusal sentence where it cannot press, else what pressing does. Null,
@@ -122,7 +118,9 @@ internal object QueuedCapacity {
         if (held > 0) {
             val turns = maxOf(0, active - held)
             val running = if (turns == 1) "1 session is running a turn" else "$turns sessions are running a turn"
-            return Words("$who is using all $limit slots",
+            // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+            val headline = if (active > limit) "$who is running $active of ${if (limit == 1) "1 session" else "$limit sessions"}" else "$who is using all $limit slots"
+            return Words(headline,
                 "$running and $held ${if (held == 1) "holds" else "hold"} a slot with a background job", "as soon as one frees up")
         }
         val sessions = if (limit == 1) "1 session" else "$limit sessions"

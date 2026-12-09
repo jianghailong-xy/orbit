@@ -77,6 +77,7 @@ function poolQueue(members: Array<PlanUsageSnapshot | null>): QueueService {
  * is not a pool — and the one every case below but the rate-limit pair is judged by.
  */
 const noPool = {
+  accountPoolResumesAt: async () => null,
   sharedPoolRetryAt: async () => null,
   loginPoolRetryAt: async () => null,
 } as unknown as QueueService;
@@ -327,6 +328,17 @@ test('still arms a spent quota for its own reset, counting nothing against it', 
   assert.equal(plan.retryAttempts, undefined);
 });
 
+// A limit on one model leaves the account's other models running: the card offers another model, and nothing
+// re-sends on its own five days later (docs/mocks/quota-model-limit).
+test('arms nothing for a model’s own limit, and clears what was armed', async () => {
+  const plan = await planFor(
+    { retryAttempts: 1 },
+    "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+  );
+
+  assert.deepEqual(plan, { retryAt: null, retryAttempts: 0 });
+});
+
 // An account pool's slug is in no runner's snapshot, and the limit the text names is one member's.
 test('an account pool re-sends now while another member has room, not at the reset its spent member named', async () => {
   const before = Date.now();
@@ -375,4 +387,177 @@ test('an ordinary reply in a turn nobody delivered still ends the run of failure
   const plan = await planFor({ retryAttempts: 2 }, 'Done — all four reports are in.', {} as never, false);
 
   assert.deepEqual(plan, { retryAt: null, retryAttempts: 0 });
+});
+
+test('arms Antigravity individual quota reached with relative Resets in duration', async () => {
+  const before = Date.now();
+  const plan = await planFor(
+    { provider: 'antigravity', retryAttempts: 0 },
+    'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.',
+  );
+
+  assert.ok(plan.retryAt instanceof Date, 'armed for the relative reset duration');
+  const delta = plan.retryAt!.getTime() - before;
+  const expectedMs = (40 * 60 + 27) * 1000;
+  assert.ok(delta >= expectedMs - 1000 && delta <= expectedMs + 65_000, `got delta=${delta}ms`);
+});
+
+test('usageLimitRetry moves an Antigravity session on Automatic to another Google account with model-group room', async () => {
+  const ACCOUNT_2 = '1e84046c';
+  const later = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const runnerRow = {
+    planUsage: null,
+    engines: [
+      {
+        engine: 'antigravity',
+        installed: true,
+        auth: 'yes',
+        accounts: [
+          { id: 'default', home: '/root/.orbit/antigravity/google', auth: 'yes' },
+          { id: ACCOUNT_2, home: `/root/.orbit/antigravity/accounts/${ACCOUNT_2}`, auth: 'yes' },
+        ],
+        planUsage: {
+          provider: 'antigravity',
+          buckets: [
+            { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0, resetTime: later },
+            { id: '3p-weekly', window: 'weekly', remainingFraction: 0.9, resetTime: later },
+          ],
+          accounts: {
+            [ACCOUNT_2]: {
+              buckets: [
+                { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.75, resetTime: later },
+                { id: '3p-weekly', window: 'weekly', remainingFraction: 0, resetTime: later },
+              ],
+            },
+          },
+        },
+      },
+    ],
+    accountNames: { antigravity: { [ACCOUNT_2]: 'Account 2' } },
+    accountPauses: null,
+    defaultRemoved: null,
+    capabilities: ['antigravity-account-login/v1'],
+  };
+  const tx = {
+    runner: { findUnique: async () => runnerRow },
+    workspace: { findUnique: async () => ({ env: null, codexAccount: null, claudeAccount: null, antigravityAccount: null, kimiAccount: null, cursorAccount: null }) },
+    session: { findMany: async () => [] },
+  };
+  const controller = new RunnerApiController(
+    {} as never,
+    noPool,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  ) as unknown as {
+    usageLimitRetry(
+      tx: unknown,
+      runnerId: string,
+      engine: 'antigravity',
+      session: Record<string, unknown>,
+      text: string,
+      failureUntil?: string | null,
+    ): Promise<{ retryAt: Date; move?: { to: string; notice: string } } | null>;
+  };
+
+  const quotaMsg =
+    'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+  const until = new Date(Date.now() + (40 * 60 + 27) * 1000).toISOString();
+
+  // Gemini model: Account 2 has gemini-weekly room (even though its 3p-weekly is 0), so move immediately.
+  const geminiRes = await controller.usageLimitRetry(
+    tx,
+    RUNNER_ID,
+    'antigravity',
+    {
+      ownerId: OWNER_ID,
+      provider: 'antigravity',
+      model: 'gemini-3.8-flash',
+      codexAccount: null,
+      codexAccountPinned: false,
+      antigravityAccount: 'default',
+      antigravityAccountPinned: false,
+      kimiAccount: null,
+      kimiAccountPinned: false,
+      cursorAccount: null,
+      cursorAccountPinned: false,
+      workspaceId: 'ws-1',
+    },
+    quotaMsg,
+    until,
+  );
+  assert.equal(geminiRes?.move?.to, ACCOUNT_2);
+  assert.ok(geminiRes!.move!.notice.includes('Account 2'));
+  assert.ok(geminiRes!.retryAt.getTime() - Date.now() < 5_000, 're-sends immediately on the new account');
+
+  // 3p model: Account 2's 3p-weekly is spent until `later`, so no move — arms at runner's failure.until (~40m27s).
+  const before = Date.now();
+  const thirdPartyRes = await controller.usageLimitRetry(
+    tx,
+    RUNNER_ID,
+    'antigravity',
+    {
+      ownerId: OWNER_ID,
+      provider: 'antigravity',
+      model: 'claude-opus-5-5',
+      codexAccount: null,
+      codexAccountPinned: false,
+      antigravityAccount: 'default',
+      antigravityAccountPinned: false,
+      kimiAccount: null,
+      kimiAccountPinned: false,
+      cursorAccount: null,
+      cursorAccountPinned: false,
+      workspaceId: 'ws-1',
+    },
+    quotaMsg,
+    until,
+  );
+  assert.equal(thirdPartyRes?.move, undefined);
+  const delta = thirdPartyRes!.retryAt.getTime() - before;
+  assert.ok(delta >= 40 * 60_000 && delta <= 42 * 60_000, `armed at failure.until + jitter, got ${delta}ms`);
+});
+
+test('quotaRetryAt honors runner failure.until and Gemini API-key retryDelay for non-login sessions', async () => {
+  const tx = {
+    runner: { findUnique: async () => ({ planUsage: null, engines: null, defaultRemoved: null, accountPauses: null }) },
+  };
+  const controller = new RunnerApiController(
+    {} as never,
+    noPool,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  ) as unknown as {
+    quotaRetryAt(
+      tx: unknown,
+      runnerId: string,
+      session: Record<string, unknown>,
+      text: string,
+      workspace: null,
+      elsewhere: null,
+      failureUntil?: string | null,
+    ): Promise<Date | null>;
+  };
+
+  const apiKey429 =
+    'agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, ' +
+    'Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]';
+  const before = Date.now();
+  const at = await controller.quotaRetryAt(
+    tx,
+    RUNNER_ID,
+    { ownerId: OWNER_ID, provider: 'gemini', providerBuiltin: false, codexAccount: null },
+    apiKey429,
+    null,
+    null,
+    new Date(before + 40_000).toISOString(),
+  );
+  assert.ok(at instanceof Date);
+  const delta = at!.getTime() - before;
+  assert.ok(delta >= 39_000 && delta <= 105_000, `expected ~40s + jitter, got ${delta}ms`);
 });

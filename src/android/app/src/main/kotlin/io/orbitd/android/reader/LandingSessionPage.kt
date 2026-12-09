@@ -2,7 +2,6 @@
 
 package io.orbitd.android.reader
 
-import io.orbitd.android.projects.LandingMeasuredCopy
 import androidx.compose.ui.graphics.luminance
 
 import androidx.compose.foundation.background
@@ -57,6 +56,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlinx.serialization.json.JsonObject
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 // A landing session's pieces (contract §2.9 LS1, LS6, LS7; design §3; mockups v4 05 and 07): the status card over its newest attempt,
 // the server's timeline, the check output a line opens, and the owner doors the landing view's facts allow. Since revision 28 (owner
@@ -81,7 +82,10 @@ import kotlinx.serialization.json.JsonObject
 fun SessionDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
     open: (OrbitRoute) -> Unit, listedElsewhere: (String) -> Boolean = { false }, swap: (OrbitRoute) -> Unit = open, leave: () -> Unit = {}) {
     val id = route.id ?: return
-    val listed = remember(data.sessions, id) { data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } || listedElsewhere(id) }
+    val listed = remember(data.sessions, id) {
+        data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } ||
+            listedElsewhere(id) || app.realtime.isSeededCreatedSession(handle, id)
+    }
     var kind by remember(id) { mutableStateOf<SessionKind?>(if (listed) SessionKind.Conversation else null) }
     LaunchedEffect(id, listed) {
         if (listed) { kind = SessionKind.Conversation; return@LaunchedEffect }
@@ -222,11 +226,11 @@ internal object LandingSessionReads {
  *  saying so, until the read lands. */
 @Composable
 internal fun LandingEntryMenu(expanded: Boolean, items: List<LandingMenuItem>?, onDismiss: () -> Unit, onPress: (LandingMenuAction) -> Unit) {
-    DropdownMenu(expanded, onDismiss, Modifier.testTag("landing-menu")) {
+    OrbitDropdownMenu(expanded, onDismiss, Modifier.testTag("landing-menu")) {
         if (items == null) DropdownMenuItem(text = { Text(LandingSessionCopy.LOADING_LANDING) }, onClick = {}, enabled = false,
             modifier = Modifier.testTag("landing-menu:loading"))
         else items.forEachIndexed { index, item ->
-            if (item.danger && index > 0 && !items[index - 1].danger) HorizontalDivider()
+            if (item.danger && index > 0 && !items[index - 1].danger) OrbitMenuDivider()
             DropdownMenuItem(text = {
                 Column {
                     Text(item.label, color = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified)
@@ -685,7 +689,7 @@ private fun LandingStepRow(section: LandingSection, step: LandingStep, status: S
             // A task exempt from the landing check (board docs/mocks/landing-measured ④, D5): "Landing check · Skipped" in amber — the
             // name says how it stands, so no status word beside it — and why, whole, on its own line under it. The step did not fail.
             if (exempt != null) {
-                Text(LandingMeasuredCopy.skippedCheck(step.name), Modifier.weight(1f).testTag("landing:step-name"),
+                Text("${step.name} · Skipped", Modifier.weight(1f).testTag("landing:step-name"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = skippedInk())
             } else {
@@ -697,14 +701,14 @@ private fun LandingStepRow(section: LandingSection, step: LandingStep, status: S
                     StepStatus.FAILED -> LandingStepWords.FAILED
                     StepStatus.RUNNING -> LandingStepWords.RUNNING
                     StepStatus.PENDING -> LandingStepWords.QUEUED
-                    StepStatus.SKIPPED -> LandingMeasuredCopy.skipped
+                    StepStatus.SKIPPED -> "Skipped"
                     StepStatus.OK -> LandingStepWords.COMPLETE
                 }, Modifier.testTag("landing:step-status"), style = MaterialTheme.typography.bodySmall,
                     color = if (status == StepStatus.FAILED) MaterialTheme.colorScheme.error else muted, maxLines = 1, softWrap = false)
             }
         }
         exempt?.let {
-            Text(LandingMeasuredCopy.exemptBecause(LandingSteps.exemptReason(it)), Modifier.fillMaxWidth().padding(start = 30.dp, end = 8.dp, bottom = 6.dp)
+            Text(LandingSessionModel.timelineText(step.summary), Modifier.fillMaxWidth().padding(start = 30.dp, end = 8.dp, bottom = 6.dp)
                 .testTag("landing:step-summary"), style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (open) Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),

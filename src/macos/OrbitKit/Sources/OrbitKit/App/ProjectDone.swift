@@ -164,19 +164,16 @@ public struct ProjectDerivedDone: Codable, Equatable, Sendable {
     public let confirmation: String?
     /// The unified read (D4). Nil from a server that predates it, which draws none of these cards.
     public let counts: ProjectDoneCounts?
-    /// The explicit non-code mark: the project reads no landing at all.
-    public let nonCode: Bool
 
     public init(status: String = "OPEN", done: Bool = false, withheld: [String] = [],
                 criteria: [ProjectDoneCriterion] = [], confirmation: String? = "CONFIRMED",
-                counts: ProjectDoneCounts? = nil, nonCode: Bool = false) {
+                counts: ProjectDoneCounts? = nil) {
         self.status = status
         self.done = done
         self.withheld = withheld
         self.criteria = criteria
         self.confirmation = confirmation
         self.counts = counts
-        self.nonCode = nonCode
     }
 
     public init(from decoder: Decoder) throws {
@@ -187,7 +184,6 @@ public struct ProjectDerivedDone: Codable, Equatable, Sendable {
         criteria = try c.decodeIfPresent([ProjectDoneCriterion].self, forKey: .criteria) ?? []
         confirmation = try c.decodeIfPresent(String.self, forKey: .confirmation)
         counts = try? c.decodeIfPresent(ProjectDoneCounts.self, forKey: .counts)
-        nonCode = (try? c.decodeIfPresent(Bool.self, forKey: .nonCode)) ?? false
     }
 }
 
@@ -521,8 +517,6 @@ public struct ProjectDoneSubject: Equatable, Sendable {
     /// The project's id — what the card's Open, Change, Confirm… and Move to a follow-up… address.
     /// Nil where the read did not carry it, and then those presses are not drawn.
     public let projectID: String?
-    /// The explicit non-code mark, who set it and when, and the reason given with it.
-    public let nonCodeMark: NonCodeMark?
     /// The criteria this project moved out to a follow-up (board 02 G).
     public let criteriaMovedOut: [CriterionMovedOut]
     /// Settings › Translation: the title and criteria in the owner's language, as the document
@@ -532,7 +526,7 @@ public struct ProjectDoneSubject: Equatable, Sendable {
     public init(title: String, status: String?, criteria: [Criterion] = [],
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [], upstreamRef: String? = nil,
-                projectID: String? = nil, nonCodeMark: NonCodeMark? = nil,
+                projectID: String? = nil,
                 criteriaMovedOut: [CriterionMovedOut] = [], translation: ProjectTextTranslation? = nil) {
         self.title = title
         self.status = status
@@ -543,13 +537,9 @@ public struct ProjectDoneSubject: Equatable, Sendable {
         self.acceptedGaps = acceptedGaps
         self.upstreamRef = upstreamRef
         self.projectID = projectID
-        self.nonCodeMark = nonCodeMark
         self.criteriaMovedOut = criteriaMovedOut
         self.translation = translation
     }
-
-    /// `isNonCode`: the mark on the project, or on its derived read.
-    public var nonCode: Bool { nonCodeMark != nil || derivedDone?.nonCode == true }
 
     /// The counts, which is what a current server's read carries and an older one's does not: no
     /// card is drawn from a projection without them.
@@ -797,17 +787,11 @@ public enum ProjectDone {
 
     /// The tally the page's Record as done confirmation says (G1/G2): the Done tally — unmet
     /// criteria counted apart as "N not met", never by their landing reason — read off the done
-    /// read's counts. A non-code project reads no landing, so it says how many are met and not met.
-    /// With no counts (an older server) it counts the criteria themselves the same way.
+    /// read's counts. With no counts (an older server) it counts the criteria themselves the same way.
     public static func recordAsDoneTally(_ document: ProjectDocument?) -> String {
         let main = RunSettings.mainBranchName(document?.integration?.upstreamRef)
         if let counts = document?.derivedDone?.counts {
-            guard document?.nonCode == true || document?.derivedDone?.nonCode == true else {
-                return tally(counts, main: main)
-            }
-            let unmet = notMetCount(counts)
-            return (["\(counts.criteria) criteria", "\(counts.met) met"]
-                    + (unmet > 0 ? ["\(unmet) \(notMet)"] : [])).joined(separator: " · ")
+            return tally(counts, main: main)
         }
         let criteria = document?.acceptanceCriteriaItems ?? []
         let met = criteria.filter { $0.satisfied == true }.count
@@ -817,20 +801,14 @@ public enum ProjectDone {
     }
 
     /// `projectDoneCardTally` — the request card's counts; its head already says how many criteria
-    /// there are. A non-code project reads no landing: how many are met, and nothing else. The
-    /// branchless and nothing-to-land parts are said only when some criterion carries them, and the
+    /// there are. The branchless and nothing-to-land parts are said only when some criterion carries them, and the
     /// criteria waiting for a confirmation are counted last.
     public static func cardTally(_ counts: ProjectDoneCounts?,
                                  main: String = RunSettings.defaultMainBranch,
-                                 nonCode: Bool = false, waitingConfirmation: Int = 0) -> String {
+                                 waitingConfirmation: Int = 0) -> String {
         guard let counts else { return "" }
         let waitPart = waitingConfirmation > 0
             ? [cardWaitConfirmation.replacingOccurrences(of: "{n}", with: String(waitingConfirmation))] : []
-        if nonCode {
-            return ([cardTallyOf.replacingOccurrences(of: "{met}", with: String(counts.met))
-                        .replacingOccurrences(of: "{n}", with: String(counts.criteria))] + waitPart)
-                .joined(separator: " · ")
-        }
         let noBranch = counts.count(.noBranch)
         let nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are
@@ -843,15 +821,10 @@ public enum ProjectDone {
                 + waitPart).joined(separator: " · ")
     }
 
-    /// `projectDoneReceiptTally` — the receipt's: how many were met, then the same three. A non-code
-    /// project's says how many were met and the gaps accepted.
+    /// `projectDoneReceiptTally` — the receipt's: how many were met, then the same three.
     public static func receiptTally(_ counts: ProjectDoneCounts?, acceptedGaps: Int,
-                                    main: String = RunSettings.defaultMainBranch,
-                                    nonCode: Bool = false) -> String {
+                                    main: String = RunSettings.defaultMainBranch) -> String {
         guard let counts else { return "\(acceptedGaps) \(gapsAccepted)" }
-        if nonCode {
-            return ["\(counts.criteria) criteria met", "\(acceptedGaps) \(gapsAccepted)"].joined(separator: " · ")
-        }
         return ["\(counts.criteria) criteria met", "\(counts.onMain) \(landedOn(main))",
                 "\(nothingToLandCount(counts)) \(nothingToLand)", "\(acceptedGaps) \(gapsAccepted)"]
             .joined(separator: " · ")
@@ -866,10 +839,6 @@ public enum ProjectDone {
         guard let derivedDone else { return "" }
         let met = derivedDone.criteria.filter(\.satisfied)
         let notMetCount = derivedDone.criteria.count - met.count
-        if derivedDone.nonCode {
-            return (["\(derivedDone.criteria.count) criteria", "\(met.count) met"]
-                    + (notMetCount > 0 ? ["\(notMetCount) \(notMet)"] : [])).joined(separator: " · ")
-        }
         var parts = ["\(derivedDone.criteria.count) criteria",
                      "\(met.filter { $0.landingReason == nil }.count) \(on(main))"]
         parts += reasonParts { reason in met.filter { $0.landingReason == reason }.count }
@@ -1077,8 +1046,7 @@ public enum ProjectDone {
 
     /// The receipt's tally.
     public static func receiptTally(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?) -> String {
-        receiptTally(subject.counts, acceptedGaps: accepted(subject, record: record).count, main: subject.main,
-                     nonCode: subject.nonCode)
+        receiptTally(subject.counts, acceptedGaps: accepted(subject, record: record).count, main: subject.main)
     }
 
     // MARK: the press

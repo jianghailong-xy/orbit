@@ -20,6 +20,7 @@ import { DEFAULT_MAIN_BRANCH, mainBranchName, runLineMain } from './projectStart
 import type { SessionListView } from './queries';
 import { sessionFolderListing, type FolderSessionReadings, type SessionFolderRow } from './sessionFolders';
 import { compareListed, sessionTimeSections, type GroupableSession } from './sessionGrouping';
+import { drawnAsOpen, sessionLifecycleStateOf } from './sessionState';
 
 export interface SessionProjectSession extends GroupableSession {
   title?: string | null;
@@ -33,7 +34,7 @@ export interface SessionProjectLine {
   text: string;
   /** `warning` is a fact the row states in amber without asking anything: a landing the server
    *  judged timed out. It is deliberately not `approval`, which lights the row's needs-you dot. */
-  tone: 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
+  tone: 'failed' | 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
   /** A pause glyph leads the line (§4.2 2a/2b). */
   glyph?: 'pause';
 }
@@ -49,6 +50,8 @@ export interface SessionProjectRow<T> extends GroupableSession {
   needsYou: boolean;
   running: boolean;
   indicator: 'needs-you' | 'running' | null;
+  /** The coordinator was released by a failure: `retrying` with a retry armed, `failed` with none. */
+  coordinatorDown: 'failed' | 'retrying' | null;
   line: SessionProjectLine;
   target: { kind: 'session' | 'project'; id: string };
   taskCounts?: ProjectSidebarTaskCounts;
@@ -66,12 +69,16 @@ export type ProjectStateAction = 'pause' | 'resume' | 'complete';
 
 /** The first swipe slot / first menu item that is about the project's state (§4.3). Null for a project
  *  nobody has started (starting spends money and stays in the conversation), and for a finished one
- *  outside the Open view. */
+ *  outside the Open view. In All a finished project completes while its coordinator is still Open. */
 export function projectStateAction(
-  project: Pick<SessionProjectRow<unknown>, 'status' | 'startedAt' | 'pause'>,
+  project: Pick<SessionProjectRow<unknown>, 'status' | 'startedAt' | 'pause'> & { coordinator?: unknown },
   view: SessionListView,
 ): ProjectStateAction | null {
-  if (project.status === 'DONE' || project.status === 'CANCELLED') return view === 'open' ? 'complete' : null;
+  if (project.status === 'DONE' || project.status === 'CANCELLED') {
+    const coordinator = project.coordinator as Parameters<typeof sessionLifecycleStateOf>[0] | null | undefined;
+    return view === 'open' || (view === 'all' && !!coordinator && sessionLifecycleStateOf(coordinator) === 'OPEN')
+      ? 'complete' : null;
+  }
   if (project.pause) return 'resume';
   return project.startedAt ? 'pause' : null;
 }
@@ -137,6 +144,11 @@ export const SESSION_PROJECT_COPY = {
   markProgressHint: (title: string, done: number, total: number) => `${title} · ${done}/${total} done · open its sessions`,
   waitingSession: (text: string, title: string) => `${text} · ${title}`,
   noCoordinator: 'No coordinator',
+  /** A coordinator that is down, and a project paused because its coordinator ended
+   *  (docs/mocks/coordinator-down-project-row). */
+  coordinatorFailed: 'Coordinator failed',
+  coordinatorRetrying: 'Coordinator retrying',
+  pausedCoordinatorEnded: 'Coordinator ended',
   /** A project row whose title nothing the list read names: a project with no coordinator, no sidebar row and
    *  no member the list holds (a list read a page at a time). */
   untitled: 'Project',
@@ -182,10 +194,10 @@ export const SESSION_PROJECT_COPY = {
   /** Directly into the main branch the start opens with (`startMainBranch`), or the suggestion's own
    *  where no integration read is at hand. */
   startSuggestion: (
-    settings: Pick<ProjectStartSettings, 'line' | 'automatic' | 'maxConcurrentTasks' | 'upstreamRef'>,
+    settings: Pick<ProjectStartSettings, 'line' | 'maxConcurrentTasks' | 'upstreamRef'>,
     main: string = mainBranchName(settings.upstreamRef),
   ) =>
-    `${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · Automatic ${settings.automatic ? 'on' : 'off'} · ${settings.maxConcurrentTasks} at a time`,
+    `${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · ${settings.maxConcurrentTasks} at a time`,
   startReview: 'Review and start',
   startNotAsked: 'The coordinator hasn’t asked yet',
   startHint: 'Opens the start card: the criteria, the plan and how it runs.',
@@ -376,7 +388,7 @@ export const SESSION_LANDINGS_COPY = {
  * the field.
  */
 export interface LandingSessionSummary {
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   /** FIXING (revision 42, §12.7): a failure of it is in its task's own session's hands. */
   state: 'IN_FLIGHT' | 'AWAITING_DECISION' | 'FIXING' | 'SETTLED';
   settledAs: string | null;
@@ -401,7 +413,7 @@ export interface LandingsWindowRow {
   /** The LANDING session the row opens in place; null for a merge that has none, whose receipt is
    *  all there is to open. */
   sessionId: string | null;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   title: string;
   detail: string;
   /** ✓ landed, ⇢ merged into main, ◌ nothing to land and every other quiet ending. */
@@ -417,7 +429,7 @@ export interface LandingsWindowRow {
 /** One landing that has not settled: a card at the bottom of the window. */
 export interface LandingsWindowCard {
   sessionId: string;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   state: 'IN_FLIGHT' | 'AWAITING_DECISION' | 'FIXING';
   /** The task's name (a round's own title), the line the card adds under its head. */
   title: string;
@@ -773,7 +785,7 @@ export function sessionProjectListing<T extends SessionProjectSession>(
     ...rows.map((project) => ({ ...project, kind: 'project' as const })),
   ];
   entries.sort((a, b) => {
-    if (opts.view === 'open' && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
+    if (drawnAsOpen(opts.view) && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
     // Completed, at the same place, puts a session before a project, as GET /sessions/listing pages it
     // (contracts/session-listing.fixtures.json).
     if (opts.view === 'completed' && a.kind !== b.kind &&
@@ -874,8 +886,16 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
     : summary?.pausedAt ? { kind: 'owner' } : null;
   const runningNow = summary?.buckets.running ?? 0;
+  const coordinatorEnded = !!summary?.pausedAt && summary.pausedReason === 'COORDINATOR_ENDED';
+  // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up is failed. A
+  // server that sends no session facts marks nothing.
+  const coordinatorDown = !coordinatorEnded && coordinator?.released === true && !coordinator.endReason
+    && coordinator.lastTurnOutcome === 'FAILED'
+    ? (coordinator.retryAt ? 'retrying' as const : 'failed' as const) : null;
   const pausedLine: SessionProjectLine | null = fuse?.paused
     ? { text: SESSION_PROJECT_COPY.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
+    : coordinatorEnded
+      ? { text: SESSION_PROJECT_COPY.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
     : summary?.pausedAt
       ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(summary.pausedAt, now)), tone: 'paused', glyph: 'pause' }
       : null;
@@ -893,6 +913,11 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   } else if (pausedLine) {
     line = pausedLine;
     target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
+  } else if (coordinatorDown) {
+    line = coordinatorDown === 'failed'
+      ? { text: SESSION_PROJECT_COPY.coordinatorFailed, tone: 'failed' }
+      : { text: SESSION_PROJECT_COPY.coordinatorRetrying, tone: 'preview' };
+    target = { kind: 'session', id: coordinator!.id };
   } else if (coordinator && summary?.attention?.coordinatorItems) {
     const held = summary.attention.coordinatorItems;
     const copy = SESSION_PROJECT_COORDINATOR_COPY[held.leadKind];
@@ -944,6 +969,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     needsYou,
     running,
     indicator: needsYou ? 'needs-you' : running ? 'running' : null,
+    coordinatorDown,
     line,
     target,
     taskCounts: summary?.taskCounts,

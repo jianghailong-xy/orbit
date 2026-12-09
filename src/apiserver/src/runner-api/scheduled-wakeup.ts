@@ -39,9 +39,10 @@ import { stripNul } from './strip-nul';
  * replace each other. A stop ends both.
  */
 
-/** ScheduleWakeup's own bounds, so the door it is routed to answers the same request the same way. */
+/** One wakeup's delay is clamped to [60, 86400] seconds. ScheduleWakeup stops at an hour because its timer
+ *  lives in the engine process; this one is a row the server holds, so it may wait as long as a loop's tick. */
 export const SCHEDULED_WAKEUP_MIN_DELAY_SECONDS = 60;
-export const SCHEDULED_WAKEUP_MAX_DELAY_SECONDS = 3_600;
+export const SCHEDULED_WAKEUP_MAX_DELAY_SECONDS = 86_400;
 /** A loop's interval, and its first tick's delay, are clamped to [60, 86400] seconds. */
 export const WAKEUP_LOOP_MIN_EVERY_SECONDS = 60;
 export const WAKEUP_LOOP_MAX_EVERY_SECONDS = 86_400;
@@ -67,7 +68,7 @@ export class ScheduledWakeupDto {
   @IsBoolean()
   recurring?: boolean;
 
-  /** One wakeup: seconds from now, clamped to [60, 3600]. A loop: when its first tick is due, clamped to
+  /** One wakeup: seconds from now, clamped to [60, 86400]. A loop: when its first tick is due, clamped to
    *  [60, 86400]; one interval when omitted. */
   @ValidateIf((dto: ScheduledWakeupDto) => dto.stop !== true && (dto.recurring !== true || dto.delaySeconds !== undefined))
   @IsNumber({ allowNaN: false, allowInfinity: false })

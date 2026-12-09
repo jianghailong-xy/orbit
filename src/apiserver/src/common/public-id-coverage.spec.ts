@@ -19,6 +19,7 @@ import { UpdateTaskListDto } from '../task-lists/dto';
 import { ReorderWorkspacesDto } from '../workspaces/dto';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
 import { AttachmentsController } from '../attachments/attachments.controller';
+import { AdminModelTiersController } from '../providers/admin-model-tiers.controller';
 import { AdminProvidersController } from '../providers/admin-providers.controller';
 import { ProvidersController } from '../providers/providers.controller';
 import { SharedPoolsController } from '../providers/shared-pools.controller';
@@ -114,6 +115,8 @@ const CONTROLLERS = [
   WorkspacesController,
   AttachmentsController,
   AdminProvidersController,
+  // The server's model tier table (migration 2143): a row, addressed by its public id on edit and delete.
+  AdminModelTiersController,
   ProvidersController,
   // Shared Codex pools (migration 0321): the pool, a person and a key, each addressed by its public id.
   SharedPoolsController,

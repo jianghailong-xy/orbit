@@ -413,14 +413,14 @@ describe('session project copy', () => {
   });
 
   it('says what a start request suggests directly into the main branch it names, main as before', () => {
-    const direct = { line: 'MAIN' as const, automatic: false, maxConcurrentTasks: 1 };
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · Automatic off · 1 at a time');
+    const direct = { line: 'MAIN' as const, maxConcurrentTasks: 1 };
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct)).toBe('Directly into main · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, upstreamRef: 'refs/heads/master' }))
-      .toBe('Directly into master · Automatic off · 1 at a time');
+      .toBe('Directly into master · 1 at a time');
     // The branch the start card opens with, when the page holds the read that says it.
-    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · Automatic off · 1 at a time');
+    expect(SESSION_PROJECT_COPY.startSuggestion(direct, 'develop')).toBe('Directly into develop · 1 at a time');
     expect(SESSION_PROJECT_COPY.startSuggestion({ ...direct, line: 'PROJECT_BRANCH', upstreamRef: 'refs/heads/master' }))
-      .toBe('Project branch · Automatic off · 1 at a time');
+      .toBe('Project branch · 1 at a time');
   });
 
   it('keeps the progress and navigation words in the cross-client contract', () => {
@@ -732,6 +732,14 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
   });
 
+  it('in All, completes a finished project while its coordinator is still Open', () => {
+    const done = { startedAt: started, status: 'DONE' as const };
+    expect(projectStateAction(rowOf(done), 'all')).toBe('complete');
+    const closed = coordinator({ completedAt: ago(60), lifecycleState: 'COMPLETED' } as Partial<Row>);
+    expect(projectStateAction({ ...rowOf(done), coordinator: closed }, 'all')).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started }), 'all')).toBe('pause');
+  });
+
   it('resumes the daily limit first when both pauses hold', () => {
     expect(rowOf({ startedAt: started, pausedAt: ago(5), fuse: fuse(true) }).pause).toEqual({ kind: 'fuse', episodeId: 'ep1' });
     expect(rowOf({ startedAt: started, pausedAt: ago(5) }).pause).toEqual({ kind: 'owner' });
@@ -790,5 +798,86 @@ describe('projectAbbreviation', () => {
     ['', ''],
   ])('%j → %j', (title, abbreviation) => {
     expect(projectAbbreviation(title)).toBe(abbreviation);
+  });
+});
+
+describe('a project row whose coordinator is down, retrying, or ended (docs/mocks/coordinator-down-project-row)', () => {
+  const released = (over: Partial<Row> = {}) => coordinator({
+    phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null, ...over,
+  });
+  const rowOf = (lead: Row, over: Partial<SidebarProject> = {}, others: Row[] = [member('worker')]) =>
+    listing([lead, ...others], {}, [project(over)]).projects[0];
+  const retryAt = new Date(NOW + 4 * 60_000).toISOString();
+  const endedPause = { startedAt: ago(500), pausedAt: ago(120), pausedReason: 'COORDINATOR_ENDED' as const };
+  const ended = () => coordinator({ phase: 'IDLE', released: true, lastTurnOutcome: 'SUCCEEDED', endReason: 'completed' });
+  const held = { attention: { ownerItems: [], startRequest: null, coordinatorItems: {
+    count: 1, leadKind: 'TASK_FAILED' as const, oldestWaitingSince: ago(18), nextEscalationAt: ago(-60),
+  } } };
+
+  it('words the three states and leaves a healthy row alone', () => {
+    const failed = rowOf(released());
+    expect(failed.coordinatorDown).toBe('failed');
+    expect(failed.line).toEqual({ text: 'Coordinator failed', tone: 'failed' });
+    expect(failed.target).toEqual({ kind: 'session', id: 'coordinator' });
+    const retrying = rowOf(released({ retryAt }));
+    expect(retrying.coordinatorDown).toBe('retrying');
+    expect(retrying.line).toEqual({ text: 'Coordinator retrying', tone: 'preview' });
+    const paused = rowOf(ended(), endedPause);
+    expect(paused.coordinatorDown).toBeNull();
+    expect(paused.line).toEqual({ text: 'Coordinator ended', tone: 'warning', glyph: 'pause' });
+    expect(paused.pause).toEqual({ kind: 'owner' });
+    const healthy = rowOf(coordinator({ phase: 'IDLE', released: false, lastTurnOutcome: 'SUCCEEDED' }));
+    expect(healthy.coordinatorDown).toBeNull();
+    expect(healthy.line).toEqual({ text: 'Last reply', tone: 'preview' });
+  });
+
+  it('reads failed off retryAt alone, a scheduled wake-up notwithstanding', () => {
+    expect(rowOf(released({ phase: 'PENDING', waitingOn: 'WAKE' } as Partial<Row>)).coordinatorDown).toBe('failed');
+  });
+
+  it('marks nothing short of a release by failure, nor from a server without the facts', () => {
+    for (const lead of [
+      released({ released: false, retryAt }),
+      released({ endReason: 'user' }),
+      released({ lastTurnOutcome: 'SUCCEEDED' }),
+      coordinator({ status: 'FAILED', retryAt }),
+    ]) {
+      expect(rowOf(lead).coordinatorDown).toBeNull();
+      expect(rowOf(lead).line.text).toBe('Last reply');
+    }
+  });
+
+  it('stays where it was: no needs-you of its own', () => {
+    expect(rowOf(released())).toMatchObject({ needsYou: false, indicator: null });
+  });
+
+  it('is outranked by a question and by a pause, which keep the mark on the title line', () => {
+    const question = { text: 'Waiting for your confirmation', tone: 'approval' as const };
+    expect(rowOf(released({ line: question })).line).toEqual(question);
+    const waiting = rowOf(released(), {}, [member('worker', { line: question })]);
+    expect(waiting.line.text).toBe('Waiting for your confirmation · worker');
+    expect(waiting.coordinatorDown).toBe('failed');
+    const paused = rowOf(released(), { startedAt: ago(500), pausedAt: ago(120), pausedReason: 'OWNER', buckets: { running: 0 } });
+    expect(paused.line.text).toBe('Paused · 2h');
+    expect(paused.coordinatorDown).toBe('failed');
+  });
+
+  it('outranks the coordinator’s items and a landing', () => {
+    const landing = { activeJobCount: 2 } as SidebarProject['integration'];
+    expect(rowOf(released(), { ...held, integration: landing }).line.text).toBe('Coordinator failed');
+    expect(rowOf(released({ retryAt }), { ...held, integration: landing }).line.text).toBe('Coordinator retrying');
+  });
+
+  it('says Coordinator ended over runs finishing and without a coordinator row, under the daily limit', () => {
+    expect(rowOf(ended(), { ...endedPause, ...held }).line.text).toBe('Coordinator ended');
+    expect(listing([member('worker')], {}, [project(endedPause)]).projects[0].line.text).toBe('Coordinator ended');
+    const fuse = { paused: true, episodeId: 'ep1', observed: 6, limit: 6 };
+    expect(rowOf(ended(), { ...endedPause, fuse }).line.text).toBe('Paused at the daily limit · 6/6 today');
+  });
+
+  it('draws no mark once the owner resumed with the coordinator still ended', () => {
+    const resumed = rowOf(ended(), { startedAt: ago(500), pausedAt: null, pausedReason: null });
+    expect(resumed.coordinatorDown).toBeNull();
+    expect(resumed.line).toEqual({ text: 'Last reply', tone: 'preview' });
   });
 });

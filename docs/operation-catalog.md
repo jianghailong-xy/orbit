@@ -1,13 +1,13 @@
-# Orbit operation catalogue v1.12.0
+# Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `7f18d2333e64b8b6737bf27a1d37acda8967dba2a15e46286f2d6cc1d3d9817e`.
+> Content hash: `5a921dd02fdc256a762772475b805f8a3eb314a4713c03211f7c021f0b31ecaa`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
 ## Reading it a piece at a time
 
-`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.2.1 has these topics (a `?` marks an optional step):
+`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.2.2 has these topics (a `?` marks an optional step):
 
 | Topic | Routes | Steps | Intent |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `files` | R1.11 | `file_upload` → `file_list`? → `file_fetch`? → `drive_put`? → `drive_get`? → `drive_list`? → `drive_move`? → `drive_delete`? → `drive_sync`? | Keep a screenshot, report or log in Orbit instead of the repository, or read one back. |
 | `task-list` | R1.12 | `tasklist_list`? → `tasklist_create` → `tasklist_update`? | Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions. |
 | `agent` | R1.13 | `agent_list` → `agent_update`? → `agent_create`? | Choose where work runs and under which identity, or change an agent's defaults. |
-| `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `bg_run` → `sandbox_extend`? → `sandbox_stop` → `sandbox_delete`? | Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job. |
+| `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `sandbox_mount`? → `bg_run` → `sandbox_extend`? → `sandbox_unmount`? → `sandbox_stop` → `sandbox_delete`? | Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job. |
 | `finish-task` | — | `task_get` → `task_progress_report` → `bg_run`? → `task_evidence_submit` → `task_comment`? | Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by. |
 
 | Operation | Object | Risk | Writes | Approval | Destructive | Idempotency | Plan | MCP | CLI | Intent |
@@ -63,14 +63,20 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `integration_request_promotion` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-promotion` | Ask the account owner to promote an integration branch. |
 | `integration_retry` | project | medium | yes | none | no | none | refused | always | absent | Retry a failed landing as the project's coordinator. |
 | `integration_skip_merge_check` | project | high | yes | card (`orbit_integration_skip_merge_check`) | no | none | refused | always | always — `orbit project skip-merge-check` | Skip a merge check for one landing. |
+| `landing_policy_propose_change` | project | high | yes | owner | no | none | refused | always | absent | Propose a change to a project's sealed landing policy for owner confirmation. |
+| `landing_submit_candidate` | project | medium | yes | none | no | none | refused | always | absent | Submit completed tasks or commits as a landing candidate for policy-gated verification. |
 | `login` | account | medium | yes | none | no | none | refused | absent | headless — `orbit login` | Sign this machine in to an Orbit account. |
 | `logout` | account | medium | yes | none | no | none | refused | absent | headless — `orbit logout` | Sign this machine out. |
 | `merge_receipt` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit session merge-receipt` | Record that a merge happened, as evidence about the caller's own work. |
 | `merge_receipts` | merge_receipt | low | no | none | no | read | runs | always | always — `orbit session merge-receipts` | Read the merge receipts recorded for a session. |
+| `model_tier_add` | provider | medium | yes | none | no | none | refused | always | absent | Add a newly released model to the server's model tier table (admin owners only). |
+| `model_tier_list` | provider | low | no | none | no | read | runs | always | absent | Check which models have or inherit a model tier row (admin owners only). |
 | `notify` | owner | medium | yes | none | no | none | runs | always | always — `orbit notify` | Alert the person this run works for on their devices. |
 | `open_item_hand_over` | owner | high | yes | owner | no | none | refused | always | absent | Hand an open item to the account owner. |
 | `open_item_resolve` | project | medium | yes | none | no | none | refused | always | absent | Close an open integration or task-failure item. |
 | `permission_prompt` | permission | low | no | none | no | read | runs | engine | absent | Answer an engine tool-permission prompt from the account owner. |
+| `policy_gate_record_verdict` | project | medium | yes | none | no | none | refused | always | absent | Sign a candidate's Turn 2 GateVerdict from a POLICY_GATE session. |
+| `policy_gate_submit_plan` | project | medium | yes | none | no | none | refused | always | absent | Submit a candidate's Turn 1 InspectionPlan from a POLICY_GATE session. |
 | `project_blocker_resolve` | project | high | yes | card (`orbit_blocker_resolve`) | no | none | refused | always | always — `orbit project resolve-blocker` | Resolve a project blocker. |
 | `project_create` | project | high | yes | card (`orbit_project_create`) | no | none | refused | always | always — `orbit project create` | Record a whole body of work with its own goal and acceptance. |
 | `project_crossings` | project | low | no | none | no | read | runs | always | always — `orbit project crossings` | Read the cross-project move requests awaiting the account owner. |
@@ -78,6 +84,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `project_ensure_coordinator` | project | high | yes | none | no | none | refused | orchestration | orchestration — `orbit project ensure-coordinator` | Open a project's coordinator conversation when the standing one cannot be reached. |
 | `project_get` | project | low | no | none | no | read | runs | always | always — `orbit project get` | Read a project's goal, acceptance criteria, status and integration. |
 | `project_integration_get` | project | low | no | none | no | read | runs | always | always — `orbit project integration` | Read a project's landing and merge-check integration settings. |
+| `project_landing_get` | project | low | no | none | no | read | runs | always | absent | Read a project's landing candidates, inspection plans, step liveness, and receipts. |
 | `project_merge_evidence` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit project merge-evidence` | Record what a target branch was observed to contain, as a project's merge evidence. |
 | `project_request_done` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-done` | Ask the account owner to settle a project as done. |
 | `project_request_reopen` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-reopen` | Ask the account owner to reopen a settled project. |
@@ -94,11 +101,13 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `runner_engine_install` | runner | high | yes | none | no | none | refused | orchestration | orchestration — `orbit runner install` | Install or update an engine CLI on one of this account's runners. |
 | `runner_engine_install_status` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner install-status` | Read where an engine install or update stands. |
 | `runner_list` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner list` | See the runners of this account and whether they are online. |
-| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres. |
+| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create a Linux sandbox for builds and services, or an Android emulator for APK testing with orbit sandbox adb, screenshot and reset. |
 | `sandbox_delete` | sandbox | high | yes | none | yes | none | refused | always | always — `orbit sandbox delete` | Delete a sandbox and its storage, stopping it first if it runs. |
 | `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox extend` | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
 | `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List the account's sandboxes, running and stopped. |
-| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox, keeping its storage until the purge date. |
+| `sandbox_mount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox mount` | Mount this session's worktree in a running sandbox. |
+| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded. |
+| `sandbox_unmount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox unmount` | End a sandbox's worktree mount. |
 | `sandbox_wake` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox wake` | Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running. |
 | `schedule_create` | schedule | high | yes | owner | no | none | runs | always | absent | Propose a scheduled task on a create card the owner answers. |
 | `schedule_delete` | schedule | high | yes | none | yes | none | refused | always | absent | Delete a scheduled task; its runs and findings are kept. |
@@ -159,6 +168,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `tasklist_list` | task_list | low | no | none | no | read | runs | always | always — `orbit task-list list` | See the task lists and what each holds. |
 | `tasklist_propose_dag` | task_list | high | yes | card (`orbit_dag_change`) | no | none | refused | always | always — `orbit task-list propose-dag` | Preview or apply a batch of dependency changes to a list. |
 | `tasklist_update` | task_list | medium | yes | none | no | none | refused | always | always — `orbit task-list update` | Change a task list's concurrency, pause, instructions or foreman settings. |
+| `verifier_report_step_result` | project | medium | yes | none | no | none | refused | always | absent | Report a runtime AGENT_CHECK verification result from a LANDING_VERIFIER session. |
 | `watch_cancel` | watch | medium | yes | none | no | none | runs | watch_switch | session+watch_switch — `orbit watch cancel` | Cancel a watch so it wakes nobody. |
 | `watch_create` | watch | medium | yes | none | no | caller_key | runs | watch_switch | session+watch_switch — `orbit watch create` | Ask Orbit to wake this session when a condition holds. |
 | `watch_get` | watch | low | no | none | no | read | runs | watch_switch | session+watch_switch — `orbit watch get` | Read one watch in full, including why it has not fired. |
@@ -186,6 +196,8 @@ Plan reads, waits and asks the owner, and refuses every other write. These are t
 | `notify` | runs | puts a line in front of the owner; a message is not work |
 | `project_ruling_record` | runs | records what the owner already said; a record of a ruling is not work |
 | `request_owner_action` | runs | asks the owner for an action that is theirs to take; a question is not work |
+| `sandbox_mount` | own_gate | the runner enforces a read-only worktree while the session is in Plan |
+| `sandbox_unmount` | own_gate | ending the mount revokes access to the worktree |
 | `schedule_create` | runs | puts a create card in front of the owner; nothing is scheduled until they press Create |
 | `schedule_end` | runs | ends a schedule whose goal is reached; it changes no code, and the owner can undo it |
 | `schedule_run_report` | runs | reports the scheduled run this session serves, which is what a check-only run is for |
@@ -219,9 +231,16 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `integration_abandon` | CLI | abandons a running job as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_observe` | CLI | asks for an observation as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_retry` | CLI | reruns a landing as the project's coordinator session: a terminal outside one is refused by the server |
+| `landing_policy_propose_change` | CLI | proposes a landing policy edit as the project's coordinator session: a terminal outside one is refused by the server |
+| `landing_submit_candidate` | CLI | submits a landing candidate as the project's coordinator session: a terminal outside one is refused by the server |
+| `model_tier_add` | CLI | adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers |
+| `model_tier_list` | CLI | reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers |
 | `open_item_hand_over` | CLI | hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server |
 | `open_item_resolve` | CLI | closes an item as the project's coordinator session: a terminal outside one is refused by the server |
 | `permission_prompt` | CLI | runtime approval bridge, called by the engine mid-turn |
+| `policy_gate_record_verdict` | CLI | records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session |
+| `policy_gate_submit_plan` | CLI | submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session |
+| `project_landing_get` | CLI | reads live landing candidates, plans and receipts as a session; a person reads them in the Landings window |
 | `project_ruling_record` | CLI | records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server |
 | `schedule_create` | CLI | proposes a schedule in the calling session's workspace, on its engine: a terminal outside a session has neither |
 | `schedule_delete` | CLI | controls a schedule as the calling session: a terminal outside one is refused by the server |
@@ -236,6 +255,7 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `schedule_update` | CLI | changes a schedule as the calling session, which the envelope rule judges: a terminal outside one is refused by the server |
 | `schedule_wakeup` | CLI | wakes the calling session: there is no session to wake at a terminal outside one |
 | `session_turns` | CLI | reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused |
+| `verifier_report_step_result` | CLI | reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session |
 | `withdraw_owner_request` | CLI | withdraws as the calling session what it filed: a terminal outside one is refused by the server |
 | `api` | MCP | calls any user REST route with the person's own token; a general escape hatch, not an agent operation |
 | `login` | MCP | signs this machine's account in; a person's own terminal act |

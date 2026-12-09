@@ -91,6 +91,34 @@ class TranscriptRenderingTest {
         assertNull(resourceRequest("file:///etc/passwd", id))
         assertNull(resourceRequest("https://elsewhere.test/image.png", id))
     }
+    @Test fun backgroundTaskEventsDrawNoTranscriptRowsAndDoNotSplitSteps() {
+        val events = listOf(
+            event(1, "tool_use", """{"id":"t1","name":"Read","input":{"file_path":"a.kt"}}"""),
+            event(2, "tool_result", """{"toolUseId":"t1","content":"ok"}"""),
+            event(3, "background_task", """{"shellId":"bgj_1","toolUseId":"bgj_1","status":"running","kind":"job","command":"gh run watch 47785865536"}"""),
+            event(4, "background_task", """{"shellId":"bgj_1","toolUseId":"bgj_1","status":"completed","kind":"job","exitCode":0}"""),
+            event(5, "tool_use", """{"id":"t2","name":"Grep","input":{"pattern":"foo"}}"""),
+            event(6, "tool_result", """{"toolUseId":"t2","content":"bar"}"""),
+        )
+        val rows = transcriptRows(events)
+        assertEquals(listOf(1L, 5L), rows.map { it.event.seq })
+        assertTrue(rows.none { it.event.type == "background_task" })
+        // Because background_task draws no row (iOS TranscriptReducer.upsertBackground), adjacent steps stay one group.
+        val grouped = Steps.group(rows)
+        assertEquals(1, grouped.size)
+        assertEquals(listOf(1L, 5L), grouped.single().steps.map { it.event.seq })
+    }
+    @Test fun promptSuggestionEventsDrawNoTranscriptRows() {
+        val events = listOf(
+            event(1, "user", """{"text":"Check CI"}"""),
+            event(2, "assistant", """{"text":"CI is red on one test."}"""),
+            event(3, "turn_end", """{"subtype":"success"}"""),
+            event(4, "prompt_suggestion", """{"text":"file a task for the frames test gloss timeout","source":"engine"}"""),
+        )
+        val rows = transcriptRows(events)
+        assertEquals(listOf(1L, 2L), rows.map { it.event.seq })
+        assertTrue(rows.none { it.event.type == "prompt_suggestion" })
+    }
     @Test fun aGuestReadsAnAttachmentThroughTheGuestDoor() {
         val id = "01a0cca7-8609-70ed-a0e2-d4b55b832b60"
         val attachment = "01a0cca7-8609-70ed-a0e2-d4b55b832b61"

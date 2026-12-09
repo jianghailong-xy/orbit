@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -32,7 +31,7 @@ func fetchKimiModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cctx, providerKimi, "provider", "list", "--json")
+	cmd := engineCommandContext(cctx, providerKimi, "provider", "list", "--json")
 	// Read on the account kimiCatalogHome picks; this process's own environment is Default's.
 	if home := kimiCatalogHome(); home != "" {
 		cmd.Env = envWithValue(os.Environ(), "KIMI_CODE_HOME", home)

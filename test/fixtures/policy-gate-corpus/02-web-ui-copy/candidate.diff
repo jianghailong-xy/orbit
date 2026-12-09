@@ -1,0 +1,34 @@
+diff --git a/src/web/src/components/ProjectRunSettings.tsx b/src/web/src/components/ProjectRunSettings.tsx
+index 2c9a11e402..9f73c8a211 100644
+--- a/src/web/src/components/ProjectRunSettings.tsx
++++ b/src/web/src/components/ProjectRunSettings.tsx
+@@ -568,14 +568,18 @@ export function ProjectRunSettings({ project, onSave }: ProjectRunSettingsProps)
+       <section className="settings-group" aria-labelledby="landing-policy-heading">
+         <h3 id="landing-policy-heading">Landing policy</h3>
+         <p className="settings-hint">
+-          Verification checks run automatically before changes land into main.
++          Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below.
+         </p>
+         <div className="policy-card">
+           <span className="policy-badge">Your policy · Confirmed at start</span>
+           <p className="policy-body">{project.landingPolicy?.policyText}</p>
++          <p className="policy-wiki-hint">
++            Repo testing commands &amp; known pitfalls are read from verified Repo Wiki.
++            The coordinator cannot edit this policy without your confirmation.
++          </p>
+         </div>
+       </section>
+     </div>
+   );
+ }
+diff --git a/src/web/src/components/ProjectRunSettings.test.tsx b/src/web/src/components/ProjectRunSettings.test.tsx
+index 77f1d0b221..5a14c2e908 100644
+--- a/src/web/src/components/ProjectRunSettings.test.tsx
++++ b/src/web/src/components/ProjectRunSettings.test.tsx
+@@ -41,6 +41,8 @@ describe('ProjectRunSettings landing policy copy', () => {
+     render(<ProjectRunSettings project={mockProject} onSave={vi.fn()} />);
+     expect(screen.getByText(/Your policy · Confirmed at start/)).toBeTruthy();
++    expect(screen.getByText(/independent Policy Agent verifies the candidate tree/)).toBeTruthy();
++    expect(screen.getByText(/verified Repo Wiki/)).toBeTruthy();
+   });
+ });

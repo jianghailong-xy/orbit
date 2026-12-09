@@ -547,7 +547,7 @@ test('what a draft reads of Orbit besides the repository is the owner\'s, redact
   await session(h, w.owner.id, w.ws, w.machine.id, projectTask, '执行任务：Wiki plan · 起草');
   const secret = `AKIA${'Q'.repeat(16)}`;
   await session(h, w.owner.id, w.ws, w.machine.id, null, `rotate ${secret} today`);
-  await h.sql.query(`INSERT INTO "wiki_topic"("id","space_id","owner_id","slug","title","category","path_prefixes") VALUES ($1,$2,$3,'wiki','Wiki','platform','{src/apiserver/src/wiki/}')`, [randomUUID(), spaceId, w.owner.id]);
+  await h.sql.query(`INSERT INTO "wiki_topic"("id","space_id","owner_id","slug","title","category","category_title","path_prefixes") VALUES ($1,$2,$3,'wiki','Wiki','platform','Platform core','{src/apiserver/src/wiki/}')`, [randomUUID(), spaceId, w.owner.id]);
   await h.sql.query(
     `INSERT INTO "wiki_entry"("id","owner_id","space_id","kind","status","trust","current_revision","title","summary","fields","topics")
      VALUES ($1,$2,$3,'pitfall','active','owner',1,'The plan gate refuses a moved protected section','x','{"symptom":"x","cause":"y","fix":"z"}','{wiki}')`,

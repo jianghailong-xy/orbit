@@ -406,10 +406,12 @@ describe('turns nobody typed, taken off the queue unrun', { timeout: 60_000 }, (
       expect(link, 'the row offers Cancel').toBeDefined();
       return link!;
     };
+    // A turn Orbit wrote (the acceptance round's command, the task's brief) is the From Orbit line (OrbitEventLine),
+    // not a bubble, and the command reads there without its `!`; each queue line offers the same Cancel.
     const bubbleSaying = (text: string): Element | undefined =>
-      [...mounted().querySelectorAll('.chat-queued')].find((bubble) => bubble.textContent?.includes(text));
+      [...mounted().querySelectorAll('.chat-queued, .orbitwake.is-queued')].find((bubble) => bubble.textContent?.includes(text));
 
-    await click(cancelIn(bubbleSaying(`!${ACCEPTANCE}`)));
+    await click(cancelIn(bubbleSaying(ACCEPTANCE)));
     await waitForUi(() => expect(cancelMock).toHaveBeenCalledWith(SESSION_PUBLIC, 'turn-acceptance'));
     await click(cancelIn(bubbleSaying('请开始执行任务')));
     await waitForUi(() => expect(cancelMock).toHaveBeenCalledWith(SESSION_PUBLIC, 'turn-brief'));

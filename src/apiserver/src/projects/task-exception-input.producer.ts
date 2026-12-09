@@ -13,14 +13,6 @@ import { legacySessionStatusSql } from '../sessions/session-legacy-words';
 export const EXCEPTION_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
 /**
- * The project still exists and its automation switch is off at authorization time.
- *
- * Spelled as the two sibling producers spell it, because it is the same refusal about the same
- * column: a refusal of automation, not a claim that the committed task fact was false.
- */
-export const EXCEPTION_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
-/**
  * Who this fact is recorded FOR when it is recorded rather than judged.
  *
  * A task that failed, or an attempt that ended with the task still open, is not consumed by any
@@ -62,7 +54,7 @@ interface EndedAttemptRow {
  * =============================================================
  * `CompletionInputRouter.route`'s default authorizer allows every committed input. That is right
  * for a revision an agent chose to submit — no switch governs it. It is wrong here: an exception is
- * derived from the project's rows and answers to the project's coordinator switch. What bounds
+ * derived from the project's rows and answers to the project as it is at authorization (still there). What bounds
  * "failed → open a successor → fail again → open another" is the coordinator fuse on the
  * successors themselves, not a refusal of the facts that report each failure. Hence `authorize`
  * below, composed cheapest refusal first with `convergence.authorizeWake` LAST — that records a
@@ -143,12 +135,9 @@ export class TaskExceptionInputProducer {
     // hoisting it would make permission decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: EXCEPTION_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: EXCEPTION_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

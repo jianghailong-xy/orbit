@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { SubagentReportGroup, SubagentReportTier, SubagentSize, WorkflowReportGroup } from '@orbit/shared';
-import { getSubagentRoutingReport } from '../api';
+import { getSubagentRoutingReport, getTaskRoutingReport } from '../api';
 import type { ProviderModelTier, ProviderTierRow } from './subagentTiers';
 import { TIER_LEVELS } from './subagentTiers';
 import { wikiDuration } from './wikiRuns';
@@ -44,6 +44,25 @@ export const subagentRoutingReportQuery = (period: ReportPeriod, agentId: string
     meta: { entities: ['session'] },
     queryFn: () => getSubagentRoutingReport({ since: reportSince(period, Date.now()), agentId: agentId ?? undefined }),
   });
+
+/** The task runs' report for the same period and Agent: what the page reads of it is the count of first runs sent to a
+ *  subscription behind pace (quotaPaceSentence). */
+export const taskRoutingReportQuery = (period: ReportPeriod, agentId: string | null) =>
+  queryOptions({
+    queryKey: ['routing-report', 'tasks', period, agentId] as const,
+    meta: { entities: ['task', 'session'] },
+    queryFn: () => getTaskRoutingReport({ since: reportSince(period, Date.now()), agentId: agentId ?? undefined }),
+  });
+
+/**
+ * How many task runs went to a subscription behind pace instead of their Agent's own engine in the period
+ * (docs/model-routing-design.md §6.1, owner 2026-12-04): quota that would otherwise have reset unused.
+ */
+export function quotaPaceSentence(runs: number, period: ReportPeriod): string {
+  const when = period === 'all' ? '' : ` ${periodPhrase(period)}`;
+  return `${plural(runs, 'task run')} went to a subscription behind pace for its week or month, ahead of ` +
+    `${runs === 1 ? 'its' : 'their'} agent's own engine${when}, to spend quota that would otherwise reset unused.`;
+}
 
 export const isRoutedTier = (tier: SubagentReportTier): boolean => tier !== 'named' && tier !== 'not-routed';
 

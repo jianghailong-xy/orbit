@@ -27,6 +27,29 @@ extension View {
             Text(prompt.message)
         }
     }
+
+    /// Root-level Rename alert and Trash permanent-delete confirmation shared by every `SessionRow`.
+    /// Mounted once on `RootView` rather than on each row inside a `List`: attaching `.alert` /
+    /// `.confirmationDialog` per row forces macOS SwiftUI's `GraphHost.preferenceValues()` to
+    /// eagerly evaluate every row in the list on every update.
+    func sessionRowModals(_ model: AppModel) -> some View {
+        @Bindable var model = model
+        let renaming = Binding(get: { model.renamingSessionID != nil },
+                               set: { if !$0 { model.renamingSessionID = nil } })
+        let purging = Binding(get: { model.purgingSessionID != nil },
+                              set: { if !$0 { model.purgingSessionID = nil } })
+        return self
+            .sessionRenameAlert(isPresented: renaming, draft: $model.renameSessionDraft,
+                                sessionID: model.renamingSessionID ?? "")
+            .orbitConfirmation("Delete permanently?", isPresented: purging) {
+                Button("Delete Permanently", role: .destructive) {
+                    if let id = model.purgingSessionID { model.purgeSession(id) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This session and its full transcript will be permanently deleted. This can't be undone.")
+            }
+    }
 }
 
 /// How a confirmation is asked, by the width it is asked on.

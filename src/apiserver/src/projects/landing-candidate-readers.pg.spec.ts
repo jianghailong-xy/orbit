@@ -1,0 +1,553 @@
+/**
+ * Agent-First Landing P1d (§7.3, §12 Phase 1): End-to-end PostgreSQL verification of all 16
+ * project and landing readers wired to `ProjectLandingCandidate`:
+ *
+ *   1. in-flight-job-states.ts
+ *   2. criterion-landing-reason.ts
+ *   3. project-done-derived.ts
+ *   4. project-done-request.ts
+ *   5. project-criterion-landing.ts
+ *   6. project-integration-line.ts
+ *   7. project-panorama.ts (keeping `landing_candidate` CTE unshadowed)
+ *   8. project-list-attention.ts
+ *   9. project-list-rollup.ts (list + sidebar rollups)
+ *  10. project-looks-finished.ts
+ *  11. owner-decision-signal.ts (`Needs you` for `AWAITING_OWNER`)
+ *  12. landing-view.ts (`subject = 'CANDIDATE'` + candidate/plan/steps/quiet)
+ *  13. landing-timeline.ts (`PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, `LAND_CANDIDATE`)
+ *  14. open-item-escalation.service.ts (X-E5 lease alarm for silent candidate job)
+ *  15. managed-runner-work.ts (`INTEGRATION_JOB` for queued candidate job with null sessionId)
+ *  16. push.service.ts (`needsYouSessions` for `AWAITING_OWNER`)
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-readers.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+
+import { ConfigService } from '@nestjs/config';
+import {
+  CreatorType,
+  Prisma,
+  ProjectStatus,
+  RunnerStatus,
+  SessionDispatchOrigin,
+  TaskCompletionCriterion,
+  type PrismaClient,
+} from '@prisma/client';
+import { AgentProvider } from '@orbit/shared';
+import { Client } from 'pg';
+
+import { managedRunnerWork } from '../managed-runners/managed-runner-work';
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
+import {
+  assertCoordinatorPgUrlIsIsolated,
+  verifyCoordinatorPgIdentity,
+} from './coordinator-pg-test-safety';
+import {
+  criterionLandingReason,
+  readCriterionLandingReasonFacts,
+  readInFlightLandingJobs,
+} from './criterion-landing-reason';
+import {
+  IN_FLIGHT_CANDIDATE_STATES,
+  isInFlightCandidateState,
+} from './in-flight-job-states';
+import { ensureLandingSession } from './landing-session';
+import { readLandingTimeline, sectionTitle } from './landing-timeline';
+import { readLandingView } from './landing-view';
+import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
+import {
+  readOwnerDecisionSignals,
+  readOwnerDecisionsBySession,
+  readOwnerItemSessionIds,
+  sessionWaitingKind,
+} from './owner-decision-signal';
+import { lineStartedSql, readCriterionLanding, readLandingBranches } from './project-criterion-landing';
+import { readDerivedProjectDoneReading } from './project-done-derived';
+import { doneReadiness, readDoneState } from './project-done-request';
+import {
+  projectIntegrationView,
+  readProjectCodebase,
+  readProjectIntegrationView,
+  readProjectListBindings,
+} from './project-integration-line';
+import { readProjectListAttention } from './project-list-attention';
+import {
+  readProjectListRollups,
+  readProjectSidebarRollups,
+} from './project-list-rollup';
+import { landingInFlight, readProjectFinish } from './project-looks-finished';
+import { readProjectPanorama } from './project-panorama';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const skip = !URL;
+const SHA = (ch: string) => ch.repeat(40);
+const RUN = randomUUID().slice(0, 8);
+
+test('Agent-First Landing P1d: all 16 project and landing readers reflect ProjectLandingCandidate state', {
+  skip,
+  concurrency: 1,
+  timeout: 300_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const prisma: PrismaClient = prismaClientFor(url);
+  const db = prisma as unknown as PrismaService;
+
+  t.after(async () => {
+    await prisma.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  // ── Fixture setup ─────────────────────────────────────────────────────────────────────────────
+  const ownerId = randomUUID();
+  await prisma.user.create({
+    data: { id: ownerId, email: `readers-${RUN}-${ownerId}@test.invalid`, name: 'Readers Owner', passwordHash: 'x' },
+  });
+
+  const runnerId = randomUUID();
+  await prisma.runner.create({
+    data: {
+      id: runnerId,
+      ownerId,
+      name: `readers-runner-${RUN}`,
+      tokenHash: createHash('sha256').update(`tok-${runnerId}`).digest('hex'),
+      status: RunnerStatus.ONLINE,
+      capabilities: ['integration-job/v1', 'integration-progress/v2'],
+      capabilitiesReportedAt: new Date(),
+      lastHeartbeatAt: new Date(),
+    },
+  });
+
+  const repoUrl = `https://github.com/acme/readers-${RUN}`;
+  const workspaceId = randomUUID();
+  await prisma.workspace.create({
+    data: {
+      id: workspaceId,
+      ownerId,
+      runnerId,
+      name: `readers-ws-${RUN}`,
+      workDir: `/tmp/readers-${RUN}`,
+      repoUrl,
+      enabled: true,
+    },
+  });
+
+  const coordinatorSessionId = randomUUID();
+  await prisma.session.create({
+    data: {
+      id: coordinatorSessionId,
+      ownerId,
+      creatorId: ownerId,
+      workspaceId,
+      assignedRunnerId: runnerId,
+      title: 'Readers Coordinator',
+      prompt: 'Coordinate',
+      provider: AgentProvider.CLAUDE,
+      engine: AgentProvider.CLAUDE,
+      model: 'claude-opus-5-5',
+      dispatchOrigin: SessionDispatchOrigin.USER,
+      openedBy: 'COORDINATOR',
+    },
+  });
+
+  const projectId = randomUUID();
+  await prisma.project.create({
+    data: {
+      id: projectId,
+      ownerId,
+      title: 'Readers Project',
+      status: ProjectStatus.OPEN,
+      coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId,
+      acceptanceCriterionDefinitions: {
+        create: [
+          {
+            ordinal: 1,
+            text: 'Ship reader coverage',
+            verificationMethod: 'Task lands to main',
+            contentHash: '0'.repeat(64),
+          },
+        ],
+      },
+    },
+  });
+  const criterion = await prisma.projectAcceptanceCriterionDefinition.findFirstOrThrow({
+    where: { projectId },
+    select: { id: true },
+  });
+
+  const codebaseId = randomUUID();
+  await prisma.projectCodebase.create({
+    data: {
+      id: codebaseId,
+      projectId,
+      ownerId,
+      slot: 'primary',
+      canonicalRepoUrl: repoUrl,
+      rootCommitSha: SHA('a'),
+      upstreamRef: 'refs/heads/main',
+      integrationRef: 'refs/heads/main',
+      integrationRefSource: 'EXPLICIT',
+      deliveryMode: 'PLATFORM',
+      refAuthority: 'REMOTE',
+    },
+  });
+
+  const taskId = randomUUID();
+  const taskSessionId = randomUUID();
+  await prisma.task.create({
+    data: {
+      id: taskId,
+      ownerId,
+      creatorType: CreatorType.USER,
+      creatorId: ownerId,
+      projectId,
+      criterionDefinitionId: criterion.id,
+      title: 'Candidate-covered code task',
+      acceptanceCriteria: 'Passes',
+      completionCriterion: TaskCompletionCriterion.EXECUTABLE,
+      acceptanceCommand: 'true',
+      acceptanceExpectedExitCode: 0,
+      status: 'DONE',
+      deliveredSha: SHA('1'),
+      deliveredBaseSha: SHA('a'),
+      deliveredBranch: 'orbit/readers-task',
+    },
+  });
+  await prisma.session.create({
+    data: {
+      id: taskSessionId,
+      ownerId,
+      creatorId: ownerId,
+      workspaceId,
+      assignedRunnerId: runnerId,
+      taskId,
+      title: 'Task work session',
+      prompt: 'Implement',
+      provider: AgentProvider.CODEX,
+      engine: AgentProvider.CODEX,
+      model: 'gpt-5-codex',
+      dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
+      startsTaskWork: true,
+      isolationStatus: 'worktree',
+      branch: 'orbit/readers-task',
+      branchSha: SHA('1'),
+      baseSha: SHA('a'),
+      worktreeBranch: 'orbit/readers-task',
+      finishedAt: new Date(),
+      completedAt: new Date(),
+    },
+  });
+  await prisma.task.update({ where: { id: taskId }, data: { deliveredSessionId: taskSessionId } });
+
+  const candidateId = randomUUID();
+  const landingId = randomUUID();
+  const landingSessionId = randomUUID();
+  await prisma.projectLanding.create({
+    data: {
+      id: landingId,
+      ownerId,
+      projectId,
+      codebaseId,
+      subject: 'CANDIDATE',
+      episode: 1,
+      sessionId: landingSessionId,
+    },
+  });
+  await ensureLandingSession(db, landingId);
+
+  const serialKey = `${repoUrl}::refs/heads/main`;
+  await prisma.projectLandingCandidate.create({
+    data: {
+      id: candidateId,
+      projectId,
+      codebaseId,
+      ownerId,
+      landingId,
+      serialKey,
+      policyRevision: 1,
+      upstreamRef: 'refs/heads/main',
+      sourceTaskIds: [taskId],
+      sourceCommits: [{ taskId, sha: SHA('1'), ref: 'refs/heads/orbit/readers-task' }],
+      baseSha: SHA('a'),
+      candidateCommitSha: SHA('c'),
+      candidateTreeSha: SHA('d'),
+      candidateRef: `refs/heads/orbit/candidate/${candidateId}`,
+      state: 'AWAITING_OWNER',
+      gateVerdict: 'PASS',
+      gateSummary: 'All verification checks passed; awaiting owner approval.',
+    },
+  });
+  const plan = await prisma.projectLandingPlan.create({
+    data: {
+      candidateId,
+      ownerId,
+      candidateCommitSha: SHA('c'),
+      candidateTreeSha: SHA('d'),
+      riskLevel: 'MEDIUM',
+      rationale: 'Run shell verification before owner approval',
+      staticDiffFindings: ['Schema unchanged'],
+      wikiSourcesUsed: [],
+      explicitlySkipped: [],
+      requiresOwnerNote: 'Owner sign-off required',
+    },
+  });
+  await prisma.projectLandingPlanStep.create({
+    data: {
+      planId: plan.id,
+      candidateId,
+      ownerId,
+      stageIndex: 0,
+      kind: 'SHELL',
+      name: 'integration-tests',
+      why: 'Run integration tests',
+      spec: { command: 'npm test' },
+      status: 'RUNNING',
+      outputMovedAt: new Date(Date.now() - 20 * 60_000),
+    },
+  });
+
+  // ── 1. in-flight-job-states.ts ────────────────────────────────────────────────────────────────
+  assert.equal(isInFlightCandidateState('AWAITING_OWNER'), true);
+  assert.equal(isInFlightCandidateState('LANDED'), false);
+  assert.ok(IN_FLIGHT_CANDIDATE_STATES.includes('PLANNING'));
+  assert.ok(IN_FLIGHT_CANDIDATE_STATES.includes('AWAITING_OWNER'));
+
+  // ── 2. criterion-landing-reason.ts ────────────────────────────────────────────────────────────
+  const inFlightJobs = await readInFlightLandingJobs(db, projectId);
+  assert.ok(
+    inFlightJobs.some((j) => j.kind === 'LAND_CANDIDATE' && j.sourceTaskIds?.includes(taskId)),
+    'readInFlightLandingJobs must expose active candidate sourceTaskIds',
+  );
+  const branches = await readLandingBranches(db, projectId);
+  const [critLandingRow] = await readCriterionLanding(db, ownerId, projectId);
+  const reasonFacts = await readCriterionLandingReasonFacts(db, ownerId, projectId);
+  const critFacts = reasonFacts.find((f) => f.id === criterion.id);
+  assert.ok(critFacts && critLandingRow);
+  const reason = criterionLandingReason(
+    { satisfiedBy: critFacts.satisfiedBy, landing: critLandingRow.landing, servingTasks: critFacts.servingTasks },
+    branches,
+    inFlightJobs,
+  );
+  assert.equal(reason, 'IN_FLIGHT');
+
+  // ── 3 & 4. project-done-derived.ts & project-done-request.ts ─────────────────────────────────
+  const doneState = await readDoneState(db, ownerId, projectId, null);
+  assert.ok(
+    doneState.jobs.some((j) => j.kind === 'LAND_CANDIDATE' && j.state === 'AWAITING_OWNER'),
+    'readDoneState must include active candidate not covered by an integration job',
+  );
+  const findings = doneReadiness(doneState, []);
+  assert.ok(
+    findings.some((f) => f.code === 'DONE_INTEGRATION_IN_FLIGHT'),
+    'doneReadiness must report DONE_INTEGRATION_IN_FLIGHT while candidate is active',
+  );
+  const derivedReading = await readDerivedProjectDoneReading(db, ownerId, projectId);
+  assert.equal(derivedReading.derived.status, ProjectStatus.OPEN);
+  assert.ok(derivedReading.inFlight.some((j) => j.kind === 'LAND_CANDIDATE'));
+
+  // ── 5. project-criterion-landing.ts (lineStartedSql) ─────────────────────────────────────────
+  const [startedRow] = await prisma.$queryRaw<Array<{ started: boolean }>>(Prisma.sql`
+    SELECT (${Prisma.raw(lineStartedSql('t'))}) AS "started"
+      FROM "task" t
+     WHERE t."id" = ${taskId}::uuid`);
+  assert.equal(startedRow?.started, true, 'lineStartedSql must return true when project_landing_candidate exists');
+
+  // ── 6. project-integration-line.ts ───────────────────────────────────────────────────────────
+  const bindings = await readProjectListBindings(db, [projectId]);
+  assert.equal(bindings.get(projectId)?.integration?.activeJobCount, 1);
+  const cbRow = await readProjectCodebase(db, projectId);
+  const settingsView = projectIntegrationView(cbRow, 900, { id: projectId, title: 'Readers Project' });
+  const integrationView = await readProjectIntegrationView(db, projectId, settingsView);
+  assert.equal(integrationView.integratingCount, 1);
+
+  // ── 7. project-panorama.ts (landing_candidate CTE unshadowed + integrating count) ────────────
+  const panorama = await readProjectPanorama(db, ownerId, projectId);
+  assert.equal(panorama.buckets.integrating, 1, 'project-panorama must count active candidate task in integrating');
+
+  // ── 8. project-list-attention.ts ─────────────────────────────────────────────────────────────
+  const attention = await readProjectListAttention(db, ownerId, ProjectStatus.OPEN);
+  const projAttention = attention.get(projectId);
+  assert.ok(projAttention);
+  assert.ok(
+    projAttention.ownerItems.some((item) => item.kind === 'PROMOTION_APPROVAL' && item.count === 1),
+    'AWAITING_OWNER candidate must surface in project-list-attention ownerItems',
+  );
+
+  // ── 9. project-list-rollup.ts (list & sidebar rollups) ───────────────────────────────────────
+  const listRollups = await readProjectListRollups(db, ownerId, ProjectStatus.OPEN);
+  const listRollup = listRollups.get(projectId);
+  assert.ok(listRollup);
+  assert.equal(listRollup.activeLandingCandidates, 1);
+  const bucketSum = Object.values(listRollup.buckets).reduce((a, b) => a + b, 0);
+  assert.equal(bucketSum, listRollup.taskCount, 'bucket sum must remain equal to taskCount');
+
+  const sidebarRollups = await readProjectSidebarRollups(db, ownerId);
+  const sidebarRollup = sidebarRollups.get(projectId);
+  assert.ok(sidebarRollup);
+  assert.equal(sidebarRollup.activeLandingCandidates, 1);
+  assert.deepEqual(Object.keys(sidebarRollup.buckets), ['running']);
+
+  // ── 10. project-looks-finished.ts ────────────────────────────────────────────────────────────
+  assert.equal(await landingInFlight(db, projectId), true);
+  const finish = await readProjectFinish(db, projectId);
+  assert.equal(finish.state, 'LANDING_IN_FLIGHT');
+
+  // ── 11 & 16. owner-decision-signal.ts & push.service.ts (`Needs you` for AWAITING_OWNER) ─────
+  const signals = await readOwnerDecisionSignals(db as unknown as Prisma.TransactionClient, ownerId);
+  assert.ok(
+    signals.some(
+      (s) =>
+        s.kind === 'OWNER_ITEM'
+        && s.sessionId === coordinatorSessionId
+        && s.items?.some((item) => item.itemId === candidateId),
+    ),
+    'owner-decision-signal must emit Needs you signal for AWAITING_OWNER candidate on coordinator session',
+  );
+  const bySession = await readOwnerDecisionsBySession(
+    db as unknown as Prisma.TransactionClient,
+    ownerId,
+    { sessionIds: [coordinatorSessionId] },
+  );
+  assert.equal(sessionWaitingKind(0, bySession.get(coordinatorSessionId)), 'OWNER_ITEM');
+
+  const ownerItemSessions = await readOwnerItemSessionIds(db, ownerId);
+  assert.ok(ownerItemSessions.includes(coordinatorSessionId));
+
+  const push = new PushService(db, new ConfigService({}));
+  const needsYou = await push.needsYouSessions(ownerId);
+  assert.ok(
+    needsYou.includes(coordinatorSessionId),
+    'PushService.needsYouSessions must include coordinator session when candidate is AWAITING_OWNER',
+  );
+
+  // ── 12 & 13. landing-view.ts & landing-timeline.ts ───────────────────────────────────────────
+  const prepJobId = randomUUID();
+  const shellJobId = randomUUID();
+  const landJobId = randomUUID();
+  const staleAt = new Date(Date.now() - 45 * 60_000);
+
+  await prisma.projectIntegrationJob.create({
+    data: {
+      id: prepJobId,
+      ownerId,
+      projectId,
+      codebaseId,
+      landingId,
+      kind: 'PREPARE_CANDIDATE',
+      state: 'LANDED',
+      testedTreeSha: SHA('d'),
+      landedTreeSha: SHA('d'),
+      landedSha: SHA('c'),
+      serialKey,
+      targetRef: 'refs/heads/main',
+      upstreamRef: 'refs/heads/main',
+      sourceRef: `refs/heads/orbit/candidate/${candidateId}`,
+      idempotencyKey: `prep-${prepJobId}`,
+      generation: 1,
+      finishedAt: new Date(Date.now() - 30 * 60_000),
+    },
+  });
+  await prisma.projectIntegrationJob.create({
+    data: {
+      id: shellJobId,
+      ownerId,
+      projectId,
+      codebaseId,
+      landingId,
+      kind: 'LANDING_STEP_SHELL',
+      state: 'LANDED',
+      testedTreeSha: SHA('d'),
+      landedTreeSha: SHA('d'),
+      landedSha: SHA('c'),
+      serialKey,
+      targetRef: 'refs/heads/main',
+      upstreamRef: 'refs/heads/main',
+      sourceRef: `refs/heads/orbit/candidate/${candidateId}`,
+      idempotencyKey: `shell-${shellJobId}`,
+      generation: 1,
+      finishedAt: new Date(Date.now() - 25 * 60_000),
+    },
+  });
+  // Queued LAND_CANDIDATE job with sessionId: null -> tests managed-runner-work.ts!
+  await prisma.projectIntegrationJob.create({
+    data: {
+      id: landJobId,
+      ownerId,
+      projectId,
+      codebaseId,
+      landingId,
+      sessionId: null,
+      kind: 'LAND_CANDIDATE',
+      state: 'QUEUED',
+      serialKey,
+      targetRef: 'refs/heads/main',
+      upstreamRef: 'refs/heads/main',
+      sourceRef: `refs/heads/orbit/candidate/${candidateId}`,
+      idempotencyKey: `land-${landJobId}`,
+      generation: 1,
+    },
+  });
+
+  // 15. managed-runner-work.ts: QUEUED LAND_CANDIDATE with sessionId: null counts as INTEGRATION_JOB.
+  const runnerWork = await managedRunnerWork(db, runnerId);
+  assert.ok(
+    runnerWork.includes('INTEGRATION_JOB'),
+    'managedRunnerWork must detect QUEUED candidate job with sessionId = null via coordinator workspace / authority runner',
+  );
+
+  // 12. landing-view.ts: subject = 'CANDIDATE' with plan/steps/quiet/generations.
+  const landingView = await readLandingView(db, ownerId, landingSessionId);
+  assert.ok(landingView);
+  assert.equal(landingView.subject, 'CANDIDATE');
+  assert.ok(landingView.candidate);
+  assert.equal(landingView.candidate.id, candidateId);
+  assert.equal(landingView.candidate.quiet, true);
+  assert.equal(landingView.candidate.plan?.steps[0]?.quiet, true);
+  assert.ok(landingView.generations.length >= 1);
+
+  // 13. landing-timeline.ts: section titles for candidate job kinds + timeline read.
+  assert.equal(sectionTitle('PREPARE_CANDIDATE', 1), 'Prepare candidate · 1');
+  assert.equal(sectionTitle('LANDING_STEP_SHELL', 1), 'Verification step · 1');
+  assert.equal(sectionTitle('LAND_CANDIDATE', 1), 'Land to main · 1');
+  const timeline = await readLandingTimeline(db, {
+    id: landingId,
+    projectId,
+    ownerId,
+    subject: 'CANDIDATE',
+    taskId: null,
+    promotionId: null,
+  });
+  assert.ok(timeline.sections.length >= 3, 'landing timeline must render candidate job sections');
+
+  // ── 14. open-item-escalation.service.ts (X-E5 lease alarm for silent candidate job) ──────────
+  await prisma.projectIntegrationJob.update({
+    where: { id: landJobId },
+    data: {
+      state: 'RUNNING',
+      runnerId,
+      claimLeaseOwner: `silent-lease-${RUN}`,
+      claimGeneration: 1n,
+      claimedAt: staleAt,
+      heartbeatAt: staleAt,
+      progressProtocol: 'v2',
+    },
+  });
+  const escalation = new ProjectOpenItemEscalationService(db);
+  const openedLeaseItems = await escalation.openLeaseExpiredItems();
+  assert.ok(
+    openedLeaseItems.some((item: { projectId: string }) => item.projectId === projectId),
+    'X-E5 lease alarm must open LANDING_LEASE_EXPIRED for a silent LAND_CANDIDATE job',
+  );
+  const leaseItem = await prisma.projectOpenItem.findFirst({
+    where: { projectId, integrationJobId: landJobId, kind: 'LANDING_LEASE_EXPIRED', state: 'OPEN' },
+  });
+  assert.ok(leaseItem, 'LANDING_LEASE_EXPIRED open item must be persisted for the silent candidate job');
+});

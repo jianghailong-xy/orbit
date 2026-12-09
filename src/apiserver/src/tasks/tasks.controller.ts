@@ -315,6 +315,9 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: AddDependencyDto,
   ) {
+    if (dto.waitForUpstream !== undefined) {
+      return this.tasks.addDependency(user.userId, id, dto.dependsOnTaskId, undefined, dto.waitForUpstream);
+    }
     return this.tasks.addDependency(user.userId, id, dto.dependsOnTaskId);
   }
 

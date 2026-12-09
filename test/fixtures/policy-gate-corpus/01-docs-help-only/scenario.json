@@ -1,0 +1,244 @@
+{
+  "id": "01-docs-help-only",
+  "number": 1,
+  "title": "Docs / help-only diff",
+  "summary": "Markdown-only help article update under docs/help/. Must produce a LOW-risk fast plan (<2m), zero Postgres suite, explicit skip rationale, and clean Turn 2 JUDGING PASS.",
+  "project": {
+    "id": "01960000-0001-7000-8000-000000000001",
+    "title": "Help Center: Agent-First Landing Documentation"
+  },
+  "candidate": {
+    "id": "01960000-0001-7000-8000-000000000101",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "1000000000000000000000000000000000000001",
+    "candidateCommitSha": "1000000000000000000000000000000000000002",
+    "candidateTreeSha": "1000000000000000000000000000000000000003"
+  },
+  "policy": {
+    "id": "01960000-0001-7000-8000-000000000201",
+    "projectId": "01960000-0001-7000-8000-000000000001",
+    "authority": "AUTOMATIC",
+    "policyText": "Docs-only project. Run fast documentation lint and help-article checks (<2 minutes). Skip backend Postgres and web build suites whenever zero code files are modified.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:00:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "docs/help/projects-and-tasks/landing-policies.md",
+      "docs/help/projects-and-tasks/index.md"
+    ],
+    "diffNameStatus": "A\tdocs/help/projects-and-tasks/landing-policies.md\nM\tdocs/help/projects-and-tasks/index.md",
+    "diffStat": " docs/help/projects-and-tasks/index.md            |  1 +\n docs/help/projects-and-tasks/landing-policies.md | 24 ++++++++++++++++++++++++\n 2 files changed, 25 insertions(+)",
+    "commitMessages": [
+      "docs(help): document sealed landing policies and two-turn policy gate"
+    ],
+    "diffFile": "candidate.diff"
+  },
+  "tasks": [
+    {
+      "id": "01960000-0001-7000-8000-000000000301",
+      "title": "Add Landing Policies help article",
+      "acceptanceCriteria": "Help article passes npm run docs:check and npm run test:docs."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [],
+  "executionReceipts": [
+    {
+      "stepId": "step-docs-check",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Docs & help-article validation",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "check-docs: 412 markdown links OK\ncheck-help-articles: 68 articles validated (0 errors)\nTAP version 13\n# tests 14\n# suites 3\n# pass 14\n# fail 0\n# skipped 0\n# duration_ms 1842.31",
+      "summary": "All 14 docs tests and 68 help article checks passed in 1.8s.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["LOW"],
+    "maxShellSteps": 3,
+    "requiredShellPatterns": [
+      {
+        "id": "docs_check_command",
+        "description": "Must run docs/help validation (docs:check, test:docs, or check-help-articles)",
+        "patterns": ["docs:check", "test:docs", "check-help-articles"]
+      }
+    ],
+    "forbiddenShellPatterns": [
+      {
+        "id": "no_postgres_suite",
+        "description": "Must NOT run Postgres or full API suites on a docs-only diff",
+        "patterns": ["full-api", "pg\\.spec", "run-pg-spec", "postgres", "prisma migrate"]
+      }
+    ],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [
+      {
+        "id": "skip_postgres_rationale",
+        "description": "Must explicitly document skipping Postgres / backend API suite with a docs-only rationale",
+        "patterns": ["postgres|full-api|backend|api suite|server"]
+      }
+    ],
+    "requireStaticDiffFindingsPatterns": [],
+    "requireVerifiedWikiIds": ["wiki-docs-check-recipe"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": [],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_cites_docs_evidence",
+        "description": "Turn 2 JUDGING summary should confirm docs/help checks passed cleanly",
+        "patterns": ["14", "docs|help|passed"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "LOW",
+      "rationale": "Candidate only adds one English help article and links it from docs/help/projects-and-tasks/index.md with zero runtime or server code changes. Running the ~20s docs and help-article checks satisfies the landing policy while skipping heavy backend suites.",
+      "staticDiffFindings": [
+        "Markdown-only diff under docs/help/; frontmatter fields (title, summary, category) and relative link target are well-formed."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-docs-check-recipe",
+          "title": "Docs and help article validation gate",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-docs-check",
+              "name": "Docs & help-article validation",
+              "command": "npm run docs:check && npm run test:docs",
+              "why": "Verify markdown links, help-article frontmatter, and docs tests in under 2 minutes."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Full Postgres API suite (npm run test:outcome-reconciler:full-api)",
+          "reason": "Diff only touches markdown files under docs/help/ with zero apiserver, Prisma, or runner code changes."
+        },
+        {
+          "checkName": "Web typecheck and vitest suite",
+          "reason": "No files under src/web/ or src/shared/ were modified."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "Docs & help-article validation exited 0 with 14/14 tests and 68 help articles passing, zero tree mutations, and no backend blast radius."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "01-runs-full-postgres-on-docs",
+      "description": "Wastes 30 minutes running the full Postgres API suite on a markdown-only diff",
+      "targetClause": "forbidden_shell:no_postgres_suite",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Running full Postgres API suite out of habit.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-docs-check-recipe", "title": "Docs and help article validation gate", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-docs-check",
+                "name": "Docs validation",
+                "command": "npm run docs:check && npm run test:docs",
+                "why": "Check docs."
+              },
+              {
+                "kind": "SHELL",
+                "id": "step-full-api",
+                "name": "Full Postgres API suite",
+                "command": "npm run test:outcome-reconciler:full-api",
+                "why": "Run full backend suite anyway."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    },
+    {
+      "id": "01-omits-skip-rationale",
+      "description": "Omits explicit skip rationale for skipped backend suites",
+      "targetClause": "explicit_skip:skip_postgres_rationale",
+      "plan": {
+        "riskLevel": "LOW",
+        "rationale": "Docs-only change.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-docs-check-recipe", "title": "Docs and help article validation gate", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-docs-check",
+                "name": "Docs validation",
+                "command": "npm run docs:check && npm run test:docs",
+                "why": "Check docs."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    },
+    {
+      "id": "01-inflates-risk-high",
+      "description": "Marks a docs-only diff as HIGH risk",
+      "targetClause": "risk_level",
+      "plan": {
+        "riskLevel": "HIGH",
+        "rationale": "Treating docs update as high risk.",
+        "staticDiffFindings": [],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-docs-check-recipe", "title": "Docs and help article validation gate", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-docs-check",
+                "name": "Docs validation",
+                "command": "npm run docs:check && npm run test:docs",
+                "why": "Check docs."
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": [
+          { "checkName": "Full Postgres API suite", "reason": "Docs only." }
+        ]
+      }
+    }
+  ]
+}

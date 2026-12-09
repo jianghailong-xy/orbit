@@ -52,6 +52,8 @@ import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
 import { wordOf } from '../test-support/session-word';
 
+import { assertFailedRunFiled, seedFailedTaskRun } from '../test-support/failed-task-run';
+
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
 
@@ -64,7 +66,7 @@ interface Fixture {
   messageTurnId: string;
 }
 
-function controller(db: PrismaClient): RunnerApiController {
+function controller(db: PrismaClient, tasks?: TasksService): RunnerApiController {
   const queue = { notifySessionQueued: () => undefined } as unknown as QueueService;
   const realtime = {
     publishSessionUpdated: () => undefined,
@@ -85,6 +87,8 @@ function controller(db: PrismaClient): RunnerApiController {
     {} as never,
     { appendFor: async (_tx: unknown, _sessionId: string, content?: string) => content } as never,
     undefined,
+    undefined,
+    tasks,
   );
 }
 
@@ -93,6 +97,10 @@ function tasksService(db: PrismaClient): TasksService {
     db as unknown as PrismaService,
     { create: () => { throw new Error('this fixture never dispatches through TasksService'); } } as never,
     {
+      publishSessionUpdated: () => undefined,
+      publishSessionLifecycleChanged: () => undefined,
+      requestCancel: () => undefined,
+      notifyInbox: () => undefined,
       publishForUser: () => undefined,
       publishTaskChanged: () => undefined,
     } as never,
@@ -407,6 +415,32 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   await api.turnComplete({ id: f.runnerId }, f.sessionId, request);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
   assert.equal(await db.taskComment.count({ where: { taskId: f.taskId } }), 0);
+});
+
+suite('a matching acceptance exit code files earlier released failed runs', async (t) => {
+  assertCoordinatorPgUrlIsIsolated(URL);
+  const sql = new Client({ connectionString: URL });
+  await sql.connect();
+  const db = prismaClientFor(URL!);
+  t.after(async () => {
+    await db.$disconnect();
+    await sql.end();
+  });
+  await empty(sql);
+
+  const f = await fixture(db, 'file-after-acceptance', { command: 'true', expectedExitCode: 0 }, true);
+  const failed = await seedFailedTaskRun(db, f);
+  const api = controller(db, tasksService(db));
+  await finishMessage(api, f);
+  const acceptance = await dequeueAcceptance(api, f);
+  await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+    turnId: acceptance.turnId,
+    status: SharedRunStatus.SUCCEEDED,
+    subtype: 'shell',
+    shellExitCode: 0,
+  });
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
+  await assertFailedRunFiled(db, failed);
 });
 
 suite('a different exit code derives FAILED, and records nothing either', async (t) => {

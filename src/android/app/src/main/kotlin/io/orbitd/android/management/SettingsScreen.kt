@@ -34,6 +34,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.AccountSandbox
+import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
@@ -47,6 +49,7 @@ import io.orbitd.android.translation.TranslationCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** Settings' own pages; "workspace" is the workspace list's gear, "profile" the header's edit card and "account" the Profile row's page;
  * "providers" is the Providers half of the Machines & models page, whose pool and key pages ("machines-and-models" with a
@@ -54,16 +57,16 @@ import kotlinx.serialization.json.*
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -77,6 +80,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
+        "sandboxes" -> SandboxesSettingsPage(api, revision, open)
         "access-tokens" -> AccessTokensSettings(api, revision)
         // The account-wide Terminals page is gone (docs/mocks/terminals-on-machine-page): each machine's page lists its own, so an old
         // route to it opens Machines & models.
@@ -90,11 +94,23 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         }
         // Android only: the installed version and its updates from GitHub (iOS updates through TestFlight).
         // Build information sits here since the list lost its version line (iOS's Settings has none).
-        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             about()
-            TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
+            SettingsGroup(null) {
+                ListItem(
+                    headlineContent = { Text("Build information") },
+                    colors = settingsRowColors(),
+                    leadingContent = { SettingsIcon(R.drawable.ic_info) },
+                    trailingContent = {
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
     }
 }
 
@@ -110,7 +126,7 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
     } ?: MachinesAndModels.TITLE
     "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
-    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
@@ -130,6 +146,7 @@ internal const val GENERAL = "General"
 internal const val SETTINGS_PERSONAL = "Personal"
 /** SettingsHome.title(.profile): the row opening the email and Change password, and that page's title. */
 internal const val SETTINGS_PROFILE = "Profile"
+internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
 internal const val SETTINGS_PROVIDERS = "Providers"
 
@@ -202,7 +219,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
  * (GitHub), then Providers — then About (Android only: its updates) and Sign out: iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?) {
+    deviceAlerts: () -> Boolean?, driveStorage: String?) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -237,6 +254,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val terminalRequests = rememberLiveTerminalRequests(remember(api) { TerminalRequestStore.of(api) })
     var sharedLinks by remember(api) { mutableStateOf<String?>(null) }
     var accessTokens by remember(api) { mutableStateOf<String?>(null) }
+    var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
     var resumedCount by remember { mutableIntStateOf(0) }
@@ -258,6 +276,10 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         launch {
             try { accessTokens = settingsAccessTokensValue(AccessTokens.tokens(accessTokenList(api.get("access-tokens")), AccessTokens.Tab.ACTIVE).size) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        launch {
+            try { sandboxes = AccountSandboxes.decodeSandboxes(api.get("sandboxes/account")) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -297,6 +319,20 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
                 Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
             SettingChangedLine("theme", user, preference)
+            // Drive's Storage, with Trash a step in, after Appearance as on the web and the iPhone; only while the server has Drive on
+            // (docs/mocks/drive-mac-android-files-native ⑱).
+            driveStorage?.let { value ->
+                SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+            }
+            if (user?.flag("sandboxesAvailable") == true) {
+                val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                SettingsLink(
+                    AccountSandboxes.TITLE,
+                    R.drawable.ic_cloud,
+                    sbStatus?.text,
+                    valueColor = if (sbStatus?.active == true) Ink.green else null,
+                ) { page("sandboxes") }
+            }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }
@@ -346,6 +382,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
             ListItem(headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
+                leadingContent = { SettingsIcon(R.drawable.ic_sign_out, MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
         }
     }
@@ -420,7 +457,8 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
 
 /** A row's glyph, in the label colour as iOS draws it. */
 @Composable
-private fun SettingsIcon(icon: Int) = Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurface)
+private fun SettingsIcon(icon: Int, tint: Color = MaterialTheme.colorScheme.onSurface) =
+    Icon(painterResource(icon), null, tint = tint)
 
 @Composable
 internal fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -468,7 +506,7 @@ internal fun SettingsPicker(title: String, icon: Int?, current: String, options:
         ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), leadingContent = icon?.let { { SettingsIcon(it) } },
             trailingContent = { Text(options.firstOrNull { it.first == current }?.second ?: current, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { expanded = true })
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             options.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == current) { { Text("✓") } } else null,
                     onClick = { expanded = false; if (value != current) select(value) })

@@ -7,8 +7,8 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * (`project-pause-dispatch.ts`): the release of a task that depends on nothing, a prerequisite
  * finishing — the instant path and the sweep — a schedule coming due, and the retry policy; an
  * agent's `task_start` is refused, and Automatic merges nothing into main. The owner's own Run is
- * not held, and Automatic (`coordinator_enabled`) is no longer the switch: a started project that
- * is not paused releases its independent tasks whichever way Automatic is set.
+ * not held, and the older Automatic switch is not what holds anything: every project is Automatic
+ * (migration 2210), and the switch's PATCH pauses nothing (7).
  *
  * WHAT DRIVES EACH CASE. The doors themselves, never a SQL fragment: a DONE is written by the
  * owner's Confirm done (`TaskOwnerConfirmationService.decide`), which is a production completion
@@ -18,7 +18,7 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * owner's HTTP doors, through the real controller, pipe and interceptor.
  *
  * EVERY REFUSAL HAS A TWIN THAT MOVES. The projects of one case differ in the one fact under test —
- * not started, paused, moving with Automatic on, moving with Automatic off — and are driven through
+ * not started, paused, moving — and are driven through
  * the same door in the same run, so a door that started everything and one that started nothing
  * both fail. And every held fixture is then started or resumed and driven again: the same tasks
  * start, so what held them was the project and nothing else.
@@ -210,14 +210,11 @@ async function world(db: PrismaClient, label: string): Promise<World> {
   return ids;
 }
 
-/**
- * How a project stands. Automatic is ON in the two held ones: whatever holds them back, it is not
- * the Automatic switch — and the fourth one is moving with Automatic OFF.
- */
-type Motion = 'UNSTARTED' | 'PAUSED' | 'MOVING' | 'MOVING_AUTOMATIC_OFF';
+/** How a project stands. */
+type Motion = 'UNSTARTED' | 'PAUSED' | 'MOVING';
 
 const HELD: readonly Motion[] = ['UNSTARTED', 'PAUSED'];
-const MOVES: readonly Motion[] = ['MOVING', 'MOVING_AUTOMATIC_OFF'];
+const MOVES: readonly Motion[] = ['MOVING'];
 
 /**
  * A project with a real completion contract (one criterion, so an unstarted one is waiting on its
@@ -229,7 +226,6 @@ async function project(s: Services, ids: World, label: string, motion: Motion): 
   await s.db.project.create({
     data: {
       id: projectId, ownerId: ids.ownerId, title: `${label}-${RUN}`,
-      coordinatorEnabled: motion !== 'MOVING_AUTOMATIC_OFF',
       maxConcurrentTasks: 8,
       ...(motion === 'UNSTARTED' ? {} : { startedAt: new Date() }),
     },
@@ -242,13 +238,12 @@ async function project(s: Services, ids: World, label: string, motion: Motion): 
   return projectId;
 }
 
-/** Four projects, one per motion. */
+/** Three projects, one per motion. */
 async function projects(s: Services, ids: World, label: string): Promise<Record<Motion, string>> {
   return {
     UNSTARTED: await project(s, ids, `${label}-unstarted`, 'UNSTARTED'),
     PAUSED: await project(s, ids, `${label}-paused`, 'PAUSED'),
     MOVING: await project(s, ids, `${label}-moving`, 'MOVING'),
-    MOVING_AUTOMATIC_OFF: await project(s, ids, `${label}-automatic-off`, 'MOVING_AUTOMATIC_OFF'),
   };
 }
 
@@ -343,7 +338,7 @@ async function refusalOf(action: () => Promise<unknown>): Promise<{ status: numb
 // ═══ (1) a prerequisite finishing: the completion edge ═════════════════════════════════════════════
 
 test('(1) a DONE releases nothing in a project that is not started or is paused, and releases its '
-  + 'dependents and independent tasks in one that moves, Automatic on or off',
+  + 'dependents and independent tasks in one that moves',
 { skip, timeout: 300_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
@@ -372,8 +367,7 @@ test('(1) a DONE releases nothing in a project that is not started or is paused,
       assert.equal(await runs(s.db, fx[motion].dependent), 1,
         `CONTROL ${motion}: a prerequisite finishing did not start its dependent`);
       assert.equal(await runs(s.db, fx[motion].independent), 1,
-        `CONTROL ${motion}: a DONE did not release the independent task — ${motion === 'MOVING_AUTOMATIC_OFF'
-          ? 'Automatic off still held it back' : 'the fixture shows nothing'}`);
+        `CONTROL ${motion}: a DONE did not release the independent task — the fixture shows nothing`);
       assert.equal(await origin(s.db, fx[motion].dependent), SessionDispatchOrigin.LEGACY_SWEEP,
         'the dependent was started by something other than the automatic door');
     }
@@ -890,7 +884,7 @@ async function lineWorld(stack: Stack, label: string): Promise<LineWorld> {
     data: {
       id: ids.projectId, ownerId: ids.ownerId, title: `${label} project`,
       goal: 'a paused project merges nothing into main by itself',
-      coordinatorEnabled: true, coordinatorWorkspaceId: ids.workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: ids.workspaceId, coordinatorSessionId,
       startedAt: new Date(),
     },
   });
@@ -1089,14 +1083,19 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
       await s.db.project.create({ data: { id, ownerId: ids.ownerId, title: `backfill ${label}`, ...data } });
       return id;
     };
-    const startedOff = await seed('started, Automatic off', { startedAt: at, coordinatorEnabled: false });
-    const startedOn = await seed('started, Automatic on', { startedAt: at, coordinatorEnabled: true });
-    const unstartedOff = await seed('not started, Automatic off', { coordinatorEnabled: false });
-    const unstartedOn = await seed('not started, Automatic on', { coordinatorEnabled: true });
+    const startedOff = await seed('started, Automatic off', { startedAt: at });
+    const startedOn = await seed('started, Automatic on', { startedAt: at });
+    const unstartedOff = await seed('not started, Automatic off', {});
+    const unstartedOn = await seed('not started, Automatic on', {});
     const alreadyPaused = await seed('already paused by its owner', {
-      startedAt: at, coordinatorEnabled: false, pausedAt: at, pausedReason: 'OWNER',
+      startedAt: at, pausedAt: at, pausedReason: 'OWNER',
     });
     const ids5 = [startedOff, startedOn, unstartedOff, unstartedOn, alreadyPaused];
+    // 0334 ran over rows that had the Automatic switch and a CHECK that admitted its pause; 2225
+    // dropped the column and took the reason out of the CHECK. Both are put back for the replay
+    // alone, inside the transaction that is rolled back: the column off, then on for the two
+    // projects the fixture switches on.
+    const switchedOn = [startedOn, unstartedOn];
 
     // Replayed straight out of the migration, inside a transaction this test rolls back: the
     // statement runs over every project in the database, and the others are not this case's.
@@ -1105,6 +1104,9 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
     const backfill = MIGRATION.slice(from, MIGRATION.indexOf(';', from) + 1);
     await sql.query('BEGIN');
     try {
+      await sql.query('ALTER TABLE "project" ADD COLUMN "coordinator_enabled" BOOLEAN NOT NULL DEFAULT false');
+      await sql.query('ALTER TABLE "project" DROP CONSTRAINT "project_paused_shape"');
+      await sql.query('UPDATE "project" SET "coordinator_enabled" = true WHERE "id" = ANY($1::uuid[])', [switchedOn]);
       await sql.query(backfill);
       const { rows } = await sql.query<{ id: string; paused_at: Date | null; paused_reason: string | null }>(
         `SELECT "id", "paused_at", "paused_reason" FROM "project" WHERE "id" = ANY($1::uuid[])`, [ids5],
@@ -1130,9 +1132,10 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
     }
 
     // What the backfilled state then means, through the doors: the project it paused starts
-    // nothing, and its twin with Automatic on does.
+    // nothing, and its twin with Automatic on does. The pause as it stands today: 2210 made the
+    // backfill's reason the owner's, same instant.
     await s.db.project.update({
-      where: { id: startedOff }, data: { pausedAt: at, pausedReason: 'LEGACY_AUTOMATIC_OFF' },
+      where: { id: startedOff }, data: { pausedAt: at, pausedReason: 'OWNER' },
     });
     await establishProjectContractForPgTest(s.db, ids.ownerId, startedOff, 'backfill started, Automatic off');
     await establishProjectContractForPgTest(s.db, ids.ownerId, startedOn, 'backfill started, Automatic on');
@@ -1149,7 +1152,7 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
 
 // ═══ (7)(8) the owner's doors: the older Automatic switch, pause and resume ════════════════════════
 
-test('the owner\'s doors: the older Automatic switch keeps its meaning, and pause and resume are the owner\'s',
+test('the owner\'s doors: the older Automatic switch leaves the pause alone, and pause and resume are the owner\'s',
 { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
@@ -1215,9 +1218,9 @@ test('the owner\'s doors: the older Automatic switch keeps its meaning, and paus
   async function row(projectId: string) {
     const p = await s.db.project.findUniqueOrThrow({
       where: { id: projectId },
-      select: { coordinatorEnabled: true, pausedAt: true, pausedReason: true, configRevision: true },
+      select: { pausedAt: true, pausedReason: true, configRevision: true },
     });
-    return { automatic: p.coordinatorEnabled, pausedAt: p.pausedAt, reason: p.pausedReason, revision: p.configRevision };
+    return { pausedAt: p.pausedAt, reason: p.pausedReason, revision: p.configRevision };
   }
   const changedPublishes = (projectId: string) =>
     s.published.filter((event) => event.type === RunEventType.PROJECT_CHANGED && event.id === projectId).length;
@@ -1229,82 +1232,28 @@ test('the owner\'s doors: the older Automatic switch keeps its meaning, and paus
     return (await runs(s.db, task)) === 1;
   }
 
-  await t.test('(7) the older switch: off pauses a started project, on lifts that pause', async () => {
+  // Every project is Automatic (migration 2210): the older switch no longer pauses a project or lifts
+  // a pause. Whether its off is accepted at all is the door rule of design §3.4.
+  await t.test('(7) the older switch neither pauses a started project nor lifts the owner\'s pause', async () => {
     const projectId = await project(s, ids, 'legacy-switch', 'MOVING');
     assert.equal(await sweepStarts(projectId, 'before'), true, 'CONTROL: the project did not move to begin with');
-    const before = await row(projectId);
 
-    const off = await patch(projectId, { coordinatorEnabled: false });
-    assert.equal(off.status, 200, JSON.stringify(off.json));
-    const paused = await row(projectId);
-    assert.equal(paused.automatic, false);
-    assert.ok(paused.pausedAt, 'switching Automatic off on an older client did not pause the project');
-    assert.equal(paused.reason, 'LEGACY_AUTOMATIC_OFF');
-    assert.equal(paused.revision, before.revision + 1n, 'Automatic is an authorization field: one bump');
-    assert.equal(off.json.pausedReason, 'LEGACY_AUTOMATIC_OFF', 'the answer does not say it paused');
-    assert.equal(changedPublishes(projectId), 1, 'the pause was not announced');
-    assert.equal(await sweepStarts(projectId, 'switched-off'), false,
-      'switched off on an older client, the project still started a task on its own');
+    await patch(projectId, { coordinatorEnabled: false });
+    const notPaused = await row(projectId);
+    assert.equal(notPaused.pausedAt, null, 'the older switch\'s off paused the project');
+    assert.equal(notPaused.reason, null);
+    assert.equal(changedPublishes(projectId), 0, 'a pause was announced');
+    assert.equal(await sweepStarts(projectId, 'switched-off'), true, 'the older switch\'s off stopped the project');
 
-    const on = await patch(projectId, { coordinatorEnabled: true });
-    assert.equal(on.status, 200, JSON.stringify(on.json));
-    const lifted = await row(projectId);
-    assert.equal(lifted.automatic, true);
-    assert.equal(lifted.pausedAt, null, 'switching it back on did not lift the pause its off wrote');
-    assert.equal(lifted.reason, null);
-    assert.equal(changedPublishes(projectId), 2, 'the resume was not announced');
-    assert.equal(await sweepStarts(projectId, 'switched-on'), true, 'switched back on, the project did not move');
-  });
-
-  await t.test('(7) the older switch never lifts the owner\'s own pause, and does not pause what was never started', async () => {
-    const projectId = await project(s, ids, 'legacy-owner-pause', 'MOVING');
     const pressed = await pause(projectId);
     assert.equal(pressed.status, 201, JSON.stringify(pressed.json));
     const ownerPause = await row(projectId);
     assert.equal(ownerPause.reason, 'OWNER');
-
-    await patch(projectId, { coordinatorEnabled: false });
-    const stillOwner = await row(projectId);
-    assert.equal(stillOwner.automatic, false);
-    assert.deepEqual([stillOwner.pausedAt, stillOwner.reason], [ownerPause.pausedAt, 'OWNER'],
-      'the older switch rewrote the owner\'s pause');
     await patch(projectId, { coordinatorEnabled: true });
     const stillPaused = await row(projectId);
-    assert.equal(stillPaused.automatic, true);
     assert.deepEqual([stillPaused.pausedAt, stillPaused.reason], [ownerPause.pausedAt, 'OWNER'],
       'the older switch lifted a pause the owner pressed');
     assert.equal(await sweepStarts(projectId, 'owner-paused'), false, 'the owner\'s pause did not hold');
-
-    const unstarted = await project(s, ids, 'legacy-unstarted', 'UNSTARTED');
-    await patch(unstarted, { coordinatorEnabled: false });
-    const notStarted = await row(unstarted);
-    assert.equal(notStarted.automatic, false);
-    assert.equal(notStarted.pausedAt, null, 'a project nobody started was paused');
-  });
-
-  await t.test('(7) the newer field says who decides and leaves the pause alone', async () => {
-    const projectId = await project(s, ids, 'automatic-field', 'MOVING');
-    const before = await row(projectId);
-    const off = await patch(projectId, { automatic: false });
-    assert.equal(off.status, 200, JSON.stringify(off.json));
-    const manual = await row(projectId);
-    assert.equal(manual.automatic, false);
-    assert.equal(manual.pausedAt, null, '`automatic: false` paused the project');
-    assert.equal(manual.revision, before.revision + 1n);
-    assert.equal(await sweepStarts(projectId, 'automatic-off'), true,
-      'Automatic off stopped a started, unpaused project from releasing its task');
-
-    // A pause the older switch wrote is not lifted by the newer field either.
-    await patch(projectId, { coordinatorEnabled: true });
-    await patch(projectId, { coordinatorEnabled: false });
-    assert.equal((await row(projectId)).reason, 'LEGACY_AUTOMATIC_OFF');
-    await patch(projectId, { automatic: true });
-    const stillPaused = await row(projectId);
-    assert.equal(stillPaused.automatic, true);
-    assert.equal(stillPaused.reason, 'LEGACY_AUTOMATIC_OFF', '`automatic: true` lifted a pause');
-
-    const both = await patch(projectId, { automatic: true, coordinatorEnabled: true });
-    assert.equal(both.status, 400, 'both spellings of Automatic in one request were accepted');
   });
 
   await t.test('(8) pause and resume refuse a request from a session, 403, and write nothing', async () => {

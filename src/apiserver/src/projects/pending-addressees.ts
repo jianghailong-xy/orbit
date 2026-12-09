@@ -37,7 +37,7 @@ import {
  *   * EVIDENCE — the latest evidence revision, unanswered. Decidable: wherever `coordinatorHolds`
  *     places it (held by the coordinator it was delivered to; waiting for the coordinator; else the
  *     owner's card). Undecidable (`criterionStandingRefusal`): whoever `undecidableAddressees` names —
- *     the live run, the Automatic coordinator, the owner — told when the shared undecidable path
+ *     the live run, the project's coordinator, the owner — told when the shared undecidable path
  *     (`tellEvidenceUndecidable`) wrote that reader's turn under its key; the owner's Restart row is
  *     drawn from the moment it is theirs.
  *   * TASK_RUN — a run of the task whose conversation has not ended. It is its own addressee, told
@@ -166,7 +166,6 @@ type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 const PROJECT_SELECT = {
   id: true,
-  coordinatorEnabled: true,
   exceptionEscalationSeconds: true,
   coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
 } satisfies Prisma.ProjectSelect;
@@ -208,6 +207,18 @@ export interface PendingEvidence {
   item: PendingItem;
   /** The decision door's reason it would refuse every answer (`criterionStandingRefusal`), or null when decidable. */
   undecidableReason: string | null;
+  /**
+   * For a decidable revision a coordinator conversation holds and has read (`coordinatorHolds`, HELD
+   * with its turn taken up): that conversation, the revision's number, and when the turn was taken
+   * up — what the orphan sweep's reminders count from. Null for every other revision.
+   */
+  held: { sessionId: string; revision: string; takenAt: Date } | null;
+  /**
+   * For a decidable revision that waits for the project's coordinator (`coordinatorHolds`, WAITING):
+   * the conversation it waits for. When that conversation is over, this is what the orphan sweep
+   * pauses the project over. Null for every other revision.
+   */
+  waitsFor: string | null;
 }
 
 export interface PendingReadWithEvidence {
@@ -287,7 +298,7 @@ export async function readPendingWithEvidence(
       ? [{ task, latest }]
       : [];
   });
-  const places = await coordinatorHolds(tx, ownerId, unanswered, readAt);
+  const places = await coordinatorHolds(tx, ownerId, unanswered);
   const standing = new Map<string, string>();
   for (const { task, latest } of unanswered) {
     const refusal = await criterionStandingRefusal(tx, task, latest.evidence);
@@ -625,7 +636,13 @@ export async function readPendingWithEvidence(
     if (!own) return [];
     const item: PendingItem = { taskId: task.id, title: task.title, status: task.status, waitsOnTaskId: null, ...own, orphan: false };
     item.orphan = isOrphan(item, readAt);
-    return [{ item, undecidableReason: standing.get(task.id) ?? null }];
+    const undecidableReason = standing.get(task.id) ?? null;
+    const place = places.get(task.id);
+    const held = undecidableReason === null && place?.place === 'HELD' && place.takenAt !== null
+      ? { sessionId: place.sessionId, revision: task.completionEvidence[0]!.revision.toString(), takenAt: place.takenAt }
+      : null;
+    const waitsFor = undecidableReason === null && place?.place === 'WAITING' ? place.coordinatorSessionId : null;
+    return [{ item, undecidableReason, held, waitsFor }];
   });
   return { read, evidence };
 }

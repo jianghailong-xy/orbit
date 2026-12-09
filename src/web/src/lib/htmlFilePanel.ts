@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * The HTML file a reply's chip opened in the right panel (docs/mocks/html-preview-panel, owner 2026-11-29).
+ * A file a reply's chip opened in the right panel (docs/mocks/html-preview-panel, owner 2026-11-29).
  *
  * The chip is deep in the transcript and the right column is the conversation's (WorkspaceView), so the two
  * meet here, as a docked task and its project column do (lib/taskColumnProject). WorkspaceView says it can
@@ -14,6 +14,8 @@ export interface HtmlFileRequest {
   name: string;
   /** Where it is, for the panel's second line: the path a reply named it by, or null for an attachment. */
   path: string | null;
+  /** Optional MIME type when the attachment metadata carried one. */
+  mime?: string;
   /** An object URL of the file's bytes (the transcript's resolvers); the caller revokes it. */
   load: () => Promise<string>;
   /** Why a read failed, for a chip that says so itself (an attachment whose bytes have gone). */

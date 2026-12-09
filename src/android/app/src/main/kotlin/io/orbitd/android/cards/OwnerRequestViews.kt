@@ -60,6 +60,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * What a session asked the owner to do (web `OwnerRequestCard`), drawn in the conversation that asked. Pending it is the whole
@@ -71,6 +72,7 @@ import kotlinx.coroutines.launch
 fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (String?) -> String, open: (String) -> Unit,
     now: Instant = Instant.now(), focusInput: Boolean = false, discuss: ((String) -> Unit)? = null) {
     if (asked.kind == OwnerRequests.PROJECT_REOPEN) { ProjectReopenCard(asked, store, discuss); return }
+    if (asked.kind == OwnerRequests.LANDING_POLICY_CHANGE) { LandingPolicyChangeCard(asked, store, discuss); return }
     if (asked.kind == OwnerRequests.SETTINGS_CHANGE && asked.pending) { SettingsChangeCard(asked, store); return }
     if (!asked.pending) { OwnerRequestResolved(asked, store, runner, now); return }
     // The agent's words in the owner's language (Settings › Translation), flipped whole to its own words by the foot; the doors
@@ -302,7 +304,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             val choices = OwnerRequests.snoozeChoices(request, now)
             Box {
                 TextButton(onClick = { later = true }, Modifier.testTag("$tag:later"), enabled = choices.isNotEmpty()) { Text(OwnerRequests.remindLater) }
-                DropdownMenu(later, { later = false }) {
+                OrbitDropdownMenu(later, { later = false }) {
                     choices.forEach { choice ->
                         DropdownMenuItem(text = { Text(choice.label) }, onClick = {
                             later = false
@@ -513,7 +515,21 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
             failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(OwnerRequests.byLine(request, now), Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
+            val progress = LocalResolutionTurns.current[key(request.id)]
+            Text(if (progress == null) OwnerRequests.byLine(request, now) else OwnerRequests.byLine(request.copy(resolvedClient = null), now),
+                Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            progress?.let { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown.line { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
+                        style = MaterialTheme.typography.labelSmall, color = secondary)
+                    (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
+                        Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
+                        Text(OwnerRequests.progressSendNow, Modifier.testTag("$tag:send-now").clickable(role = Role.Button, onClick = send),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             if (grant?.state == "ACTIVE") TextButton(onClick = {
                 busy = true; failure = null
                 scope.launch { failure = store.act { revokeSecret(request.id) }; busy = false }

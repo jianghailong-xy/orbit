@@ -111,6 +111,17 @@ describe('Shared with me', () => {
     ]);
   });
 
+  it('draws the shared icon in the icon column, before the title, so titles line up with the rail (board 16)', async () => {
+    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [RUNNING, COMPLETED] });
+    await mount();
+    for (const row of container.querySelectorAll<HTMLElement>('.tp-guest-session')) {
+      const ico = row.firstElementChild;
+      expect(ico?.classList.contains('tp-ico')).toBe(true);
+      expect(ico?.querySelector('.anticon-team')).not.toBeNull();
+      expect(ico?.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
   it('lists every shared session, whatever its owner filed it as, and counts them all', async () => {
     vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [COMPLETED, RUNNING] });
     await mount();

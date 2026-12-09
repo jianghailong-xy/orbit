@@ -102,7 +102,10 @@ internal fun transcriptRows(events: List<RunEvent>, receipts: List<JsonObject> =
                 put("text", "This turn ended without a reply — send the message again to retry.")
             }))
             if (e.seq in engine.rows) return@mapNotNull engine.rows[e.seq]?.let(::TranscriptRow)
-            if (e.type in setOf("turn_end", "status", "user_delivery", "init", "system", "result")) return@mapNotNull null
+            // Lifecycle, background-state and composer-suggestion events never draw a transcript row (iOS `TranscriptReducer`, web
+            // `Transcript.tsx`): `background_task` updates the background tray, job cards and task progress instead, and
+            // `prompt_suggestion` is offered in the composer (`Transcript.promptSuggestion`).
+            if (e.type in setOf("turn_end", "status", "user_delivery", "init", "system", "result", "background_task", "prompt_suggestion")) return@mapNotNull null
             // A block the provider closed empty, with nothing this device streamed into it, draws no row (iOS 471b2afbb): a cold
             // read of claude's transcript would otherwise be a wall of blank "Thinking" lines.
             if (e.type == "thinking" && e.body().isEmpty()) return@mapNotNull null

@@ -204,11 +204,11 @@ function memoryPrisma(db: Tables, beforeInsert?: BeforeInsert) {
         // The exchange's one statement (§4.3 step 1).
         assert.equal(
           statement,
-          'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "status" = \'AUTHENTICATED\' '
+          'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "provider" = ? AND "status" = \'AUTHENTICATED\' '
             + 'RETURNING "intent", "client_challenge" AS "clientChallenge", "ticket_expires_at" AS "ticketExpiresAt", "claims", '
           + '"link_user_id" AS "linkUserId"',
         );
-        const index = db.flows.findIndex((flow) => flow.ticketHash === values[0] && flow.status === 'AUTHENTICATED');
+        const index = db.flows.findIndex((flow) => flow.ticketHash === values[0] && flow.provider === values[1] && flow.status === 'AUTHENTICATED');
         if (index < 0) return [];
         const [flow] = db.flows.splice(index, 1);
         return [{ intent: flow.intent, clientChallenge: flow.clientChallenge, ticketExpiresAt: flow.ticketExpiresAt, claims: structuredClone(flow.claims), linkUserId: flow.linkUserId ?? null }];
@@ -311,6 +311,7 @@ async function boot(t: { after: (fn: () => Promise<void>) => void }, db: Tables,
     const verifier = generateToken(32);
     db.flows.push({
       id: randomUUID(),
+      provider: 'google',
       intent: 'LOGIN',
       status: 'AUTHENTICATED',
       clientChallenge: s256(verifier),

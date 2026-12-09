@@ -7,6 +7,7 @@ import OrbitKit
 /// then the table — checkbox, Status, Task. A ticked row turns the tabs into the web's batch actions.
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -26,8 +27,10 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The window's toolbar band already holds the web's 24pt above the page.
+            // The web's 24pt top inset inside `.app-view--doc` (44pt while collapsed full-bleed to clear
+            // the 38pt traffic-lights + toggle chrome band).
             header
+                .padding(.top, macSidebarCollapsed ? 44 : 24)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)
@@ -83,20 +86,23 @@ struct MacTasksTable<Banners: View>: View {
     }
 
     private var scopeMenu: some View {
-        Menu {
-            scopeButton("All tasks", .all)
-            if tasks.unlistedCount > 0 || tasks.scope == .unlisted {
-                scopeButton("No list (\(tasks.unlistedCount))", .unlisted)
+        OrbitMenu(align: .leading, minWidth: 260, maxWidth: 420) {
+            OrbitMenuSection {
+                scopeAction("All tasks", .all)
+                if tasks.unlistedCount > 0 || tasks.scope == .unlisted {
+                    scopeAction("No list", .unlisted, count: tasks.unlistedCount)
+                }
             }
             // A project's lists are reached from that project's page: their tasks are not here.
             let lists = tasks.lists.filter { !TaskListLogic.isProjectOnlyList($0) }
             if !lists.isEmpty {
-                Divider()
-                ForEach(lists) { list in
-                    scopeButton("\(list.title) (\(list.taskCount))", .list(list.id))
+                OrbitMenuSection {
+                    for list in lists {
+                        scopeAction(list.title, .list(list.id), count: list.taskCount)
+                    }
                 }
             }
-        } label: {
+        } label: { _ in
             HStack(spacing: 6) {
                 Text(tasks.scopeTitle)
                     .font(.orbitPageTitle)
@@ -108,17 +114,19 @@ struct MacTasksTable<Banners: View>: View {
             }
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .help("Choose which tasks to show")
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func scopeButton(_ title: String, _ scope: TaskScope) -> some View {
-        Toggle(title, isOn: Binding(get: { tasks.scope == scope },
-                                    set: { _ in tasks.selectScope(scope) }))
+    private func scopeAction(_ title: String, _ scope: TaskScope, count: Int? = nil) -> OrbitMenuNode {
+        .action(OrbitMenuAction(
+            title,
+            selected: tasks.scope == scope,
+            trailing: count.map { .text("\($0)") }
+        ) {
+            tasks.selectScope(scope)
+        })
     }
 
     private var progress: some View {
@@ -235,18 +243,39 @@ struct MacTasksTable<Banners: View>: View {
     @ViewBuilder private var labelMenu: some View {
         let rows = tasks.labelSummary?.items ?? []
         if !rows.isEmpty {
-            Menu {
-                ForEach(rows, id: \.label) { row in
-                    Toggle("\(row.label) (\(row.total))", isOn: Binding(
-                        get: { tasks.labelFilter.contains(row.label) },
-                        set: { on in
-                            if on { tasks.applyLabels(tasks.labelFilter + [row.label]) }
-                            else { tasks.removeLabel(row.label) }
-                        }))
+            OrbitMenu(align: .leading, minWidth: 200) {
+                for row in rows {
+                    let isOn = tasks.labelFilter.contains(row.label)
+                    OrbitMenuAction(
+                        row.label,
+                        checked: isOn,
+                        trailing: .text("\(row.total)"),
+                        closeOnSelect: false
+                    ) {
+                        if isOn { tasks.removeLabel(row.label) }
+                        else { tasks.applyLabels(tasks.labelFilter + [row.label]) }
+                    }
                 }
-            } label: {
-                Text(tasks.labelFilter.isEmpty ? "Labels" : tasks.labelFilter.joined(separator: ", "))
-                    .lineLimit(1)
+            } label: { isOpen in
+                HStack(spacing: 6) {
+                    Text(tasks.labelFilter.isEmpty ? "Labels" : tasks.labelFilter.joined(separator: ", "))
+                        .font(.orbitLabel)
+                        .foregroundStyle(tasks.labelFilter.isEmpty ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevronFine)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(isOpen ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+                )
             }
             .frame(maxWidth: 220)
             .fixedSize()

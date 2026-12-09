@@ -1,0 +1,177 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="file:///root/.orbit/worktrees/01a23921-5b21-703b-9598-b7933e49c79f/src/web/src/index.css">
+<style>.dk {
+  color-scheme: dark;
+  --bg-base: #202023;
+  --bg-raised: #2b2b2e;
+  --bg-subtle: #252528;
+  --bg-sunken: #17171a;
+  --bg-hover: #343437;
+  --bg-hover-strong: #424246;
+  --fill-muted: #38383c;
+  /* 0.25 so a panel on --bg-raised lands where --bg-base used to: the depth dark mode already
+     had, now reproduced on tinted cards too. */
+  --fill-inset: rgba(0, 0, 0, 0.25);
+  --border: #424246;
+  --border-subtle: #343437;
+  --scrollbar-hover: #565a62;
+  --text-1: #c9ced5;
+  --text-2: #a7adb6;
+  /* text-4 holds 4.5:1 on --bg-base; text-3 sits a step above it (board dark-palette, item B). */
+  --text-3: #9a9fa8;
+  --text-4: #858a93;
+  --dot-idle: #4a4e56;
+  --brand: #5b8cff;
+  --brand-strong: #7aa2ff;
+  --brand-tint: rgba(91, 140, 255, 0.16);
+  --brand-tint-hover: rgba(91, 140, 255, 0.24);
+  --brand-border: rgba(91, 140, 255, 0.32);
+  --success: #4ac26b;
+  --success-solid: #3fb45b;
+  --success-bg: rgba(46, 161, 33, 0.18);
+  --success-border: rgba(46, 161, 33, 0.35);
+  --error: #f0837b;
+  --error-solid: #e5613c;
+  --error-bg: rgba(245, 74, 69, 0.16);
+  --error-border: rgba(245, 74, 69, 0.38);
+  --warning: #e0a23b;
+  --warning-solid: #e0902b;
+  --warning-bg: rgba(250, 140, 22, 0.15);
+  --warning-border: rgba(250, 140, 22, 0.38);
+  --route-shadow: #b69cf5;
+  --fixing: #a99bf5;
+  --fixing-bg: rgba(124, 108, 240, 0.16);
+  --fixing-border: rgba(124, 108, 240, 0.36);
+  --invert-surface: #e6e8eb;
+  --invert-surface-hover: #ffffff;
+  --invert-text: #16171a;
+}
+
+/* ---- A: the capsule takes the amber the list's "Needs you" mark already has ---- */
+.chat-older-pill.ny-a { border-color: var(--warning-border); background: var(--warning-bg); box-shadow: 0 3px 12px rgba(194,113,12,.22); max-width: min(92%, 640px); }
+.fx:not(.dk) .chat-older-pill.ny-a { background: #fff4e6; }
+.ny-a .decision-strip-line { gap: 8px; padding: 6px 6px 6px 12px; font-size: 13.5px; }
+.ny-a .decision-strip-line:hover, .ny-a.is-hover .decision-strip-line { background: var(--warning-border); }
+.ny-word { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--warning); font-weight: 600; }
+.ny-a .decision-strip-title { color: var(--text-1); font-weight: 500; }
+.ny-a .decision-strip-quiet { color: var(--text-2); font-weight: 400; }
+.ny-pos { flex: none; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.06); color: var(--text-2); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dk .ny-pos { background: rgba(255,255,255,.08); }
+.ny-go { flex: none; margin-left: 2px; padding: 2px 10px; border-radius: 999px; background: var(--warning-solid); color: #fff; font-size: 12.5px; font-weight: 600; }
+.ny-a .ny-top { color: var(--warning); border-left: 1px solid var(--warning-border) !important; }
+/* ---- B: the same capsule, led by the list's own "Needs you" chip ---- */
+.ny-b .session-mark { font-size: 12px; padding: 1px 7px 1px 5px; }
+/* ---- C: a bar of its own under the header ---- */
+.ny-c { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--warning-bg); border-bottom: 1px solid var(--warning-border); color: var(--warning); font-size: 13.5px; }
+.ny-c b { font-weight: 600; flex: none; }
+.ny-c-title { color: var(--text-1); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-c-go { margin-left: auto; flex: none; padding: 3px 12px; border-radius: 6px; background: var(--warning-solid); color: #fff; font-size: 12.5px; font-weight: 600; }
+
+
+body { margin: 0; background: #eef0f3; }
+.board { width: 1760px; padding: 40px 48px 56px; background: #f4f5f7; font-family: Inter, -apple-system, 'Noto Sans SC', sans-serif; color: #1f2329; }
+h1 { font-size: 30px; margin: 0 0 6px; }
+.lede { font-size: 15.5px; color: #4a4f57; margin: 0 0 6px; line-height: 1.6; }
+.lede b { color: #1f2329; }
+h2 { font-size: 20px; margin: 34px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+h2 small { font-size: 14px; color: #6b7079; font-weight: 400; }
+.row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+.cell { display: flex; flex-direction: column; gap: 8px; }
+.cap { font-size: 15px; font-weight: 600; }
+.cap .rec { color: #c2710c; margin-left: 6px; }
+.sub { font-size: 13.5px; color: #555b64; line-height: 1.55; max-width: 820px; }
+.fx { --fx-w: 760px; border-radius: 10px; overflow: hidden; border: 1px solid #dfe2e7; background: var(--bg-base); color: var(--text-1); box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.fx-head { position: relative; display: flex; align-items: center; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-base); }
+.fx-title { font-size: 16px; font-weight: 600; white-space: nowrap; max-width: 17%; overflow: hidden; text-overflow: ellipsis; }
+.fx-cap { position: absolute; left: 50%; transform: translateX(-50%); display: flex; justify-content: center; width: 66%; }
+.fx-icons { margin-left: auto; color: var(--text-3); }
+.fx-body { padding: 14px 22px 16px; display: flex; flex-direction: column; gap: 11px; }
+.fx-line { height: 9px; border-radius: 5px; background: var(--bg-sunken); }
+.fx-note { font-size: 12.5px; color: #6b7079; margin-top: 2px; }
+.zoom { width: 760px; box-sizing: border-box; overflow: hidden; display: flex; justify-content: center; padding: 20px 0; border-radius: 10px; background: var(--bg-base); border: 1px dashed #d5d9df; }
+.zoom-in { zoom: 1.3; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 8px; }
+.panel { background: #fff; border: 1px solid #e2e5ea; border-radius: 10px; padding: 18px 22px; font-size: 14px; line-height: 1.65; }
+.panel h3 { margin: 0 0 8px; font-size: 16px; }
+.panel ul, .panel ol { margin: 0; padding-left: 20px; }
+.panel code { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; background: #f2f3f5; padding: 1px 5px; border-radius: 4px; }
+table.rules { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.rules td, table.rules th { border-top: 1px solid #eceef1; padding: 6px 8px; text-align: left; vertical-align: top; }
+table.rules th { color: #6b7079; font-weight: 500; }
+.decide { background: #fff8ec; border-color: #f2d3a2; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: #e8f0ff; color: #3a63c9; margin-right: 6px; }
+.why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 14px; }
+.why .panel { font-size: 13.5px; }
+</style></head><body><div class="board">
+<h1>Needs you · 会话顶上那枚胶囊要更醒目</h1>
+<p class="lede">owner 12-03：<b>“所有的 needs you 的提示，这里的 UI 需要更强一些。”</b>指的是会话页导航中间那一枚：这个会话里有卡在等你（建定时任务、协调者的问题、升级给你的例外、请求、合并……）时，它说是哪一件、等了多久、往哪边去。</p>
+<p class="lede">不变的（11-15 已定）：<b>会话里只说这个会话自己的事</b>，并在顶上这<b>一枚</b>里；按下去去最久那张卡、再按去下一张；<b>不闪、不呼吸</b>。要改的只有它的样子。</p>
+
+<h2>① 今天 <small>同一时刻：一张 “Create scheduled task?” 卡在上面等了 45 分钟</small></h2>
+<div class="row">
+  <div class="cell"><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split"><span class="decision-strip"><button class="decision-strip-line"><span class="decision-strip-dot"></span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="decision-strip-caret">↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom"><div class="zoom-in"><span class="chat-older-pill chat-older-split"><span class="decision-strip"><button class="decision-strip-line"><span class="decision-strip-dot"></span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="decision-strip-caret">↑</span></button></span></span></div></div><div class="sub">和你截图里一样：白底、灰边、一个<b>蓝点</b>。（下面虚线框里是放大 1.3 倍的同一枚）</div></div>
+  <div class="cell"><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split"><button class="chat-older-mine">Check the production database every morning</button><button class="chat-jump-start chat-older-start"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6"/></svg></button></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom"><div class="zoom-in"><span class="chat-older-pill chat-older-split"><button class="chat-older-mine">Check the production database every morning</button><button class="chat-jump-start chat-older-start"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6"/></svg></button></span></div></div><div class="sub">对比：你往上读历史时的“回到你的问题”胶囊——<b>长得一模一样</b>。</div></div>
+</div>
+<div class="why">
+  <div class="panel"><h3>1 · 它和“导航”长得一样</h3>白胶囊本来是“回到你的问题 / 回到开头”的导航。等你的事用同一个样子，读起来像一个可有可无的跳转。</div>
+  <div class="panel"><h3>2 · 颜色说错了话</h3><code>sessionDisplay.ts</code> 的规矩：<b>琥珀色 = 要你动手</b>，红 = 没人重试的失败，其他都是灰。左边列表那一行已经是琥珀的 “✋ Needs you”，到了会话里却变成品牌蓝的小点，同一件事两种分量。</div>
+  <div class="panel"><h3>3 · 没说“是你的事”，也没说按了会怎样</h3>只有事情的名字和一个 ↑。没有 “Needs you” 这个词，没有“去卡片”，有几件在等也要按过一次才看得到 “1 of 3”。</div>
+</div>
+
+<h2>② 三种改法 <small>同一份数据，亮色</small></h2>
+<div class="row">
+  <div class="cell"><div class="cap">A · 胶囊整枚变琥珀，带 “Needs you” 和 “Go to card” <span class="rec">推荐</span></div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom"><div class="zoom-in"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span></span></div></div><div class="sub">颜色、手的图形、词都取自列表行上已有的 “Needs you” 标记；末尾一个实心的 “Go to card ↑”，说清按下去去哪。位置、大小几乎不变（高 28 → 32）。</div></div>
+  <div class="cell"><div class="cap">B · 胶囊不变色，只在最前面加列表那枚 “Needs you” 小标</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-b"><span class="decision-strip"><button class="decision-strip-line"><span class="session-mark tone-amber"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="decision-strip-caret">↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom"><div class="zoom-in"><span class="chat-older-pill chat-older-split ny-b"><span class="decision-strip"><button class="decision-strip-line"><span class="session-mark tone-amber"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="decision-strip-caret">↑</span></button></span></span></div></div><div class="sub">改动最小、最安静：只把列表的小标搬过来。和 ① 的差别在近处才看得出，“更强”有限。</div></div>
+  <div class="cell"><div class="cap">C · 回到一条独立的琥珀横条，在标题栏下面</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split" style="visibility:hidden"><span class="decision-strip"><button class="decision-strip-line"><span class="decision-strip-dot"></span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="decision-strip-caret">↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-bar"><div class="ny-c"><svg class="session-mark-svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg><b>Needs you</b><span class="ny-c-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m · 1 of 3</span><span class="ny-c-go">Go to card ↑</span></div></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="sub">最醒目，但多占一整行、把对话往下推；而且 11-15 刚把它从横条并进胶囊——等于翻回去。</div></div>
+</div>
+
+<h2>③ A 的各种情况</h2>
+<div class="row">
+  <div class="cell"><div class="cap">几件在等：第几件跟在后面，按一次去下一张</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-pos">1 of 3</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom"><div class="zoom-in"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-pos">1 of 3</span><span class="ny-go">Go to card ↑</span></button></span></span></div></div></div>
+  <div class="cell"><div class="cap">每一种等你的事，同一个样子（词照旧）</div>
+    <div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Question from coordinator · Keep the old column?</span><span class="decision-strip-quiet">2h</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Escalated to you · Landing failed on main</span><span class="decision-strip-quiet">12m</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Paste the staging key</span><span class="decision-strip-quiet">3m</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+</div>
+<div class="row" style="margin-top:24px">
+  <div class="cell"><div class="cap">卡就在眼前：没有方向可指，按钮只说 “Go to card”</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card </span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+  <div class="cell"><div class="cap">你在往上读：“回到开头” 仍在它右边</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span><button class="chat-jump-start chat-older-start ny-top"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6"/></svg></button></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+</div>
+<div class="row" style="margin-top:24px">
+  <div class="cell"><div class="cap">悬停</div><div class="fx" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a is-hover"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+  <div class="cell"><div class="cap">窄（520）：标题先省略，按钮只留箭头</div><div class="fx" style="width:520px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+</div>
+<div class="row" style="margin-top:24px">
+  <div class="cell"><div class="cap">暗色</div><div class="fx dk" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div><div class="zoom dk"><div class="zoom-in"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Create scheduled task · Production Postgres daily check</span><span class="decision-strip-quiet">45m</span><span class="ny-go">Go to card ↑</span></button></span></span></div></div></div>
+  <div class="cell"><div class="cap">暗色 · 几件在等 + 回到开头</div><div class="fx dk" style="width:760px"><div class="fx-head"><span class="fx-title">Postgres check</span><span class="fx-cap"><span class="chat-older-pill chat-older-split ny-a"><span class="decision-strip"><button class="decision-strip-line"><span class="ny-word"><svg class="session-mark-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5"/></svg>Needs you</span><span class="decision-strip-title">Question from coordinator · Keep the old column?</span><span class="decision-strip-quiet">2h</span><span class="ny-pos">2 of 3</span><span class="ny-go">Go to card ↑</span></button></span><button class="chat-jump-start chat-older-start ny-top"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6"/></svg></button></span></span><span class="fx-icons">⋯</span></div><div class="fx-body"><div class="fx-line" style="width:88%"></div><div class="fx-line" style="width:64%"></div><div class="fx-line" style="width:76%"></div></div></div></div>
+</div>
+
+<h2>④ 规格、动到的文件、待你定</h2>
+<div class="notes">
+  <div class="panel"><h3>规格（A）</h3>
+    <table class="rules">
+      <tr><th>部分</th><th>今天</th><th>A</th></tr>
+      <tr><td>底 / 边</td><td><code>--bg-raised</code> / <code>--border</code></td><td><code>--warning-bg</code> / <code>--warning-border</code>，阴影略深（琥珀 22%）</td></tr>
+      <tr><td>打头</td><td>7px 蓝点 <code>--accent</code></td><td>✋ + “Needs you”，<code>--warning</code>，600</td></tr>
+      <tr><td>标题</td><td>13px / 500，省略</td><td>13.5px / 500，省略（规则不变）</td></tr>
+      <tr><td>等了多久</td><td>灰</td><td><code>--text-2</code>（比今天深一级）</td></tr>
+      <tr><td>第几件</td><td>“· 1 of 3”，只在 ≥2 件时</td><td>同样只在 ≥2 件时，改成一枚小数字胶囊</td></tr>
+      <tr><td>去哪</td><td>“↑ / ↓”，卡在眼前时不画</td><td>实心 “Go to card ↑/↓”（<code>--warning-solid</code> 底、白字）；卡在眼前时只写 “Go to card”；窄于 600 只留箭头</td></tr>
+      <tr><td>行为</td><td colspan="2">完全不变：按 = 去这张卡并圈一下；再按 = 下一张；不闪不呼吸；没有事时这枚就是原来的导航胶囊</td></tr>
+    </table>
+  </div>
+  <div class="panel"><h3>动到的文件（只有 web）</h3>
+    <ul>
+      <li><code>src/web/src/components/DecisionRail.tsx</code>：<code>DecisionStrip</code> 的 line 加 “Needs you” 词和 “Go to card” 段（词放进常量，英文）</li>
+      <li><code>src/web/src/index.css</code>：<code>.chat-older-split .decision-strip-*</code> 那一组改琥珀，<code>.decision-strip-dot</code> 不再用于胶囊</li>
+      <li>测试：<code>DecisionRail.*.test.tsx</code>、<code>WorkspaceView.decisionStrip.test.tsx</code> 里断言标记的几处</li>
+    </ul>
+    <p style="margin:10px 0 0">iOS / Android 导航栏里那枚胶囊是各自的实现，选定后各出一张图再改（不在这一张里）。</p>
+  </div>
+  <div class="panel decide" style="grid-column: 1 / span 2"><h3>待你定</h3>
+    <ol>
+      <li><span class="tag">Q1</span>选哪个方向：<b>A</b>（推荐）/ B / C。</li>
+      <li><span class="tag">Q2</span>A 的末尾按钮写 “Go to card ↑” 还是只画箭头 “↑”（更省地方，但“按了去哪”要靠悬停提示）。推荐写字。</li>
+      <li><span class="tag">Q3</span>同一个琥珀样子要不要也用到手机网页（窄屏下胶囊单独一行的那种）。推荐要，同一规则。</li>
+    </ol>
+  </div>
+</div>
+</div></body></html>

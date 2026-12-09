@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listi
     folders: Array<{ id: string; name: string }>;
     sessions: FixtureSession[];
     reads: Array<{
-      view: 'open' | 'completed';
+      view: 'open' | 'completed' | 'all';
       folderId: string | null;
       expected: { folders: unknown[] | null; entries: Array<Record<string, unknown>> };
     }>;
@@ -37,6 +37,8 @@ const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listi
 };
 
 const date = (iso: string | undefined) => (iso ? new Date(iso) : null);
+/** All is Open and Completed together. */
+const inView = (lifecycle: string, view: string) => (view === 'all' ? lifecycle !== 'trash' : lifecycle === view);
 
 for (const c of FIXTURE.cases) {
   for (const read of c.reads) {
@@ -51,7 +53,7 @@ for (const c of FIXTURE.cases) {
       const coordinators = new Map<string, ListingCoordinator | null>(c.sessions
         .filter((s) => s.role === 'COORDINATOR')
         .map((s) => [s.project!, { ...session(s), workspaceId: s.workspace ?? 'here' }]));
-      const scoped = c.sessions.filter((s) => (s.workspace ?? 'here') === 'here' && (s.lifecycle ?? 'open') === read.view);
+      const scoped = c.sessions.filter((s) => (s.workspace ?? 'here') === 'here' && inView(s.lifecycle ?? 'open', read.view));
       const having = (activity: string) => new Set(scoped.filter((s) => s.activity === activity).map((s) => s.id));
       const built = buildSessionListing({
         view: read.view,
@@ -150,4 +152,21 @@ test('a folder lights for a session in it running a task it created, though the 
   assert.deepEqual(build(new Set(['idle-with-task', 'loose-with-task'])), [['runner', true], ['quiet', false]]);
   // Without the set (an older caller), only the sessions' own activity counts.
   assert.deepEqual(build(), [['runner', false], ['quiet', false]]);
+});
+
+test('a folder waits when a session in it is held by a full runner (board queue-on-folder-and-workspace)', () => {
+  const at = new Date('2026-12-03T00:00:00Z');
+  const session = (id: string, folderId: string | null): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: at, createdAt: at, lastTurnAt: at, projectId: null, completedAt: null,
+    row: FIXTURE.rows.none,
+  });
+  const build = (capacityHeld?: ReadonlySet<string>) => buildSessionListing({
+    view: 'open', workspaceId: 'here', folderId: null,
+    sessions: [session('held', 'release'), session('plain', 'quiet'), session('loose-held', null)],
+    coordinators: new Map(), folders: [{ id: 'release', name: 'Release' }, { id: 'quiet', name: 'Quiet' }],
+    activity: { needsYou: new Set(), running: new Set(), jobs: new Set(), ...(capacityHeld ? { capacityHeld } : {}) },
+  }).folders.map((f) => [f.folderId, f.waiting]);
+  assert.deepEqual(build(new Set(['held', 'loose-held'])), [['quiet', false], ['release', true]]);
+  // Without the set (an older caller), no folder waits.
+  assert.deepEqual(build(), [['quiet', false], ['release', false]]);
 });

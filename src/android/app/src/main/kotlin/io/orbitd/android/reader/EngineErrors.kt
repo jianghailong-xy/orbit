@@ -31,7 +31,17 @@ internal object EngineErrors {
     /** The same transient failure in a runtime's own words (Codex reports it as the turn's error), matched at the start. */
     internal val retryableEngineErrorPrefixes = listOf("selected model is at capacity",
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
-        "exceeded retry limit, last status: 429 too many requests")
+        "exceeded retry limit, last status: 429 too many requests",
+        // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
+        "agent executor error: generating and executing: request failed: ")
+
+    /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
+     * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
+    internal const val droppedConnectionErrorPrefix = "agent executor error: generating and executing: request failed: "
+
+    /** Is this a request the runner's own connection dropped before the provider answered? */
+    fun isDroppedConnectionErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(droppedConnectionErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
@@ -68,10 +78,27 @@ internal object EngineErrors {
         return retryableMarkers.any { lower.contains(it) }
     }
 
-    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit")
+    internal val usageLimitMarkers = listOf(
+        "hit your usage limit",
+        "hit your session limit",
+        "hit your 5-hour limit",
+        "hit your weekly limit",
+        "limit · resets",
+        "individual quota reached",
+        "agent executor error: generating and executing: error 429, message: you exceeded your current quota",
+    )
 
     /** How far in the quota sentence may begin; past it the reply is quoting one, not being one. */
     internal const val USAGE_LIMIT_MAX_OFFSET = 40
+
+    private val quotaLimitModelPattern = Regex("hit your (.{1,30}?) limit · resets", RegexOption.IGNORE_CASE)
+
+    /** The model a usage limit is about ("Fable"), or null when it is about the account as a whole (web `quotaLimitModel`). */
+    fun quotaLimitModel(text: String?): String? {
+        if (!isUsageLimitErrorText(text)) return null
+        val name = quotaLimitModelPattern.find(text!!)?.groupValues?.get(1)?.trim() ?: return null
+        return name.takeUnless { it.isEmpty() || it.lowercase() in listOf("usage", "session", "5-hour", "weekly") }
+    }
 
     /** A run killed by the account's quota running out: the reply must open with the provider's sentence. */
     fun isUsageLimitErrorText(text: String?): Boolean {
@@ -97,7 +124,34 @@ internal object EngineErrors {
     /** Claude Code's own "resets 6:20pm (Europe/Berlin)", or "resets Aug 3, 1pm (Europe/Berlin)" when not today. */
     private val resetsAt = Regex("resets\\s+(?:([A-Za-z]{3})[a-z]*\\.?\\s+(\\d{1,2}),\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*([ap])\\.?m\\.?\\s*\\(([^)]+)\\)",
         RegexOption.IGNORE_CASE)
+    /** Antigravity CLI's relative wait ("Resets in 40m27s.", "Resets in 1d 2h 30m."). */
+    private val resetsIn = Regex("\\bresets\\s+in\\s+((?:\\d+(?:\\.\\d+)?\\s*[dhms]\\s*)+)(?:[^a-zA-Z]|$)", RegexOption.IGNORE_CASE)
+    private val durationPart = Regex("(\\d+(?:\\.\\d+)?)\\s*([dhms])", RegexOption.IGNORE_CASE)
+    /** Google RPC RetryInfo delay in agy's API-key 429 error ("retryDelay:40s"). */
+    private val retryDelaySeconds = Regex("\\bretryDelay:(\\d+(?:\\.\\d+)?)s\\b", RegexOption.IGNORE_CASE)
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    private fun parseRelativeQuotaResetMs(text: String): Long? {
+        resetsIn.find(text)?.let { m ->
+            var totalSeconds = 0.0
+            for (part in durationPart.findAll(m.groupValues[1])) {
+                val value = part.groupValues[1].toDoubleOrNull() ?: return null
+                totalSeconds += when (part.groupValues[2].lowercase()) {
+                    "d" -> value * 86_400
+                    "h" -> value * 3_600
+                    "m" -> value * 60
+                    "s" -> value
+                    else -> 0.0
+                }
+            }
+            return if (totalSeconds > 0.0) Math.round(totalSeconds * 1000.0) else null
+        }
+        retryDelaySeconds.find(text)?.let { m ->
+            val seconds = m.groupValues[1].toDoubleOrNull() ?: return null
+            return if (seconds > 0.0) Math.round(seconds * 1000.0) else null
+        }
+        return null
+    }
 
     /**
      * When the quota comes back, read out of the runtime's own message — null when it names no time it can be pinned to,
@@ -105,7 +159,8 @@ internal object EngineErrors {
      * the switch back needs the moment again. A bare time already past is tomorrow's; a dated one already past next year's.
      */
     fun parseQuotaResetAt(text: String?, nowMs: Long): Long? {
-        val match = resetsAt.find(text ?: return null) ?: return null
+        if (text == null) return null
+        val match = resetsAt.find(text) ?: return parseRelativeQuotaResetMs(text)?.let { nowMs + it }
         val (monthName, dayText, hourText, minuteText, meridiem, zoneName) = match.destructured
         val zone = runCatching { ZoneId.of(zoneName) }.getOrNull() ?: return null
         val hour12 = hourText.toIntOrNull()?.takeIf { it in 1..12 } ?: return null
@@ -125,10 +180,11 @@ internal object EngineErrors {
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
     fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) "Provider unavailable" else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
+        if (!quota) (if (isDroppedConnectionErrorText(message)) "Connection dropped" else "Provider unavailable") else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {
+        quotaLimitModel(message)?.let { return "$it limit" }
         val m = message.lowercase()
         return when {
             m.contains("hit your session limit") || m.contains("hit your 5-hour limit") -> "5-hour limit"

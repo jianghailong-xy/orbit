@@ -46,22 +46,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
-// The done card's and the criteria card's follow-ups (web ProjectSettlementCard's NonCodeBanner and DoneFindings,
+// The done card's and the criteria card's follow-ups (web ProjectSettlementCard's DoneFindings,
 // MoveCriterionDialog, ConfirmCriterionDialog and ProjectAcceptanceCard's confirmation rows): drawn from the reads they are given,
 // every word `DoneCopy`'s and every decision `DoneFollowUps`'.
 
 /** How many criteria the Done when list shows open before it folds behind Show all (web `DONE_WHEN_OPEN_UP_TO`). */
 internal const val DONE_WHEN_OPEN_UP_TO = 12
 
-/** What a done card or the criteria card can do beyond recording: open a task, a project or a conversation, change the mark, and
+/** What a done card or the criteria card can do beyond recording: open a task, a project or a conversation, and
  * the owner's doors on a criterion — each write throws the door's refusal. The two dialogs it opens are its own state. */
 class CriteriaActions(
     val projectId: String,
     val openTask: (String) -> Unit,
     val openProject: (String) -> Unit,
     val openSession: (String) -> Unit,
-    val changeMark: (() -> Unit)?,
     val projects: suspend () -> List<JsonObject>,
     val move: suspend (String, JsonObject) -> Unit,
     val confirm: suspend (String, JsonObject) -> Unit,
@@ -85,39 +86,13 @@ internal fun CriteriaDialogs(actions: CriteriaActions) {
     actions.confirming?.let { item -> ConfirmCriterionDialog(item, actions) { actions.confirming = null } }
 }
 
-/** The non-code banner (decided board ③ A): what the mark means, who set it and when, its reason, and Change. */
-@Composable
-internal fun NonCodeBanner(doc: JsonObject, tag: String, change: (() -> Unit)?) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val accent = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(10.dp)).padding(10.dp).testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(16.dp).border(1.dp, muted, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            Text("i", style = MaterialTheme.typography.labelSmall, color = muted)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)) { append(DoneCopy.NON_CODE_LEAD) }
-                append(" ${DoneCopy.NON_CODE_BODY}")
-                DoneFollowUps.provenance(doc)?.let { append(" $it") }
-                if (change != null) {
-                    append(" · ")
-                    withLink(LinkAnnotation.Clickable("change", TextLinkStyles(SpanStyle(color = accent))) { change() }) { append(DoneCopy.NON_CODE_CHANGE) }
-                }
-            }, style = MaterialTheme.typography.labelMedium, color = muted)
-            DoneFollowUps.reasonLine(doc)?.let { Text(it, Modifier.testTag("$tag-reason"), style = MaterialTheme.typography.labelMedium, color = muted) }
-        }
-    }
-}
-
 /** One criterion on the done card: its number and words, its state on a line under them — met in green, not met in red, a
  * branchless or stale one in amber — who confirmed it, and Confirm… on an unmet criterion met by confirmation (iOS `criterionRow`).
  * The words show three lines until pressed: a criterion can run to a paragraph (docs/mocks/project-done-card-criteria-ios, A). */
 @Composable
-internal fun DoneCriterionRow(doc: JsonObject, criterion: ProjectDone.Criterion, ordinal: String, nonCode: Boolean, main: String, tag: String,
+internal fun DoneCriterionRow(doc: JsonObject, criterion: ProjectDone.Criterion, ordinal: String, main: String, tag: String,
     confirm: ((JsonObject) -> Unit)?) {
-    val state = DoneFollowUps.rowState(criterion.derived, nonCode, main)
+    val state = DoneFollowUps.rowState(criterion.derived, main)
     val byConfirmation = DoneFollowUps.byConfirmation(criterion.derived)
     val ink = when { state.warn -> LocalOrbitColors.current.needsYou; criterion.satisfied -> LocalOrbitColors.current.success
         else -> MaterialTheme.colorScheme.error }
@@ -539,7 +514,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
             Text("${DoneCopy.CRITERION_MET_BY}: ${if (mode == "CONFIRMATION") DoneCopy.CRITERION_MET_BY_CONFIRMATION else DoneCopy.CRITERION_MET_BY_TASKS} ▾",
                 Modifier.clickable(role = Role.Button) { open = true }.padding(vertical = 2.dp).testTag(tag),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            DropdownMenu(open, { open = false }, Modifier.testTag("$tag-menu")) {
+            OrbitDropdownMenu(open, { open = false }, Modifier.testTag("$tag-menu")) {
                 Text(DoneCopy.CRITERION_MET_BY, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 listOf(Triple("TASKS", DoneCopy.CRITERION_MODE_TASKS, DoneCopy.CRITERION_MODE_TASKS_HINT),
@@ -551,7 +526,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
                         modifier = Modifier.testTag("$tag-$value"))
                 }
                 if (unconfirmed) {
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(DoneCopy.CRITERION_CONFIRM) }, onClick = { open = false; actions.startConfirm(item) })
                     if (item.obj("confirmation")?.obj("checkRunning") == null) DropdownMenuItem(text = { Text(DoneCopy.CRITERION_RUN_CHECK) }, onClick = {
                         open = false

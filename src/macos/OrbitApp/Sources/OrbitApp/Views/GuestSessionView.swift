@@ -27,7 +27,7 @@ final class GuestConversationModel {
     @ObservationIgnored private let stream: GuestStreaming
     @ObservationIgnored private let myName: () -> String?
     /// The view's guest-door image store: a finished upload seeds it, so the sent bubble needs no fetch.
-    @ObservationIgnored private let attachments: AttachmentImageStore
+    @ObservationIgnored let attachments: AttachmentImageStore
 
     private(set) var phase: Phase = .loading
     private(set) var title = ""
@@ -43,6 +43,7 @@ final class GuestConversationModel {
     /// it is picked (the owner's composer chips, `PendingAttachment`).
     private(set) var images: [PendingAttachment] = []
     @ObservationIgnored private var uploads: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var stagedUploadingImages: [String: PlatformImage] = [:]
     private(set) var sendError: String?
     private(set) var loadingOlder = false
 
@@ -56,6 +57,12 @@ final class GuestConversationModel {
     @ObservationIgnored private var kicked = false
     /// What this view sent, drawn below the transcript until the runner's echo of each turn is read.
     private(set) var sent = GuestSentTurns()
+    /// The guest's own messages the door lists as not delivered yet (`GET :id/turns`): the held ones
+    /// are drawn in the conversation with their translation state, and refreshed by the stream's
+    /// `guest_turns_changed`.
+    private(set) var ownTurns: [GuestQueuedTurn] = []
+    /// A Retry or Send as written on a held message, so a second tap does not ask twice.
+    private(set) var turnActionInFlight: Set<String> = []
 
     init(sessionID: String, api: APIClient, stream: GuestStreaming, attachments: AttachmentImageStore,
          myName: @escaping () -> String?) {
@@ -70,21 +77,39 @@ final class GuestConversationModel {
     var canSend: Bool { !sending && GuestComposer.canSend(text: draft, imageCount: images.count) }
 
     var items: [TranscriptItem] {
-        guard !sent.isEmpty else { return reducer.state.items }
+        let held = GuestHeldTurns.held(ownTurns)
+        let heldIDs = Set(held.map(\.turnId))
+        // A message the listing now holds is drawn from the listing, with its translation state,
+        // rather than from the send's own drawing (which carries no state until the echo comes).
+        let drawn = sent.events.filter { event in
+            event.turnId.map { !heldIDs.contains($0) } ?? true
+        }
+        let extra = held.map(GuestHeldTurns.event) + drawn
+        guard !extra.isEmpty else { return reducer.state.items }
         // Folded by a copy of the reducer, so a drawn message reads as the echo will, and the real window is never touched.
-        var drawn = reducer
-        drawn.appendNewer(EventPage(events: sent.events, hasMore: false))
-        return drawn.state.items
+        var copy = reducer
+        copy.appendNewer(EventPage(events: extra, hasMore: false))
+        var items = copy.state.items
+        guard !heldIDs.isEmpty else { return items }
+        // A held message is not delivered yet, so its bubble is pending exactly as the owner's held
+        // one is: the time stays out of its foot row, which carries the chip or the failure line.
+        for i in items.indices {
+            guard case .user(var bubble) = items[i], let id = bubble.turnId, heldIDs.contains(id) else { continue }
+            bubble.pending = true
+            items[i] = .user(bubble)
+        }
+        return items
     }
     var hasMoreOlder: Bool { reducer.state.hasMoreOlder }
 
-    /// The first read: the head and the newest page.
+    /// The first read: the head, the newest page, and the guest's own held messages.
     func load() async {
         do {
             let session = try await api.guestSession(sessionID, limit: GuestFollow.tailPage)
             owner = session.ownerName
             seed(session)
             phase = .ready
+            await readOwnTurns()
         } catch {
             phase = .notShared
         }
@@ -157,6 +182,8 @@ final class GuestConversationModel {
                         case .gone:
                             phase = .notShared
                             return .cancelled
+                        case .turnsChanged:
+                            await readOwnTurns()
                         case .reseed: return .resync
                         case .skip: break
                         }
@@ -241,6 +268,9 @@ final class GuestConversationModel {
         } catch {
             // Transient: the next turn of the loop asks again.
         }
+        // Polling is also how a guest without the stream hears that a held message moved: the same
+        // cadence reads the caller's own not-delivered messages.
+        await readOwnTurns()
     }
 
     /// The page just older than the oldest event held.
@@ -281,10 +311,13 @@ final class GuestConversationModel {
             }
             let accepted = try await api.sendGuestTurn(sessionID, clientTurnId: PublicID.newToken(), content: content,
                                                        attachmentIds: attachmentIds)
-            if let key { sent.accepted(key, turnId: accepted.turnId) }
+            if let key { sent.accepted(key, turnId: accepted.turnId, placement: accepted.placement) }
             images.removeAll { chip in staged.contains { $0.id == chip.id } }
             expecting = true
             kicked = true
+            // The door's own answer does not say how the translation is going: the list does, and a
+            // held message must wear its chip from the moment it is known.
+            await readOwnTurns()
         } catch {
             // Not sent: the drawing goes, and the words go back to the composer unless something new was typed meanwhile.
             if let key { sent.refused(key) }
@@ -300,6 +333,82 @@ final class GuestConversationModel {
         }
     }
 
+    /// Take back a message still on the queue: it leaves the conversation and its words go back to the
+    /// composer, unless something new was typed meanwhile. One the runner took first stays, with the
+    /// server's word why under the box (web `cancelQueued`).
+    func cancelQueued(_ turnId: String) async {
+        sendError = nil
+        do {
+            try await api.cancelGuestTurn(sessionID, turnId: turnId)
+            let held = ownTurns.first { $0.turnId == turnId }
+            ownTurns.removeAll { $0.turnId == turnId }
+            let words = sent.cancelled(turnId: turnId) ?? held.map(GuestHeldTurns.cancelWords)
+            if let words, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = words }
+            tailRevision &+= 1
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch APIError.http(_, let body) {
+            sendError = Self.message(body) ?? GuestQueuedCopy.couldNotCancel
+        } catch {
+            sendError = GuestQueuedCopy.couldNotCancel
+        }
+    }
+
+    /// Retry a held message whose translation failed (FAILED → TRANSLATING), through the guest door.
+    func retryHeldTurn(_ turnId: String) async {
+        await actOnHeldTurn(turnId, verbs: "Retry") {
+            try await api.retryGuestTurnTranslation(sessionID, turnId: turnId)
+        }
+    }
+
+    /// Send a held message as the guest wrote it, untranslated, through the guest door.
+    func sendHeldTurnAsWritten(_ turnId: String) async {
+        await actOnHeldTurn(turnId, verbs: "Send as written") {
+            try await api.sendGuestTurnAsWritten(sessionID, turnId: turnId)
+        }
+    }
+
+    /// One press on a held message: once at a time, the door's answer read back into the list so the
+    /// bubble's state is the server's, and a refusal said under the composer.
+    private func actOnHeldTurn(_ turnId: String, verbs: String,
+                               _ action: () async throws -> TranslationActionResponse) async {
+        guard !turnActionInFlight.contains(turnId) else { return }
+        turnActionInFlight.insert(turnId)
+        defer { turnActionInFlight.remove(turnId) }
+        sendError = nil
+        do {
+            let answer = try await action()
+            if let i = ownTurns.firstIndex(where: { $0.turnId == turnId }) {
+                ownTurns[i] = GuestQueuedTurn(turnId: answer.turnId, kind: ownTurns[i].kind,
+                                              content: ownTurns[i].content,
+                                              attachments: ownTurns[i].attachments,
+                                              translation: answer.translation,
+                                              createdAt: ownTurns[i].createdAt)
+                tailRevision &+= 1
+            }
+            await readOwnTurns()
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch {
+            sendError = "\(verbs) failed \u{2014} \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// The caller's own messages not delivered yet: a held one is drawn with its state, and the list
+    /// is what `guest_turns_changed`, a send and either translation press read again.
+    private func readOwnTurns() async {
+        do {
+            let turns = try await api.guestTurns(sessionID)
+            guard turns != ownTurns else { return }
+            ownTurns = turns
+            tailRevision &+= 1
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch {
+            // Transient: the stream's next nudge, or the next poll, asks again.
+        }
+    }
+
     /// Stage one image: the chip (with its thumbnail) shows at once and the bytes go up through the
     /// guest door in the background; a refusal or a failed upload drops the chip and says why.
     func attachImage(filename: String, mimeType: String, data: Data) {
@@ -309,10 +418,16 @@ final class GuestConversationModel {
         }
         sendError = nil
         let uid = UUID().uuidString
+        if let fullImage = PlatformImage(data: data) {
+            stagedUploadingImages[uid] = fullImage
+        }
         images.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mimeType,
                                         byteCount: data.count, previewImageData: composerThumbnail(from: data)))
         uploads[uid] = Task {
-            defer { uploads[uid] = nil }
+            defer {
+                uploads[uid] = nil
+                stagedUploadingImages[uid] = nil
+            }
             do {
                 let id = try await api.uploadGuestAttachment(sessionID, filename: filename,
                                                              mimeType: mimeType, data: data)
@@ -348,6 +463,14 @@ final class GuestConversationModel {
 
     func removeImage(_ image: PendingAttachment) {
         images.removeAll { $0.id == image.id }
+        stagedUploadingImages[image.id] = nil
+    }
+
+    func stagedPreviewImage(for att: PendingAttachment) -> PlatformImage? {
+        if let id = att.remoteID, let cached = attachments.image(for: id) {
+            return cached
+        }
+        return stagedUploadingImages[att.id]
     }
 
     /// A tool card the door clipped, fetched whole when it is opened.
@@ -432,6 +555,8 @@ private struct GuestConversationPage: View {
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
     private let bottomID = "guest-bottom"
+    @Namespace private var composerPreviewNS
+    @State private var composerPreviewTarget: ImagePreviewTarget?
     #if os(macOS)
     @State private var pasteMonitor: Any?
     @State private var pasteFocus = GuestPasteFocus()
@@ -594,9 +719,7 @@ private struct GuestConversationPage: View {
                     case .loadOlder:
                         loadOlderRow
                     case .item(let item):
-                        TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                        transcriptItemRow(item)
                     case .bottom(let id):
                         Color.clear.frame(height: 1).id(id)
                             .listRowSeparator(.hidden)
@@ -606,10 +729,65 @@ private struct GuestConversationPage: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // The owner's own foot reader, wired to the guest door: a held message's "Translating…"
+            // chip, or its failure line with Retry · Send as written · Cancel.
+            .environment(\.translationActions, translationActions)
             .onChange(of: conversation.tailRevision, initial: true) { _, _ in
                 DispatchQueue.main.async { proxy.scrollTo(bottomID, anchor: .bottom) }
             }
         }
+    }
+
+    /// What the guest view can do about a message held for its translation. The copy is the owner's
+    /// (`SessionTranslation.userFoot`); the doors are the guest door's own.
+    private var translationActions: TranslationActions {
+        TranslationActions(
+            on: true,
+            bilingual: false,
+            agentLanguage: .agentDefault,
+            retryTurn: { turnId in Task { await conversation.retryHeldTurn(turnId) } },
+            sendAsWritten: { turnId in Task { await conversation.sendHeldTurnAsWritten(turnId) } },
+            cancelTurn: { bubble in
+                guard let turnId = bubble.turnId else { return }
+                Task { await conversation.cancelQueued(turnId) }
+            },
+            retryReply: { _ in })
+    }
+
+    /// One transcript row. A helper rather than the List's closure: the queued line is drawn only for
+    /// a message still waiting, and a branch inside a List's ForEach closure is the shape that aborted
+    /// the outline list's row reload (ListRowShapeTests).
+    private func transcriptItemRow(_ item: TranscriptItem) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
+            // A held message's own line is its translation state, not the queue's: the board draws
+            // "Translating…" (or the failure line) there, never "Queued for next turn" as well.
+            if case .user(let bubble) = item, bubble.translation?.held != true,
+               let queued = conversation.sent.queued(turnId: bubble.turnId) {
+                queuedLine(queued)
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    /// The queue's line under a message the guest sent that the runner has not taken yet (web
+    /// `QueuedTurnMeta`): `Queued for next turn` and its Cancel, or `Sending…` for one on its way into
+    /// the running turn, which cannot be taken back.
+    private func queuedLine(_ queued: GuestSentTurns.Queued) -> some View {
+        HStack(spacing: 6) {
+            if queued.steer {
+                Text(GuestQueuedCopy.sending)
+            } else {
+                Text(GuestQueuedCopy.queued)
+                Button(GuestQueuedCopy.cancel) { Task { await conversation.cancelQueued(queued.turnId) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("guest-queued-cancel")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("guest-queued")
     }
 
     // MARK: Composer
@@ -625,9 +803,12 @@ private struct GuestConversationPage: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !conversation.images.isEmpty {
+                    let previews = composerPreviewImages
                     HStack(spacing: 8) {
-                        ForEach(conversation.images) { imageChip($0) }
+                        ForEach(conversation.images) { imageChip($0, previews: previews) }
                     }
+                    .imagePreview($composerPreviewTarget, images: previews, ns: composerPreviewNS,
+                                  store: conversation.attachments)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     attachButton
@@ -734,9 +915,24 @@ private struct GuestConversationPage: View {
             .foregroundStyle(.secondary)
     }
 
-    /// A staged image: its 48² thumbnail, dimmed with a spinner while it uploads, and a corner ✕.
-    private func imageChip(_ image: PendingAttachment) -> some View {
-        Group {
+    private var composerPreviewImages: [PreviewImage] {
+        conversation.images.compactMap { att in
+            guard let data = att.previewImageData, let thumb = PlatformImage(data: data) else { return nil }
+            if let full = conversation.stagedPreviewImage(for: att) {
+                return PreviewImage.inline(id: att.id, image: full, title: att.filename)
+            }
+            if let remoteID = att.remoteID {
+                return PreviewImage.attachment(id: att.id, attachmentID: remoteID, title: att.filename)
+            }
+            return PreviewImage.inline(id: att.id, image: thumb, title: att.filename)
+        }
+    }
+
+    /// A staged image: its 48² thumbnail, dimmed with a spinner while it uploads, click-to-preview,
+    /// and a corner ✕.
+    private func imageChip(_ image: PendingAttachment, previews: [PreviewImage]) -> some View {
+        let index = previews.firstIndex { $0.id == image.id } ?? 0
+        return Group {
             if let data = image.previewImageData, let thumb = PlatformImage(data: data) {
                 Image(platformImage: thumb).resizable().scaledToFill()
             } else {
@@ -752,6 +948,14 @@ private struct GuestConversationPage: View {
                 ProgressView().controlSize(.small).tint(.white)
             }
         }
+        .imageTap({
+            composerPreviewTarget = ImagePreviewTarget(index: index, id: image.id)
+        }, sourceID: image.id, ns: composerPreviewNS)
+        #if os(macOS)
+        .help("Preview image")
+        #endif
+        .accessibilityLabel("Preview \(image.filename)")
+        .accessibilityAddTraits(.isButton)
         .overlay(alignment: .topTrailing) {
             Button { conversation.removeImage(image) } label: {
                 Image(systemName: "xmark.circle.fill")

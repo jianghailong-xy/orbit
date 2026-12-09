@@ -25,7 +25,8 @@ internal data class AccountHealthBlock(
 
     companion object {
         const val UNCLASSIFIED = "UNCLASSIFIED_ADMISSION"
-        private val PRODUCT = mapOf("claude" to "Claude Code", "codex" to "Codex", "kimi" to "Kimi Code", "antigravity" to "Antigravity", "cursor" to "Cursor")
+        private val PRODUCT = mapOf("claude" to "Claude Code", "codex" to "Codex", "kimi" to "Kimi Code", "antigravity" to "Antigravity", "cursor" to "Cursor",
+            "grok" to "Grok Build")
 
         fun parse(body: JsonElement): List<AccountHealthBlock> = ((body as? JsonObject)?.get("blocks") as? JsonArray).orEmpty().mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null

@@ -34,11 +34,11 @@ final class UserTurnRowWiringTests: XCTestCase {
     /// The cards a user turn can be drawn as.
     private static let cardViews = [
         "SessionMessageCardView(", "OpenItemDeliveryCardView(", "OwnerAnswerLineView(",
-        "CoordinatorDeliveryLineView(", "TaskStartCardView(",
+        "CoordinatorDeliveryLineView(", "TaskStartCardView(", "ScheduledRunCardView(",
         "ProjectStartedCardView(", "ReviewRequestedCardView(", "SentBackByReviewerCardView(",
         "YouConfirmedCardView(",
         "EvidenceToReviewCardView(", "EvidenceSentBackCardView(", "RunQuestionCardView(",
-        "RunNoticeCardView(", "SessionOpeningRowView(",
+        "RunNoticeCardView(", "TaskFailureCardView(", "SessionOpeningRowView(",
         "SessionReplyCardsView(", "WatchWakeCardView(", "BackgroundWakeCardView(",
         "LandingFixCardView(",
     ]
@@ -86,7 +86,7 @@ final class UserTurnRowWiringTests: XCTestCase {
     /// or never.
     func testTheTranscriptAndTheQueueDrawAUserTurnThroughTheOneRow() throws {
         let console = statements(try source(Self.consolePath))
-        XCTAssertTrue(console.contains("UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b), revealItemCard: { console?.revealOpenItemCard($0) ?? false })"),
+        XCTAssertTrue(console.contains("UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),"),
                       "the transcript no longer draws a user turn with the row")
         XCTAssertTrue(console.contains("UserTurnRow(bubble: bubble, queued: QueuedControls(bubble: bubble) {"),
                       "the queued tail no longer draws its turn with the row the transcript draws it with")

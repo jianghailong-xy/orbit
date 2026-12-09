@@ -25,8 +25,8 @@ export function BrandMark({ choice, size }: { choice: Pick<EngineChoice, 'brand'
         height: size,
         borderRadius: Math.round(size * 0.26),
         background: `linear-gradient(135deg, ${choice.brand.from}, ${choice.brand.to})`,
-        // A near-black tile keeps an edge against a dark page (Antigravity's, and Cursor's cube).
-        border: choice.glyphKey === 'antigravity' || choice.glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
+        // A near-black tile keeps an edge against a dark page (Cursor's cube).
+        border: choice.glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
         boxShadow: size >= 40 ? `0 8px 22px ${hexAlpha(choice.brand.to, 0.34)}` : undefined,
       }}
     >
@@ -281,7 +281,9 @@ export function NewSessionProviderHero({
       >
         <BrandMark choice={engine} size={20} />
         <span className="np-row-name">{engine.label}</span>
-        <span className="np-row-model">{engine.provider.modelLabel}</span>
+        <span className="np-row-model" title={engine.provider.modelLabel}>
+          {engine.provider.modelLabel}
+        </span>
       </button>
     );
 

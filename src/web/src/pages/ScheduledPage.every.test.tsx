@@ -45,6 +45,14 @@ function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list }: Served = 
     calls.push({ path, method, body: options.body });
     if (method === 'POST' && path === '/schedules/drafts') return { sessionId: 'sess-new', session: {} };
     if (method !== 'GET') return {};
+    // The not-started column's change conversation (02-not-started): none open yet.
+    const change = /^\/schedules\/([^/?]+)\/change$/.exec(path);
+    if (change) {
+      return {
+        sessionId: null,
+        opening: { scheduleId: change[1], title: '', revision: 1, does: '', when: '', runsIn: '', may: '', costs: '' },
+      };
+    }
     if (path.startsWith('/schedules?') || path === '/schedules') return list ?? listAnswer(schedules);
     if (path === '/schedules/drafts') return { drafts };
     const detail = /^\/schedules\/([^/?]+)$/.exec(path);
@@ -95,6 +103,9 @@ const click = async (el: Element) => {
   await act(async () => { (el as HTMLElement).click(); });
   await flush();
 };
+/** A row opens its not-started column; Schedule › there is the schedule's inspector. */
+const toSchedule = () => click([...host.querySelectorAll('[data-schedule-inspector="not-started"] button')]
+  .find((b) => b.textContent === 'Schedule ›')!);
 const block = (name: string) => host.querySelector<HTMLElement>(`[data-inspector-block="${name}"]`)!;
 
 beforeEach(() => {
@@ -139,6 +150,8 @@ describe('the Scheduled page: EVERY rules, their planned end and missed slots', 
     expect(missed).toHaveLength(1);
     expect(missed[0]!.querySelector('.sched-row-line')!.textContent).toBe('4 slots missed, 01:00–04:00');
     await click(row('Canary burst watch'));
+    expect(host.querySelector('[data-not-started-card] .sched-run-title')!.textContent).toMatch(/^Missed /);
+    await toSchedule();
     const history = [...host.querySelectorAll('[data-history="missed"]')];
     expect(history).toHaveLength(1);
     expect(history[0]!.textContent).toContain('4 slots missed, 01:00–04:00');
@@ -149,6 +162,7 @@ describe('the Scheduled page: EVERY rules, their planned end and missed slots', 
     serve({ schedules: EVERY_ROWS, drafts: [] });
     await open('/scheduled?past=1');
     await click(row('Queue depth sweep'));
+    await toSchedule();
     expect(block('end').textContent).toContain('until 18:00 today');
     const remove = [...block('end').querySelectorAll('button')].find((b) => b.textContent === 'Remove the end')!;
     const extend = [...block('end').querySelectorAll('button')].find((b) => b.textContent === 'Extend the end')!;

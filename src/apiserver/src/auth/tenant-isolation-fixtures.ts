@@ -22,6 +22,7 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-
 import { DONE_REQUEST_DEDUPE_KEY, DONE_REQUEST_KIND, DONE_REQUEST_TITLE } from '../projects/project-done-request';
 import { handoffCrossingKey } from '../projects/project-handoff';
 import { SessionAttemptService } from '../projects/session-attempt.service';
+import { SchedulesService } from '../schedules/schedules.service';
 import { DriveChunksService } from '../drive/drive-chunks.service';
 import { DriveService, OWNER_WRITER } from '../drive/drive.service';
 import { encryptSecret } from '../providers/provider-crypto';
@@ -35,8 +36,16 @@ import { evidence, paramsOf, TENANT_ISOLATION_BG_JOB_ID, type Tenant, type Tenan
  * own row every ten seconds whatever it is asked (runners/runner-presence.ts), a row that names no account, so it is no
  * write of any request's; `runner_mass_disconnect` (migration 0450), which the reaper writes on its own timer when
  * a fifth of the runners it hears lose contact at once, also naming no account; and `drive_usage` (migration 2110),
- * which DriveUsageWorker settles on its own 15 s timer whatever is being asked, and which a request only flags after it
- * wrote a Drive row of the same account, a write the trap notes on that table.
+ * which DriveUsageWorker settles on its own 15 s timer whatever is being asked, which a request flags only after it
+ * wrote a Drive row or an attachment row of the same account (or deleted a session, turn or task its attachments go
+ * with), a write the trap notes on that table, and where a read of an account's usage
+ * stores the figure it had to compute, in the row its key names (DriveUsageStore): a count of that account's own rows;
+ * and the three tables of the adaptive tiers, `model_tier`, `model_tier_event` and `model_tier_adaptive_state`
+ * (migrations 2143, 2198), which the daily job writes on its own timer, a minute after the apiserver started and
+ * whatever is being asked (providers/model-tier-job.ts): every cell's standing, the history entry of each decision and
+ * of a cell shown worse, the tiers and the episode of a row it changes, and the date of the evaluation. They are the server's one table of models and name no account: the job reads counts
+ * across every owner and writes none of their rows, and no id of anybody's object reaches these tables through a route
+ * (tenant-isolation-runner-cases.ts, `model_tier_add`).
  */
 export const WRITE_TRAP = `
   CREATE TABLE "tenant_census_write" (
@@ -56,7 +65,8 @@ export const WRITE_TRAP = `
   BEGIN
     FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND NOT c.relispartition
-               AND c.relname NOT IN ('tenant_census_write', '_prisma_migrations', 'apiserver_process', 'runner_mass_disconnect', 'drive_usage')
+               AND c.relname NOT IN ('tenant_census_write', '_prisma_migrations', 'apiserver_process', 'runner_mass_disconnect', 'drive_usage',
+                                     'model_tier', 'model_tier_event', 'model_tier_adaptive_state')
     LOOP
       EXECUTE format(
         'CREATE TRIGGER "tenant_census_write" AFTER INSERT OR UPDATE OR DELETE ON %I '
@@ -368,13 +378,6 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         crossingFact: { kind: 'SELF_STARTED_TURN' },
       },
     })).id;
-    const settingChangeId = (await db.projectSettingChange.create({
-      data: {
-        ownerId, projectId, field: 'LANDING_CHECK', origin: 'COORDINATOR', reason: 'CENSUS', writtenBySessionId: randomUUID(),
-        oldValue: { command: null, timeoutSeconds: null, none: false },
-        newValue: { command: 'true', timeoutSeconds: null, none: false },
-      },
-    })).id;
     const handoffTargetId = await project(`${name} handoff target`);
     const handoffId = randomUUID();
     const payloadDigest = 'a'.repeat(64);
@@ -478,6 +481,21 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     );
     // Not due again until it expires: the evaluator's own clock writes nothing while the census runs.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "id" = $1`, [watchId]);
+    const schedules = new SchedulesService(db as unknown as PrismaService);
+    const owner = { kind: 'OWNER', ownerId } as const;
+    const scheduled = await schedules.create(owner, {
+      workspaceId,
+      intent: 'run the census every day',
+      title: `${name} schedule`,
+      prompt: 'Run the census.',
+      rule: { kind: 'DAILY', time: '10:00' },
+      timezone: 'UTC',
+      accessLevel: 'CHECK_ONLY',
+    });
+    assert.ok(scheduled.outcome === 'CREATED', 'a schedule');
+    const scheduleId = scheduled.schedule.id;
+    // Paused, so that it never comes due: the schedule runner writes nothing while the census runs.
+    await schedules.pause(owner, scheduleId);
     const watchDeliveryId = randomUUID();
     await sql.query(
       `INSERT INTO "watch_delivery"("id","kind","watch_id","action","expiry_snapshot","state","attempts","last_error","dead_lettered_at")
@@ -643,6 +661,21 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         expiresAt: new Date(Date.now() + 600_000),
       },
     });
+    const feishuSetupUserCode = `FS${createHash('sha256').update(`${name}-${RUN}`).digest('hex').slice(0, 3).toUpperCase().replace(/0/g, '2').replace(/1/g, '3')}-7K8M9`;
+    await db.feishuSetupSession.create({
+      data: {
+        userCode: feishuSetupUserCode,
+        pollTokenHash: createHash('sha256').update(`${feishuSetupUserCode}-poll-${name}`).digest('hex'),
+        platform: 'FEISHU',
+        appId: `cli_${createHash('sha256').update(`feishu-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
+        requesterIp: '127.0.0.1',
+        status: 'APPROVED',
+        decidedById: ownerId,
+        decidedAt: new Date(),
+        approvalExpiresAt: new Date(Date.now() + 600_000),
+        pollExpiresAt: new Date(Date.now() + 1_800_000),
+      },
+    });
     const device = await db.deviceToken.create({
       data: {
         userId: ownerId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
@@ -775,6 +808,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       codexResetOperationId,
       deviceUserCode,
       cliLoginUserCode,
+      feishuSetupUserCode,
       deviceToken: device.token,
       deviceRegistrationId: device.id,
       workspaceId,
@@ -807,7 +841,6 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       doneRequestItemId,
       blockerId,
       fuseEpisodeId,
-      settingChangeId,
       handoffId,
       promotionId,
       integrationJobId,
@@ -824,6 +857,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       sharedPoolPersonId: person.userId,
       watchId,
       watchDeliveryId,
+      scheduleId,
       wikiSpaceId,
       wikiEntryId,
       wikiChangesetId,

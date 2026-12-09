@@ -115,7 +115,9 @@ object OwnerRequests {
     const val PROJECT_REOPEN = "PROJECT_REOPEN"
     /** The server asking for the git name and email a paused unattended write needs in one repository on one runner. */
     const val GIT_IDENTITY = "GIT_IDENTITY"
-    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY)
+    /** A project coordinator proposing an edit to the sealed ProjectLandingPolicy (agent-first-landing.md §9.3, §10.3). */
+    const val LANDING_POLICY_CHANGE = "LANDING_POLICY_CHANGE"
+    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE)
     /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. I'm signed in answers it, on the card or the browser tab. */
     const val BROWSER_SIGN_IN = "BROWSER_SIGN_IN"
 
@@ -159,18 +161,18 @@ object OwnerRequests {
     const val later = "Later"
 
     /** The tag beside a card's title. */
-    fun kindTag(kind: String) = when (kind) { MANUAL_STEP -> "STEPS"; WIKI_CREATE -> "WIKI"; SETTINGS_CHANGE -> "SETTINGS"; CHANGE -> ChangeCopy.tag; BROWSER_SIGN_IN -> "SIGN IN"; PROJECT_REOPEN -> "REOPEN"; GIT_IDENTITY -> GitIdentityCopy.tag; else -> kind }
+    fun kindTag(kind: String) = when (kind) { MANUAL_STEP -> "STEPS"; WIKI_CREATE -> "WIKI"; SETTINGS_CHANGE -> "SETTINGS"; CHANGE -> ChangeCopy.tag; BROWSER_SIGN_IN -> "SIGN IN"; PROJECT_REOPEN -> "REOPEN"; GIT_IDENTITY -> GitIdentityCopy.tag; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeTag; else -> kind }
     /** The card's primary button. */
-    fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; else -> "Confirm" }
+    fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changePrimary; else -> "Confirm" }
     /** A push's primary action, which opens the card on its input. */
     fun pushAction(kind: String): String? = when (kind) {
-        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
+        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
     }
     fun declineLabel(kind: String) = if (kind == MANUAL_STEP) "Can’t do this…" else "Decline…"
 
     /** Orbit's mark on the turn it queues when a request ends (apiserver `ownerRequestResolutionTurn`). */
     const val RESOLUTION_MARK = "This turn was queued by Orbit when the request ended, not typed by a person."
-    private val resolutionHead = Regex("""^Orbit owner request \S+ \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] """)
+    private val resolutionHead = Regex("""^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] """)
     private val resolutionLabels = mapOf(
         "DONE" to "Owner action resolved", "DECLINED" to "Owner declined the request",
         "EXPIRED" to "Owner request expired", "WITHDRAWN" to "Owner request withdrawn",
@@ -182,9 +184,26 @@ object OwnerRequests {
      */
     fun resolutionTurnLabel(text: String?): String? {
         if (text == null || !text.contains(RESOLUTION_MARK)) return null
-        val ending = resolutionHead.find(text)?.groupValues?.get(1) ?: return null
+        val ending = resolutionHead.find(text)?.groupValues?.get(2) ?: return null
         return "${resolutionLabels.getValue(ending)} · turn started automatically"
     }
+
+    /**
+     * The request a resolution turn tells its session about, as the server wrote it (its UUID), or null for any other turn. Nobody typed
+     * it, so it never waits in the reader's tray: the request's own card says where it stands (docs/mocks/owner-request-ended-turn, A).
+     * The web's `resolutionTurnRequestId`.
+     */
+    fun resolutionTurnRequestId(text: String?): String? {
+        if (text == null || !text.contains(RESOLUTION_MARK)) return null
+        return resolutionHead.find(text)?.groupValues?.get(1)
+    }
+
+    /** The card's line for that turn, under who ended it (web `RESOLUTION_PROGRESS_COPY`). */
+    const val progressQueued = "Agent reads it next turn"
+    const val progressSendNow = "Send now"
+    const val progressSending = "Sending…"
+    const val progressSteered = "Sent into this turn"
+    const val progressRead = "Agent has it"
 
     /** Talking about a request rather than answering it, as every card that hands a reply to the composer says it. */
     const val chatAction = "Chat about this"
@@ -293,6 +312,7 @@ object OwnerRequests {
                     val email = answer.email?.takeIf { it.isNotEmpty() }
                     if (name != null && email != null) GitIdentityCopy.saved(name, email) else null
                 } ?: "Saved"
+                request.kind == LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeAppliedOutcome
                 else -> "Marked done"
             }
         }
@@ -466,6 +486,10 @@ class OwnerRequestsApi(private val api: OrbitApi, private val handle: SessionHan
     /** PROJECT_REOPEN's Reopen (docs/project-reopen-request-design.md §4.2): reopens the project as the project page's press does and
      * settles every pending reopen request of it DONE. Answers with this card. */
     suspend fun reopenProject(id: String): OwnerRequest = post(id, listOf("reopen-project"), null)
+
+    /** LANDING_POLICY_CHANGE's Confirm (docs/design/agent-first-landing.md §9.3, §10.3): applies the coordinator's proposed
+     * landing policy edit, bumps policyRevision, and settles the card DONE. */
+    suspend fun applyLandingPolicy(id: String): OwnerRequest = post(id, listOf("apply-landing-policy"), null)
 
     /** CHANGE's Apply (design §3): writes the runner's Max Concurrent with [maxConcurrent] and settles the card DONE. */
     suspend fun applyChange(id: String, maxConcurrent: Int): OwnerRequest =

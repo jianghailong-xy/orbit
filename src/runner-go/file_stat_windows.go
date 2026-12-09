@@ -25,6 +25,22 @@ func unixStatOf(os.FileInfo) (unixStat, bool) {
 // element is left to the Windows files/ACL work.
 const oNoFollow = 0
 
+// openReadNoFollow opens path to read without following a link at its last element: a reparse point there is opened
+// as itself, which its Stat says is no regular file. Others may go on writing the file, and rename or remove it.
+func openReadNoFollow(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
 // canReadAndSearch has no access(2) to ask on Windows, so it asks whether the directory can be
 // opened and listed.
 func canReadAndSearch(path string) bool {

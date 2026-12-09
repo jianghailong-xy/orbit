@@ -37,8 +37,16 @@ struct WikiRunPage: View {
     private var summary: WikiModeLogic.RunSummary { WikiModeLogic.runSummary(run) }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiRunDrawer(run: run, busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         let counted = summary
-        List {
+        return List {
             ForEach(WikiRunPageListLogic.rows(counted)) { row in
                 switch row {
                 case .head:   Section { head(counted) }

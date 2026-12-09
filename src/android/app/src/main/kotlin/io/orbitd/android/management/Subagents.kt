@@ -13,20 +13,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
- *  engine (null from an older server); its `quality` is pooled over every row of that identity. */
+ *  engine (null from an older server); its `quality` is pooled over every row of that identity. `inheritedFrom` names the model
+ *  tier table row a later version takes its tiers from (null on every other model, and from an older server). `learned` is what
+ *  performance did to its tiers (empty on every other model, and from an older server). */
 internal data class SubagentTierModel(val model: String, val levels: List<String>, val source: String?, val editable: Boolean,
-                                      val outputPricePerMTok: Double?, val supersededBy: String? = null,
+                                      val outputPricePerMTok: Double?, val inheritedFrom: String? = null,
                                       val quality: SubagentQuality = SubagentQuality.NONE,
-                                      val identity: SubagentModelIdentity? = null)
+                                      val identity: SubagentModelIdentity? = null,
+                                      val learned: List<SubagentLearnedTier> = emptyList())
+
+/** One tier of a model that performance set (shared ProviderModelTierLearned, docs/model-tier-adaptive-design.md §7.6): added to the
+ *  model, or `removed` from it, on the strength of `runs` first runs. */
+internal data class SubagentLearnedTier(val tier: String, val removed: Boolean, val runs: Int)
 
 /** Which model a row is (shared ProviderModelTier.identity): `key` names the model, `name` is its vendor name when known. */
 internal data class SubagentModelIdentity(val key: String, val name: String?)
@@ -70,11 +76,10 @@ internal data class SubagentProvider(val slug: String, val label: String, val ki
 
 /** An Agent's SubAgents fields as GET workspaces/:id carries them, each with its default when absent (docs/subagent-design.md §7),
  * and its Workflows switch (docs/subagent-workflow-design.md §6). */
-internal data class SubagentSettings(val enabled: Boolean, val maxRunning: Int, val workflowsEnabled: Boolean) {
+internal data class SubagentSettings(val enabled: Boolean, val workflowsEnabled: Boolean) {
     companion object {
         fun of(workspace: JsonObject) = SubagentSettings(
             workspace.bool("subagentsEnabled") ?: true,
-            (workspace.int("subagentsMaxRunning") ?: 4).coerceIn(1, Subagents.MAX_RUNNING),
             workspace.bool("workflowsEnabled") ?: true,
         )
     }
@@ -89,8 +94,6 @@ internal object Subagents {
     const val WORKFLOWS_DETAIL = "Let this agent run a script that starts many SubAgents and wakes it once"
     const val PROVIDERS = "Providers"
     const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
-    const val RUNNING = "Running at once"
-    const val RUNNING_DETAIL = "Per session: delegated SubAgents and workflow calls together"
     const val NOT_SET = "Not set"
     const val SUBSCRIPTION = "Subscription"
     const val CLEAR = "Clear"
@@ -110,7 +113,6 @@ internal object Subagents {
     const val QUALITY_FOOTER = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, " +
         "recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at " +
         "capacity are left out."
-    const val MAX_RUNNING = 16
     val LEVELS = listOf("S", "M", "L", "XL")
 
     fun decode(body: JsonElement): List<SubagentProvider> = ((body as? JsonObject)?.list("providers")).orEmpty().mapNotNull { row ->
@@ -118,9 +120,13 @@ internal object Subagents {
         SubagentProvider(slug, row.str("label") ?: slug, row.str("kind").orEmpty(), row.str("providerId"), row.str("billing").orEmpty(),
             row.list("models").mapNotNull { model ->
                 val name = model.str("model")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("supersededBy"),
+                SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("inheritedFrom"),
                     SubagentQuality.of(model.obj("quality")),
-                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } })
+                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } },
+                    model.list("learned").mapNotNull { mark ->
+                        val tier = mark.str("tier") ?: return@mapNotNull null
+                        mark.int("runs")?.let { SubagentLearnedTier(tier, mark.bool("removed") == true, it) }
+                    })
             })
     }
 
@@ -133,12 +139,13 @@ internal object Subagents {
         else -> levels.joinToString(" · ")
     }
 
-    /** A model's Tier cell: [tierText], but an older family member reads "Older · uses <newest>" in place of Not set. */
+    /** A model's Tier cell: [tierText], and for a later version that inherits its row's tiers "<tiers> · Inherits <row> · Unmeasured"
+     *  (docs/model-tier-table-design.md §6). */
     fun modelTierText(model: SubagentTierModel) =
-        if (model.levels.isEmpty() && model.supersededBy != null) "Older · uses ${model.supersededBy}" else tierText(model.levels)
+        if (inherits(model)) "${tierText(model.levels)} · Inherits ${model.inheritedFrom} · Unmeasured" else tierText(model.levels)
 
-    /** Whether the Tier cell reads Older (muted, not a warning). */
-    fun isOlder(model: SubagentTierModel) = model.levels.isEmpty() && model.supersededBy != null
+    /** Whether the model takes its tiers from a model tier table row as a later version: its Tier cell reads as a warning. */
+    fun inherits(model: SubagentTierModel) = model.levels.isNotEmpty() && model.inheritedFrom != null
 
     /** Where a model's tier is written: a built-in engine's catalogue, or a key of the owner's own; null when it is not the owner's to set. */
     fun tierPath(provider: SubagentProvider, model: SubagentTierModel): String? = when {
@@ -153,6 +160,12 @@ internal object Subagents {
 
     /** Whether the Tier cell carries the Yours tag: a tier the owner set. */
     fun showsYours(model: SubagentTierModel) = model.source == "owner"
+
+    /** The mark of a tier performance set (board model-tier-adaptive part 6): "L · learned from 32 runs", or
+     *  "XL removed · learned from 16 runs". */
+    fun learnedTexts(model: SubagentTierModel) = model.learned.map {
+        "${it.tier}${if (it.removed) " removed" else ""} · learned from ${it.runs} run${if (it.runs == 1) "" else "s"}"
+    }
 
     /** A model's Quality cell: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks", each "Not enough …" below its minimum, and
      *  "Rated by Opus 5.5 (18)" for the SubAgents line where there is an average. */
@@ -215,14 +228,14 @@ internal object Subagents {
 
 /**
  * The Agent form's SubAgents group (docs/mocks/subagent/05.png, its Workflows row from docs/mocks/subagent-workflow part 5): the
- * switch, Workflows, the Providers SubAgents may use, and how many run at once. The switches and Running at once are the Agent's
- * and saved with the form's Done; the providers blocked are the account's (users/me/preferences) and saved from their own list.
- * Workflows follows SubAgents: every call of a workflow is a SubAgent, so with SubAgents off it reads off and cannot be turned on.
+ * switch, Workflows, and the Providers SubAgents may use. The switches are the Agent's and saved with the form's Done; the
+ * providers blocked are the account's (users/me/preferences) and saved from their own list. Concurrency follows the runner's
+ * shared Max Concurrent limit. Workflows follows SubAgents: every call of a workflow is a SubAgent, so with SubAgents off it
+ * reads off and cannot be turned on.
  */
 @Composable
 internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: (Boolean) -> Unit,
-                              workflowsEnabled: Boolean, setWorkflowsEnabled: (Boolean) -> Unit,
-                              maxRunning: Int, setMaxRunning: (Int) -> Unit) {
+                              workflowsEnabled: Boolean, setWorkflowsEnabled: (Boolean) -> Unit) {
     var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
     var blocked by remember(api) { mutableStateOf<List<String>>(emptyList()) }
     var failure by remember(api) { mutableStateOf<String?>(null) }
@@ -266,33 +279,11 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
                 Text(listed?.let { Subagents.providersButton(it, blocked) } ?: Subagents.EDIT, maxLines = 1)
             }
         }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(Subagents.RUNNING)
-                Text(Subagents.RUNNING_DETAIL, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-            }
-            Stepper(maxRunning, 1..Subagents.MAX_RUNNING, setMaxRunning)
-        }
     }
     val listed = providers
     if (editing && listed != null) SubagentProvidersDialog(listed, blocked, onDismiss = { editing = false }) { list ->
         api.patch("users/me/preferences", buildJsonObject { putJsonArray("subagentBlockedProviders") { list.forEach { add(it) } } })
         blocked = list
-    }
-}
-
-/** − value +, kept within [range]. */
-@Composable
-private fun Stepper(value: Int, range: IntRange, set: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { set(value - 1) }, enabled = value > range.first, contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.size(40.dp).semantics { contentDescription = "Fewer" }) { Text("−") }
-        Text("$value", Modifier.widthIn(min = 32.dp).testTag("subagents-running"), style = MaterialTheme.typography.titleMedium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        OutlinedButton(onClick = { set(value + 1) }, enabled = value < range.last, contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.size(40.dp).semantics { contentDescription = "More" }) { Text("+") }
     }
 }
 
@@ -338,18 +329,18 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
 internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
                      set: (String, String?) -> Unit) {
     val text = Subagents.modelTierText(model)
-    val color = if (Subagents.isOlder(model)) Ink.muted else if (model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface
+    val color = if (Subagents.inherits(model) || model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface
     val path = Subagents.tierPath(provider, model)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        // "Older · uses <model>" is longer than the Tier column: it wraps there, every other value stays on one line.
-        val lines = if (Subagents.isOlder(model)) 3 else 1
+        // "<tiers> · Inherits <row> · Unmeasured" is longer than the Tier column: it wraps there, every other value stays on one line.
+        val lines = if (Subagents.inherits(model)) 3 else 1
         if (path == null) Text(text, style = style, color = color, maxLines = lines)
         else {
             var open by remember { mutableStateOf(false) }
             Box {
                 Text("$text ▾", Modifier.clickable(role = Role.DropdownList) { open = true }.testTag("tier:${provider.slug}:${model.model}"),
                     style = style, color = color, maxLines = lines)
-                DropdownMenu(open, { open = false }) {
+                OrbitDropdownMenu(open, { open = false }) {
                     Subagents.LEVELS.forEach { level ->
                         DropdownMenuItem(text = { Text(level) }, trailingIcon = if (model.levels == listOf(level)) { { Text("✓") } } else null,
                             onClick = { open = false; set(path, level) })

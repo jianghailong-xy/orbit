@@ -279,11 +279,11 @@ function memoryPrisma(db: Tables, beforeInsert?: () => void) {
       const { text, values } = renderRawQuery(args);
       assert.equal(
         text.replace(/\s+/g, ' ').trim(),
-        'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "status" = \'AUTHENTICATED\' '
+        'DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ? AND "provider" = ? AND "status" = \'AUTHENTICATED\' '
           + 'RETURNING "intent", "client_challenge" AS "clientChallenge", "ticket_expires_at" AS "ticketExpiresAt", "claims", '
           + '"link_user_id" AS "linkUserId"',
       );
-      const flow = [...db.flows.values()].find((row) => row.ticketHash === values[0] && row.status === 'AUTHENTICATED');
+      const flow = [...db.flows.values()].find((row) => row.ticketHash === values[0] && row.provider === values[1] && row.status === 'AUTHENTICATED');
       if (!flow) return [];
       db.flows.delete(flow.id);
       return [{
@@ -782,7 +782,7 @@ test('GET /users/me and GET /admin/users answer signInMethods with only §6\'s f
     assert.equal(me.status, 200, me.text);
     assert.deepEqual(
       Object.keys(me.json).sort(),
-      ['avatarUpdatedAt', 'changedBy', 'createdAt', 'email', 'id', 'name', 'preferences', 'promptOptimizerAvailable', 'publicId', 'role', 'signInMethods', 'translationAvailable', 'translationUnavailableUntil'],
+      ['avatarUpdatedAt', 'changedBy', 'createdAt', 'email', 'id', 'name', 'preferences', 'promptOptimizerAvailable', 'publicId', 'role', 'sandboxesAvailable', 'signInMethods', 'translationAvailable', 'translationUnavailableUntil'],
       'me as it was, and signInMethods',
     );
     assert.deepEqual(me.json.signInMethods, expected.get(user.id), user.email);

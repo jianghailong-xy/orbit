@@ -1,7 +1,6 @@
 package io.orbitd.android.management
 
 import io.orbitd.android.composer.WelcomeCopy
-import io.orbitd.android.directory.QueuedCapacity
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -114,6 +113,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -362,10 +363,11 @@ internal data class RunnerDrag(val id: String, val order: List<String>, val offs
     }
 }
 
-/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it how many of them
- * run and how many of its engines are signed out, in amber, or where its engines stand (MachinesAndModels.machineLine); and, only when
- * something needs a person, the list's third line. A press opens it, its handle — the list's drag — moves it, and its ⋯ menu removes it
- * (iOS's swipe). TalkBack, which cannot drag, moves it with the row's Move up and Move down actions. */
+/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it where its engines
+ * stand (MachinesAndModels.machineLine) — or, when something needs a person, its first item in place of the engines' summary, only its
+ * words coloured and "+1" for the rest: no triangle, no third line (docs/mocks/machines-list-quiet-attention, A). A press opens it, its
+ * handle — the list's drag — moves it, and its ⋯ menu removes it (iOS's swipe). TalkBack, which cannot drag, moves it with the row's
+ * Move up and Move down actions. */
 @Composable
 private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: String?, now: Long, managed: ManagedRunner.Row?,
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
@@ -405,20 +407,34 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         color = managedToneColour(managed.tone))
                     else if (slots != null) {
                         val (active, max) = slots
-                        Gauge(if (max > 0) active.toFloat() / max else 0f, if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
+                        // Blue even when every slot is taken: a busy machine is not a fault in the list
+                        // (docs/mocks/machines-list-quiet-attention). The machine's own page still turns its gauge amber.
+                        Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                // The asleep line is a whole sentence: it wraps rather than being cut.
-                Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
-                    maxLines = if (managed?.detail != null) 2 else 1)
-                RunnerPage.listAttentionLine(items)?.let { line ->
-                    Text("⚠ $line", style = MaterialTheme.typography.bodySmall, color = Ink.tone(RunnerPage.listTone(items) ?: "warn"), maxLines = 2)
+                // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
+                // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
+                val detail = managed?.detail
+                val attention = MachinesAndModels.attentionLine(runner, items)
+                if (detail != null) {
+                    // The asleep line is a whole sentence: it wraps rather than being cut.
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else if (attention != null) {
+                    // Only its words are coloured.
+                    val ink = Ink.tone(RunnerPage.listTone(items) ?: "warn")
+                    Text(buildAnnotatedString {
+                        append(attention.lead)
+                        withStyle(SpanStyle(color = ink)) { append(attention.attention) }
+                        attention.more?.let { append(" $it") }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else {
+                    Text(MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                 }
             }
         }
         if (remove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
             }
         }
@@ -851,34 +867,13 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
             }
         }
         HorizontalDivider()
-        // How far over Max Concurrent Run now may take this runner (docs/mocks/queued-run-now, decision C); 0 turns it off. Not drawn
-        // for a server that does not send it.
-        runner.int("burstConcurrent")?.let { burst ->
-            var picking by remember { mutableStateOf(false) }
-            Box {
-                Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { picking = true }.padding(vertical = 10.dp).testTag("runner-extra-sessions")) {
-                    Text(QueuedCapacity.EXTRA_SESSIONS_ON_DEMAND, Modifier.weight(1f)); Text("$burst", color = Ink.muted)
-                }
-                DropdownMenu(picking, { picking = false }) {
-                    (0..QueuedCapacity.MAX_EXTRA_SESSIONS).forEach { slots ->
-                        DropdownMenuItem(text = { Text("$slots") }, trailingIcon = if (slots == burst) { { Text("✓") } } else null, onClick = {
-                            picking = false
-                            if (slots != burst) scope.launch {
-                                model.press { api.patch("runners/$id", buildJsonObject { put("burstConcurrent", slots) }) }?.let(notice::show)
-                            }
-                        })
-                    }
-                }
-            }
-            HorizontalDivider()
-        }
         var expanded by remember { mutableStateOf(false) }
         val current = RunnerPage.keepFreeValue(runner.int("minFreeDiskMb"))
         Box {
             Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 10.dp)) {
                 Text(RunnerCopy.KEEP_FREE, Modifier.weight(1f)); Text(RunnerPage.keepFreeLabel(current), color = Ink.muted)
             }
-            DropdownMenu(expanded, { expanded = false }) {
+            OrbitDropdownMenu(expanded, { expanded = false }) {
                 RunnerPage.keepFreeChoices(current).forEach { (mb, label) ->
                     DropdownMenuItem(text = { Text(label) }, trailingIcon = if (mb == current) { { Text("✓") } } else null, onClick = {
                         expanded = false
@@ -1351,7 +1346,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
             else RunnerPage.authStatus(line.auth)?.let { (text, tone) -> Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.tone(tone)) }
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${line.name}" }) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(AccountCopy.RENAME) }, onClick = { menu = false; rename() })
                     if (line.auth == "yes" && !line.envKey && canSignIn) DropdownMenuItem(text = { Text(AccountCopy.SIGN_IN_AGAIN) },
                         enabled = !signInBlocked, onClick = { menu = false; signIn() })
@@ -1369,7 +1364,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                         }
                     }, enabled = setDefaultBlocked == null, modifier = Modifier.testTag("account-set-default"), onClick = { menu = false; setDefault() })
                     if (signOut != null) {
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         DropdownMenuItem(text = { Text(RunnerAccountCopy.DEFAULT_SIGN_OUT, color = if (RunnerPage.canSignOut(offline, removal?.first == true)) Ink.red else Ink.muted) },
                             enabled = RunnerPage.canSignOut(offline, removal?.first == true), modifier = Modifier.testTag("account-sign-out"),
                             onClick = { menu = false; signOut() })
@@ -1377,7 +1372,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                     if (removable) {
                         // Default comes off Orbit's list, not the machine: nothing goes to the runner, so it is offered offline too.
                         val enabled = line.isDefault || !offline
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = if (enabled) Ink.red else Ink.muted) }, enabled = enabled,
                             onClick = { menu = false; remove() })
                     }

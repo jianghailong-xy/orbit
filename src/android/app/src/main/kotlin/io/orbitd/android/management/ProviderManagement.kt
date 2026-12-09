@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 private fun rememberReload(resumed: Boolean, revision: Long, load: suspend () -> Unit) {
@@ -53,7 +54,7 @@ fun MachinesAndModelsSettings(api: ManagementApi, revision: Long, record: String
     when {
         record?.startsWith("own:") == true -> PoolScreen(api, revision, ownId = record.removePrefix("own:"), sharedId = null, back = back)
         record?.startsWith("shared:") == true -> PoolScreen(api, revision, ownId = null, sharedId = record.removePrefix("shared:"), back = back)
-        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"))
+        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"), back)
         record?.startsWith("cursor-key:") == true -> CursorKeyPage(api, revision, record.removePrefix("cursor-key:"))
         else -> MachinesAndModelsPage(api, revision, open)
     }
@@ -87,9 +88,9 @@ internal object KeyEngines {
         ?.let { engines -> engines.map(ProviderEngines::cliName) + listOfNotNull(DeepSeekBalance.SUBSCRIPTION_TOKEN.takeIf { subscriptionToken(key) }) }
         ?.joinToString(RunnerCopy.SEP)
 
-    /** The protocol a key's endpoint speaks, its row's `runtime` (web `runtimeSummary`) — not an engine: a key runs on several. */
+    /** The protocol a key's endpoint speaks, its row's `runtime` — not an engine: a key runs on several. */
     fun protocol(runtime: String?) = when (runtime) {
-        ProviderEngines.CODEX -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
+        ProviderEngines.CODEX, ProviderEngines.GROK -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
         ProviderEngines.CURSOR -> CursorCopy.PROTOCOL
         else -> "Anthropic-compatible"
     }
@@ -97,6 +98,9 @@ internal object KeyEngines {
     /** A key's page footer: where it changes, and that turning it off there stops it on every engine it runs on. */
     fun footer(engines: List<String>) = if (engines.isEmpty()) DeepSeekBalance.EDIT_ON_WEB
         else "${DeepSeekBalance.EDIT_ON_WEB} Turning it off there stops it on ${andList(engines)}."
+
+    /** A key's page footer where the page edits the key: turning it off stops it on every engine it runs on. */
+    fun turnOffNote(engines: List<String>) = if (engines.isEmpty()) null else "Turning it off stops it on ${andList(engines)}."
 
     private fun andList(names: List<String>) = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
@@ -484,7 +488,7 @@ private fun PoolKeyRow(key: JsonObject, pool: JsonObject, next: Boolean, tagged:
             PoolPage.capPercent(key)?.let { Gauge(it / 100f, if (it >= 90) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(96.dp)) }
             if (PoolPage.canRemove(key, pool) || PoolPage.canSwitch(key)) Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${key.text("label")}" }) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     if (PoolPage.canSwitch(key)) DropdownMenuItem(text = { Text(if (key.bool("enabled") == true) "Disable" else "Enable") }, onClick = { menu = false; switch() })
                     if (PoolPage.canRemove(key, pool)) DropdownMenuItem(text = { Text("Remove", color = Ink.red) }, onClick = { menu = false; remove() })
                 }
@@ -515,7 +519,7 @@ private fun PersonRow(person: JsonObject, pool: JsonObject, line: WhoCanUseIt.Pe
         }
         if (manages) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${person.text("name")}" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Remove from pool", color = Ink.red) }, onClick = { menu = false; remove() })
                 if (offersRoles) {
                     val admin = person.str("role") == "ADMIN"

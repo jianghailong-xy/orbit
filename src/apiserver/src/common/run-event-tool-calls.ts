@@ -427,15 +427,20 @@ export async function sessionsWithToolUse(
  * The tool_use ids of this session's calls that another of the owner's sessions made a call with too: ids that name
  * no one call of the owner's, so a citation by tool_use id alone cannot reach them from outside the session (the wiki
  * dossier cites such a call by its tool_use event instead).
+ *
+ * The other sessions' calls are probed once per id (run_event_tool_use_call_idx) by a LATERAL with LIMIT 1, not asked
+ * by EXISTS: with EXISTS the planner hashes every tool_use event of the owner, and one owner holds nearly all of them
+ * (on production a 1.5M-row sequential scan spilled to disk, 6.6 s a call, against 10 ms for the probes).
  */
 export async function toolUseIdsSharedWithOtherSessions(db: ToolCallReader, sessionId: string, ownerId: string): Promise<Set<string>> {
   const rows = await db.$queryRaw<Array<{ toolUseId: string }>>(Prisma.sql`
     SELECT DISTINCT u."payload"->>'id' AS "toolUseId"
       FROM "run_event" u
-     WHERE u."session_id" = ${sessionId}::uuid AND u."type" = 'tool_use' AND NULLIF(u."payload"->>'id', '') IS NOT NULL
-       AND EXISTS (SELECT 1 FROM "run_event" o JOIN "session" s ON s."id" = o."session_id"
-                    WHERE o."type" = 'tool_use' AND o."payload"->>'id' = u."payload"->>'id'
-                      AND o."session_id" <> u."session_id" AND s."owner_id" = ${ownerId}::uuid)`);
+     CROSS JOIN LATERAL (SELECT 1 FROM "run_event" o JOIN "session" s ON s."id" = o."session_id"
+                          WHERE o."type" = 'tool_use' AND o."payload"->>'id' = u."payload"->>'id'
+                            AND o."session_id" <> u."session_id" AND s."owner_id" = ${ownerId}::uuid
+                          LIMIT 1) o
+     WHERE u."session_id" = ${sessionId}::uuid AND u."type" = 'tool_use' AND NULLIF(u."payload"->>'id', '') IS NOT NULL`);
   return new Set(rows.map((row) => row.toolUseId));
 }
 

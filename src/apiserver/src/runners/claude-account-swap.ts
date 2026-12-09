@@ -76,12 +76,13 @@ export function swappedAccountNames(
   engines: unknown,
   added: string,
   formerDefaultEmail: string | null = null,
+  dropFormerDefault = false,
 ): Prisma.InputJsonValue | null {
   const all = isObject(accountNames) ? { ...accountNames } : {};
   const claude = isObject(all.claude) ? { ...all.claude } : {};
   const kept = isObject(all[FORMER_DEFAULT_KEY]) ? { ...all[FORMER_DEFAULT_KEY] } : {};
   const former = isObject(kept.claude) ? { ...kept.claude } : {};
-  const defaultName = nameOf(claude, engines, DEFAULT_ACCOUNT, false);
+  const defaultName = dropFormerDefault ? null : nameOf(claude, engines, DEFAULT_ACCOUNT, false);
   const addedName = nameOf(claude, engines, added, added in former);
   delete claude[DEFAULT_ACCOUNT];
   delete claude[added];
@@ -89,17 +90,22 @@ export function swappedAccountNames(
   if (defaultName) claude[added] = defaultName;
   all.claude = claude;
   delete former[DEFAULT_ACCOUNT];
-  former[added] = formerDefaultEmail ?? '';
+  if (dropFormerDefault) delete former[added];
+  else former[added] = formerDefaultEmail ?? '';
   kept.claude = former;
   all[FORMER_DEFAULT_KEY] = kept;
   return all as Prisma.InputJsonValue;
 }
 
 /** `runner.account_pauses` with Claude's two entries exchanged (a missing entry moves as a missing entry). */
-export function swappedAccountPauses(accountPauses: unknown, added: string): Prisma.InputJsonValue | null {
+export function swappedAccountPauses(
+  accountPauses: unknown,
+  added: string,
+  dropFormerDefault = false,
+): Prisma.InputJsonValue | null {
   if (!isObject(accountPauses) || !isObject(accountPauses.claude)) return isObject(accountPauses) ? (accountPauses as Prisma.InputJsonValue) : null;
   const claude = { ...accountPauses.claude };
-  const fromDefault = claude[DEFAULT_ACCOUNT];
+  const fromDefault = dropFormerDefault ? undefined : claude[DEFAULT_ACCOUNT];
   const fromAdded = claude[added];
   delete claude[DEFAULT_ACCOUNT];
   delete claude[added];
@@ -214,16 +220,22 @@ export interface ClaudeAccountSwapApplied {
  * `formerDefaultEmail` is the email the runner read in the added folder after the swap (`now.accountEmail`): what the
  * former Default is called there until the owner renames it (swappedAccountNames).
  *
- * `reloadLocked` is called inside the transaction for each live session whose account column changed (the session
- * row is locked by the UPDATE that changed it), so its next turn starts in the new folder.
+ * `reloadLocked` is called inside the transaction once with all live session ids whose account folder changed (sorted),
+ * so their next turn starts in the new folder without per-session round-trips.
+ *
+ * When Default had been removed from Orbit (`default_removed` contains `'claude'`), completing a Set as default brings
+ * Default back into Orbit's use so the promoted account is not hidden under "isn't used by Orbit". If Default also held
+ * no login to move into `added` (`defaultMoved === false`, a move rather than a swap), the removed Default's stale name
+ * and pause are not resurrected onto the now-empty `added` slot.
  */
 export async function swapClaudeAccountRecords(
   tx: Prisma.TransactionClient,
   runnerId: string,
   added: string,
   attempt: Date,
-  reloadLocked: (tx: Prisma.TransactionClient, sessionId: string) => Promise<void>,
+  reloadLocked: (tx: Prisma.TransactionClient, sessionIds: string[]) => Promise<void>,
   formerDefaultEmail: string | null = null,
+  defaultMoved = true,
 ): Promise<ClaudeAccountSwapApplied | null> {
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "runner"
@@ -235,8 +247,10 @@ export async function swapClaudeAccountRecords(
   if (locked.length === 0) return null;
   const runner = await tx.runner.findUniqueOrThrow({
     where: { id: runnerId },
-    select: { engines: true, accountNames: true, accountPauses: true, planUsage: true },
+    select: { engines: true, accountNames: true, accountPauses: true, planUsage: true, defaultRemoved: true },
   });
+  const wasDefaultRemoved = runner.defaultRemoved.includes('claude');
+  const dropFormerDefault = wasDefaultRemoved && !defaultMoved;
 
   // Sessions whose account nothing chose, read before their workspaces' choices move: their account is the one the
   // old choices gave them.
@@ -257,8 +271,9 @@ export async function swapClaudeAccountRecords(
       claudeAccountSwapMessage: null,
       claudeAccountSwapWaiting: [],
       claudeAccountSwapForeign: Prisma.DbNull,
-      accountNames: swappedAccountNames(runner.accountNames, runner.engines, added, formerDefaultEmail) ?? Prisma.DbNull,
-      accountPauses: swappedAccountPauses(runner.accountPauses, added) ?? Prisma.DbNull,
+      ...(wasDefaultRemoved ? { defaultRemoved: runner.defaultRemoved.filter((e) => e !== 'claude') } : {}),
+      accountNames: swappedAccountNames(runner.accountNames, runner.engines, added, formerDefaultEmail, dropFormerDefault) ?? Prisma.DbNull,
+      accountPauses: swappedAccountPauses(runner.accountPauses, added, dropFormerDefault) ?? Prisma.DbNull,
       planUsage: swappedPlanUsage(runner.planUsage, added) ?? Prisma.DbNull,
     },
   });
@@ -283,6 +298,7 @@ export async function swapClaudeAccountRecords(
   // folder changed under it, so a live one is reloaded into the new one.
   // Queued: the turn state QUEUED (what PENDING said), read through sessions/session-turn-state.ts.
   const affected = new Map<string, { finishedAt: Date | null; queued: boolean }>(chosen.map((row) => [row.id, row]));
+  const unchosenByTarget = new Map<string, string[]>();
   for (const session of unchosen) {
     const target = swappedAccount(claudeAccountOf(session, runner.engines), added);
     if (!target) continue;
@@ -291,8 +307,16 @@ export async function swapClaudeAccountRecords(
       session, runner.engines, swappedAccount(session.workspace?.claudeAccount, added) ?? session.workspace?.claudeAccount ?? null,
     );
     if (followsWorkspace !== target) {
-      await tx.session.update({ where: { id: session.id }, data: { claudeAccount: target } });
+      const ids = unchosenByTarget.get(target) ?? [];
+      ids.push(session.id);
+      unchosenByTarget.set(target, ids);
     }
+  }
+  for (const [target, ids] of unchosenByTarget) {
+    await tx.$executeRaw`
+      UPDATE "session"
+         SET "claude_account" = ${target}
+       WHERE id = ANY(${ids}::uuid[])`;
   }
 
   const reload: string[] = [];
@@ -302,9 +326,10 @@ export async function swapClaudeAccountRecords(
     release.push(id);
     // A queued session is started by its next claim, which reads its account then.
     if (session.queued) continue;
-    await reloadLocked(tx, id);
     reload.push(id);
   }
+  reload.sort();
+  if (reload.length > 0) await reloadLocked(tx, reload);
   return { reload, release };
 }
 

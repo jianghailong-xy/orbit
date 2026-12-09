@@ -85,3 +85,52 @@ export interface SessionOpeningCard {
   /** The owner's comment, for a mention's reply: their own words, shown as theirs. */
   mention: string | null;
 }
+
+export type TaskFailureCardKind =
+  | 'ACCEPTANCE_FAILED'
+  | 'ACCEPTANCE_UNAVAILABLE'
+  | 'RUN_FAILED'
+  | 'DISPATCH_REFUSED'
+  | 'TASK_MARKED_FAILED';
+
+export type TaskFailureCardState =
+  | 'OPEN'
+  | 'RETRIED'
+  | 'DONE'
+  | 'CANCELLED'
+  | 'DELETED'
+  | 'FILED';
+
+/** `task-failure:v1:` — a standalone task failure handed to the session that created the task. */
+export interface TaskFailureCard {
+  kind: TaskFailureCardKind;
+  taskId: string;
+  title: string;
+  /** The task's status when this failure happened (`OPEN`, `FAILED`, `IN_PROGRESS`, …). */
+  taskStatus: string;
+  /** The run session that failed, or null when dispatch refused before creating one. */
+  runSessionId: string | null;
+  /**
+   * OPEN: unresolved — this session handles it.
+   * RETRIED: a newer work run started for this task.
+   * DONE / CANCELLED / DELETED: the task settled or was deleted.
+   * FILED: the failed run session was completed/archived (e.g. via session_complete).
+   */
+  state: TaskFailureCardState;
+  /** RUN_FAILED: `engine / provider / model` (deduplicated when engine === provider). */
+  runtime?: string | null;
+  numTurns?: number | null;
+  changedFiles?: number | null;
+  /** RUN_FAILED branch name or ACCEPTANCE_FAILED branch sha prefix. */
+  branch?: string | null;
+  /** ACCEPTANCE_FAILED / ACCEPTANCE_UNAVAILABLE shell command. */
+  command?: string | null;
+  exitCode?: number | null;
+  expectedExitCode?: number | null;
+  /** DISPATCH_REFUSED refusal code (e.g. BASE_REF_NOT_FOUND). */
+  code?: string | null;
+  /** DISPATCH_REFUSED actionable next step. */
+  nextStep?: string | null;
+  /** Error message, output tail, refusal reason, or latest task comment. */
+  detail: string | null;
+}

@@ -72,20 +72,21 @@ internal object SteerDelivery {
         withdrawable && (delivery == null || delivery == "enqueued" || delivery == "written")
 
     /** Whether this runtime takes a message into a running turn at all, whatever its runner declared (shared
-     * `runtimeTakesMidTurnSteer`): Claude and Codex. Kimi, DeepSeek Harness, OpenCode and Antigravity never — a message sent there
-     * mid-turn queues. The server still asks the runner, and refuses one too old. */
-    fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex"
+     * `runtimeTakesMidTurnSteer`): Claude, Codex, Antigravity, Kimi and DeepSeek Harness. OpenCode, Cursor and Grok Build never — a message
+     * sent there mid-turn queues. The server still asks the runner, and refuses one too old. */
+    fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi" || runtime == "dsh"
 
     /** The payload keys a turn carries its Orbit cards under (`TurnCards`), on its echo and its queued row alike. */
-    val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "projectStarted",
+    val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "scheduledRun", "projectStarted",
         "confirmationReviewRequest", "confirmationReturn", "confirmationAnswers", "evidenceReview", "evidenceSendBack", "runQuestion",
-        "runNotice", "sessionOpening", "sessionMessage", "sessionReplies")
+        "runNotice", "taskFailure", "sessionOpening", "sessionMessage", "sessionReplies")
 
     /** Whether an echo is the reader's own words and nothing else's (OrbitKit `SteerDelivery.isReadersOwn`, web `readersOwnWords`):
      * no card Orbit draws it as — a delivery, a brief, a review's turn, another session's message or its replies — and no wake. */
     fun readersOwn(event: RunEvent): Boolean = cardKeys.none { event.fields[it].let { value -> value != null && value != JsonNull } } &&
         transcriptCards(event).isEmpty() && queuedWake(event.fields.string("text").orEmpty()) == null &&
-        SubagentFinished.parse(event.fields.string("text")) == null && !orbitOnly(event)
+        SubagentFinished.parse(event.fields.string("text")) == null && !orbitOnly(event) &&
+        io.orbitd.android.core.cards.OwnerRequests.resolutionTurnLabel(event.fields.string("text")) == null
 
     /** Whether an echo is Orbit's alone — nothing typed, nothing attached, a recorded note — which draws the From Orbit line ([OrbitEvent]). */
     fun orbitOnly(event: RunEvent): Boolean = event.type == "user" && transcriptCards(event).isEmpty() &&

@@ -17,8 +17,10 @@ import type {
   OpenItemDeliveryCard,
   OwnerAnswerCard,
   ProjectStartedCard,
+  ScheduledRunCard,
   SessionMessageCard,
   SessionReplyCard,
+  TaskFailureCard,
   TaskStartCard,
 } from '@orbit/shared';
 
@@ -36,7 +38,9 @@ import {
   readConfirmationReviewRequestCard,
 } from '../tasks/owner-confirmation-review-turn';
 import { readEvidenceReviewCard, readEvidenceSendBackCard } from '../tasks/evidence-review';
+import { readTaskFailureCard } from '../tasks/task-failure-to-creator';
 import { readTaskStartCard } from '../tasks/task-start-card';
+import { readScheduledRunCard } from '../schedules/scheduled-run-card';
 import { externalSenderOf, readSessionMessageCard } from './session-message';
 import { readSessionReplyCards, readTurnRequestIds } from './session-request';
 
@@ -63,11 +67,14 @@ export interface TurnCards {
   runNotice?: RunNoticeCard;
   evidenceReview?: EvidenceReviewCard;
   evidenceSendBack?: EvidenceSendBackCard;
+  taskFailure?: TaskFailureCard;
   sessionOpening?: SessionOpeningCard;
   openItemDelivery?: OpenItemDeliveryCard;
   ownerAnswer?: OwnerAnswerCard;
   coordinatorDelivery?: CoordinatorDeliveryCard;
   taskStart?: TaskStartCard;
+  /** A scheduled run's opening turn: its `<scheduled-run>` block, read as a card (schedules/scheduled-run-card.ts). */
+  scheduledRun?: ScheduledRunCard;
   projectStarted?: ProjectStartedCard;
   confirmationReviewRequest?: ConfirmationReviewRequestCard;
   confirmationReturn?: ConfirmationReturnCard;
@@ -97,6 +104,7 @@ export async function readTurnCards(
     id: string;
     clientTurnId: string;
     content: string | null;
+    createdAt?: Date;
     senderSessionId: string | null;
     externalSenderSource?: string | null;
     externalSenderName?: string | null;
@@ -136,6 +144,11 @@ export async function readTurnCards(
   for (const turn of turns) {
     const taskStart = await readTaskStartCard(db, session, turn);
     if (taskStart) add(turn.id, { taskStart });
+  }
+  // The turn that opens a scheduled run (schedules/scheduled-run-card.ts). Read only in a run's session.
+  for (const turn of turns) {
+    const scheduledRun = await readScheduledRunCard(db, session, turn);
+    if (scheduledRun) add(turn.id, { scheduledRun });
   }
   // The turns telling a coordinator its project was started, by the same kind of key
   // (`project-started:v1:`, project-started.ts).
@@ -188,13 +201,16 @@ export async function readTurnCards(
     const runNotice = await readRunNoticeCard(db, session.id, turn.clientTurnId);
     if (runNotice) add(turn.id, { runNotice });
   }
-  // A revision handed to the session that dispatched its task, and a send-back's note handed to the
-  // run that submitted it (tasks/evidence-review.ts), by the turn's own key.
+  // A revision handed to the session that dispatched its task, a send-back's note handed to the
+  // run that submitted it (tasks/evidence-review.ts), and a standalone task failure handed to the
+  // session that created it (tasks/task-failure-to-creator.ts), each by the turn's own key.
   for (const turn of turns) {
     const evidenceReview = await readEvidenceReviewCard(db, turn.clientTurnId);
     if (evidenceReview) add(turn.id, { evidenceReview });
     const evidenceSendBack = await readEvidenceSendBackCard(db, turn);
     if (evidenceSendBack) add(turn.id, { evidenceSendBack });
+    const taskFailure = await readTaskFailureCard(db, session.ownerId, turn);
+    if (taskFailure) add(turn.id, { taskFailure });
   }
   // The opening of a session Orbit opened with a prompt of its own (session-opening-card.ts).
   for (const turn of turns) {

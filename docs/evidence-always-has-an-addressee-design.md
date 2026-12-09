@@ -161,6 +161,13 @@ P1 独立且很小，可以先做。P2、P3 改的是同一个判定入口，需
 
 ## 10. Addendum (2026-11-24): masked revisions and the owner escalation
 
+> **Superseded in part (2026-12-03) by `docs/evidence-undecided-to-coordinator-design.md`.** The owner
+> escalation below ("The clock") is removed: the sweep no longer opens an owner `EVIDENCE_UNDECIDED`
+> item or pushes it, and the items already open are closed `RETIRED`. The 2026-11-14 agreement it
+> rested on is reversed by the owner's decisions of 2026-12-03 (that document, §3): undecided
+> evidence in an Automatic project stays the coordinator's. The masked-revision read and the sweep's
+> one notice, the first two points, still hold.
+
 Project 34xLkkpjrrFbUzGhsgy7f, criterion 34qvp8SfHnGfeJ34xvuOWw. The owner agreed on 2026-11-14 that undecided evidence escalates to the owner after the project's `exceptionEscalationSeconds`; this changes §4's "no clock" for evidence only.
 
 - **Why M2 got no notice.** The §4 read gives each task one pending item, and an open exception item comes first. M2 (34wRI2JqCvMMQ4hruFvch) had an open MAIN_SYNC conflict item that its coordinator had been handed, so its undecidable revision 3 was never read as an orphan. W2 and D2 had no exception item of their own, so their revisions were read and reported.

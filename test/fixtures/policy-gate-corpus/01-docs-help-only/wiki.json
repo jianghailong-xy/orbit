@@ -1,0 +1,21 @@
+[
+  {
+    "id": "wiki-docs-check-recipe",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "owner",
+    "title": "Docs and help article validation gate",
+    "summary": "For docs/ and docs/help/ changes, run `npm run docs:check` and `npm run test:docs` (~20s total). No Postgres or web build is required when only markdown documentation changes.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "docs/help" },
+      { "path": "scripts/check-help-articles.mjs" }
+    ],
+    "fields": {
+      "triggerPaths": ["docs/", "docs/help/"]
+    }
+  }
+]

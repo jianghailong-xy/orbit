@@ -3,9 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchSessionArtifactObjectUrl } from '../api';
+import { fetchAttachmentObjectUrl, fetchSessionArtifactObjectUrl } from '../api';
+import { PDF_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from '../lib/drive';
 import { closeHtmlFile, openHtmlFile, registerHtmlFilePanel, type HtmlFileRequest } from '../lib/htmlFilePanel';
-import { FIT_PAGE_WIDTH, HtmlFilePanel } from './HtmlFileView';
+import { saveUserFile } from '../lib/userFile';
+import { FIT_PAGE_WIDTH, HtmlFilePanel, previewFileKind } from './HtmlFileView';
 import { type RunEvent, Transcript } from './Transcript';
 
 /**
@@ -17,12 +19,19 @@ import { type RunEvent, Transcript } from './Transcript';
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
+  fetchAttachmentObjectUrl: vi.fn(),
   fetchSessionArtifactObjectUrl: vi.fn(),
+}));
+vi.mock('../lib/userFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/userFile')>()),
+  saveUserFile: vi.fn(),
 }));
 
 const SESSION = '01a0c992-61c0-727a-bbbb-d985dd45d0e0';
 const PAGE = '<!doctype html><h1>Task link card</h1>';
 const resolve = vi.mocked(fetchSessionArtifactObjectUrl);
+const resolveAttachment = vi.mocked(fetchAttachmentObjectUrl);
+const saveFile = vi.mocked(saveUserFile);
 
 let container: HTMLDivElement;
 let root: Root;
@@ -33,10 +42,13 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async () => new Response(PAGE)));
   URL.revokeObjectURL = vi.fn();
+  URL.createObjectURL = vi.fn(() => 'blob:created');
   width = 720;
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 800);
   resolve.mockReset();
+  resolveAttachment.mockReset();
+  saveFile.mockReset();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -190,5 +202,163 @@ describe('the panel', () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(frame()).not.toBeNull();
     expect(container.querySelector<HTMLButtonElement>('[aria-label="Download board.html"]')?.disabled).toBe(false);
+  });
+
+  it('previews code files with syntax highlighting, line numbers, no zoom bar, and working Download', async () => {
+    const goSource = 'package main\n\nfunc main() {}\n';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(goSource)));
+    await renderPanel({
+      file: file({
+        key: 'attachment:go-1',
+        name: 'subagent_concurrency_test.go',
+        path: null,
+        load: async () => 'blob:go-1',
+      }),
+    });
+    expect(container.querySelector('.session-folder-title')?.textContent).toBe('subagent_concurrency_test.go');
+    expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('Go · Attached to this conversation');
+    expect(container.querySelector('.html-panel-zoom')).toBeNull();
+    expect(container.querySelector('.html-panel-body')?.getAttribute('data-kind')).toBe('text');
+    expect(container.querySelector('.file-preview-lines')?.textContent).toBe('1\n2\n3');
+    expect(container.querySelector('.file-preview-source code.hljs')?.textContent).toBe(goSource);
+    expect(container.querySelector('.file-preview-note')).toBeNull();
+
+    const dl = container.querySelector<HTMLButtonElement>('[aria-label="Download subagent_concurrency_test.go"]')!;
+    expect(dl.disabled).toBe(false);
+    await act(async () => dl.click());
+    expect(saveFile).toHaveBeenCalledWith('blob:created', 'subagent_concurrency_test.go');
+  });
+
+  it('previews plain text without syntax highlighting and truncates files larger than 1 MB', async () => {
+    const huge = 'a'.repeat(TEXT_PREVIEW_BYTES + 2048);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(huge)));
+    await renderPanel({
+      file: file({
+        key: 'artifact:build.log',
+        name: 'build.log',
+        path: 'build.log',
+        load: async () => 'blob:log',
+      }),
+    });
+    expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('Log file · build.log');
+    expect(container.querySelector('.file-preview-source code.hljs')).toBeNull();
+    expect(container.querySelector('.file-preview-source')?.textContent?.length).toBe(TEXT_PREVIEW_BYTES);
+    expect(container.querySelector('.file-preview-note')?.textContent).toContain('Showing the first 1 MB of');
+  });
+
+  it('renders Markdown files in the preview panel', async () => {
+    const md = '# Release notes\n\n- Added preview\n';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(md)));
+    await renderPanel({
+      file: file({
+        key: 'artifact:docs/README.md',
+        name: 'README.md',
+        path: 'docs/README.md',
+        load: async () => 'blob:readme',
+      }),
+    });
+    expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('Markdown · docs/README.md');
+    expect(container.querySelector('.html-panel-zoom')).toBeNull();
+    expect(container.querySelector('.file-preview-markdown h1')?.textContent).toBe('Release notes');
+    expect(container.querySelector('.file-preview-markdown li')?.textContent).toBe('Added preview');
+  });
+
+  it('previews PDFs in an iframe and guards oversized PDFs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['%PDF-1.7'], { type: 'application/octet-stream' }))));
+    await renderPanel({
+      file: file({
+        key: 'attachment:pdf-1',
+        name: 'spec.pdf',
+        path: null,
+        load: async () => 'blob:pdf-1',
+      }),
+    });
+    expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('PDF document · Attached to this conversation');
+    expect(container.querySelector('.html-panel-zoom')).toBeNull();
+    expect(frame()?.getAttribute('src')).toBe('blob:created');
+    expect(frame()?.getAttribute('title')).toBe('spec.pdf');
+
+    const oversized = { size: PDF_PREVIEW_BYTES + 1 } as Blob;
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, blob: async () => oversized } as Response)));
+    await renderPanel({
+      file: file({
+        key: 'attachment:pdf-big',
+        name: 'huge.pdf',
+        path: null,
+        load: async () => 'blob:pdf-big',
+      }),
+    });
+    expect(frame()).toBeNull();
+    expect(container.querySelector('.html-panel-state')?.textContent).toContain('Too large to preview');
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Download huge.pdf"]')?.disabled).toBe(false);
+  });
+});
+
+describe('non-HTML attachment chips', () => {
+  it('opens a referenced Go attachment in the right panel instead of downloading', async () => {
+    const release = registerHtmlFilePanel();
+    const opened: Array<HtmlFileRequest | null> = [];
+    try {
+      const { useOpenHtmlFile } = await import('../lib/htmlFilePanel');
+      function Probe() {
+        opened.push(useOpenHtmlFile());
+        return null;
+      }
+      const probeRoot = createRoot(document.createElement('div'));
+      await act(async () => probeRoot.render(<Probe />));
+
+      const event: RunEvent = {
+        seq: 4,
+        type: 'assistant',
+        turnId: 't2',
+        ts: '2026-12-09T00:00:00.000Z',
+        payload: { text: 'Added tests in [subagent_concurrency_test.go](orbit-attachment:att-go "subagent_concurrency_test.go").' },
+      };
+      await act(async () => {
+        root.render(<MemoryRouter><Transcript events={[event]} /></MemoryRouter>);
+      });
+      const chip = container.querySelector<HTMLButtonElement>('button.chat-file')!;
+      expect(chip.getAttribute('aria-label')).toBe('Preview subagent_concurrency_test.go');
+      await act(async () => chip.click());
+      expect(opened.at(-1)?.key).toBe('attachment:att-go');
+      expect(opened.at(-1)?.name).toBe('subagent_concurrency_test.go');
+      expect(saveFile).not.toHaveBeenCalled();
+      act(() => probeRoot.unmount());
+    } finally {
+      act(() => release());
+    }
+  });
+
+  it('opens a referenced Go attachment in a dialog when no panel is registered', async () => {
+    resolveAttachment.mockResolvedValue('blob:att-go');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('package runner\n')));
+    const event: RunEvent = {
+      seq: 5,
+      type: 'assistant',
+      turnId: 't3',
+      ts: '2026-12-09T00:00:00.000Z',
+      payload: { text: 'See [subagent_concurrency_test.go](orbit-attachment:att-go "subagent_concurrency_test.go").' },
+    };
+    await act(async () => {
+      root.render(<MemoryRouter><Transcript events={[event]} /></MemoryRouter>);
+    });
+    const chip = container.querySelector<HTMLButtonElement>('button.chat-file')!;
+    await act(async () => chip.click());
+    await settle();
+    expect(resolveAttachment).toHaveBeenCalledWith('att-go');
+    expect(document.querySelector('.chat-file-preview-doc .file-preview-source')?.textContent).toBe('package runner\n');
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it('classifies previewable vs download-only files', () => {
+    expect(previewFileKind('board.html')).toBe('html');
+    expect(previewFileKind('README.md')).toBe('markdown');
+    expect(previewFileKind('spec.pdf')).toBe('pdf');
+    expect(previewFileKind('subagent_concurrency_test.go')).toBe('text');
+    expect(previewFileKind('go.mod')).toBe('text');
+    expect(previewFileKind('.gitignore')).toBe('text');
+    expect(previewFileKind('Untitled file', 'text/plain')).toBe('text');
+    expect(previewFileKind('archive.zip')).toBeNull();
+    expect(previewFileKind('diagram.svg', 'image/svg+xml')).toBeNull();
   });
 });

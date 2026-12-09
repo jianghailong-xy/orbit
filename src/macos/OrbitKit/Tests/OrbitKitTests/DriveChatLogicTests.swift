@@ -391,6 +391,7 @@ final class DriveChatLogicTests: XCTestCase {
 
         XCTAssertEqual(DriveChatLogic.remember("5", in: ["1"]), ["1", "5"])
         XCTAssertEqual(DriveChatLogic.remember("1", in: ["1"]), ["1"])
+        XCTAssertEqual(DriveChatLogic.remember(["1", "5", "6", "5"], in: ["1"]), ["1", "5", "6"])
         XCTAssertEqual(DriveChatLogic.remember("new", in: (0..<500).map(String.init)).count, 500)
         XCTAssertNotEqual(DriveChatLogic.seenKey(account: "u1"), DriveChatLogic.seenKey(account: "u2"))
         XCTAssertNotEqual(DriveChatLogic.closedKey(account: "u1"), DriveChatLogic.closedKey(account: "u2"))

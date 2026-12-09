@@ -57,6 +57,16 @@ func newPipeRuntime(t *testing.T) *pipeRuntime {
 			p.lines <- sc.Text()
 		}
 	}()
+	// Registered last, so it runs before the cleanup above closes the read end: the reader has to be out of the
+	// pipe by then. Closing a pipe on Windows cancels the read in flight once and then waits for the reader to let
+	// go of the handle. A reader that has taken the handle and not yet started its read misses that cancel, and
+	// with the write end still open nothing ends the read, so the close never returns. Closing the write end
+	// first ends the reader on EOF instead.
+	t.Cleanup(func() {
+		p.close()
+		for range p.lines {
+		}
+	})
 	return p
 }
 

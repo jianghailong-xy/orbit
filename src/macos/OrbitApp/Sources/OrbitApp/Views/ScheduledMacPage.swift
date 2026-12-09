@@ -14,6 +14,7 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -28,6 +29,10 @@ struct ScheduledMacPage: View {
             }
         }
         .navigationTitle(SC.Page.title)
+        // The chat's button at the toolbar's end (board scheduled-chat 01 ①, 4): a third column beside the panel.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { ScheduledChatButton() }
+        }
     }
 
     private func content(_ scheduled: ScheduledModel) -> some View {
@@ -68,9 +73,11 @@ struct ScheduledMacPage: View {
                         groupHeader(group)
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
-                            rowView(row, scheduled, selected: row.scheduleID.map {
-                                PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
-                            } ?? false)
+                            // A clicked past run is the tinted row, not its schedule's row further down.
+                            rowView(row, scheduled, selected: row.runID.map { $0 == scheduled.inspectedRunID }
+                                ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
+                                    PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
+                                } ?? false))
                         }
                     }
                     quickAdd(scheduled).padding(.top, 18)
@@ -80,7 +87,7 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, 14)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
             .padding(.bottom, 28)
         }
         .task {
@@ -128,33 +135,32 @@ struct ScheduledMacPage: View {
         }
     }
 
-    /// The workspace filter on the left, Show past runs on the right (web board ① ④).
+    /// The workspace filter (web board ① ④).
     private func tools(_ scheduled: ScheduledModel) -> some View {
         @Bindable var scheduled = scheduled
         let label = scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
             ?? SC.Page.allWorkspaces
         return HStack {
-            Menu {
-                Button(SC.Page.allWorkspaces) { scheduled.workspaceFilter = nil }
-                ForEach(scheduled.workspaces, id: \.id) { w in
-                    Button(w.name) { scheduled.workspaceFilter = w.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                OrbitMenuAction(SC.Page.allWorkspaces, selected: scheduled.workspaceFilter == nil) {
+                    scheduled.workspaceFilter = nil
                 }
-            } label: {
-                Text("\(label) ▾").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
+                for w in scheduled.workspaces {
+                    OrbitMenuAction(w.name, selected: scheduled.workspaceFilter == w.id) {
+                        scheduled.workspaceFilter = w.id
+                    }
+                }
+            } label: { isOpen in
+                Text("\(label) ▾")
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                    .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
             .fixedSize()
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
-            Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("scheduled-show-past-runs")
         }
         .padding(.top, 6)
     }
@@ -228,6 +234,7 @@ struct ScheduledMacPage: View {
                     if let end = row.end {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
                     }
+                    if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
             .padding(.vertical, 7).padding(.horizontal, 8)
@@ -275,18 +282,21 @@ struct ScheduledMacPage: View {
                 }
                 .accessibilityIdentifier("schedule-quick-add")
             if let workspace {
-                Menu {
-                    ForEach(agents) { agent in
-                        Button(agent.name) { chosenWorkspace = agent.id }
+                OrbitMenu(side: .top, align: .trailing, minWidth: 180) {
+                    for agent in agents {
+                        OrbitMenuAction(agent.name, selected: agent.id == workspace.id) {
+                            chosenWorkspace = agent.id
+                        }
                     }
-                } label: {
-                    Text("\(workspace.name) ▾").font(.orbitLabel)
+                } label: { isOpen in
+                    Text("\(workspace.name) ▾")
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 .accessibilityIdentifier("schedule-quick-add-workspace")
             }
             if !typed.isEmpty {

@@ -145,6 +145,10 @@ func probeEngine(spec engineSpec, servicePath string, updates map[string]EngineU
 	// An engine that isn't here has no update state worth reporting — the record is about
 	// a binary, and a stale one left by an uninstall would describe something gone.
 	if rec, ok := updates[spec.bin]; ok && h.installed && rec.Status != "" {
+		// The binary outranks the record: an engine somebody reinstalled since is not broken.
+		if rec.Broken && h.version != "" {
+			rec.Broken = false
+		}
 		report.Update = &rec
 	}
 	// An engine whose CLI keeps a login per directory reports one entry per account: the one

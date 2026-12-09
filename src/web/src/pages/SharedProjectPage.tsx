@@ -1,5 +1,11 @@
 import { useEffect, useMemo } from 'react';
-import type { ShareInclude, SharedProject, SharedProjectTaskRow, SharedScope } from '../api';
+import {
+  fetchSharedAttachmentObjectUrl,
+  type ShareInclude,
+  type SharedProject,
+  type SharedProjectTaskRow,
+  type SharedScope,
+} from '../api';
 import { AppLink } from '../components/AppLink';
 import { AcceptanceCriteriaCard, type AcceptanceCriterionItem } from '../components/ProjectAcceptanceCard';
 import { ChainProgressStrip } from '../components/ProjectChainProgress';
@@ -13,6 +19,7 @@ import { Empty } from '../components/ui/Empty';
 import '../components/ui/List.css';
 import '../components/ui/Typography.css';
 import { encodeId } from '../lib/idCodec';
+import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
 import { projectLinkResolver, PublicLinkResolverCtx } from '../lib/publicLinks';
 import { countOf, shortDate } from '../lib/shareLinks';
 import { titleFirstLine } from '../lib/title';
@@ -166,6 +173,7 @@ export function SharedProjectPage({
 }) {
   const project = data.root;
   const resolve = useMemo(() => scopeResolver(token, data.scope), [token, data.scope]);
+  const attachment = useMemo(() => (id: string) => fetchSharedAttachmentObjectUrl(token, id), [token]);
   const criteria = useMemo(() => project.criteria.map(criterionItem), [project.criteria]);
   const tasks = useMemo(() => project.tasks.items.map(projectTask), [project.tasks.items]);
   const panorama = { buckets: project.overview.buckets, shape: project.overview.shape };
@@ -181,7 +189,9 @@ export function SharedProjectPage({
   return (
     <PublicShell crumbs={[{ label: titleFirstLine(project.title) }]} wide>
       <PublicLinkResolverCtx.Provider value={resolve}>
-        <div className="share-project">
+        <AttachmentResolverContext.Provider value={attachment}>
+          <AttachmentFolderContext.Provider value={null}>
+            <div className="share-project">
           <header className="project-detail-identity" data-project-block="header">
             <h2 className="page-title orbit-typography">{project.title}</h2>
             <div className="project-detail-meta">
@@ -257,7 +267,9 @@ export function SharedProjectPage({
               )}
             </div>
           </ProjectPageBlock>
-        </div>
+            </div>
+          </AttachmentFolderContext.Provider>
+        </AttachmentResolverContext.Provider>
       </PublicLinkResolverCtx.Provider>
     </PublicShell>
   );

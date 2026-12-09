@@ -104,6 +104,7 @@ public enum SettingsFromConversation {
             row("defaultPermissionMode", "Default permission mode", .general, "General", "New sessions"),
             row("enableOrchestration", "Let sessions orchestrate", .general, "General", "Orchestration"),
             row("cardFreeTaskCreates", "Tasks a session files without asking", .general, "General", "Orchestration"),
+            row("sandboxesEnabled", "Sandboxes", .sandboxes, "Sandboxes", nil),
         ])
     }()
 

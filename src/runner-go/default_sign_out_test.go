@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -271,54 +272,256 @@ esac`)
 	}
 }
 
-// fakeKimiWithLogout is fakeKimiForAccounts with Kimi Code's logout: the credentials file goes, and so does
-// the managed provider the sign-in added to config.toml.
-const fakeKimiWithLogout = `home="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
+// fakeKimiWithACPLogout models Kimi Code 2.9.0: there is no `kimi logout` CLI subcommand (it fails
+// with "unknown command 'logout'"), and sign-out happens through `kimi acp`'s `logout` RPC.
+// Matching Kimi Code 2.9.0's OAuthService.logout, a global (`kimi.ai`) token stored under its hashed
+// filename is only resolved after `authenticate` has reloaded config.toml on the same ACP connection.
+const fakeKimiWithACPLogout = `home="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
 if [ "$1" = logout ]; then
+	echo "unknown command 'logout'. See 'kimi --help'." >&2
+	exit 1
+fi
+if [ "$1" = acp ]; then
 	printf '%s\t%s\n' "$*" "$home" >> "$FAKE_KIMI_SEEN"
-	rm -f "$home/credentials/kimi-code.json"
-	if [ -f "$home/config.toml" ]; then
-		sed '/^\[providers\."managed:kimi-code"\]/,/^type = /d' "$home/config.toml" > "$home/config.toml.new" && mv "$home/config.toml.new" "$home/config.toml"
-	fi
+	reloaded=0
+	cred_file() {
+		if [ "$reloaded" = 1 ] && grep -q '^# fake-site = global$' "$home/config.toml" 2>/dev/null; then
+			printf '%s/credentials/kimi-code-env-0e4f99c69cc27850.json' "$home"
+		else
+			printf '%s/credentials/kimi-code.json' "$home"
+		fi
+	}
+	while IFS= read -r line; do
+		case "$line" in
+		*'"method":"initialize"'*)
+			echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"logout":{}}}}}' ;;
+		*'"method":"authenticate"'*)
+			reloaded=1
+			if [ -f "$(cred_file)" ]; then echo '{"jsonrpc":"2.0","id":2,"result":{}}'
+			else echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'; fi ;;
+		*'"method":"logout"'*)
+			printf 'acp-logout\t%s\treloaded=%s\n' "$home" "$reloaded" >> "$FAKE_KIMI_SEEN"
+			rm -f "$(cred_file)"
+			if [ -f "$home/config.toml" ]; then
+				sed '/^\[providers\."managed:kimi-code"\]/,/^type = /d' "$home/config.toml" > "$home/config.toml.new" && mv "$home/config.toml.new" "$home/config.toml"
+			fi
+			echo '{"jsonrpc":"2.0","id":3,"result":{}}' ;;
+		esac
+	done
 	exit 0
 fi
 `
 
-// Kimi Code: the sign-out is `kimi logout` in Default's KIMI_CODE_HOME; sessions and history stay, and the
-// engine then reports Default signed out.
-func TestDefaultSignOutKimiRunsKimiLogout(t *testing.T) {
+// Kimi Code: the sign-out is `kimi acp`'s `logout` RPC in Default's KIMI_CODE_HOME (not a `kimi
+// logout` subcommand, which Kimi Code does not have); sessions and history stay, both kimi.com and
+// kimi.ai credentials are removed, and the engine then reports Default signed out.
+func TestDefaultSignOutKimiRunsACPLogout(t *testing.T) {
+	cases := []struct {
+		name     string
+		site     string
+		credFile string
+	}{
+		{name: "mainland-cn", site: kimiRegionMainland, credFile: "kimi-code.json"},
+		{name: "global", site: kimiRegionGlobal, credFile: "kimi-code-env-0e4f99c69cc27850.json"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defaultHome, _ := kimiAccountTestHomes(t)
+			dir := t.TempDir()
+			bin := writeFakeBin(t, dir, providerKimi, fakeKimiWithACPLogout+fakeKimiForAccounts)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			seen := filepath.Join(t.TempDir(), "seen")
+			t.Setenv("FAKE_KIMI_SEEN", seen)
+			previous := lookLoginEngine
+			lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
+			t.Cleanup(func() { lookLoginEngine = previous })
+
+			signInKimiHome(t, defaultHome, tc.site)
+			if tc.credFile != "kimi-code.json" {
+				if err := os.Rename(
+					filepath.Join(defaultHome, "credentials", "kimi-code.json"),
+					filepath.Join(defaultHome, "credentials", tc.credFile),
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			siblings := []string{"sessions/abc/context.jsonl", "user-history/0001.jsonl", "kimi.json"}
+			writeSiblings(t, defaultHome, siblings...)
+			spec, _ := specFor(providerKimi)
+			assertDefaultSignedIn(t, probeEngines([]engineSpec{spec}, dir))
+
+			before := fileDigests(t, defaultHome)
+			signOutDone(t, providerKimi)
+			after := fileDigests(t, defaultHome)
+			// config.toml is Kimi Code's own to rewrite as it logs out (it drops the managed provider); every
+			// other file stays exactly as it was.
+			delete(before, "config.toml")
+			delete(after, "config.toml")
+			assertOnlyRemoved(t, before, after, []string{filepath.Join("credentials", tc.credFile)}, siblings)
+			config, _ := os.ReadFile(filepath.Join(defaultHome, "config.toml"))
+			if strings.Contains(string(config), "managed:kimi-code") || !strings.Contains(string(config), "default_model") {
+				t.Fatalf("config.toml after logout = %q", config)
+			}
+			b, _ := os.ReadFile(seen)
+			if !strings.Contains(string(b), "acp-logout\t"+defaultHome+"\treloaded=1\n") {
+				t.Fatalf("kimi calls = %q, want ACP logout after authenticate in %s", b, defaultHome)
+			}
+			assertDefaultSignedOut(t, probeEngines([]engineSpec{spec}, dir))
+		})
+	}
+}
+
+// A missing Default KIMI_CODE_HOME is already signed out: sign-out reports done without creating
+// the directory or spawning kimi.
+func TestDefaultSignOutKimiMissingHomeDoesNotSpawn(t *testing.T) {
 	defaultHome, _ := kimiAccountTestHomes(t)
-	dir := t.TempDir()
-	bin := writeFakeBin(t, dir, providerKimi, fakeKimiWithLogout+fakeKimiForAccounts)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	seen := filepath.Join(t.TempDir(), "seen")
-	t.Setenv("FAKE_KIMI_SEEN", seen)
+	bin := writeFakeBin(t, t.TempDir(), providerKimi, `printf '%s\n' "$*" >> '`+seen+`'; exit 9`)
 	previous := lookLoginEngine
 	lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
 	t.Cleanup(func() { lookLoginEngine = previous })
-	signInKimiHome(t, defaultHome, kimiRegionMainland)
-	siblings := []string{"sessions/abc/context.jsonl", "user-history/0001.jsonl", "kimi.json"}
-	writeSiblings(t, defaultHome, siblings...)
-	spec, _ := specFor(providerKimi)
-	assertDefaultSignedIn(t, probeEngines([]engineSpec{spec}, dir))
 
-	before := fileDigests(t, defaultHome)
 	signOutDone(t, providerKimi)
-	after := fileDigests(t, defaultHome)
-	// config.toml is Kimi Code's own to rewrite as it logs out (it drops the managed provider); every
-	// other file stays exactly as it was.
-	delete(before, "config.toml")
-	delete(after, "config.toml")
-	assertOnlyRemoved(t, before, after, []string{filepath.Join("credentials", "kimi-code.json")}, siblings)
-	config, _ := os.ReadFile(filepath.Join(defaultHome, "config.toml"))
-	if strings.Contains(string(config), "managed:kimi-code") || !strings.Contains(string(config), "default_model") {
-		t.Fatalf("config.toml after logout = %q", config)
+	if _, err := os.Stat(defaultHome); !os.IsNotExist(err) {
+		t.Fatalf("missing KIMI_CODE_HOME was created (err %v)", err)
 	}
-	b, _ := os.ReadFile(seen)
-	if !strings.Contains(string(b), "logout\t"+defaultHome+"\n") {
-		t.Fatalf("kimi calls = %q, want `kimi logout` in %s", b, defaultHome)
+	if _, err := os.Stat(seen); !os.IsNotExist(err) {
+		b, _ := os.ReadFile(seen)
+		t.Fatalf("kimi was invoked for a missing home: %q", b)
 	}
-	assertDefaultSignedOut(t, probeEngines([]engineSpec{spec}, dir))
+}
+
+// ACP logout failures are reported clearly when Default stays signed in: an RPC error surfaces its
+// own detail, and a clean logout that still leaves Default signed in says so.
+func TestDefaultSignOutKimiACPErrors(t *testing.T) {
+	t.Run("rpc error surfaces detail", func(t *testing.T) {
+		defaultHome, _ := kimiAccountTestHomes(t)
+		signInKimiHome(t, defaultHome, kimiRegionMainland)
+		bin := writeFakeBin(t, t.TempDir(), providerKimi, `while IFS= read -r line; do
+	case "$line" in
+	*'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+	*'"method":"authenticate"'*) echo '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+	*'"method":"logout"'*) echo '{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}' ;;
+	esac
+done`)
+		previous := lookLoginEngine
+		lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
+		t.Cleanup(func() { lookLoginEngine = previous })
+
+		res := defaultSignOutResult(signOutRequest(providerKimi, false), nil)
+		if res.Status != "failed" || !strings.Contains(res.Message, "Method not found") {
+			t.Fatalf("result = %+v, want failed with Method not found", res)
+		}
+	})
+
+	t.Run("still signed in after clean logout", func(t *testing.T) {
+		defaultHome, _ := kimiAccountTestHomes(t)
+		signInKimiHome(t, defaultHome, kimiRegionMainland)
+		bin := writeFakeBin(t, t.TempDir(), providerKimi, `while IFS= read -r line; do
+	case "$line" in
+	*'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+	*'"method":"authenticate"'*) echo '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+	*'"method":"logout"'*) echo '{"jsonrpc":"2.0","id":3,"result":{}}' ;;
+	esac
+done`)
+		previous := lookLoginEngine
+		lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
+		t.Cleanup(func() { lookLoginEngine = previous })
+
+		res := defaultSignOutResult(signOutRequest(providerKimi, false), nil)
+		if res.Status != "failed" || !strings.Contains(res.Message, "still reports Default signed in") {
+			t.Fatalf("result = %+v, want failed: still signed in", res)
+		}
+	})
+}
+
+// Opt-in (ORBIT_TEST_REAL_KIMI_CLI=1): verify Default sign-out against the real `kimi` binary on
+// PATH in a throwaway KIMI_CODE_HOME, for both kimi.com and kimi.ai logins.
+func TestDefaultSignOutKimiRealCLI(t *testing.T) {
+	if os.Getenv("ORBIT_TEST_REAL_KIMI_CLI") != "1" {
+		t.Skip("set ORBIT_TEST_REAL_KIMI_CLI=1 to test against the real kimi CLI")
+	}
+	kimiBin, err := exec.LookPath(providerKimi)
+	if err != nil {
+		t.Skip("no kimi on PATH")
+	}
+	t.Logf("kimi %s at %s", engineVersion(kimiBin), kimiBin)
+	cases := []struct {
+		name     string
+		baseURL  string
+		oauthKey string
+		host     string
+		credFile string
+	}{
+		{
+			name:     "mainland-cn",
+			baseURL:  "https://api.kimi.com/coding/v1",
+			oauthKey: "oauth/kimi-code",
+			host:     "https://auth.kimi.com",
+			credFile: "kimi-code.json",
+		},
+		{
+			name:     "global",
+			baseURL:  "https://api.kimi.ai/coding/v1",
+			oauthKey: "oauth/kimi-code-env-0e4f99c69cc27850",
+			host:     "https://auth.kimi.ai",
+			credFile: "kimi-code-env-0e4f99c69cc27850.json",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defaultHome, _ := kimiAccountTestHomes(t)
+			previous := lookLoginEngine
+			lookLoginEngine = func(engine string) (string, bool) { return kimiBin, engine == providerKimi }
+			t.Cleanup(func() { lookLoginEngine = previous })
+
+			if err := os.MkdirAll(filepath.Join(defaultHome, "credentials"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cfg := fmt.Sprintf(`default_model = "kimi-code/kimi-for-coding"
+
+[providers."managed:kimi-code"]
+type = "kimi"
+api_key = ""
+base_url = %q
+
+[providers."managed:kimi-code".oauth]
+storage = "file"
+key = %q
+oauth_host = %q
+
+[models."kimi-code/kimi-for-coding"]
+provider = "managed:kimi-code"
+model = "kimi-for-coding"
+`, tc.baseURL, tc.oauthKey, tc.host)
+			if err := os.WriteFile(filepath.Join(defaultHome, "config.toml"), []byte(cfg), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			credPath := filepath.Join(defaultHome, "credentials", tc.credFile)
+			if err := os.WriteFile(credPath, []byte(`{"access_token":"tok","refresh_token":"ref","expires_at":9999999999}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeSiblings(t, defaultHome, "sessions/abc/context.jsonl")
+
+			if got := kimiSlotLoginStatus(context.Background(), kimiBin, defaultHome); got != authYes {
+				t.Fatalf("before sign-out: kimiSlotLoginStatus = %v, want authYes", got)
+			}
+			signOutDone(t, providerKimi)
+			if got := kimiSlotLoginStatus(context.Background(), kimiBin, defaultHome); got != authNo {
+				t.Fatalf("after sign-out: kimiSlotLoginStatus = %v, want authNo", got)
+			}
+			if _, err := os.Stat(credPath); !os.IsNotExist(err) {
+				t.Fatalf("credential %s survived real kimi sign-out (err %v)", tc.credFile, err)
+			}
+			if _, err := os.Stat(filepath.Join(defaultHome, "sessions", "abc", "context.jsonl")); err != nil {
+				t.Fatalf("sibling session file did not survive: %v", err)
+			}
+			config, _ := os.ReadFile(filepath.Join(defaultHome, "config.toml"))
+			if strings.Contains(string(config), "managed:kimi-code") {
+				t.Fatalf("managed:kimi-code survived in config.toml: %q", config)
+			}
+		})
+	}
 }
 
 // Cursor CLI: the sign-out deletes the Default account's saved login and nothing beside it, and the engine

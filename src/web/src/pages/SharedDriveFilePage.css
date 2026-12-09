@@ -32,6 +32,13 @@
   border-radius: 8px;
   background: var(--bg-sunken);
 }
+.share-file-video {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 200px);
+  border-radius: 8px;
+  background: #000;
+}
 .share-file-none {
   padding: 40px 0;
   color: var(--text-3);

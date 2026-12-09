@@ -512,12 +512,6 @@ export class CreateTaskDto {
   // Declaring it here is the first statement of what the task is and needs no reason; turning an
   // existing task codeless does (UpdateTaskDto.codelessReason, `task-codeless.ts`).
   @IsOptional() @IsBoolean() codeless?: boolean;
-  // §12.15 P-C2 (`task-landing-check-exempt.ts`): when this task lands on its project's branch, skip the
-  // project's landing check; its own acceptance still runs. Only on a PROJECT_BRANCH line, only from the
-  // project's coordinator or the owner, and only with `landingCheckExemptReason` (at most 280 characters,
-  // checked by the service so the refusal carries its code).
-  @IsOptional() @IsBoolean() landingCheckExempt?: boolean;
-  @IsOptional() @IsString() landingCheckExemptReason?: string;
   // SR55: start this task from a snapshot of the session making the call (the runner door posts it;
   // the MCP tool calls it `forkFromSession`). Create-time only: the five columns it becomes are never
   // written again (migration 0615).
@@ -623,6 +617,9 @@ export class CreateTaskDto {
   // the same epoch, so old plans keep working, but it reads as being about one particular run
   // when what the author meant was the work.
   @IsOptional() @IsArray() @IsPublicId({ each: true }) dependsOnTaskIds?: string[];
+  // When true, every dependency edge created with this task holds dispatch until the prerequisite
+  // has a merge receipt on `upstream_ref` (`main`), not merely `integration_ref` (agent-first-landing.md §5.1).
+  @IsOptional() @IsBoolean() waitForUpstream?: boolean;
   // Start without a manual start once ready (default true): once all prerequisites are DONE, and —
   // for a task in a project — once the project has started, even with no prerequisites at all. A
   // task in no project that has no prerequisites is never started by this flag, however ready it
@@ -722,6 +719,8 @@ export class DagOpDto {
   @IsPublicId() taskId!: string;
   /** The prerequisite. May live in another list — cross-list waits are an ordinary shape. */
   @IsPublicId() dependsOnTaskId!: string;
+  /** When true (on `add`), hold dispatch until the prerequisite lands on `upstream_ref` (`main`). */
+  @IsOptional() @IsBoolean() waitForUpstream?: boolean;
 }
 
 export class ProposeDagDto {
@@ -786,11 +785,6 @@ export class UpdateTaskDto {
   // Why this edit turns the task codeless. Read only when it does — stored beside the declaration
   // (`task.codeless_reason`), and cleared when the declaration is taken back.
   @IsOptional() @IsString() @MaxLength(MAX_TASK_CODELESS_REASON_CHARS) codelessReason?: string;
-  // §12.15 P-C2 on the edit door: true exempts this task from its project's landing check and needs
-  // `landingCheckExemptReason` in the same request; false takes it back and clears the reason. A reason
-  // alone replaces the one an exempt task carries. Omit both to leave it.
-  @IsOptional() @IsBoolean() landingCheckExempt?: boolean;
-  @IsOptional() @IsString() landingCheckExemptReason?: string;
   // Null/null clears EXECUTABLE's evidence fields; omission preserves the stored values.
   @IsOptional() @IsString() acceptanceCommand?: string | null;
   @IsOptional() @IsInt() acceptanceExpectedExitCode?: number | null;
@@ -849,6 +843,8 @@ export class UpdateTaskDto {
   @IsArray()
   @IsPublicId({ each: true })
   dependsOnTaskIds?: string[];
+  // When set alongside `dependsOnTaskIds`, stamps `wait_for_upstream` on the replaced edges.
+  @IsOptional() @IsBoolean() waitForUpstream?: boolean;
   // Auto-run once all prerequisites are DONE. A task in no project that has no prerequisites is
   // never started by this flag, however ready it looks: start it with task_start, or give it a runAt.
   @IsOptional() @IsBoolean() autoRunWhenReady?: boolean;
@@ -905,6 +901,9 @@ export class AddDependencyDto {
   // the same epoch, so old plans keep working, but it reads as being about one particular run
   // when what the author meant was the work.
   @IsPublicId() dependsOnTaskId!: string;
+  // When true, J9 holds this dependent until the prerequisite lands on `upstream_ref` (`main`)
+  // instead of releasing on `integration_ref` (`refs/heads/project/<slug>`). Defaults to false.
+  @IsOptional() @IsBoolean() waitForUpstream?: boolean;
 }
 
 export class ExpandDependencyGraphDto {

@@ -37,12 +37,13 @@ type breach struct {
 }
 
 type supervisor struct {
-	vol      string // the sandbox's volume
-	rootfs   string // the sandbox's root, on the volume
-	execRoot string // the commands' output files, on the volume and outside the root
-	exe      string
-	targets  []string
-	direct   bool // tests only: run commands without the helper (no chroot, no privileges to give up)
+	mountInfo string // mountinfo source, read without touching the worktree
+	vol       string // the sandbox's volume
+	rootfs    string // the sandbox's root, on the volume
+	execRoot  string // the commands' output files, on the volume and outside the root
+	exe       string
+	targets   []string
+	direct    bool // tests only: run commands without the helper (no chroot, no privileges to give up)
 
 	outputCap       int64
 	unattachedLimit time.Duration
@@ -60,6 +61,7 @@ type supervisor struct {
 
 func newSupervisor(vol, exe string, targets []string) *supervisor {
 	return &supervisor{
+		mountInfo:       "/proc/self/mountinfo",
 		vol:             vol,
 		rootfs:          filepath.Join(vol, "rootfs"),
 		execRoot:        filepath.Join(vol, "orbit", "exec"),
@@ -128,6 +130,9 @@ func serveMain(args []string) int {
 		return fatal(4, reason)
 	}
 	logf("mounts ready under %s", s.rootfs)
+	if err := clearRunMountRecords(s.vol); err != nil {
+		return fatal(1, "MOUNT_RECORDS: "+err.Error())
+	}
 	s.loadCommands()
 	sweepStop := make(chan struct{})
 	defer close(sweepStop)
@@ -247,7 +252,25 @@ func (s *supervisor) stop() {
 		s.signalAll(unix.SIGKILL)
 		s.waitForOthers(stopKillWait)
 	}
-	unix.Sync()
+	m, err := readMounts(s.mountInfo)
+	if err == nil {
+		err = detachFuse(m, s.rootfs, unix.Unmount)
+	}
+	if err != nil {
+		// Do not enter a global sync on a FUSE connection we could not detach.
+		logf("could not detach all mounts before sync: %v", err)
+		f, err := os.Open(s.vol)
+		if err == nil {
+			err = unix.Syncfs(int(f.Fd()))
+			f.Close()
+		}
+		if err != nil {
+			logf("syncing the sandbox volume: %v", err)
+			return
+		}
+	} else {
+		unix.Sync()
+	}
 	logf("stopped: volume synced")
 }
 
@@ -300,6 +323,7 @@ func (s *supervisor) othersAlive() int {
 }
 
 type status struct {
+	Mounts          []mountStatus   `json:"mounts"`
 	State           string          `json:"state"`
 	ProvenAfterMs   int64           `json:"provenAfterMs,omitempty"`
 	ProbeTargets    []string        `json:"probeTargets"`
@@ -410,9 +434,13 @@ func receivedFds(oob []byte) []int {
 
 func (s *supervisor) status() *status {
 	cmds := s.commandStatuses()
+	mounts := []mountStatus{}
+	if m, err := readMounts(s.mountInfo); err == nil {
+		mounts = mountedWorktrees(s.vol, s.rootfs, m, daemonAlive)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := &status{State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running), Commands: cmds}
+	st := &status{Mounts: mounts, State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running), Commands: cmds}
 	if st.Breaches == nil {
 		st.Breaches = []breach{}
 	}

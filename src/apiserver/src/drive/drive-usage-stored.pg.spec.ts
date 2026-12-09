@@ -1,11 +1,11 @@
 /**
- * The stored Drive usage (docs/drive-usage-snapshot-change-plan.md §B1.8): drive_usage, the writers' flag and
- * DriveUsageWorker, over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
+ * The stored Drive usage (docs/drive-usage-snapshot-change-plan.md §B1.8, §B2.3): drive_usage, the writers' flag,
+ * DriveUsageWorker and DriveUsageStore, over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/drive/drive-usage-stored.pg.spec.ts
  *
- *   T-B1.1 each kind of write leaves the account's row stale; one pass() settles it to what FilesService.driveUsage
- *          answers, and clears stale;
+ *   T-B1.1 each kind of write leaves the account's row stale; one pass() settles it to the figure computed live, and
+ *          clears stale;
  *   T-B1.2 a write committed between the claim and the settle leaves the row stale with the old figure; the next pass()
  *          settles the live one;
  *   T-B1.3 a flag against a claim's held row lock waits, then sets stale (D6);
@@ -13,14 +13,23 @@
  *   T-B1.5 a flag for an account already purged writes nothing and throws nothing; a purge takes the account's row;
  *   T-B1.6 two pass() calls at once compute each flagged account once, and settle every account right;
  *   T-B1.7 a computation that throws leaves the row stale;
- *   T-B1.8 a row computed more than 6 hours ago, not stale, is claimed; one computed 5 hours ago is not.
+ *   T-B1.8 a row computed more than 6 hours ago, not stale, is claimed; one computed 5 hours ago is not;
+ *   T-B2.1 GET /drive/usage answers the stored figures with asOf and stale, whatever was written since: a Drive
+ *          write and an attachment are both counted by the next pass(), not before;
+ *   T-B2.2 an account with no row is computed once and gets a row; so does one whose Drive holds nothing;
+ *   T-B2.3 a write committed during that first computation leaves the row stale, and the answer says so;
+ *   T-B2.4 a computation the worker settled past does not overwrite the worker's figure;
+ *   T-B2b.1 an attachment uploaded flags the row, and the next pass() counts it;
+ *   T-B2b.2 an attachment the retention sweep expires flags the row, and the next pass() stops counting it;
+ *   T-B2b.3 migration 2197, run on the table as 2196 left it: it adds other_bytes, flags every row and fills its share,
+ *           and makes a flagged row for an account that has unexpired attachments and none.
  *
  * Every worker here is built with loop: false and driven by pass(). Not destructive: every row belongs to users this
  * run creates (a pass also settles any other due row it finds, as production's does).
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -29,14 +38,17 @@ import { test } from 'node:test';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { FILE_UPLOAD_RETENTION } from '../files/file-retention';
 import { FileRetentionSweep } from '../files/file-retention-sweep';
+import { uploadTempDir, writeHashedTempFile } from '../files/file-store';
 import { FilesService } from '../files/files.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveUploadsService } from './drive-uploads.service';
-import { flagDriveUsage } from './drive-usage-sql';
-import { DriveUsageWorker, type DriveUsageWorkerOptions } from './drive-usage.service';
+import { flagDriveUsage, usageFiguresSql } from './drive-usage-sql';
+import { DriveUsageStore, DriveUsageWorker, type DriveUsageWorkerOptions } from './drive-usage.service';
+import { DriveController } from './drive.controller';
 import { DRIVE_TRASH_BATCH, DriveService } from './drive.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -81,14 +93,22 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
   const bytesOf = (label: string, size = 100) => Buffer.from(`${label}-${RUN}-${(made += 1)}-`.padEnd(size, 'x'));
   const rowOf = async (owner: string): Promise<Row | undefined> =>
     (await sql.query<Row>('SELECT drive_bytes::text, trash_bytes::text, computed_at, stale FROM drive_usage WHERE owner_id = $1', [owner])).rows[0];
+  /** The account's stored attachments' share, as its row has it. */
+  const otherOf = async (owner: string) =>
+    Number((await sql.query<{ other: string }>('SELECT other_bytes::text AS other FROM drive_usage WHERE owner_id = $1', [owner])).rows[0]?.other);
+  /** The account's Drive, Trash and attachment bytes computed now, whatever its row says. */
+  const liveOf = async (owner: string) => {
+    const [live] = await db.$queryRaw<Array<{ drive: bigint; trash: bigint; other: bigint }>>(usageFiguresSql(owner));
+    return { driveBytes: Number(live.drive), trashBytes: Number(live.trash), otherBytes: Number(live.other) };
+  };
   /** The row as the worker settles it, against the live figure. */
   const assertSettled = async (owner: string, label: string) => {
     const row = await rowOf(owner);
-    const live = await files.driveUsage(owner);
+    const live = await liveOf(owner);
     assert.ok(row, `${label}: no row`);
     assert.deepEqual(
-      { drive: Number(row.drive_bytes), trash: Number(row.trash_bytes), stale: row.stale, computed: row.computed_at !== null },
-      { drive: live.driveBytes, trash: live.trashBytes, stale: false, computed: true },
+      { drive: Number(row.drive_bytes), trash: Number(row.trash_bytes), other: await otherOf(owner), stale: row.stale, computed: row.computed_at !== null },
+      { drive: live.driveBytes, trash: live.trashBytes, other: live.otherBytes, stale: false, computed: true },
       `${label}: the stored figure is the live one`,
     );
   };
@@ -257,7 +277,7 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
     await drive.moveToTrash(owner, await fileWith(owner, 'emptied.bin', [bytesOf('emptied')]));
   }, async () => {
     await drive.emptyTrash(owner);
-    assert.equal((await files.driveUsage(owner)).trashBytes, 0, 'Trash is empty');
+    assert.equal((await liveOf(owner)).trashBytes, 0, 'Trash is empty');
   });
 
   await kind('a chunk put', async () => chunks.openStaging(owner, { source: 'TOOL' }), async (staging) => {
@@ -295,7 +315,7 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
   await t.test('T-B1.2 a write committed during a recompute leaves the row stale; the next pass() settles it', async () => {
     const who = await account('stored-during');
     await fileWith(who, 'first.bin', [bytesOf('during-first')]);
-    const before = await files.driveUsage(who);
+    const before = await liveOf(who);
     let wrote = false;
     const held = workerWith({
       afterCompute: async (ownerId) => {
@@ -451,5 +471,236 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
     const row = await rowOf(recent);
     assert.equal(Number(row?.drive_bytes), 1, 'not due yet');
     assert.ok(row?.computed_at && Date.now() - row.computed_at.getTime() > 4 * 60 * 60 * 1000);
+  });
+
+  // ── Stage B2: the reads ─────────────────────────────────────────────────────────────────────
+  /** A store whose computation a case holds: `held` runs after the figures are computed and before they are settled. */
+  class HeldStore extends DriveUsageStore {
+    computed = 0;
+    held?: () => Promise<void>;
+    protected override async compute(ownerId: string) {
+      const figures = await super.compute(ownerId);
+      this.computed += 1;
+      await this.held?.();
+      return figures;
+    }
+  }
+  const store = new HeldStore(db as never);
+  /** GET /drive/usage as the route answers it; this harness has no quota, so none is read. */
+  const usageRoute = (who: string) =>
+    new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store).usage({ userId: who } as never);
+  /** An attachment row naming these bytes. */
+  const attachment = async (who: string, bytes: Buffer) => {
+    await db.fileBlob.upsert({ where: { sha256: sha256(bytes) }, create: { sha256: sha256(bytes), sizeBytes: bytes.length, storage: 'local' }, update: {} });
+    await db.attachment.create({ data: { ownerId: who, mimeType: 'application/octet-stream', sizeBytes: bytes.length, fileName: 'a.bin', sha256: sha256(bytes) } });
+  };
+
+  await t.test('T-B2.1 GET /drive/usage answers the stored figures with asOf and stale, the attachments\' share with them', async () => {
+    const who = await account('read-stored');
+    await drive.moveToTrash(who, await fileWith(who, 'trashed.bin', [bytesOf('read-trashed', 120)]));
+    await fileWith(who, 'kept.bin', [bytesOf('read-kept', 200)]);
+    await worker.pass();
+    const settled = await rowOf(who);
+    assert.deepEqual(await usageRoute(who), {
+      totalBytes: 320, driveBytes: 320, trashBytes: 120, otherBytes: 0, asOf: settled!.computed_at!.toISOString(), stale: false,
+    });
+
+    // A Drive write and an attachment, and no pass(): both shares are still the stored ones, marked.
+    await fileWith(who, 'later.bin', [bytesOf('read-later', 300)]);
+    await attachment(who, bytesOf('read-attachment', 70));
+    assert.deepEqual(await usageRoute(who), {
+      totalBytes: 320, driveBytes: 320, trashBytes: 120, otherBytes: 0, asOf: settled!.computed_at!.toISOString(), stale: true,
+    });
+    assert.equal(store.computed, 0, 'a stored figure is answered, not computed');
+
+    await worker.pass();
+    const next = await usageRoute(who);
+    assert.deepEqual(
+      { ...next, asOf: undefined },
+      { totalBytes: 690, driveBytes: 620, trashBytes: 120, otherBytes: 70, asOf: undefined, stale: false },
+    );
+    assert.ok(next.asOf! > settled!.computed_at!.toISOString(), 'asOf moved with the worker\'s round');
+  });
+
+  await t.test('T-B2.2 an account with no row is computed once and gets a row', async () => {
+    const who = await account('read-first');
+    await fileWith(who, 'first.bin', [bytesOf('read-first', 250)]);
+    await drive.moveToTrash(who, await fileWith(who, 'gone.bin', [bytesOf('read-gone', 50)]));
+    // As for an account whose writes predate the flags: content in its Drive, and no row.
+    await sql.query('DELETE FROM drive_usage WHERE owner_id = $1', [who]);
+    const computed = store.computed;
+    const first = await usageRoute(who);
+    const row = await rowOf(who);
+    assert.deepEqual({ ...row }, { drive_bytes: '300', trash_bytes: '50', computed_at: row?.computed_at, stale: false });
+    assert.deepEqual(first, { totalBytes: 300, driveBytes: 300, trashBytes: 50, otherBytes: 0, asOf: row!.computed_at!.toISOString(), stale: false });
+    assert.deepEqual(await usageRoute(who), first, 'the second read is the stored row');
+    assert.equal(store.computed, computed + 1, 'computed once');
+
+    // A row flagged and never computed reads the same way.
+    await sql.query('UPDATE drive_usage SET stale = true, computed_at = NULL, drive_bytes = 0, trash_bytes = 0 WHERE owner_id = $1', [who]);
+    assert.deepEqual({ ...(await usageRoute(who)), asOf: undefined }, { ...first, asOf: undefined, stale: true });
+    assert.equal(store.computed, computed + 2);
+    assert.equal((await rowOf(who))?.stale, true, 'a computation here never clears the flag');
+
+    const empty = await account('read-empty');
+    const nothing = await usageRoute(empty);
+    assert.deepEqual({ ...nothing, asOf: undefined }, { totalBytes: 0, driveBytes: 0, trashBytes: 0, otherBytes: 0, asOf: undefined, stale: false });
+    assert.equal((await rowOf(empty))?.computed_at?.toISOString(), nothing.asOf, 'an empty Drive has a row too');
+
+    // An account that is not there gets no row, and an answer of nothing.
+    const gone = randomUUID();
+    assert.deepEqual({ ...(await store.stored(gone)), asOf: undefined }, { driveBytes: 0, trashBytes: 0, otherBytes: 0, asOf: undefined, stale: false });
+    assert.equal(await rowOf(gone), undefined);
+  });
+
+  await t.test('T-B2.3 a write committed during that first computation leaves the row stale', async () => {
+    const who = await account('read-during');
+    await fileWith(who, 'first.bin', [bytesOf('read-during-first', 100)]);
+    await sql.query('DELETE FROM drive_usage WHERE owner_id = $1', [who]);
+    store.held = async () => {
+      store.held = undefined;
+      assert.deepEqual({ ...(await rowOf(who)) }, { drive_bytes: '0', trash_bytes: '0', computed_at: null, stale: false }, 'the row is made before the computation');
+      await fileWith(who, 'second.bin', [bytesOf('read-during-second', 300)]);
+    };
+    const answered = await usageRoute(who);
+    const row = await rowOf(who);
+    assert.deepEqual(
+      { drive: Number(row?.drive_bytes), stale: row?.stale, computed: row?.computed_at?.toISOString() },
+      { drive: 100, stale: true, computed: answered.asOf },
+      'the older snapshot\'s figure, flagged by the write',
+    );
+    assert.deepEqual([answered.driveBytes, answered.stale], [100, true], 'and the answer says a change is not counted yet');
+    await worker.pass();
+    await assertSettled(who, 'after the next pass');
+    assert.equal((await usageRoute(who)).driveBytes, 400);
+  });
+
+  await t.test('T-B2.4 a computation the worker settled past does not overwrite the worker\'s figure', async () => {
+    const who = await account('read-raced');
+    await fileWith(who, 'first.bin', [bytesOf('read-raced-first', 100)]);
+    await worker.pass();
+    // The computation sees 100; before it settles, a write commits and the worker counts it.
+    store.held = async () => {
+      store.held = undefined;
+      await fileWith(who, 'second.bin', [bytesOf('read-raced-second', 300)]);
+      await worker.pass();
+    };
+    const computed = await store.recompute(who);
+    assert.equal(computed.driveBytes, 100, 'it answers what it computed');
+    await assertSettled(who, 'the worker\'s newer figure stands');
+    assert.equal(Number((await rowOf(who))?.drive_bytes), 400);
+  });
+
+  // ── T-B2b ─────────────────────────────────────────────────────────────────────────────────
+  /** A file kept through the upload door every route ends in (FilesService.createAttachment), as an agent's `file_upload`. */
+  const upload = async (who: string, bytes: Buffer) => {
+    const temp = await writeHashedTempFile(Readable.from([bytes]), uploadTempDir(dir));
+    return files.createAttachment(
+      { ...temp, fieldname: 'file', originalname: 'upload.bin', mimetype: 'application/octet-stream' },
+      { ownerId: who, retention: FILE_UPLOAD_RETENTION },
+    );
+  };
+
+  await t.test('T-B2b.1 an attachment uploaded flags the row, and the next pass() counts it', async () => {
+    const who = await account('other-added');
+    await fileWith(who, 'kept.bin', [bytesOf('other-kept', 200)]);
+    await worker.pass();
+    await assertSettled(who, 'before the upload');
+    const settled = await rowOf(who);
+
+    await upload(who, bytesOf('other-upload', 70));
+    assert.equal((await rowOf(who))?.stale, true, 'the upload flagged the row');
+    assert.equal(await otherOf(who), 0, 'and nothing counted it yet');
+    assert.deepEqual(await usageRoute(who), {
+      totalBytes: 200, driveBytes: 200, trashBytes: 0, otherBytes: 0, asOf: settled!.computed_at!.toISOString(), stale: true,
+    }, 'the route answers the stored share, marked');
+
+    await worker.pass();
+    await assertSettled(who, 'after the upload');
+    assert.deepEqual(
+      { ...(await usageRoute(who)), asOf: undefined },
+      { totalBytes: 270, driveBytes: 200, trashBytes: 0, otherBytes: 70, asOf: undefined, stale: false },
+    );
+
+    // An account that has never used its Drive: its first upload makes the row, and the pass computes it.
+    const fresh = await account('other-first');
+    await upload(fresh, bytesOf('other-first-upload', 90));
+    assert.deepEqual({ ...(await rowOf(fresh)) }, { drive_bytes: '0', trash_bytes: '0', computed_at: null, stale: true });
+    await worker.pass();
+    await assertSettled(fresh, 'an account with attachments and no Drive');
+    assert.equal(await otherOf(fresh), 90);
+  });
+
+  await t.test('T-B2b.2 an attachment the retention sweep expires flags the row, and the next pass() stops counting it', async () => {
+    const who = await account('other-expired');
+    const kept = await upload(who, bytesOf('other-stays', 40));
+    const due = await upload(who, bytesOf('other-expires', 110));
+    await worker.pass();
+    await assertSettled(who, 'before the expiry');
+    assert.equal(await otherOf(who), 150);
+
+    await sql.query(`UPDATE attachment SET expires_at = now() - interval '1 day' WHERE id = $1`, [due.id]);
+    const done = await sweep.sweep();
+    assert.ok(done.tombstoned >= 1, `tombstoned ${done.tombstoned}`);
+    assert.ok((await db.attachment.findUniqueOrThrow({ where: { id: due.id } })).expiredAt, 'the due file has its tombstone');
+    assert.equal((await db.attachment.findUniqueOrThrow({ where: { id: kept.id } })).expiredAt, null);
+    assert.equal((await rowOf(who))?.stale, true, 'the expiry flagged the row');
+    assert.equal(await otherOf(who), 150, 'and nothing counted it yet');
+    assert.deepEqual([(await usageRoute(who)).otherBytes, (await usageRoute(who)).stale], [150, true]);
+
+    await worker.pass();
+    await assertSettled(who, 'after the expiry');
+    assert.deepEqual(
+      { ...(await usageRoute(who)), asOf: undefined },
+      { totalBytes: 40, driveBytes: 0, trashBytes: 0, otherBytes: 40, asOf: undefined, stale: false },
+    );
+  });
+
+  // The last case: it takes the column away and runs the migration again, over every row the cases above left.
+  await t.test('T-B2b.3 migration 2197 adds other_bytes, flags every row and makes one for an account with attachments only', async () => {
+    // An account with a Drive and attachments, one of them of bytes its Drive already holds; one with a Drive alone.
+    const both = await account('migrated-both');
+    const shared = bytesOf('migrated-shared', 300);
+    await fileWith(both, 'shared.bin', [shared]);
+    await attachment(both, shared);
+    await attachment(both, bytesOf('migrated-own', 60));
+    const driveOnly = await account('migrated-drive');
+    await fileWith(driveOnly, 'only.bin', [bytesOf('migrated-only', 80)]);
+    await worker.pass();
+    const before = { both: await rowOf(both), driveOnly: await rowOf(driveOnly) };
+    assert.deepEqual([before.both?.stale, before.driveOnly?.stale], [false, false]);
+    // As before this release, when no attachment writer flagged: attachments, and no row; an expired file alone, and no row.
+    const attachmentsOnly = await account('migrated-attachments');
+    await attachment(attachmentsOnly, bytesOf('migrated-kept', 45));
+    await attachment(attachmentsOnly, bytesOf('migrated-kept-too', 55));
+    const expiredOnly = await account('migrated-expired');
+    await attachment(expiredOnly, bytesOf('migrated-expired', 70));
+    await sql.query('UPDATE attachment SET expired_at = now() WHERE owner_id = $1', [expiredOnly]);
+
+    await sql.query('ALTER TABLE drive_usage DROP COLUMN other_bytes');
+    await sql.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/2197_drive_usage_other_bytes/migration.sql'), 'utf8'));
+
+    const { rows: [column] } = await sql.query<{ data_type: string; is_nullable: string; column_default: string }>(
+      `SELECT data_type, is_nullable, column_default FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'drive_usage' AND column_name = 'other_bytes'`);
+    assert.deepEqual({ ...column }, { data_type: 'bigint', is_nullable: 'NO', column_default: '0' });
+    const { rows: [flags] } = await sql.query<{ rows: string; flagged: string }>(
+      `SELECT count(*)::text AS rows, count(*) FILTER (WHERE stale)::text AS flagged FROM drive_usage`);
+    assert.ok(Number(flags.rows) > 4, `${flags.rows} rows`);
+    assert.equal(flags.flagged, flags.rows, 'every existing row is flagged');
+
+    // A row it found keeps its Drive figure and when that was computed, and has its attachments' share already.
+    assert.deepEqual({ ...(await rowOf(both)) }, { ...before.both, stale: true });
+    assert.equal(await otherOf(both), 60, 'the bytes its Drive holds are not counted again');
+    assert.deepEqual({ ...(await rowOf(driveOnly)) }, { ...before.driveOnly, stale: true });
+    assert.equal(await otherOf(driveOnly), 0);
+    // An account with unexpired attachments and no row gets one, flagged and never computed; one with none does not.
+    assert.deepEqual({ ...(await rowOf(attachmentsOnly)) }, { drive_bytes: '0', trash_bytes: '0', computed_at: null, stale: true });
+    assert.equal(await otherOf(attachmentsOnly), 100);
+    assert.equal(await rowOf(expiredOnly), undefined);
+
+    await worker.pass();
+    for (const who of [both, driveOnly, attachmentsOnly]) await assertSettled(who, 'after the migration, one pass');
+    assert.deepEqual([await otherOf(both), await otherOf(driveOnly), await otherOf(attachmentsOnly)], [60, 0, 100]);
   });
 });

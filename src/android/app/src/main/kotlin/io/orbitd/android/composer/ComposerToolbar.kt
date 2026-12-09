@@ -1,5 +1,6 @@
 package io.orbitd.android.composer
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,8 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.ui.OrbitMenuShape
 import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.management.Ink
@@ -115,6 +121,45 @@ internal fun ToolbarPlus(enabled: Boolean, open: () -> Unit) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
     }
+}
+
+/** The `+` menu's corner radius, shared with [OrbitDropdownMenu]. */
+internal val ComposerAddMenuShape = OrbitMenuShape
+
+/**
+ * The `+` menu, shaped and spaced as iOS draws it (docs/mocks/composer-attach-menu-phone.html):
+ * delegates its floating card styling to [OrbitDropdownMenu].
+ */
+@Composable
+internal fun ComposerAddMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    OrbitDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.widthIn(min = 250.dp).testTag("composer-plus-menu"),
+        offset = DpOffset(0.dp, (-6).dp),
+        content = content,
+    )
+}
+
+/** One action row of [ComposerAddMenu]: 19 dp muted leading icon, 16 dp gap, 17 sp regular label (iOS 42.4 pt row). */
+@Composable
+internal fun ComposerAddMenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OrbitMenuItem(
+        label = label,
+        icon = icon,
+        enabled = enabled,
+        modifier = modifier,
+        horizontalPadding = 24.dp,
+        iconGap = 16.dp,
+        onClick = onClick,
+    )
+}
+
+/** The inset hairline separating groups in [ComposerAddMenu] (iOS: 24 dp inset on each side). */
+@Composable
+internal fun ComposerAddMenuDivider() {
+    OrbitMenuDivider(horizontalPadding = 24.dp, verticalPadding = 8.dp)
 }
 
 /** The width the mode's mark takes before its name, with the space after it: [ToolbarMode]'s spinner or dot. */
@@ -228,8 +273,10 @@ internal fun AttachmentStrip(attachments: List<StagedAttachment>, uploads: Map<S
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp)
         .testTag("composer-attachments"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         attachments.forEach { att ->
-            val uploading = att.id in uploads
-            if (att.mime.startsWith("image/")) ImageChip(att, uploading, bytes, open, remove) else FileChip(att, uploading, open, remove)
+            key(att.id) {
+                val uploading = att.id in uploads
+                if (att.mime.startsWith("image/")) ImageChip(att, uploading, bytes, open, remove) else FileChip(att, uploading, open, remove)
+            }
         }
     }
 }

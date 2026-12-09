@@ -44,6 +44,8 @@ data class SessionLine(val text: String, val tone: Tone) {
         REVIEW,
         /** Amber words for a fact that asks nothing: a landing the server judged timed out, a runner updating. */
         WARNING,
+        /** Red words: a project row whose coordinator failed with no retry armed. */
+        FAILED,
     }
 
     companion object {

@@ -36,6 +36,7 @@ import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** Where a press on Review goes (iOS `WikiReviewActions`). */
 internal class WikiReviewActions(
@@ -389,7 +390,7 @@ private fun RejectMenu(enabled: Boolean, reject: (String) -> Unit) {
         OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wiki-review-reject")) {
             Text(WikiCopy.reject); Spacer(Modifier.width(4.dp)); Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
         }
-        DropdownMenu(open, { open = false }) {
+        OrbitDropdownMenu(open, { open = false }) {
             Text(WikiCopy.rejectReasonFoot, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
             WikiCopy.rejectReasons.forEach { reason ->
                 DropdownMenuItem(text = { Text(WikiCopy.rejectReasonLabel(reason)) }, modifier = Modifier.testTag("wiki-review-reject:$reason"),

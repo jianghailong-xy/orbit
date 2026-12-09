@@ -137,7 +137,20 @@ extension View {
     /// under its last row, so the fade only covers rows on their way out of view. The trailing 16pt
     /// — the rows' own inset, where the scroller runs — stays out of it, so a scroller resting at
     /// the bottom keeps its whole knob (web keeps its scrollbar gutter out the same way).
-    func fadesIntoComposerBand() -> some View {
+    @ViewBuilder func fadesIntoComposerBand() -> some View {
+        #if os(macOS)
+        // Overlay a 20pt fade onto the panel's own backdrop instead of `.mask`ing the whole
+        // scrolling `List`: masking an `NSTableView` forces full-viewport offscreen alpha
+        // compositing on every scroll frame and streaming publish. Leave the trailing 16pt clear
+        // so the scrollbar knob stays unobscured.
+        overlay(alignment: .bottom) {
+            LinearGradient(colors: [OrbitTokens.Palette.bgBase.opacity(0), OrbitTokens.Palette.bgBase],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: .composerBandFade)
+                .padding(.trailing, 16)
+                .allowsHitTesting(false)
+        }
+        #else
         mask {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -147,15 +160,14 @@ extension View {
                 }
                 Color.black.frame(width: 16)
             }
-            #if os(iOS)
             // On up behind the nav bar. The scroll view runs on up there — its frame starts at the top
             // of the screen, its content inset by the bar — and what passes behind the bar is the
             // bar's to soften (iOS 26's scroll-edge effect), not this mask's to cut. Sized to the
             // layout frame alone, which stops at the bar, it sliced every row off at the bar's lower
             // edge and left a blank strip behind the glass (the owner, 2026-10-16).
             .ignoresSafeArea(.container, edges: .top)
-            #endif
         }
+        #endif
     }
 
     /// The surface of a card that stands in the composer band: the tray, the git bar, Tasks created
@@ -264,6 +276,84 @@ private struct ComposerGlassSurface: ViewModifier {
 }
 #endif
 
+/// What a mode's row says under its name (board ①b, ②, ④ C1): Bypass on a root runner is unavailable; Auto on a
+/// model with no Auto says what the session does instead; a mode DeepSeek Harness or Cursor CLI cannot run says so.
+@MainActor private func permissionModeNote(_ mode: PermissionMode, console: ConsoleModel) -> String? {
+    if console.engine == CursorRuntime.engine { return CursorRuntime.modeNote(mode) }
+    if !AgentDefaults.isSupported(mode, engine: console.engine) { return "Unavailable on DeepSeek Harness" }
+    if !AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) { return ModeFacts.rootRunnerNote }
+    if mode == .auto { return console.modeFacts.autoMenuNote(started: console.modeStarted) }
+    return nil
+}
+
+#if os(macOS)
+/// Standalone macOS permission-mode menu extracted from `ComposerView.toolbar` so its `OrbitMenu`
+/// tree is a single leaf type in `ComposerView`'s generic SwiftUI body. The capsule is the mode the engine runs in
+/// (`ModeCapsule`): a switch under way reads "Default → Auto" with a spinner, a gap that lasts "• Default", both in
+/// amber; the menu's head says why and its ✓ stays on the intent.
+private struct MacComposerModeMenuView: View {
+    let console: ConsoleModel
+    /// Bumped when a switch under way stops counting as one, so the capsule is read again.
+    @State private var modeTick = 0
+
+    private func modeRunnable(_ mode: PermissionMode) -> Bool {
+        AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
+            && AgentDefaults.isSupported(mode, engine: console.engine)
+    }
+
+    var body: some View {
+        _ = modeTick
+        let capsule = console.modeCapsule()
+        let reason = capsule.reason?.text
+        return OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
+            OrbitMenuSection(reason) {
+                for mode in AgentDefaults.permissionModes {
+                    OrbitMenuAction(
+                        AgentDefaults.label(mode),
+                        subtitle: permissionModeNote(mode, console: console),
+                        disabled: !modeRunnable(mode) || console.permissionModeUpdating,
+                        selected: mode == console.permissionMode
+                    ) {
+                        Task { await console.selectPermissionMode(mode) }
+                    }
+                }
+            }
+        } label: { isOpen in
+            HStack(spacing: 4) {
+                switch capsule.gap {
+                case .switching:
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(PermissionModeLineView.gapAmber)
+                        .accessibilityHidden(true)
+                case .lasting:
+                    Circle()
+                        .fill(PermissionModeLineView.gapAmber)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                case .none:
+                    EmptyView()
+                }
+                Text(capsule.label)
+                    .lineLimit(1)
+                    .foregroundStyle(capsule.gap != .none ? PermissionModeLineView.gapAmber
+                                     : isOpen ? Color.orange : OrbitTokens.Palette.text2)
+                    .contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel("Mode: \(capsule.label)")
+        .accessibilityHint(reason ?? "")
+        .help(reason ?? "Permission mode")
+        .layoutPriority(2)
+        .task(id: capsule.switchingUntil) {
+            guard let until = capsule.switchingUntil else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 0.1))
+            modeTick &+= 1
+        }
+    }
+}
+#endif
+
 struct ComposerView: View {
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var app
@@ -287,6 +377,8 @@ struct ComposerView: View {
     /// The translation tag's drawn width, which the text keeps clear of: "Portuguese → Indonesian" is
     /// wider than "Chinese → English".
     @State private var translationTagWidth: CGFloat = 104
+    /// The + menu's Drive: Add from Drive (web `DriveFilePicker`, iOS `DrivePickerSheet`).
+    @State private var showDrivePicker = false
     #if os(macOS)
     @FocusState private var inputFocused: Bool
     @State private var pasteMonitor: Any?
@@ -301,13 +393,11 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
-    /// The + menu's Drive: Add from Drive (docs/mocks/drive, 01-ios ⑭).
-    @State private var showDrivePicker = false
     /// iOS: the Mode capsule's menu is open.
     @State private var showModeMenu = false
-    #endif
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
+    #endif
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
@@ -539,32 +629,84 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Docked header strip inside the top of the composer card: Completed reopen and blocked-send
+    /// notices share the card's rounded border instead of floating between the worktree bar and box.
+    @ViewBuilder
+    private var dockedNotice: some View {
+        if let blocked = console.sendBlockedMessage {
+            dockedNoticeStrip(
+                icon: "exclamationmark.circle",
+                text: blocked,
+                accessibilityID: "composer-blocked-notice",
+                actionTitle: console.canRefreshBlockedSend ? "Check Again" : nil
+            ) {
+                Task { await console.refreshCapabilities() }
+            }
+        } else if showsCompletedResumeNotice {
+            dockedNoticeStrip(
+                icon: "checkmark.circle",
+                text: "Completed · Send a message to reopen this session.",
+                accessibilityID: "composer-completed-resume-notice"
+            )
+        }
+    }
+
+    private func dockedNoticeStrip(
+        icon: String,
+        text: String,
+        accessibilityID: String,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.plain)
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityIdentifier("composer-check-again")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: Self.cardRadius,
+                    topTrailingRadius: Self.cardRadius,
+                    style: .continuous
+                )
+                .fill(Color.primary.opacity(0.04))
+            )
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
+    }
+
+    private var showsInterrupt: Bool {
+        ComposerLogic.showsInterrupt(
+            session: app.session(id: console.sessionID),
+            stream: console.state.status,
+            hasText: !console.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            hasAttachments: !console.pendingAttachments.isEmpty,
+            replying: console.replyContext != nil)
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            if showsCompletedResumeNotice {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-                    Text("Completed · Send a message to reopen this session.")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-            }
-
-            if let blocked = console.sendBlockedMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary)
-                    Text(blocked).font(.orbitLabel).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    if console.canRefreshBlockedSend {
-                        Button("Check Again") { Task { await console.refreshCapabilities() } }
-                            .buttonStyle(.plain)
-                            .font(.orbitLabel.weight(.semibold))
-                    }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-            }
-
             if let reply = console.replyContext {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(.blue)
@@ -592,13 +734,14 @@ struct ComposerView: View {
             }
             #endif
 
-            // The composer card: staged attachments, the text across the whole width, and a toolbar
-            // pinned to its foot — `+` and the mode on the left; the model control, the usage gauges
-            // and Send on the right (web parity: `.composer-box` / `.composer-toolbar`). The text grows
-            // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however
-            // long the message gets. Shell mode is reached by a `!` prefix (the + menu's Shell item
-            // inserts it), not a toggle.
+            // The composer card: optional docked notice strip, staged attachments, the text across
+            // its whole width, and a toolbar pinned to its foot — `+` and the mode on the left; the
+            // model control, the usage gauges and Send on the right (web parity: `.composer-box` /
+            // `.composer-toolbar`). The text grows upward and the toolbar never moves, so `+` and
+            // Send stay where the thumb left them however long the message gets. Shell mode is
+            // reached by a `!` prefix (the + menu's Shell item inserts it), not a toggle.
             VStack(alignment: .leading, spacing: 0) {
+                dockedNotice
                 ComposerAttachmentsView(console: console, leading: leadingAttachments)
 
                 inputField
@@ -642,6 +785,7 @@ struct ComposerView: View {
                     .padding(.bottom, 8)
 
                 toolbar
+                    .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
             }
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
@@ -932,6 +1076,23 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Stop's mark — what Send turns into while a turn runs. On the Mac the same 32pt brand disc as
+    /// Send (web `.composer-send` with `StopSquareIcon`), with a white rounded square; on iOS the
+    /// filled stop-circle glyph.
+    @ViewBuilder private var stopGlyph: some View {
+        #if os(macOS)
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(.white)
+            .frame(width: 10, height: 10)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(OrbitTokens.Palette.brand))
+        #else
+        Image(systemName: "stop.circle.fill")
+            .font(sendGlyphFont)
+            .foregroundStyle(Color.accentColor)
+        #endif
+    }
+
     /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
     /// on the card's corner centre whatever size the glyph is on this platform.
     @ViewBuilder
@@ -944,21 +1105,15 @@ struct ComposerView: View {
         // title and status glyph use), not the stream-derived `console.state.status` — that never
         // reaches `.running` on a cold open of an already-running session, so the stop affordance
         // used to never appear.
-        if ComposerLogic.showsInterrupt(
-            session: app.session(id: console.sessionID),
-            stream: console.state.status,
-            hasText: !console.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            hasAttachments: !console.pendingAttachments.isEmpty,
-            replying: console.replyContext != nil) {
+        if showsInterrupt {
             Button { Task { await console.interrupt() } } label: {
-                Image(systemName: "stop.circle.fill")
-                    .font(sendGlyphFont)
-                    .foregroundStyle(Color.accentColor)
+                stopGlyph
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Stop the current turn")
+            .accessibilityLabel("Stop")
         } else {
             // With something typed while a turn generates, Send steers — the message joins
             // the turn that is running. "Stop this and do THIS instead" is the other intent
@@ -970,7 +1125,7 @@ struct ComposerView: View {
             // Send. There, Send is the only button while a turn runs — and its meaning is
             // steer/queue into THAT turn, not stop it; Stop stays the empty-draft morph
             // (`showsInterrupt`).
-            #if !os(iOS)
+            #if os(macOS)
             if ComposerLogic.offersInterruptAndSend(
                 session: app.session(id: console.sessionID),
                 stream: console.state.status,
@@ -980,10 +1135,11 @@ struct ComposerView: View {
                 replying: console.replyContext != nil,
                 busy: console.sending) {
                 Button { Task { await console.interruptAndSend() } } label: {
-                    Image(systemName: "stop.circle")
-                        .font(sendGlyphFont)
-                        .foregroundStyle(Color.secondary)
+                    RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+                        .fill(OrbitTokens.Palette.text2)
+                        .frame(width: 10, height: 10)
                         .frame(width: 32, height: 32)
+                        .overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1045,39 +1201,29 @@ struct ComposerView: View {
     /// why, its lead bold amber, and the menu's ✓ stays on the intent. iOS draws the board's menu in a popover — a system
     /// menu can neither colour its head nor hold a check column beside subtitles; macOS keeps its own menu.
     private var modeMenu: some View {
+        #if os(macOS)
+        MacComposerModeMenuView(console: console)
+        #else
         _ = modeTick   // read so the capsule is drawn again when a switch under way stops counting as one
         let capsule = console.modeCapsule()
         let reason = capsule.reason?.text
-        #if os(iOS)
-        let control = Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
+        return Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
             .buttonStyle(.plain)
             .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
                 modeMenuPopover(capsule).presentationCompactAdaptation(.popover)
             }
-        #else
-        let control = Menu {
-            if let reason {
-                Section(reason) { permissionModeItems }
-            } else {
-                permissionModeItems
-            }
-        } label: {
-            modeCapsuleLabel(capsule)
-        }
-        .footerMenuChrome()
-        #endif
-        return control
             .accessibilityLabel("Mode: \(capsule.label)")
             .accessibilityHint(reason ?? "")
-            .help(reason ?? "Permission mode")
             .layoutPriority(2)
             .task(id: capsule.switchingUntil) {
                 guard let until = capsule.switchingUntil else { return }
                 try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 0.1))
                 modeTick &+= 1
             }
+        #endif
     }
 
+    #if os(iOS)
     /// The capsule: the spinner of a switch under way or the amber dot of a gap that lasts, then the mode's word.
     private func modeCapsuleLabel(_ capsule: ModeCapsule) -> some View {
         HStack(spacing: 5) {
@@ -1097,37 +1243,13 @@ struct ComposerView: View {
             }
             menuLabel(capsule.label, highlighted: capsule.gap != .none)
         }
-        #if os(iOS)
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .background(showModeMenu ? Color(.tertiarySystemFill) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
-        #endif
     }
-
-    /// What a mode's row says under its name (board ①b, ②, ④ C1): Bypass on a root runner is unavailable; Auto on a
-    /// model with no Auto says what the session does instead; a mode DeepSeek Harness or Cursor CLI cannot run says so.
-    private func modeNote(_ mode: PermissionMode) -> String? {
-        if console.engine == CursorRuntime.engine { return CursorRuntime.modeNote(mode) }
-        if !modeSupported(mode) { return "Unavailable on DeepSeek Harness" }
-        if !AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) { return ModeFacts.rootRunnerNote }
-        if mode == .auto { return console.modeFacts.autoMenuNote(started: console.modeStarted) }
-        return nil
-    }
-
-    private var permissionModeItems: some View {
-        ForEach(permissionModeMenuItems, id: \.self) { mode in
-            Button {
-                Task { await console.selectPermissionMode(mode) }
-            } label: {
-                // macOS writes a row's note after its name, in lower case, as the web menu does.
-                let title = AgentDefaults.label(mode)
-                let note = modeNote(mode).map { $0.prefix(1).lowercased() + $0.dropFirst() }
-                menuItemLabel(note.map { "\(title) — \($0)" } ?? title, selected: mode == console.permissionMode)
-            }
-            .disabled(!modeRunnable(mode) || console.permissionModeUpdating)
-        }
+    #endif
     }
 
     #if os(iOS)
@@ -1154,7 +1276,7 @@ struct ComposerView: View {
 
     private func modeMenuRow(_ mode: PermissionMode) -> some View {
         let enabled = modeRunnable(mode) && !console.permissionModeUpdating
-        let note = modeNote(mode)
+        let note = permissionModeNote(mode, console: console)
         return Button {
             showModeMenu = false
             Task { await console.selectPermissionMode(mode) }
@@ -1265,29 +1387,130 @@ struct ComposerView: View {
     /// echo a redundant PATCH. `.menuOrder(.fixed)` keeps it reading top to bottom the way the web
     /// menu does, whichever way the system opens it.
     private var modelMenu: some View {
+        #if os(macOS)
+        OrbitMenu(side: .top, align: .trailing, minWidth: 230, maxWidth: 340) {
+            OrbitMenuSection(
+                engineTitleLabel,
+                headerImage: ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+            ) {
+                if let route = smartRoute {
+                    let noteText = [route.reasons.first, TaskDetailCopy.modelChangeAppliesToThisRun]
+                        .compactMap { $0 }
+                        .joined(separator: " ")
+                    OrbitMenuAction(
+                        "✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""),
+                        subtitle: noteText,
+                        disabled: true
+                    ) {}
+                }
+            }
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
+                OrbitMenuSection {
+                    OrbitMenuSubmenu(
+                        "Provider",
+                        trailing: .text(providerValue, tone: console.keyGone != nil ? .warning : .quiet),
+                        maxWidth: 340,
+                        wrapLabels: true
+                    ) {
+                        macProviderSubmenuNodes()
+                    }
+                }
+            }
+            OrbitMenuSection {
+                for m in modelMenuItems {
+                    OrbitMenuAction(
+                        m.name,
+                        disabled: !console.providerCapabilitiesResolved,
+                        selected: m.id == menuModelID
+                    ) {
+                        let nextEffort = AgentDefaults.normalizedEffort(
+                            console.effort, for: console.engine, provider: console.provider, model: m.id,
+                            catalog: console.modelCatalog, configured: console.configuredProviders)
+                        let resetEffort = nextEffort != console.effort
+                        console.selectModel(m.id)
+                        if resetEffort { console.effort = nextEffort }
+                        Task {
+                            await console.applyConfig(
+                                model: m.id,
+                                effort: resetEffort ? nextEffort.rawValue : nil)
+                        }
+                    }
+                }
+            }
+            OrbitMenuSection {
+                if cursorAuto {
+                    OrbitMenuAction(CursorRuntime.autoNote, disabled: true) {}
+                } else {
+                    OrbitMenuSubmenu("Effort", trailing: .text(console.effort.label)) {
+                        for e in effortMenuItems {
+                            OrbitMenuAction(e.label, selected: e == console.effort) {
+                                console.selectEffort(e)
+                                Task { await console.applyConfig(effort: e.rawValue) }
+                                app.rememberDefaultEffort(e.rawValue)
+                            }
+                        }
+                    }
+                    if let pick = cursorPick {
+                        for row in CursorRuntime.settingRows(pick) {
+                            OrbitMenuSubmenu(row.title, trailing: .text(row.label)) {
+                                for option in row.values {
+                                    OrbitMenuAction(option.label ?? option.value, selected: option.value == row.value) {
+                                        pickCursorSetting(row.id, option.value, pick: pick)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if fastModeUsable {
+                    OrbitMenuSubmenu("Speed", trailing: .text(console.fastMode ? "Fast" : "Standard")) {
+                        for on in [false, true] {
+                            OrbitMenuAction(on ? "Fast" : "Standard", selected: on == console.fastMode) {
+                                console.fastMode = on
+                                Task { await console.applyConfig(fastMode: on) }
+                            }
+                        }
+                    }
+                }
+            }
+            if smartRoute != nil, let taskID = console.taskID {
+                OrbitMenuSection {
+                    OrbitMenuAction(TaskDetailCopy.openTask, systemImage: "arrow.up.right") {
+                        app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
+                                                 overPage: opensTasksOverPage)
+                    }
+                }
+            }
+        } label: { _ in
+            modelChipLabel
+        }
+        .padding(.horizontal, smartRoute != nil ? 6 : 0)
+        .padding(.vertical, smartRoute != nil ? 2 : 0)
+        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
+        .accessibilityLabel(chipAccessibilityLabel)
+        #else
         Menu {
             // The menu's own title: the engine this session runs on (web parity:
             // `.composer-engine-title`). A bare `Text` picks nothing, and the Section's own rule is
             // what the web draws as the title's border — `→ Codex` appears only while a held pick
             // will carry the next turn to another engine.
             Section {
+                #if os(macOS)
+                Label {
+                    Text(engineTitleLabel).lineLimit(1)
+                } icon: {
+                    ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+                }
+                #else
                 Text(engineTitleLabel)
                     .lineLimit(1)
+                #endif
             }
             // A task run on smart selection's pick opens on why it is this model, and on where to fix
             // the model for every run (model routing §9; web parity: the `smart-route` group).
             if let route = smartRoute {
                 Section {
                     Text("✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""))
-                    #if os(macOS)
-                    // A Mac menu draws each item on one line however long: the sentences come as the
-                    // lines of a paragraph instead.
-                    let lines = (route.reasons.first.map { ComposerLogic.menuLines($0) } ?? [])
-                        + ComposerLogic.menuLines(TaskDetailCopy.modelChangeAppliesToThisRun)
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                    }
-                    #else
                     if let reason = route.reasons.first {
                         Text(reason)
                     }
@@ -1295,7 +1518,6 @@ struct ComposerView: View {
                     ForEach(ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun), id: \.self) {
                         Text($0)
                     }
-                    #endif
                 }
                 Divider()
             }
@@ -1321,12 +1543,7 @@ struct ComposerView: View {
                             // pools (web parity).
                             if group.id == "pools" {
                                 ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
-                                    #if os(macOS)
-                                    ForEach(Array(ComposerLogic.menuLines(notice).enumerated()),
-                                            id: \.offset) { _, line in Text(line) }
-                                    #else
                                     ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
-                                    #endif
                                 }
                             }
                         }
@@ -1344,12 +1561,7 @@ struct ComposerView: View {
                     // but greyed (board iOS 6 ⑤, D5).
                     if console.cursorMoveBlocked {
                         Section {
-                            #if os(macOS)
-                            ForEach(Array(ComposerLogic.menuLines(CursorRuntime.moveBlockedNote).enumerated()),
-                                    id: \.offset) { _, line in Text(line) }
-                            #else
                             ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
-                            #endif
                         }
                     }
                 } label: {
@@ -1385,14 +1597,8 @@ struct ComposerView: View {
             // Cursor CLI's Auto takes no parameters: a line on what it does instead of an Effort row.
             if cursorAuto {
                 Section {
-                    #if os(macOS)
-                    ForEach(Array(ComposerLogic.menuLines(CursorRuntime.autoNote).enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                    }
-                    #else
                     // An iOS menu item ends at its third line: the note's two sentences are two items.
                     ForEach(ComposerLogic.clauses(CursorRuntime.autoNote), id: \.self) { Text($0) }
-                    #endif
                 }
             } else {
                 Menu {
@@ -1448,15 +1654,146 @@ struct ComposerView: View {
         }
         .menuOrder(.fixed)
         .footerMenuChrome()
-        #if os(macOS)
-        // A borderless menu draws its label as a title and drops a ground under it: on the Mac the
-        // light blue of a routed model goes on the control itself.
-        .padding(.horizontal, smartRoute != nil ? 6 : 0)
-        .padding(.vertical, smartRoute != nil ? 2 : 0)
-        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
-        #endif
         .accessibilityLabel(chipAccessibilityLabel)
+        #endif
     }
+
+    #if os(macOS)
+    @OrbitMenuBuilder
+    private func macProviderSubmenuNodes() -> [OrbitMenuNode] {
+        let choices = console.providerSwitchChoices
+        for group in SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
+                                                       runnerName: console.runnerName) {
+            OrbitMenuSection(group.title) {
+                for choice in group.choices {
+                    if group.id == "session" {
+                        macSessionKeyNode(choice)
+                    } else {
+                        macProviderChoiceNodes(choice)
+                    }
+                }
+                if group.id == "pools" {
+                    for notice in SessionProviderChoices.notices(group.choices) {
+                        OrbitMenuAction(notice, disabled: true) {}
+                    }
+                }
+            }
+        }
+        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
+                                                                   configured: console.configuredProviders) {
+            OrbitMenuSection {
+                OrbitMenuAction(note, disabled: true) {}
+            }
+        }
+        if console.cursorMoveBlocked {
+            OrbitMenuSection {
+                OrbitMenuAction(CursorRuntime.moveBlockedNote, disabled: true) {}
+            }
+        }
+    }
+
+    private func macSessionKeyNode(_ choice: ProviderChoice) -> OrbitMenuNode {
+        let gone = console.keyGone
+        let trailing: OrbitMenuTrailing? = (gone?.rowStatus ?? choice.labelDetail).map {
+            .text($0, tone: gone != nil ? .warning : .quiet)
+        }
+        return .action(OrbitMenuAction(
+            choice.label,
+            icon: .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)),
+            disabled: gone == .deleted,
+            selected: gone == nil,
+            trailing: trailing
+        ) {
+            if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
+        })
+    }
+
+    @OrbitMenuBuilder
+    private func macProviderChoiceNodes(_ choice: ProviderChoice) -> [OrbitMenuNode] {
+        let blocked = choice.unavailable != nil && choice.slug != console.provider
+        let here = choice.slug == console.accountEngine
+        let elsewhere = here || blocked ? [] : console.accountChoices(for: choice.slug)
+        let listsAccounts = (here && console.accountRowsOffered) || !elsewhere.isEmpty
+        let fixable = blocked && choice.fixEngine != nil
+
+        if listsAccounts {
+            if here && console.accountRowsOffered {
+                if console.automaticOffered(choice.slug) {
+                    OrbitMenuAction(
+                        "Automatic",
+                        subtitle: console.sessionAutomatic ? nil : "Switches to soonest reset",
+                        disabled: console.cursorMoveBlocked,
+                        selected: console.sessionAutomatic
+                    ) {
+                        Task { await console.switchAccount(CodexAccounts.automaticID) }
+                    }
+                }
+                for account in console.accountChoices {
+                    let isSelected = !console.sessionAutomatic && account.id == console.account(for: choice.slug)
+                    OrbitMenuAction(
+                        account.label,
+                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        disabled: console.cursorMoveBlocked,
+                        selected: isSelected,
+                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                    ) {
+                        if account.unavailable != nil {
+                            if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                        } else {
+                            Task { await console.switchAccount(account.id) }
+                        }
+                    }
+                }
+            } else if !elsewhere.isEmpty {
+                if console.automaticOffered(choice.slug) {
+                    OrbitMenuAction(
+                        "Automatic",
+                        subtitle: "Switches to soonest reset",
+                        disabled: console.cursorMoveBlocked
+                    ) {
+                        Task { await console.selectProvider(choice.slug, account: CodexAccounts.automaticID) }
+                    }
+                }
+                for account in elsewhere {
+                    OrbitMenuAction(
+                        account.label,
+                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        disabled: console.cursorMoveBlocked,
+                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                    ) {
+                        if account.unavailable != nil {
+                            if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                        } else {
+                            Task { await console.selectProvider(choice.slug, account: account.id) }
+                        }
+                    }
+                }
+            }
+        } else {
+            let selected = choice.slug == console.provider
+            let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+            let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
+                ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
+                : nil
+            OrbitMenuAction(
+                blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
+                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : nil,
+                icon: icon,
+                disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
+                selected: !blocked && selected,
+                trailing: !blocked ? choice.labelDetail.map { .text($0) } : nil
+            ) {
+                if fixable {
+                    let engine = choice.fixEngine ?? ""
+                    if let url = console.webFixURL(engine: engine) { openURL(url) }
+                    else if let rid = console.runnerID { app.openRunnerEngine(rid, engine: engine) }
+                } else if !blocked {
+                    Task { await console.selectProvider(choice.slug) }
+                }
+            }
+        }
+    }
+    #endif
 
     /// What the chip is called aloud — web parity, the chip's `aria-label`.
     private var chipAccessibilityLabel: String {
@@ -1510,6 +1847,7 @@ struct ComposerView: View {
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
+            .truncationMode(.tail)
         #endif
     }
 
@@ -1561,61 +1899,113 @@ struct ComposerView: View {
 
     // MARK: + menu (mirrors the web composer's `+` dropdown)
 
-    private var addMenu: some View {
-        Menu {
-            Button { console.openSlash(scope: "command") } label: {
-                Label("Command", systemImage: "chevron.left.forwardslash.chevron.right")
-            }
-            .disabled(!console.hasCommands)
-            Button { console.openSlash(scope: "skill") } label: {
-                Label("Skill", systemImage: "bolt")
-            }
-            .disabled(!console.hasSkills)
-            Button { console.insertShell() } label: {
-                Label("Shell", systemImage: "terminal")
-            }
-            Divider()
-            Button {
-                #if os(iOS)
-                showPhotoPicker = true
-                #else
-                pickFiles(images: true)
-                #endif
-            } label: { Label("Image", systemImage: "photo") }
-            Button {
-                #if os(iOS)
-                showFileImporter = true
-                #else
-                pickFiles(images: false)
-                #endif
-            } label: { Label("File", systemImage: "paperclip") }
+    private var addMenuRows: [ComposerAddMenuRow] {
+        let pasteImage: Bool
+        #if os(iOS)
+        // Read from a cache: asking UIPasteboard.general.hasImages directly blocks the main thread (ClipboardImages).
+        pasteImage = ClipboardImages.shared.hasImages
+        #else
+        pasteImage = false
+        #endif
+        let runnerOnline = console.runnerOnline != false
+        return ComposerAddMenu.rows(
+            driveShown: app.drive?.shown == true,
+            pasteImageShown: pasteImage,
+            shellUnavailable: console.availability == .blocked,
+            skillsEnabled: runnerOnline && console.hasSkills,
+            commandsEnabled: runnerOnline && console.hasCommands
+        )
+    }
+
+    private func performAddMenuAction(_ kind: ComposerAddMenuRow.Kind) {
+        switch kind {
+        case .file:
             #if os(iOS)
-            // A drive file by its path (D21): offered while the server has Drive on, as the web's `drive` item.
-            if app.drive?.shown == true {
-                Button { showDrivePicker = true } label: {
-                    Label("Drive", systemImage: "folder")
-                }
-            }
-            // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
-            // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
-            // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
-            if ClipboardImages.shared.hasImages {
-                Button {
-                    if let img = UIPasteboard.general.image {
-                        Task { await attachClipboardImage(img) }
-                    }
-                } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+            showFileImporter = true
+            #else
+            pickFiles(images: false)
+            #endif
+        case .image:
+            #if os(iOS)
+            showPhotoPicker = true
+            #else
+            pickFiles(images: true)
+            #endif
+        case .drive:
+            showDrivePicker = true
+        case .pasteImage:
+            #if os(iOS)
+            if let img = UIPasteboard.general.image {
+                Task { await attachClipboardImage(img) }
             }
             #endif
+        case .shell:
+            console.insertShell()
+            requestFocus()
+        case .skill:
+            console.openSlash(scope: "skill")
+            requestFocus()
+        case .command:
+            console.openSlash(scope: "command")
+            requestFocus()
+        case .separator:
+            break
+        }
+    }
+
+    private func insertDrivePaths(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        let text = console.composerText
+        let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+        console.composerText = text + lead + paths.joined(separator: " ") + " "
+        requestFocus()
+    }
+
+    private var sessionProjectForDrivePicker: (id: String, title: String)? {
+        app.session(id: console.sessionID)?.projectMembership
+            .map { (id: $0.projectId, title: $0.projectTitle) }
+    }
+
+    private var addMenu: some View {
+        #if os(macOS)
+        OrbitMenu(side: .top, align: .leading, minWidth: 180) {
+            for row in addMenuRows {
+                if row.kind == .separator {
+                    OrbitMenuDivider()
+                } else {
+                    OrbitMenuAction(row.title, systemImage: row.systemImage, disabled: row.disabled) {
+                        performAddMenuAction(row.kind)
+                    }
+                }
+            }
+        } label: { isOpen in
+            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 10,
+                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
+        }
+        .help("Add a command, skill, shell command, or attachment")
+        .accessibilityLabel("Add attachment")
+        .popover(isPresented: $showDrivePicker, arrowEdge: .top) {
+            DrivePickerPopover(project: sessionProjectForDrivePicker,
+                               onClose: { showDrivePicker = false },
+                               onPick: insertDrivePaths)
+                .environment(app)
+        }
+        #else
+        Menu {
+            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
+                if row.kind == .separator {
+                    Divider()
+                } else {
+                    Button { performAddMenuAction(row.kind) } label: {
+                        Label(row.title, systemImage: row.systemImage)
+                    }
+                    .disabled(row.disabled)
+                }
+            }
         } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
-                #if os(macOS)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                #else
                 .foregroundStyle(.secondary)
-                #endif
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
                 // The whole square is tappable, and its explicit size is also what keeps this Menu
@@ -1623,18 +2013,16 @@ struct ComposerView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
-        #if os(macOS)
-        .macPlainMenu()
-        #else
+        // Keep the web composer's exact top-to-bottom order (File, Image, Drive, divider, Shell, Skill, Command)
+        // so Command stays nearest `+` without reversing the attachment group.
+        .menuOrder(.fixed)
         .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
-        #endif
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
         .help("Add a command, skill, shell command, or attachment")
-        #if os(iOS)
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
         .onChange(of: pickedPhotos) { _, items in
@@ -1647,13 +2035,8 @@ struct ComposerView: View {
         }
         // The picked files go into the draft as their paths on the agent's mount; nothing is uploaded again.
         .sheet(isPresented: $showDrivePicker) {
-            DrivePickerSheet(project: app.session(id: console.sessionID)?.projectMembership
-                                    .map { (id: $0.projectId, title: $0.projectTitle) }) { paths in
-                let text = console.composerText
-                let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
-                console.composerText = text + lead + paths.joined(separator: " ") + " "
-            }
-            .environment(app)
+            DrivePickerSheet(project: sessionProjectForDrivePicker, pick: insertDrivePaths)
+                .environment(app)
         }
         #endif
     }
@@ -1700,6 +2083,33 @@ struct ComposerView: View {
         if listsAccounts {
             engineAccountItems(choice.slug, here: here, elsewhere: elsewhere)
         } else {
+            #if os(macOS)
+            if blocked {
+                let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+                let title = "\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)"
+                Button {
+                    // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
+                    // that would make it one, so go to that engine's page on the runner rather than doing
+                    // nothing.
+                    if fixable {
+                        let engine = choice.fixEngine ?? ""
+                        if let url = console.webFixURL(engine: engine) { openURL(url) }
+                        else if let rid = console.runnerID { app.openRunnerEngine(rid, engine: engine) }
+                    }
+                } label: {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(!fixable || (console.cursorMoveBlocked && choice.slug != console.provider))
+            } else {
+                // Native Toggle so NSMenuItem keeps both its checkmark state and its brand icon image.
+                let title = [choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+                Toggle(isOn: Binding(get: { choice.slug == console.provider },
+                                     set: { if $0 { Task { await console.selectProvider(choice.slug) } } })) {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(console.cursorMoveBlocked && choice.slug != console.provider)
+            }
+            #else
             Button {
                 // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
                 // that would make it one, so go to that engine's page on the runner rather than doing
@@ -1715,11 +2125,30 @@ struct ComposerView: View {
                 providerRowLabel(choice, blocked: blocked, fixable: fixable)
             }
             .disabled((blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider))
+            #endif
         }
     }
 
-    /// A credential's row: its own name — an engine's sign-in by the engine where it says why it can't
-    /// run — and, under it on iOS, how it signs in (`labelDetail`) and "Current" on the one in use.
+    #if os(macOS)
+    /// A Provider submenu row on macOS: pools and keys carry their 16pt vendor tile (web parity with
+    /// `BrandMark`), while an engine's own sign-in carries text alone.
+    @ViewBuilder
+    private func macProviderRowLabel(_ choice: ProviderChoice, title: String, forceMark: Bool = false) -> some View {
+        if forceMark || choice.kind == .pool || choice.kind == .key {
+            Label {
+                Text(title).lineLimit(1)
+            } icon: {
+                ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)
+            }
+        } else {
+            Text(title).lineLimit(1)
+        }
+    }
+    #endif
+
+    #if os(iOS)
+    /// A credential's row on iOS: its own name — an engine's sign-in by the engine where it says why it
+    /// can't run — and underneath, how it signs in (`labelDetail`) and "Current" on the one in use.
     @ViewBuilder
     private func providerRowLabel(_ choice: ProviderChoice, blocked: Bool, fixable: Bool) -> some View {
         let selected = choice.slug == console.provider
@@ -1730,14 +2159,10 @@ struct ComposerView: View {
             menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
                           selected: false)
         } else {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
-            #else
-            menuItemLabel([choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: selected)
-            #endif
         }
     }
+    #endif
 
     /// The session's own provider when its engine's menu no longer lists it — a key turned off or
     /// deleted, the legacy built-in `dsh` — under its own heading, saying what became of it: a
@@ -1746,17 +2171,28 @@ struct ComposerView: View {
     @ViewBuilder
     private func sessionKeyItem(_ choice: ProviderChoice) -> some View {
         let gone = console.keyGone
+        #if os(macOS)
+        let title = [choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+        if gone == nil {
+            Toggle(isOn: .constant(true)) {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+        } else {
+            Button {
+                if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
+            } label: {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+            .disabled(gone == .deleted)
+        }
+        #else
         Button {
             if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
         } label: {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: gone?.rowStatus ?? choice.labelDetail, selected: gone == nil)
-            #else
-            menuItemLabel([choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: gone == nil)
-            #endif
         }
         .disabled(gone == .deleted)
+        #endif
     }
 
     /// An engine's accounts in the Provider submenu: on the engine the session is on, the ones it moves
@@ -2164,17 +2600,23 @@ struct ComposerAttachmentsView: View {
     /// Chips drawn first in the row, the composer's own files after them (`ComposerView.leadingAttachments`).
     var leading: AnyView? = nil
     @Namespace private var previewNS
-    /// Tapped staged image → full-screen pager (iOS). Unused on macOS, where chips aren't tappable.
+    /// Clicked/tapped staged image → image viewer (full-screen pager on iOS, dark preview sheet on macOS).
     @State private var previewTarget: ImagePreviewTarget?
 
-    /// The staged images, in chip order, at the best resolution on hand: the full-size bytes the
-    /// finished upload seeded into the shared store, else the downsampled thumbnail. Non-image
-    /// attachments drop out, so a position here counts image chips alone.
+    /// The staged images, in chip order, at the best resolution on hand: the full-size bytes from
+    /// the in-flight upload or the shared attachment store, falling back to a store fetch if evicted
+    /// or the downsampled thumbnail otherwise. Non-image attachments drop out, so a position here
+    /// counts image chips alone.
     private var previewImages: [PreviewImage] {
         console.pendingAttachments.compactMap { att in
             guard let data = att.previewImageData, let thumb = PlatformImage(data: data) else { return nil }
-            let full = att.remoteID.flatMap { console.attachments.image(for: $0) }
-            return PreviewImage.inline(id: att.id, image: full ?? thumb)
+            if let full = console.stagedPreviewImage(for: att) {
+                return PreviewImage.inline(id: att.id, image: full, title: att.filename)
+            }
+            if let remoteID = att.remoteID {
+                return PreviewImage.attachment(id: att.id, attachmentID: remoteID, title: att.filename)
+            }
+            return PreviewImage.inline(id: att.id, image: thumb, title: att.filename)
         }
     }
 
@@ -2190,58 +2632,22 @@ struct ComposerAttachmentsView: View {
             // row owns no gap beneath it.
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            // The staged images are one group: tapping any of them opens a pager over all of them,
-            // the same way this turn's attachments will page together once the message lands.
-            .imagePreview($previewTarget, images: previews, ns: previewNS)
+            // The staged images are one group: clicking/tapping any of them opens a viewer over all
+            // of them, the same way this turn's attachments will page together once the message lands.
+            .imagePreview($previewTarget, images: previews, ns: previewNS, store: console.attachments)
         }
     }
 
     @ViewBuilder
     private func attachmentChip(_ att: PendingAttachment, previews: [PreviewImage]) -> some View {
         if let data = att.previewImageData, let image = PlatformImage(data: data) {
-            // Inline image: a 48×48 thumbnail with a corner remove button (web's .composer-attach).
-            Image(platformImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
-                // While the background upload runs, dim the thumbnail and show a spinner (web
-                // parity: the `composer-attach-spin` badge). It clears the instant the id lands.
-                .overlay {
-                    if att.isUploading {
-                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
-                        ProgressView().controlSize(.small).tint(.white)
-                    }
-                }
-                // iOS: tap the staged thumbnail to open the full-screen viewer before sending
-                // (the tiny 48² chip is hard to read otherwise), expanding out of the chip like every
-                // other console image. The remove button is overlaid *after* this, so it stays on top
-                // and its taps aren't captured by the preview.
-                .imageTap(tapAction(att, in: previews), sourceID: att.id, ns: previewNS)
-                .overlay(alignment: .topTrailing) {
-                    Button { console.removeAttachment(att) } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(removeGlyphFont)
-                            .foregroundStyle(.white, .black.opacity(0.55))
-                            #if os(iOS)
-                            // A .plain button's hit area is only its glyph, so the 11pt caption2 ✕ gave
-                            // a ~13pt target — under a third of HIG's 44pt and the composer's hardest
-                            // control to tap. Enlarge the *touchable* area to 30pt (glyph stays a small
-                            // corner badge) and nudge it up/right so that area reaches into empty space
-                            // past the 48pt thumb instead of blanketing the image — a full 44pt box would
-                            // cover it and steal its tap-to-preview. macOS (pointer) keeps the tight badge.
-                            .frame(width: 30, height: 30)
-                            .contentShape(Rectangle())
-                            .offset(x: 7, y: -7)
-                            #endif
-                    }
-                    .buttonStyle(.plain)
-                    #if os(macOS)
-                    .padding(2)
-                    #endif
-                    .help("Remove image")
-                }
+            ComposerImageChip(
+                att: att,
+                image: image,
+                previewNS: previewNS,
+                onPreview: tapAction(att, in: previews),
+                onRemove: { console.removeAttachment(att) }
+            )
         } else {
             // Other file: a name + size chip (web's .composer-file). The leading icon spins while
             // the upload is in flight, then settles to a paperclip (web parity).
@@ -2276,6 +2682,84 @@ struct ComposerAttachmentsView: View {
 
     private func byteString(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+/// One staged inline image chip in the composer: a 48×48 thumbnail with upload spinner, hover
+/// preview affordance on macOS (web parity: `.composer-attach-eye`), click/tap-to-preview, and a
+/// corner remove button. Isolated so pointer hover only re-evaluates this chip.
+private struct ComposerImageChip: View {
+    let att: PendingAttachment
+    let image: PlatformImage
+    let previewNS: Namespace.ID
+    let onPreview: () -> Void
+    let onRemove: () -> Void
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
+
+    var body: some View {
+        Image(platformImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+            // While the background upload runs, dim the thumbnail and show a spinner (web
+            // parity: the `composer-attach-spin` badge). It clears the instant the id lands.
+            .overlay {
+                if att.isUploading {
+                    RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    #if os(macOS)
+                    if hovering {
+                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.30))
+                        Image(systemName: "eye")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    #endif
+                }
+            }
+            // Click/tap the staged thumbnail to open the viewer before sending (the tiny 48² chip
+            // is hard to read otherwise). The remove button is overlaid *after* this, so it stays
+            // on top and its clicks aren't captured by the preview.
+            .imageTap({
+                #if os(macOS)
+                hovering = false
+                #endif
+                onPreview()
+            }, sourceID: att.id, ns: previewNS)
+            #if os(macOS)
+            .onHover { hovering = $0 }
+            .help("Preview image")
+            #endif
+            .accessibilityLabel("Preview \(att.filename)")
+            .accessibilityAddTraits(.isButton)
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(removeGlyphFont)
+                        .foregroundStyle(.white, .black.opacity(0.55))
+                        #if os(iOS)
+                        // A .plain button's hit area is only its glyph, so the 11pt caption2 ✕ gave
+                        // a ~13pt target — under a third of HIG's 44pt and the composer's hardest
+                        // control to tap. Enlarge the *touchable* area to 30pt (glyph stays a small
+                        // corner badge) and nudge it up/right so that area reaches into empty space
+                        // past the 48pt thumb instead of blanketing the image — a full 44pt box would
+                        // cover it and steal its tap-to-preview. macOS (pointer) keeps the tight badge.
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .offset(x: 7, y: -7)
+                        #endif
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .padding(2)
+                #endif
+                .help("Remove image")
+            }
     }
 }
 
@@ -2719,6 +3203,12 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                           dismiss: { isPresented = false }, startNewCoordinator: startNewCoordinator)
     }
 
+    private var readingEmphasized: Bool { unavailable == nil && known && sized && pct >= 75 }
+    private var readingTint: Color {
+        guard readingEmphasized else { return .secondary }
+        return pct >= 90 ? .red : .orange
+    }
+
     private var detail: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -2726,6 +3216,8 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                 Spacer()
                 Text(reading)
                     .monospacedDigit()
+                    .fontWeight(readingEmphasized ? .semibold : .regular)
+                    .foregroundStyle(readingEmphasized ? readingTint : Color.primary)
             }
             if sized && unavailable == nil { UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4) }
             Text(detailCaption).font(.caption).foregroundStyle(.secondary)
@@ -2790,7 +3282,9 @@ private struct ContextWindowDetailPresentation: ViewModifier {
             // board composer-usage-tap puts the plan usage group between them.
             content.sheet(isPresented: $isPresented) {
                 ContextActionsSheet(reading: reading, pct: pct,
-                                    showsBar: sized && unavailable == nil, caption: detailCaption,
+                                    showsBar: sized && unavailable == nil,
+                                    emphasized: readingEmphasized,
+                                    caption: detailCaption,
                                     modelLine: modelLine, actions: actions, plan: plan,
                                     dismiss: { isPresented = false },
                                     startNewCoordinator: startNewCoordinator)
@@ -2865,7 +3359,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Plan usage").font(.headline)
                 if let account { PlanUsageAccountRow(account: account, compact: true) }
-                PlanUsageDetailRows(rows: usage.currentRows(), compact: true)
+                PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
             }
             .padding(14)
             .frame(width: 260)
@@ -2880,7 +3374,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Plan usage").font(.headline)
                     if let account { PlanUsageAccountRow(account: account) }
-                    PlanUsageDetailRows(rows: usage.currentRows())
+                    PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider)
                     if let resetConsole, resetConsole.codexResetCardVisible {
                         CodexResetCreditCard(console: resetConsole)
                     }
@@ -2898,9 +3392,9 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                     }
                     .padding(.bottom, 16)
                     if let account {
-                        PlanUsageAccountRow(account: account).padding(.bottom, 18)
+                        PlanUsageAccountRow(account: account).padding(.bottom, 14)
                     }
-                    PlanUsageDetailRows(rows: usage.currentRows())
+                    PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider)
                     if let resetConsole, resetConsole.codexResetCardVisible {
                         CodexResetCreditCard(console: resetConsole)
                             .padding(.top, 18)
@@ -2945,32 +3439,46 @@ private struct PlanUsageAccountRow: View {
     }
 }
 
-/// The per-window rows shared by the popovers and the compact iOS sheet. `compact` shrinks the type
-/// and bar for the tighter macOS popover; the touch clients use the roomier sizing.
+/// The per-window rows shared by the popovers and the compact iOS sheet (Option B, board
+/// docs/mocks/android-usage-sheet). `compact` shrinks the type and bar for the tighter macOS
+/// popover; the touch clients use the roomier sizing.
 private struct PlanUsageDetailRows: View {
     let rows: [PlanUsageRow]
+    var provider: String? = nil
     var compact: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 12 : 18) {
-            ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    if let groupLabel = row.groupLabel {
-                        Text(groupLabel).foregroundStyle(.secondary)
+        let groups = PlanUsageDisplayGroup.group(rows, provider: provider)
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
+                if groupIndex > 0 { Divider() }
+                VStack(alignment: .leading, spacing: compact ? 10 : 12) {
+                    if let header = group.header {
+                        Text(header)
+                            .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+                    }
+                    ForEach(group.rows) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(row.label).fontWeight(.medium)
+                                Spacer()
+                                Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                                    .monospacedDigit()
+                                    .fontWeight(row.spent || row.nearLimit ? .semibold : .regular)
+                                    .foregroundStyle(row.spent ? Color.red : row.nearLimit ? Color.orange : Color.secondary)
+                            }
                             .font(compact ? .caption : .subheadline)
-                    }
-                    HStack {
-                        Text(row.label)
-                        Spacer()
-                        Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")").foregroundStyle(.secondary)
-                    }
-                    .font(compact ? .caption : .subheadline)
-                    UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
-                        .frame(height: compact ? 5 : 8)
-                    if let reset = row.window.resetsAt.flatMap(formatReset) {
-                        Text("Resets \(reset)")
-                            .font(compact ? .caption2 : .caption)
-                            .foregroundStyle(.tertiary)
+                            UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
+                                .frame(height: compact ? 5 : 8)
+                            // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
+                            if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
+                                Text(verbatim: reset)
+                                    .font(compact ? .caption2 : .caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
                     }
                 }
             }
@@ -3033,27 +3541,10 @@ private struct UsageRing: View {
     }
 }
 
-/// Best-effort format of an ISO-8601 reset timestamp → "Jun 26, 10:00 AM"; raw string on failure.
-private func formatReset(_ iso: String) -> String? {
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var date = parser.date(from: iso)
-    if date == nil {   // some payloads omit fractional seconds
-        parser.formatOptions = [.withInternetDateTime]
-        date = parser.date(from: iso)
-    }
-    guard let date else { return iso }
-    let out = DateFormatter()
-    out.dateFormat = "MMM d, h:mm a"
-    return out.string(from: date)
-}
-
+#if !os(macOS)
 // The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA
-// against the smaller, secondary `+`. macOS keeps the tighter `.title2` — the desktop bar stays compact.
-#if os(iOS)
+// against the smaller, secondary `+`. On macOS both states draw the web's 32pt disc directly.
 private let sendGlyphFont: Font = .title
-#else
-private let sendGlyphFont: Font = .title2
 #endif
 
 // The `+` add-menu glyph. On iOS it's bumped up from the 15pt row-scale `.orbitGlyph` to `.title3`
@@ -3137,6 +3628,7 @@ private struct ContextActionsSheet: View {
     let reading: String
     let pct: Int
     let showsBar: Bool
+    let emphasized: Bool
     let caption: String
     let modelLine: String?
     let actions: ContextActions
@@ -3168,7 +3660,7 @@ private struct ContextActionsSheet: View {
                     switch group {
                     case .reading:
                         ContextReadingSection(reading: reading, pct: pct, showsBar: showsBar,
-                                              caption: caption, modelLine: modelLine)
+                                              emphasized: emphasized, caption: caption, modelLine: modelLine)
                     case .plan:
                         PlanUsageSection(plan: plan)
                     case .actions:
@@ -3207,9 +3699,9 @@ private struct PlanUsageSection: View {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .windows:
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         plan?.account.map { PlanUsageAccountRow(account: $0) }
-                        PlanUsageDetailRows(rows: plan?.usage.currentRows() ?? [])
+                        PlanUsageDetailRows(rows: plan?.usage.currentRows() ?? [], provider: plan?.usage.provider)
                     }
                     .padding(.vertical, 6)
                 case .resetCard:
@@ -3220,22 +3712,22 @@ private struct PlanUsageSection: View {
     }
 }
 
-/// The reading group: the context window, the bar while a size is known, the caption, the model.
+/// The reading group (Option B, board docs/mocks/android-usage-sheet): a compact card holding the
+/// context window title, value, bar (when sized) and token caption, plus a Model row when the
+/// runtime named one (Cursor CLI). Keeps a flat row array with no `if` inside `ForEach`
+/// (`ListRowShapeTests`).
 private struct ContextReadingSection: View {
     let reading: String
     let pct: Int
     let showsBar: Bool
+    let emphasized: Bool
     let caption: String
     let modelLine: String?
 
-    /// The rows this snapshot draws, in order: the bar only while a size is known, the model line
-    /// only when the runtime named one.
-    private enum Row: Hashable { case reading, bar, caption, model(String) }
+    private enum Row: Hashable { case reading, model(String) }
 
     private var rows: [Row] {
         var rows: [Row] = [.reading]
-        if showsBar { rows.append(.bar) }
-        rows.append(.caption)
         if let modelLine { rows.append(.model(modelLine)) }
         return rows
     }
@@ -3245,15 +3737,8 @@ private struct ContextReadingSection: View {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .reading:
-                    HStack {
-                        Text("Context window")
-                        Spacer()
-                        Text(reading).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                case .bar:
-                    UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4)
-                case .caption:
-                    Text(caption).foregroundStyle(.secondary)
+                    ContextReadingCard(reading: reading, pct: pct, showsBar: showsBar,
+                                       emphasized: emphasized, caption: caption)
                 case .model(let line):
                     HStack {
                         Text("Model")
@@ -3263,6 +3748,37 @@ private struct ContextReadingSection: View {
                 }
             }
         }
+    }
+}
+
+private struct ContextReadingCard: View {
+    let reading: String
+    let pct: Int
+    let showsBar: Bool
+    let emphasized: Bool
+    let caption: String
+
+    private var readingColor: Color {
+        guard emphasized else { return .secondary }
+        return pct >= 90 ? .red : .orange
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Context window")
+                Spacer()
+                Text(reading)
+                    .monospacedDigit()
+                    .fontWeight(emphasized ? .semibold : .regular)
+                    .foregroundStyle(readingColor)
+            }
+            if showsBar {
+                UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4)
+            }
+            Text(caption).font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -3361,9 +3877,10 @@ extension View {
     /// macOS: a menu whose label is drawn as the SwiftUI view it is, in its own colours and weights, rather than as
     /// AppKit's borderless pop-up title, which tinted the composer's `+` and permission mode in the accent colour while
     /// the web draws them in its greys (board docs/mocks/macos-web-alignment, session row "Composer"). No-op on iOS.
-    @ViewBuilder func macPlainMenu() -> some View {
+    @ViewBuilder func macPlainMenu(truncates: Bool = false) -> some View {
         #if os(macOS)
-        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .fixedSize(horizontal: !truncates, vertical: true)
         #else
         self
         #endif

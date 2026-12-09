@@ -14,8 +14,9 @@ import {
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
-import { mainBranchOf } from './project-criterion-landing';
+import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import {
@@ -132,6 +133,12 @@ import {
  * `CROSSING_REQUEST` is a PENDING FILE_TASK crossing (new work filed into another project), counted
  * on the target project's coordinator conversation, where its decision card is drawn. It has no row
  * word of its own: the row keeps "Waiting for approval".
+ *
+ * `SCHEDULE_CARD` is a PENDING schedule change request a conversation raised (`schedule_create`, or a
+ * `schedule_update` outside the envelope): the "Create scheduled task?" or envelope card, drawn in that
+ * conversation, which writes nothing until the owner presses it. Counted on the asking session, one per
+ * card. A scheduled run's own request is left out: it is already a `SCHEDULE_WIDEN` owner request in
+ * Waiting on you, and counting it here would light the same card twice. No row word of its own either.
  */
 export type OwnerDecisionKind =
   | 'PROJECT_DECISION'
@@ -143,7 +150,8 @@ export type OwnerDecisionKind =
   | 'RECORD_AS_DONE'
   | 'OWNER_REQUEST'
   | 'MOVE_REQUEST'
-  | 'CROSSING_REQUEST';
+  | 'CROSSING_REQUEST'
+  | 'SCHEDULE_CARD';
 
 export interface OwnerDecisionSignal {
   /** The conversation to open: the project's bound coordinator, or the waiting task's own session.
@@ -189,6 +197,7 @@ export async function readOwnerDecisionSignals(
     ...(await readOwnerRequestSignals(tx, ownerId, sessionIds)),
     ...(await readMoveRequestSignals(tx, ownerId, sessionIds)),
     ...(await readCrossingRequestSignals(tx, ownerId, sessionIds)),
+    ...(await readScheduleCardSignals(tx, ownerId, sessionIds)),
     ...confirmations.map((waiting) => ({
       sessionId: waiting.sessionId,
       projectId: waiting.projectId,
@@ -393,20 +402,19 @@ async function readDispatchedEvidenceSignals(
  * the items still owed (`openItemOwed`): one about a candidate or a task that has moved on waits on
  * nobody, whether or not anything has closed it yet.
  *
- * THE CONVERSATION, NOT THE SWITCH. `coordinatorEnabled` is deliberately NOT part of this
- * predicate, and it used to be. That column is the authority: whether the coordinator may ACT —
- * `deliver()` reads it to decide whether an item can be handed to the conversation at all, and
- * hands it to the owner when it cannot; the four wake producers read it the same way. Where the
+ * THE CONVERSATION, NOT THE SWITCH. The project's Automatic switch was deliberately NOT part of
+ * this predicate, and it used to be. That switch was the authority: whether the coordinator might
+ * ACT — `deliver()` read it to decide whether an item could be handed to the conversation at all,
+ * and handed it to the owner when it could not; the wake producers read it the same way. Where the
  * CARD is drawn is a different fact, and it is the binding: the client's read is
  * `session.projectId` (`sessions.service.ts`, from `Project.coordinatorSessionId`) and it never
- * looks at the switch, so a project whose coordinator is switched off still draws its owner items
+ * looked at the switch, so a project whose coordinator was switched off still drew its owner items
  * in that conversation. Gating the count on the switch therefore broke the very rule this file
  * works under — the badge and the card disagreeing — and it broke it in the worst direction: a
  * dark row over a conversation that does hold an unanswered card, on a project where nothing else
  * will ever pick the item up (the account owner's report, 2026-09-22: a project confirmed but
  * never started, three escalations drawn in its coordinator conversation, nothing pointing at
- * them). The switch still decides everything it decided before; it just no longer decides where
- * the badge points.
+ * them). Since every project is Automatic there is no switch to read at all.
  */
 async function readOwnerItemSignals(
   tx: Prisma.TransactionClient,
@@ -432,6 +440,7 @@ async function readOwnerItemSignals(
       assignee: true,
       assigneeReason: true,
       title: true,
+      payload: true,
       waitingSince: true,
       projectId: true,
       project: {
@@ -457,6 +466,7 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
+    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -467,9 +477,74 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
+      ...(dms ? {
+        coordinatorHealthReason: dms.reason,
+        coordinatorHealthDetail: dms.detail,
+      } : {}),
     });
     bySession.set(sessionId, signal);
   }
+
+  // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
+  // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session.
+  const awaitingCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          ownerId,
+          state: 'AWAITING_OWNER',
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          projectId: true,
+          upstreamRef: true,
+          sourceTaskIds: true,
+          gateVerdict: true,
+          createdAt: true,
+        },
+      })
+    : [];
+  if (awaitingCandidates.length > 0) {
+    const candidateProjectIds = [...new Set(awaitingCandidates.map((c) => c.projectId))];
+    const candidateProjects = await tx.project.findMany({
+      where: {
+        id: { in: candidateProjectIds },
+        ownerId,
+        coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+        coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
+      },
+      select: { id: true, title: true, coordinatorSessionId: true },
+    });
+    const projectById = new Map(candidateProjects.map((p) => [p.id, p]));
+    for (const candidate of awaitingCandidates) {
+      const project = projectById.get(candidate.projectId);
+      const sessionId = project?.coordinatorSessionId;
+      if (!project || !sessionId) continue;
+      const targetBranch = branchName(candidate.upstreamRef);
+      const taskCount = candidate.sourceTaskIds.length;
+      const title = candidate.gateVerdict === 'NEEDS_OWNER'
+        ? `Policy Gate flagged landing into ${targetBranch} for owner review`
+        : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
+      const signal = bySession.get(sessionId) ?? {
+        sessionId,
+        projectId: candidate.projectId,
+        count: 0,
+        kind: 'OWNER_ITEM' as const,
+        items: [],
+      };
+      signal.count += 1;
+      signal.items?.push({
+        itemId: candidate.id,
+        kind: 'PROMOTION_APPROVAL',
+        title,
+        since: candidate.createdAt,
+        need: ownerItemNeed('PROMOTION_APPROVAL'),
+        mainBranch: targetBranch,
+      });
+      bySession.set(sessionId, signal);
+    }
+  }
+
   return [...bySession.values()];
 }
 
@@ -489,9 +564,9 @@ export async function readOwnerItemSessionIds(
 }
 
 /**
- * The conversations an open owner request or a waiting task move is counted on, for
- * `PushService.needsYouSessions`: like the four owner items, a question only the owner can answer,
- * drawn as a card in that conversation, and the same reads the rows are given.
+ * The conversations an open owner request, a waiting task move or a waiting schedule card is counted
+ * on, for `PushService.needsYouSessions`: like the four owner items, a question only the owner can
+ * answer, drawn as a card in that conversation, and the same reads the rows are given.
  */
 export async function readOwnerRequestSessionIds(
   tx: Prisma.TransactionClient,
@@ -500,6 +575,7 @@ export async function readOwnerRequestSessionIds(
   const signals = [
     ...(await readOwnerRequestSignals(tx, ownerId, undefined)),
     ...(await readMoveRequestSignals(tx, ownerId, undefined)),
+    ...(await readScheduleCardSignals(tx, ownerId, undefined)),
   ];
   return [...new Set(signals.map((signal) => signal.sessionId))];
 }
@@ -568,6 +644,42 @@ async function readOwnerRequestSignals(
     bySession.set(row.askedBySessionId, signal);
   }
   return [...bySession.values()];
+}
+
+/**
+ * The schedule cards a conversation raised and the owner has not pressed: PENDING change requests asked
+ * by a session (not by a scheduled run, whose request is its `SCHEDULE_WIDEN` owner request), on the
+ * session that asked, which is where `GET /sessions/:id/schedule-cards` draws them. Open conversations
+ * only. A card is closed by its press (ALLOWED or DECLINED) or SUPERSEDED by a newer one or by the
+ * schedule ending, so PENDING is the whole question.
+ */
+async function readScheduleCardSignals(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  sessionIds: readonly string[] | undefined,
+): Promise<OwnerDecisionSignal[]> {
+  const rows = await tx.scheduleChangeRequest.findMany({
+    where: {
+      ownerId,
+      state: 'PENDING',
+      askedBy: { not: 'RUN' },
+      askedBySessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+    },
+    select: { askedBySessionId: true },
+  });
+  if (rows.length === 0) return [];
+  const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId!), sessionIds);
+  const bySession = new Map<string, number>();
+  for (const row of rows) {
+    if (!open.has(row.askedBySessionId!)) continue;
+    bySession.set(row.askedBySessionId!, (bySession.get(row.askedBySessionId!) ?? 0) + 1);
+  }
+  return [...bySession].map(([sessionId, count]) => ({
+    sessionId,
+    projectId: null,
+    count,
+    kind: 'SCHEDULE_CARD' as const,
+  }));
 }
 
 /**
@@ -762,7 +874,8 @@ export type { SessionWaitingKind };
  *   * `MOVE_REQUEST` — everything counted is waiting task moves: "Approve task move" /
  *     "Approve N task moves" (`taskMovesRowWord`).
  *   * `CROSSING_REQUEST` (new work filed into this conversation's project, waiting on its decision
- *     card) has no word of its own: alone it is null, and the row says "Waiting for approval".
+ *     card) and `SCHEDULE_CARD` (a schedule card this conversation raised) have no word of their own:
+ *     alone they are null, and the row says "Waiting for approval".
  *
  * Null otherwise — a blocked tool call on the same row, which holds a turn open and is the more
  * urgent thing to say; a kind with no words of its own (`PROJECT_DECISION` really is a proposal

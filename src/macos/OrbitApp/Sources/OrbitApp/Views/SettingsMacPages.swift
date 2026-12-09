@@ -466,20 +466,29 @@ struct SettingsMacSharedLinksPage: View {
                     .buttonStyle(MacWebButtonStyle(small: true))
             }
             if SharedLinksList.canTurnOff(link) {
-                Menu {
+                OrbitMenu(align: .trailing, minWidth: 190) {
                     if link.state == .active, let base = model.baseURL {
-                        Button("Copy link") { copy(SharedLinksList.publicURL(link, base: base)) }
-                        if opens { Button(SharedLinksList.settings) { sharing = link } }
-                        Divider()
+                        OrbitMenuSection {
+                            OrbitMenuAction("Copy link", systemImage: "link") {
+                                copy(SharedLinksList.publicURL(link, base: base))
+                            }
+                            if opens {
+                                OrbitMenuAction(SharedLinksList.settings, systemImage: "gearshape") {
+                                    sharing = link
+                                }
+                            }
+                        }
                     }
-                    Button(SharedLinksList.turnOffMenu, role: .destructive) { pendingTurnOff = link }
-                } label: {
-                    Image(systemName: "ellipsis")
+                    OrbitMenuSection {
+                        OrbitMenuAction(SharedLinksList.turnOffMenu, systemImage: "link.badge.plus", role: .destructive) {
+                            pendingTurnOff = link
+                        }
+                    }
+                } label: { isOpen in
+                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8,
+                                       foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityLabel(SharedLinksList.moreLabel(link))
             }
             Image(systemName: "chevron.right")

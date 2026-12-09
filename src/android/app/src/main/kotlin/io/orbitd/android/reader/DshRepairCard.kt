@@ -7,13 +7,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.management.rememberResumed
+import io.orbitd.android.text.openInBrowser
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun DshRepairCard(repair: DshRuntime.Repair, console: SessionConsole) {
     val tint = LocalOrbitColors.current.needsYou
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val composer by console.composer.state.collectAsState()
     // Read again on arrival and on coming back to the app — from the web, where the key may just have been updated — and, for a key
@@ -53,7 +54,8 @@ internal fun DshRepairCard(repair: DshRuntime.Repair, console: SessionConsole) {
         console.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (repair.isKeyProblem) {
-                Button(onClick = { scope.launch { runCatching { uri.openUri(console.dshKeyUrl()) } } }) { Text("Update the API key") }
+                // The browser outright: `/infrastructure` is a page this app opens, and the key is updated on the web.
+                Button(onClick = { scope.launch { runCatching { openInBrowser(context, console.dshKeyUrl()) } } }) { Text("Update the API key") }
                 if (console.retryText.isNotEmpty()) OutlinedButton(onClick = console::retryLastMessage,
                     enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null) {
                     Text("Retry — re-send my last message")

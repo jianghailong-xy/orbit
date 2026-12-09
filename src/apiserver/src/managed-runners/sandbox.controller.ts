@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
@@ -21,7 +22,20 @@ import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
-import { SandboxControl, SandboxCreateDto, SandboxExtendDto, SandboxSeedEndDto, SandboxWakeDto, type SandboxCaller, type SandboxView } from './sandbox-control';
+import {
+  SandboxControl,
+  SandboxCreateDto,
+  SandboxExtendDto,
+  SandboxSeedEndDto,
+  SandboxWakeDto,
+  type AccountSandboxPage,
+  type AccountSandboxView,
+  type RunnerSandboxPage,
+  type SandboxCaller,
+  type SandboxEventView,
+  type SandboxView,
+} from './sandbox-control';
+import type { SandboxUsage } from './sandbox-usage';
 
 /**
  * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
@@ -43,9 +57,10 @@ export class SandboxesAvailableGuard implements CanActivate {
  * instance headers included (RunnerAuthGuard). `X-Orbit-Session-Id`, when present, must name a live session of the
  * account that this runner hosts; absent, the call is the owner's own terminal (S17). The rules are SandboxControl's.
  *
- *   POST   /runner/sandboxes            create: { image?, cpu?, memoryGiB?, diskGiB?, ttlMinutes?, seed? }, 202
- *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu?, memoryGiB? }, 202
- *   GET    /runner/sandboxes            list
+ *   POST   /runner/sandboxes            create: { purpose, kind?, profile?, image?, cpu?, ttlMinutes?, seed? }, 202
+ *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu? }, 202
+ *   GET    /runner/sandboxes            list (legacy unbounded array for older runners)
+ *   GET    /runner/sandboxes/page       paginated, filterable list: ?query=&state=&mine=&limit=&cursor=
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }
  *   POST   /runner/sandboxes/:id/stop   stop, 202
  *   DELETE /runner/sandboxes/:id        delete, 202
@@ -70,6 +85,19 @@ export class RunnerSandboxController {
   @Get()
   list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
     return this.control.list(this.caller(runner, session));
+  }
+
+  @Get('page')
+  listPage(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('query') query?: string,
+    @Query('state') state?: string,
+    @Query('mine') mine?: string,
+  ): Promise<RunnerSandboxPage> {
+    return this.control.listPage(this.caller(runner, session), { cursor, limit, query, state, mine });
   }
 
   @Post(':id/wake')
@@ -128,6 +156,13 @@ export class RunnerSandboxController {
  * The same routes at the owner's web login (JwtAuthGuard): the owner's own hand, so no session is named and none is
  * read. A personal access token is refused (RUNNER_CONTROL, as for every runner write) and a terminal credential 403s
  * (terminal-refused-routes.ts); another account's sandbox is 404.
+ *
+ * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
+ *
+ *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
+ *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
+ *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
+ *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
 @PatForbidden('RUNNER_CONTROL')
@@ -145,9 +180,36 @@ export class OwnerSandboxController {
     return this.control.create(this.caller(user), dto);
   }
 
+  /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
   @Get()
-  list(@CurrentUser() user: AuthUser): Promise<SandboxView[]> {
-    return this.control.list(this.caller(user));
+  list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
+    return this.control.list(this.caller(user), runsForSessionId);
+  }
+
+  @Get('account')
+  accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
+    return this.control.accountList(this.caller(user));
+  }
+
+  @Get('account/page')
+  accountPage(
+    @CurrentUser() user: AuthUser,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('scope') scope?: string,
+    @Query('month') month?: string,
+  ): Promise<AccountSandboxPage> {
+    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
+  }
+
+  @Get('usage')
+  usage(@CurrentUser() user: AuthUser): Promise<SandboxUsage> {
+    return this.control.usage(this.caller(user));
+  }
+
+  @Get(':id/history')
+  history(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxEventView[]> {
+    return this.control.history(this.caller(user), id);
   }
 
   @Post(':id/wake')

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteAttachment, fetchAttachmentObjectUrl, uploadAttachment } from '../api';
 import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
+import { ImagePreview } from './ui/ImagePreview';
 import { Popconfirm } from './ui/Popconfirm';
 
 export interface TaskInput {
@@ -24,29 +25,10 @@ const humanSize = (bytes: number): string =>
 
 /**
  * One input's thumbnail. The download route is bearer-guarded, so an `<img src>` pointed straight
- * at it would 401 — the bytes are fetched with the token and handed back as an object URL, which
- * this revokes on unmount. Same device the transcript uses for a past turn's image.
+ * at it would 401 — the parent fetches the bytes once as an object URL and shares it with the
+ * full-screen preview.
  */
-function InputThumbnail({ input }: { input: TaskInput }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!isImage(input.mimeType)) return;
-    let revoked = false;
-    let objectUrl: string | null = null;
-    fetchAttachmentObjectUrl(input.id).then((u) => {
-      // The unmount may win the race with the fetch; revoking then is what keeps a
-      // navigated-away panel from leaking one object URL per design mock it had shown.
-      if (revoked) { URL.revokeObjectURL(u); return; }
-      objectUrl = u;
-      setUrl(u);
-    }).catch(() => { /* a thumbnail that will not load is not worth a toast */ });
-    return () => {
-      revoked = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [input.id, input.mimeType]);
-
-  if (!isImage(input.mimeType)) return <FileOutlined className="tdp-input-icon" />;
+function InputThumbnail({ input, url }: { input: TaskInput; url: string | null }) {
   return url
     ? <img className="tdp-input-thumb" src={url} alt={input.fileName ?? 'attachment'} />
     : <div className="tdp-input-thumb tdp-input-thumb-empty" />;
@@ -81,6 +63,59 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
     for (const file of Array.from(files ?? [])) upload.mutate(file);
   };
 
+  const imageInputs = inputs.filter((input) => isImage(input.mimeType));
+  const imageIdsKey = imageInputs.map((input) => input.id).join('\0');
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const urlsRef = useRef<Record<string, string>>({});
+  const inflightRef = useRef<Set<string>>(new Set());
+  const activeIdsRef = useRef<Set<string>>(new Set());
+  const unmountedRef = useRef(false);
+  const [preview, setPreview] = useState<{ index: number; origin: { x: number; y: number } | null } | null>(null);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      for (const u of Object.values(urlsRef.current)) URL.revokeObjectURL(u);
+      urlsRef.current = {};
+      inflightRef.current.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const active = new Set(imageIdsKey ? imageIdsKey.split('\0') : []);
+    activeIdsRef.current = active;
+
+    let removed = false;
+    for (const [id, u] of Object.entries(urlsRef.current)) {
+      if (!active.has(id)) {
+        URL.revokeObjectURL(u);
+        delete urlsRef.current[id];
+        removed = true;
+      }
+    }
+    if (removed) setUrls({ ...urlsRef.current });
+
+    for (const id of active) {
+      if (urlsRef.current[id] || inflightRef.current.has(id)) continue;
+      inflightRef.current.add(id);
+      fetchAttachmentObjectUrl(id).then((u) => {
+        inflightRef.current.delete(id);
+        // The unmount or removal may win the race with the fetch; revoking then keeps a
+        // navigated-away panel from leaking one object URL per design mock it had shown.
+        if (unmountedRef.current || !activeIdsRef.current.has(id)) {
+          URL.revokeObjectURL(u);
+          return;
+        }
+        urlsRef.current[id] = u;
+        setUrls((prev) => ({ ...prev, [id]: u }));
+      }).catch(() => {
+        inflightRef.current.delete(id);
+        /* a thumbnail that will not load is not worth a toast */
+      });
+    }
+  }, [imageIdsKey]);
+
   return (
     <section className="tdp-section">
       <div className="tdp-section-title">Inputs ({inputs.length})</div>
@@ -91,11 +126,35 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
         <div className="tdp-input-list">
           {inputs.map((input) => (
             <div className="tdp-input" key={input.id}>
-              <InputThumbnail input={input} />
-              <div className="tdp-input-meta">
-                <div className="tdp-input-name">{input.fileName ?? input.mimeType}</div>
-                <div className="tdp-muted">{humanSize(input.sizeBytes)}</div>
-              </div>
+              {isImage(input.mimeType) ? (
+                <button
+                  type="button"
+                  className="tdp-input-preview"
+                  onClick={(e) => {
+                    const thumb = e.currentTarget.querySelector('.tdp-input-thumb');
+                    const rect = (thumb ?? e.currentTarget).getBoundingClientRect();
+                    const origin = rect.width > 0 || rect.height > 0
+                      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+                      : null;
+                    const index = imageInputs.findIndex((i) => i.id === input.id);
+                    if (index >= 0) setPreview({ index, origin });
+                  }}
+                >
+                  <InputThumbnail input={input} url={urls[input.id] ?? null} />
+                  <div className="tdp-input-meta">
+                    <div className="tdp-input-name">{input.fileName ?? input.mimeType}</div>
+                    <div className="tdp-muted">{humanSize(input.sizeBytes)}</div>
+                  </div>
+                </button>
+              ) : (
+                <>
+                  <FileOutlined className="tdp-input-icon" />
+                  <div className="tdp-input-meta">
+                    <div className="tdp-input-name">{input.fileName ?? input.mimeType}</div>
+                    <div className="tdp-muted">{humanSize(input.sizeBytes)}</div>
+                  </div>
+                </>
+              )}
               <Popconfirm
                 title="Remove this input?"
                 description="Runs already started keep their copy."
@@ -106,6 +165,20 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
             </div>
           ))}
         </div>
+      )}
+      {imageInputs.length > 0 && (
+        <ImagePreview
+          open={preview !== null}
+          onClose={() => setPreview(null)}
+          items={imageInputs.map((item) => ({
+            src: urls[item.id],
+            alt: item.fileName ?? item.mimeType,
+          }))}
+          current={preview ? Math.min(preview.index, imageInputs.length - 1) : 0}
+          onCurrentChange={(index) => setPreview((cur) => (cur ? { ...cur, index } : null))}
+          group={imageInputs.length > 1}
+          origin={preview?.origin ?? null}
+        />
       )}
       {/* The bytes go through `uploadAttachment` (multipart + bearer). Files dropped on the button
           are taken too, as the upload control here always did. */}

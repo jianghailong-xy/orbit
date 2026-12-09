@@ -87,7 +87,7 @@ export interface QueuedTurn extends TurnCards {
   deliveryReason?: string;
   // Server-side image refs (id + mime), so a reopened/reloaded queue can still render an
   // image-only follow-up turn — the local turnImages previews don't survive a reload.
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   /** When the server queued it — the receipt's own timestamp, as an accepted turn's `acceptedAt`. */
   createdAt?: string;
   /** The control plane wrote this turn itself, so nobody typed it (`ActiveSessionTurn.authoredByOrbit`). */

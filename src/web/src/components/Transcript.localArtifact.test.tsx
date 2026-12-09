@@ -37,6 +37,7 @@ const CHECKOUT_IMAGE = `/root/.orbit/worktrees/${SESSION}/docs/mocks/card-surfac
 const CHECKOUT_SOURCE = `/root/.orbit/worktrees/${SESSION}/src/web/src/components/ProjectBlockers.tsx:106`;
 const CHECKOUT_SOURCE_PATH = `/root/.orbit/worktrees/${SESSION}/src/web/src/components/ProjectBlockers.tsx`;
 const SCRATCH_FILE = `/root/.orbit/uploads/${SESSION}/drill/out.json`;
+const SCRATCH_ARCHIVE = `/root/.orbit/uploads/${SESSION}/drill/bundle.zip`;
 
 const resolve = vi.mocked(fetchSessionArtifactObjectUrl);
 const resolveAttachment = vi.mocked(fetchAttachmentObjectUrl);
@@ -127,19 +128,27 @@ describe('a path in the session’s own directories', () => {
     expect(container.querySelector('button.chat-file')).toBeNull();
   });
 
-  it('leaves anything that is not an image as the chip that downloads it', async () => {
+  it('opens a previewable non-image file in a preview chip without fetching until clicked', async () => {
     await renderReply(`[运行记录](${SCRATCH_FILE})\n`);
     expect(resolve).not.toHaveBeenCalled(); // nothing is fetched until it is clicked
     const button = container.querySelector('button.chat-file');
     expect(button).not.toBeNull();
-    expect(button?.getAttribute('aria-label')).toBe('Download out.json');
+    expect(button?.getAttribute('aria-label')).toBe('Preview out.json');
+  });
+
+  it('leaves an unpreviewable archive as the chip that downloads it', async () => {
+    await renderReply(`[归档](${SCRATCH_ARCHIVE})\n`);
+    expect(resolve).not.toHaveBeenCalled();
+    const button = container.querySelector('button.chat-file');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('Download bundle.zip');
   });
 
   it('removes a source line suffix before requesting a local file', async () => {
     resolve.mockResolvedValue('blob:mock-file');
     await renderReply(`[Automatic blocker 通知](${CHECKOUT_SOURCE})\n`);
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
-    expect(button?.getAttribute('aria-label')).toBe('Download ProjectBlockers.tsx');
+    expect(button?.getAttribute('aria-label')).toBe('Preview ProjectBlockers.tsx');
 
     await act(async () => {
       button?.click();
@@ -158,7 +167,7 @@ describe('a path in the session’s own directories', () => {
 
   it('shows a retry state when a file download fails instead of swallowing the click', async () => {
     resolve.mockRejectedValue(new Error('artifact not found'));
-    await renderReply(`[migration.sql](${SCRATCH_FILE})\n`);
+    await renderReply(`[bundle.zip](${SCRATCH_ARCHIVE})\n`);
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(button?.dataset.downloadState).toBe('idle');
 
@@ -170,12 +179,12 @@ describe('a path in the session’s own directories', () => {
     const failed = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(failed?.dataset.downloadState).toBe('error');
     expect(failed?.classList.contains('is-error')).toBe(true);
-    expect(failed?.getAttribute('aria-label')).toBe('Retry download out.json');
+    expect(failed?.getAttribute('aria-label')).toBe('Retry download bundle.zip');
   });
 
   it('shows the same retry state for a sent attachment', async () => {
     resolveAttachment.mockRejectedValue(new Error('attachment not found'));
-    await renderReply('[migration.sql](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "migration.sql")\n');
+    await renderReply('[bundle.zip](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "bundle.zip")\n');
     const button = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(button?.dataset.downloadState).toBe('idle');
 
@@ -282,12 +291,12 @@ describe('an HTML file', () => {
  * downloads it. What cannot be a checkout file stays the link it was.
  */
 describe('a file named relative to the checkout', () => {
-  it('becomes the chip that downloads it', async () => {
+  it('becomes a preview chip for previewable files', async () => {
     resolve.mockResolvedValue('blob:notes');
     await renderReply('Notes are in [the README](docs/mocks/task-link-card/README.md).\n');
     expect(container.querySelector('a')).toBeNull();
     const chip = container.querySelector<HTMLButtonElement>('button.chat-file');
-    expect(chip?.getAttribute('aria-label')).toBe('Download README.md');
+    expect(chip?.getAttribute('aria-label')).toBe('Preview README.md');
     expect(chip?.textContent).toBe('the README');
     await act(async () => {
       chip?.click();

@@ -177,12 +177,24 @@ extension Color {
     /// built-in light/dark `Color`, so this bridges through the platform colour's dynamic provider.
     init(light: Color, dark: Color) {
         #if os(macOS)
+        // Convert SwiftUI Colors once at init time and switch on `appearance.name` directly; calling
+        // `NSColor(dark)` / `bestMatch(from: [.aqua, .darkAqua])` inside the provider ran hundreds of
+        // times per render pass and dominated dynamic color resolution on macOS.
+        let lightColor = NSColor(light)
+        let darkColor = NSColor(dark)
         self.init(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(dark) : NSColor(light)
+            switch appearance.name {
+            case .darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark:
+                return darkColor
+            default:
+                return lightColor
+            }
         })
         #elseif os(iOS)
+        let lightColor = UIColor(light)
+        let darkColor = UIColor(dark)
         self.init(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+            traits.userInterfaceStyle == .dark ? darkColor : lightColor
         })
         #endif
     }
@@ -217,19 +229,20 @@ extension Color {
     /// solid tone behind the content lets the frosted sidebar read by contrast. Light used to be a
     /// warm off-white (#F6F6F4); between the white window toolbar, the session's white status bar
     /// and the white composer it read as a grey band that had not been painted over.
-    static var orbitSurface: Color {
-        Color(light: .white,
-              dark:  Color(red: 0.12,  green: 0.12,  blue: 0.13))
-    }
+    static let orbitSurface = Color(
+        light: .white,
+        dark:  Color(red: 0.12, green: 0.12, blue: 0.13)
+    )
 
     /// The transcript's floating scroll-to-latest puck. Light: plain white, lifted off the white
     /// transcript by its shadow alone. Dark: deliberately *not* the transcript's own near-black — an
     /// opaque black disc on a black backdrop, edged by a black shadow, is invisible — but a raised grey
     /// that reads as a disc unaided. Lighter than both dark backdrops it sits on (iOS's black system
     /// background and macOS's `orbitSurface`).
-    static var floatingDiscSurface: Color {
-        Color(light: .white, dark: Color(red: 0.18, green: 0.18, blue: 0.19))
-    }
+    static let floatingDiscSurface = Color(
+        light: .white,
+        dark:  Color(red: 0.18, green: 0.18, blue: 0.19)
+    )
 }
 
 extension View {
@@ -275,18 +288,40 @@ extension View {
     }
 
     /// macOS: a list row as the web draws one (board docs/mocks/macos-web-alignment, Shared foundation: List rows):
-    /// the 14pt title, at least `minHeight` tall, and a selected row filled with the brand tint on a 6pt radius,
-    /// inset from the list's edges. No-op on iOS, whose rows keep the system's look.
+    /// the 14pt title, at least `minHeight` tall, filled with `--brand-tint` when selected (`--brand-tint-hover`
+    /// when selected and hovered) and `--bg-hover` under the pointer, on a 6pt radius inset from the list's edges.
+    /// No-op on iOS, whose rows keep the system's look.
     @ViewBuilder func orbitListRow(selected: Bool, minHeight: CGFloat = 0) -> some View {
         #if os(macOS)
+        self.modifier(OrbitListRowHoverModifier(selected: selected, minHeight: minHeight))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: same web row background as `orbitListRow(selected:minHeight:)`, driven by a caller that already
+    /// tracks hover for its own hover-revealed controls (avoiding a second `.onHover` on the same row).
+    @ViewBuilder func orbitListRow(selected: Bool, hovered: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
+        self.modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovered, minHeight: minHeight))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: draws the web list row's selection/hover background pill (`--brand-tint`, `--brand-tint-hover`,
+    /// `--bg-hover`) directly behind the row content instead of via `.listRowBackground(...)`, so
+    /// selection and hover updates stay isolated inside `MacSessionRowHighlight` and repaint reliably.
+    @ViewBuilder func orbitListRowContentBackground(selected: Bool, hovered: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
         self.font(.orbitListTitle)
-            .frame(minHeight: minHeight)
-            .listRowBackground(
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(selected ? OrbitTokens.Palette.brandTint : Color.clear)
-                    .padding(.horizontal, OrbitTokens.Space.listInset)
+                    .fill(OrbitListRowBackgroundModifier.fill(selected: selected, hovered: hovered))
                     .padding(.vertical, 1)
             )
+            .contentShape(Rectangle())
         #else
         self
         #endif
@@ -294,12 +329,51 @@ extension View {
 
     /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
     /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
-    /// No-op on iOS.
-    @ViewBuilder func orbitWebWindowChrome() -> some View {
+    /// When `onFullScreenChange` is supplied, reports whether the hosting `NSWindow` is in native fullscreen so the
+    /// sidebar header can collapse its traffic-light band cleanly. No-op on iOS.
+    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.background(WebWindowChrome())
-            .toolbarBackground(.hidden, for: .windowToolbar)
+        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange))
+            .modifier(WindowToolbarHidden())
+            .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: keeps the detail column free of a system toolbar backdrop or top scroll-edge pocket so the inset panel
+    /// extends cleanly up to 8pt below the window's top on both macOS 15 and macOS 26+. No-op on iOS.
+    @ViewBuilder func orbitDetailTopChrome() -> some View {
+        #if os(macOS)
+        self.modifier(WindowToolbarHidden())
+            .modifier(DetailTopScrollEdgeHidden())
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: handles `⌘↑` / `⌘↓` in the hosting window to step between workspaces in sidebar order,
+    /// yielding to editable text fields while the caret can still move in that direction. No-op on iOS.
+    @ViewBuilder func onMacWorkspaceArrowStep(
+        isEnabled: @escaping () -> Bool,
+        onStep: @escaping (StepDirection) -> Bool
+    ) -> some View {
+        #if os(macOS)
+        self.background(MacArrowKeyHook(mode: .workspace, isEnabled: isEnabled, onStep: onStep))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: handles bare `↑` / `↓` in the hosting window to step through the mounted session list,
+    /// yielding to editable text fields, native arrow controls, and other tables. No-op on iOS.
+    @ViewBuilder func onMacSessionListArrowStep(
+        isEnabled: @escaping () -> Bool,
+        onStep: @escaping (StepDirection) -> Bool
+    ) -> some View {
+        #if os(macOS)
+        self.background(MacArrowKeyHook(mode: .sessionList, isEnabled: isEnabled, onStep: onStep))
         #else
         self
         #endif
@@ -338,7 +412,10 @@ extension View {
         #else
         // A plain menu (`macPlainMenu`): the label in its own greys, as the web's footer draws them, where a
         // borderless one tinted the permission mode blue (board docs/mocks/macos-web-alignment, session row Composer).
-        self.macPlainMenu()
+        // Allow horizontal truncation (`truncates: true`) with layoutPriority(1) so a long model name yields
+        // when the conversation narrows instead of pushing the pane wider than the window (`modeMenu` keeps
+        // layoutPriority(2) so it never truncates before the model chip).
+        self.macPlainMenu(truncates: true).layoutPriority(1)
         #endif
     }
 
@@ -394,13 +471,45 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
 }
 
 /// Reaches the hosting `NSWindow` to draw it as the web's: the title hidden (each page heads itself), the title
-/// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on.
+/// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on. Also observes native
+/// fullscreen transitions so the sidebar header can adapt when macOS hides or restores the traffic lights.
 private struct WebWindowChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { HookView() }
+    var onFullScreenChange: ((Bool) -> Void)?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = HookView()
+        view.onFullScreenChange = onFullScreenChange
+        return view
+    }
     // SwiftUI sets the window's title again as pages change; hide it again with them.
-    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? HookView)?.apply() }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let hook = nsView as? HookView else { return }
+        hook.onFullScreenChange = onFullScreenChange
+        hook.apply()
+    }
+
+    /// Holds NotificationCenter tokens off `@MainActor` so deallocation always unregisters cleanly.
+    private final class ObserverBag {
+        var tokens: [NSObjectProtocol] = []
+        func replace(with next: [NSObjectProtocol]) {
+            clear()
+            tokens = next
+        }
+        func clear() {
+            let nc = NotificationCenter.default
+            for token in tokens { nc.removeObserver(token) }
+            tokens.removeAll()
+        }
+        deinit { clear() }
+    }
 
     private final class HookView: NSView {
+        var onFullScreenChange: ((Bool) -> Void)?
+        private weak var configuredWindow: NSWindow?
+        private weak var cachedSplit: NSSplitView?
+        private let fullScreenObservers = ObserverBag()
+        private var lastReportedFullScreen: Bool?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
@@ -409,13 +518,58 @@ private struct WebWindowChrome: NSViewRepresentable {
         }
 
         func apply() {
-            guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-            window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
-            if let content = window.contentView, let split = Self.firstSplitView(in: content) {
+            guard let window else {
+                fullScreenObservers.clear()
+                return
+            }
+            if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
+            if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+            if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+            if configuredWindow !== window {
+                configuredWindow = window
+                cachedSplit = nil
+                window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+                installFullScreenObservers(for: window)
+                reportFullScreen(window.styleMask.contains(.fullScreen))
+            }
+            if cachedSplit == nil, let content = window.contentView {
+                cachedSplit = Self.firstSplitView(in: content)
+            }
+            if let split = cachedSplit {
                 SplitDividerHiding.apply(to: split)
+            }
+        }
+
+        private func installFullScreenObservers(for window: NSWindow) {
+            let nc = NotificationCenter.default
+            fullScreenObservers.replace(with: [
+                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportFullScreen(true) }
+                },
+                nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                    }
+                },
+                nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportFullScreen(false) }
+                },
+                nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                    }
+                }
+            ])
+        }
+
+        private func reportFullScreen(_ fullScreen: Bool) {
+            guard lastReportedFullScreen != fullScreen else { return }
+            lastReportedFullScreen = fullScreen
+            DispatchQueue.main.async { [weak self] in
+                self?.onFullScreenChange?(fullScreen)
             }
         }
 
@@ -432,6 +586,18 @@ private struct WebWindowChrome: NSViewRepresentable {
     }
 }
 
+/// Whether the macOS main window is currently in native fullscreen (traffic lights hidden).
+private struct MacWindowFullScreenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var macWindowFullScreen: Bool {
+        get { self[MacWindowFullScreenKey.self] }
+        set { self[MacWindowFullScreenKey.self] = newValue }
+    }
+}
+
 /// The shell's split view with no divider line (Shared foundation: Window frame): the web's rail meets its panel
 /// with nothing between them, and the canvas shows where the line was. SwiftUI's NavigationSplitView offers no
 /// divider style; on macOS 15 the line is AppKit's own `NSVibrantSplitDividerView` (a 1 pt vibrant strip and its
@@ -441,6 +607,46 @@ enum SplitDividerHiding {
     static func apply(to split: NSSplitView) {
         for view in split.subviews where NSStringFromClass(type(of: view)).hasSuffix("SplitDividerView") {
             if view.alphaValue != 0 { view.alphaValue = 0 }
+        }
+        if let controller = split.delegate as? NSSplitViewController {
+            for item in controller.splitViewItems where item.titlebarSeparatorStyle != .none {
+                item.titlebarSeparatorStyle = .none
+            }
+        }
+    }
+}
+
+/// Hides the window toolbar's own background so the panel and canvas run seamlessly behind it.
+private struct WindowToolbarHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content.toolbarBackground(.hidden, for: .windowToolbar)
+        }
+    }
+}
+
+/// Paints the window's SwiftUI container backdrop with the canvas grey so no default white titlebar strip shows
+/// behind the inset panel on macOS 15+.
+private struct WindowContainerCanvas: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.containerBackground(OrbitTokens.Palette.canvas, for: .window)
+        } else {
+            content
+        }
+    }
+}
+
+/// Suppresses macOS 26's top scroll-edge pocket over the detail column so scrolling content inside the panel
+/// does not trigger a translucent/white band across the top of the right half.
+private struct DetailTopScrollEdgeHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
         }
     }
 }
@@ -467,6 +673,8 @@ private struct TableHighlightRemover: NSViewRepresentable {
     }
 
     private final class HookView: NSView {
+        private weak var cachedTable: NSTableView?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // The list's own views are attached in the same pass; look once they are.
@@ -475,14 +683,323 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
         func apply() {
             guard window != nil else { return }
+            if let table = cachedTable {
+                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                return
+            }
             var ancestor = superview
             while let view = ancestor {
                 if let table = Self.firstTable(in: view) {
+                    cachedTable = table
                     if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
                     return
                 }
                 ancestor = view.superview
             }
+        }
+
+        private static func firstTable(in view: NSView) -> NSTableView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let table = next as? NSTableView { return table }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
+        }
+    }
+}
+
+/// Tracks hover on a macOS list row and delegates to `OrbitListRowBackgroundModifier` so unselected
+/// rows take `--bg-hover` and selected rows take `--brand-tint-hover` under the pointer, matching web.
+private struct OrbitListRowHoverModifier: ViewModifier {
+    let selected: Bool
+    let minHeight: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovering, minHeight: minHeight))
+            .onHover { hovering = $0 }
+    }
+}
+
+/// Horizontal inset of the macOS `orbitListRow` background pill from the row content's edges.
+/// Defaults to `-6` for rows using `List`'s default cell insets; full-bleed rows (`.listRowInsets(EdgeInsets())`)
+/// such as the session list set `OrbitTokens.Space.paneGutter` (20pt) so their pills align flush with header controls.
+private struct OrbitListRowInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = -6
+}
+
+extension EnvironmentValues {
+    var orbitListRowHorizontalInset: CGFloat {
+        get { self[OrbitListRowInsetKey.self] }
+        set { self[OrbitListRowInsetKey.self] = newValue }
+    }
+}
+
+/// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
+/// `--bg-hover`) on macOS.
+///
+/// Drawn with `.background(...)` inside the cell rather than `.listRowBackground(...)`: on macOS
+/// `NSTableView`-backed `List`s, `.listRowBackground` is a row-level trait cached on `NSTableRowView`
+/// and does not re-render when a row's local `@State` hover flag toggles, which left the row body
+/// white while only the hover `⋯` overlay appeared. Keeping `.listRowBackground(Color.clear)` static
+/// and painting the pill in `.background(...)` updates it in the same frame as hover overlays.
+private struct OrbitListRowBackgroundModifier: ViewModifier {
+    @Environment(\.orbitListRowHorizontalInset) private var horizontalInset
+    let selected: Bool
+    let hovered: Bool
+    let minHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .font(.orbitListTitle)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(Self.fill(selected: selected, hovered: hovered))
+                    .padding(.horizontal, horizontalInset)
+                    .padding(.vertical, 1)
+            )
+            .contentShape(Rectangle())
+            .listRowBackground(Color.clear)
+    }
+
+    fileprivate static func fill(selected: Bool, hovered: Bool) -> Color {
+        if selected {
+            return hovered ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint
+        }
+        return hovered ? OrbitTokens.Palette.bgHover : Color.clear
+    }
+}
+#endif
+
+#if os(macOS)
+/// Window-scoped AppKit key-event rules for macOS workspace (`⌘↑` / `⌘↓`) and session-list
+/// (`↑` / `↓`) stepping. Exposed internally so `OrbitAppTests` can verify real `NSEvent` and
+/// `NSTextView` interactions directly.
+enum MacArrowKeyHandling {
+    /// Virtual key codes for hardware arrow keys (`kVK_UpArrow` / `kVK_DownArrow`).
+    static let upArrowKeyCode: UInt16 = 126
+    static let downArrowKeyCode: UInt16 = 125
+
+    /// Modifiers considered when matching arrow shortcuts, masking out `.numericPad` and `.function`
+    /// which AppKit always sets on arrow-key events.
+    static let relevantModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+
+    /// Extracts the step direction from a `keyDown` event whose relevant modifiers equal `requiredModifiers`.
+    static func direction(
+        for event: NSEvent,
+        requiredModifiers: NSEvent.ModifierFlags
+    ) -> StepDirection? {
+        guard event.type == .keyDown else { return nil }
+        let mods = event.modifierFlags.intersection(relevantModifiers)
+        guard mods == requiredModifiers else { return nil }
+        switch event.keyCode {
+        case upArrowKeyCode:   return .previous
+        case downArrowKeyCode: return .next
+        default:               return nil
+        }
+    }
+
+    /// Snapshot of the focused editable text input's caret, or `nil` when `firstResponder` is not
+    /// an editable text control (read-only selectable transcript text views return `nil`).
+    @MainActor
+    static func editableCaret(for firstResponder: NSResponder?) -> EditableTextCaret? {
+        if let textView = firstResponder as? NSTextView, textView.isEditable {
+            let range = textView.selectedRange()
+            return EditableTextCaret(
+                textLength: (textView.string as NSString).length,
+                selectionLocation: range.location,
+                selectionLength: range.length,
+                hasMarkedText: textView.hasMarkedText()
+            )
+        }
+        if let text = firstResponder as? NSText, text.isEditable {
+            let range = text.selectedRange
+            return EditableTextCaret(
+                textLength: (text.string as NSString).length,
+                selectionLocation: range.location,
+                selectionLength: range.length,
+                hasMarkedText: false
+            )
+        }
+        return nil
+    }
+
+    /// Whether bare `↑` / `↓` belongs to `firstResponder` instead of the session list: true for
+    /// editable text inputs, native controls that consume arrows, and any other `NSTableView`
+    /// (such as the right-hand project sessions column when the user explicitly clicked inside it).
+    @MainActor
+    static func shouldDeferSessionArrow(
+        firstResponder: NSResponder?,
+        ownTableView: NSTableView?
+    ) -> Bool {
+        if editableCaret(for: firstResponder) != nil { return true }
+        if firstResponder is NSPopUpButton
+            || firstResponder is NSSlider
+            || firstResponder is NSStepper
+            || firstResponder is NSDatePicker {
+            return true
+        }
+        if let table = firstResponder as? NSTableView,
+           let ownTableView,
+           table !== ownTableView {
+            return true
+        }
+        return false
+    }
+
+    /// Handles one `keyDown` event for `⌘↑` / `⌘↓` workspace stepping in `window`.
+    @MainActor
+    static func handleWorkspaceArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        isEnabled: () -> Bool,
+        onStep: (StepDirection) -> Bool
+    ) -> Bool {
+        guard let direction = direction(for: event, requiredModifiers: .command) else { return false }
+        guard event.window === window,
+              window.attachedSheet == nil,
+              NSApp?.modalWindow == nil,
+              isEnabled() else { return false }
+        if let caret = editableCaret(for: window.firstResponder) {
+            guard KeyboardStepLogic.allowsWorkspaceStepInTextField(direction: direction, caret: caret) else {
+                return false
+            }
+        }
+        return onStep(direction)
+    }
+
+    /// Handles one `keyDown` event for bare `↑` / `↓` session-list stepping in `window`.
+    @MainActor
+    static func handleSessionListArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        ownTableView: NSTableView?,
+        isEnabled: () -> Bool,
+        onStep: (StepDirection) -> Bool
+    ) -> Bool {
+        guard let direction = direction(for: event, requiredModifiers: []) else { return false }
+        guard event.window === window,
+              window.attachedSheet == nil,
+              NSApp?.modalWindow == nil,
+              isEnabled() else { return false }
+        guard !shouldDeferSessionArrow(firstResponder: window.firstResponder, ownTableView: ownTableView) else {
+            return false
+        }
+        return onStep(direction)
+    }
+}
+
+/// Installs a local `keyDown` monitor scoped to the hosting `NSWindow`, cleaning it up when the
+/// view leaves the window or is dismantled.
+private struct MacArrowKeyHook: NSViewRepresentable {
+    enum Mode {
+        case workspace
+        case sessionList
+    }
+
+    let mode: Mode
+    let isEnabled: () -> Bool
+    let onStep: (StepDirection) -> Bool
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(mode: mode, isEnabled: isEnabled, onStep: onStep)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.mode = mode
+        nsView.isEnabled = isEnabled
+        nsView.onStep = onStep
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var mode: Mode
+        var isEnabled: () -> Bool
+        var onStep: (StepDirection) -> Bool
+        private var monitor: Any?
+        private weak var cachedTable: NSTableView?
+
+        init(mode: Mode, isEnabled: @escaping () -> Bool, onStep: @escaping (StepDirection) -> Bool) {
+            self.mode = mode
+            self.isEnabled = isEnabled
+            self.onStep = onStep
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                removeMonitor()
+                cachedTable = nil
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled: Bool
+                    switch self.mode {
+                    case .workspace:
+                        handled = MacArrowKeyHandling.handleWorkspaceArrow(
+                            event,
+                            in: window,
+                            isEnabled: self.isEnabled,
+                            onStep: self.onStep
+                        )
+                    case .sessionList:
+                        handled = MacArrowKeyHandling.handleSessionListArrow(
+                            event,
+                            in: window,
+                            ownTableView: self.resolveOwnTable(),
+                            isEnabled: self.isEnabled,
+                            onStep: self.onStep
+                        )
+                    }
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func resolveOwnTable() -> NSTableView? {
+            if let cachedTable, cachedTable.window === window { return cachedTable }
+            var ancestor = superview
+            while let view = ancestor {
+                if let table = Self.firstTable(in: view) {
+                    cachedTable = table
+                    return table
+                }
+                ancestor = view.superview
+            }
+            return nil
         }
 
         private static func firstTable(in view: NSView) -> NSTableView? {

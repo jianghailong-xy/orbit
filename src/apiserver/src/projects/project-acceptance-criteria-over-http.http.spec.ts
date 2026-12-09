@@ -95,7 +95,6 @@ function fakePrisma() {
       title,
       status: 'OPEN',
       coordinatorSessionId: null,
-      coordinatorEnabled: true,
       // A number rather than the column's BigInt: this probe serialises the response to JSON, and
       // a BigInt in it would be a 500 about `JSON.stringify` rather than about the criteria.
       runtime: { coordinatorGeneration: 0 },
@@ -197,7 +196,6 @@ function fakePrisma() {
     // The row `update` locks before it writes. `config_revision` is a number for the same reason
     // `coordinatorGeneration` is; nothing in this probe compares it.
     $queryRaw: async () => [{
-      coordinator_enabled: true,
       config_revision: 0,
       status: 'OPEN',
       coordinator_session_id: null,

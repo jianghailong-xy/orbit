@@ -21,6 +21,14 @@ import (
 // maxProjectConcurrentTasks is the server's own bound (`MAX_PROJECT_CONCURRENT_TASKS`).
 const maxProjectConcurrentTasks = 100
 
+// projectAlwaysAutomaticRequestSentence is what the server answers an `automatic: false` with
+// (apiserver PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE, projects/project-always-automatic.ts). Said
+// here word for word, so an old-shaped call is refused before the round trip with the sentence the
+// server would have returned.
+const projectAlwaysAutomaticRequestSentence = "Every project is Automatic now: its coordinator " +
+	"decides when tasks are done, handles failed checks and merges a project branch into main. " +
+	"Leave `automatic` out and send the request again: nothing was filed."
+
 // startRequestFinding is one finding of the server's readiness check (@orbit/shared
 // ProjectStartFinding).
 type startRequestFinding struct {
@@ -48,16 +56,18 @@ func projectStartRequestBody(args map[string]interface{}) (map[string]interface{
 		return nil, errors.New("line must be PROJECT_BRANCH (tasks land on the project's own branch " +
 			"first) or MAIN (directly into main); leave it out to start with no line")
 	}
-	// Left out is on — the owner's card opens with Automatic on whatever is sent — but a value that is
-	// not a boolean is a mistake, not a suggestion.
-	automatic := true
+	// `automatic` is retired: every project is Automatic, so the request never carries it. An
+	// old-shaped call still gets the server's own answer — a false is refused here, before the round
+	// trip, with the same sentence the server's 409 PROJECT_ALWAYS_AUTOMATIC would return.
 	if raw, present := args["automatic"]; present && raw != nil {
 		value, ok := raw.(bool)
 		if !ok {
-			return nil, errors.New("automatic must be true (the coordinator runs the project for the " +
-				"owner) or false (those decisions go to them); leave it out for true")
+			return nil, errors.New("automatic is retired — every project is Automatic; leave it out " +
+				"and send the request again")
 		}
-		automatic = value
+		if !value {
+			return nil, errors.New(projectAlwaysAutomaticRequestSentence)
+		}
 	}
 	maxConcurrent, err := getBoundedOptionalNumber(args, "maxConcurrentTasks", maxProjectConcurrentTasks)
 	if err != nil {
@@ -73,7 +83,6 @@ func projectStartRequestBody(args map[string]interface{}) (map[string]interface{
 			"owner on the card")
 	}
 	body := map[string]interface{}{
-		"automatic":          automatic,
 		"maxConcurrentTasks": maxConcurrent,
 		"why":                why,
 	}

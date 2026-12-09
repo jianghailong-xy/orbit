@@ -135,11 +135,21 @@ export class DriveChunksService {
     } finally {
       await removeTempFile(temp.path);
     }
+    await this.holdChunk(ownerId, stagingId, idx, sha256, temp.size);
+    return { sha256, sizeBytes: temp.size };
+  }
+
+  /**
+   * What follows a chunk's bytes being kept, by the chunk door (`putChunk`) or by a confirm of a direct transfer
+   * (drive-direct.service.ts): the staging's row for chunk `idx` naming them, the staging touched, and the account's usage
+   * flagged. `added` is false for content the account held already, which adds nothing to what its quota counts.
+   */
+  async holdChunk(ownerId: string, stagingId: string, idx: number, sha256: string, sizeBytes: number, added = true): Promise<void> {
     try {
       await this.prisma.driveStagingChunk.upsert({
         where: { stagingId_idx: { stagingId, idx } },
-        create: { stagingId, idx, ownerId, sha256, sizeBytes: temp.size },
-        update: { sha256, sizeBytes: temp.size },
+        create: { stagingId, idx, ownerId, sha256, sizeBytes },
+        update: { sha256, sizeBytes },
       });
       await this.prisma.driveStaging.update({ where: { id: stagingId }, data: { touchedAt: new Date() } });
     } catch (error) {
@@ -150,8 +160,7 @@ export class DriveChunksService {
       throw error;
     }
     await flagDriveUsage(this.prisma, [ownerId]);
-    this.quota?.noteAdded(ownerId, temp.size);
-    return { sha256, sizeBytes: temp.size };
+    if (added) this.quota?.noteAdded(ownerId, sizeBytes);
   }
 }
 

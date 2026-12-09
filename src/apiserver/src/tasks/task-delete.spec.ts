@@ -209,6 +209,10 @@ function deleteRecorder(runs: string[], deleted = 1) {
       // of statement: it takes no lock, asks no hierarchy question, and this task has no check —
       // so it answers "nothing checks it" and stays out of `calls` for the same reason.
       if (sql.includes('check_task')) return [];
+      if (sql.startsWith('WITH handled AS')) {
+        calls.push('file');
+        return [];
+      }
       // Labelled by what it DOES, and the lock clause decides first: the rank-30 session pre-lock
       // walks the same cascade to find its rows, so testing for the walk first would relabel an
       // acquisition as a read and hide it from the order assertion.
@@ -293,8 +297,8 @@ test('the runs are read under a lock on the task, before it is deleted', async (
   // their projects (40), the lock `project_acceptance_reopen` takes from an AFTER trigger on each
   // DELETE; then the tasks themselves (50).
   assert.deepEqual(
-    calls.filter((c) => ['lock', 'scan', 'delete', 'cancel'].includes(c)),
-    ['lock', 'lock', 'lock', 'lock', 'scan', 'delete', 'cancel'],
+    calls.filter((c) => ['lock', 'scan', 'file', 'delete', 'cancel'].includes(c)),
+    ['lock', 'lock', 'lock', 'lock', 'scan', 'file', 'delete', 'cancel'],
   );
   const sql = calls.filter((c) => c.startsWith('SELECT'));
   assert.match(sql[0], /FROM "user"/);

@@ -26,6 +26,7 @@ public enum OwnerChatReply {
     /// and the receipt carries the reply as its `text` (src/runner-go/tool_receipt.go).
     static func receiptText(_ result: String) -> String? {
         guard result.hasPrefix("{"),
+              result.contains("chat"),
               result.range(of: #""outcome"\s*:\s*"chat""#, options: .regularExpression) != nil,
               let receipt = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any],
               (receipt["outcome"] as? String) == "chat" else { return nil }

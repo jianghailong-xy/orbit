@@ -10,6 +10,7 @@ import {
   type ConfigMap,
   type JsonPatchOperation,
   type KubeExec,
+  type KubeEvent,
   type KubeExecOptions,
   type KubeObject,
   type KubePods,
@@ -21,6 +22,7 @@ import {
   type PersistentVolumeClaim,
   type Pod,
   type SandboxKubeClient,
+  type SandboxNode,
   type Secret,
   type VolumeAttachment,
 } from './kube-client';
@@ -168,6 +170,11 @@ export class KubeHttpClient implements ManagedKubeClient {
     this.configMaps = { get: configMaps.get };
   }
 
+  async getNode(name: string): Promise<SandboxNode | null> {
+    const response = await this.send('GET', `/api/v1/nodes/${objectName(name)}`);
+    return response.status === 404 ? null : this.parse<SandboxNode>(response, `GET node ${name}`);
+  }
+
   async getPersistentVolume(name: string): Promise<PersistentVolume | null> {
     const response = await this.send('GET', `/api/v1/persistentvolumes/${objectName(name)}`);
     if (response.status === 404) return null;
@@ -185,6 +192,12 @@ export class KubeHttpClient implements ManagedKubeClient {
   async listVolumeAttachments(): Promise<VolumeAttachment[]> {
     const response = await this.send('GET', '/apis/storage.k8s.io/v1/volumeattachments');
     return this.parse<{ items?: VolumeAttachment[] }>(response, 'LIST volumeattachments').items ?? [];
+  }
+
+  /** The namespace's events that `fieldSelector` selects (core `v1`). */
+  async listEvents(fieldSelector: string): Promise<KubeEvent[]> {
+    const response = await this.send('GET', `/api/v1/namespaces/${this.namespace}/events${query({ fieldSelector })}`);
+    return this.parse<{ items?: KubeEvent[] }>(response, 'LIST events').items ?? [];
   }
 
   /** A JSON Patch of one Pod of the namespace: all its operations, or none when a `test` fails. */
@@ -459,8 +472,10 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),
     listVolumeAttachments: () => base.listVolumeAttachments(),
+    getNode: (name) => base.getNode(name),
     runtimeClassExists: (name) => base.clusterObjectExists(`/apis/node.k8s.io/v1/runtimeclasses/${objectName(name)}`, `GET runtimeclass ${name}`),
     storageClassExists: (name) => base.clusterObjectExists(`/apis/storage.k8s.io/v1/storageclasses/${objectName(name)}`, `GET storageclass ${name}`),
+    listEvents: (fieldSelector) => base.listEvents(fieldSelector),
   };
 }
 

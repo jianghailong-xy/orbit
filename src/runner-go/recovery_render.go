@@ -488,6 +488,9 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 			return tool["name"] == "subagent_rate"
 		})
 	}
+	// Agent-First Landing (§6.1, §6.4, §9.2): enforce strict runner-side MCP tool projection for
+	// POLICY_GATE and LANDING_VERIFIER sessions, and hide internal gate/verifier tools from ordinary sessions.
+	tools = filterToolsForSessionRole(tools, s.sessionRole)
 	if s.onlyTools != nil {
 		tools = onlyMCPTools(tools, s.onlyTools)
 	}

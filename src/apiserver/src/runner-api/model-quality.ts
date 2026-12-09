@@ -17,7 +17,8 @@ import { taskFirstPassByModel } from '../tasks/task-model-routing-report.service
  *    ratings of them (subagent_rate). The average weighs each rating by its age, halving every
  *    MODEL_QUALITY_HALF_LIFE_DAYS days.
  *  - Tasks: the done tasks whose first run was on the model in that window, and how many passed first time
- *    (taskFirstPassByModel). Runs that failed on a usage limit or a model at capacity are not counted.
+ *    (taskFirstPassByModel). Runs that failed for a reason outside the model are not counted: the router's set
+ *    (common/run-not-counted.ts).
  *
  * Both are keyed by provider × engine × model, as a tier row lists a model under each engine of its provider.
  */

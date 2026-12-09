@@ -23,7 +23,7 @@ class PoolAccountTest : ComposerShellTest() {
         loginPool()
         signIn(); openSession()
         compose.onNodeWithTag("composer-context").performClick()
-        awaitText("Primary: 41%")
+        awaitText("5h limit"); awaitText("41%")
         await { has(hasTestTag("composer-pool-account")) }
         compose.onNodeWithTag("composer-pool-account").assertTextEquals("second@example.test")
             .assertContentDescriptionEquals("Codex pool is running this session on second@example.test")

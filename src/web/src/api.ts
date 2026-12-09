@@ -2,6 +2,7 @@ import type {
   ApprovalTranslation,
   BranchCommit,
   LandingPullRequestView,
+  GuestQueuedTurn,
   GuestSessionSummary,
   MainCheckoutActionAnswer,
   MainCheckoutActionPost,
@@ -23,7 +24,11 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxPage,
+  AccountSandboxView,
   BackgroundJobStopResponse,
+  SandboxEventView,
+  SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
   BgShell,
@@ -34,6 +39,7 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
   ConfirmationReviewRequestCard,
   CoordinatorDeliveryCard,
   ConversationTurnKind,
@@ -517,8 +523,9 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 
-/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
-export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+/** The sandboxes that run for a session, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
+  api<SandboxView[]>(`/sandboxes?runsForSessionId=${encodeURIComponent(sessionId)}`);
 
 /** Stops a running sandbox: its storage is kept and it can be woken (§6). */
 export const stopSandbox = (id: string): Promise<SandboxView> =>
@@ -527,6 +534,32 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
+export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
+
+/** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
+export const listAccountSandboxesPage = (params?: {
+  cursor?: string | null;
+  limit?: number;
+  scope?: 'all' | 'active';
+  month?: string;
+}): Promise<AccountSandboxPage> => {
+  const query = new URLSearchParams();
+  if (params?.cursor) query.set('cursor', params.cursor);
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  if (params?.scope) query.set('scope', params.scope);
+  if (params?.month) query.set('month', params.month);
+  const qs = query.toString();
+  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+};
+
+/** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
+export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
+  api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
+
+/** The account's core-hours, per calendar month and per sandbox (§9). */
+export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -544,6 +577,17 @@ export const getSubagentRoutingReport = (opts: { since?: string; agentId?: strin
   if (opts.agentId) qs.set('agentId', opts.agentId);
   const query = qs.toString();
   return api<SubagentRoutingReport>(`/tasks/model-routing/report/subagents${query ? `?${query}` : ''}`);
+};
+
+/** The task runs' routing report (`GET /tasks/model-routing/report`), of which Settings → Model routing reads how many
+ *  first runs went to a subscription behind pace (docs/model-routing-design.md §6.1): runs since `since`, of one Agent
+ *  or of all of them. */
+export const getTaskRoutingReport = (opts: { since?: string; agentId?: string }): Promise<{ quotaPaceRuns: number }> => {
+  const qs = new URLSearchParams();
+  if (opts.since) qs.set('since', opts.since);
+  if (opts.agentId) qs.set('agentId', opts.agentId);
+  const query = qs.toString();
+  return api<{ quotaPaceRuns: number }>(`/tasks/model-routing/report${query ? `?${query}` : ''}`);
 };
 
 // ── Interactive sessions (Route B) ──
@@ -596,6 +640,11 @@ export const createInteractiveSession = (body: {
   /** This request's own key: a repeat with the same one answers with the session the first made (migration 1730),
    *  so the composer's Retry of a first message whose answer was lost opens no second session. */
   clientRequestId?: string;
+  /** A free-model trial session (board free-model-trial/01): OpenCode's own provider on `model`, one of the free
+   *  models. Refused (FreeTrialCreateRefusal) when the owner is not offered the trial. */
+  freeTrial?: true;
+  /** With `freeTrial`: the free-model card's press, which accepts the trial for the account. */
+  freeTrialConsent?: true;
 }, signal?: AbortSignal) =>
   api<{ id: string; workspaceId?: string | null }>('/sessions', {
     method: 'POST',
@@ -803,6 +852,18 @@ export const fetchAttachmentObjectUrl = async (id: string): Promise<string> => {
   return userFileUrl(await attachmentBlob(res, id));
 };
 
+/** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
+export interface AttachmentFolder {
+  id: string;
+  name: string | null;
+  label: string | null;
+  files: { id: string; path: string; mimeType: string; sizeBytes: number; expiredAt: string | null }[];
+}
+
+/** The folder a link to `id` opens, or null when it is one file. */
+export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
+  (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
+
 /** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
 export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
   api<EvidenceFilePinAnswer>(`/attachments/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
@@ -919,6 +980,7 @@ export interface TurnCards {
   evidenceSendBack?: EvidenceSendBackCard;
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
+  taskFailure?: TaskFailureCard;
   /** Another Orbit session's message (`SessionMessageCard`): who sent it, as the runner's echo will
    *  carry it. Its words are that session's, not the reader's. Absent on every turn nobody's session
    *  sent. */
@@ -1838,12 +1900,14 @@ export type SharedRoot =
   | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile };
 
 /** A Drive file a link shares, pinned to the version shared: its bytes are at `sharedDriveFileUrl`.
- *  `preview` says the browser can show it as it is (a PDF or a picture). */
+ *  `preview` says the browser can show it as it is (a PDF or a picture); `video`, that it is a video the page plays.
+ *  A server from before videos played leaves `video` out. */
 export interface SharedDriveFile {
   name: string;
   sizeBytes: number;
   mimeType: string;
   preview: boolean;
+  video?: boolean;
 }
 
 /** Where a file link's bytes are served (with `Range`), no login needed. */
@@ -1998,7 +2062,25 @@ export const uploadGuestAttachment = async (id: string, file: File): Promise<{ i
 /** A guest's message: words and the images they uploaded here, a turn of the owner's session (resumed when it has
  *  ended). */
 export const sendGuestTurn = (id: string, body: { clientTurnId: string; content: string; attachmentIds?: string[] }) =>
-  api<{ turnId: string; revived: boolean }>(`${guestPath(id)}/turns`, { method: 'POST', body });
+  api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
+    method: 'POST',
+    body,
+  });
+/** The guest's own messages not delivered yet, queued or held for their translation, oldest first. */
+export const getGuestTurns = (id: string) => api<GuestQueuedTurn[]>(`${guestPath(id)}/turns`);
+/** A guest's own message held because its translation failed: translate it again. */
+export const retryGuestTurnTranslation = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/retry`, {
+    method: 'POST',
+  });
+/** A guest's own message held because its translation failed: deliver it untranslated. */
+export const sendGuestTurnAsWritten = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/send-as-written`, {
+    method: 'POST',
+  });
+/** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
+export const cancelGuestTurn = (id: string, turnId: string) =>
+  api(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' });
 
 /** The public attachment route: no bearer, so a browser can be sent straight to it. */
 export const sharedAttachmentUrl = (token: string, id: string): string =>
@@ -2122,6 +2204,9 @@ export interface TaskRunRoute {
  *  per-session git worktree result (null until the runner reports completion). */
 export interface SessionDetail {
   id: string;
+  /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial" for
+   *  the whole session. Optional, because an older server does not send it. */
+  freeTrial?: boolean;
   /** What drives the session (contract §2.9 LS6): `LANDING` is platform work with no engine.
    *  Optional, because a server that predates the column does not send it. */
   sessionKind?: 'CONVERSATION' | 'LANDING';

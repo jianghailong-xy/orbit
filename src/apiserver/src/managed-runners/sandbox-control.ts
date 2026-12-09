@@ -1,11 +1,13 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandbox } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxEvent, Prisma } from '@prisma/client';
 import { PermissionMode, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
@@ -17,6 +19,24 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
+import { inSandboxAccount } from './managed-sandbox-capacity';
+import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
+import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
+import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
+import {
+  fetchGroupedSandboxPage,
+  parseAccountSandboxPageQuery,
+  SANDBOX_HISTORY_GROUPS,
+} from './sandbox-account-page';
+import {
+  fetchRunnerSandboxPage,
+  parseRunnerSandboxPageQuery,
+  runnerSandboxBucketWhere,
+  runnerSandboxQueryWhere,
+  runnerSandboxStateWhere,
+} from './sandbox-runner-page';
+import { queuedReceiptMessage } from './sandbox-queue';
+import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -31,31 +51,67 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *   - create and wake are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
  *     `actualPermissionMode` of the named session, whichever way the call arrived (tool, CLI or a direct call). Best
  *     effort by design: a call that drops the header is the owner's path (S17);
- *   - create, wake and extend ask the managed runners' eligibility rule (S18), disabled accounts excluded.
+ *   - create, wake and extend ask the managed runners' eligibility rule (S18), disabled accounts excluded;
+ *   - a create says what the sandbox is for, in `purpose` (§5): one without it, or with a blank one, is refused 400
+ *     SANDBOX_PURPOSE_REQUIRED, and one over 200 characters 400 SANDBOX_PURPOSE_TOO_LONG;
+ *   - while the account's owner has sandboxes turned off in Settings (the preference `sandboxesEnabled`, §3), create
+ *     and wake are refused 403 SANDBOXES_TURNED_OFF (managed-sandbox-capacity.ts); list, stop and delete still answer.
+ *
+ * Settings → Sandboxes reads three more routes at the owner's door (§9): every sandbox the account has had, one
+ * sandbox's history, and the account's core-hours.
+ *
+ * A sandbox waiting for room (§16.5) answers `state: "QUEUED"` with `queuePosition` and `queuedAt` at both doors, in
+ * a receipt and in every list. A create or a wake queued at the call also carries `message`, the sentence that says
+ * so. None of it carries a figure of the quota, or a time at which the waiting stops: since S35 there is none.
  */
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
 export const SANDBOX_SESSION_REFUSED = 'SANDBOX_SESSION_REFUSED';
-export { SANDBOX_NOT_RUNNING, SANDBOX_TTL_OVER_MAX } from './sandbox-lifecycle';
+export {
+  SANDBOX_NOT_RUNNING,
+  SANDBOX_TTL_OVER_MAX,
+  extractLandingStepIdFromPurpose,
+  tagPurposeWithLandingStep,
+} from './sandbox-lifecycle';
+import { extractLandingStepIdFromPurpose } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
+export const SANDBOX_PURPOSE_REQUIRED = 'SANDBOX_PURPOSE_REQUIRED';
+export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
+/** The longest purpose a sandbox keeps, in characters (`managed_sandbox.purpose`, migration 2199). */
+export const SANDBOX_PURPOSE_MAX = 200;
+export { SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
+
+/** What turning the account's switch off stops: every sandbox that holds compute, is on its way to, or is queued for room. */
+const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'];
 
 /** The modes a session cannot make or wake a sandbox in: what runs in one is not reviewable there (S4). */
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
+  @IsOptional() @IsIn(['LINUX', 'ANDROID']) kind?: 'LINUX' | 'ANDROID';
+  @IsOptional() @IsString() profile?: string;
+  /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
+  @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
-  /** Cores, fractions allowed: 0.5 is 500 millicores. */
-  @IsOptional() @IsNumber() @Min(0.001) @Max(1000) cpu?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(10_000) memoryGiB?: number;
-  @IsOptional() @IsInt() @Min(1) @Max(10_000) diskGiB?: number;
+  /**
+   * Cores, in steps of 0.5: the one size a sandbox chooses. Its memory and its disk follow (sandbox-sizes.ts). What it may be is
+   * admission's to say, in its own words (managed-sandbox-capacity.ts), so no bound is set here.
+   */
+  @IsOptional() @IsNumber() cpu?: number;
+  /** No longer an input. A runner from before memory followed CPU may still send it: accepted only when it is what `cpu` gives. */
+  @IsOptional() @IsNumber() memoryGiB?: number;
+  /** No longer an input. A runner from before disk followed CPU may still send it: accepted only when it is what `cpu` gives. */
+  @IsOptional() @IsNumber() diskGiB?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100_000) ttlMinutes?: number;
   @IsOptional() @IsIn(['checkout', 'none']) seed?: 'checkout' | 'none';
 }
 
 export class SandboxWakeDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000) ttlMinutes?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(1000) cpu?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(10_000) memoryGiB?: number;
+  /** A new CPU for this run, and its memory with it; absent, both as they were. */
+  @IsOptional() @IsNumber() cpu?: number;
+  /** An older runner's, as on create. */
+  @IsOptional() @IsNumber() memoryGiB?: number;
 }
 
 export class SandboxExtendDto {
@@ -73,8 +129,12 @@ export interface SandboxCaller {
 
 /** A sandbox as the routes answer it (ids are encoded for the wire by the response layer). */
 export interface SandboxView {
+  kind: ManagedSandbox['kind'];
+  profile: string | null;
   id: string;
   state: ManagedSandbox['state'];
+  /** What it is for, as its creator said; null on one made before create asked (migration 2199). */
+  purpose: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
@@ -86,16 +146,33 @@ export interface SandboxView {
   stopsAt: string | null;
   stopReason: ManagedSandbox['stopReason'];
   purgeAt: string | null;
+  purgedAt?: string | null;
   diskUsedBytes: string | null;
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  /**
+   * Its worktree mount, on the lists only, and only when there is one to show (docs/sandbox-worktree-mount-plan.md
+   * §6.2.3): the live one, or the newest when it ended by itself, with why.
+   */
+  mount?: SandboxMountView;
+  /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
+  queuePosition: number | null;
+  queuedAt: string | null;
+  /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
+  message?: string;
+  /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
+  landingStepId?: string;
 }
 
-export function sandboxView(row: ManagedSandbox): SandboxView {
+/** `queuePosition` is the caller's to read (sandbox-queue.ts): it is another row's business, not this one's. */
+export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
+  const queued = row.state === 'QUEUED';
+  const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
   return {
-    id: row.id,
+    id: row.id, kind: row.kind, profile: row.androidProfile,
     state: row.state,
+    purpose: row.purpose,
     imageRef: row.imageRef,
     imageDigest: row.imageDigest,
     cpuMillis: row.cpu,
@@ -111,14 +188,82 @@ export function sandboxView(row: ManagedSandbox): SandboxView {
     failure: row.failure,
     seedFailure: row.seedFailure,
     createdAt: row.createdAt.toISOString(),
+    queuePosition: queued ? queuePosition : null,
+    queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
+    ...(landingStepId ? { landingStepId } : {}),
   };
 }
 
-const toMillis = (cores: number | undefined) => (cores === undefined ? undefined : Math.round(cores * 1000));
-const toMiB = (gib: number | undefined) => (gib === undefined ? undefined : Math.round(gib * 1024));
+/** A sandbox as Settings → Sandboxes lists it (§9): a deleted one included, with its session's title. */
+export interface AccountSandboxView extends SandboxView {
+  runsForSessionTitle: string | null;
+  purgeReason: ManagedSandbox['purgeReason'];
+  purgedAt: string | null;
+  /** Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`). */
+  coreHours?: number;
+}
+
+/** One page of an account's sandboxes (`GET /sandboxes/account/page`, §9). */
+export interface AccountSandboxPage {
+  items: AccountSandboxView[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** One page of kept sandboxes for agents and the CLI (`GET /runner/sandboxes/page`). */
+export interface RunnerSandboxPage {
+  items: SandboxView[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** One line of a sandbox's history (§9). */
+export interface SandboxEventView {
+  id: string;
+  kind: ManagedSandboxEvent['kind'];
+  at: string;
+  stopReason: ManagedSandboxEvent['stopReason'];
+  purgeReason: ManagedSandboxEvent['purgeReason'];
+  sessionId: string | null;
+  sessionTitle: string | null;
+  detail: string | null;
+  /** A QUEUE_ENDED line's: how the wait for room ended, and how long the request waited in all. */
+  queueOutcome: ManagedSandboxEvent['queueOutcome'];
+  waitedMs: number | null;
+}
+
+/**
+ * A create's purpose as it is kept: one line, trimmed. Refused when there is none, with what to write. A call from a
+ * runner that sends no `purpose` at all is from a release whose sandbox_create has no such input, so that refusal also
+ * names the release that has it, as every refusal of an old runner does (§12.13).
+ */
+function checkedPurpose(given: string | null | undefined, fromRunner: boolean): string {
+  const purpose = (given ?? '').replace(/\s+/g, ' ').trim();
+  if (!purpose) {
+    throw new BadRequestException({
+      code: SANDBOX_PURPOSE_REQUIRED,
+      message: 'Say what this sandbox is for in `purpose`, in one short sentence, for example "Run the apiserver pg specs for the canary fix".'
+        + (fromRunner && (given === undefined || given === null)
+          ? ` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_PURPOSE_RELEASE} to create sandboxes.`
+          : ''),
+    });
+  }
+  if (purpose.length > SANDBOX_PURPOSE_MAX) {
+    throw new BadRequestException({
+      code: SANDBOX_PURPOSE_TOO_LONG,
+      message: `A sandbox's purpose is one short sentence of at most ${SANDBOX_PURPOSE_MAX} characters; this one has ${purpose.length}.`,
+    });
+  }
+  return purpose;
+}
+
+// Not rounded: a CPU that is no number of half cores is admission's to refuse, not to round into one.
+const toMillis = (cores: number | undefined) => (cores === undefined ? undefined : cores * 1000);
+const toMiB = (gib: number | undefined) => (gib === undefined ? undefined : gib * 1024);
 
 @Injectable()
 export class SandboxControl {
+  private readonly logger = new Logger('Sandboxes');
   private readonly eligibility: ManagedRunnerEligibility;
 
   constructor(
@@ -147,7 +292,12 @@ export class SandboxControl {
    * to the calling runner, and be neither deleted nor completed; anything else is refused 403, and says nothing of
    * whether such a session exists.
    */
-  async callingSession(caller: SandboxCaller): Promise<{ id: string; permissionMode: string | null; actualPermissionMode: string | null } | null> {
+  async callingSession(caller: SandboxCaller): Promise<{
+    id: string;
+    permissionMode: string | null;
+    actualPermissionMode: string | null;
+    openedBy: string;
+  } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
     const refused = () =>
@@ -164,7 +314,7 @@ export class SandboxControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true },
     });
     if (!session) throw refused();
     return session;
@@ -193,8 +343,22 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     this.refuseInMode(session, 'create');
     await this.refuseIneligible(caller.accountId);
+    const purpose = checkedPurpose(dto.purpose, caller.runnerId !== null);
+    let landingStepId: string | null = null;
+    if (session?.openedBy === 'LANDING_VERIFIER') {
+      const step = await this.prisma.projectLandingPlanStep.findFirst({
+        where: { verifierSessionId: session.id, ownerId: caller.accountId },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true },
+      });
+      landingStepId = step?.id ?? null;
+    }
     const row = await lifecycle.create({
+      ...(dto.kind && { kind: dto.kind }),
+      ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
+      purpose,
+      landingStepId,
       createdBySessionId: session?.id ?? null,
       runsForSessionId: session?.id ?? null,
       createdByRunnerId: caller.runnerId,
@@ -205,7 +369,17 @@ export class SandboxControl {
       ttlMinutes: dto.ttlMinutes,
       seed: dto.seed === 'checkout',
     });
-    return sandboxView(row);
+    return this.receipt(row);
+  }
+
+  /** Auto-stop every active/queued sandbox linked to a `SANDBOX_SMOKE` landing step (§6.4, §9.4). */
+  async stopForLandingStep(
+    accountId: string,
+    landingStepId: string,
+    verifierSessionIds: readonly string[] = [],
+  ): Promise<string[]> {
+    if (!this.runtime?.lifecycle) return [];
+    return this.runtime.lifecycle.stopForLandingStep(accountId, landingStepId, verifierSessionIds);
   }
 
   async wake(caller: SandboxCaller, sandboxId: string, dto: SandboxWakeDto): Promise<SandboxView> {
@@ -221,19 +395,299 @@ export class SandboxControl {
       memoryMiB: toMiB(dto.memoryGiB),
       ttlMinutes: dto.ttlMinutes,
     });
-    return sandboxView(row);
+    return this.receipt(row);
   }
 
-  /** The account's sandboxes, running and stopped, the calling session's first; a purged one is gone. */
-  async list(caller: SandboxCaller): Promise<SandboxView[]> {
+  /** A sandbox with its place in the queue, when it is in it. */
+  private async view(row: ManagedSandbox): Promise<SandboxView> {
+    return sandboxView(row, row.state === 'QUEUED' ? await this.lifecycle().queuePosition(row) : null);
+  }
+
+  /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position. */
+  private async receipt(row: ManagedSandbox): Promise<SandboxView> {
+    const view = await this.view(row);
+    if (row.state !== 'QUEUED' || view.queuePosition === null) return view;
+    return { ...view, message: queuedReceiptMessage(view.queuePosition) };
+  }
+
+  /**
+   * The account's kept sandboxes, the calling session's first, each with its worktree mount when it has one. The
+   * owner's scoped read includes deleted sandboxes belonging to that session.
+   */
+  async list(caller: SandboxCaller, runsForSessionId?: string): Promise<SandboxView[]> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
+    const scoped = runsForSessionId !== undefined;
     const rows = await this.prisma.managedSandbox.findMany({
-      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, state: { not: 'PURGED' } },
+      where: {
+        accountId: caller.accountId,
+        deploymentId: lifecycle.deploymentId,
+        runsForSessionId,
+        ...(scoped ? {} : { state: { not: 'PURGED' } }),
+      },
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
-    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => sandboxView(row));
+    // Only a sandbox that takes commands has a mount: a stop ends it.
+    const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
+    const views = await Promise.all(rows.map((row) => this.view(row)));
+    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
+      ...views[index],
+      ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+      ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+    }));
+  }
+
+  /**
+   * Paginated, filterable list of the account's kept sandboxes (`GET /runner/sandboxes/page`):
+   * calling session's first, then other active/queued, then other stopped (wakeable), then other failed,
+   * newest first within each bucket. Mounts and queue positions are read only for the page returned.
+   */
+  async listPage(
+    caller: SandboxCaller,
+    query: { cursor?: string; limit?: string; query?: string; state?: string; mine?: string },
+  ): Promise<RunnerSandboxPage> {
+    const lifecycle = this.lifecycle();
+    const session = await this.callingSession(caller);
+    const parsed = parseRunnerSandboxPageQuery(query);
+    const sessionId = session?.id ?? null;
+
+    const commonClauses: Prisma.ManagedSandboxWhereInput[] = [
+      { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+    ];
+    const queryWhere = runnerSandboxQueryWhere(parsed.query, parsed.queryIdMatch);
+    if (queryWhere) commonClauses.push(queryWhere);
+
+    const countWhere: Prisma.ManagedSandboxWhereInput = {
+      AND: [
+        ...commonClauses,
+        runnerSandboxStateWhere(parsed.state),
+        ...(parsed.mine ? [{ runsForSessionId: sessionId }] : []),
+      ],
+    };
+
+    const [total, page] = await Promise.all([
+      this.prisma.managedSandbox.count({ where: countWhere }),
+      fetchRunnerSandboxPage(
+        async ({ bucket, after, take }) => {
+          const bucketWhere = runnerSandboxBucketWhere(bucket, sessionId, parsed.mine, parsed.state);
+          if (!bucketWhere) return [];
+          const and: Prisma.ManagedSandboxWhereInput[] = [...commonClauses, bucketWhere];
+          if (after) {
+            and.push({
+              OR: [
+                { createdAt: { lt: after.createdAt } },
+                { createdAt: after.createdAt, id: { lt: after.id } },
+              ],
+            });
+          }
+          return this.prisma.managedSandbox.findMany({
+            where: { AND: and },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+          });
+        },
+        {
+          cursor: parsed.cursor,
+          limit: parsed.limit,
+          sessionId,
+          mine: parsed.mine,
+        },
+      ),
+    ]);
+
+    const rows = page.rows;
+    const [mounts, views] = await Promise.all([
+      sandboxMountViews(
+        this.prisma,
+        rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
+        new Date(),
+      ),
+      Promise.all(rows.map((row) => this.view(row))),
+    ]);
+
+    return {
+      items: rows.map((row, index) => ({
+        ...views[index],
+        ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+      })),
+      nextCursor: page.nextCursor,
+      total,
+    };
+  }
+
+  /** The titles of the account's own sessions among `ids`; one that is gone, or another account's, has none. */
+  private async sessionTitles(accountId: string, ids: Array<string | null>): Promise<Map<string, string>> {
+    const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+    if (wanted.length === 0) return new Map();
+    const sessions = await this.prisma.session.findMany({ where: { id: { in: wanted }, ownerId: accountId }, select: { id: true, title: true } });
+    return new Map(sessions.map((session) => [session.id, session.title ?? '']));
+  }
+
+  /**
+   * Settings → Sandboxes' list (§9): every sandbox the account has had on this deployment, newest first, a deleted one
+   * included with when and why its storage went, each with the title of the session it runs for.
+   */
+  async accountList(caller: SandboxCaller): Promise<AccountSandboxView[]> {
+    const lifecycle = this.lifecycle();
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const titles = await this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId));
+    const views = await Promise.all(rows.map((row) => this.view(row)));
+    return rows.map((row, index) => ({
+      ...views[index],
+      runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
+      purgeReason: row.purgeReason,
+      purgedAt: row.purgedAt?.toISOString() ?? null,
+    }));
+  }
+
+  /**
+   * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
+   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the account's total count;
+   * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
+   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
+   *   within each), with each row's total core-hours computed from its runs.
+   */
+  async accountPage(
+    caller: SandboxCaller,
+    query: { cursor?: string; limit?: string; scope?: string; month?: string },
+    now = new Date(),
+  ): Promise<AccountSandboxPage> {
+    const lifecycle = this.lifecycle();
+    const parsed = parseAccountSandboxPageQuery(query);
+    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
+    const total = await this.prisma.managedSandbox.count({ where: baseWhere });
+
+    let rows: ManagedSandbox[];
+    let nextCursor: string | null = null;
+    if (parsed.month) {
+      rows = await this.prisma.managedSandbox.findMany({
+        where: {
+          ...baseWhere,
+          runs: {
+            some: {
+              startedAt: { lt: parsed.month.end },
+              OR: [{ endedAt: null }, { endedAt: { gt: parsed.month.start } }],
+            },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+    } else if (parsed.scope === 'active') {
+      rows = await this.prisma.managedSandbox.findMany({
+        where: { ...baseWhere, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+    } else {
+      const page = await fetchGroupedSandboxPage(
+        ({ states, after, take }) =>
+          this.prisma.managedSandbox.findMany({
+            where: {
+              ...baseWhere,
+              state: { in: [...states] },
+              ...(after
+                ? {
+                    OR: [
+                      { createdAt: { lt: after.createdAt } },
+                      { createdAt: after.createdAt, id: { lt: after.id } },
+                    ],
+                  }
+                : {}),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+          }),
+        parsed.cursor,
+        parsed.limit,
+      );
+      rows = page.rows;
+      nextCursor = page.nextCursor;
+    }
+
+    const [titles, views, runs] = await Promise.all([
+      this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
+      Promise.all(rows.map((row) => this.view(row))),
+      rows.length === 0
+        ? Promise.resolve([])
+        : this.prisma.managedSandboxRun.findMany({
+            where: { sandboxId: { in: rows.map((row) => row.id) } },
+            select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
+          }),
+    ]);
+    const hoursById = new Map(sandboxUsage(runs, now).sandboxes.map((share) => [share.sandboxId, share.coreHours]));
+    return {
+      items: rows.map((row, index) => ({
+        ...views[index],
+        runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
+        purgeReason: row.purgeReason,
+        purgedAt: row.purgedAt?.toISOString() ?? null,
+        coreHours: hoursById.get(row.id) ?? 0,
+      })),
+      nextCursor,
+      total,
+    };
+  }
+
+  /** One sandbox's history, oldest first (§9). Another account's sandbox is 404, as one that does not exist is. */
+  async history(caller: SandboxCaller, sandboxId: string): Promise<SandboxEventView[]> {
+    const lifecycle = this.lifecycle();
+    const row = await this.prisma.managedSandbox.findFirst({
+      where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException('sandbox not found');
+    const events = await this.prisma.managedSandboxEvent.findMany({ where: { sandboxId: row.id }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
+    const titles = await this.sessionTitles(caller.accountId, events.map((event) => event.sessionId));
+    return events.map((event) => ({
+      id: event.id,
+      kind: event.kind,
+      at: event.at.toISOString(),
+      stopReason: event.stopReason,
+      purgeReason: event.purgeReason,
+      sessionId: event.sessionId,
+      sessionTitle: event.sessionId === null ? null : titles.get(event.sessionId) ?? null,
+      detail: event.detail,
+      queueOutcome: event.queueOutcome,
+      waitedMs: event.waitedMs,
+    }));
+  }
+
+  /** The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts). */
+  async usage(caller: SandboxCaller, now = new Date()): Promise<SandboxUsage> {
+    const lifecycle = this.lifecycle();
+    const runs = await this.prisma.managedSandboxRun.findMany({
+      where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
+    });
+    return sandboxUsage(runs, now);
+  }
+
+  /**
+   * The account's owner turned sandboxes off in Settings (§3): every sandbox of the account still running or on its
+   * way stops, TURNED_OFF_IN_SETTINGS, its storage kept as after any stop. Called once the preference is committed.
+   * The list is read under the account's lock, so a create that was admitted before the switch was written has
+   * committed and is in it. The sweep stops the same sandboxes each minute (sandbox-sweep.ts), so a stop this call
+   * could not make is made there, and a failure here is logged, never the setting's own failure: it is saved. With no
+   * sandbox runtime in this process there is nothing to stop. The ids stopped.
+   */
+  async accountTurnedOff(accountId: string): Promise<string[]> {
+    const lifecycle = this.runtime?.lifecycle;
+    if (!lifecycle) return [];
+    const stopped: string[] = [];
+    try {
+      const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: 'ANDROID', state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
+      for (const { id } of rows) {
+        await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
+        stopped.push(id);
+      }
+    } catch (error) {
+      this.logger.error(`account ${accountId} turned sandboxes off, and not every sandbox was stopped; the sweep stops the rest within a minute: ${(error as Error).message}`);
+    }
+    return stopped;
   }
 
   /** More time for this run, never past 8 hours from its start (§6): refused, not clamped (sandbox-lifecycle.ts). */
@@ -241,19 +695,19 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     await this.callingSession(caller);
     await this.refuseIneligible(caller.accountId);
-    return sandboxView(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
+    return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
 
   async stop(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
-    return sandboxView(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    return this.view(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 
   async delete(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
-    return sandboxView(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    return this.view(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 
   /** The seed moved a byte (§6, T16): SEEDING's stall allowance starts again. */
@@ -265,7 +719,7 @@ export class SandboxControl {
   /** The seed is in, or failed with `failure` (§6, T16): RUNNING either way, the failure recorded and the session told. */
   async seedEnded(caller: SandboxCaller, sandboxId: string, dto: SandboxSeedEndDto): Promise<SandboxView> {
     await this.seedingSandbox(caller, sandboxId);
-    return sandboxView(await this.lifecycle().seedEnded(caller.accountId, sandboxId, dto.failure ?? null));
+    return this.view(await this.lifecycle().seedEnded(caller.accountId, sandboxId, dto.failure ?? null));
   }
 
   /**
@@ -278,9 +732,10 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     const row = await this.prisma.managedSandbox.findFirst({
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
-      select: { runsForSessionId: true },
+      select: { runsForSessionId: true, kind: true },
     });
     if (!row) throw new NotFoundException('sandbox not found');
+    if (row.kind === 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
     if (!session || row.runsForSessionId !== session.id) {
       throw new ForbiddenException({ code: SANDBOX_SEED_REFUSED, message: 'Only the session this sandbox runs for seeds it.' });
     }

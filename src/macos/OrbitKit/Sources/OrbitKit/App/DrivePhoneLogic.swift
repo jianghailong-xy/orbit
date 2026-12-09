@@ -111,11 +111,181 @@ extension DriveLogic {
     /// The Move sheet's trail: "Drive › Drive service".
     public static func trail(_ names: [String]) -> String { names.joined(separator: " › ") }
 
-    // MARK: the drive's top level (frame 2)
+    // MARK: the drive's top level (frame 2; docs/mocks/drive-ios-files-native ②-⑤)
 
     public static let driveFoot = "Agents on Orbit Cloud see this drive as ~/Drive. What is here is kept until someone deletes it."
-    public static let moreHeading = "More"
     public static let searchPrompt = "Search Drive"
+
+    /// The grey line at the end of a folder's list, as Files ends its own: "22 folders", "3 files", "25 items", and on the
+    /// top level what the account uses, "22 folders · 2.6 TiB used".
+    public static func folderSummary(_ entries: [DriveEntry], usage: DriveUsage? = nil) -> String {
+        let folders = entries.filter(\.isFolder).count
+        let count: String
+        if folders == entries.count {
+            count = "\(folders.formatted()) \(folders == 1 ? "folder" : "folders")"
+        } else if folders == 0 {
+            count = files(entries.count)
+        } else {
+            count = items(entries.count)
+        }
+        guard let usage else { return count }
+        return "\(count) · \(storageSize(usage.totalBytes)) used"
+    }
+
+    /// What takes the summary's place from 90% of a limit, as the web's storage pill beside its Drive title: amber near
+    /// the Drive's quota or the store's, red at either. Nil with room to spare. It opens Settings → Storage.
+    public struct StorageAlert: Equatable, Sendable {
+        public let text: String
+        public let full: Bool
+    }
+
+    public static func storageAlert(_ usage: DriveUsage?) -> StorageAlert? {
+        guard let usage else { return nil }
+        let quotaPercent = usage.quotaBytes.flatMap { $0 > 0 ? usage.driveBytes * 100 / $0 : nil }
+        let quotaFull = usage.quotaBytes.map { $0 > 0 && usage.driveBytes >= $0 } ?? false
+        var storePercent: Int?
+        var storeFull = false
+        if let used = usage.storeUsedBytes, let quota = usage.storeQuotaBytes, quota > 0 {
+            storePercent = used * 100 / quota
+            storeFull = used >= quota
+        }
+        if quotaFull || storeFull { return StorageAlert(text: "Drive full · uploads stopped", full: true) }
+        if let quotaPercent, quotaPercent >= 90 { return StorageAlert(text: "Drive \(quotaPercent)% full", full: false) }
+        if usage.nearQuota == true || (storePercent ?? 0) >= 90 {
+            return StorageAlert(text: "Drive storage \(storePercent ?? 90)% full", full: false)
+        }
+        return nil
+    }
+
+    // MARK: the ⋯ menu's sort (docs/mocks/drive-ios-files-native ⑤)
+
+    /// What a folder's list is sorted by, as Files' ⋯ menu offers it. Folders stay above files whatever the key.
+    public enum SortKey: String, CaseIterable, Sendable {
+        case name, kind, date, size
+
+        public var title: String {
+            switch self {
+            case .name: return "Name"
+            case .kind: return "Kind"
+            case .date: return "Date"
+            case .size: return "Size"
+            }
+        }
+
+        /// Files' first direction: A to Z by name and kind, the newest and the largest first by date and size.
+        public var startsAscending: Bool { self == .name || self == .kind }
+    }
+
+    public struct Sort: Equatable, Sendable {
+        public var key: SortKey
+        public var ascending: Bool
+
+        public init(key: SortKey, ascending: Bool) {
+            self.key = key
+            self.ascending = ascending
+        }
+
+        public static let byName = Sort(key: .name, ascending: true)
+
+        /// "date.desc": how the choice is kept between launches.
+        public var rawValue: String { "\(key.rawValue).\(ascending ? "asc" : "desc")" }
+
+        public init(rawValue: String) {
+            let parts = rawValue.split(separator: ".")
+            guard parts.count == 2, let key = SortKey(rawValue: String(parts[0])) else {
+                self = .byName
+                return
+            }
+            self.init(key: key, ascending: parts[1] == "asc")
+        }
+
+        /// The menu's answer to picking `key`: the same key again flips the order, another starts in its first direction.
+        public func picking(_ key: SortKey) -> Sort {
+            key == self.key ? Sort(key: key, ascending: !ascending) : Sort(key: key, ascending: key.startsAscending)
+        }
+    }
+
+    /// A folder's entries in `sort`'s order: folders first, then files; ties by name, then by id.
+    public static func sorted(_ entries: [DriveEntry], by sort: Sort) -> [DriveEntry] {
+        guard sort != .byName else { return sorted(entries) }
+        return entries.sorted { a, b in
+            if a.isFolder != b.isFolder { return a.isFolder }
+            let order: ComparisonResult
+            switch sort.key {
+            case .name:
+                order = a.name.localizedStandardCompare(b.name)
+            case .kind:
+                order = a.isFolder ? .orderedSame : kindName(a.name).localizedStandardCompare(kindName(b.name))
+            case .date:
+                let x = date(a.mtime) ?? .distantPast, y = date(b.mtime) ?? .distantPast
+                order = x == y ? .orderedSame : (x < y ? .orderedAscending : .orderedDescending)
+            case .size:
+                order = a.sizeBytes == b.sizeBytes ? .orderedSame
+                    : (a.sizeBytes < b.sizeBytes ? .orderedAscending : .orderedDescending)
+            }
+            if order != .orderedSame { return sort.ascending ? order == .orderedAscending : order == .orderedDescending }
+            let byName = a.name.localizedStandardCompare(b.name)
+            return byName == .orderedSame ? a.id < b.id : byName == .orderedAscending
+        }
+    }
+
+    public static let select = "Select"
+    public static let sortBy = "Sort By"
+
+    /// The Select bar's middle: "Select Items", "3 Selected".
+    public static func selectedCount(_ n: Int) -> String { n == 0 ? "Select Items" : "\(n.formatted()) Selected" }
+
+    // MARK: what goes on in a folder, on its row (docs/mocks/drive-ios-files-native ③)
+
+    /// What a folder row says while an agent's sync or an upload of the owner's goes into it, or after a sync into it left
+    /// files behind. It takes the place of the row's count and time.
+    public enum FolderActivity: Equatable, Sendable {
+        /// "Syncing · 12 of 42 files", with how far along it is when the bytes are known.
+        case running(line: String, fraction: Double?)
+        /// "1 file didn't sync": until it is dealt with.
+        case failed(line: String)
+    }
+
+    /// Whether `path` is the folder at `folder` or under it: "/Books/out" is under "/Books"; "/Bookshelf" is not.
+    public static func path(_ path: String, isIn folder: String) -> Bool {
+        let trimmed = "/" + path.split(separator: "/").joined(separator: "/")
+        let base = "/" + folder.split(separator: "/").joined(separator: "/")
+        return trimmed == base || trimmed.hasPrefix(base == "/" ? "/" : base + "/")
+    }
+
+    /// The activity of the folder at `folderPath`: the syncs whose destination is in it, and the uploads, each given with
+    /// the folder path it goes into. Running work wins over a failure; with nothing running and nothing failed, nil.
+    public static func folderActivity(folderPath: String, syncs: [DriveSync],
+                                      uploads: [(path: String, item: DriveUploadItem)]) -> FolderActivity? {
+        let here = syncs.filter { path($0.destPath, isIn: folderPath) }
+        let running = here.filter(\.running)
+        let sending = uploads.filter { path($0.path, isIn: folderPath) && $0.item.state != .done && $0.item.state != .failed }
+            .map(\.item)
+        if !running.isEmpty || !sending.isEmpty {
+            let total = running.reduce(0) { $0 + ($1.bytesTotal ?? 0) } + sending.reduce(0) { $0 + $1.size }
+            let sent = running.reduce(0) { $0 + $1.bytesSent } + sending.reduce(0) { $0 + $1.sentBytes }
+            let known = running.allSatisfy { $0.bytesTotal != nil }
+            let fraction = known && total > 0 ? min(1, Double(sent) / Double(total)) : nil
+            return .running(line: runningLine(running, sending), fraction: fraction)
+        }
+        let failed = here.filter(\.needsHandling)
+        guard !failed.isEmpty else { return nil }
+        let failedFiles = failed.reduce(0) { $0 + $1.failedCount }
+        let line = failedFiles > 0 ? "\(files(failedFiles)) didn't sync" : "Sync failed"
+        return .failed(line: line)
+    }
+
+    private static func runningLine(_ syncs: [DriveSync], _ uploads: [DriveUploadItem]) -> String {
+        if uploads.isEmpty, syncs.count == 1, let sync = syncs.first {
+            guard sync.status == "UPLOADING", let total = sync.filesTotal else { return "Syncing · checking files" }
+            return "Syncing · \(sync.filesDone.formatted()) of \(files(total))"
+        }
+        if syncs.isEmpty { return "Uploading \(files(uploads.count))" }
+        let folders = "\(syncs.count.formatted()) \(syncs.count == 1 ? "folder" : "folders")"
+        return uploads.isEmpty ? "Syncing \(folders)" : "Syncing \(folders) · uploading \(files(uploads.count))"
+    }
+
+    public static let activityDetails = "Details"
     public static let emptyFolder = "Nothing here yet"
     public static let emptyFolderNote = "Upload files, photos or a folder with +."
 
@@ -172,7 +342,6 @@ extension DriveLogic {
     // MARK: uploads (frames 8, 16-18)
 
     public static let uploadsTitle = "Uploads"
-    public static let showUploads = "Show"
     public static let clearFinishedPhone = "Clear finished"
     public static let uploadsFoot = "Uploads go on when the app is in the background. Leave a large one paused and it picks up " +
         "where it stopped, not from the start."

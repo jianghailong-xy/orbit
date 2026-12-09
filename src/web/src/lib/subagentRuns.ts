@@ -1,7 +1,9 @@
-import { delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
-import { useEffect, useState } from 'react';
+import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
+import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
+import { splitRecordedNote } from './deliveredMessage';
+import { parseSubagentFinished, type SubagentEnd } from './subagentFinished';
 import { wikiDuration } from './wikiRuns';
 
 /**
@@ -14,23 +16,87 @@ export const DELEGATE_TOOL = 'mcp__orbit__delegate';
 const NO_RUNS: ReadonlyMap<string, SubagentRunView> = new Map();
 
 /**
- * What moves a session's SubAgent runs: each top-level delegate call, its result, and the terminal
- * background_task a background run ends with. Empty when the transcript holds no delegate call, so a session
- * that never delegated reads nothing.
+ * What moves a session's SubAgent runs: each top-level delegate call, its result, any SubAgent `background_task`
+ * (matched by call id or `subagentRunId`, so fallback `delegate_*` ids and runs started above the loaded window
+ * still trigger a refresh), and any `<orbit-subagent-finished>` wake turn (which is the only transcript signal
+ * when a remote SubAgent ends after the parent runner restarted). Empty when the transcript holds none of those,
+ * so a session that never delegated reads nothing.
  */
 export function delegateRunsSignature(events: readonly RunEvent[]): string {
   const calls = new Set<string>();
   const seqs: number[] = [];
   for (const event of events) {
-    const p = (event.payload ?? {}) as { id?: unknown; name?: unknown; toolUseId?: unknown; parentToolUseId?: unknown };
+    const p = (event.payload ?? {}) as {
+      id?: unknown;
+      name?: unknown;
+      toolUseId?: unknown;
+      parentToolUseId?: unknown;
+      subagentRunId?: unknown;
+    };
     if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
       calls.add(p.id);
       seqs.push(event.seq);
-    } else if ((event.type === 'tool_result' || event.type === 'background_task') && calls.has(String(p.toolUseId))) {
+    } else if (event.type === 'tool_result' && calls.has(String(p.toolUseId))) {
       seqs.push(event.seq);
+    } else if (
+      event.type === 'background_task' &&
+      (calls.has(String(p.toolUseId)) || (typeof p.subagentRunId === 'string' && p.subagentRunId !== ''))
+    ) {
+      seqs.push(event.seq);
+    } else if (event.type === 'user') {
+      const note = splitRecordedNote(p)?.note;
+      if (note && parseSubagentFinished(note)) seqs.push(event.seq);
     }
   }
   return seqs.join(',');
+}
+
+/** A terminal background_task's status as the run's end (runner-go subagent.go writes completed, failed or killed). */
+const BG_END: Record<string, SubagentEnd> = { completed: 'DONE', failed: 'FAILED', killed: 'STOPPED', stopped: 'STOPPED' };
+
+/**
+ * How each background `delegate` call stands, read off the transcript alone, for a page with no runs to read (a
+ * share link): RUNNING from its launch receipt until its terminal background_task ends it, or its end turn
+ * (`ended`, by run id) does, which also tells an interrupted run from a stopped one. A foreground call is its
+ * answer's end, which its error flag says only for FAILED.
+ */
+export function delegateStatusesOf(
+  events: readonly RunEvent[],
+  ended: ReadonlyMap<string, SubagentEnd>,
+): ReadonlyMap<string, 'RUNNING' | SubagentEnd> {
+  const calls = new Set<string>();
+  const byRun = new Map<string, string>();
+  const out = new Map<string, 'RUNNING' | SubagentEnd>();
+  for (const event of events) {
+    const p = (event.payload ?? {}) as Record<string, unknown>;
+    if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
+      calls.add(p.id);
+      continue;
+    }
+    const id = String(p.toolUseId);
+    if (event.type === 'tool_result' && calls.has(id)) {
+      const end = delegateEndReceipt(p.content);
+      const receipt = p.isError ? null : delegateLaunchReceipt(p.content);
+      if (end) out.set(id, end.status);
+      else if (receipt) {
+        out.set(id, 'RUNNING');
+        byRun.set(receipt.runId, id);
+      }
+    } else if (event.type === 'background_task' && BG_END[String(p.status)]) {
+      // Match by toolUseId first, then by subagentRunId when an older runner emitted a fallback `delegate_*` id.
+      const target = out.has(id)
+        ? id
+        : typeof p.subagentRunId === 'string'
+          ? byRun.get(p.subagentRunId)
+          : undefined;
+      if (target && out.get(target) === 'RUNNING') out.set(target, BG_END[String(p.status)]);
+    }
+  }
+  for (const [runId, end] of ended) {
+    const id = byRun.get(runId);
+    if (id) out.set(id, end);
+  }
+  return out;
 }
 
 interface SubagentFlight {
@@ -77,26 +143,70 @@ export function readSessionSubagents(sessionId: string): Promise<SubagentRunView
   return flight.trailing;
 }
 
-/** The session's SubAgent runs by delegate call, re-read whenever one starts or ends in the transcript. */
+const EMPTY_ROWS: readonly SubagentRunView[] = [];
+
+/**
+ * Key each SubAgent run by its transcript `delegate` call id. A run recorded with a fallback `delegate_*`
+ * `toolUseId` is re-keyed to the loaded `delegate` call whose result named its `runId`, keeping one entry per
+ * run so `SessionAgentsStrip` never counts a run twice.
+ */
+export function indexSubagentRuns(
+  rows: readonly SubagentRunView[],
+  events: readonly RunEvent[],
+): ReadonlyMap<string, SubagentRunView> {
+  if (!Array.isArray(rows) || rows.length === 0) return NO_RUNS;
+  const calls = new Set<string>();
+  const callByRun = new Map<string, string>();
+  for (const event of events) {
+    const p = (event.payload ?? {}) as {
+      id?: unknown;
+      name?: unknown;
+      toolUseId?: unknown;
+      parentToolUseId?: unknown;
+      content?: unknown;
+    };
+    if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
+      calls.add(p.id);
+    } else if (event.type === 'tool_result' && calls.has(String(p.toolUseId))) {
+      const runId = delegateRunId(p.content);
+      if (runId) callByRun.set(runId, String(p.toolUseId));
+    }
+  }
+  const out = new Map<string, SubagentRunView>();
+  for (const row of rows) {
+    const key = !calls.has(row.toolUseId) && row.runId ? (callByRun.get(row.runId) ?? row.toolUseId) : row.toolUseId;
+    out.set(key, row);
+  }
+  return out;
+}
+
+/**
+ * The session's SubAgent runs by delegate call: read once when the session opens so long sessions
+ * whose `delegate` calls scrolled above the loaded tail page still render `SessionAgentsStrip`, and
+ * re-read whenever one starts or ends in the loaded transcript.
+ */
 export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]): ReadonlyMap<string, SubagentRunView> {
   const signature = delegateRunsSignature(events);
-  const [state, setState] = useState<{ sessionId: string; runs: ReadonlyMap<string, SubagentRunView> }>({
+  const [state, setState] = useState<{ sessionId: string; rows: readonly SubagentRunView[] }>({
     sessionId,
-    runs: NO_RUNS,
+    rows: EMPTY_ROWS,
   });
   useEffect(() => {
-    if (!signature) return;
+    if (!sessionId) return;
     let closed = false;
     readSessionSubagents(sessionId)
       .then((rows) => {
-        if (!closed) setState({ sessionId, runs: new Map(rows.map((row) => [row.toolUseId, row])) });
+        if (!closed) setState({ sessionId, rows: Array.isArray(rows) ? rows : EMPTY_ROWS });
       })
       .catch(() => undefined);
     return () => {
       closed = true;
     };
   }, [sessionId, signature]);
-  return state.sessionId === sessionId ? state.runs : NO_RUNS;
+  return useMemo(
+    () => (state.sessionId === sessionId ? indexSubagentRuns(state.rows, events) : NO_RUNS),
+    [state, sessionId, events],
+  );
 }
 
 /**

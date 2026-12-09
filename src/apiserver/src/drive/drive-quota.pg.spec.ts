@@ -12,7 +12,13 @@
  *   (3) an administrator sets an account's quota — its own bytes, no limit, back to the default — on the admin list
  *       with what its Drive keeps; each change takes effect on the next write and is recorded in Activity once;
  *   (4) the route refuses a member, bytes without CUSTOM and CUSTOM without bytes, and an account that is not there;
- *   (5) another account's Drive is counted on its own.
+ *   (5) another account's Drive is counted on its own;
+ *   (6) a write that fits is allowed on the stored figure (drive_usage), which is read and not computed; a write that
+ *       would not fit is decided on a figure computed now: a stored figure that is too high refuses nothing that fits, and
+ *       one that is too low still refuses, with what the Drive keeps now in `usedBytes`
+ *       (docs/drive-usage-snapshot-change-plan.md §B2.3);
+ *   (7) after Empty Trash the next write is allowed at once, with no round of the worker;
+ *   (8) Admin → Users and the quota route answer the stored figure; an account with nothing in its Drive reads 0.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -48,6 +54,7 @@ import { DriveContentService } from './drive-content.service';
 import { DriveDownloadLinks } from './drive-download-links';
 import { DRIVE_STORAGE_FULL, DriveQuotaService } from './drive-quota.service';
 import { DriveUploadsService } from './drive-uploads.service';
+import { DriveUsageStore, DriveUsageWorker } from './drive-usage.service';
 import { DriveController, DriveDownloadController } from './drive.controller';
 import { DriveService } from './drive.service';
 import { DriveSyncsService } from './drive-syncs.service';
@@ -93,7 +100,7 @@ test('Drive quota per account', { skip: !URL, concurrency: 1, timeout: 600_000 }
       // AdminController's other routes; none is called here.
       { provide: PatService, useValue: {} },
       { provide: GoogleLoginService, useValue: {} },
-      DriveService, DriveActivity, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService,
+      DriveService, DriveActivity, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService, DriveUsageStore,
     ],
   })
   class QuotaHarness {}
@@ -215,5 +222,77 @@ test('Drive quota per account', { skip: !URL, concurrency: 1, timeout: 600_000 }
   await t.test('(5) another account\'s Drive is counted on its own', async () => {
     assert.equal((await open(other, 'own.bin', DEFAULT)).status, 201);
     assert.equal((await listed(other)).driveUsedBytes, 0);
+  });
+
+  // ── The stored figure (drive_usage) ─────────────────────────────────────────────────────────
+  // This harness runs no worker: a row changes only when a case sets it, a pass() here settles it, or the quota computes it.
+  const worker = new DriveUsageWorker(db as never, { loop: false });
+  const storedRow = async (id: string) =>
+    (await sql.query<{ drive_bytes: string; computed_at: Date | null; stale: boolean }>(
+      'SELECT drive_bytes::text, computed_at, stale FROM drive_usage WHERE owner_id = $1', [id])).rows[0];
+  /** The account's stored figure set to `bytes`, wrong and not flagged, and this server's cached read of it dropped. */
+  const storeWrong = async (id: string, bytes: number) => {
+    await sql.query(`UPDATE drive_usage SET drive_bytes = $2, stale = false, computed_at = now() - interval '1 minute' WHERE owner_id = $1`, [id, bytes]);
+    app.get(DriveQuotaService).forget(id);
+  };
+  const stored = await accountOf('quota-stored');
+  let storedFile = '';
+
+  await t.test('(6) a stored figure too high refuses nothing that fits; one too low still refuses, on the live figure', async () => {
+    await keep(stored, 'kept.bin', randomBytes(600));
+    storedFile = (await db.driveEntry.findFirstOrThrow({ where: { ownerId: stored, name: 'kept.bin' } })).id;
+    await worker.pass();
+    app.get(DriveQuotaService).forget(stored);
+    const settled = await storedRow(stored);
+    assert.deepEqual([settled.drive_bytes, settled.stale], ['600', false]);
+
+    // A write that fits: allowed on the stored figure as it is read, with nothing computed.
+    assert.equal((await open(stored, 'fits.bin', 400)).status, 201);
+    assert.equal((await storedRow(stored)).computed_at?.getTime(), settled.computed_at?.getTime(), 'the row was read, not computed');
+
+    // Too high: the Drive keeps 600 and the row says 5000. A write of 400 fits, so it is allowed, and the row is put right.
+    await storeWrong(stored, 5000);
+    assert.equal((await open(stored, 'fits-too.bin', 400)).status, 201, 'a stale figure refuses nothing that fits');
+    assert.equal((await storedRow(stored)).drive_bytes, '600', 'computed before deciding, and stored');
+    const upload = await open(stored, 'chunk.bin', 10);
+    await storeWrong(stored, 5000);
+    assert.equal((await putChunk(stored, upload.json.id, 0, randomBytes(400))).status, 200, 'nor a chunk that fits');
+    assert.equal((await storedRow(stored)).drive_bytes, '600');
+    assert.ok((await call(stored, 'DELETE', `/drive/uploads/${upload.json.id}`)).status < 300, 'the upload abandoned, its chunk gone');
+
+    // Too low: the row says 100. A write of 950 would not fit beside 100 either, so it is decided on the live 600.
+    await storeWrong(stored, 100);
+    full(await open(stored, 'over.bin', 950), 600, DEFAULT, 'refused with what the Drive keeps now, not the stored 100');
+    assert.equal((await storedRow(stored)).drive_bytes, '600');
+    const chunked = await open(stored, 'chunk-over.bin', 10);
+    await storeWrong(stored, 100);
+    full(await putChunk(stored, chunked.json.id, 0, randomBytes(950)), 600, DEFAULT, 'and a chunk likewise');
+    assert.equal(await db.driveStagingChunk.count({ where: { stagingId: chunked.json.id } }), 0, 'nothing of it kept');
+  });
+
+  await t.test('(7) after Empty Trash the next write is allowed at once, with no pass()', async () => {
+    assert.equal((await call(stored, 'DELETE', `/drive/entries/${storedFile}`)).status, 200);
+    await worker.pass();
+    full(await open(stored, 'no-room.bin', 500), 600, DEFAULT, 'Trash still counts');
+    assert.equal((await call(stored, 'DELETE', '/drive/trash')).status, 200);
+    const flagged = await storedRow(stored);
+    assert.deepEqual([flagged.drive_bytes, flagged.stale], ['600', true], 'the stored figure still counts the Trash, flagged');
+    assert.equal((await open(stored, 'room.bin', 500)).status, 201, 'the room is there for the next write');
+    assert.equal((await storedRow(stored)).drive_bytes, '0', 'computed for that write');
+  });
+
+  await t.test('(8) Admin → Users and the quota route answer the stored figure; an empty Drive reads 0', async () => {
+    await storeWrong(stored, 4321);
+    assert.equal((await listed(stored)).driveUsedBytes, 4321);
+    const set = await call(admin, 'PATCH', `/admin/users/${stored}/drive-quota`, { body: { mode: 'CUSTOM', bytes: 9000 } });
+    assert.equal(set.status, 200, set.text);
+    assert.equal(set.json.driveUsedBytes, 4321);
+    assert.equal((await storedRow(stored)).drive_bytes, '4321', 'neither computed it');
+
+    const empty = await accountOf('quota-empty');
+    assert.equal((await listed(empty)).driveUsedBytes, 0);
+    assert.equal(await storedRow(empty), undefined, 'the list computes nothing');
+    const unset = await call(admin, 'PATCH', `/admin/users/${empty}/drive-quota`, { body: { mode: 'UNLIMITED' } });
+    assert.equal(unset.json.driveUsedBytes, 0);
   });
 });

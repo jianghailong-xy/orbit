@@ -120,9 +120,7 @@ public struct PermissionModeRefusal: Equatable, Hashable, Sendable {
     }
 
     static func instant(_ iso: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        RelativeTime.parse(iso)
     }
 }
 

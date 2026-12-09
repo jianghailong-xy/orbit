@@ -207,6 +207,7 @@ public enum Notifications {
         case .change: return "Review"
         case .projectReopen: return "Review"
         case .gitIdentity: return "Review"
+        case .landingPolicyChange: return "Review"
         }
     }
 

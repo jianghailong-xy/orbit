@@ -18,6 +18,7 @@ import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** AgentDefaults.efforts(for:model:catalog:) and Effort.label, for the workspace form's picker. Asked of the engine the workspace's
  * next session runs on, never of the provider's slug: a key on Codex's protocol offers Codex's levels (contract §2.3). */
@@ -27,9 +28,9 @@ internal object WorkspaceEffort {
         "kimi" -> listOf("", "low", "high", "max")
         "opencode" -> listOf("", "minimal", "low", "medium", "high", "xhigh", "max")
         "antigravity" -> listOf("", "low", "medium", "high")
-        // DeepSeek Harness's and Cursor CLI's levels are their ACP catalogue's alone: a model the runner hasn't reported — Cursor's Auto
-        // among them, which takes none — offers Default only.
-        "dsh", ProviderEngines.CURSOR -> listOf("")
+        // DeepSeek Harness's, Cursor CLI's and Grok Build's levels are their ACP catalogue's alone: a model the runner hasn't reported
+        // — Cursor's Auto among them, which takes none — offers Default only.
+        "dsh", ProviderEngines.CURSOR, ProviderEngines.GROK -> listOf("")
         else -> listOf("", "low", "medium", "high", "xhigh", "max", "ultra")
     }
     private val antigravityAliases = mapOf("none" to "low", "minimal" to "low", "xhigh" to "high", "max" to "high", "ultra" to "high")
@@ -38,7 +39,7 @@ internal object WorkspaceEffort {
 
     /** The engine's runner-reported levels for its default model; the static list when the catalog has no row. */
     fun options(engine: String, runner: JsonObject?): List<String> {
-        if (engine !in setOf("codex", "opencode", "kimi", "antigravity", "dsh", ProviderEngines.CURSOR)) return static(engine)
+        if (engine !in setOf("codex", "opencode", "kimi", "antigravity", "dsh", ProviderEngines.CURSOR, ProviderEngines.GROK)) return static(engine)
         val model = runner?.obj("runtimeDefaultModels")?.str(engine)
         val row = runner?.obj("modelCatalog")?.list(engine)?.firstOrNull { it.str("value") == model } ?: return static(engine)
         return listOf("") + (row["reasoningLevels"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
@@ -98,9 +99,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
     var enabled by rememberSaveable(id) { mutableStateOf(saved.bool("enabled") ?: true) }
     val savedSubagents = SubagentSettings.of(saved)
     var subagentsEnabled by rememberSaveable(id) { mutableStateOf(savedSubagents.enabled) }
-    var subagentsMaxRunning by rememberSaveable(id) { mutableStateOf(savedSubagents.maxRunning) }
     var workflowsEnabled by rememberSaveable(id) { mutableStateOf(savedSubagents.workflowsEnabled) }
-    val subagents = SubagentSettings(subagentsEnabled, subagentsMaxRunning, workflowsEnabled)
+    val subagents = SubagentSettings(subagentsEnabled, workflowsEnabled)
     val dirty = name != saved.text("name") || effort != prefilledEffort || instructions != saved.text("appendSystemPrompt") ||
         workDir != saved.text("workDir") || enabled != (saved.bool("enabled") ?: true) ||
         subagents != savedSubagents
@@ -132,7 +132,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 12.dp)) {
                     Text("Effort", Modifier.weight(1f)); Text(WorkspaceEffort.label(effort), color = Ink.muted)
                 }
-                DropdownMenu(expanded, { expanded = false }) {
+                OrbitDropdownMenu(expanded, { expanded = false }) {
                     options.forEach { value ->
                         DropdownMenuItem(text = { Text(WorkspaceEffort.label(value)) }, trailingIcon = if (value == effort) { { Text("✓") } } else null,
                             onClick = { expanded = false; effort = value })
@@ -153,8 +153,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
             OutlinedTextField(workDir, { workDir = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Path") },
                 placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
         }
-        SubagentsSection(api, subagentsEnabled, { subagentsEnabled = it }, workflowsEnabled, { workflowsEnabled = it },
-            subagentsMaxRunning, { subagentsMaxRunning = it })
+        SubagentsSection(api, subagentsEnabled, { subagentsEnabled = it }, workflowsEnabled, { workflowsEnabled = it })
         val env = (saved["env"] as? JsonObject)?.entries?.sortedBy { it.key }.orEmpty()
         if (env.isNotEmpty()) FormSection("Environment") {
             env.forEach { (key, value) ->
@@ -191,6 +190,5 @@ internal fun workspacePatch(saved: JsonObject, name: String, effort: String, ins
     put("enabled", enabled)
     val savedSubagents = SubagentSettings.of(saved)
     if (subagents.enabled != savedSubagents.enabled) put("subagentsEnabled", subagents.enabled)
-    if (subagents.maxRunning != savedSubagents.maxRunning) put("subagentsMaxRunning", subagents.maxRunning)
     if (subagents.workflowsEnabled != savedSubagents.workflowsEnabled) put("workflowsEnabled", subagents.workflowsEnabled)
 }

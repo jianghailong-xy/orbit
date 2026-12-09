@@ -455,7 +455,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
     assert.equal(touching.length, 1, `one statement takes the flow:\n${touching.join('\n')}`);
     assert.match(
       touching[0].replace(/\s+/g, ' ').trim(),
-      /^DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = \$1 AND "status" = 'AUTHENTICATED' RETURNING /,
+      /^DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = \$1 AND "provider" = \$2 AND "status" = 'AUTHENTICATED' RETURNING /,
     );
 
     const raced = await back();

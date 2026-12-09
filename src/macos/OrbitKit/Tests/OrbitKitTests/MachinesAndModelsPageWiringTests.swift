@@ -194,8 +194,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     }
 
     /// ②–⑤ Dot — the web card's, ringed — name, the slots' bar — or Offline — then "2 / 4 running · 1 of 3
-    /// signed in" in grey (03-ios.png, without the count of engines signed out the web's card dropped), and
-    /// the third line only when something needs a person — `RunnerAttention`'s.
+    /// signed in" in grey (03-ios.png, without the count of engines signed out the web's card dropped) — or,
+    /// when something needs a person, its first item in place of the summary (machines-list-quiet-attention, A).
     func testTheRowIsTheMocksRow() throws {
         let row = code(try slice(try runners(), from: "struct RunnerRow: View {", to: "struct RunnerDetailView: View {"))
         XCTAssertFalse(row.contains("signedOut"), "a machine's row counts no engine signed out")
@@ -204,16 +204,18 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "RunnerSlotBar(slots: slots)",
                       "Text(RunnerPageCopy.RUNNER_OFFLINE)",
                       "Text(MachinesAndModels.machineLine(runner, now: now))",
-                      "if let line = RunnerAttention.listAttentionLine(items) {",
-                      "Image(systemName: \"exclamationmark.triangle.fill\")",
+                      "} else if let line = MachinesAndModels.attentionLine(runner, items: items) {",
                       "RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn)",
+                      "Text(line.attention).foregroundColor(ink)",
                       "RunnerChevron()"] {
             XCTAssertTrue(row.contains(piece), "the row lost \(piece)")
         }
+        XCTAssertFalse(row.contains("exclamationmark.triangle"),
+                       "what needs a person is coloured words on the second line, no triangle (machines-list-quiet-attention)")
         let bar = code(try slice(try appSource("Views/RunnerPageParts.swift"),
                                  from: "struct RunnerSlotBar: View {", to: "/// The disclosure a pushing row draws"))
         XCTAssertTrue(bar.contains(".frame(width: 44)"), "the web card's 44pt slot bar")
-        XCTAssertTrue(bar.contains("slots.full ? RunnerInk.full : Color.accentColor"), "amber once every slot is taken")
+        XCTAssertTrue(bar.contains("tint: Color.accentColor)"), "blue even when every slot is taken: busy is not a fault")
     }
 
     /// ⑥ Add Runner is the list's last card, with its footer, and opens the sheet — which is where

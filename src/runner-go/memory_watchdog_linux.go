@@ -57,6 +57,9 @@ type memoryWatchdog struct {
 	notify       func(session, message string)
 	baseline     string
 	smallRunner  bool
+	// scoreOnly is a self-hosted runner's watchdog: it raises the OOM score of the processes its sessions start, so
+	// the kernel takes them before an engine or the daemon, and reads no memory and stops nothing.
+	scoreOnly bool
 
 	mu              sync.Mutex
 	roots           map[memoryProcessID]memoryRoot
@@ -74,7 +77,13 @@ var activeMemoryWatchdog atomic.Pointer[memoryWatchdog]
 
 func startMemoryWatchdog(ctx context.Context, managed bool) func() {
 	if !managed {
-		return func() {}
+		w := &memoryWatchdog{
+			scoreOnly: true, processes: readMemoryProcesses, raiseScore: raiseToolOOMScore,
+			baseline: readOOMScore("/proc/self"),
+			roots:    make(map[memoryProcessID]memoryRoot),
+			raised:   make(map[memoryProcessID]bool),
+		}
+		return runMemoryWatchdog(ctx, w, nil)
 	}
 	read := func() (uint64, uint64, bool) { return watchdogCgroupMemory(cgroupRoot) }
 	limit, _, ok := read()
@@ -91,9 +100,19 @@ func startMemoryWatchdog(ctx context.Context, managed bool) func() {
 		roots:       make(map[memoryProcessID]memoryRoot),
 		raised:      make(map[memoryProcessID]bool),
 	}
+	return runMemoryWatchdog(ctx, w, func(ctx context.Context) <-chan struct{} {
+		return keepMemoryReserve(ctx, orbitCLIExecutable(), memoryReserveCommand)
+	})
+}
+
+// runMemoryWatchdog samples w every second, beside the reserve when there is one, until the returned stop is called.
+func runMemoryWatchdog(ctx context.Context, w *memoryWatchdog, reserve func(context.Context) <-chan struct{}) func() {
 	activeMemoryWatchdog.Store(w)
 	ctx, cancel := context.WithCancel(ctx)
-	reserveDone := keepMemoryReserve(ctx, orbitCLIExecutable(), memoryReserveCommand)
+	var reserveDone <-chan struct{}
+	if reserve != nil {
+		reserveDone = reserve(ctx)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -112,7 +131,9 @@ func startMemoryWatchdog(ctx context.Context, managed bool) func() {
 		activeMemoryWatchdog.CompareAndSwap(w, nil)
 		cancel()
 		<-done
-		<-reserveDone
+		if reserveDone != nil {
+			<-reserveDone
+		}
 	}
 }
 
@@ -226,9 +247,13 @@ func (w *memoryWatchdog) memoryPressure(now time.Time) (limit, available uint64,
 }
 
 func (w *memoryWatchdog) sample(now func() time.Time) {
-	limit, _, canKill := w.memoryPressure(now())
-	if limit == 0 {
-		return
+	canKill := false
+	if !w.scoreOnly {
+		var limit uint64
+		limit, _, canKill = w.memoryPressure(now())
+		if limit == 0 {
+			return
+		}
 	}
 
 	w.mu.Lock()

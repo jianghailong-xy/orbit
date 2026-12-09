@@ -929,7 +929,6 @@ describe('the record a confirmation leaves', () => {
         settings: {
           line: 'PROJECT_BRANCH' as const,
           projectBranchName: 'refs/heads/project/34WvwUS8YMXfOfWbMqVuu',
-          automatic: true,
           maxConcurrentTasks: 3,
           mergeCheckCommand: 'npm test',
         },
@@ -942,7 +941,7 @@ describe('the record a confirmation leaves', () => {
     expect(receiptLineOf(receipt!)).toBe('You started the project on 3 criteria');
     const settings = receipt!.querySelector('.settlement-receipt-settings');
     expect(settings?.textContent?.replace(` (${RUN_SETTING_DIFFERS})`, ''))
-      .toBe('project/34Wvw… · Automatic on · 3 tasks at a time · merge check set');
+      .toBe('project/34Wvw… · 3 tasks at a time · merge check set');
     // What the owner changed is marked where it stands, and nothing else is.
     const changed = [...receipt!.querySelectorAll('.run-settings-changed')];
     expect(changed).toHaveLength(1);

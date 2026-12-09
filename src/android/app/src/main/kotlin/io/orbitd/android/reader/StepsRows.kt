@@ -167,8 +167,8 @@ internal fun StepsRowView(row: TranscriptRow, model: FullEvents, live: Transcrip
         }
         if (expanded) {
             val rule = MaterialTheme.colorScheme.outlineVariant
-            Column(Modifier.fillMaxWidth().drawBehind { drawRect(rule, size = size.copy(width = 2.dp.toPx())) }.padding(start = 8.dp)
-                .testTag("steps-detail")) {
+            Column(Modifier.fillMaxWidth().drawBehind { drawRect(rule, size = size.copy(width = 2.dp.toPx())) }.padding(start = 10.dp)
+                .testTag("steps-detail"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.steps.forEach { step -> key(step.key) { TranscriptRowView(step, model, live, open) } }
             }
         } else running.forEach { step -> key(step.key) { StepInFlight(step.event) } }

@@ -221,7 +221,7 @@ describe('the settlement question on the line', () => {
     const html = render({ queue: NOTHING, open: true, confirmation: true });
     expect(named(html)).toBe(ACCEPTANCE_CONFIRMATION_TITLE);
     expect(html).toContain(needsDecisionCount(1));
-    expect(html).toContain('decision-strip-dot');
+    expect(html).toContain('decision-strip-needs');
     // No age, and one question has no position to stand in.
     expect(html).not.toContain('decision-strip-quiet');
     expect(buttonTags(html)).toHaveLength(1);

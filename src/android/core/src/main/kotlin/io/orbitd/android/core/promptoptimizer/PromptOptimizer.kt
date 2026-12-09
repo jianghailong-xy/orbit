@@ -147,6 +147,16 @@ object PromptOptimizerCopy {
     const val USED = "Used:"
     const val USE = "Use"
     const val EDIT_THEN_USE = "Edit, then use"
+    /** A phone's shorter "Edit, then use". */
+    const val EDIT = "Edit"
+    /** A phone's line under the gloss (as under a bilingual message): "Sent to the agent in English", and its Show / Hide for the
+     * prompt beneath. */
+    fun sentToAgent(language: String?): String =
+        "Sent to the agent in ${Translation.name(language?.takeIf(Translation::isLanguage) ?: Translation.DEFAULT_AGENT_LANGUAGE)}"
+    const val SHOW = "Show"
+    const val HIDE = "Hide"
+    /** A phone's "Used:" chips as one line: "Used this session's last 106 turns · session recap". */
+    fun usedLine(chips: List<String>): String = "Used " + chips.joinToString(" · ")
     const val TRY_AGAIN = "Try again"
     const val DISMISS = "Dismiss"
     const val SHOW_ORIGINAL = "Show original"

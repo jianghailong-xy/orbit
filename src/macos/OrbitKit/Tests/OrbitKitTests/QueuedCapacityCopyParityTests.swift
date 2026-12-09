@@ -42,6 +42,14 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
         try assertSays(Self.webCopy, "export const BATCH_FULL_TITLE = '\(QueuedCapacity.BATCH_FULL_TITLE)';")
         try assertSays(Self.webCopy, "export const BATCH_FULL_TAG = '\(QueuedCapacity.BATCH_FULL_TAG)';")
         try assertSays(Self.webCopy, "export const CAPACITY_HELD_LINE = '\(QueuedCapacity.CAPACITY_HELD_LINE)';")
+        try assertSays(Self.webCopy, "export const RUN_NOW = '\(QueuedCapacity.RUN_NOW)';")
+        try assertSays(Self.webCopy, "export const RUN_NOW_FAILED = \"\(QueuedCapacity.RUN_NOW_FAILED)\";")
+        // Run now's line, which queuedCapacity.ts builds from parts: each template as the web writes it.
+        for template in ["return 'Starts this turn now. The limit stays the same.';",
+                         "return `Starts it as the ${next}${suffix} session ${where}. This turn only; the limit stays ${limit}.`;",
+                         "`on ${machine.trim()}` : 'on this runner'"] {
+            try assertSays(Self.webCopy, template)
+        }
         for reason in QueuedCapacity.reasons {
             try assertSays(Self.webCopy, "reason === '\(reason)'")
         }

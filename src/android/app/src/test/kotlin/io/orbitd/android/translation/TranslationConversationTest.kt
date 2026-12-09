@@ -330,6 +330,8 @@ class TranslationConversationTest : ComposerShellTest() {
         val tag = hasTestTag("composer-translation-tag")
         await { has(hasTestTag("composer-suggestion-hint"), unmerged = true) }
         assertFalse("the guess has the line", has(tag, unmerged = true))
+        assertFalse("a prompt_suggestion never draws a transcript row", has(row(4), unmerged = true))
+        assertFalse("no raw Prompt suggestion fallback row", has(hasText("Prompt suggestion"), unmerged = true))
         shot("12-suggestion-without-tag")
 
         val later = java.time.Instant.now().plusSeconds(600).toString()

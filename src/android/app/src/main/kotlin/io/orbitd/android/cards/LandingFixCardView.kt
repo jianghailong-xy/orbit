@@ -1,5 +1,6 @@
 package io.orbitd.android.cards
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -26,13 +30,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
+import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingCandidateCopy
+import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.reader.AgentTone
 import io.orbitd.android.reader.LandingFix
 import io.orbitd.android.reader.LandingSessionModel
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -57,9 +68,16 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?, open: (
                 Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(14.dp), tint = tone)
                 Text(LandingFixCopy.FROM_ORBIT_LANDING.uppercase(), Modifier.weight(1f).testTag("$key:head"),
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1)
-                Text(if (turn.state == "CONFLICT") LandingFixCopy.CONFLICT else LandingFixCopy.CHECK_FAILED, Modifier.testTag("$key:kind")
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(50)).border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(50))
-                    .padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
+                Text(
+                    when (turn.state) {
+                        "CONFLICT" -> LandingFixCopy.CONFLICT
+                        "AGENT_CHECK_FAILED" -> "Agent check failed"
+                        else -> LandingFixCopy.CHECK_FAILED
+                    },
+                    Modifier.testTag("$key:kind")
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(50)).border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1,
+                )
             }
             Text(LandingFixCopy.couldNotLand(turn.target), Modifier.testTag("$key:title"), style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
@@ -70,6 +88,42 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?, open: (
                 append(". ")
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(LandingFixCopy.NOTHING_WAS_PUSHED) }
             }, Modifier.testTag("$key:sentence"), style = MaterialTheme.typography.bodyMedium)
+            if (turn.agentChecks.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().testTag("$key:agent-checks"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    turn.agentChecks.forEachIndexed { idx, check ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("$key:agent-check:$idx"),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("✕", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.error)
+                            Text(
+                                LandingCandidateCopy.badgeAgent,
+                                Modifier
+                                    .background(AgentTone.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = AgentTone,
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(check.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+                                Text(check.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+            if (turn.evidenceFiles.isNotEmpty()) {
+                LandingFixEvidenceStrip(turn.evidenceFiles, key)
+            }
             if (turn.quoted.isNotEmpty()) SelectionContainer {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
                     .testTag("$key:quoted"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -126,6 +180,62 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String, o
             }, style = MaterialTheme.typography.bodySmall, color = muted)
             Text("${LandingFixCopy.OPEN_LANDING} ›", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** Failing `AGENT_CHECK` evidence screenshots attached to the author's landing-fix turn (§11.3, mockup 04). */
+@Composable
+private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: String) {
+    val resources = LocalReaderResources.current
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier.fillMaxWidth().testTag("$key:evidence"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        files.forEachIndexed { idx, file ->
+            var bitmap by remember(file.fileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+            LaunchedEffect(resources, file.fileId) {
+                if (resources == null || !file.mimeType.startsWith("image/")) return@LaunchedEffect
+                bitmap = try {
+                    val bytes = resources.auth.request(
+                        resources.handle,
+                        ApiRequest(listOf("attachments", file.fileId), maxResponseBytes = 10L * 1024 * 1024),
+                    ).body
+                    withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(bytes) }, maxDimension = 1024) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(danger.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                    .border(1.dp, danger.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+                    .testTag("$key:evidence:$idx"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                bitmap?.let { img ->
+                    Image(
+                        bitmap = img.asImageBitmap(),
+                        contentDescription = file.label ?: file.name,
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(6.dp)),
+                    )
+                }
+                Text(
+                    file.name,
+                    Modifier.testTag("$key:evidence:$idx:name"),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = danger,
+                )
+                Text(
+                    listOfNotNull(file.label, "Attached to fix turn · ${file.stepName}").joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                )
+            }
         }
     }
 }

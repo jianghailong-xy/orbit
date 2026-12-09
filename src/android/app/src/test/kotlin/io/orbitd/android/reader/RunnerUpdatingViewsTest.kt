@@ -149,7 +149,7 @@ class RunnerUpdatingViewsTest {
         openFull(full.copy(queuedActive = 17, queuedHeldByJobs = 4)) {}
         fun count(kind: String) = compose.onAllNodesWithTag("capacity-meter:$kind", useUnmergedTree = true).fetchSemanticsNodes().size
         assertEquals(listOf(13, 3, 0, 1), listOf("turn", "job", "free", "over").map(::count))
-        assertEquals("HPC is using all 16 slots", text("capacity-pop:headline"))
+        assertEquals("HPC is running 17 of 16 sessions", text("capacity-pop:headline"))
         compose.onNode(hasText("13 running a turn"), useUnmergedTree = true).assertExists()
         compose.onNode(hasText("4 background jobs"), useUnmergedTree = true).assertExists()
     }

@@ -33,6 +33,7 @@ import io.orbitd.android.R
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // The Wiki's plan (iOS `WikiPlanView.swift`; criterion 11's owner half, mocks 22 and 26 ③): the plan a wiki's documents
 // are written from, as the owner reviews, confirms and changes it — the version shown and its history, the job that
@@ -175,7 +176,7 @@ private fun PlanMoreMenu(version: Int, enabled: Boolean, startOver: (Int) -> Uni
         IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.testTag("wiki-plan-more")) {
             Icon(painterResource(R.drawable.ic_more), WikiPlanCopy.more)
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             DropdownMenuItem(modifier = Modifier.testTag("wiki-plan-start-over"), text = { Text(WikiPlanCopy.startOver) },
                 onClick = { expanded = false; startOver(version) })
         }
@@ -197,7 +198,7 @@ private fun PlanVersionMenu(shown: WikiPlanLogic.Shown, versions: List<WikiPlanL
                 Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.size(12.dp))
             }
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             versions.forEach { row ->
                 val isShown = row.version == shown.version
                 DropdownMenuItem(modifier = Modifier.semantics { selected = isShown }.testTag("wiki-plan-version:${row.version}"),

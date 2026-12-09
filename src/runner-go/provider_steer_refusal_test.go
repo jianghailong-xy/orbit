@@ -101,6 +101,7 @@ func TestEverySessionLoopThatCannotSteerRefusesOne(t *testing.T) {
 		providerOpenCode:    {"opencode.go"},
 		providerAntigravity: {"antigravity.go"},
 		providerCursor:      {"cursor_acp.go"},
+		providerGrok:        {"grok_acp.go"},
 	}
 
 	checked := 0
@@ -180,8 +181,11 @@ func TestOnlyEnginesWithAMidTurnMethodClaimToSteer(t *testing.T) {
 	// The method each steering engine writes a mid-turn message with. An engine reaching this
 	// list is a deliberate act: there is no transport-shaped rule that would put it here.
 	methods := map[string]string{
-		providerClaude: "userFrame(", // a `user` frame on a stdin that stays open (session.go)
-		providerCodex:  "turn/steer", // written into the turn in progress (codex_steer.go)
+		providerClaude:      "userFrame(",     // a `user` frame on a stdin that stays open (session.go)
+		providerCodex:       "turn/steer",     // written into the turn in progress (codex_steer.go)
+		providerAntigravity: "session/prompt", // concurrent prompt handoff on `agy acp` (antigravity_acp.go)
+		providerKimi:        "/steer",         // `POST /api/v1/sessions/{id}/steer` on `kimi server` (kimi_server.go)
+		providerDsh:         "agent.steer(",   // `orbit-steer` Cordis plugin on `dsh --profile acp` (dsh_environment.go / dsh_steer.go)
 	}
 	for provider, runtime := range providerRuntimes {
 		if !runtime.steersMidTurn {
@@ -194,7 +198,7 @@ func TestOnlyEnginesWithAMidTurnMethodClaimToSteer(t *testing.T) {
 			continue
 		}
 		found := false
-		for _, file := range []string{"session.go", "codex_steer.go"} {
+		for _, file := range []string{"session.go", "codex_steer.go", "antigravity_acp.go", "kimi_server.go", "dsh_environment.go", "dsh_steer.go"} {
 			src, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatalf("read %s: %v", file, err)

@@ -56,7 +56,8 @@ struct PendingTrayView: View {
     private func heldFoot(_ row: PendingTrayRow) -> RunnerUpdatingFoot? {
         guard let held, row.heading == .nextTurn, !row.busy else { return nil }
         return RunnerUpdatingFoot(bubbleID: row.bubble.id, session: held, machine: console.runnerName,
-                                  runnerID: console.runnerID)
+                                  runnerID: console.runnerID, runnerActive: console.runnerActiveSessions,
+                                  runnerLimit: console.runnerMaxConcurrent)
     }
 
     /// A steer — on its way into the turn, whoever holds it — is taken back by its own door; a message

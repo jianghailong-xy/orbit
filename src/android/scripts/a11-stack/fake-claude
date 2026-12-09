@@ -4,6 +4,9 @@
 It speaks just enough of Claude Code's stream-json protocol (as the runner's own fake_claude_test.go
 does) for the d621e29aa runner to run real sessions against the stack:
   * `--version` / `auth status` answer like a signed-in CLI, so the runner reports the engine usable;
+  * every init frame names the permission mode it was started in, as the CLI's does: the runner's capability probe
+    (`--permission-mode auto`) reads Auto from it, and a server that starts task runs in Auto only starts them on a model
+    that has it;
   * a stream-json session answers every control_request with success and, per user message:
     replay the user frame, system/init, one assistant text, one result.
 Turn outcome is chosen by the prompt text:
@@ -16,7 +19,8 @@ Turn outcome is chosen by the prompt text:
   * contains A07C-FAIL (any session, its first such turn only) -> the turn FAILS (result is_error=true); the same
                          message re-sent is answered;
   * otherwise         -> succeeds; inside a task worktree (cwd under …/worktrees/) it first appends one line
-                         to A11_STACK_NOTES.md there (so `test -f A11_STACK_NOTES.md` acceptance passes).
+                         to A11_STACK_NOTES.md there (so `test -f A11_STACK_NOTES.md` acceptance passes), and a
+                         task's run commits it, so its landing has a commit to land.
 Every invocation is logged to $A11_FAKE_CLAUDE_LOG (if set).
 """
 import datetime
@@ -125,6 +129,13 @@ def turn(sid, prompt):
         did = 'appended a line to A11_STACK_NOTES.md'
     except OSError as e:
         did = f'could not write A11_STACK_NOTES.md ({e})'
+    if os.environ.get('ORBIT_TASK_ID') and did.startswith('appended'):
+        # A task's run commits its work, as an agent does: the server lands what the task's branch delivered, and an
+        # uncommitted line would leave it nothing to land.
+        git = ['git', '-c', 'user.name=a11 fake engine', '-c', 'user.email=a11-fake@a11-stack.invalid']
+        ok = subprocess.run(git + ['add', 'A11_STACK_NOTES.md'], capture_output=True).returncode == 0 and \
+            subprocess.run(git + ['commit', '-q', '-m', f'A11 stack notes: {first}'[:200]], capture_output=True).returncode == 0
+        did += ' and committed it' if ok else ' (the commit failed)'
     return (f'a11-stack fake engine: {did}. No model was called.', False)
 
 
@@ -154,7 +165,8 @@ def main():
             print(json.dumps(result(sid, text, is_error)))
         elif fmt == 'stream-json':
             out({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': arg('--model') or 'a11-fake',
-                 'claude_code_version': VERSION, 'slash_commands': [], 'skills': [], 'tools': [], 'mcp_servers': []})
+                 'claude_code_version': VERSION, 'permissionMode': arg('--permission-mode') or 'default',
+                 'slash_commands': [], 'skills': [], 'tools': [], 'mcp_servers': []})
             out(assistant(sid, text))
             out(result(sid, text, is_error))
         else:
@@ -181,7 +193,8 @@ def main():
             text, is_error = turn(sid, prompt)
             log('turn', isError=is_error, prompt=prompt[:200])
             out({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': arg('--model') or 'a11-fake',
-                 'claude_code_version': VERSION, 'slash_commands': [], 'skills': [], 'tools': [], 'mcp_servers': []})
+                 'claude_code_version': VERSION, 'permissionMode': arg('--permission-mode') or 'default',
+                 'slash_commands': [], 'skills': [], 'tools': [], 'mcp_servers': []})
             out(assistant(sid, text))
             out(result(sid, text, is_error))
     log('stdin-closed')

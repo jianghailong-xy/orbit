@@ -48,13 +48,9 @@ struct NeedsYouToastCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // The commit toast's glass (`toastGlass`), ringed amber for what waits on you.
+        // The commit toast's glass (`toastGlass`) and nothing around it: no amber ring, so it weighs
+        // what "Committed" weighs (the owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B).
         .needsYouToastGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.7), lineWidth: 1.5)
-                .allowsHitTesting(false)
-        }
         .offset(y: lift)
         .simultaneousGesture(
             DragGesture(minimumDistance: 10, coordinateSpace: .global)

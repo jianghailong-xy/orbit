@@ -2,13 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_SUBAGENTS, BOARD_WORKFLOWS } from './routingReport.fixtures';
 
 const getSubagentRoutingReport = vi.fn(async () => ({ subagents: [], workflows: [] }));
-vi.mock('../api', () => ({ getSubagentRoutingReport }));
+const getTaskRoutingReport = vi.fn(async () => ({ quotaPaceRuns: 0 }));
+vi.mock('../api', () => ({ getSubagentRoutingReport, getTaskRoutingReport }));
 
-const { reportPeriod, reportSince, subagentRoutingReportQuery, subagentTotals, workflowTotals } = await import('./routingReport');
+const {
+  quotaPaceSentence, reportPeriod, reportSince, subagentRoutingReportQuery, subagentTotals, taskRoutingReportQuery, workflowTotals,
+} = await import('./routingReport');
 
 afterEach(() => {
   vi.useRealTimers();
   getSubagentRoutingReport.mockClear();
+  getTaskRoutingReport.mockClear();
 });
 
 describe('the routing report read', () => {
@@ -32,6 +36,24 @@ describe('the routing report read', () => {
     expect(reportPeriod('all')).toBe('all');
     expect(reportPeriod('90d')).toBe('30d');
     expect(reportSince('30d', Date.UTC(2026, 10, 30))).toBe('2026-10-31T00:00:00.000Z');
+  });
+});
+
+describe('task runs sent to a subscription behind pace', () => {
+  it('reads the task runs\' report for the same period and Agent', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 4, 12) });
+    await (taskRoutingReportQuery('7d', 'ws1').queryFn as unknown as () => Promise<unknown>)();
+    expect(getTaskRoutingReport.mock.calls).toEqual([[{ since: '2026-11-27T12:00:00.000Z', agentId: 'ws1' }]]);
+    expect(taskRoutingReportQuery('all', null).queryKey).toEqual(['routing-report', 'tasks', 'all', null]);
+  });
+
+  it('says how many, in the period', () => {
+    expect(quotaPaceSentence(1, '7d')).toBe(
+      "1 task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.",
+    );
+    expect(quotaPaceSentence(0, 'all')).toBe(
+      "0 task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused.",
+    );
   });
 });
 

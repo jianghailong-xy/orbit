@@ -46,7 +46,10 @@ export type OwnerCardKind =
   | 'CRITERIA_DECISION'
   | 'STANDARD_SET'
   | 'DONE_REQUEST'
-  | 'RECORD_AS_DONE';
+  | 'RECORD_AS_DONE'
+  /** Not read by the sweep and never in the ledger: pushed once as it is raised (`PushService.notifyScheduleCard`),
+   *  through the same send, so it rings and opens like the others. */
+  | 'SCHEDULE_CARD';
 
 export interface OwnerCard {
   /** One push per key, ever (`owner_card_push`). */

@@ -23,6 +23,8 @@ const ALSO_READ = [
   'deploy/monitoring/loki.yml',
   'deploy/monitoring/prometheus.yml',
   'deploy/monitoring/alloy/log-targets.sh',
+  'deploy/db-proxy.yml',
+  'deploy/db-proxy/haproxy.cfg',
 ];
 
 function replace(before, after) {

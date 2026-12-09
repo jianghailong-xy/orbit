@@ -210,9 +210,44 @@ extension AppModel {
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
         if openEnrollLink(url) { return true }
-        guard let ref = orbitRef(for: url) else { return false }
+        guard let ref = orbitRef(for: url) else {
+            guard let baseURL, let page = OrbitPageLink.page(forPageURL: url.absoluteString, host: baseURL.absoluteString),
+                  open(page) else { return false }
+            return true
+        }
         openOrbitLink(ref, overConsole: overConsole, overPage: overPage)
         followRecord(in: url)
+        return true
+    }
+
+    /// A page of this deployment that is not an object — Machines & models, a machine, a Settings page, a
+    /// section — on its screen here, and whether there was one: Drive answers false on a server without it.
+    private func open(_ page: OrbitPage) -> Bool {
+        switch page {
+        case .home:                      route(to: .active)
+        case .task(let id):              open(.task(id: id))
+        case .project(let id):           open(.project(id: id))
+        case .wikiEntry(let id):         openWikiEntry(id)
+        case .machine(let id):           route(to: .runner(id))
+        case .newSessionOnMachine(let id):
+            settingsPresented = false
+            openMachineDraft(id)
+        case .watch(let id):             route(to: .watch(id))
+        case .schedule(let id):          openSchedule(id)
+        case .settings(.modelRouting?):  openModelRouting()
+        case .settings(.providers?):     openProviders()
+        case .settings(let settingsPage):
+            #if os(iOS)
+            if let settingsPage { nav.openSettings(at: settingsPage) } else { nav.openSettings() }
+            #else
+            selectedSection = .settings
+            #endif
+        case .section(let section):
+            if section == .drive && drive == nil { return false }
+            settingsPresented = false
+            selectedSection = section
+            nav.path = []
+        }
         return true
     }
 

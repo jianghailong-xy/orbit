@@ -15,7 +15,7 @@ import {
   runnerIdOfManagedPvc,
 } from './managed-runner-resources';
 import {
-  buildSandboxCanaryPod,
+  buildSandboxCanaryPod, buildAndroidCanaryPod, buildAndroidSandboxRunPod,
   buildSandboxRunPod,
   buildSandboxUnpackPod,
   sandboxPodDifference,
@@ -335,8 +335,14 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
 
 /** What the sandbox decision reads of the row a Pod's name points at. */
 export interface SandboxAdmissionRow extends SandboxPodRow {
+  kind?: 'ANDROID' | 'LINUX';
+  androidProfile?: string | null;
+  reservedDiskGiB?: number;
+  reservedAttachments?: number;
   state: ManagedSandboxState;
-  pvcName: string;
+  /** The state a QUEUED row goes back to (§16.1); absent or null otherwise. */
+  queuedFrom?: ManagedSandboxState | null;
+  pvcName: string | null;
   reservedPods: number;
 }
 
@@ -348,7 +354,10 @@ export interface SandboxAdmissionPolicy {
   enabled: boolean;
 }
 
-/** The states in which the manager's lifecycle creates each Pod of a row (§6). */
+/**
+ * The states in which the manager's lifecycle creates each Pod of a row (§6). A QUEUED row expects the Pod of the
+ * state it left (§16.3): a queue pass asks for that Pod under the row's name before it moves the row back.
+ */
 const CREATED_IN: Readonly<Record<'unpack' | 'run', readonly ManagedSandboxState[]>> = {
   unpack: ['UNPACKING'],
   run: ['STARTING', 'WAKING'],
@@ -382,6 +391,9 @@ export function decideSandboxPodAdmission(
     if (!sameJson(before.spec, after.spec)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s spec');
     if (!sameJson(before.metadata?.labels, after.metadata?.labels)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s labels');
     if (!sameJson(before.metadata?.annotations, after.metadata?.annotations)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s annotations');
+    if (!sameJson(before.metadata?.ownerReferences, after.metadata?.ownerReferences) || !sameJson(before.metadata?.finalizers, after.metadata?.finalizers)) {
+      return deny('IMMUTABLE_SHAPE', 'An update may not change sandbox Pod ownership or finalizers.');
+    }
     return { allowed: true, reason: 'UNCHANGED' };
   }
   if (request.operation !== 'CREATE' || request.subResource) {
@@ -399,14 +411,29 @@ export function decideSandboxPodAdmission(
   if (!named) return deny('NOT_A_SANDBOX_POD_NAME', `${JSON.stringify(name ?? '')} is not the name of a sandbox Pod`);
 
   let expected: Pod;
-  if (named.kind === 'canary') {
+  if (named.kind === 'canary' && name?.startsWith('sandbox-android-canary-')) {
+    const config = policy.sandbox.android;
+    const profile = pod.metadata.labels?.['orbit.dev/android-profile'];
+    if (!config?.enabled || (profile !== 'api36-phone' && profile !== 'api36-tablet')) return deny('NO_PROFILE', 'Unknown Android canary profile.');
+    expected = buildAndroidCanaryPod(named.id, policy.deploymentId, policy.sandbox, config, profile);
+  } else if (named.kind === 'canary') {
     expected = buildSandboxCanaryPod(named.id, policy.deploymentId, policy.sandbox);
+  } else if (row?.kind === 'ANDROID') {
+    if (row.id !== named.id || row.deploymentId !== policy.deploymentId || named.kind !== 'run'
+        || row.pvcName !== null || row.reservedDiskGiB !== 0 || row.reservedAttachments !== 0 || row.reservedPods !== 1
+        || !(row.state === 'STARTING' || (row.state === 'QUEUED' && row.queuedFrom === 'STARTING'))) {
+      return deny('NOT_EXPECTED_NOW', 'The Android row does not authorize this run Pod.');
+    }
+    try { expected = buildAndroidSandboxRunPod(row, policy.sandbox); }
+    catch { return deny('NO_PROFILE', 'Android image or reservation differs from its configured profile.'); }
   } else {
     if (!row || row.id !== named.id) return deny('NO_SUCH_SANDBOX', `no sandbox ${named.id} expects this Pod`);
     if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `sandbox ${row.id} belongs to another deployment`);
     if (row.pvcName !== sandboxPvcName(row.id)) return deny('NOT_THE_VOLUME', `sandbox ${row.id} has no volume of the sandbox shape`);
-    if (!CREATED_IN[named.kind].includes(row.state)) {
-      return deny('NOT_EXPECTED_NOW', `sandbox ${row.id} is ${row.state}: its ${named.kind} Pod is created only while ${CREATED_IN[named.kind].join(' or ')}`);
+    const state = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
+    if (!CREATED_IN[named.kind].includes(state)) {
+      const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
+      return deny('NOT_EXPECTED_NOW', `sandbox ${row.id} is ${row.state}${queued}: its ${named.kind} Pod is created only while ${CREATED_IN[named.kind].join(' or ')}`);
     }
     if (row.reservedPods !== 1) return deny('NOT_RESERVED', `sandbox ${row.id} holds no compute reservation`);
     if (named.kind === 'unpack' && !row.imageDigest) return deny('NO_DIGEST', `sandbox ${row.id} has no resolved image digest`);

@@ -1,0 +1,168 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+@font-face{font-family:JBM;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+:root{--brand:#3370ff;--brand-tint:#eaf1ff;--brand-border:#bcd3ff;--bg-raised:#fff;--bg-subtle:#f7f8fa;--bg-hover-strong:#e3e6eb;--fill-inset:rgba(0,0,0,.05);--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--border:#dee0e3;--border-subtle:#eceef1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,NotoSC,sans-serif;background:#ececf0;color:#1c1c1e;padding:36px 40px;width:1960px}
+h1{font-size:28px;margin-bottom:8px}
+.lead{font-size:16px;color:#444;margin-bottom:26px;line-height:1.65;max-width:1880px}
+.row{display:flex;gap:28px;align-items:flex-start}
+.col{width:610px}
+.cap{font-size:15px;line-height:1.6;color:#333;margin-top:12px}
+.cap b{color:#000}
+.n{display:inline-block;background:#1c1c1e;color:#fff;border-radius:11px;width:22px;height:22px;text-align:center;line-height:22px;font-size:13px;margin-right:6px}
+.rec{display:inline-block;background:#2e7d32;color:#fff;border-radius:6px;padding:0 7px;font-size:12px;margin-left:6px;vertical-align:2px}
+/* console column shell (drawn) */
+.pane{background:#fff;border:1px solid var(--border);border-radius:14px;overflow:hidden;font-size:14px;color:var(--text-1);height:1060px;position:relative}
+.ph{padding:14px 18px 10px;border-bottom:1px solid var(--border-subtle)}
+.ph .t{font-weight:600;font-size:16px}
+.ph .s{font-size:12.5px;color:var(--text-3);margin-top:3px}.ph .s b{color:var(--brand);font-weight:600}
+.body{padding:0 16px}
+.sched-strip{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text-2);background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:7px 12px;margin:14px 0 4px}
+.ico{color:var(--brand);font-size:14px}
+/* today's raw bubble */
+.bubble{margin:10px 0 0 40px;background:var(--brand-tint);border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word;height:860px;overflow:hidden;position:relative}
+.bubble:after{content:'';position:absolute;left:0;right:0;bottom:0;height:80px;background:linear-gradient(transparent,var(--brand-tint))}
+/* the proposed card: .tsc shapes + new .src-* */
+.tsc{width:100%;padding:10px 12px;border:1px solid var(--brand-border);border-radius:12px;background:color-mix(in srgb,var(--brand-tint) 50%,var(--bg-raised));margin:8px 0}
+.tsc-head{display:flex;align-items:center;gap:6px;color:var(--brand);font-weight:600}
+.tsc-auto{margin-left:auto;padding:0 8px;border:1px solid var(--brand-border);border-radius:9px;background:#fff;color:var(--text-2);font-size:11px;font-weight:500;line-height:18px}
+.tsc-title{margin:4px 0 2px;font-weight:600}
+.tsc-where{color:var(--text-2);font-size:12px}.tsc-where a{color:var(--brand);text-decoration:none}
+.src-facts{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff;font-size:12.5px;line-height:1.5}
+.src-facts dt{color:var(--text-2)}
+.chip{display:inline-block;font-family:JBM,monospace;font-size:11px;background:var(--fill-inset);border-radius:5px;padding:0 6px;margin:0 4px 3px 0;color:var(--text-1)}
+.chip i{font-style:normal;color:var(--text-3);font-family:Inter}
+.more{color:var(--brand);font-size:12px;cursor:pointer}
+.fold{position:relative;max-height:4.6em;overflow:hidden}
+.fold:after{content:'';position:absolute;left:0;right:0;bottom:0;height:1.4em;background:linear-gradient(transparent,#fff)}
+.tsc-section{margin-top:10px;color:var(--text-2);font-size:12px;font-weight:600}
+.prompt{margin-top:3px;font-size:13.5px;line-height:1.6}
+.prompt.f{max-height:6.4em;overflow:hidden;position:relative}
+.prompt.f:after{content:'';position:absolute;left:0;right:0;bottom:0;height:1.6em;background:linear-gradient(transparent,#f5f8ff)}
+.prompt code{font-family:JBM,monospace;font-size:12px;background:var(--fill-inset);border-radius:4px;padding:0 3px}
+.prompt pre{font-family:JBM,monospace;font-size:11.5px;background:var(--fill-inset);border-radius:6px;padding:6px 8px;margin:4px 0;white-space:pre-wrap}
+.tsc-links{display:flex;gap:12px;margin-top:8px;font-size:12px}.tsc-links a{margin-left:auto;color:var(--brand);text-decoration:none}
+.tsc-meta{margin-top:8px;padding-top:6px;border-top:1px solid var(--bg-hover-strong);color:var(--text-3);font-size:11px}
+.tsc-raw{margin-top:6px;font-size:12px;color:var(--text-2)}
+.agent{margin-top:12px;font-size:14px;line-height:1.6;color:var(--text-1)}
+.agent .tool{margin-top:8px;font-size:12.5px;color:var(--text-2);border:1px solid var(--border-subtle);border-radius:8px;padding:6px 10px;background:var(--bg-subtle)}
+/* alt ③ */
+.ubub{margin:10px 0 0 40px;background:var(--brand-tint);border-radius:14px;padding:10px 12px;font-size:13.5px;line-height:1.6}
+.ctxline{display:flex;gap:8px;align-items:center;margin:10px 0 0 40px;font-size:12.5px;color:var(--text-2)}
+.choices{margin-top:34px;background:#fff;border-radius:14px;padding:22px 26px;font-size:15.5px;line-height:1.7;max-width:1880px}
+.choices h2{font-size:20px;margin:6px 0 6px}
+.choices li{margin-left:22px;margin-bottom:6px}
+code.k{font-family:JBM,monospace;background:#eee;border-radius:4px;padding:0 4px;font-size:.88em}
+.mark{position:absolute;font-size:12px;background:#ff453a;color:#fff;font-weight:700;border-radius:10px;padding:3px 9px;z-index:3}
+</style></head><body>
+<h1>定时运行的第一条消息：从整段原文改成一张卡片（Web）</h1>
+<div class="lead">真实数据：[EU-TTP] app_id=55 就绪日 18:00 专检，第 17 次运行，2026-12-04 18:00 SGT。今天，控制面写给 agent 的 <code class="k">&lt;scheduled-run&gt;</code> 块和定时任务的整段 prompt 一起，作为“你自己发的”一个大气泡画出来，有好几屏。别的控制面块（SubAgent 结束、工作流结束、后台任务唤醒、任务开始）都已经有卡片，只有它没有。提案照搬已有的任务开始卡（<code class="k">TaskStartCard</code>，<code class="k">.tsc</code>）：给人看的部分直接画出来，写给 agent 的规程（“When you are done, call … exactly once”、NO_REPORT 那句）不画，在底部“Show what the agent was handed”里逐字保留。手绘：控制台的栏框是画的，卡片用的是 index.css 的真实 token 和 <code class="k">.tsc-*</code> 类名；界面文字是要上线的英文原文。</div>
+<div class="row">
+
+<!-- ① today -->
+<div class="col">
+<div class="pane">
+ <div class="ph"><div class="t">[EU-TTP] app_id=55 就绪日 18:00 专检</div><div class="s">Today 18:00 · <b>Running for 1 min</b> · tea-cli @ SG · Claude Code</div></div>
+ <div class="body">
+ <div class="sched-strip"><span class="ico">▦</span>Scheduled run · planned 18:00, started 18:00 · access Open a PR</div>
+ <div class="bubble">&lt;scheduled-run&gt;
+  Run 17 of "[EU-TTP] app_id=55 就绪日 18:00 专检", planned 2026-12-04T10:00:00Z (18:00 Asia/Singapore), started 10:00:02Z.
+  The person asked: "Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55 — EU_TTP one"
+  Last run: NO_CHANGE on 2026-12-03.
+  Already reported (do not report again; link these instead of opening new ones):
+    olap-ready:euttp:app55:2026-11-17  baseline
+    olap-ready:euttp:app55:2026-11-21  first reported 2026-11-22
+    olap-ready:euttp:app55:2026-11-20  first reported 2026-11-22
+    olap-ready:euttp:app55:20261125  first reported 2026-11-26
+  Note from the last run: 读数来源与时刻（UTC；本机 18:01–18:03 SGT，date -u 已核对）：1) EU 的 olap_info 经本机 tea-cli 显式 TEA_CLI_SERVE_URL=… 直读 @10:03Z …
+  Access: OPEN_PR.
+  When you are done, call mcp__orbit__schedule_run_report exactly once.
+  Ending your turn without it fails this run (NO_REPORT) unless …
+&lt;/scheduled-run&gt;
+【定时专检：EU-TTP 机房 app_id=55 就绪日（每天 18:00 SGT）】
+只查 EU-TTP（euttp）的 app_id=55 …
+【0. 目标业务日】本机就是 SGT（+08）。D=$(date -v-1d +%Y%m%d) …
+【1. 查 app 55 的标记（只读；EU 只能走 EU serve）】
+用 Orbit delegate（workspace="tea-cli @ EU_TTP"）执行 …
+tea-cli rds --database rangers_meta_byted "SELECT …"
+…（还有好几屏）</div>
+ </div>
+</div>
+<div class="cap"><span class="n">1</span><b>今天。</b>整段原文是“你的”气泡：协议句子、XML 标签、50 个 key 的清单、上次的长笔记、整份 prompt 全摊开，agent 的第一个动作要滚好几屏才看得到。</div>
+</div>
+
+<!-- ② proposal -->
+<div class="col">
+<div class="pane">
+ <div class="ph"><div class="t">[EU-TTP] app_id=55 就绪日 18:00 专检</div><div class="s">Today 18:00 · <b>Running for 1 min</b> · tea-cli @ SG · Claude Code</div></div>
+ <div class="body">
+ <div class="sched-strip"><span class="ico">▦</span>Scheduled run · planned 18:00, started 18:00 · access Open a PR</div>
+ <div class="tsc">
+  <div class="tsc-head"><span>▦</span><span>Scheduled run started</span><span class="tsc-auto">Run 17</span></div>
+  <div class="tsc-title">[EU-TTP] app_id=55 就绪日 18:00 专检</div>
+  <div class="tsc-where">Asked: “Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55 — EU_TTP one”</div>
+  <dl class="src-facts">
+   <dt>Last run</dt><dd>No change · Dec 3</dd>
+   <dt>Already reported</dt><dd><span class="chip">olap-ready:euttp:app55:20261125</span><span class="chip">olap-ready:euttp:app55:2026-11-21</span><span class="chip">olap-ready:euttp:app55:2026-11-20</span> <span class="more">+1 more</span></dd>
+   <dt>Note</dt><dd><div class="fold">读数来源与时刻（UTC；本机 18:01–18:03 SGT，date -u 已核对）：1) EU 的 olap_info 经本机 tea-cli 显式 TEA_CLI_SERVE_URL=https://5ad4zh7g.us-east-red-fn.tiktok-eu.net/data.tea.cli 直读 @10:03Z。Target 原文：tea-cli serve … —— 确认为 EU 实例，非 SG；EXIT=0。首次尝试 2 分钟超时无输出，重试成功（非权限问题）。</div></dd>
+  </dl>
+  <div class="tsc-section">Prompt</div>
+  <div class="prompt f">【定时专检：EU-TTP 机房 app_id=55 就绪日（每天 18:00 SGT）】<br>只查 EU-TTP（euttp）的 app_id=55（注册表里对应 trill / musical_ly 两行）。目标：确认 app 55 的 event 就绪日是否推进到 D；没推进就查因，并按 <code>.claude/skills/importer-not-ready/SKILL.md</code> 与 <code>.claude/rules/importer-not-ready.md</code> 修复。不要扩展到其它 app，不要动其它机房。<br>【0. 目标业务日】本机就是 SGT（+08）。</div>
+  <div class="tsc-links"><span class="more">Show details</span><a>Open the scheduled task</a></div>
+  <div class="tsc-meta">Run 17 · planned 18:00 SGT · just now</div>
+  <div class="tsc-raw">▸ Show what the agent was handed</div>
+ </div>
+ <div class="agent">I'll start by working out the target business day, then read app 55's markers on EU-TTP.
+  <div class="tool">▸ Bash · date -v-1d +%Y%m%d</div>
+ </div>
+ </div>
+</div>
+<div class="cap"><span class="n">2</span><b>建议：一张“Scheduled run started”卡。</b><span class="rec">推荐</span><br>头部写第几次；标题是定时任务名，下面一行是你当初说的话。白底小表是这次从前几次<b>带过来</b>的内容：上次的结果、已报告的 key（最新的 3 个，其余 “+N more”）、上次的笔记（折到 3 行）。Prompt 折到 4 行。“Show details”把笔记、key 和 prompt 全部展开（见 ④）。协议句子不画。卡片放在 agent 一侧（左侧），因为这一轮是 Orbit 开的，不是你发的，和任务开始卡一样。</div>
+</div>
+
+<!-- ③ alternative + ④ expanded -->
+<div class="col">
+<div class="pane" style="height:420px">
+ <div class="ph"><div class="t">[EU-TTP] app_id=55 就绪日 18:00 专检</div><div class="s">Today 18:00 · <b>Running for 1 min</b> · tea-cli @ SG · Claude Code</div></div>
+ <div class="body">
+ <div class="sched-strip"><span class="ico">▦</span>Scheduled run · planned 18:00, started 18:00 · access Open a PR</div>
+ <div class="ctxline">▸ Orbit gave this run: last run No change · 4 already reported · a note</div>
+ <div class="ubub" style="max-height:150px;overflow:hidden">【定时专检：EU-TTP 机房 app_id=55 就绪日（每天 18:00 SGT）】<br>只查 EU-TTP（euttp）的 app_id=55（注册表里对应 trill / musical_ly 两行）。目标：确认 app 55 的 event 就绪日是否推进到 D；没推进就查因 …</div>
+ <div style="margin:4px 0 0 40px;font-size:12px;color:var(--brand)">Show more</div>
+ </div>
+</div>
+<div class="cap"><span class="n">3</span><b>备选：保留气泡，只收起控制面块。</b>Prompt 仍是右侧“你的”气泡（按现有的长消息折叠规则），块折成一行 “Orbit gave this run: …”，点开逐字显示。改动更小，但 prompt 不是你这一刻发的话，放在你那一侧会误导；而且看不出这是第几次。</div>
+
+<div class="pane" style="height:540px;margin-top:22px">
+ <div class="body" style="padding-top:6px">
+ <div class="tsc">
+  <div class="tsc-head"><span>▦</span><span>Scheduled run started</span><span class="tsc-auto">Run 17</span></div>
+  <div class="tsc-title">[EU-TTP] app_id=55 就绪日 18:00 专检</div>
+  <dl class="src-facts">
+   <dt>Last run</dt><dd>No change · Dec 3</dd>
+   <dt>Already reported</dt><dd><span class="chip">olap-ready:euttp:app55:20261125 <i>Nov 26</i></span><span class="chip">olap-ready:euttp:app55:2026-11-21 <i>Nov 22</i></span><span class="chip">olap-ready:euttp:app55:2026-11-20 <i>Nov 22</i></span><span class="chip">olap-ready:euttp:app55:2026-11-17 <i>baseline</i></span></dd>
+   <dt>Note</dt><dd>读数来源与时刻（UTC；本机 18:01–18:03 SGT）：1) EU 的 olap_info 经本机 tea-cli 显式 TEA_CLI_SERVE_URL=… 直读 @10:03Z … 2) D=2026-12-02 … 3) 主判据 event ≥ D 已满足 … 6) mapping 三类长期停 20260919，按口径只报不修。<br>小结：D=2026-12-02 EU-TTP app 55 的 event 就绪日已推进到 D；本轮正常，无需人工。</dd>
+  </dl>
+  <div class="tsc-section">Prompt</div>
+  <div class="prompt">【定时专检：EU-TTP 机房 app_id=55 就绪日（每天 18:00 SGT）】<br>只查 EU-TTP（euttp）的 app_id=55 …<br>【1. 查 app 55 的标记（只读；EU 只能走 EU serve）】
+  <pre>tea-cli rds --database rangers_meta_byted "SELECT data_type, data_ready_date, …"</pre>…（整份，按 Markdown 画）</div>
+  <div class="tsc-links"><span class="more">Hide details</span><a>Open the scheduled task</a></div>
+ </div>
+ </div>
+</div>
+<div class="cap"><span class="n">4</span><b>② 展开后。</b>每个 key 附上首次报告的日期（baseline 写 baseline），笔记和 prompt 全文显示。超过 50 个 key 时，和块里一样写 “…and N more”，并链到定时任务页。</div>
+</div>
+</div>
+
+<div class="choices">
+<h2>要你定的</h2>
+<ol>
+<li><b>形状：② 卡片</b>（推荐），还是 ③ 保留气泡、只收起块。理由：prompt 是定时任务存下来的，不是你此刻发的；② 和任务开始卡是同一套做法，读起来一致。</li>
+<li><b>数据从哪来：</b>(a) <b>推荐</b>：apiserver 开启运行时，在这一轮的事件旁记一份结构化 payload（<code class="k">scheduledRun</code>，和 <code class="k">taskStart</code> 一样），Web 只按 payload 画；以前的运行再按块的原文严格解析一次（格式是 <code class="k">schedule-run-block.ts</code> 自己写的，解析不了就照旧显示原文，和 SubAgent 结束块的做法一样），这样这 17 次旧运行也能变成卡片。(b) 只用 payload：新运行才有卡片，旧会话保持原样。</li>
+<li><b>条件触发的运行</b>（WHEN 规则）：同一张卡，头部写 “Condition run started”，小表第一行换成 “Fired because：Raw used above 90% · 90.4% at 03:12, held 10 min”，最近的采样折在 Show details 里。推荐一起做；也可以先只做按时间的运行。</li>
+<li>这次只做 Web；macOS/iOS 和 Android 等 Web 定稿后再各开一个任务（已按你选的范围）。</li>
+</ol>
+</div>
+</body></html>

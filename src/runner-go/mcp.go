@@ -51,6 +51,7 @@ func mcpServerFromEnv(t *Transport) *mcpServer {
 		sandboxOn:             sandboxToolsEnabledFromEnv(),
 		workflowsOff:          !workflowsEnabledFromEnv(),
 		scheduleRun:           scheduleRunFromEnv(),
+		sessionRole:           sessionRoleFromEnv(),
 		onlyTools:             mcpToolsFromEnv(),
 		callTimeout:           mcpCallTimeoutFromEnv(),
 		helpAsk:               helpAskModeFromEnv(),
@@ -74,6 +75,7 @@ type mcpServer struct {
 	sandboxOn             bool   // spawned with ORBIT_SANDBOX=on: the sandbox tools (sandbox_tools.go)
 	workflowsOff          bool   // spawned with ORBIT_WORKFLOWS=off: no workflow tool (subagent_workflow.go)
 	scheduleRun           bool   // spawned with ORBIT_SCHEDULE_RUN=1: a scheduled run's session (schedule_tools.go)
+	sessionRole           string // spawned with ORBIT_SESSION_ROLE=POLICY_GATE|LANDING_VERIFIER (landing_tools.go)
 	// Spawned with ORBIT_MCP_TOOLS: these tools and no others, listed or called (the runner-hosted job an
 	// owner's wait is handed to, handOffOwnerWait). Nil serves every tool.
 	onlyTools map[string]bool
@@ -329,6 +331,15 @@ func (s *mcpServer) handle(req *rpcRequest) (rpcResponse, bool) {
 		if s.helpAsk {
 			return s.ok(req.ID, s.callHelpAskTool(p.Name)), true
 		}
+		if refusal := landingRoleToolRefusal(s.sessionRole, p.Name); refusal != "" {
+			result := s.withRecovery(p.Name, p.Arguments, markTransportActivity(), toolResult(refusal, true))
+			if op := lookupCatalogOperation(p.Name); op != nil && op.answersWithReceipt() {
+				rec := newCallRecord(op, p.Arguments)
+				rec.defaultTaskID = s.taskID
+				result = rec.structure(result)
+			}
+			return s.ok(req.ID, result), true
+		}
 		if s.onlyTools != nil && !s.onlyTools[p.Name] {
 			result := toolResult(p.Name+" is not served in this session", true)
 			return s.ok(req.ID, s.withRecovery(p.Name, p.Arguments, markTransportActivity(), result)), true
@@ -390,11 +401,11 @@ const maxTaskAcceptanceCriteriaChars = 4000
 
 const maxTaskModelHintReasonChars = 500
 
-const taskModelHintDescription = "Suggested difficulty tier: S = mechanical edits, copy changes, version upgrades (Sonnet · low); " +
-	"M = a well-specified feature or fix (Sonnet · medium); " +
-	"L = unknown root cause, concurrency, cross-module work, migrations, or dispatch/core paths (Opus · high); " +
-	"XL = architecture design, long unattended work, or repeated failures at L (Opus · max). " +
-	"Codex uses the same default model with low/medium/high/xhigh for S/M/L/XL. " +
+const taskModelHintDescription = "Suggested difficulty tier: S = mechanical edits, copy changes, version upgrades; " +
+	"M = a well-specified feature or fix; " +
+	"L = unknown root cause, concurrency, cross-module work, migrations, or dispatch/core paths; " +
+	"XL = architecture design, long unattended work, or repeated failures at L. " +
+	"The models of each tier, and the effort each runs at, come from Admin → Model tiers. " +
 	"modelHint is a suggestion that failures can escalate; model is a hard pin that takes precedence. " +
 	"To pin the engine (the CLI) or the provider (the credential), use engine and provider. " +
 	"Omit to preserve the suggestion on update; null clears it."
@@ -424,13 +435,13 @@ const maxOwnerConfirmationReasonNoteChars = 500
 
 // ownerConfirmationReasons is why only the account owner can settle an OWNER_CONFIRMED task, the
 // server's whole list (apiserver tasks/owner-confirmation-reason.ts). A session declaring
-// OWNER_CONFIRMED on a task in no project, or in a project whose Automatic is off, names one.
+// OWNER_CONFIRMED on a task in no project names one.
 var ownerConfirmationReasons = []string{"DEPLOY", "IRREVERSIBLE", "OWNER_DEVICE_OR_ACCOUNT", "OWNER_TRADE_OFF"}
 
 // ownerConfirmationReasonDescription is the rule, said once for the three task tools and the CLI.
 const ownerConfirmationReasonDescription = "Why only the account owner can settle this " +
 	"OWNER_CONFIRMED task. Required when a session declares OWNER_CONFIRMED on a task in no " +
-	"project, or in a project whose Automatic is off: DEPLOY (a release, a deploy, shipping a " +
+	"project: DEPLOY (a release, a deploy, shipping a " +
 	"build, a change to a live database), IRREVERSIBLE (a step that cannot be undone, such as a " +
 	"DROP or deleting data), OWNER_DEVICE_OR_ACCOUNT (the owner's own device, account or keys) or " +
 	"OWNER_TRADE_OFF (a trade-off only the owner can make). Without one the write is refused 409 " +
@@ -438,7 +449,7 @@ const ownerConfirmationReasonDescription = "Why only the account owner can settl
 	"work is not the owner's to settle: declare EVIDENCE_JUDGMENT with acceptanceCriteria instead. " +
 	"Outside a project, each evidence revision its run submits is then handed to the session that " +
 	"filed the task — this one — to decide with task_evidence_decide, and the owner is asked only " +
-	"if that session has not decided within 30 minutes or has ended. In an Automatic project the " +
+	"if that session has not decided within 30 minutes or has ended. In a project the " +
 	"criterion the task serves decides instead and no reason is asked. Stored on the task; " +
 	"task_get reads it back."
 
@@ -574,6 +585,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	if result, handled := s.callScheduleTool(name, args); handled {
 		return result
 	}
+	// model_tier_list and model_tier_add read and add to the model tier table as this session (model_tier_tools.go).
+	if result, handled := s.callModelTierTool(name, args); handled {
+		return result
+	}
 	// condition_get reads a task's or a schedule's condition (condition_tools.go).
 	if result, handled := s.callConditionTool(name, args); handled {
 		return result
@@ -590,6 +605,9 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return result
 		}
 		return s.handOffOwnerWait(name, args)
+	}
+	if result, ok := s.runLandingTool(name, args); ok {
+		return result
 	}
 	switch name {
 	case "subagent_rate":
@@ -1226,7 +1244,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("The candidate's check is queued again, with your reason on it, and your open "+
 				"items about it are now being handled: they stay open until the check reports. If it passes "+
 				"they are marked handled in your name and the merge goes on as before — the owner's card, or "+
-				"the Automatic setting; if it fails, a new item reaches you on its own and these are marked "+
+				"the platform itself; if it fails, a new item reaches you on its own and these are marked "+
 				"superseded.\n"+prettyJSON(raw), false)
 		}
 		raw, err := s.t.retryIntegration(s.sessionID, id, taskID, reason)
@@ -1394,7 +1412,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("title is required", true)
 		}
 		body := map[string]interface{}{"title": title}
-		copyIfPresent(body, args, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "verification", "acceptanceCriteria", "criterionKey", "codeless", "landingCheckExempt", "landingCheckExemptReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "handoff", "idempotencyKey")
+		copyIfPresent(body, args, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "verification", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "handoff", "idempotencyKey")
 		// Before the card, so the card's forecast says what the yes will do (task_start_now.go).
 		startNow := getBool(args, "startNow")
 		if startNow {
@@ -1483,7 +1501,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 				return toolResult(fmt.Sprintf("tasks[%d]: title is required", i), true)
 			}
 			body := map[string]interface{}{"title": title}
-			copyIfPresent(body, item, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "acceptanceCriteria", "criterionKey", "codeless", "landingCheckExempt", "landingCheckExemptReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "ref", "dependsOnRefs", "parentRef", "verifiesRef", "handoff")
+			copyIfPresent(body, item, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "ref", "dependsOnRefs", "parentRef", "verifiesRef", "handoff")
 			// An item's startNow is its schedule alone: runAt = now, which the batch card already
 			// counts as starting within the minute. No item is started one by one — the server's
 			// once-a-minute scan starts them, so a batch stays one decision about how many runs begin.
@@ -1560,7 +1578,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		// gives it all three outcomes for free: absent stays absent (the task keeps what it says),
 		// a string is forwarded as given, and an explicit null survives as null rather than being
 		// mistaken for "not supplied" — that last one is the whole clear path.
-		copyIfPresent(body, args, "title", "description", "status", "listId", "projectId", "fixesOpenItemId", "assigneeId", "parentTaskId", "verifiesTaskId", "dueDate", "runAt", "engine", "provider", "model", "modelHint", "modelHintReason", "acceptanceCriteria", "criterionKey", "codeless", "codelessReason", "landingCheckExempt", "landingCheckExemptReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "dependsOnTaskIds", "autoRunWhenReady", "priority", "completionPolicy", "verdict", "labels", "supersededByTaskId", "terminalReason", "handoff")
+		copyIfPresent(body, args, "title", "description", "status", "listId", "projectId", "fixesOpenItemId", "assigneeId", "parentTaskId", "verifiesTaskId", "dueDate", "runAt", "engine", "provider", "model", "modelHint", "modelHintReason", "acceptanceCriteria", "criterionKey", "codeless", "codelessReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "dependsOnTaskIds", "autoRunWhenReady", "priority", "completionPolicy", "verdict", "labels", "supersededByTaskId", "terminalReason", "handoff")
 		if len(body) == 0 {
 			return toolResult("no fields to update", true)
 		}
@@ -1836,7 +1854,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		var note strings.Builder
 		fmt.Fprintf(&note, "Wakeup scheduled for %s (in %ds)", receipt.DueAt, receipt.DelaySeconds)
 		if receipt.Clamped {
-			note.WriteString(", clamped to [60, 3600]")
+			note.WriteString(", clamped to [60, 86400]")
 		}
 		if receipt.Replaced {
 			note.WriteString(", replacing the one that was pending")
@@ -2751,23 +2769,6 @@ func projectUpdateBody(args map[string]interface{}) (map[string]interface{}, str
 			return nil, "integration must be an object"
 		}
 		body["integration"] = settings
-	}
-	// The explicit non-code mark: true sets it, false clears it. Only a boolean: the server
-	// records who wrote it, so an accidental string must not reach it as some other value.
-	if nonCode, present := args["nonCode"]; present {
-		value, ok := nonCode.(bool)
-		if !ok {
-			return nil, "nonCode must be true or false"
-		}
-		body["nonCode"] = value
-	}
-	// The mark's optional reason travels with it; the server refuses it sent alone.
-	if reason, present := args["nonCodeReason"]; present && reason != nil {
-		value, ok := reason.(string)
-		if !ok {
-			return nil, "nonCodeReason must be a string"
-		}
-		body["nonCodeReason"] = value
 	}
 	if structuredCriteria {
 		items, err := normalizeMCPProjectAcceptanceItems(args["acceptanceCriteriaItems"], true)

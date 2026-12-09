@@ -323,7 +323,8 @@ func TestSubagentStoppedBeforeFinalizeAndItsFileNotCommitted(t *testing.T) {
 // subagentOpenCodeChildScript is an OpenCode child (`opencode run`): it writes the first half of half.txt, says
 // so, and waits for $SUBAGENT_MARKS/finish. It notes the stop's SIGINT and goes on, so only the kill after the grace
 // ends it.
-const subagentOpenCodeChildScript = `trap 'touch "$SUBAGENT_MARKS/sigint"' INT
+const subagentOpenCodeChildScript = `case "$1" in --version) echo "1.19.6"; exit 0 ;; esac
+trap 'touch "$SUBAGENT_MARKS/sigint"' INT
 cat > /dev/null
 echo "$$" > "$SUBAGENT_MARKS/pid"
 printf '%s\n' '{"type":"step_start","sessionID":"ses_child","part":{"type":"step-start"}}'
@@ -351,7 +352,12 @@ func TestSubagentNonClaudeChildStoppedBeforeFinalize(t *testing.T) {
 	s.subagentProvider = providerOpenCode
 	s.mu.Unlock()
 	r.delegate(true)
-
+	// The child must be at its run before the session ends: a stop that arrives first is the kill
+	// without the SIGINT, and this case is about the SIGINT the OpenCode child gets.
+	waitUntil(t, func() bool {
+		_, err := os.Stat(filepath.Join(r.marks, "started"))
+		return err == nil
+	}, "the OpenCode child never started")
 	s.live.cancel() // the session ends
 	stopped := r.awaitReport(subagentStatusStopped)
 	if _, err := os.Stat(filepath.Join(r.marks, "sigint")); err != nil {
@@ -434,7 +440,8 @@ func TestSubagentBashWriteHeldParentEditCommitted(t *testing.T) {
 	subagentStopGrace = 300 * time.Millisecond
 	t.Cleanup(func() { subagentStopGrace = grace })
 
-	pool := newSessionPoolWithClock(1, newFakePoolClock())
+	// Two slots: this test runs a parent turn concurrently with its background SubAgent.
+	pool := newSessionPoolWithClock(2, newFakePoolClock())
 	s := superviseClaudeSessionInWorktree(t, pool, append(oneTurn(),
 		// A second turn in which the parent's own Write tool writes parent-edit.txt while the SubAgent runs.
 		fakeStep{Await: "user"},
@@ -489,7 +496,8 @@ func TestSubagentBashWriteHeldParentEditCommitted(t *testing.T) {
 // announces each SubAgent still running again, after the handshake, so the session goes on reading as working;
 // and a foreground call that was the replaced engine's is gone, so the run's end is now owed as a wake.
 func TestSubagentReannouncedAfterTheParentEngineResumes(t *testing.T) {
-	pool := newSessionPoolWithClock(1, newFakePoolClock())
+	// Two slots: this test reloads and runs a parent turn while a SubAgent is still running.
+	pool := newSessionPoolWithClock(2, newFakePoolClock())
 	s := superviseClaudeSession(t, pool, oneTurn()...)
 	s.awaitParked("turn-1")
 	r := installSubagentChild(t, s)

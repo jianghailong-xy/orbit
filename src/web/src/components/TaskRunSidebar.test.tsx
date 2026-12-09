@@ -153,7 +153,8 @@ describe('the compact column, in the board order for each state', () => {
     expect(all).toContain('Criteria text · BriefShow');
     expect(all).not.toContain('main is red in two places.');
     // Runs: numbered from the oldest, this one named, the other a link.
-    expect(all).toContain('Run 2 · Nov 25 · $1.32 · this conversation');
+    expect(all).toContain('Run 2 · Nov 25 · this conversation');
+    expect(all).not.toContain('$');
     expect(html).toContain(`href="/sessions/${EARLIER_RUN}"`);
     expect(html).not.toContain(`href="/sessions/${RUN}"`);
     // Runs with and Activity, one line each; the composer is the conversation's.
@@ -172,7 +173,7 @@ describe('the compact column, in the board order for each state', () => {
     expect(blocks(html)).toEqual(BOARD_ORDER);
     expect(pill(html)).toBe('Running · 7m');
     const all = text(html);
-    expect(all).toContain('$0.84 so far');
+    expect(all).not.toContain('$0.84');
     expect(all).toContain('Step 3 of 5');
     expect(html).toContain('class="tdp-state is-running"');
   });
@@ -371,11 +372,11 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       expect(fold).toHaveBeenCalledTimes(1);
     });
 
-    it('Esc goes back one level, to the project column', async () => {
+    it('leaves the docked task open on Esc', async () => {
       windowWidth(DOCK_WIDTH);
       await open(`/sessions/${OTHER_SESSION}`);
       await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-      expect(new URLSearchParams(search).get('task')).toBeNull();
+      expect(new URLSearchParams(search).get('task')).toBe(TASK);
       expect(fold).not.toHaveBeenCalled();
     });
 
@@ -386,11 +387,13 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       expect(JSON.parse(store.get('orbit.taskRunSidebarClosed') ?? '[]')).toEqual([RUN]);
     });
 
-    it('lying over a page, it is the task alone: no way back drawn', async () => {
+    it('lying over a page, it is the task alone: no way back drawn, and Esc still closes it', async () => {
       windowWidth(DOCK_WIDTH - 1);
       await open(`/sessions/${OTHER_SESSION}`);
       expect(back()).toBeNull();
       expect(host.contains(panel())).toBe(false);
+      await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      expect(new URLSearchParams(search).get('task')).toBeNull();
     });
   });
 

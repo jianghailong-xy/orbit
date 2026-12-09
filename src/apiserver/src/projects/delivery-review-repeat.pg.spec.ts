@@ -211,7 +211,6 @@ async function fixture(stack: Stack, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} project`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
       exceptionEscalationSeconds: 600,

@@ -514,7 +514,7 @@ func parseCLIArgument(argument string) cliArgument {
 // noteSaysRequired reads whether a note makes its argument required: when the note opens with it —
 // "(required)", "(required for every runner task creation; ...)" — or one of its clauses is the bare word,
 // as in "(taskIds; repeatable, required)". A requirement stated later in a note is conditional ("required
-// of a session declaring it outside an Automatic project") and a minimal call does not carry it.
+// of a session declaring it in no project") and a minimal call does not carry it.
 func noteSaysRequired(note string) bool {
 	if strings.HasPrefix(note, "required") {
 		return true

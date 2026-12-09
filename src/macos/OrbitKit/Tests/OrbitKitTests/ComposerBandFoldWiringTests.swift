@@ -185,7 +185,7 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         // No edge effect under the band: left to the system it turned hard, a white band the screen's
         // width behind the folded pill (beta.116), and the soft style's gradient was ruled out (beta.118).
         let bar = try slice(view, from: "private func transcriptAndBand(", to: "private func composerBand(")
-        XCTAssertTrue(bar.contains(".scrollEdgeEffectHidden(true, for: .bottom)\n                .safeAreaBar(edge: .bottom, spacing: 0) {"))
+        XCTAssertTrue(bar.contains(".scrollEdgeEffectHidden(true, for: .bottom)\n                    .safeAreaBar(edge: .bottom, spacing: 0) {"))
         XCTAssertFalse(bar.contains("scrollEdgeEffectStyle"), "no style to pick: the effect is hidden")
     }
 

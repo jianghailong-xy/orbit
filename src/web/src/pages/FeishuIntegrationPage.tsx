@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FEISHU_APP_CALLBACKS,
   FEISHU_APP_EVENTS,
@@ -39,6 +40,7 @@ import { useToast } from '../lib/toast';
 import { workspacesQuery } from '../lib/queries';
 import { useManagedRunnerId } from '../lib/managedRunner';
 import { FEISHU_GROUP_MODES, feishuChatsQuery, modeLabel, runnerName, type WorkspaceRow } from './FeishuConnectGroupPage';
+import { FeishuAgentSetupHero, FeishuSetupApprovalCard, FeishuSetupStepper, feishuSetupCodeOf } from './FeishuAgentSetup';
 import { Tooltip } from '../components/ui/Tooltip';
 
 /** `GET /integrations/feishu` (docs/feishu-bot-design.md §4.1, §10): never the App Secret, only whether one is saved and readable. */
@@ -66,6 +68,11 @@ export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[n
   'application:application:self_manage': "Check that a person is in the app's availability before the bot answers them",
 };
 
+/** What the alerts switch says. Off by default. */
+export const ALERTS_IN_FEISHU_HINT =
+  'Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. '
+  + 'Off, Orbit sends no alert cards there; you can still chat with the bot.';
+
 /** §6.4: what the detail switch says, off (the default) and on. Feishu keeps whatever a card carries. */
 export const MESSAGE_DETAIL_HINT =
   "On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, "
@@ -80,7 +87,7 @@ export const APPROVALS_IN_FEISHU_HINT =
 /** §15.2: what the Show Orbit in Feishu switch says (board 01-hide-orbit ①). On by default. */
 export const SHOW_ORBIT_HINT =
   'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. '
-  + 'Your alerts still arrive and approvals can still be answered on the card; open Orbit yourself for anything else.';
+  + 'Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.';
 
 /** §7.3: what the default workspace is for. */
 export const DEFAULT_WORKSPACE_HINT =
@@ -122,6 +129,7 @@ function AppSummary({
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
+  const alertsId = useId();
   const detailId = useId();
   const approvalsId = useId();
   const showOrbitId = useId();
@@ -196,32 +204,51 @@ function AppSummary({
         </div>
         <div className="admin-signin-row">
           <div>
-            <div className="admin-signin-label" id={detailId}>
-              Include details in alerts
+            <div className="admin-signin-label" id={alertsId}>
+              Send alerts to Feishu
             </div>
-            <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+            <div className="admin-signin-hint">{ALERTS_IN_FEISHU_HINT}</div>
           </div>
           <Switch
-            aria-labelledby={detailId}
-            checked={app.messageDetail === 'FULL'}
-            loading={change.isPending && change.variables?.messageDetail !== undefined}
-            onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
+            aria-labelledby={alertsId}
+            checked={app.alertsInFeishu}
+            loading={change.isPending && change.variables?.alertsInFeishu !== undefined}
+            onCheckedChange={(alertsInFeishu) => change.mutate({ alertsInFeishu })}
           />
         </div>
-        <div className="admin-signin-row">
-          <div>
-            <div className="admin-signin-label" id={approvalsId}>
-              Answer approvals in Feishu
+        {/* These two only shape alert cards, so they are shown only while alerts are sent; their values are kept. */}
+        {app.alertsInFeishu && (
+          <>
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={detailId}>
+                  Include details in alerts
+                </div>
+                <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={detailId}
+                checked={app.messageDetail === 'FULL'}
+                loading={change.isPending && change.variables?.messageDetail !== undefined}
+                onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
+              />
             </div>
-            <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
-          </div>
-          <Switch
-            aria-labelledby={approvalsId}
-            checked={app.approvalsInFeishu}
-            loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
-            onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
-          />
-        </div>
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={approvalsId}>
+                  Answer approvals in Feishu
+                </div>
+                <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={approvalsId}
+                checked={app.approvalsInFeishu}
+                loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
+                onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
+              />
+            </div>
+          </>
+        )}
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={showOrbitId}>
@@ -960,8 +987,37 @@ function SetupSteps() {
  * the console accepts the long connection only once Orbit holds the credentials.
  */
 export function FeishuIntegrationPage() {
-  const integration = useQuery(feishuIntegrationQuery());
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [replacing, setReplacing] = useState(false);
+  const [activeSetupCode, setActiveSetupCode] = useState<string | null>(() => {
+    const raw = searchParams.get('setup');
+    return raw ? feishuSetupCodeOf(raw) : null;
+  });
+
+  // Strip `?setup=` from the URL bar once captured so reloads do not burn lookup throttle or flash expired banners.
+  useEffect(() => {
+    const raw = searchParams.get('setup');
+    if (!raw) return;
+    const extracted = feishuSetupCodeOf(raw);
+    if (extracted) setActiveSetupCode(extracted);
+    navigate('/settings/integrations/feishu', { replace: true });
+  }, [searchParams, navigate]);
+
+  const integration = useQuery({
+    ...feishuIntegrationQuery(),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || !data.allowed) return false;
+      return !data.app || !data.app.ownerOpenId ? 3000 : false;
+    },
+  });
+
+  const onSetupApproved = (updated: FeishuIntegration) => {
+    qc.setQueryData(feishuIntegrationQuery().queryKey, updated);
+    setReplacing(false);
+  };
 
   if (integration.isPending) {
     return (
@@ -983,7 +1039,8 @@ export function FeishuIntegrationPage() {
       </div>
     );
   }
-  const { allowed, app } = integration.data;
+  const { allowed, app, agentSetupReady } = integration.data;
+  const showStepper = allowed && (!app || !app.ownerOpenId);
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
@@ -998,12 +1055,31 @@ export function FeishuIntegrationPage() {
           className="feishu-not-allowed"
         />
       )}
+      {allowed && activeSetupCode && !showStepper && (
+        <FeishuSetupApprovalCard
+          code={activeSetupCode}
+          onDone={(updated) => {
+            setActiveSetupCode(null);
+            onSetupApproved(updated);
+          }}
+          onCancel={() => setActiveSetupCode(null)}
+        />
+      )}
+      {allowed && !app && <FeishuAgentSetupHero agentSetupReady={Boolean(agentSetupReady)} />}
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
       {app && allowed && <OwnerSection app={app} />}
       {app && allowed && <AccessSection key={`access:${app.platform}:${app.appId}`} app={app} />}
       {app && allowed && <GroupsSection open={app.access.mode === 'AVAILABILITY_SCOPE'} />}
       {(!app || replacing) && (
         <CredentialsForm key={app ? `${app.platform}:${app.appId}` : 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
+      )}
+      {showStepper && (
+        <FeishuSetupStepper
+          app={app}
+          activeCode={activeSetupCode}
+          onSelectCode={setActiveSetupCode}
+          onApproved={onSetupApproved}
+        />
       )}
       <SetupSteps />
     </div>

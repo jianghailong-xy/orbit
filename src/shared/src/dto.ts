@@ -34,6 +34,7 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { OpenCodeFreeModel } from './openCodeFreeModels';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -58,7 +59,7 @@ export interface SessionCapabilities {
 export interface SessionMoveFolder {
   id: string;
   name: string;
-  /** Sessions filed in it, those in Trash aside. */
+  /** Open sessions filed in it: completed ones and those in Trash aside. */
   sessionCount: number;
 }
 
@@ -231,6 +232,10 @@ export interface AgentExecConfig {
    *  in its own read-only sandbox with no approvals, so it reads the checkout and the OS refuses writes. Absent on
    *  every other session, which keeps Codex's ordinary Plan (every command declined); an older runner ignores it. */
   scheduledCheckOnly?: boolean;
+  /** The session, or the SubAgent, serves a run its schedule's condition started (docs/condition-triggers-design.md
+   *  §7): the runner starts Claude Code with none of its own settings files, whose allow rules and hooks would run a
+   *  command without the approval door hearing of it. Absent on every other session; an older runner ignores it. */
+  conditionRun?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
   /** MCP server config passed through to the SDK (`mcpServers`). */
@@ -271,13 +276,15 @@ export const PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE = 'permission_mode_
 
 /**
  * Why a claim handed the runner another mode than the one the session asked for (`session_permission_mode_change.reason`,
- * migration 1807). A config change's setconfig or reload turn and a SubAgent's spawn make the same two and no other
- * (migration 1811, SubagentAttempt.permissionModeSubstitution). They are the only substitutions, and neither predicts
+ * migration 1807). A config change's setconfig or reload turn and a SubAgent's spawn make the same ones and no other
+ * (migration 1811, SubagentAttempt.permissionModeSubstitution). They are the only substitutions, and none predicts
  * what the engine can do:
  *  - ROOT_RUNNER: Bypass on a runner that runs as root, where Claude Code exits before it says anything; Auto instead;
- *  - SCHEDULED_RUN: a scheduled run on Claude Code, which runs in Auto whatever its level.
+ *  - SCHEDULED_RUN: a scheduled run on Claude Code, which runs in Auto whatever its level;
+ *  - CONDITION_RUN: a run its schedule's condition started, on Claude Code, which runs in Default whatever its level
+ *    and whatever mode was asked for (migration 2203, docs/condition-triggers-design.md §7).
  */
-export const CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS = ['ROOT_RUNNER', 'SCHEDULED_RUN'] as const;
+export const CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS = ['ROOT_RUNNER', 'SCHEDULED_RUN', 'CONDITION_RUN'] as const;
 export type ClaimPermissionModeSubstitutionReason = (typeof CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS)[number];
 
 /** One change of the mode a session's engine actually runs in, oldest first on the session detail. */
@@ -945,6 +952,10 @@ export interface RunnerHeartbeatRequest {
    *  runners list counts them as running beside the sessions in a turn. Absent when there are
    *  none, and on older runners, which are counted by turns alone. */
   backgroundJobSessionIds?: string[];
+  /** How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner)
+   *  currently occupy beyond active session turns (sessionPool.subagentSlots). Kept on the runner's
+   *  presence row with each beat and counted against runner.maxConcurrent; absent (0) on older runners. */
+  subagentSlots?: number;
   /** For each session this process supervises, what is executing in it right now, stated whole (plan step 1.6): the
    *  control plane replaces the session's inferred sets with the ones an entry gives, for sessions assigned to this
    *  runner, open and leased to this process (runners/runner-executing-sets.ts). A set an entry leaves out, a session
@@ -1759,8 +1770,9 @@ export interface RunnerHeartbeatResponse {
    *  adopts this live on each heartbeat, so a UI/API change to it takes effect within
    *  one heartbeat without restarting the runner. */
   maxConcurrent: number;
-  /** Extra sessions on demand (the editable DB value): how many turns past maxConcurrent an overflow claim
-   *  (`ClaimedSession.overCapacity`) may run at once. Adopted live like maxConcurrent. Absent on older control planes. */
+  /** How many turns past maxConcurrent an overflow claim (`ClaimedSession.overCapacity`) may run at once. No longer
+   *  an owner setting: RUNNER_BURST_UNBOUNDED, except a managed runner's memory or recovery ceiling. Adopted live like
+   *  maxConcurrent; a runner keeps reading it so one built before the setting was removed stops capping Run now. */
   burstConcurrent?: number;
   /** Branch merges the user requested from the UI for sessions this runner ran. The
    *  runner merges each session's branch into main on its local repo and reports the
@@ -1989,13 +2001,12 @@ export const SUBAGENT_REMOTE_IN_PLACE_V1 = 'subagent-remote-in-place/v1';
 export const BG_OWNER_STOP_V1 = 'bg-owner-stop/v1';
 
 /** Declared by a runner that admits a turn the server claimed over its limit (`ClaimedSession.overCapacity`, Run now,
- *  docs/mocks/queued-run-now): past maxConcurrent up to maxConcurrent + burstConcurrent, evicting no running turn for
- *  it. No overflow claim is made for a runner without it, and Run now on its sessions is refused as too old.
+ *  docs/mocks/queued-run-now): past maxConcurrent, evicting no running turn for it. No overflow claim is made for a runner without it, and Run now on its sessions is refused as too old.
  *  runner-go declares the same string. */
 export const OVER_CAPACITY_V1 = 'over-capacity/v1';
 
-/** The most Extra sessions on demand (Runner.burstConcurrent) a runner may be given; its default is 2. */
-export const RUNNER_BURST_CONCURRENT_MAX = 32;
+/** The heartbeat's burstConcurrent for a runner with no ceiling of its own: Run now is not capped past maxConcurrent. */
+export const RUNNER_BURST_UNBOUNDED = 1_000_000;
 
 /** The reason a bg_run job killed by its session's owner from the app carries, on its terminal background_task, its
  *  wake and its row of GET /sessions/:id/background. runner-go names the kill the same (bgStoppedByOwnerReason). */
@@ -2406,7 +2417,7 @@ export interface CodexRateLimitResetResultRefusal {
  * `agent login` (docs/cursor-runtime-contract.md §9); the relay that starts one on a runner is not
  * offered for it yet, so a runner is never sent one.
  */
-export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor';
+export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor' | 'grok';
 
 /**
  * Kimi Code's two sign-in sites, as `kimi login --region` names them: `mainland-cn` is kimi.com,
@@ -2440,15 +2451,14 @@ export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
 export type AntigravityAuthSource = 'google' | 'env_key';
 
 /**
- * Whether Orbit can sign this runner's Antigravity into a Google account: `available`;
- * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, or a Mac runner
- * that does not also declare `antigravity-google-login-macos/v1`; or `unsupported_platform`, one
- * that reported an operating system other than Linux and macOS, which the sign-in does not support
- * (show it as not supported, with the Gemini key as the way in). A
- * runner that has not reported its OS is `available`: it refuses a platform it cannot do itself,
- * and the relay reports that as the sign-in's failure.
+ * Whether Orbit can sign this runner's Antigravity into a Google account: `available`; or
+ * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, a Mac runner that
+ * does not also declare `antigravity-google-login-macos/v1`, or a Windows runner that does not
+ * also declare `antigravity-google-login-windows/v1`. A runner that has not reported its OS is
+ * `available`. A server from before the Windows sign-in also answered `unsupported_platform`, for
+ * a runner on Windows: a client reads that as `needs_update`.
  */
-export type AntigravityGoogleLogin = 'available' | 'needs_update' | 'unsupported_platform';
+export type AntigravityGoogleLogin = 'available' | 'needs_update';
 
 /** Control-plane answer for the Gemini runtime. No credential values leave the server. */
 export interface RunnerAntigravityState {
@@ -2910,6 +2920,10 @@ export interface RunnerEngineUpdate {
    *  pass for being busy, or exits 0 while writing to a copy nothing execs. */
   behindSince?: string;
   message?: string;
+  /** The last update left this engine unable to start, and the runner could not reinstall it or put
+   *  the previous version back (src/runner-go/engine_repair.go). Every session on it fails until it
+   *  is reinstalled; the runner stops sending it once the engine starts again. */
+  broken?: boolean;
 }
 
 /**
@@ -3173,8 +3187,11 @@ export interface SubagentDecision {
   model: string | null;
   effort: string | null;
   reasons: string[];
-  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. */
-  candidates: Array<{ provider: string; engine: string | null; model: string | null; effort: string | null; reason: string }>;
+  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. `below`: its own
+   *  tier, on one dropped only for being more than one tier below the asked tier (§4.2). */
+  candidates: Array<{
+    provider: string; engine: string | null; model: string | null; effort: string | null; reason: string; below?: SubagentSize;
+  }>;
   policyVersion: string;
   /** The rest of the tier's pool after the pick, ranked: where a run whose account hit its limit moves next
    *  (§4.3). Absent on older rows; empty when the model was named rather than routed. */
@@ -3191,6 +3208,8 @@ export interface SubagentDecision {
   note?: string;
   /** One short line per move after a usage limit or capacity (§4.3), e.g. `Moved to glm-5 after …`. */
   moves?: string[];
+  /** The Claude account the pick runs on, when routing chose one of the runner's several (§4.2). Absent otherwise. */
+  account?: string;
   /** The workspace a remote SubAgent runs on (§10.1) and why it was chosen. Absent for one on the parent's machine. */
   workspace?: SubagentWorkspaceChoice;
   /** The definition's read-only flag, as the start sent it, which the block marks `Read-only`. Absent on older rows. */
@@ -3217,6 +3236,9 @@ export interface SubagentCandidateTarget {
   /** A fallback's own tier, null for an untiered default model; absent on the pick and on decisions before
    *  p4-every-provider-2. Never on an attempt. */
   level?: SubagentSize | null;
+  /** The Claude account it runs on, when routing chose one of the runner's several (p11-account-per-model-1): the
+   *  child's exec is built on it. Absent where the provider has one account, and on older decisions. */
+  account?: string;
 }
 
 /** How one attempt of a SubAgent run ended: still running, a failure it moved on from (a usage limit, capacity, a
@@ -3232,6 +3254,9 @@ export interface SubagentAttempt extends SubagentCandidateTarget {
   outcome: SubagentAttemptOutcome;
   /** The engine's own words, for an attempt that hit a limit; truncated. */
   error?: string;
+  /** The Claude account its child ran on (the account slot the runner's CLAUDE_CONFIG_DIR names). A resume runs on
+   *  it again and account health judges a failure under it. Absent on older rows and on other engines. */
+  account?: string;
   /** The account of an account pool it ran on, chosen for this SubAgent alone: never written onto the parent
    *  session, whose own pool member stays as it was. A Claude pool's member provider, or a Codex pool's ChatGPT
    *  account or API key. */
@@ -3277,6 +3302,10 @@ export interface SubagentFallbackResponse {
  * belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time and cost.
  */
 export interface SubagentRunView {
+  /** The run's public id (base62): matches the launch receipt's `runId`, `background_task.subagentRunId`,
+   *  and the `<orbit-subagent-finished>` wake block, so clients can match rows whose `toolUseId` was a
+   *  fallback `delegate_*` id back to their transcript `delegate` call. Absent from older servers. */
+  runId?: string;
   /** The `delegate` call's tool_use id. */
   toolUseId: string;
   type: string;
@@ -3520,15 +3549,20 @@ export interface ProviderModelTier {
   model: string;
   /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
-  /** `catalogue`: the preset, the built-in tier table or the model's family. `owner`: set on this page. Null: nobody has. */
+  /** `catalogue`: the preset or the model tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
   /** The owner may set or clear it: a model of a key's own list that the catalogue gives no tier
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue
    *  (PATCH /providers/builtin/:slug/model-tier, which overrides the catalogue's tier). */
   editable: boolean;
-  /** Set on a built-in engine's untiered model whose family's newest model, this one, is tiered on that engine:
-   *  routing deliberately uses the newest, so the client reads "Older · uses <model>", not "Not set". Display only. */
-  supersededBy?: string;
+  /** The model tier table row whose tiers this model takes as a later version (matchCatalogue), by name: its tiers
+   *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
+   *  one the owner tiers. Display only. */
+  inheritedFrom?: string;
+  /** What performance did to this model's tiers (docs/model-tier-adaptive-design.md §7.6): the tiers it added, or,
+   *  when it added none, the ones it took away; lowest first. Absent when performance changed nothing here, on a tier
+   *  the owner set, and from an older server. Display only. */
+  learned?: ProviderModelTierLearned[];
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
@@ -3537,6 +3571,15 @@ export interface ProviderModelTier {
   /** Which model this is on any provider or engine (apiserver model-identity.ts): rows with one `key` are one
    *  model, `name` its vendor name (null when none is known). Display only. */
   identity?: { key: string; name: string | null };
+}
+
+/** One tier of a model that performance set, which the owner's view marks: "L · learned from 32 runs". */
+export interface ProviderModelTierLearned {
+  tier: SubagentSize;
+  /** The model no longer serves it: "XL removed · learned from 16 runs". Absent on a tier it now serves. */
+  removed?: boolean;
+  /** The first runs the change rests on. */
+  runs: number;
 }
 
 /** How far back the Model tiers quality reads, in days. */
@@ -3574,8 +3617,9 @@ export interface ModelSubagentQuality {
 
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
- * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed on a
- * usage limit or a model at capacity is not counted at all. The rate is null below MODEL_QUALITY_MIN_TASKS.
+ * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
   firstPassRate: number | null;
@@ -3625,6 +3669,206 @@ export interface SubagentTiersResponse {
   providers: ProviderTierRow[];
 }
 
+/** One row of the server's model tier table, as `/admin/model-tiers` answers it
+ *  (docs/model-tier-table-design.md §7.1). */
+export interface ModelTierTableRow {
+  id: string;
+  /** The table's one order: within a size the lower position is chosen first. */
+  position: number;
+  name: string;
+  /** The model's spellings as written. */
+  ids: string[];
+  /** Size → effort, for the sizes the model serves. */
+  tiers: Partial<Record<SubagentSize, string>>;
+  /** The day (`YYYY-MM-DD`) it was measured against the size benchmarks; null when it never was. */
+  measuredOn: string | null;
+  addedBy: 'initial' | 'admin' | 'schedule';
+  addedById: string | null;
+  sourceUrl: string | null;
+  updatedAt: string;
+  /** The lock: the daily job neither tries nor moves this row (docs/model-tier-adaptive-design.md §7.4). */
+  autoLocked: boolean;
+  /** The event that locked it; null when it is not locked. */
+  lock: ModelTierEvent | null;
+  /** The tiers a person last set, while an automatic change is in effect; null when none is. */
+  baseTiers: Partial<Record<SubagentSize, string>> | null;
+  /** `performance` while an automatic change is in effect: `adjustment` is that change. */
+  adjustedBy: 'performance' | null;
+  /** The newest applied change that has not been undone; null when there is none. */
+  adjustment: ModelTierEvent | null;
+  /** Whether Undo reverses `adjustment` now: the row's tiers are still the ones that change left. */
+  canUndo: boolean;
+  /** Since when the row is benched (routing gives it no run; it can still be chosen by name); null when it is not. */
+  benchedAt: string | null;
+  /** Only first runs after this count for the row; null when all in the window do. */
+  evidenceSince: string | null;
+  /** The open tier trial, if any. */
+  trial: { tier: SubagentSize; startedAt: string } | null;
+  /** Per tier of the row, what the daily job last found; null until its first evaluation. While a trial is open, the
+   *  entry at the tier being tried, which the row does not hold, counts the trial's runs. */
+  standing: Partial<Record<SubagentSize, ModelTierCellStanding>> | null;
+}
+
+/** What the daily job last found of one tier of a row (docs/model-tier-adaptive-design.md §6.7, §7.2). */
+export interface ModelTierCellStanding {
+  /** Fewer own-tier first runs than the minimum (`below`), in its tier's share (`share`), or shown worse than the
+   *  other models of the tier (`worse`). */
+  state: 'below' | 'share' | 'worse';
+  /** Since when it is in that state. */
+  since: string;
+  /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
+  queue: number | null;
+  /** The part of the queue it stands in, counted with its open runs: owed runs (`below`), or keeping a share (§6.8).
+   *  Absent on a cell with no place. */
+  part?: 'below' | 'share';
+  /** First runs that passed and first runs counted, as they were. */
+  passes: number;
+  samples: number;
+  /** The same two weighted by age: what the rules read. */
+  effectivePasses: number;
+  effectiveSamples: number;
+  /** Runs that have started and have no outcome yet. */
+  open: number;
+  /** The other models' first runs at the tier, as they were, that the cell was compared with; absent without a bar. */
+  bar?: { passes: number; samples: number };
+  /** The cell headed its tier's queue for 14 days and got no run while cells behind it did (§6.8). */
+  unreached?: boolean;
+}
+
+/** What a history entry records: the daily job's decisions, and a person's undo, lock, unlock and put back. */
+export type ModelTierEventKind =
+  | 'PROMOTE' | 'DEMOTE' | 'BENCH' | 'TRIAL_OPENED' | 'TRIAL_FAILED' | 'TRIAL_NOT_PROVEN' | 'SKIPPED_ENGINES_DISAGREE'
+  | 'SHOWN_WORSE' | 'UNDO' | 'LOCK' | 'UNLOCK' | 'PUT_BACK';
+
+/** One entry of a row's history (`model_tier_event`, docs/model-tier-adaptive-design.md §7.2). */
+export interface ModelTierEvent {
+  id: string;
+  /** The row it is about, which it may outlive. */
+  tierRowId: string;
+  /** The row's name when the entry was written. */
+  rowName: string;
+  kind: ModelTierEventKind;
+  /** The tier added, removed, tried or shown worse; null for a lock or an unlock. */
+  tier: SubagentSize | null;
+  /** The row's tiers on each side of it. */
+  tiersBefore: Partial<Record<SubagentSize, string>>;
+  tiersAfter: Partial<Record<SubagentSize, string>>;
+  /** The numbers it rests on (ModelTierEventEvidence); null when it has none. */
+  evidence: Record<string, unknown> | null;
+  /** Null: the daily job. */
+  actorId: string | null;
+  /** The admin's name; null for the job, and for an account that no longer exists. */
+  actorName: string | null;
+  undoneAt: string | null;
+  undoneById: string | null;
+  createdAt: string;
+}
+
+/** One side of a comparison as a decision weighed it (docs/model-tier-adaptive-design.md §4). */
+export interface ModelTierEvidenceArm {
+  rate: number;
+  /** The effective size. */
+  size: number;
+  passWeight: number;
+  weight: number;
+}
+
+/**
+ * The numbers a history entry rests on (§7.2): counts only, never a task or an owner. Each field is optional, since
+ * each kind of entry has its own, and a reader shows what is there.
+ */
+export interface ModelTierEventEvidence {
+  /** First runs counted and passed, as they were: the row's and the bar's. */
+  rowRuns?: number;
+  rowPasses?: number;
+  barRuns?: number;
+  barPasses?: number;
+  /** The same two sides as the rules read them. */
+  row?: ModelTierEvidenceArm;
+  bar?: ModelTierEvidenceArm;
+  /** Row minus bar and its bounds, as fractions, at the one-sided `level`, against `margin`. */
+  difference?: number;
+  lower?: number;
+  upper?: number;
+  level?: number;
+  margin?: number;
+  /** The days the samples come from, and whether older ones weighed less. */
+  window?: { from: string; to: string; decayed: boolean };
+  /** How many owners' tasks are counted. */
+  owners?: number;
+  /** Strata as the evidence module names them (`evidence/hint`). */
+  strataUsed?: string[];
+  strataLeftOut?: string[];
+  split?: Array<{ provider: string; engine: string; model: string; runs: number; passes: number }>;
+  ruleVersion?: number;
+  /** SKIPPED_ENGINES_DISAGREE: the row's results by engine. */
+  engines?: Array<{ engine: string; runs: number; passes: number }>;
+  /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
+  presumedTiers?: SubagentSize[];
+  /** DEMOTE: the tier whose runs showed the row worse, when it is not the top tier removed (too few runs there, §12). */
+  readTier?: SubagentSize;
+  /** A person's action, a demotion or a bench that ended an open tier trial. */
+  endedTrial?: { tier: SubagentSize; startedAt: string };
+  /** TRIAL_NOT_PROVEN: what ended the trial: its 50 trial runs, its 60 days, or fewer than 5 trial runs in its first
+   *  14 days (`unreached`). */
+  endedBy?: 'runs' | 'days' | 'unreached';
+}
+
+/** The adaptive tiers' switches and what the daily job last counted (docs/model-tier-adaptive-design.md §7.1). */
+export interface ModelTierAdaptiveState {
+  /** Adaptive tiers, the main switch. Off: nothing is judged or drawn, and routing uses the table as it stands. */
+  enabled: boolean;
+  /** Tier trials: off stops that draw and nothing else. */
+  tierTrials: boolean;
+  /** Own-tier exploration: off stops that draw and nothing else. */
+  exploration: boolean;
+  /** When the daily job last evaluated; null when it never has. */
+  lastEvaluatedAt: string | null;
+  /** The version of the rules that evaluation ran under. */
+  ruleVersion: number | null;
+  /** Each tier's eligible first runs a day, as last counted; null until the first evaluation. */
+  eligibleFirstRuns: Partial<Record<SubagentSize, number>> | null;
+  /** A tier is explored from this many eligible first runs a day. */
+  exploredFromRunsADay: number;
+}
+
+/** PATCH /admin/model-tiers/adaptive: the switches to set; one left out stays as it is. */
+export interface ModelTierAdaptiveUpdate {
+  enabled?: boolean;
+  tierTrials?: boolean;
+  exploration?: boolean;
+}
+
+/** One model id offered now, and the row of the table routing gives it. */
+export interface ModelTierOffered {
+  model: string;
+  offeredBy: Array<{ slug: string; label: string }>;
+  /** Null: no row, so no tier. */
+  row: { id: string; name: string } | null;
+  /** The id is not the row's own: a newer version that inherits it. */
+  inherited: boolean;
+}
+
+/** GET /admin/model-tiers. */
+export interface ModelTiersResponse {
+  rows: ModelTierTableRow[];
+  onServer: ModelTierOffered[];
+  adaptive: ModelTierAdaptiveState;
+}
+
+/** POST /admin/model-tiers; PATCH /admin/model-tiers/:id takes any of its fields. */
+export interface ModelTierWrite {
+  name: string;
+  ids: string[];
+  tiers: Partial<Record<SubagentSize, string>>;
+  measuredOn?: string | null;
+}
+
+/** PUT /admin/model-tiers/order: every row's id, in the new order. */
+export interface ModelTierOrder {
+  ids: string[];
+}
+
 /** PATCH /providers/mine/:id/model-tier, or PATCH /providers/builtin/:engine/model-tier: set or clear (null) the
  *  owner's tier for one model of that key, or of that built-in engine's catalogue. */
 export interface ProviderModelTierUpdate {
@@ -3647,6 +3891,11 @@ export interface SubagentRunUpdateRequest {
   /** The child's own spend; added once to the parent session's cost. */
   costUsd?: number;
   usage?: Record<string, unknown>;
+  /** A remote run's failed end only: the child's words, its adapter's classification and admission, as the fallback ask
+   *  carries them, for account health (docs/subagent-design.md §10.3). */
+  error?: string;
+  failure?: RunFailure;
+  admission?: boolean;
 }
 
 export interface SubagentRunUpdateResponse {
@@ -3685,7 +3934,7 @@ export interface ClaimedSession {
   codelessBranch?: string;
   /** Run now (docs/mocks/queued-run-now): this claim takes the session past the runner's maxConcurrent, as the turn
    *  its owner let start over the limit (`overCapacityTurnId`). Sent only to a runner that declares OVER_CAPACITY_V1,
-   *  which admits it up to maxConcurrent + burstConcurrent and evicts no running turn for it. When that turn ends the
+   *  which admits it past its limit and evicts no running turn for it. When that turn ends the
    *  slot is returned: the session's next message is claimed as any other. Absent on every ordinary claim. */
   overCapacity?: boolean;
   /** The conversation turn the overflow covers, beside `overCapacity`. */
@@ -4954,10 +5203,36 @@ export interface EventSearchResponse {
 
 // ── integration jobs (docs/project-integration-line-contract.md §2) ────────────────────────────
 
+/** One task dependency edge between a dependent task and its prerequisite. */
+export interface TaskDependencyDto {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  /** When false (default), J9 releases on `integration_ref` or `upstream_ref`. When true, J9 waits for `upstream_ref` (`main`). */
+  waitForUpstream: boolean;
+  createdAt: string;
+}
+
+/** Payload for adding a dependency edge (`POST /tasks/:id/dependencies`). */
+export interface AddTaskDependencyDto {
+  dependsOnTaskId: string;
+  waitForUpstream?: boolean;
+}
+
 /** What a job is putting where. Only LAND_TASK has a producer today; promotions are §3.
  *  `OBSERVE_LANDING` puts nothing anywhere: it reads whether delivered commits are already on the
- *  line (§10.6, 0453). */
-export type IntegrationJobKind = 'LAND_TASK' | 'CHECK_PROMOTION' | 'LAND_PROMOTION' | 'OBSERVE_LANDING';
+ *  line (§10.6, 0453). `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, and `LAND_CANDIDATE` are
+ *  Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1, 2230);
+ *  `STAGE_TASK` is Phase 2's check-free ~2s staging job (§5.1, 2235). */
+export type IntegrationJobKind =
+  | 'LAND_TASK'
+  | 'STAGE_TASK'
+  | 'CHECK_PROMOTION'
+  | 'LAND_PROMOTION'
+  | 'OBSERVE_LANDING'
+  | 'PREPARE_CANDIDATE'
+  | 'LANDING_STEP_SHELL'
+  | 'LAND_CANDIDATE';
 
 /** Where a job is, or stopped. The three failures differ because they need different people.
  *  `NOTHING_TO_LAND` is neither: the branch the line was handed carried nothing of the task's, so
@@ -5103,6 +5378,25 @@ export interface IntegrationJobCommand {
   /** The landing subject already has an open Orbit pull request: push only the landing branch, never the target
    *  (§3, §9 item 2). */
   pullRequestOpen?: true;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: candidate UUID (agent-first-landing.md §7.1). */
+  candidateId?: string;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: holding ref `refs/heads/orbit/candidate/<candidateId>`. */
+  candidateRef?: string;
+  /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
+  candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
+  candidateCommitSha?: string;
+  candidateTreeSha?: string;
+  /** LANDING_STEP_SHELL: plan step UUID and shell execution specification. */
+  planStepId?: string;
+  shellStep?: {
+    name: string;
+    command: string;
+    cwd?: string;
+    expectedExitCode?: number;
+  };
+  /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
+  requireGithubPr?: boolean;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5346,25 +5640,45 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
+  | 'QUEUED';
 
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
 export type SandboxStopReason =
   | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
   | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
-  | 'NO_CAPACITY';
+  | 'NO_CAPACITY'
+  /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
+  | 'TURNED_OFF_IN_SETTINGS';
+
+/** Why a sandbox's storage was deleted (§6). */
+export type SandboxPurgeReason =
+  | 'EXPIRED' | 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'
+  /** A create at the account's limit of kept sandboxes made room: this was its oldest stopped one (§5). */
+  | 'RECYCLED';
 
 /**
  * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
  * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
  * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
- * has stopped.
+ * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
+ * sandbox made before create asked for one, and absent from an apiserver that predates it.
+ *
+ * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
+ * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
+ * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
+  /** Absent on apiservers that only knew Linux sandboxes. */
+  kind?: 'LINUX' | 'ANDROID';
+  profile?: string | null;
   id: string;
   state: SandboxState;
+  purpose?: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
@@ -5376,8 +5690,408 @@ export interface SandboxView {
   stopsAt: string | null;
   stopReason: SandboxStopReason | null;
   purgeAt: string | null;
+  /** When storage was deleted, included for deleted rows in the session-scoped list. */
+  purgedAt?: string | null;
   diskUsedBytes: string | null;
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  queuePosition?: number | null;
+  queuedAt?: string | null;
+  message?: string;
+}
+
+/**
+ * One sandbox of the account as Settings → Sandboxes lists it (`GET /sandboxes/account`, docs/sandbox-design.md §9):
+ * every sandbox the account has had, a deleted one included, with the title of the session it runs for (null when it
+ * runs for none, or that session is gone) and, once its storage is deleted, when and why.
+ */
+export interface AccountSandboxView extends SandboxView {
+  runsForSessionTitle: string | null;
+  purgeReason: SandboxPurgeReason | null;
+  purgedAt: string | null;
+  /** Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`). */
+  coreHours?: number;
+}
+
+/** One page of an account's sandboxes (`GET /sandboxes/account/page`, docs/sandbox-design.md §9). */
+export interface AccountSandboxPage {
+  items: AccountSandboxView[];
+  nextCursor: string | null;
+  /** Total sandboxes the account has had on this deployment (all states). */
+  total: number;
+}
+
+/** What a line of a sandbox's history says happened (§9). */
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED' | 'QUEUED' | 'QUEUE_ENDED';
+
+/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. Nothing writes `TIMED_OUT` since S35. */
+export type SandboxQueueOutcome = 'STARTED' | 'TIMED_OUT' | 'CANCELLED' | 'CANNOT_FIT';
+
+/**
+ * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
+ * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
+ * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ * A request that waited for room has a `QUEUED` line from the first time it was queued and a `QUEUE_ENDED` line when
+ * its waiting was over, with how it ended (`queueOutcome`) and how long it waited in all (`waitedMs`); both are
+ * absent from an apiserver that predates the queue.
+ */
+export interface SandboxEventView {
+  id: string;
+  kind: SandboxEventKind;
+  at: string;
+  stopReason: SandboxStopReason | null;
+  purgeReason: SandboxPurgeReason | null;
+  sessionId: string | null;
+  sessionTitle: string | null;
+  detail: string | null;
+  queueOutcome?: SandboxQueueOutcome | null;
+  waitedMs?: number | null;
+}
+
+/** One sandbox's core-hours in a month, or over all its runs. */
+export interface SandboxCoreHours {
+  sandboxId: string;
+  coreHours: number;
+}
+
+/**
+ * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
+ * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
+ * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
+ * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
+ * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
+ */
+export interface SandboxUsageView {
+  asOf: string;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  sandboxes: SandboxCoreHours[];
+  /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
+  days: SandboxDayUsage[];
+}
+
+/** One UTC day of this month in `SandboxUsageView.days`. */
+export interface SandboxDayUsage {
+  day: string;
+  coreHours: number;
+  sandboxes: number;
+}
+
+/** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
+export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
+
+/**
+ * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
+ * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
+ * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
+ * follows its CPU at `memoryGiBPerCore`, and its disk at `diskGiBPerCore`: the server's profile values.
+ */
+export interface SandboxAdminSettings {
+  largestCpu: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+}
+
+/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+export interface SandboxAdminChange {
+  largestCpu: number | null;
+}
+
+/**
+ * Why an owner is not offered the OpenCode free-model trial on a runner (GET /api/free-model-trial). The
+ * first three say they have a real model, so they keep today's behaviour:
+ *   - ENGINE_SIGNED_IN: a login engine (Claude Code, Codex, Kimi Code, Antigravity, Cursor CLI) is signed in on
+ *     one of their runners, any one, by its last heartbeat;
+ *   - MODEL_KEY: they have an enabled model key they can run;
+ *   - ACCOUNT_POOL: they own an account pool or are a person in a shared one.
+ * WORKSPACE_CREDENTIAL is about the workspace asked about (GET /api/free-model-trial `workspaceId`, or the one a trial
+ * session would be created in): its environment carries an engine credential (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+ * KIMI_MODEL_NAME with KIMI_MODEL_API_KEY, GEMINI_API_KEY, CURSOR_API_KEY and the rest the sign-in preflight reads), so
+ * a session there runs on a real model.
+ * The rest are about the runner the session would run on:
+ *   - MANAGED_RUNNER: it is an Orbit Cloud runner, where the trial is off until OpenCode approves it in writing;
+ *   - OPENCODE_NOT_INSTALLED: its last heartbeat does not report OpenCode installed;
+ *   - OPENCODE_INSTALLATION_ERROR: it reports OpenCode with an installation error.
+ */
+export const FREE_MODEL_TRIAL_REASONS = [
+  'ENGINE_SIGNED_IN',
+  'MODEL_KEY',
+  'ACCOUNT_POOL',
+  'WORKSPACE_CREDENTIAL',
+  'MANAGED_RUNNER',
+  'OPENCODE_NOT_INSTALLED',
+  'OPENCODE_INSTALLATION_ERROR',
+] as const;
+export type FreeModelTrialReason = (typeof FREE_MODEL_TRIAL_REASONS)[number];
+
+/**
+ * GET /api/free-model-trial?runnerId=…[&workspaceId=…]: whether a first message there may be offered the free-model
+ * card. With a workspace, the runner may be left out (the workspace's own is read), and the answer is about that
+ * workspace too (WORKSPACE_CREDENTIAL).
+ */
+export interface FreeModelTrialEligibility {
+  eligible: boolean;
+  /** Null exactly when eligible. */
+  reason: FreeModelTrialReason | null;
+  /** The owner has accepted the trial once already, so a new session starts on it without the card. */
+  consented: boolean;
+  /** Every free model on offer, in failover order (OPENCODE_FREE_MODELS). */
+  models: OpenCodeFreeModel[];
+  /** The id a trial session starts on (OPENCODE_FREE_DEFAULT_MODEL). */
+  defaultModel: string;
+}
+
+/**
+ * Why POST /sessions with `freeTrial: true` made nothing (409, or 400 for the model), with nothing written:
+ *   - FREE_TRIAL_NOT_ELIGIBLE: the owner, the workspace or the runner is not offered the trial; `reason` says which
+ *     (FreeModelTrialReason), as the eligibility read would;
+ *   - FREE_MODEL_NOT_OFFERED: `model` names no model in OPENCODE_FREE_MODELS;
+ *   - FREE_TRIAL_CONSENT_REQUIRED: the account has not accepted the trial yet and the request did not carry
+ *     `freeTrialConsent: true`, which the card's press sends.
+ */
+export const FREE_TRIAL_CREATE_REFUSALS = ['FREE_TRIAL_NOT_ELIGIBLE', 'FREE_MODEL_NOT_OFFERED', 'FREE_TRIAL_CONSENT_REQUIRED'] as const;
+export type FreeTrialCreateRefusalCode = (typeof FREE_TRIAL_CREATE_REFUSALS)[number];
+
+/** The body of a refused free-trial create. */
+export interface FreeTrialCreateRefusal {
+  code: FreeTrialCreateRefusalCode;
+  message: string;
+  /** FREE_TRIAL_NOT_ELIGIBLE only. */
+  reason?: FreeTrialCreateReasonCompat;
+}
+
+type FreeTrialCreateReasonCompat = FreeModelTrialReason;
+
+// ── Agent-First Landing DTOs (docs/design/agent-first-landing.md §6, §7, §10.1–10.3) ──────────
+
+export type {
+  AgentInspectionStepMode,
+  GateVerdict,
+  LandingAuthority,
+  LandingPlanRiskLevel,
+  LandingPlanStepKind,
+  LandingPlanStepStatus,
+  ProjectLandingCandidateState,
+  ProjectLandingCandidateTerminalState,
+} from './enums';
+
+/** Optional non-negotiable floor check on a project's landing policy (D1). */
+export type HardGuardrailSpec =
+  | {
+      kind: 'SHELL';
+      name: string;
+      command: string;
+      cwd?: string;
+      expectedExitCode?: number;
+    }
+  | {
+      kind: 'REQUIRE_GITHUB_PR';
+    };
+
+/** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
+export interface ProjectLandingPolicyInput {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Body of `PATCH /projects/:id/landing-policy` (owner-interactive only, §9.3, §10.3). */
+export interface UpdateProjectLandingPolicyBody {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText?: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Owner-confirmed landing ruler for a project (`GET` / `PATCH /projects/:id/landing-policy`). */
+export interface ProjectLandingPolicyDto {
+  id: string | null;
+  projectId: string;
+  /** Effective upstream ref (`ProjectCodebase.upstreamRef` once bound, else `pendingUpstreamRef` or `refs/heads/main`). */
+  upstreamRef: string;
+  pendingUpstreamRef: string | null;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Retired in Phase 3e (legacy `merge_check_command` rows were backfilled into `hardGuardrails` in 2255); always null. */
+  legacyMergeCheckGuardrail: HardGuardrailSpec | null;
+  policyRevision: number;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  updatedAt: string | null;
+}
+
+/** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
+export interface ShellInspectionStep {
+  kind: 'SHELL';
+  id: string;
+  name: string;
+  command: string;
+  cwd?: string;
+  expectedExitCode?: number;
+  why: string;
+  fromHardGuardrail?: boolean;
+}
+
+/** Runtime agentic verifier step inside an `InspectionPlan` (§6.4). */
+export interface AgentInspectionStep {
+  kind: 'AGENT_CHECK';
+  id: string;
+  name: string;
+  mode: import('./enums').AgentInspectionStepMode;
+  instructions: string;
+  focusPaths?: string[];
+  expectedEvidence: string;
+  why: string;
+}
+
+export type InspectionStep = ShellInspectionStep | AgentInspectionStep;
+
+export interface InspectionPlanStage {
+  stageIndex: number;
+  steps: InspectionStep[];
+}
+
+/** Structured verification plan emitted by Policy Agent Turn 1 (`PLANNING`, §6.3). */
+export interface InspectionPlan {
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  stages: InspectionPlanStage[];
+  explicitlySkipped: Array<{
+    checkName: string;
+    reason: string;
+  }>;
+  requiresOwnerReview?: {
+    reason: string;
+  };
+}
+
+/** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
+export interface ProjectLandingPlanStepDto {
+  id: string;
+  planId: string;
+  candidateId: string;
+  stageIndex: number;
+  kind: import('./enums').LandingPlanStepKind;
+  name: string;
+  why: string;
+  spec: ShellInspectionStep | AgentInspectionStep;
+  fromHardGuardrail: boolean;
+  status: import('./enums').LandingPlanStepStatus;
+  integrationJobId: string | null;
+  verifierSessionId: string | null;
+  verifierRetryCount: number;
+  reusedStepId: string | null;
+  originalReceiptBaseSha: string | null;
+  exitCode: number | null;
+  summary: string | null;
+  evidenceFileIds: string[];
+  outputMovedAt: string | null;
+  /** Read-derived liveness (§7.3): true when step is RUNNING and outputMovedAt is > 15 minutes old. */
+  quiet?: boolean;
+  /** Read-derived seconds since outputMovedAt when quiet is true, else null. */
+  quietSeconds?: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
+export interface ProjectLandingPlanDto {
+  id: string;
+  candidateId: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  requiresOwnerNote: string | null;
+  createdAt: string;
+  steps: ProjectLandingPlanStepDto[];
+}
+
+/** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
+export interface ProjectLandingCandidateDto {
+  id: string;
+  projectId: string;
+  codebaseId: string;
+  landingId: string;
+  landingSessionId?: string | null;
+  serialKey: string;
+  policyRevision: number;
+  upstreamRef: string;
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
+  baseSha: string | null;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  candidateRef: string | null;
+  state: import('./enums').ProjectLandingCandidateState;
+  failureCode: string | null;
+  catchUpFromId: string | null;
+  catchUpAttempt: number;
+  policySessionId: string | null;
+  policyRetryCount: number;
+  gateVerdict: import('./enums').GateVerdict | null;
+  gateSummary: string | null;
+  pullRequestId: string | null;
+  pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
+  landedSha: string | null;
+  /** Read-derived liveness (§7.3): true when any running step has outputMovedAt > 15 minutes old. */
+  quiet?: boolean;
+  /** Maximum quietSeconds among quiet running steps, else null. */
+  quietSeconds?: number | null;
+  createdAt: string;
+  settledAt: string | null;
+  plan?: ProjectLandingPlanDto | null;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */
+export interface ApproveLandingCandidateBody {
+  candidateTreeSha: string;
+  policyRevision: number;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
+export interface DeclineOrCancelLandingCandidateBody {
+  reason?: string;
+}
+
+/** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
+export interface ProjectLandingsResponse {
+  projectId: string;
+  candidates: ProjectLandingCandidateDto[];
+}
+
+/** Explicit source commit input for `landing_submit_candidate` (§5.1, §10.3). */
+export interface SubmitLandingCandidateCommitInput {
+  taskId?: string;
+  sha: string;
+  ref?: string;
+}
+
+/** Body of `POST /runner/projects/:id/landings/candidates` and `POST /projects/:id/landings/candidates` (§10.3). */
+export interface SubmitLandingCandidateBody {
+  taskIds?: string[];
+  commits?: Array<string | SubmitLandingCandidateCommitInput>;
+  note?: string;
+}
+
+/** Response of `landing_submit_candidate` (§10.3). */
+export interface SubmitLandingCandidateResponse {
+  candidateId: string;
+  landingId: string;
+  landingSessionId: string;
+  prepareJobId: string;
+  candidateRef: string;
+  upstreamRef: string;
+  policyRevision: number;
+  state: 'PREPARING';
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref: string }>;
+  note?: string;
 }

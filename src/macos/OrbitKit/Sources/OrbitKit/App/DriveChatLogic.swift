@@ -447,12 +447,17 @@ public enum DriveChatLogic {
         return marks
     }
 
-    /// The marks the owner opened, kept on the device per account: an item id each, the newest 500.
+    /// The marks the owner has seen, kept on the device per account: an item id each, the newest 500.
     public static func seenKey(account: String) -> String { "orbit.driveChat.seen.\(PublicID.storageKey(account))" }
 
+    public static func remember(_ keys: [String], in seen: [String]) -> [String] {
+        var out = seen
+        for key in keys where !out.contains(key) { out.append(key) }
+        return Array(out.suffix(500))
+    }
+
     public static func remember(_ key: String, in seen: [String]) -> [String] {
-        guard !seen.contains(key) else { return seen }
-        return Array((seen + [key]).suffix(500))
+        remember([key], in: seen)
     }
 
     /// Where ✕ is remembered on this device, per account (board ① note 5).

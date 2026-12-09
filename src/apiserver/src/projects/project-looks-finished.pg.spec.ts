@@ -293,7 +293,6 @@ async function world(stack: Stack, label: string, criteria: string[]): Promise<W
       ownerId,
       title: `${label} project`,
       goal: 'a project that is finished says so, and one that only looks finished asks',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -859,7 +858,7 @@ test('(2)(3) a project that looks finished is handed to its coordinator with eve
     });
     assert.equal((await due(new Date(takenAt.getTime() + 7_199_999))).has(w.projectId), false);
     assert.equal((await due(new Date(takenAt.getTime() + 7_200_000))).get(w.projectId)?.getTime(), takenAt.getTime() + 7_200_000);
-    // A true end, Trash and disabling Automatic bypass even an unread turn's missing deadline.
+    // A true end and Trash bypass even an unread turn's missing deadline.
     await stack.db.conversationTurn.update({
       where: { sessionId_clientTurnId: { sessionId: w.coordinatorSessionId, clientTurnId: key } },
       data: { deliveredAt: null, status: 'ANSWERED' },
@@ -872,9 +871,6 @@ test('(2)(3) a project that looks finished is handed to its coordinator with eve
       assert.equal((await due()).has(w.projectId), true, 'a truly unavailable coordinator hands off immediately');
     }
     await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, finishedAt: null, endReason: null, deletedAt: null } });
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
-    assert.equal((await due()).has(w.projectId), true, 'Automatic off hands off immediately');
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: true } });
     await stack.db.conversationTurn.update({
       where: { sessionId_clientTurnId: { sessionId: w.coordinatorSessionId, clientTurnId: key } },
       data: { deliveredAt: takenAt, status: 'ANSWERED' },

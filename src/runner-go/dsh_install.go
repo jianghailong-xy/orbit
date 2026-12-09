@@ -44,7 +44,7 @@ func dshVersionCompatible(version string) bool {
 
 func dshPlatformAdmission(goos, arch, nodeVersion string) error {
 	if _, ok := dshNodeBuilds[goos+"/"+arch]; !ok {
-		return fmt.Errorf("DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness %s is supported only on Linux (x64, arm64) and macOS; this runner is %s/%s", dshSupportedVersion, goos, arch)
+		return fmt.Errorf("DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness %s is supported only on Linux (x64, arm64), macOS and Windows (x64, arm64); this runner is %s/%s", dshSupportedVersion, goos, arch)
 	}
 	if !dshNodeVersionPattern.MatchString(strings.TrimSpace(nodeVersion)) {
 		return fmt.Errorf("DSH_NODE_UNSUPPORTED: DeepSeek Harness %s requires the P0 Node 26 baseline; the service Node version is incompatible", dshSupportedVersion)
@@ -53,12 +53,23 @@ func dshPlatformAdmission(goos, arch, nodeVersion string) error {
 }
 
 // Probes never inherit a user's Harness configuration, credentials or project .env.
-// HOME stays the user's real HOME; only DSH_HOME selects our disposable probe state.
+// HOME stays the user's real HOME; only DSH_HOME selects our disposable probe state. On Windows, where node's home
+// is USERPROFILE, that is the user's too.
 func dshProbeEnv(path, home string) []string {
-	return []string{"PATH=" + path, "HOME=" + userHome(), "DSH_HOME=" + home, "DSH_TELEMETRY_DISABLED=1"}
+	env := append(windowsProcessEnv(), "PATH="+path, "HOME="+userHome(), "DSH_HOME="+home, "DSH_TELEMETRY_DISABLED=1")
+	if runtime.GOOS == "windows" {
+		env = append(env, "USERPROFILE="+userHome())
+		// Install scripts keep their caches there: koffi's fails without them ("Missing LOCALAPPDATA and APPDATA").
+		for _, key := range []string{"APPDATA", "LOCALAPPDATA"} {
+			if v := os.Getenv(key); v != "" {
+				env = append(env, key+"="+v)
+			}
+		}
+	}
+	return env
 }
 
-// dshPlatform admits this runner, Linux or macOS, and names the Node its dsh runs on (dshNode).
+// dshPlatform admits this runner, Linux, macOS or Windows, and names the Node its dsh runs on (dshNode).
 func dshPlatform() (string, error) {
 	if _, ok := dshNodeBuilds[runtime.GOOS+"/"+runtime.GOARCH]; !ok {
 		return "", dshPlatformAdmission(runtime.GOOS, runtime.GOARCH, "")
@@ -96,11 +107,16 @@ func dshExecutableIn(dir string) (string, error) {
 		return "", errors.New("DSH_INSTALL_FAILED: published version directory cannot be a symlink")
 	}
 	path := filepath.Join(dir, "node_modules", ".bin", providerDsh)
+	if runtime.GOOS == "windows" {
+		// npm's .bin holds shims there, never a link: the entry point is the package's own bin script, which
+		// dshCommand runs on node.
+		path = filepath.Join(dir, "node_modules", "@deepseek-ai", "dsh", dshPackageBin)
+	}
 	stat, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("DSH_NOT_INSTALLED: DeepSeek Harness %s is not installed in Orbit's version directory: %w", dshSupportedVersion, err)
 	}
-	if stat.IsDir() || stat.Mode()&0o111 == 0 {
+	if stat.IsDir() || stat.Mode()&0o111 == 0 && runtime.GOOS != "windows" {
 		return "", errors.New("DSH_INSTALL_FAILED: DeepSeek Harness installed entry point is not executable")
 	}
 	real, err := filepath.EvalSymlinks(path)
@@ -201,11 +217,16 @@ func installDsh(ctx context.Context, proxyVars []envVar) (err error) {
 	if !ok {
 		return errors.New("DSH_INSTALL_FAILED: DeepSeek Harness install requires npm on the runner's service PATH")
 	}
+	npmArgs := []string{"ci", "--prefix", stage, "--cache", filepath.Join(parent, "npm-cache"), "--no-audit", "--no-fund"}
+	if cli := dshNpmCLI(node, npm); cli != "" {
+		// npm.cmd on Windows: run npm's own script on the node beside it rather than through cmd.exe.
+		npm, npmArgs = node, append([]string{cli}, npmArgs...)
+	}
 	probeHome := filepath.Join(stage, ".dsh-install-home")
 	if err := os.MkdirAll(probeHome, machineHomePerm); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, npm, "ci", "--prefix", stage, "--cache", filepath.Join(parent, "npm-cache"), "--no-audit", "--no-fund")
+	cmd := exec.CommandContext(ctx, npm, npmArgs...)
 	cmd.Dir = stage
 	cmd.Env = dshProbeEnv(searchPath, probeHome)
 	for _, v := range proxyVars {
@@ -231,6 +252,24 @@ func installDsh(ctx context.Context, proxyVars []envVar) (err error) {
 		return err
 	}
 	return os.Rename(stage, target)
+}
+
+// dshPackageBin is @deepseek-ai/dsh's bin script, as its package.json names it (package-lock.json's bin.dsh).
+const dshPackageBin = "lib/bin.js"
+
+// dshNpmCLI is npm's own script for an npm on Windows, npm.cmd, when node is the Node beside it: the Node
+// installer and zip both keep it at node_modules\npm\bin\npm-cli.js next to node.exe. "" elsewhere, and when it
+// is not there, which leaves npm to be run as it is.
+func dshNpmCLI(node, npm string) string {
+	if runtime.GOOS != "windows" || node == "" || !strings.EqualFold(filepath.Ext(npm), ".cmd") ||
+		!strings.EqualFold(filepath.Dir(npm), filepath.Dir(node)) {
+		return ""
+	}
+	cli := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
+	if info, err := os.Stat(cli); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return cli
 }
 
 // An older version stays on disk for its sessions and recovery. The updater only

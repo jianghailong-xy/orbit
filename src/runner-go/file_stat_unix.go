@@ -29,6 +29,12 @@ func unixStatOf(fi os.FileInfo) (unixStat, bool) {
 // oNoFollow is the open flag that fails on a symlink at the last element of the path.
 const oNoFollow = syscall.O_NOFOLLOW
 
+// openReadNoFollow opens path to read without following a link at its last element, and without waiting on a named
+// pipe for a writer.
+func openReadNoFollow(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|oNoFollow|syscall.O_NONBLOCK, 0)
+}
+
 // canReadAndSearch reports whether this process may list and enter the directory at path: access(2)
 // with R_OK|X_OK, which looks at the permission bits without reading inside.
 func canReadAndSearch(path string) bool {

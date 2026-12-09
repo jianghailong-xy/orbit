@@ -77,6 +77,10 @@ Every client draws these the same way. Web's reference: `src/web/src/components/
 
 - **Task read, list items and project task rows**: `accountHold` is served on the task read, on task list items (`GET /tasks`) and on a
   project's task rows. Null unless a hold stands. Shape: `{ kind: 'ACCOUNT_NEEDS_ACTION', reason, until, accounts: [{ provider, engine, line, until }], setting? }`.
+  Since 2026-12-03 `kind` may also be `MODEL_TIER_UNAVAILABLE` (the task waits for a model within one tier of the tier it asks,
+  `docs/model-routing-design.md` §3.6): `accounts` is then empty, `until` may be null, and `reason` is the whole sentence
+  (`Waiting for a model in tier L or M: …`). Clients draw it as they draw a hold with no `accounts`: `Held · <reason>`, and offer
+  **no Open account** on the row, in its accessible name or on the task view: no account's page answers a tier wait.
 - **On a list or project row** the person's own title keeps its normal width and truncation, exactly as on an unheld row. The hold is
   **one quiet line under the title**, in the row's secondary text style (11 px, tertiary colour), with no chip:
   `Held · <accounts[0].line, the provider's words> · Next try <time of until>` then the link **Open account** (web: `/settings/machines`).
@@ -87,7 +91,10 @@ Every client draws these the same way. Web's reference: `src/web/src/components/
 - **Relaxed runs**: each session on the task read carries `route.relaxedRun`, a sentence or null: which pin, where it ran and why
   (`Pinned to cursor, which can't run now (Cursor said "…"); runs on codex instead, on the same engine, at tier M`). Draw it, as it is,
   under that run's row on the task view.
-- **Project open items read**: `accountWait` is `{ taskIds, title: "N tasks wait for an account", detailLine, until } | null`: one Needs you row, like `signIns`.
+- **Project open items read**: `accountWait` is `{ kind, taskIds, title, detailLine, until } | null`: one Needs you row, like `signIns`.
+  `title` is "N tasks wait for an account", "N tasks wait for a model tier" (`kind: MODEL_TIER_UNAVAILABLE`, every held task waits for a
+  tier; no **Open accounts**) or "N tasks wait for an account or a model tier" (`kind: ACCOUNT_NEEDS_ACTION`). `until` is null when none
+  of the held tasks' holds has an end.
 - **Setting**: `relaxBlockedPins` (account preference, off by default): "Run pinned tasks elsewhere", on Model routing
   (`/settings/providers/routing`, anchor `relaxBlockedPins`; `SETTING_ROWS.relaxBlockedPins`). Providers the owner blocked stay out either way.
 

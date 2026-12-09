@@ -689,7 +689,7 @@ test('work with nothing to land stops holding its criterion — on a declaration
       { completionCriterion: 'EVIDENCE_JUDGMENT', codeless: true });
 
     const ask = (why: string) => door.requestStart(runner, coordinatorSessionId, planned, {
-      line: 'MAIN', automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: null, why,
+      line: 'MAIN', maxConcurrentTasks: 2, mergeCheckCommand: null, why,
     } satisfies ProjectStartRequestBody as never) as Promise<ProjectStartRequestFiled>;
 
     const first = await ask('the plan is written and every criterion is served');

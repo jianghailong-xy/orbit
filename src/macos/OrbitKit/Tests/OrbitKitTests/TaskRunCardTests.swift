@@ -79,6 +79,52 @@ final class TaskRunCardTests: XCTestCase {
                                  .taskDetail(taskID: "U")]
         XCTAssertEqual(TaskRunCardLogic.hereRun(t, path: deeper)?.id, "S1",
                        "the task's own frame is found even when another page is over it")
+        XCTAssertEqual(TaskRunCardLogic.hereRun(t, path: [], hereSessionID: "S2")?.id, "S2",
+                       "docked beside one of its runs on iPad/macOS, the run is found by hereSessionID")
+        XCTAssertNil(TaskRunCardLogic.hereRun(t, path: [], hereSessionID: "OTHER"),
+                     "docked beside an unrelated conversation falls back to the full page")
+    }
+
+    func testTaskRunSidebarMemoryRemembersCloseAndReopenAndCapsEntries() {
+        let suite = "TaskRunSidebarMemoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let uuid = "0195c0de-0000-7000-8000-0000000000a2"
+        let pub = PublicID.toPublic(uuid)
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: uuid, defaults: defaults))
+        TaskRunSidebarMemory.remember(sessionID: uuid, closed: true, defaults: defaults)
+        XCTAssertTrue(TaskRunSidebarMemory.isClosed(sessionID: pub, defaults: defaults),
+                      "either UUID or publicId spelling names the same conversation")
+        TaskRunSidebarMemory.remember(sessionID: pub, closed: false, defaults: defaults)
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: uuid, defaults: defaults))
+
+        for i in 0..<(TaskRunSidebarMemory.cap + 5) {
+            TaskRunSidebarMemory.remember(sessionID: "session-\(i)", closed: true, defaults: defaults)
+        }
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: "session-0", defaults: defaults))
+        XCTAssertTrue(TaskRunSidebarMemory.isClosed(sessionID: "session-\(TaskRunSidebarMemory.cap + 4)", defaults: defaults))
+    }
+
+    func testTaskRunSidebarLayoutAndAutoOpenRules() {
+        XCTAssertNil(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 719))
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 720), 360)
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 920), 380)
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 1100), 420)
+
+        XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1024, isPortrait: true))
+        XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 820, isPortrait: false))
+        XCTAssertTrue(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1180, isPortrait: false))
+        XCTAssertNil(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1024, isPortrait: true))
+        XCTAssertNil(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 820, isPortrait: false))
+        XCTAssertEqual(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1194, isPortrait: false), 358)
+        XCTAssertEqual(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1366, isPortrait: false), 400)
+
+        XCTAssertEqual(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: false), "T1")
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: true))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: false, closed: false))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: true, roomy: true, closed: false))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: nil, trashed: false, roomy: true, closed: false))
     }
 
     func testThePillCarriesItsReason() {
@@ -92,13 +138,12 @@ final class TaskRunCardTests: XCTestCase {
         XCTAssertEqual(TaskRunCardLogic.pill(failed, state: .needsYou, run: here, evidenceRevision: "1").label,
                        "Needs you · evidence r1")
         XCTAssertEqual(TaskRunCardLogic.pill(failed, state: .needsYou, run: here, evidenceRevision: nil).label, "Needs you")
-        XCTAssertEqual(TaskRunCardLogic.meta(failed, state: .failed, run: here) { $0 == nil ? nil : "Nov 25" },
-                       "Nov 25 · $1.32")
+        XCTAssertEqual(TaskRunCardLogic.meta(state: .failed, run: here) { $0 == nil ? nil : "Nov 25" },
+                       "Nov 25", "the run's date and no money, whatever the run cost")
         let running = task("""
         {"id":"T","title":"t","status":"IN_PROGRESS","sessions":[{"id":"S","status":"RUNNING","costUsd":0.84}]}
         """)
-        XCTAssertEqual(TaskRunCardLogic.meta(running, state: .running, run: running.sessions?.first) { _ in "x" },
-                       "$0.84 so far")
+        XCTAssertNil(TaskRunCardLogic.meta(state: .running, run: running.sessions?.first) { _ in "x" })
     }
 
     func testDoneMeansIsAChecklistJudgedByTheNewestRound() {
@@ -192,7 +237,8 @@ final class TaskRunCardCopyParityTests: XCTestCase {
             XCTAssertTrue(panel.contains(">\(words)<"), "the web column draws \(words)")
         }
         for words in ["'Failed'", "`Needs you · evidence r${latestEvidence.revision}`", "'Needs you'",
-                      "`${costLabel(liveRun?.costUsd)} so far`", "`Evidence r${latestEvidence.revision} accepted · ",
+                      "const compactMeta = compactState === 'RUNNING' ? null : (currentRun ? shortDay(currentRun.createdAt) : null);",
+                      "const sub = shortDay(s.createdAt);", "`Evidence r${latestEvidence.revision} accepted · ",
                       "`Check exited ${newestRound.exitCode} · ", "`Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode} · ",
                       "'It printed nothing.'", "`Latest note (${newestComment.authorName ?? 'Unknown'}, ",
                       "'Show less' : 'Read'", "'Hide' : 'Show'", "`In ${mainBranch}`", "`${branchCommits.length} ahead`",
@@ -223,7 +269,7 @@ final class TaskRunCardWiringTests: XCTestCase {
 
     func testTheTaskPageIsTheCardOverItsOwnRun() throws {
         let source = try view()
-        XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path) {"))
+        XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path, hereSessionID: hereSessionID) {"))
         XCTAssertTrue(source.contains("ForEach(TaskRunCardLogic.blocks(state: state, hasBranch: cardSession?.branch != nil,"))
         XCTAssertTrue(source.contains("if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }"),
                       "Running is the page's own Now")

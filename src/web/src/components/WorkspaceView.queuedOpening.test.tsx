@@ -263,6 +263,22 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     expect(el.querySelector('.queued-start-anyway')).toBeNull();
   });
 
+  it('keeps Run now under the held message while another waits in the tray behind it', async () => {
+    sessionRow = {
+      ...SESSION, queuedReason: 'runner_at_capacity', queuedActive: 16, queuedLimit: 16, runNowAvailable: true,
+    };
+    activeRows = [openingRow, {
+      turnId: '0195c0de-0000-7000-8000-0000000000a2', kind: 'message', placement: 'queued',
+      content: 'Is the driver the latest version?', createdAt: TS, attachments: [],
+    }];
+    const el = await openConsole();
+    await drawn(() => expect(el.querySelector('.pending-tray-state')?.textContent).toBe('Queued·runner full'));
+    const foot = [...el.querySelectorAll('.chat-user-meta .chat-runner-updating-reason')];
+    expect(foot.length, 'the held message lost its tag').toBe(1);
+    await act(async () => (foot[0] as HTMLButtonElement).click());
+    expect(document.querySelector('.queued-run-now-action button')?.textContent).toBe('Run now');
+  });
+
   it('posts Run now immediately and marks only the running overflow turn with its tooltip', async () => {
     sessionRow = {
       ...SESSION, queuedReason: 'runner_at_capacity', queuedActive: 16, queuedLimit: 16, runNowAvailable: true,

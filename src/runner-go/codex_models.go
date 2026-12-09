@@ -32,7 +32,7 @@ func fetchCodexModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(cctx, "codex", "debug", "models").CombinedOutput()
+	out, err := engineCommandContext(cctx, "codex", "debug", "models").CombinedOutput()
 	if err != nil {
 		return nil, err
 	}

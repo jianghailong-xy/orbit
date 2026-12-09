@@ -79,11 +79,17 @@ function workSql(runner: Prisma.Sql) {
       WHERE ${onRunner} AND w."state" = 'PENDING' AND w."due_at" <= now())`,
     DUE_RETRY: Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE ${onRunner} AND s."retry_at" IS NOT NULL AND s."retry_at" <= now() AND ${autoRetryEligibleSql('s')})`,
     // A landing runs on the machine its source session's checkout lives on (integration-job-relay
-    // claimOne): queued for that machine, or running on it.
+    // claimOne): queued for that machine, or running on it. Candidate jobs without a source session
+    // run on the project's coordinator workspace or codebase authority runner (Agent-First Landing §12).
     INTEGRATION_JOB: Prisma.sql`EXISTS (SELECT 1 FROM "project_integration_job" j
       WHERE (j."state" = 'RUNNING' AND j."runner_id" = ${runner})
          OR (j."state" = 'QUEUED' AND EXISTS (SELECT 1 FROM "session" s JOIN "workspace" w ON w."id" = s."workspace_id"
-              WHERE s."id" = j."session_id" AND w."runner_id" = ${runner})))`,
+              WHERE s."id" = j."session_id" AND w."runner_id" = ${runner}))
+         OR (j."state" = 'QUEUED' AND j."session_id" IS NULL AND (
+              EXISTS (SELECT 1 FROM "project" p JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
+                WHERE p."id" = j."project_id" AND w."runner_id" = ${runner})
+              OR EXISTS (SELECT 1 FROM "project_codebase" cb
+                WHERE cb."id" = j."codebase_id" AND cb."authority_runner_id" = ${runner}))))`,
     REPOSITORY_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "wiki_repo_op" o
       WHERE (o."state" = 'running' AND o."runner_id" = ${runner})
          OR (o."state" = 'queued' AND EXISTS (SELECT 1 FROM "workspace" w WHERE w."id" = o."workspace_id" AND w."runner_id" = ${runner})))`,
@@ -111,9 +117,10 @@ function workSql(runner: Prisma.Sql) {
     // An Orbit Cloud sandbox running for one of the runner's sessions (docs/sandbox-design.md §6): one that holds compute
     // (managed-sandbox-capacity.ts), whatever its state on the way. The sleep decision only, never WAKING_WORK: a stopped
     // sandbox holds nothing, and one running for a registered machine's session or for the owner (no session) holds no
-    // managed runner awake.
+    // managed runner awake. Nor does one queued for room (§16.1): its reservation is its place, not compute in the
+    // cluster, and the notice that it runs wakes its session as any notice does.
     SANDBOX: Prisma.sql`EXISTS (SELECT 1 FROM "managed_sandbox" sb JOIN "session" s ON s."id" = sb."runs_for_session_id"
-      WHERE ${onRunner} AND sb."reserved_pods" > 0)`,
+      WHERE ${onRunner} AND sb."reserved_pods" > 0 AND sb."state" <> 'QUEUED')`,
   } satisfies Record<ManagedRunnerWork, Prisma.Sql>;
 }
 

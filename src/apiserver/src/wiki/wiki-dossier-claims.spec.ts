@@ -17,6 +17,7 @@ import {
 } from '../wiki-worker/wiki-maintain';
 import {
   buildDossier,
+  commandHead,
   dossierHash,
   wikiClaimsHeldOut,
   WIKI_DOSSIER_CLAIMS,
@@ -35,13 +36,15 @@ import {
  * Off is the promise everything else stands on, so the bytes are pinned: the digests below were read from the code
  * as it was before the switch existed, on these same records (commit 47ae19fbb). `hash` alone was read again when the
  * tool lines came to cite their call by tool_use id rather than by its tool_call row's id (project "Remove the
- * tool_call table"): it covers the sources a line names, and the text and the prompt kept their bytes.
+ * tool_call table"): it covers the sources a line names, and the text and the prompt kept their bytes. `promptSha256`
+ * was read again when a space with no topics came to name its own topic (wiki space isolation, D2a): the wording of
+ * the entry shape changed, and the dossier and the hash stayed.
  */
 
 const GOLDEN_OFF = {
   textSha256: 'd3b5e8c5e62c99ca531a13861c079ea6390fc2a1ddb1627986da66fe3bc74259',
   hash: '9b2e65b2db0ee4a5250ba48a8c4ffad57c547a5cd53aeb6857dafe3ae2a992d2',
-  promptSha256: 'fe990d5ef312e5648e3f50bb43096b3538509279cde8081598e219f28e0a0ed5',
+  promptSha256: '27505ee40ff803e2aa313a60b654bb7080c2049450feaa703110313726933fde',
 };
 
 const LIBRARY = '/root/.claude/projects/-root-orbit/memory';
@@ -878,4 +881,15 @@ test('a wiki_note says what it says: no type to skip it, no minimum, and it is c
   const cut = /C2 claim: (.*)/u.exec(file.text)![1]!;
   assert.match(cut, /…\[\+\d+ chars\]$/u, cut.slice(-40));
   assert.ok(Array.from(cut.replace(/…\[.*$/u, '')).length <= WIKI_DOSSIER_CLAIMS.lineMaxChars);
+});
+
+test('a command head keeps two words for the Java, Scala and Python build and test tools', () => {
+  assert.equal(commandHead('mvn -q test'), 'mvn -q');
+  assert.equal(commandHead('mvn test -pl core'), 'mvn test');
+  assert.equal(commandHead('gradle build --info'), 'gradle build');
+  assert.equal(commandHead('./gradlew test --tests Foo'), 'gradlew test');
+  assert.equal(commandHead('sbt compile'), 'sbt compile');
+  assert.equal(commandHead('pytest tests/unit'), 'pytest tests/unit');
+  assert.equal(commandHead('pip install -r requirements.txt'), 'pip install');
+  assert.equal(commandHead('java -jar app.jar'), 'java -jar');
 });

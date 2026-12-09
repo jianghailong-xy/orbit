@@ -546,23 +546,20 @@ struct RunnerRow: View {
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if let line = MachinesAndModels.attentionLine(runner, items: items) {
+                        // What needs a person takes the engines' summary's place on this line, only its
+                        // words coloured — no triangle, no third line (docs/mocks/machines-list-quiet-attention, A).
+                        let ink = RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn)
+                        (Text(line.lead) + Text(line.attention).foregroundColor(ink)
+                            + Text(line.more.map { " " + $0 } ?? ""))
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(2)
                     } else {
                         Text(MachinesAndModels.machineLine(runner, now: now))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                             .lineLimit(1)
-                    }
-                    if let line = RunnerAttention.listAttentionLine(items) {
-                        // Not a `Label`: a list gives a label's icon a column of its own, and the
-                        // mock's triangle sits right against its words.
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.orbitLabel)
-                            Text(line)
-                                .lineLimit(2)
-                        }
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn))
                     }
                 }
             }

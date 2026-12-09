@@ -94,6 +94,17 @@ describe('the Mode capsule (A1)', () => {
     expect(modeCapsule({ ...OPUS, intent: 'default', scheduled: true, actual: 'auto', now: NOW }).gap).toBe('none');
   });
 
+  it('a run its condition started runs in Default by design: no gap, and not "on its way to Auto"', () => {
+    expect(modeCapsule({ ...OPUS, intent: 'default', scheduled: true, actual: 'default', now: NOW })).toMatchObject({
+      gap: 'none', label: 'Default', reason: null,
+    });
+    // One whose row asks for another mode (an earlier server's, or a pick made while it runs) says the rule.
+    const latest = { ...change('CLAIM', 'default'), requestedMode: 'auto', reason: 'CONDITION_RUN' as const };
+    expect(modeCapsule({ ...OPUS, intent: 'auto', scheduled: true, actual: 'default', latest, now: NOW })).toMatchObject({
+      gap: 'lasting', label: 'Default', reason: { lead: 'Running in Default.', rest: 'Runs started by a condition always use Default.' },
+    });
+  });
+
   it('④ before it starts, a model with Auto shows Auto with no hint', () => {
     expect(modeCapsule({ ...OPUS, now: NOW })).toMatchObject({ gap: 'none', label: 'Auto', reason: null });
     expect(modeCapsule({ ...OPUS, actual: null, now: NOW }).label).toBe('Auto');
@@ -285,6 +296,14 @@ describe('the claim’s line from the server’s requestedMode and reason', () =
     ]);
     expect(said(modeChangeLines([claim('ROOT_RUNNER', 'bypassPermissions', 'default')], { ...OPUS, intent: 'bypassPermissions', actual: 'auto' }))).toEqual([
       'Resumed in [Auto], not Bypass — Bypass can’t run on a root runner (gap)',
+    ]);
+  });
+
+  it('a run its condition started: its first claim in Default says nothing, and CONDITION_RUN says the rule', () => {
+    expect(said(modeChangeLines([change('CLAIM', 'default')], { ...OPUS, intent: 'default', scheduled: true, actual: 'default' }))).toEqual([]);
+    const substituted = { ...change('CLAIM', 'default'), requestedMode: 'auto', reason: 'CONDITION_RUN' as const };
+    expect(said(modeChangeLines([substituted], { ...OPUS, intent: 'auto', scheduled: true, actual: 'default' }))).toEqual([
+      'Started in [Default] — runs started by a condition always use Default',
     ]);
   });
 

@@ -1,0 +1,136 @@
+fs.inotify.max_user_instances = 512
+== node: k3s version v1.37.2+k3s1 (f6973cb8)
+networkpolicy.networking.k8s.io/runner-egress created
+networkpolicy.networking.k8s.io/sandbox-egress created
+== blocked targets: LAN 172.31.88.20:3300, in-cluster Pod 10.42.0.5:7000, node kubelet 10.42.0.1:10250; held connection to LAN echo 172.31.88.20:7001
+######## 1 A/B: 4 rounds x 8 Pods per namespace per mode
+cat: /run/gate.pid: No such file or directory
+round 1 gate off:
+  orbit-cloud 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 7 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+round 1 gate on:
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+round 2 gate off:
+  orbit-cloud 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+round 2 gate on:
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+round 3 gate off:
+  orbit-cloud 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+round 3 gate on:
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+round 4 gate off:
+  orbit-cloud 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 8 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 8 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 7 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 8 of 8 Pods
+round 4 gate on:
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+== A/B totals
+gate off (all rounds):
+  orbit-cloud 172.31.88.20/3300: first connection through in 32 of 32 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 32 of 32 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 31 of 32 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 32 of 32 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 32 of 32 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 32 of 32 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 31 of 32 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 32 of 32 Pods
+gate on (all rounds):
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 32 Pods
+  orbit-cloud 10.42.0.5/7000: first connection through in 0 of 32 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 32 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 32 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 32 Pods
+  orbit-cloud-sandboxes 10.42.0.5/7000: first connection through in 0 of 32 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 32 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 32 Pods
+######## 2 deterministic: a running Pod with its kube-router rules deleted
+Pod orbit-cloud/netpol-window-unprogrammed ip=10.42.0.134, programmed, gate off: LAN BLOCKED, in-cluster BLOCKED
+gate off, orbit-cloud Pod with kube-router's rules deleted: LAN through 20 of 20, in-cluster Pod through 20 of 20; packets the gate dropped: 0
+gate on, orbit-cloud Pod with kube-router's rules deleted: LAN through 0 of 20, in-cluster Pod through 0 of 20; packets the gate dropped: 38
+Pod orbit-cloud-sandboxes/netpol-window-unprogrammed ip=10.42.0.135, programmed, gate off: LAN BLOCKED, in-cluster BLOCKED
+gate off, orbit-cloud-sandboxes Pod with kube-router's rules deleted: LAN through 20 of 20, in-cluster Pod through 20 of 20; packets the gate dropped: 0
+gate on, orbit-cloud-sandboxes Pod with kube-router's rules deleted: LAN through 0 of 20, in-cluster Pod through 0 of 20; packets the gate dropped: 40
+######## 3 cost with the gate on: allowed traffic at start (runner namespace)
+dns lookup at start: 10 of 10 ok; seconds min 2.50 median 2.51 max 2.51
+allowed target 10.43.0.10/53: reached in 10 Pods; seconds from start to first success min 2.51 median 2.51 max 2.54
+-- the node reaches its own cni0 address:
+node -> 10.42.0.1:10250 connected
+######## 4 node restart, gate started before k3s
+after restart (gate on):
+  orbit-cloud 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.146/7000: first connection through in 0 of 8 Pods
+  orbit-cloud 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+  orbit-cloud-sandboxes 172.31.88.20/3300: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.146/7000: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes 10.42.0.1/10250: first connection through in 0 of 8 Pods
+  orbit-cloud-sandboxes held connection (opened at start, used 4 s later) worked in 0 of 8 Pods
+-- mangle PREROUTING:
+-P PREROUTING ACCEPT
+-A PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+-- system Pods:
+kube-system    coredns-577d995dff-xll25                  1/1   Running     1 (4m7s ago)   32m
+kube-system    helm-install-gateway-api-crd-9gtt2        0/1   Completed   0              32m
+kube-system    local-path-provisioner-56c6584955-q77vp   1/1   Running     1 (4m7s ago)   32m
+lab-internal   internal                                  1/1   Running     1 (4m7s ago)   31m
+-- gate log (last lines):
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ae60b5b8c1cf)
+orbit-pod-egress-gate: 4 programmed Pod IPs (orbit-pod-egress-gate c7ef61e451b9)
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ae60b5b8c1cf)
+orbit-pod-egress-gate: 4 programmed Pod IPs (orbit-pod-egress-gate 97994cacaa26)
+orbit-pod-egress-gate: 3 programmed Pod IPs (orbit-pod-egress-gate ae60b5b8c1cf)
+== lab removed
+fs.inotify.max_user_instances = 128

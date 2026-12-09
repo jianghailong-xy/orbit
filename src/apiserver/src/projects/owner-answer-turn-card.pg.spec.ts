@@ -124,7 +124,7 @@ test('the turn telling a coordinator the owner’s answer carries an ownerAnswer
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title, coordinatorEnabled: true,
+        id: projectId, ownerId, title,
         coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
       },
     });

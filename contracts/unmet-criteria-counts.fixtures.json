@@ -3,8 +3,7 @@
   "project": {
     "title": "Coordinator handoff v2",
     "main": "main",
-    "confirmation": "CONFIRMED",
-    "nonCode": false
+    "confirmation": "CONFIRMED"
   },
   "criteria": [
     {

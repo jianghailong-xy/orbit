@@ -1,4 +1,4 @@
-import { CaretDownOutlined, ExportOutlined, LinkOutlined, LogoutOutlined, MoreOutlined } from '@ant-design/icons';
+import { CaretDownOutlined, ExportOutlined, LinkOutlined, LogoutOutlined, MoreOutlined, TeamOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMatch } from 'react-router-dom';
@@ -144,6 +144,11 @@ function GuestSessionRow({
       role="link"
       tabIndex={0}
     >
+      {/* The icon column every rail row draws in, so the title lines up with the Project and Workspace names
+          (board docs/mocks/share-links/16-shared-with-me-align, option B). */}
+      <span className="tp-ico" aria-hidden="true">
+        <TeamOutlined />
+      </span>
       <Tooltip content={about} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="tp-label">{title}</span>
       </Tooltip>

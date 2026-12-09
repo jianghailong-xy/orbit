@@ -65,6 +65,7 @@ object SettingsFromConversation {
         row("defaultPermissionMode", "Default permission mode", GENERAL_PAGE, "General", "New sessions"),
         row("enableOrchestration", "Let sessions orchestrate", GENERAL_PAGE, "General", "Orchestration"),
         row("cardFreeTaskCreates", "Tasks a session files without asking", GENERAL_PAGE, "General", "Orchestration"),
+        row("sandboxesEnabled", "Sandboxes", SANDBOXES_PAGE, "Sandboxes", null),
     )
 
     /** The keys with no row of their own in Settings, by title. */
@@ -78,6 +79,7 @@ object SettingsFromConversation {
     const val GENERAL_PAGE = "sessions"
     const val NOTIFICATIONS_PAGE = "notifications"
     const val MODEL_ROUTING_PAGE = "model-routing"
+    const val SANDBOXES_PAGE = "sandboxes"
 
     private val permissionLabels = mapOf("default" to "Default", "acceptEdits" to "Accept Edits", "plan" to "Plan", "auto" to "Auto",
         "dontAsk" to "Don't Ask", "bypassPermissions" to "Bypass")

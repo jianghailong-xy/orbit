@@ -110,9 +110,8 @@ function refuse(
  *
  * The order is the order a reader needs the answer in, and every question but the first is
  * `integration_retry`'s own — asked through the same function, so the two doors refuse a task that
- * is not DONE, a landing already in flight, a failure whose item is the account owner's, a project
- * that is not Automatic and a conversation that does not coordinate this project in one wording that
- * cannot drift between them.
+ * is not DONE, a landing already in flight, a failure whose item is the account owner's and a
+ * conversation that does not coordinate this project in one wording that cannot drift between them.
  *
  * THE FIRST QUESTION IS THE ONE THIS DOOR ADDS. A skip answers a CHECK — a command that ran on the
  * combined tree and whose result nobody accepts (CHECK_FAILED, including the check the runner killed
@@ -262,10 +261,6 @@ export interface InFlightSkipFacts {
   progressProtocol: string | null;
   pushReportedGeneration: bigint | null;
   claimGeneration: bigint;
-  landingCheckCommand: string | null;
-  /** The project runs no landing check (`landingCheck` NONE, §12.15 P-C1). */
-  landingCheckNone?: boolean;
-  mergeCheckCommand: string | null;
 }
 
 /**
@@ -297,12 +292,6 @@ export function inFlightSkipRefusal(job: InFlightSkipFacts): { code: string; mes
       message: 'this landing has already been asked to stop. Wait for its answer, then decide again.',
     };
   }
-  if (job.landingCheckNone || !(job.landingCheckCommand ?? job.mergeCheckCommand)) {
-    return {
-      code: INTEGRATION_SKIP_CHECK_NO_CHECK,
-      message: 'this project has no landing check, so this landing runs none to skip.',
-    };
-  }
   const pastPush = job.state === 'RUNNING' && (
     job.phase === 'PUSH' || job.phase === 'VERIFY'
     || (job.pushReportedGeneration != null && job.pushReportedGeneration === job.claimGeneration));
@@ -313,5 +302,8 @@ export function inFlightSkipRefusal(job: InFlightSkipFacts): { code: string; mes
         + 'landed. Wait for its result.',
     };
   }
-  return null;
+  return {
+    code: INTEGRATION_SKIP_CHECK_NO_CHECK,
+    message: 'this project has no landing check, so this landing runs none to skip.',
+  };
 }

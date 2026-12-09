@@ -30,7 +30,6 @@ import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
 import {
   ProjectTasksSettledProducer,
-  SETTLED_WAKE_COORDINATOR_DISABLED,
   type SettledProjectDelivery,
 } from '../projects/project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from '../projects/task-exception-input.producer';
@@ -176,7 +175,7 @@ async function fixture(
   stack: Stack,
   label: string,
   acceptance: { command: string; expectedExitCode: number },
-  options: { coordinatorEnabled?: boolean; unfinishedSibling?: boolean } = {},
+  options: { unfinishedSibling?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -212,7 +211,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 唤醒项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -478,67 +476,6 @@ test('an acceptance killed at its budget reports -1, derives FAILED and settles 
       assert.deepEqual(
         stack.deliveries.filter((delivery) => delivery.outcome !== 'NOT_SETTLED'), [],
       );
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('the switched-off coordinator is refused by the producer, not short-circuited by the caller',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(
-        stack, 'derived-done-disabled', { command: 'true', expectedExitCode: 0 },
-        { coordinatorEnabled: false },
-      );
-      await finishMessage(stack.api, f);
-      const acceptance = await dequeueAcceptance(stack.api, f);
-      const ran = runAcceptance(acceptance.content!);
-      await reportAcceptance(stack.api, f, acceptance.turnId, ran.exitCode, ran.output);
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status,
-        TaskStatus.DONE,
-      );
-
-      // The switch is not read by the door that delivers. The fact travelled the whole way and
-      // was refused where the permission lives, which is why there is an answer to record at all:
-      // a caller returning early would have produced no delivery and no row.
-      assert.deepEqual(stack.deliveries, [{ projectId: f.projectId, outcome: 'REFUSED' }]);
-      const wakes = await settledWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1);
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, SETTLED_WAKE_COORDINATOR_DISABLED);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a derived DONE under a switched-off coordinator wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(
-        stack, 'derived-done-wakes-nobody', { command: 'true', expectedExitCode: 0 },
-        { coordinatorEnabled: false },
-      );
-      await finishMessage(stack.api, f);
-      const acceptance = await dequeueAcceptance(stack.api, f);
-      const ran = runAcceptance(acceptance.content!);
-      await reportAcceptance(stack.api, f, acceptance.turnId, ran.exitCode, ran.output);
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status,
-        TaskStatus.DONE,
-        'the derivation itself is unaffected by the switch — only the wake is',
-      );
-
-      // No judgment session, and no wake holding the fact's key. What IS written is the refusal:
-      // the ledger claims before it authorizes, so "it silently did nothing" is not a state this
-      // path can be in, and the one row proves the derived DONE reached the ledger at all.
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      const wakes = await settledWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the derived DONE never reached the wake ledger');
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.notEqual(wakes[0]!.status, 'SESSION_OPENED');
     } finally {
       await stack.db.$disconnect();
     }

@@ -128,7 +128,11 @@ func TestKimiEngineSpec(t *testing.T) {
 	if spec.name != "Kimi Code" || spec.bin != "kimi" {
 		t.Fatalf("unexpected Kimi identity: %+v", spec)
 	}
-	if spec.installCmd != "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash" {
+	want := "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+	if runtime.GOOS == "windows" {
+		want = "irm https://code.kimi.com/kimi-code/install.ps1 | iex"
+	}
+	if spec.installCmd != want {
 		t.Fatalf("Kimi install command = %q", spec.installCmd)
 	}
 	if spec.loginCmd() != "kimi login" {

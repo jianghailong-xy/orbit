@@ -1,19 +1,10 @@
 import Foundation
 
-/// Approved web copy, mirrored by the native clients.
+/// Approved landing-check baseline/hold & legacy confirmation copy, mirrored by the native clients.
 public enum LandingCheckCopy {
     public static let label = "Landing check"
     public static let confirmTitle = "Change project integration settings?"
     public static let confirmAction = "Confirm"
-    public static let command = "Command"
-    public static let timeout = "Timeout (seconds)"
-    public static let hint = "Runs when a task lands on the project branch."
-    public static let inherits = "Uses merge check"
-    public static let commandPlaceholder = "Leave blank to use merge check"
-    public static let inheritsTimeout = "Uses merge check timeout"
-    public static let timeoutPlaceholder = "Leave blank to use merge check timeout"
-    public static let timeoutHint = "Leave blank to use the merge check timeout."
-    public static let main = "Not used when tasks land directly on main."
     public static let applies = "Applies to the next claimed landing job."
     public static let waiting = "Waiting for baseline fix"
     public static let resumes = "Landings resume automatically when this open item is resolved."
@@ -23,13 +14,16 @@ public enum LandingCheckCopy {
     public static let tip = "Project tip"
     public static let baseline = "Combined baseline"
     public static let viewHeld = "View held tasks"
+
     public static func attribution(_ passed: Bool) -> String {
         "Checked the project branch with main, without this task · " + (passed ? "passes" : "also fails")
     }
+
     public static func timelineText(_ entry: IntegrationTimelineEntry) -> String {
         entry.kind == "CHECK_FINISHED" && entry.data?["scope"]?.stringValue == "BASELINE"
             ? attribution(entry.checkPassed) : entry.text
     }
+
     /// Older result events omit scope; only the newest claim/round has matching recorded results.
     public static func scopedEntries(_ entries: [IntegrationTimelineEntry], landing: SessionLandingView,
                                      jobID: String) -> [IntegrationTimelineEntry] {
@@ -49,10 +43,4 @@ public enum LandingCheckCopy {
     }
 
     public static func title(_ branch: String) -> String { "Baseline checks failing on \(branch)" }
-    public static func inheritedCommand(_ command: String?) -> String {
-        command.map { "\(inherits): \($0)" } ?? inherits
-    }
-    public static func inheritedTimeout(_ seconds: Int?) -> String {
-        seconds.map { "\(inheritsTimeout): \($0) seconds" } ?? inheritsTimeout
-    }
 }

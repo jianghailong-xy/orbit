@@ -37,6 +37,7 @@ import {
   StartProjectDto,
   UpdateProjectDto,
   UpdateProjectIntegrationDto,
+  UpdateProjectLandingPolicyDto,
 } from './dto';
 import { SessionAttemptService } from './session-attempt.service';
 import { TaskCheckpointService } from './task-checkpoint.service';
@@ -431,8 +432,8 @@ export class ProjectsController {
 
   /**
    * The account owner starts the project: the criteria the card showed, confirmed by their seal,
-   * and how it is to run — its integration line, Automatic, its concurrency limit and its merge
-   * check — in one write (`ProjectAcceptanceService.startProject`).
+   * and how it is to run — its integration line, its concurrency limit and its merge check — in
+   * one write (`ProjectAcceptanceService.startProject`).
    *
    * The owner's alone, on the same rule as the confirmation above. That rule lives in the service;
    * what this door adds is the header an agent's request carries, `X-Orbit-Session-Id`, handed on
@@ -446,19 +447,16 @@ export class ProjectsController {
     @Body() dto: StartProjectDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ): Promise<StartProjectResponse> {
-    // Automatic is the coordinator running the project, so a start that turns it on leaves the
+    // Every project is Automatic, which is its coordinator running it, so a start leaves the
     // project one (the owner, 2026-10-07): whether one can open is checked before the start writes
-    // anything, and it is opened once the start has. A request carrying a session is the start's
-    // own refusal, so it is not read for anything first.
-    if (dto.automatic && !actingSessionId) {
+    // anything, and it is opened once the start has. A request carrying a session, or an Automatic
+    // off from a client that still has the switch, is the start's own refusal, so it is not read
+    // for anything first.
+    if (dto.automatic !== false && !actingSessionId) {
       await this.projects.assertStartCanOpenCoordinator(user.userId, id);
     }
     const started = await this.acceptance.startProject(user.userId, id, dto, actingSessionId);
-    const coordinator = await this.projects.coordinatorAfterStart(
-      user.userId,
-      id,
-      started.settings.automatic,
-    );
+    const coordinator = await this.projects.coordinatorAfterStart(user.userId, id);
     return { ...started, coordinator };
   }
 
@@ -767,20 +765,29 @@ export class ProjectsController {
   }
 
   /**
-   * The account owner putting one of the coordinator's recorded landing-check changes back to its old value
-   * (contract §12.15 P-R1). The record stays; the value written is the owner's own, so the coordinator's next
-   * cardless write of that field is refused and goes to the card. A request carrying `X-Orbit-Session-Id` is
-   * refused 403 `INTEGRATION_SETTINGS_OWNER_ONLY`, as on `PATCH :id/integration`.
+   * Read the project's landing policy (sealed ProjectLandingPolicy or legacy v1 compat view;
+   * docs/design/agent-first-landing.md §10.3, §12 D6).
+   */
+  @PatScope('projects:read', { workspaceConfinable: false })
+  @Get(':id/landing-policy')
+  landingPolicy(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.projects.landingPolicy(user.userId, id);
+  }
+
+  /**
+   * Owner-interactive update to a project's landing policy (docs/design/agent-first-landing.md §9.3, §10.3).
+   * Strictly refuses any request carrying `X-Orbit-Session-Id` (`LANDING_POLICY_OWNER_CHANNEL_ONLY`),
+   * personal access tokens (`@PatForbidden('OWNER_INTERACTIVE')`), and terminal credentials.
    */
   @PatForbidden('OWNER_INTERACTIVE')
-  @Post(':id/setting-changes/:changeId/revert')
-  revertSettingChange(
+  @Patch(':id/landing-policy')
+  updateLandingPolicy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
-    @Param('changeId', PublicIdPipe) changeId: string,
+    @Body() dto: UpdateProjectLandingPolicyDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.revertSettingChange(user.userId, id, changeId, actingSessionId);
+    return this.projects.updateLandingPolicy(user.userId, id, dto, actingSessionId);
   }
 
   /**

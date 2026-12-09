@@ -3,6 +3,7 @@ package io.orbitd.android.projects
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
@@ -27,6 +28,50 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun document(id: String) = readObject(listOf("projects", id))
     suspend fun panorama(id: String) = readObject(listOf("projects", id, "panorama"))
     suspend fun integration(id: String) = readObject(listOf("projects", id, "integration"))
+    /** The project's sealed landing policy (or legacy v1 compat view; `GET /projects/:id/landing-policy`). */
+    suspend fun landingPolicy(id: String): ProjectLandingPolicy =
+        Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landing-policy"))).body, ProjectLandingPolicy.serializer())
+    /** Owner-interactive landing policy update (`PATCH /projects/:id/landing-policy`). */
+    suspend fun updateLandingPolicy(id: String, body: UpdateProjectLandingPolicyBody, revision: String = ""): ProjectLandingPolicy {
+        val json = send("landing-policy:$revision", listOf("projects", id, "landing-policy"), HttpMethod.PATCH, body.toJson()) as? JsonObject
+            ?: throw ProtocolException()
+        return Wire.json.decodeFromJsonElement(ProjectLandingPolicy.serializer(), json)
+    }
+    /** Observe landing candidates for a project (`GET /projects/:id/landings`). */
+    suspend fun landings(id: String, candidateId: String? = null, state: String? = null): ProjectLandingsResponse {
+        val query = listOfNotNull(candidateId?.let { "candidateId" to it }, state?.let { "state" to it })
+        return Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landings"), query = query)).body, ProjectLandingsResponse.serializer())
+    }
+    /** Owner interactive approval of an `AWAITING_OWNER` landing candidate with strict CAS (`POST /projects/:id/landings/:candidateId/approve`). */
+    suspend fun approveLandingCandidate(id: String, candidateId: String, candidateTreeSha: String, policyRevision: Int): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:approve:$candidateId:$candidateTreeSha:$policyRevision",
+            listOf("projects", id, "landings", candidateId, "approve"),
+            body = buildJsonObject {
+                put("candidateTreeSha", candidateTreeSha)
+                put("policyRevision", policyRevision)
+            },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive decline of an `AWAITING_OWNER` landing candidate (`POST /projects/:id/landings/:candidateId/decline`). */
+    suspend fun declineLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:decline:$candidateId",
+            listOf("projects", id, "landings", candidateId, "decline"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive cancel of a non-terminal landing candidate (`POST /projects/:id/landings/:candidateId/cancel`). */
+    suspend fun cancelLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:cancel:$candidateId",
+            listOf("projects", id, "landings", candidateId, "cancel"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
     suspend fun openItems(id: String) = readObject(listOf("projects", id, "open-items"))
     suspend fun coordinator(id: String) = readObject(listOf("projects", id, "coordinator", "status"))
     suspend fun graph(id: String) = readObject(listOf("projects", id, "dependency-graph"))
@@ -65,9 +110,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         body = buildJsonObject { put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
     suspend fun setStatus(id: String, status: String, revision: String) = send(revision, listOf("projects", id), HttpMethod.PATCH, buildJsonObject { put("status", status) })
     suspend fun authorize(id: String, body: JsonObject) = send(body.text("expectedConfigRevision").orEmpty(), listOf("projects", id), HttpMethod.PATCH, body)
-    /** The owner's non-code mark (Delivers on How it runs): written at the press, who and when kept by the server. */
-    suspend fun setNonCode(id: String, nonCode: Boolean) = send("non-code:$nonCode", listOf("projects", id), HttpMethod.PATCH,
-        buildJsonObject { put("nonCode", nonCode) })
     /** How one criterion is met: the whole set restated (`DoneFollowUps.modeBody`); the server may hold it for a decision and
      * answers `acceptanceCriteriaHold.notice` then. */
     suspend fun setCriteria(id: String, body: JsonObject) = send("criteria:$body", listOf("projects", id), HttpMethod.PATCH, body) as? JsonObject
@@ -93,10 +135,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     /** An attachment's bytes, for a confirmation's screenshot thumbnail. */
     suspend fun attachmentBytes(attachmentId: String): ByteArray = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).body
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
-    /** The owner's Revert on one of the coordinator's recorded landing-check changes (§12.15 P-R1): the old value goes back as the
-     * owner's own, so the coordinator needs a card for that field from then on. */
-    suspend fun revertSettingChange(id: String, changeId: String) =
-        send("revert:$changeId", listOf("projects", id, "setting-changes", changeId, "revert")) as? JsonObject
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))
     /** One answer to a crossing, from its row's second press: the crossing key travels with it, so an answer given on a list that
      * changed since it was read is refused rather than recorded against another crossing. A yes to a move IS the move. The answer is
@@ -204,78 +242,6 @@ object ProjectMainBranch {
  * the project has code. Until the line starts at the first committing DONE, then everything is drawn as before. */
 object ProjectLine {
     fun none(view: JsonObject?, started: Boolean?): Boolean = started == true && view != null && view.text("line") == null
-}
-
-/** A project's landing check as revision 42 reads it (§12.15 P-C1, §12.16): which of the three values it holds — the merge check
- * (null), a command, or none at all (`NONE`) — and who wrote it last, and when. A server that predates `landingCheck` sends none,
- * and the value is read from `landingCheckCommand` and its absent reason with nobody named. Nothing here infers whether the
- * project has code. */
-object ProjectLandingCheck {
-    enum class Mode { MERGE_CHECK, COMMAND, NONE }
-    /** [setBy] is OWNER, CARD, START or COORDINATOR, null when nobody is named; [setAt] null when the time is not recorded. */
-    data class Read(val mode: Mode, val command: String?, val setBy: String?, val setAt: String?)
-
-    fun of(view: JsonObject?): Read? {
-        view ?: return null
-        val check = view.obj("landingCheck")
-        if (check != null) {
-            val command = check.text("command")
-            val mode = when (command) { null -> Mode.MERGE_CHECK; "NONE" -> Mode.NONE; else -> Mode.COMMAND }
-            return Read(mode, command?.takeIf { mode == Mode.COMMAND },
-                check.text("setBy")?.takeIf { it in setOf("OWNER", "CARD", "START", "COORDINATOR") }, check.text("setAt"))
-        }
-        val command = view.text("landingCheckCommand")
-        val mode = when { command != null -> Mode.COMMAND; view.text("landingCheckCommandAbsentReason") == "NONE" -> Mode.NONE; else -> Mode.MERGE_CHECK }
-        return Read(mode, command, null, null)
-    }
-}
-
-/** The coordinator's landing-check changes as `GET /projects/:id` lists them, newest first (`settingChanges`, §12.15 P-R1): the
- * project's landing check, or one task's exemption, from what to what, why, who and when, and whether the owner may still put it
- * back. Null from a server that predates the list; every slot of a row but its id, field and time optional. */
-object ProjectSettingChanges {
-    sealed interface Value {
-        data class LandingCheck(val command: String?, val timeoutSeconds: Int?, val none: Boolean) : Value
-        data class Exempt(val exempt: Boolean, val reason: String?) : Value
-    }
-    data class Change(val id: String, val taskId: String?, val field: String, val origin: String, val old: Value?, val new: Value?,
-        val reason: String?, val revertsChangeId: String?, val revertedAt: String?, val revertible: Boolean, val createdAt: String)
-
-    fun of(doc: JsonObject?): List<Change>? {
-        val rows = doc?.get("settingChanges") as? JsonArray ?: return null
-        return rows.filterIsInstance<JsonObject>().mapNotNull { row ->
-            val field = row.text("field")?.takeIf { it == "LANDING_CHECK" || it == "TASK_LANDING_CHECK_EXEMPT" } ?: return@mapNotNull null
-            Change(row.text("id") ?: return@mapNotNull null, row.text("taskId"), field,
-                // The first rows were the coordinator's alone, and carried no origin.
-                row.text("origin") ?: "COORDINATOR", value(field, row.obj("oldValue")), value(field, row.obj("newValue")),
-                row.text("reason"), row.text("revertsChangeId"), row.text("revertedAt"), row.flag("revertible"),
-                row.text("createdAt") ?: return@mapNotNull null)
-        }
-    }
-
-    private fun value(field: String, read: JsonObject?): Value? = read?.let {
-        if (field == "LANDING_CHECK") Value.LandingCheck(it.text("command"), it.number("timeoutSeconds"), it.flag("none"))
-        else Value.Exempt(it.flag("exempt"), it.text("reason"))
-    }
-
-    /** The rows the list draws: an owner's revert is said on the row it put back ("Reverted by you", board ⑤ d), not as a row of its own. */
-    fun listed(changes: List<Change>): List<Change> = changes.filter { it.revertsChangeId == null }
-
-    /** Who exempted [taskId] and when: the newest record of its exemption that set it and was not reverted, as web's
-     *  `TaskLandingExempt` finds it. */
-    fun latestExemption(changes: List<Change>?, taskId: String): Change? =
-        changes?.firstOrNull { it.field == "TASK_LANDING_CHECK_EXEMPT" && it.taskId != null && io.orbitd.android.navigation.ObjectId.same(it.taskId, taskId) &&
-            (it.new as? Value.Exempt)?.exempt == true && it.revertedAt == null }
-}
-
-/** One task's exemption from its project's landing check, as the task read gives it (§12.15 P-C2): absent on a server that predates
- * it, which reads as not exempt. [bySessionId] is the coordinator session that wrote it, null when the owner did. */
-data class TaskLandingExemption(val reason: String?, val bySessionId: String?) {
-    companion object {
-        fun of(task: JsonObject?): TaskLandingExemption? = task?.takeIf { it.flag("landingCheckExempt") }?.let {
-            TaskLandingExemption(it.text("landingCheckExemptReason"), it.text("landingCheckExemptBySessionId"))
-        }
-    }
 }
 
 /** `APIClient.failureReason`: the server's own sentence when it wrote one (`ComposerLogic.serverMessage`). */
