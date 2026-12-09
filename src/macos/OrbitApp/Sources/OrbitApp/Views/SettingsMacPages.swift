@@ -17,6 +17,8 @@ struct SettingsMacPageBody<Content: View>: View {
     var head: AnyView? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -27,7 +29,7 @@ struct SettingsMacPageBody<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
                 .padding(.top, 16)
-                .padding(.bottom, 48)
+                .padding(.bottom, webLineHeights ? 64 : 48)
             }
         }
     }
@@ -42,12 +44,15 @@ struct SettingsMacSection<Content: View>: View {
     var action: AnyView? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 24 : nil)
                 if let count {
                     Text(count).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                 }
@@ -69,15 +74,30 @@ struct SettingsMacSection<Content: View>: View {
 struct SettingsMacCard<Content: View>: View {
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
         .padding(.horizontal, 16)
+        // The web's card has a 1 px border inside its box model, so its rows start 1 pt in.
+        .padding(.vertical, webLineHeights ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+}
+
+private struct SettingsMacWebLineHeightsKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Rows drawn with the web's line heights (14 px title at 1.6 = 22 pt, 12.5 px description at 1.6 = 20 pt), which
+    /// makes a row with a description 69 pt tall like the web's. On for a workspace's page.
+    var settingsMacWebLineHeights: Bool {
+        get { self[SettingsMacWebLineHeightsKey.self] }
+        set { self[SettingsMacWebLineHeightsKey.self] = newValue }
     }
 }
 
@@ -90,6 +110,7 @@ struct SettingsMacRow<Control: View>: View {
     /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
     var detail: Text? = nil
     @ViewBuilder let control: Control
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
@@ -97,10 +118,15 @@ struct SettingsMacRow<Control: View>: View {
                 Text(title)
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 22 : nil, alignment: .leading)
                 if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
                     line
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
+                        // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
+                        // 15 pt line, 2 pt above and below, 6 pt between lines).
+                        .lineSpacing(webLineHeights ? 6 : 0)
+                        .padding(.vertical, webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -109,6 +135,9 @@ struct SettingsMacRow<Control: View>: View {
             control
         }
         .padding(.vertical, 12)
+        // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
+        // line heights it gets that point as padding.
+        .padding(.top, webLineHeights && !first ? 1 : 0)
         .overlay(alignment: .top) {
             if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
         }
@@ -1132,14 +1161,18 @@ struct SettingsMacWorkspacePage: View {
 
     var body: some View {
         if let agents = model.agents, let workspace = agents.agent(workspaceID) {
-            ScrollViewReader { proxy in
-                page(workspace, agents)
-                    // A drawer's row that is out of view comes to the middle of the page behind it; one the reader
-                    // can see (as when they pressed its Edit) stays where it is, as on the web.
-                    .onChange(of: model.workspaceDrawer) { _, drawer in
-                        guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
-                        proxy.scrollTo(drawer, anchor: .center)
-                    }
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    page(workspace, agents)
+                        // A drawer's row that is out of view comes to the middle of the window, as on the web (the
+                        // page scrolls under the 31 pt title-bar band, so the middle of the scroll view is that far
+                        // below the window's); one the reader can see (as when they pressed its Edit) stays where
+                        // it is.
+                        .onChange(of: model.workspaceDrawer) { _, drawer in
+                            guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
+                            proxy.scrollTo(drawer, anchor: UnitPoint(x: 0.5, y: 0.5 - 31 / (2 * max(geometry.size.height, 1))))
+                        }
+                }
             }
             .onAppear { seed(workspace) }
             .onChange(of: workspaceID) { _, _ in seed(workspace) }
@@ -1223,6 +1256,7 @@ struct SettingsMacWorkspacePage: View {
             environment(workspace)
             danger(workspace, agents)
         }
+        .environment(\.settingsMacWebLineHeights, true)
     }
 
     private func location(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
@@ -1266,13 +1300,13 @@ struct SettingsMacWorkspacePage: View {
         }
     }
 
-    /// The web's `TextSetting`: a 300pt framed field, written on Return.
+    /// The web's `TextSetting`: a 300pt framed field (32 pt, or 30 in the monospaced 12.5 px), written on Return.
     private func field(_ prompt: String, text: Binding<String>, mono: Bool = false) -> some View {
         TextField(prompt, text: text)
             .textFieldStyle(.plain)
             .font(mono ? .orbitInlineCode : .orbitListTitle)
             .padding(.horizontal, 11)
-            .frame(width: 300, height: 30)
+            .frame(width: 300, height: mono ? 30 : 32)
             .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
@@ -1286,6 +1320,7 @@ struct SettingsMacWorkspacePage: View {
                 if landing.mode == nil {
                     Text(WorkspaceLandingCopy.notGithub)
                         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minHeight: 20, alignment: .leading)   // the web's 13 px line at 1.6
                         .padding(.vertical, 12).padding(.horizontal, 16)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
