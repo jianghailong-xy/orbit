@@ -104,9 +104,10 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
       assert.equal((error.getResponse?.() as { code?: string }).code, 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED');
       return true;
     });
+    assert.equal(pvcCalls(), calls, 'no PVC was read or deleted');
+    // The 30-day purge is the deployment's: it may purge the kept Linux sandbox above, never this machine.
     const expired = await w.lifecycle.purgeExpired(new Date(w.clock.now.getTime() + 40 * 86_400_000));
     assert.ok(!expired.includes(created.id), 'nothing of it is kept for the 30-day purge');
-    assert.equal(pvcCalls(), calls, 'no PVC was read or deleted');
   });
 
   await t.test('a delete of a starting or running machine stops it and purges it with its reason', async () => {
