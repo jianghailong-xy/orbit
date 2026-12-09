@@ -474,6 +474,36 @@
       "text": "No Import Claude Code history / Imported conversations rows.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "The Mac’s rows were shorter than the web’s: a row with a description sat 57 pt tall where the web’s is 69. Now the Mac takes the web’s 22 pt title line, 20 pt description line (on every wrapped line), 24 pt section titles, 32 pt Name field and 64 pt page bottom; the page head, the Landing card, the SubAgents group (its 13/12 px rows, 12 pt under the card above, no gap before Agent environment) and the Compact Claude Code row take the web’s heights too. Measured from pixel edges (parity runs 48229204807 and, at the merged line tip 19042e20d1, 48243849833): every row line on settings-workspace sits 0–1 pt from the web’s at both sizes, and each row pitch is within 1 pt.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace-instructions",
+      "text": "Behind the drawers the edited row was 18 pt (1100x720) and 54–87 pt (1600x1000) lower than the web’s, then 5 pt at 1600x1000 behind Instructions. Now the edited row’s top line is 2 pt (1100x720) / 3 pt (1600x1000) lower behind Instructions, and 1 pt (1100x720) / 0 pt (1600x1000) behind Environment variables (parity run 48243849833, at the merged line tip).",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "With no drawer open the Mac’s page head was about 14 pt shorter and the Landing card about 11 pt shorter than the web’s. Both now match: the first row line is at 172 pt on both clients, and the Sessions rows at 483/528/591 pt on both.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace-instructions",
+      "text": "A row with a one-line description is 68 pt on the Mac and 68–69 on the web (the web’s 22.4 + 20 pt lines fall on fractions of a point; the Mac draws whole points), and the SubAgents group’s rows are 65 pt against the web’s 64.8 (its last gap 99 against 98). Behind the Instructions drawer at 1600x1000 the page is scrolled to its end, so the rows below the edited one add up 2 pt shorter on the Mac and the edited row sits 3 pt lower than the web’s (parity run 48243849833). Within the task’s 1 pt pitch and 3 pt edited-row limits.",
+      "by": "workspace rows 358D0MU6",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "At 1600x1000 the Mac’s cards are 772 pt wide where the web’s are 831 (x 537–1309 against 520–1351): the Mac’s settings content column is narrower, so the Compact Claude Code hint wraps after “they can lose” on the web and after “but” on the Mac. Widths were not part of the row-height task.",
+      "by": "workspace rows 358D0MU6",
+      "status": "open: awaiting the owner’s ruling"
     }
   ]
 }
