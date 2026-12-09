@@ -70,6 +70,13 @@ That is every label a client draws (web, macOS/iOS, Android) and every sentence 
 - `src/web/src/copyLanguage.test.ts` counts the Chinese string literals in every product source file and fails on new ones.
 - The one exception is the help center's article library: English is the source (`docs/help/<category>/<slug>.md`), and a translated copy ships beside it (`docs/help/<language>/<category>/<slug>.md`) for readers who choose that language. Those articles, and the language picker's own names for languages (English, 中文), are the only place another language ships; the help center's chrome stays English.
 
+## 6. CI Verification
+
+- **Linux CI jobs**: prefer `scripts/local-ci.sh` locally instead of waiting on GitHub Actions when iterating.
+- **macOS and iOS tests and builds**: run them on the Mac mini workspace **`orbit-ws05`** (via Orbit `delegate`), **not** on GitHub Actions. Set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, then run `swift test` in `src/macos/OrbitKit`, `swift build` in `src/macos/OrbitApp`, and `xcodegen generate` + Simulator `xcodebuild` (plus the `OrbitShare.appex` / App Group entitlement check) in `src/ios`.
+- `.github/workflows/client.yml` runs only the Linux static audits (`font-tokens`, `nav-push`) and opt-in dispatch probes; do not use GitHub Actions for macOS/iOS build or test gates.
+- Signed releases (macOS DMG, iOS TestFlight, Android APK) remain in `.github/workflows/release.yml`.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
