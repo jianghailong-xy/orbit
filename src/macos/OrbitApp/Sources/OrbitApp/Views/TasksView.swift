@@ -4119,14 +4119,17 @@ extension TaskDetailContent {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
                         TaskAvatar(name: name, size: 24)
-                        VStack(alignment: .leading, spacing: 1) {
+                        // The web's line boxes: a 14 px title on a 21 px line, the 12 px sub on an 18 px one.
+                        VStack(alignment: .leading, spacing: 0) {
                             Text(run.resolvedRunState == .running ? TaskDetailCopy.isWorking(name) : sessionLabel(run))
-                                .font(.orbitSubtext.weight(.semibold))
+                                .font(.orbitProseStrong)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
+                                .frame(minHeight: 21)
                             Text(sub)
                                 .font(.orbitLabel)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .lineLimit(1)
+                                .frame(minHeight: 18)
                         }
                         Spacer(minLength: 0)
                     }
@@ -4154,8 +4157,8 @@ extension TaskDetailContent {
                         }
                     }
                 }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
+                .padding(.vertical, 11)   // the web's 10 px padding inside its 1 px border
+                .padding(.horizontal, 13)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(OrbitTokens.Palette.brandTint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
