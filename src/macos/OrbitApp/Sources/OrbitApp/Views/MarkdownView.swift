@@ -614,7 +614,13 @@ private struct MarkdownTableView: View {
         // Only the header sets a weight: a body cell's `**bold**` runs keep their own.
         .fontWeight(header ? .semibold : nil)
         .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        #if os(iOS)
         .padding(.vertical, 4)
+        #else
+        // Web's 4px padding around a 13px line at line-height 1.6: the half-leading goes into the padding.
+        .lineSpacing(5)
+        .padding(.vertical, 6.5)
+        #endif
         .padding(.horizontal, 8)
         // Fill the row's height, so a short cell beside a tall one (an image) keeps its border at the
         // row's bottom instead of drawing it under its own text, like an underline.
@@ -656,12 +662,14 @@ private struct CodeBlockView: View {
             // `.fixedSize()`: the block's full height and width, every line of it. Without it the
             // horizontal scroller could hand the text a shorter height than it needs, and SwiftUI cut
             // the block after its first lines with an ellipsis.
+            // Web's `.md` line-height 1.6: 12.5pt mono lines 20pt apart, the half-leading above the first line and
+            // below the last folded into the vertical padding.
             Text(code)
                 .font(.orbitCodeBlock)
-                .lineSpacing(2)
+                .lineSpacing(5)
                 .textSelection(.enabled)
                 .fixedSize()
-                .padding(.vertical, 10)
+                .padding(.vertical, 12.5)
                 .padding(.horizontal, 12)
             #endif
         }
