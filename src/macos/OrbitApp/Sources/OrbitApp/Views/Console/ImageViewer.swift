@@ -703,9 +703,9 @@ struct MacImagePreviewSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-
+        // The bar floats over the image, as the web lightbox's controls do, so the image has the whole
+        // sheet; a scrim behind it keeps Done and the zoom controls readable over a light image.
+        ZStack(alignment: .top) {
             ZStack {
                 if let current {
                     pageContent(current)
@@ -722,6 +722,13 @@ struct MacImagePreviewSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+
+            topBar
+                .background(
+                    LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                )
         }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
