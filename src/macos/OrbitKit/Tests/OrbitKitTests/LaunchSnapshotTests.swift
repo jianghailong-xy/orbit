@@ -199,4 +199,39 @@ final class LaunchSnapshotTests: XCTestCase {
         XCTAssertTrue(snapshot().fillIn(accountAnswered: true, workspacesAnswered: true,
                                         openListAnswered: true).isEmpty)
     }
+
+    // MARK: macOS launch snapshot wiring
+
+    private func repoSource(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw NSError(domain: "LaunchSnapshotTests", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "\(relative) not found above test"])
+    }
+
+    func testMacOSPersistsAndRestoresLaunchSnapshots() throws {
+        let orbitApp = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
+        XCTAssertTrue(orbitApp.contains("model.persistLaunchSnapshot()"),
+                      "macOS must persist the launch snapshot when leaving the foreground")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("NSApplication.willTerminateNotification")
+                      && appModel.contains("self?.persistLaunchSnapshot()"),
+                      "macOS must also persist the launch snapshot synchronously on app termination")
+        XCTAssertTrue(appModel.contains("landProvisionalSession()"),
+                      "macOS cold launch should provisionally open the snapshot's newest Open session")
+
+        let mainView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        let rail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/CollapsedSidebarRail.swift")
+        XCTAssertTrue(mainView.contains("if model.agents?.loadState.hasLoaded != true { await model.loadAgentsThenLand() }"),
+                      "MainView collapsed-sidebar launch load must check loadState.hasLoaded, not items.isEmpty")
+        XCTAssertTrue(rail.contains("if model.agents?.loadState.hasLoaded != true { await model.loadAgentsThenLand() }"),
+                      "CollapsedSidebarRail launch load must check loadState.hasLoaded, not items.isEmpty")
+    }
 }

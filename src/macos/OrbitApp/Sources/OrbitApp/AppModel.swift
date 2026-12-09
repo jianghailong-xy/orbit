@@ -146,6 +146,9 @@ final class AppModel {
     /// workspace fetch answered. While it is still the one selected nobody has chosen anything, so
     /// `resolveDefaultLanding` decides afresh once the fetch succeeds.
     private var provisionalLandingAgentID: String?
+    /// The newest Open session macOS provisionally opened from its launch snapshot before the
+    /// workspace fetch answered. Cleared once `resolveDefaultLanding` latches.
+    private var provisionalLandingSessionID: String?
     /// Whether the launch landing is still to come — the workspace pane then keeps its spinner rather
     /// than asking for a pick the landing is about to make (`AgentContentColumn`).
     var launchLandingPending: Bool { !didResolveDefaultLanding }
@@ -1238,6 +1241,7 @@ final class AppModel {
         nav = NavState()               // then clears every section's stack with it
         didResolveDefaultLanding = false
         provisionalLandingAgentID = nil
+        provisionalLandingSessionID = nil
         taskOverPageID = nil
         selectedTaskID = nil
         selectedAgentID = nil
@@ -1289,6 +1293,18 @@ final class AppModel {
             }
             windowObservers.append(observer)
         }
+        // ⌘Q while active (or quitting from the menu bar while the main window is closed) may exit
+        // without delivering a `.background` `scenePhase`. `queue: nil` runs synchronously on the
+        // main thread where AppKit posts `willTerminateNotification`, before the process exits.
+        let terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.consoleRegistry?.persistAll()
+                self?.persistLaunchSnapshot()
+            }
+        }
+        windowObservers.append(terminateObserver)
     }
 
     private static func anyWindowVisible(excluding closing: ObjectIdentifier?) -> Bool {
@@ -5413,6 +5429,8 @@ final class AppModel {
     /// over it since — a draft or a console makes it a place someone chose to be.
     private func resolveDefaultLanding() {
         guard !didResolveDefaultLanding, let agents else { return }
+        let onProvisionalLanding = nav.sectionAtRoot
+            || (provisionalLandingSessionID != nil && selectedAgentSessionID == provisionalLandingSessionID)
         let landing = LoadFailureLogic.defaultLanding(
             agents: agents.loadState,
             orderedAgentIDs: orderedAgents.map(\.id),
@@ -5420,14 +5438,25 @@ final class AppModel {
             section: selectedSection,
             selectedAgentID: selectedAgentID,
             selectedSessionID: selectedAgentSessionID,
-            provisionalAgentID: nav.sectionAtRoot ? provisionalLandingAgentID : nil,
+            provisionalAgentID: onProvisionalLanding ? provisionalLandingAgentID : nil,
+            provisionalSessionID: onProvisionalLanding ? provisionalLandingSessionID : nil,
             firstOnlineMachine: agents.firstOnlineMachine)
         switch landing {
         case .undecided: return
         case .keepCurrent: break
-        case .agent(let id): if selectedAgentID != id { selectedAgentID = id }
+        case .agent(let id):
+            if selectedAgentID != id {
+                selectedAgentID = id
+                if provisionalLandingSessionID != nil, selectedAgentSessionID == provisionalLandingSessionID {
+                    nav.path = []
+                }
+            }
         case .machine(let id): openMachineDraft(id)
-        case .runners: selectedSection = .runners
+        case .runners:
+            if provisionalLandingSessionID != nil, selectedAgentSessionID == provisionalLandingSessionID {
+                nav.path = []
+            }
+            selectedSection = .runners
         }
         didResolveDefaultLanding = true
         #if os(macOS)
@@ -5440,6 +5469,7 @@ final class AppModel {
         #endif
         // A share waiting on the launch: it goes over the landing, not under it (ShareHandoff.swift).
         drainShareClaim()
+        provisionalLandingSessionID = nil
         provisionalLandingAgentID = nil
     }
 
@@ -5480,7 +5510,8 @@ final class AppModel {
                 lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey))
             // Points the landing's list at its Open rows, which `adoptOpenList` then fills.
             agents.adoptLaunchSnapshot(workspaces, showing: landing)
-            if let landing {
+            if let landing, selectedSection == .agents, selectedAgentID == nil,
+               selectedAgentSessionID == nil, nav.sectionAtRoot {
                 provisionalLandingAgentID = landing
                 selectedAgentID = landing
             }
@@ -5488,8 +5519,35 @@ final class AppModel {
         if let openSessions = fillIn.openSessions {
             openListFromLaunchSnapshot = true
             adoptOpenList(openSessions)
+        } else if openListAnswered {
+            // The live Open list already arrived before the snapshot restored workspaces: hand it
+            // to `agents` so the landed workspace's session list renders immediately.
+            agents.applyOpenSnapshot(sessions)
         }
+        #if os(macOS)
+        landProvisionalSession()
+        #endif
     }
+
+    #if os(macOS)
+    /// On a snapshot-backed cold launch, open the landed workspace's newest Open session right away
+    /// so the detail pane hydrates from its local transcript instead of waiting on the workspace fetch.
+    private func landProvisionalSession() {
+        guard !didResolveDefaultLanding,
+              let landing = provisionalLandingAgentID,
+              selectedSection == .agents,
+              selectedAgentID == landing,
+              selectedAgentSessionID == nil,
+              !composingAgentSession,
+              nav.sectionAtRoot,
+              let newest = SessionFilter.forAgent(sessions, agentID: landing, view: .open).first else { return }
+        provisionalLandingSessionID = newest.id
+        if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
+            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: landing, view: .open))
+        }
+        selectedAgentSessionID = newest.id
+    }
+    #endif
 
     /// Write what the next cold launch draws first. Called as the app leaves the foreground — the
     /// last moment it is sure of the CPU — and synchronous for the same reason

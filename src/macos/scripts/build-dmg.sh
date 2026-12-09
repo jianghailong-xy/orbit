@@ -21,7 +21,7 @@ if [ "$(echo $ARCHS | wc -w)" -gt 1 ]; then archtag="universal"; else archtag="$
 dmg="$out/$APP_NAME-v$VERSION-$archtag.dmg"   # filename carries the v-prefixed version (matches the git tag)
 zip="$out/$APP_NAME-v$VERSION-$archtag.zip"   # zipped .app = Sparkle update-channel payload
 # Sparkle auto-update config; injected into Info.plist only when SU_PUBLIC_ED_KEY is set (release).
-SU_FEED_URL="${SU_FEED_URL:-https://jianghailong-xy.github.io/orbit/appcast.xml}"
+SU_FEED_URL="${SU_FEED_URL:-https://dl.orbitd.io/appcast.xml}"
 SU_PUBLIC_ED_KEY="${SU_PUBLIC_ED_KEY:-8huUODCPnWSupH+g30/RWaCGOCeRzRY/oAlShNuIzm4=}"   # EdDSA public key (not secret)
 # Share to Orbit (docs/share-to-orbit-design.md §3.3): the App Group the app and OrbitShare.appex share.
 # A Developer ID build has no provisioning profile, so the group is the team-prefixed <TEAMID>.io.orbitd.app;

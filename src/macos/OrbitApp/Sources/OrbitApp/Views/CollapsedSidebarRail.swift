@@ -114,8 +114,8 @@ struct CollapsedSidebarRail: View {
             if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
         }
         // If the app launches with the sidebar already collapsed, `SectionSidebar` may not mount
-        // until expanded — ensure the rail's own data loads immediately.
-        .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+        // until expanded — ensure the rail's own data loads immediately (including over a launch snapshot).
+        .task { if model.agents?.loadState.hasLoaded != true { await model.loadAgentsThenLand() } }
         .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
         .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
         .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }

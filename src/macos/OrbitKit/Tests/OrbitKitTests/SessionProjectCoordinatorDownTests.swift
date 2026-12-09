@@ -101,10 +101,18 @@ final class SessionProjectCoordinatorDownTests: XCTestCase {
         }
     }
 
-    func testADownCoordinatorAsksNothingOfItsOwn() throws {
-        let r = try row(released())
-        XCTAssertFalse(r.needsYou)
-        XCTAssertNil(r.indicator)
+    func testFailedAndCoordinatorEndedRowsEnterNeedsYouWhileRetryingStaysOut() throws {
+        let failed = try row(released())
+        XCTAssertTrue(failed.needsYou)
+        XCTAssertEqual(failed.indicator, .needsYou)
+
+        let paused = try endedPause(ended)
+        XCTAssertTrue(paused.needsYou)
+        XCTAssertEqual(paused.indicator, .needsYou)
+
+        let retrying = try row(released(retryAt: retryAt))
+        XCTAssertFalse(retrying.needsYou)
+        XCTAssertNil(retrying.indicator)
     }
 
     func testAQuestionAndAPauseOutrankTheLineAndKeepTheIcon() throws {

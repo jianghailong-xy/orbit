@@ -865,6 +865,17 @@ export class PolicyGateService {
         return { action: 'JUDGING' as const };
       }
 
+      // Current stage passed cleanly: if a later stage is already in flight (for example, a second
+      // parallel step in finishedStageIndex completed back-to-back after the first completion already
+      // launched the next stage), wait for that later stage to finish instead of entering JUDGING.
+      const laterStageInFlight = steps.some(
+        (s) => s.stageIndex > finishedStageIndex
+          && (s.status === 'RUNNING' || (s.status === 'INCONCLUSIVE' && s.finishedAt === null)),
+      );
+      if (laterStageInFlight) {
+        return { action: 'WAIT' as const };
+      }
+
       // Current stage passed cleanly: check for next stage with PENDING steps.
       const remainingPending = steps.filter((s) => s.stageIndex > finishedStageIndex && s.status === 'PENDING');
       if (remainingPending.length === 0) {
@@ -1010,6 +1021,7 @@ export class PolicyGateService {
 
     const receipts = await this.buildStepJudgingReceipts(steps);
     const prompt = renderPolicyGateJudgingPrompt({
+      projectId: candidate.projectId,
       candidateId: candidate.id,
       candidateCommitSha: candidate.candidateCommitSha ?? '0'.repeat(40),
       candidateTreeSha: candidate.candidateTreeSha ?? '0'.repeat(40),

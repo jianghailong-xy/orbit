@@ -198,4 +198,18 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(worktree.contains("private struct WorktreeSharedFolderNudgeView: View"),
                       "WorktreeBar must isolate its shared-folder nudge into a standalone view struct")
     }
+
+    func testRound9LinkDetectionAndRunnerPageDateFormatters() throws {
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("NSRegularExpression("),
+                      "LinkDetection must use a precompiled NSRegularExpression instead of NSDataDetector")
+        XCTAssertFalse(link.contains("NSDataDetector("),
+                       "LinkDetection must not construct NSDataDetector (which runs liblangid on Main Thread)")
+
+        let runnerFormat = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageFormat.swift")
+        XCTAssertFalse(runnerFormat.contains("DateFormatter()"),
+                       "RunnerPageFormat must reuse RelativeTime.formatDate instead of allocating DateFormatter per call")
+        XCTAssertTrue(runnerFormat.contains("RelativeTime.formatDate("),
+                      "RunnerPageFormat must format dates through RelativeTime.formatDate")
+    }
 }

@@ -64,7 +64,7 @@ export const MODEL_CATALOG = {
   ],
 };
 
-export function services() {
+export function services({ live = false } = {}) {
   const require = createRequire(`${WT}/src/apiserver/dist/main.js`);
   const { prismaClientFor } = require('./prisma/prisma-client.js');
   const { QueueService } = require('./queue/queue.service.js');
@@ -72,7 +72,11 @@ export function services() {
   const { RunnerApiController } = require('./runner-api/runner-api.controller.js');
   const prisma = prismaClientFor(DATABASE_URL);
   // As the pg spec builds them: realtime fan-out goes nowhere (the stack's apiserver is another process; the web reads on load).
-  const quiet = new Proxy({}, { get: () => () => undefined });
+  // `live` builds the production RealtimeService instead, as a second apiserver replica: what it publishes reaches the stack's
+  // apiserver as its NOTIFY (publishBatch, sendNotices), which hands it to the page's streams as its own (live-trials.mjs).
+  const quiet = live
+    ? new (require('./realtime/realtime.service.js').RealtimeService)(prisma, new Proxy({}, { get: () => async () => undefined }))
+    : new Proxy({}, { get: () => () => undefined });
   const queue = new QueueService(prisma, quiet);
   const sessions = new SessionsService(prisma, queue, quiet);
   const api = new RunnerApiController(
