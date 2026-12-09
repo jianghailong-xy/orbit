@@ -279,7 +279,9 @@ struct SettingsMacHead<Action: View>: View {
             action
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, 16).padding(.bottom, webLineHeights ? 12 : 6)
+        // With the web's line heights (35 pt title line) a 16 pt top put the title's ink 6 pt below the web's at
+        // both window sizes; 10 pt matches it.
+        .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
     }
 }
 

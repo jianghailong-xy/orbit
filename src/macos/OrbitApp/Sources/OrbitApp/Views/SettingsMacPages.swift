@@ -109,24 +109,28 @@ struct SettingsMacRow<Control: View>: View {
     var first = false
     /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
     var detail: Text? = nil
+    /// The SubAgents group's row (web `.subagents-row`) with the web's line heights: a 13 px title (21 pt line), a
+    /// 12 px text-3 line 3 pt under it (18 pt line) and 11 pt above and below, so the row is 65 pt like the web's.
+    var small = false
     @ViewBuilder let control: Control
     @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
+        let small = webLineHeights && small
         HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: small ? 3 : 2) {
                 Text(title)
-                    .font(.orbitListTitle)
+                    .font(small ? .system(size: 13) : .orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(minHeight: webLineHeights ? 22 : nil, alignment: .leading)
+                    .frame(minHeight: small ? 21 : webLineHeights ? 22 : nil, alignment: .leading)
                 if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
                     line
-                        .font(.orbitNote)
-                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .font(small ? .system(size: 12) : .orbitNote)
+                        .foregroundStyle(small ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
                         // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
                         // 15 pt line, 2 pt above and below, 6 pt between lines).
-                        .lineSpacing(webLineHeights ? 6 : 0)
-                        .padding(.vertical, webLineHeights ? 2 : 0)
+                        .lineSpacing(small ? 4 : webLineHeights ? 6 : 0)
+                        .padding(.vertical, small ? 2 : webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -134,7 +138,7 @@ struct SettingsMacRow<Control: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             control
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, small ? 11 : 12)
         // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
         // line heights it gets that point as padding.
         .padding(.top, webLineHeights && !first ? 1 : 0)
@@ -1425,10 +1429,12 @@ struct SettingsMacWorkspacePage: View {
                     EmptyView()
                 }
                 if claudeInstalled {
-                    // The web's AutoCompactSelect: its label over a full-width Select, the hint under it.
-                    VStack(alignment: .leading, spacing: 8) {
+                    // The web's AutoCompactSelect: its label over a full-width Select, the hint under it. Its 13 px
+                    // label on a 21 pt line 6 pt above the Select, and its 12 px hint in 18 pt lines 6 pt under it.
+                    VStack(alignment: .leading, spacing: 6) {
                         Text("Compact Claude Code sessions at")
-                            .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                            .font(.system(size: 13)).foregroundStyle(OrbitTokens.Palette.text1)
+                            .frame(minHeight: 21, alignment: .leading)
                         MacWebSelect(label: "Compact Claude Code sessions at",
                                      options: SessionSettingsPanel.compactOptions(current: compact).map { MacWebSelect<String>.Option(value: $0.value, label: $0.label) },
                                      selection: Binding(get: { compact }, set: { size in
@@ -1437,10 +1443,13 @@ struct SettingsMacWorkspacePage: View {
                                      }),
                                      fills: true)
                         Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
-                            .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                            .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineSpacing(4)
+                            .padding(.vertical, 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 12)
+                    .padding(.top, 1)
                     .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                 }
             }
@@ -1572,34 +1581,36 @@ private struct SettingsMacSubagentsGroup: View {
     let workspace: Agent
     let agents: AgentsModel
     @State private var editingProviders = false
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         let enabled = workspace.subagentsEnabled ?? true
         let blocked = app.user?.preferences?.subagentBlockedProviders ?? []
         VStack(alignment: .leading, spacing: 0) {
             Text(SubagentSettings.groupTitle.uppercased())
-                .font(.orbitSectionLabel)
+                .font(webLineHeights ? .system(size: 11, weight: .semibold) : .orbitSectionLabel)
                 .kerning(0.6)
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .padding(.bottom, 8)
-            SettingsMacRow(title: SubagentSettings.enabledTitle, description: SubagentSettings.enabledDetail) {
+                .frame(minHeight: webLineHeights ? 17 : nil)
+                .padding(.bottom, webLineHeights ? 10 : 8)
+            SettingsMacRow(title: SubagentSettings.enabledTitle, description: SubagentSettings.enabledDetail, small: true) {
                 SettingsMacSwitch(label: SubagentSettings.enabledTitle, isOn: Binding(
                     get: { enabled }, set: { save(UpdateAgentRequest(subagentsEnabled: $0)) }))
             }
-            SettingsMacRow(title: SubagentSettings.workflowsTitle, description: SubagentSettings.workflowsDetail) {
+            SettingsMacRow(title: SubagentSettings.workflowsTitle, description: SubagentSettings.workflowsDetail, small: true) {
                 SettingsMacSwitch(label: SubagentSettings.workflowsTitle, isOn: Binding(
                     get: { SubagentSettings.workflowsOn(subagentsEnabled: enabled, workflowsEnabled: workspace.workflowsEnabled ?? true) },
                     set: { save(UpdateAgentRequest(workflowsEnabled: $0)) }))
                     .disabled(!enabled)
             }
-            SettingsMacRow(title: SubagentSettings.providers, description: SubagentSettings.providersDetail) {
+            SettingsMacRow(title: SubagentSettings.providers, description: SubagentSettings.providersDetail, small: true) {
                 Button(agents.subagentTiers.map { SubagentSettings.providersButton($0.providers, blocked: blocked) }
                        ?? SubagentSettings.edit) { editingProviders = true }
                     .buttonStyle(MacWebButtonStyle())
                     .disabled(agents.subagentTiers == nil)
                     .sheet(isPresented: $editingProviders) { SubagentProvidersSheet(agents: agents) }
             }
-            SettingsMacRow(title: SubagentSettings.runningAtOnce, description: SubagentSettings.runningAtOnceDetail) {
+            SettingsMacRow(title: SubagentSettings.runningAtOnce, description: SubagentSettings.runningAtOnceDetail, small: true) {
                 Stepper(value: Binding(get: { SubagentSettings.maxRunning(workspace.subagentsMaxRunning) },
                                        set: { save(UpdateAgentRequest(subagentsMaxRunning: $0)) }),
                         in: SubagentSettings.maxRunningRange) {
@@ -1611,6 +1622,10 @@ private struct SettingsMacSubagentsGroup: View {
                 .accessibilityLabel(SubagentSettings.runningAtOnce)
             }
         }
+        // The web's group is no `.settings-section`: its head sits 12 pt under the card above (not the sections'
+        // 28) and the next section starts right under its last row.
+        .padding(.top, webLineHeights ? -16 : 0)
+        .padding(.bottom, webLineHeights ? -28 : 0)
         .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
     }
 
