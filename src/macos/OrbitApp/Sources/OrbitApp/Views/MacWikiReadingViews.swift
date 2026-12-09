@@ -28,9 +28,9 @@ struct MacWikiDocPage: View {
     @State private var allFootnotes = false
     @State private var expanded: Set<String> = []
     @State private var nextMark = 0
-    @State private var headingTops: [String: CGFloat] = [:]
-    @State private var pageFrame: CGRect?
-    @State private var sectionShown: String?
+    /// Where the section headings on screen stand, kept out of `@State` so scrolling a document
+    /// never triggers a full-page SwiftUI re-render (mirrors `WikiDocView.WikiDocHeadingTops`).
+    @State private var headingTops = MacWikiHeadingTops()
 
     private var notes: [Int: WikiDocFootnote] {
         Dictionary((doc.footnotes ?? []).map { ($0.n, $0) }, uniquingKeysWith: { first, _ in first })
@@ -77,8 +77,8 @@ struct MacWikiDocPage: View {
                 .frame(maxWidth: .infinity)
             }
             .background(OrbitTokens.Palette.bgBase)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pageFrame = $0 }
-            .onAppear { if let shown = sectionShown { actions.sectionInView(shown) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headingTops.page = $0 }
+            .onAppear { if let shown = headingTops.sectionShown { actions.sectionInView(shown) } }
             .task(id: section) {
                 guard let section else { return }
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -133,14 +133,14 @@ struct MacWikiDocPage: View {
     }
 
     private func headingMoved(_ key: String, top: CGFloat?) {
-        headingTops[key] = top
-        let line = pageFrame.map { $0.minY + $0.height * 0.25 } ?? 260
-        let above = headingTops.filter { $0.value <= line }.max { $0.value < $1.value }?.key
+        headingTops.tops[key] = top
+        let line = headingTops.page.map { $0.minY + $0.height * 0.25 } ?? 260
+        let above = headingTops.tops.filter { $0.value <= line }.max { $0.value < $1.value }?.key
         let first = (doc.sections ?? []).first?.key
-        let below = headingTops.min { $0.value < $1.value }?.key
-        guard let current = above ?? (sectionShown == nil || below == first ? below : sectionShown),
-              current != sectionShown else { return }
-        sectionShown = current
+        let below = headingTops.tops.min { $0.value < $1.value }?.key
+        guard let current = above ?? (headingTops.sectionShown == nil || below == first ? below : headingTops.sectionShown),
+              current != headingTops.sectionShown else { return }
+        headingTops.sectionShown = current
         actions.sectionInView(current)
     }
 
@@ -677,6 +677,12 @@ struct MacWikiDocPage: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
     }
+}
+
+private final class MacWikiHeadingTops {
+    var tops: [String: CGFloat] = [:]
+    var page: CGRect?
+    var sectionShown: String?
 }
 
 private struct MacWikiDocAskModifier: ViewModifier {

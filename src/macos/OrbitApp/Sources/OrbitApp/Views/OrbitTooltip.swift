@@ -317,6 +317,12 @@ final class OrbitTooltipController {
     var activePanel: NSPanel? { panel }
     var activeText: String? { activeConfig?.text }
 
+    /// Fast-path check so inactive tooltip anchors skip spawning main-actor tasks or mutating hover
+    /// tables on config updates and list row recycling.
+    func isTracking(_ anchor: NSView) -> Bool {
+        activeAnchor === anchor || pendingAnchor === anchor || hovered.contains { $0.view === anchor }
+    }
+
     func pointerEntered(anchor: NSView, config: OrbitTooltipConfig) {
         pruneDeadEntries()
         if let idx = hovered.firstIndex(where: { $0.view === anchor }) {
@@ -636,7 +642,12 @@ final class OrbitTooltipTrackerView: NSView {
 
     func update(config: OrbitTooltipConfig) {
         guard self.config != config else { return }
+        let wasEmpty = self.config.isEmpty
         self.config = config
+        if wasEmpty != config.isEmpty {
+            syncTrackingArea()
+        }
+        guard OrbitTooltipController.shared.isTracking(self) else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             OrbitTooltipController.shared.anchorUpdated(self, config: config)
@@ -645,9 +656,20 @@ final class OrbitTooltipTrackerView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
+        syncTrackingArea()
+    }
+
+    /// Installs the `.inVisibleRect` tracking area at most once while non-empty and removes it when
+    /// empty, avoiding destroying and recreating tracking rects across every scroll/resize pass.
+    private func syncTrackingArea() {
+        if config.isEmpty {
+            if let trackingArea {
+                removeTrackingArea(trackingArea)
+                self.trackingArea = nil
+            }
+            return
         }
+        guard trackingArea == nil else { return }
         let area = NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
@@ -664,12 +686,13 @@ final class OrbitTooltipTrackerView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard OrbitTooltipController.shared.isTracking(self) else { return }
         OrbitTooltipController.shared.pointerExited(anchor: self)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
+        if window == nil, OrbitTooltipController.shared.isTracking(self) {
             OrbitTooltipController.shared.anchorRemoved(self)
         }
     }

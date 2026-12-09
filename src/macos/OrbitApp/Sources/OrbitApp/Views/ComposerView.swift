@@ -276,6 +276,67 @@ private struct ComposerGlassSurface: ViewModifier {
 }
 #endif
 
+#if os(macOS)
+/// Standalone macOS permission-mode menu extracted from `ComposerView.toolbar` so its `OrbitMenu`
+/// tree is a single leaf type in `ComposerView`'s generic SwiftUI body.
+private struct MacComposerModeMenuView: View {
+    let console: ConsoleModel
+
+    private func modeSupported(_ mode: PermissionMode) -> Bool {
+        AgentDefaults.isSupported(mode, engine: console.engine)
+    }
+
+    private func modeRunnable(_ mode: PermissionMode) -> Bool {
+        AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) && modeSupported(mode)
+    }
+
+    var body: some View {
+        let display = console.modeDisplay
+        OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
+            OrbitMenuSection(display.reason) {
+                for mode in AgentDefaults.permissionModes {
+                    let title = AgentDefaults.label(mode)
+                    let selected = mode == console.permissionMode
+                    let note: String? = if mode == .auto && (console.isDraft || console.sessionStatus == .pending) {
+                        console.autoStartHint
+                    } else if console.engine == CursorRuntime.engine {
+                        CursorRuntime.modeNote(mode)
+                    } else if !modeSupported(mode) {
+                        "Unavailable on DeepSeek Harness"
+                    } else {
+                        nil
+                    }
+                    OrbitMenuAction(
+                        title,
+                        subtitle: note,
+                        disabled: !modeRunnable(mode) || console.permissionModeUpdating,
+                        selected: selected
+                    ) {
+                        Task { await console.selectPermissionMode(mode) }
+                    }
+                }
+            }
+        } label: { isOpen in
+            HStack(spacing: 4) {
+                if display.isCorrecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+                Text(display.label)
+                    .lineLimit(1)
+                    .foregroundStyle((display.reason != nil || isOpen) ? Color.orange : OrbitTokens.Palette.text2)
+                    .contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel("Mode: \(display.label)")
+        .accessibilityHint(display.reason ?? "")
+        .help(display.reason ?? "Permission mode")
+        .layoutPriority(2)
+    }
+}
+#endif
+
 struct ComposerView: View {
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var app
@@ -1114,47 +1175,10 @@ struct ComposerView: View {
     /// model control for room (`layoutPriority(2)` over the chrome's 1), so a long model name is
     /// what truncates — never the mode, which says how much the agent may do on its own.
     private var modeMenu: some View {
-        let display = console.modeDisplay
         #if os(macOS)
-        return OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
-            OrbitMenuSection(display.reason) {
-                for mode in permissionModeMenuItems {
-                    let title = AgentDefaults.label(mode)
-                    let selected = mode == console.permissionMode
-                    let note: String? = if mode == .auto && (console.isDraft || console.sessionStatus == .pending) {
-                        console.autoStartHint
-                    } else if console.engine == CursorRuntime.engine {
-                        CursorRuntime.modeNote(mode)
-                    } else if !modeSupported(mode) {
-                        "Unavailable on DeepSeek Harness"
-                    } else {
-                        nil
-                    }
-                    OrbitMenuAction(
-                        title,
-                        subtitle: note,
-                        disabled: !modeRunnable(mode) || console.permissionModeUpdating,
-                        selected: selected
-                    ) {
-                        Task { await console.selectPermissionMode(mode) }
-                    }
-                }
-            }
-        } label: { isOpen in
-            HStack(spacing: 4) {
-                if display.isCorrecting {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityHidden(true)
-                }
-                menuLabel(display.label, highlighted: display.reason != nil || isOpen)
-            }
-        }
-        .accessibilityLabel("Mode: \(display.label)")
-        .accessibilityHint(display.reason ?? "")
-        .help(display.reason ?? "Permission mode")
-        .layoutPriority(2)
+        MacComposerModeMenuView(console: console)
         #else
+        let display = console.modeDisplay
         return Menu {
             if let reason = display.reason {
                 Section(reason) {

@@ -21,9 +21,7 @@ struct MacWikiHomePage: View {
 
     @State private var allPrinciples = false
     @State private var unfolded: Set<String> = []
-    @State private var contentWidth: CGFloat = 0
-
-    private var twoColumns: Bool { contentWidth >= 1100 }
+    @State private var twoColumns = false
 
     private var columns: [GridItem] {
         if twoColumns {
@@ -49,9 +47,10 @@ struct MacWikiHomePage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(OrbitTokens.Palette.bgBase)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if abs(width - contentWidth) > 1 { contentWidth = width }
-        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            let contentWidth = proxy.size.width
+            return contentWidth >= 1100
+        } action: { twoColumns = $0 }
     }
 
     // MARK: state line

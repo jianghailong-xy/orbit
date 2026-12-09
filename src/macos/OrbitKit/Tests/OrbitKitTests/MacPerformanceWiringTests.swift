@@ -171,4 +171,31 @@ final class MacPerformanceWiringTests: XCTestCase {
                       && consoleView.contains(".equatable()"),
                       "ConsoleView must apply .equatable() to StepsRowView")
     }
+
+    func testRound8WikiScrollTooltipTrackingAndViewTypeIsolation() throws {
+        let wikiReading = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiReadingViews.swift")
+        XCTAssertTrue(wikiReading.contains("private final class MacWikiHeadingTops")
+                      && wikiReading.contains("@State private var headingTops = MacWikiHeadingTops()"),
+                      "MacWikiDocPage must store scroll heading geometry in a non-observed class rather than @State")
+        XCTAssertFalse(wikiReading.contains("@State private var headingTops: [String: CGFloat]"),
+                       "MacWikiDocPage must not mutate @State headingTops on every scroll pixel")
+
+        let wikiHome = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiHomePage.swift")
+        XCTAssertFalse(wikiHome.contains("@State private var contentWidth: CGFloat"),
+                       "MacWikiHomePage must publish only boolean twoColumns from onGeometryChange")
+
+        let tooltip = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTooltip.swift")
+        XCTAssertTrue(tooltip.contains("private func syncTrackingArea()")
+                      && tooltip.contains("guard trackingArea == nil else { return }")
+                      && tooltip.contains("func isTracking(_ anchor: NSView) -> Bool"),
+                      "OrbitTooltipTrackerView must install .inVisibleRect tracking area once and guard inactive updates")
+
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains("private struct MacComposerModeMenuView: View"),
+                      "ComposerView must isolate its macOS mode menu into a standalone view struct")
+
+        let worktree = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeBar.swift")
+        XCTAssertTrue(worktree.contains("private struct WorktreeSharedFolderNudgeView: View"),
+                      "WorktreeBar must isolate its shared-folder nudge into a standalone view struct")
+    }
 }
