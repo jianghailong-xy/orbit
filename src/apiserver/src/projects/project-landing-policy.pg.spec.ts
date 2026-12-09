@@ -27,6 +27,7 @@ import {
   LANDING_POLICY_PROPOSAL_COORDINATOR_ONLY,
   uuidToBase62,
   type ProjectLandingPolicyDto,
+  type ProjectLandingPolicySummary,
 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -459,6 +460,54 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.deepEqual(dto.hardGuardrails, [
       { kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' },
     ]);
+  });
+
+  // ── Case 3b: project_get serves the landingPolicy summary on both doors ──────────────────────
+
+  await t.test('(3b) project_get serves landingPolicy on /projects/:id and /runner/projects/:id, null with no policy row', async () => {
+    const expected = {
+      policyRevision: 2,
+      authority: 'ASK_OWNER',
+      policyText: 'Require browser smoke check for UI changes.',
+      hardGuardrails: [
+        { kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' },
+      ],
+      upstreamRef: 'refs/heads/main',
+    };
+    const row = await prisma.projectLandingPolicy.findUniqueOrThrow({ where: { projectId: startProjectId } });
+    for (const [path, bearer] of [
+      [`/projects/${uuidToBase62(startProjectId)}`, login],
+      [`/runner/projects/${uuidToBase62(startProjectId)}`, runnerToken],
+    ] as const) {
+      const res = await http('GET', path, { bearer });
+      assert.equal(res.status, 200, res.text);
+      const summary = res.json.landingPolicy as ProjectLandingPolicySummary;
+      assert.deepEqual(
+        { ...summary, confirmedAt: undefined, updatedAt: undefined },
+        { ...expected, confirmedAt: undefined, updatedAt: undefined },
+        path,
+      );
+      assert.equal(summary.confirmedAt, row.confirmedAt?.toISOString(), path);
+      assert.equal(summary.updatedAt, row.updatedAt.toISOString(), path);
+    }
+
+    // An unsealed draft row is served with confirmedAt null, not hidden.
+    const draft = await http('GET', `/projects/${uuidToBase62(legacyProjectId)}`, { bearer: login });
+    assert.equal(draft.status, 200, draft.text);
+    assert.equal((draft.json.landingPolicy as ProjectLandingPolicySummary).confirmedAt, null);
+
+    const bareProjectId = randomUUID();
+    await prisma.project.create({
+      data: { id: bareProjectId, ownerId, title: 'No policy yet', status: ProjectStatus.OPEN },
+    });
+    for (const [path, bearer] of [
+      [`/projects/${uuidToBase62(bareProjectId)}`, login],
+      [`/runner/projects/${uuidToBase62(bareProjectId)}`, runnerToken],
+    ] as const) {
+      const res = await http('GET', path, { bearer });
+      assert.equal(res.status, 200, res.text);
+      assert.equal(res.json.landingPolicy, null, path);
+    }
   });
 
   // ── Case 4: landing_policy_propose_change (dedicated LANDING_POLICY_CHANGE OwnerRequest) ─────
