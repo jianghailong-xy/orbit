@@ -7,7 +7,9 @@
 //
 // The opener trusts nothing it reads: a frame on a stream it did not open, data past its credit, data after the
 // stream's final message, an `open` from the other side or a malformed control message is a ProtocolError, and the
-// connection ends. The acceptor (the agent) ignores late frames for streams it has finished.
+// connection ends. The acceptor (the agent) ignores late frames for streams it has finished and an `open` of a stream
+// that is open. It does not hold the opener to rising IDs: a guest restored from a checkpoint meets a new PID 1, which
+// counts from 1 again.
 package mux
 
 import (
@@ -55,7 +57,7 @@ type Conn struct {
 
 	mu      sync.Mutex
 	streams map[uint32]*Stream
-	next    uint32 // the opener's last stream ID, or the highest the acceptor has seen
+	next    uint32 // the opener's last stream ID
 	err     error
 	done    chan struct{}
 
@@ -222,11 +224,10 @@ func (c *Conn) dispatch(f wire.Frame) error {
 		return nil
 	}
 	c.mu.Lock()
-	if f.Stream <= c.next || c.err != nil {
+	if c.streams[f.Stream] != nil || c.err != nil {
 		c.mu.Unlock()
-		return nil // stream IDs are never reused
+		return nil
 	}
-	c.next = f.Stream
 	s = newStream(c, f.Stream, *m.Open)
 	c.streams[s.id] = s
 	c.mu.Unlock()
@@ -451,6 +452,36 @@ func (s *Stream) Write(ctx context.Context, kind byte, p []byte) error {
 		p = p[n:]
 	}
 	return nil
+}
+
+// WriteRecord sends p as exactly one data frame, waiting until the peer's credit covers all of it, so that one
+// record of output stays one record for the client and its offsets stay exact.
+func (s *Stream) WriteRecord(ctx context.Context, kind byte, p []byte) error {
+	if kind > wire.KindStderr || len(p) > wire.MaxDataPayload {
+		return fmt.Errorf("a record of kind %d and %d bytes does not fit one frame", kind, len(p))
+	}
+	s.mu.Lock()
+	for s.sendCredit < int64(len(p)) && s.err == nil && !s.finished {
+		wake := s.wake
+		s.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		s.mu.Lock()
+	}
+	if s.err != nil || s.finished {
+		err := s.err
+		s.mu.Unlock()
+		if err == nil {
+			err = ErrClosed
+		}
+		return err
+	}
+	s.sendCredit -= int64(len(p))
+	s.mu.Unlock()
+	return s.writeFrame(kind, p)
 }
 
 func (s *Stream) writeFrame(kind byte, p []byte) error {

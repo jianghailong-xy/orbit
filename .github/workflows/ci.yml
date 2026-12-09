@@ -475,6 +475,49 @@ jobs:
             env HOME="$HOME" PATH="$PATH" ORBIT_MOUNT_REQUIRE_LAUNCH=1 ORBIT_MEASURE_INSTALLED_TREE=1 \
             go test -race ./...
 
+  go-win-init:
+    name: Go Windows sandbox supervisor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/win-init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: src/win-init/go.sum
+      - name: Vet for Linux and for the Windows guest
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./internal/agent ./internal/mux ./internal/wire ./internal/winpath ./cmd/orbit-win-agent
+      - name: Test
+        run: go test -race ./...
+
+  # The guest agent's own tests on Windows: CreateProcess quoting, Job Object kills, ConPTY, junctions and the
+  # overlapped port (docs/windows-sandbox-design.md §7).
+  go-win-agent-windows:
+    name: Go Windows guest agent (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/win-init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: src/win-init/go.sum
+      - name: Build the agent
+        run: go build -ldflags=-H=windowsgui -o "$RUNNER_TEMP/orbit-win-agent.exe" ./cmd/orbit-win-agent
+      - name: Vet
+        run: go vet ./internal/agent ./internal/mux ./internal/wire ./internal/winpath ./cmd/orbit-win-agent
+      - name: Test
+        run: go test -count=1 -v ./internal/agent ./internal/mux ./internal/wire ./internal/winpath
+
   swift-core:
     name: Swift core
     runs-on: ubuntu-latest
