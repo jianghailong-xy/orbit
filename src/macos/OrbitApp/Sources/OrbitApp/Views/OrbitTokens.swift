@@ -22,6 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.

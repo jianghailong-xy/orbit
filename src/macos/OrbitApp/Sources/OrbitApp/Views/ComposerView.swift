@@ -185,8 +185,9 @@ extension View {
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
         }
         #else
-        background(Color.primary.opacity(0.04), in: shape).clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+        // Web's `--bg-subtle` fill and `--border-subtle` edge (`.bg-tray`, `.wt-bar`), not a grey wash.
+        background(OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
+            .overlay(shape.strokeBorder(OrbitTokens.Palette.borderSubtle))
         #endif
     }
 
