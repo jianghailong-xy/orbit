@@ -448,8 +448,7 @@ test('(1) §10.7: LANDING_UNOBSERVED opens for an Automatic project\'s live coor
       assert.equal(row.sessionId, t.sessionId, 'the item names the work session that delivered');
       assert.equal(row.integrationJobId, null, 'the observation is named in the payload, not as the item\'s job');
       assert.equal(row.remindAt, null);
-      assert.equal(row.escalateAt?.getTime(), row.waitingSince.getTime() + project.exceptionEscalationSeconds * 1_000,
-        'a coordinator\'s item escalates on the project\'s window');
+      assert.equal(row.escalateAt, null, 'coordinator exception items carry no escalation deadline');
       assert.deepEqual(row.payload, {
         reason: 'APPLIED_AS_OTHER_COMMITS',
         deliveredSha: sha('a'),
@@ -498,7 +497,7 @@ test('(1) §10.7: LANDING_UNOBSERVED opens for an Automatic project\'s live coor
 
 // ═══ (2) …or the owner's at birth ════════════════════════════════════════════════════════════════
 
-test('(2) §10.7: with no coordinator or the conversation ended it is the owner\'s at birth — told as an escalation — and an unknown identity keys by identity',
+test('(2) §10.7: with no coordinator or the conversation ended it stays COORDINATOR waiting — never auto-escalated — and an unknown identity keys by identity',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -509,10 +508,10 @@ test('(2) §10.7: with no coordinator or the conversation ended it is the owner\
         observedLineSha: null, observedAt: null,
       });
       assert.ok(unknown);
-      assert.equal(unknown.assignee, 'OWNER');
+      assert.equal(unknown.assignee, 'COORDINATOR');
       const row = await item(stack.db, unknown.itemId);
-      assert.equal(row.assigneeReason, 'NO_COORDINATOR');
-      assert.equal(row.escalateAt, null, 'an item already the owner\'s has no clock');
+      assert.equal(row.assigneeReason, 'DEFAULT');
+      assert.equal(row.escalateAt, null, 'coordinator exception items carry no escalation clock');
       assert.equal(row.dedupeKey, `LU:${noneTask.taskId}:identity`);
       assert.equal(row.title, `Not on ${none.line} yet: no-coordinator`);
       assert.equal((row.payload as { reason?: string }).reason, 'IDENTITY_UNKNOWN');
@@ -526,21 +525,22 @@ test('(2) §10.7: with no coordinator or the conversation ended it is the owner\
       const endedTask = await doneTask(stack, ended, 'conversation-ended');
       const endedItem = await openUnobserved(stack, endedTask);
       assert.ok(endedItem);
-      assert.equal(endedItem.assignee, 'OWNER');
-      assert.equal((await item(stack.db, endedItem.itemId)).assigneeReason, 'COORDINATOR_ENDED');
+      assert.equal(endedItem.assignee, 'COORDINATOR');
+      assert.equal((await item(stack.db, endedItem.itemId)).assigneeReason, 'DEFAULT');
 
-      // The owner is told the way every item that became theirs is told (§7.6 V12).
+      // Delivering while no coordinator is available leaves both items waiting on COORDINATOR
+      // with zero owner escalation pushes and zero turns sent to an unavailable coordinator.
       await stack.openItems.deliverForTasks([noneTask.taskId, endedTask.taskId]);
-      assert.deepEqual(stack.pushed.sort(), [unknown.itemId, endedItem.itemId].sort());
-      assert.equal(ownerItemKind(row), 'ESCALATED');
+      assert.deepEqual(stack.pushed, []);
+      assert.equal(ownerItemKind(row), null);
       assert.deepEqual(await coordinatorTurns(stack, none), [], 'a conversation that coordinates nothing was handed it');
+      assert.deepEqual(await coordinatorTurns(stack, ended), [], 'an ended conversation was handed it');
       const list = await stack.openItems.list(none.ownerId, none.projectId);
-      assert.ok(list.needsYou.some((candidate) => candidate.itemId === unknown.itemId));
-      // The needs-you signal is drawn in the project's coordinator conversation (owner-decision-signal.ts),
-      // and this project has none: the project's own surfaces count the item, and the signal has nowhere to.
+      assert.deepEqual(list.needsYou, []);
+      assert.ok(list.withCoordinator.some((candidate) => candidate.itemId === unknown.itemId));
       assert.deepEqual(await counted(stack, none), {
-        coordinatorLead: null, ownerItems: [['ESCALATED', 1]], needsYou: [],
-      }, 'the project\'s surfaces do not count it the way they count every item that became the owner\'s');
+        coordinatorLead: 'LANDING_UNOBSERVED', ownerItems: [], needsYou: [],
+      });
     } finally {
       await stack.db.$disconnect();
     }

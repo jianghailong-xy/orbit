@@ -1262,7 +1262,7 @@ public enum RunnerPageFormat {
 
     /// The clock time the card names, as the board writes it: `09:58`.
     public static func updateClock(_ iso: String, timeZone: TimeZone = .current) -> String? {
-        RelativeTime.parse(iso).map { formatter("HH:mm", timeZone).string(from: $0) }
+        RelativeTime.parse(iso).map { formatDate($0, "HH:mm", timeZone) }
     }
 
     /// `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time
@@ -1303,12 +1303,8 @@ public enum RunnerPageFormat {
     // MARK: times, in the reader's time zone
 
     /// The page's words are English, so its dates are too, whatever language the device is in.
-    private static func formatter(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = format
-        return formatter
+    private static func formatDate(_ date: Date, _ format: String, _ timeZone: TimeZone) -> String {
+        RelativeTime.formatDate(date, format: format, locale: "en_US_POSIX", timeZone: timeZone)
     }
 
     private static func sameDay(_ a: Date, _ b: Date, _ timeZone: TimeZone) -> Bool {
@@ -1326,9 +1322,9 @@ public enum RunnerPageFormat {
     /// When a quota window resets: `10:59 AM` today, `Thu, Oct 2 at 11:59 AM` on another day.
     public static func resetsWhen(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let time = formatter("h:mm a", timeZone).string(from: at)
+        let time = formatDate(at, "h:mm a", timeZone)
         if sameDay(at, now, timeZone) { return time }
-        return formatter("EEE, MMM d", timeZone).string(from: at) + " at " + time
+        return formatDate(at, "EEE, MMM d", timeZone) + " at " + time
     }
 
     /// Under a quota window's gauge: `Resets 10:59 AM`.
@@ -1338,13 +1334,13 @@ public enum RunnerPageFormat {
 
     /// When an offline runner last checked in: `Sep 14, 10:25 PM`.
     public static func lastSeen(_ iso: String, timeZone: TimeZone = .current) -> String? {
-        RelativeTime.parse(iso).map { formatter("MMM d, h:mm a", timeZone).string(from: $0) }
+        RelativeTime.parse(iso).map { formatDate($0, "MMM d, h:mm a", timeZone) }
     }
 
     /// A day: `Sep 13`, with its year when it isn't this one.
     public static func day(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        return formatter(sameYear(at, now, timeZone) ? "MMM d" : "MMM d, yyyy", timeZone).string(from: at)
+        return formatDate(at, sameYear(at, now, timeZone) ? "MMM d" : "MMM d, yyyy", timeZone)
     }
 
     // MARK: Add Runner

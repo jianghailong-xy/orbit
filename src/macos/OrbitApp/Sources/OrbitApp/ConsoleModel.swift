@@ -7437,6 +7437,39 @@ final class ConsoleModel {
         }
     }
 
+    /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
+    func startReplacementCoordinator() async -> String? {
+        guard let projectID else { return nil }
+        do {
+            let opened = try await api.replaceProjectCoordinator(projectID)
+            await refreshRulerQuestions(force: true)
+            return opened.sessionId
+        } catch {
+            statusMessage = "No new coordinator was started — \(APIClient.failureReason(error))."
+            return nil
+        }
+    }
+
+    /// Resume a failed or ended coordinator from the recovery strip: re-sends the failed user message
+    /// when one is present, otherwise sends the platform's continue message using the current composer pick.
+    func resumeCoordinator(failed: Bool) async {
+        guard !sending, !retryInFlight else { return }
+        if failed {
+            let readers = retryWordsAreTheReaders
+            let last = lastUserMessage
+            switch RetryRoute.of(loadedText: readers ? last.text : "",
+                                 loadedSender: readers ? last.sessionMessage : nil,
+                                 serverText: serverRetryText, serverSender: serverRetrySender) {
+            case .nothing:
+                await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+            case .serverResend, .send:
+                await retryLastMessage()
+            }
+        } else {
+            await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+        }
+    }
+
     /// Mark an exception as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
     /// The owner's ending for an item nobody has to act on any more — and the reason is the whole of
     /// what the record gains, because nothing on the line could verify the ending for itself.

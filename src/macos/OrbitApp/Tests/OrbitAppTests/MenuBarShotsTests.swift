@@ -121,7 +121,7 @@ final class MenuBarShotsTests: XCTestCase {
         let icon = MenuBarIcon.image
         XCTAssertTrue(icon.isTemplate, "MenuBarIcon must be a template image")
         XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
-        XCTAssertEqual(icon.accessibilityDescription, "Orbit")
+        XCTAssertEqual(icon.accessibilityDescription, "Orbitd")
 
         // 1. Icon specimen (real AppKit template image on Dark & Light bars + enlarged)
         let iconSpecimen = VStack(alignment: .leading, spacing: 14) {

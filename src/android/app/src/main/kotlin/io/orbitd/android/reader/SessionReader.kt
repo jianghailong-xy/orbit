@@ -117,6 +117,7 @@ import io.orbitd.android.core.cards.SessionCardPlacement
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.SessionCards
 import io.orbitd.android.cards.SessionRunStartCard
+import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
 import io.orbitd.android.projects.ProjectDone
 import io.orbitd.android.schedule.ScheduleConversationInsert
@@ -1446,6 +1447,56 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 Box(Modifier.heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) {
                     SessionPendingTray(composer, state.session, unreadSteers,
                         held = runnerUpdatingGate?.let { gate -> { RunnerUpdatingFoot(gate, runnerUpdatingMachine, later = runnerUpdatingLater, runNow = runNow) } })
+                }
+                val waitingSnap = state.session?.snapshot
+                val waitingMode = remember(waitingSnap?.detail, waitingSnap?.standing) {
+                    CoordinatorWaitingLogic.mode(waitingSnap?.detail, waitingSnap?.standing?.get("project") as? JsonObject)
+                }
+                val waitingEntries = remember(waitingMode, waitingSnap?.standing) {
+                    if (waitingMode == null) emptyList() else CoordinatorWaitingLogic.entries(
+                        waitingSnap?.standing?.get("openItems") as? JsonObject,
+                        waitingSnap?.standing?.get("evidenceDecisions") as? JsonObject,
+                    )
+                }
+                var startingCoordinator by remember(route.id) { mutableStateOf(false) }
+                val waitingProjectId = waitingSnap?.detail?.text("projectId")
+                    ?: waitingSnap?.detail?.obj("projectMembership")?.text("projectId")
+                if (waitingMode != null && route.id != null) {
+                    val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) {
+                        CoordinatorWaitingStrip(
+                            sessionKey = route.id!!,
+                            mode = waitingMode,
+                            entries = waitingEntries,
+                            onOpenTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
+                            onResumeCoordinator = {
+                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.serverRetryText.isNotEmpty()) {
+                                    console.retryLastMessage()
+                                } else {
+                                    scope.launch { composer.sendMessage(AutoRetryLogic.continueMessage) }
+                                }
+                            },
+                            resumingCoordinator = console.retryInFlight,
+                            onStartNewCoordinator = if (waitingProjectId != null) {
+                                {
+                                    if (!startingCoordinator) {
+                                        startingCoordinator = true
+                                        scope.launch {
+                                            try {
+                                                val created = projectApi.replaceCoordinator(waitingProjectId, "replace:${route.id}")
+                                                val nextId = created?.text("sessionId")
+                                                app.realtime.refreshSession()
+                                                if (!nextId.isNullOrBlank()) open(OrbitRoute(Destination.SESSION, nextId))
+                                            } finally {
+                                                startingCoordinator = false
+                                            }
+                                        }
+                                    }
+                                }
+                            } else null,
+                            startingCoordinator = startingCoordinator,
+                        )
+                    }
                 }
                 // A08-5: a run that never started says why, first of the band's cards under the tray — and stays while a phone types.
                 Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, state.session?.snapshot?.detail, state.session?.fresh == true, console,

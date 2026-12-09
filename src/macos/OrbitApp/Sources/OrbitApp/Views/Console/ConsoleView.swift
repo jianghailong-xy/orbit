@@ -33,6 +33,7 @@ struct ConsoleView: View {
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var evidenceFiles: EvidenceFilesTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
+    @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
     /// fold to its bar (`foldsBand`): written by the transcript's scroll tracker, off the same reading
     /// as the pin (`TailPinning.foldsBand`). Never set on the Mac.
@@ -446,6 +447,41 @@ struct ConsoleView: View {
                             // Why none of them goes into the turn running now: Cursor CLI's would stop it.
                             note: console.engine == CursorRuntime.engine ? CursorRuntime.queueNote : nil,
                             held: trayHeld(console))
+            if let waitingSession = appModel.session(id: console.sessionID),
+               let waitingMode = CoordinatorWaiting.mode(
+                   session: waitingSession,
+                   project: console.projectID.flatMap { pid in
+                       appModel.projects?.sidebarProjects.first { $0.id == pid }
+                   }
+               ) {
+                let waitingEntries = CoordinatorWaiting.entries(
+                    openItems: console.openItems,
+                    evidenceDecisions: console.evidenceDecisions
+                )
+                CoordinatorWaitingStripView(
+                    mode: waitingMode,
+                    entries: waitingEntries,
+                    onOpenTask: { taskID in appModel.route(to: .task(taskID)) },
+                    onResumeCoordinator: {
+                        Task { await console.resumeCoordinator(failed: waitingMode == .failed) }
+                    },
+                    resumingCoordinator: console.sending || console.retryInFlight,
+                    onStartNewCoordinator: {
+                        guard !startingReplacementCoordinator else { return }
+                        startingReplacementCoordinator = true
+                        Task {
+                            defer { startingReplacementCoordinator = false }
+                            if let nextID = await console.startReplacementCoordinator() {
+                                await appModel.projects?.load()
+                                appModel.route(to: .session(nextID))
+                            }
+                        }
+                    },
+                    startingCoordinator: startingReplacementCoordinator
+                )
+                .id("coord-wait:\(console.sessionID):\(waitingMode)")
+                .padding(.bottom, .composerBandGap)
+            }
             // The managed runner's state while it is anything but ready, when this
             // console's runner is it (docs/managed-runner-design.md): about the runner the
             // message goes to, so it stays in sight while you type. Asleep is not a fault: one

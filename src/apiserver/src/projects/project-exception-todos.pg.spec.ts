@@ -861,12 +861,7 @@ async function independentSession(
 }
 
 function assertEscalatesAfterDefault(item: ItemRow): void {
-  assert.ok(item.escalateAt, 'an item with the coordinator carries the moment it goes to the owner');
-  assert.equal(
-    item.escalateAt!.getTime() - item.waitingSince.getTime(),
-    7_200_000,
-    'frozen at creation from the project default of two hours',
-  );
+  assert.equal(item.escalateAt, null, 'coordinator exception items carry no escalation deadline');
 }
 
 test('a FAILED written by the runner\'s failed turn opens one item owned by the coordinator, and queues it on the coordinator',
@@ -1503,11 +1498,9 @@ test('a claim with nowhere to run it opens an item the coordinator is told about
   }
 });
 
-test('an integration failure with no coordinator to hand it to is the owner\'s', { skip, timeout: 180_000 }, async () => {
+test('an integration failure with no coordinator stays COORDINATOR waiting', { skip, timeout: 180_000 }, async () => {
   const stack = await connect();
   try {
-    // The assignee of an integration item is decided the same way a failed task's is, and it has its
-    // own code to decide it (§4.2, X-D6): a project nobody coordinates has nobody to queue it on.
     const w = await integratingWorld(stack, 'conflict-unowned', 'NONE');
     const { task, job } = await claimedLanding(stack, w, 'conflict-unowned');
     await reportFailure(stack, w, job, {
@@ -1520,10 +1513,10 @@ test('an integration failure with no coordinator to hand it to is the owner\'s',
 
     const item = await onlyItemFor(stack.db, w, task.taskId, 'the runner reported a conflict');
     assert.equal(item.kind, 'INTEGRATION_CONFLICT');
-    assert.equal(item.assignee, 'OWNER');
-    assert.equal(item.assigneeReason, 'NO_COORDINATOR');
-    assert.equal(item.escalateAt, null, 'an item already with the owner has nobody to escalate to');
-    assert.deepEqual(await deliveries(stack.db, w.projectId), [], 'an owner\'s item is not queued on a conversation');
+    assert.equal(item.assignee, 'COORDINATOR');
+    assert.equal(item.assigneeReason, 'DEFAULT');
+    assert.equal(item.escalateAt, null);
+    assert.deepEqual(await deliveries(stack.db, w.projectId), [], 'no delivery is queued until a coordinator exists');
   } finally {
     await stack.db.$disconnect();
   }
@@ -2217,16 +2210,16 @@ async function retryCoordinator(stack: Stack, w: World): Promise<void> {
   });
 }
 
-test('an item whose coordinator has ended, or that has none, goes to the owner', { skip, timeout: 180_000 }, async () => {
+test('an item whose coordinator has ended, or that has none, stays COORDINATOR waiting without waking an ended conversation', { skip, timeout: 180_000 }, async () => {
   const stack = await connect();
   try {
     const completed = await world(stack, 'coordinator-completed', 'COMPLETED');
     const a = await attempt(stack, completed, 'coordinator-completed', { taskStatus: TaskStatus.IN_PROGRESS });
     await failTurn(stack, completed, a);
     const ended = await onlyItemFor(stack.db, completed, a.taskId, 'the runner turn wrote FAILED');
-    assert.equal(ended.assignee, 'OWNER');
-    assert.equal(ended.assigneeReason, 'COORDINATOR_ENDED');
-    assert.equal(ended.escalateAt, null, 'an item already with the owner has nobody to escalate to');
+    assert.equal(ended.assignee, 'COORDINATOR');
+    assert.equal(ended.assigneeReason, 'DEFAULT');
+    assert.equal(ended.escalateAt, null);
     assert.deepEqual(await itemTurns(stack.db, completed.coordinatorSessionId!), [], 'a completed conversation is not reopened');
     const session = await stack.db.session.findUniqueOrThrow({ where: { id: completed.coordinatorSessionId! } });
     assert.equal(wordOf(session), RunStatus.AWAITING_INPUT, 'and not woken');
@@ -2235,18 +2228,18 @@ test('an item whose coordinator has ended, or that has none, goes to the owner',
     const b = await attempt(stack, orphan, 'no-coordinator', { taskStatus: TaskStatus.IN_PROGRESS });
     await failTurn(stack, orphan, b);
     const unowned = await onlyItemFor(stack.db, orphan, b.taskId, 'the runner turn wrote FAILED');
-    assert.equal(unowned.assignee, 'OWNER');
-    assert.equal(unowned.assigneeReason, 'NO_COORDINATOR');
+    assert.equal(unowned.assignee, 'COORDINATOR');
+    assert.equal(unowned.assigneeReason, 'DEFAULT');
 
-    // Down and then filed as Completed by its owner is over: somebody closed it.
+    // Down and then filed as Completed by its owner: stays COORDINATOR waiting.
     const closed = await world(stack, 'coordinator-down-completed', 'RUNNING');
     await knockDown(stack, closed);
     await stack.sessions.complete(closed.ownerId, closed.coordinatorSessionId!);
     const c = await attempt(stack, closed, 'coordinator-down-completed', { taskStatus: TaskStatus.IN_PROGRESS });
     await failTurn(stack, closed, c);
     const filed = await onlyItemFor(stack.db, closed, c.taskId, 'the runner turn wrote FAILED');
-    assert.equal(filed.assignee, 'OWNER');
-    assert.equal(filed.assigneeReason, 'COORDINATOR_ENDED');
+    assert.equal(filed.assignee, 'COORDINATOR');
+    assert.equal(filed.assigneeReason, 'DEFAULT');
   } finally {
     await stack.db.$disconnect();
   }
@@ -2353,7 +2346,7 @@ test('a queued item turn drained by the coordinator\'s failed turn is returned, 
     }
   });
 
-test('the third failure in one successor chain goes straight to the owner', { skip, timeout: 180_000 }, async () => {
+test('the third failure in one successor chain stays with the coordinator too', { skip, timeout: 180_000 }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack, 'chain', 'PARKED');
@@ -2380,13 +2373,13 @@ test('the third failure in one successor chain goes straight to the owner', { sk
     assert.equal(other.assignee, 'COORDINATOR');
     assert.deepEqual(other.payload.chain, { rootTaskId: bystander.taskId, failuresInChain: 1, limit: 3 });
 
-    assert.equal(three.assignee, 'OWNER');
-    assert.equal(three.assigneeReason, 'CHAIN_LIMIT');
+    assert.equal(three.assignee, 'COORDINATOR');
+    assert.equal(three.assigneeReason, 'DEFAULT');
     assert.equal(three.escalateAt, null);
     assert.deepEqual(three.payload.chain, { rootTaskId: first.taskId, failuresInChain: 3, limit: 3 });
     const keys = (await itemTurns(stack.db, w.coordinatorSessionId!)).map((t) => t.clientTurnId);
     assert.ok(keys.includes(turnKey(two)) && keys.includes(turnKey(other)), 'the first two failures went to the coordinator');
-    assert.ok(!keys.includes(turnKey(three)), 'the third is not sent to the coordinator at all');
+    assert.ok(keys.includes(turnKey(three)), 'the third failure also goes to the coordinator by default');
   } finally {
     await stack.db.$disconnect();
   }
@@ -2443,40 +2436,18 @@ test('delivering an item spends nothing of the coordinator\'s fuse budget', { sk
  * coordinator, and the project's own clock hands it over — rather than by writing `assignee` here,
  * so what the door is measured against is the state a reader of the card would be looking at.
  */
-/** The project's own escalation clock, run by hand: one tick, after the window is spent. */
+/** Deliberate coordinator hand-over so owner-side doors can be exercised on an OWNER item. */
 async function escalate(stack: Stack, w: World, a: Attempt): Promise<ItemRow> {
   const opened = await onlyItemFor(stack.db, w, a.taskId, 'the failure opened one item');
   assert.equal(opened.assignee, 'COORDINATOR');
   await stack.openItems.deliverForTasks([a.taskId]);
   await receiveOpenItem(stack.db, opened.id);
-  assert.ok(opened.escalateAt, 'a coordinator item is opened with the project\'s window on it');
-  await stack.db.$executeRaw(
-    Prisma.sql`UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
-                WHERE "id" = ${opened.id}::uuid`,
-  );
-  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
-  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
-  // (session_turn_state_released_chk), and then held again exactly as it was.
-  const held = await stack.db.session.findUniqueOrThrow({
-    where: { id: w.coordinatorSessionId! },
-    select: { turnState: true, lastTurnOutcome: true },
-  });
-  await stack.db.session.update({
-    where: { id: w.coordinatorSessionId! },
-    data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
-  });
-  const swept = await new ProjectOpenItemEscalationService(
-    stack.db as unknown as PrismaService,
-  ).sweep();
-  await stack.db.session.update({
-    where: { id: w.coordinatorSessionId! },
-    data: { ...held, finishedAt: null },
-  });
-  assert.deepEqual(swept.map((row) => row.itemId), [opened.id]);
+  await stack.openItems.handOver(w.ownerId, w.projectId, opened.id, {
+    note: 'Handed over to owner in exception-todos spec',
+  }, { kind: 'SESSION', sessionId: w.coordinatorSessionId! });
   const item = (await items(stack.db, w.projectId)).find((row) => row.id === opened.id)!;
   assert.equal(item.assignee, 'OWNER');
-  assert.equal(item.assigneeReason, 'ESCALATED');
-  assert.ok(item.escalatedAt, 'the clock is what put it here');
+  assert.equal(item.assigneeReason, 'HANDED_OVER');
   return item;
 }
 
@@ -2962,14 +2933,11 @@ test('refuses when there is no coordinator conversation to hand it to',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // X-D6: a project with nobody coordinating it opens the item on the owner in the first
-      // place, which is exactly the item this press would be offering to hand back.
-      const w = await world(stack, 'return-none', 'NONE');
+      const w = await world(stack, 'return-none', 'PARKED');
       const a = await attempt(stack, w, 'return-none', { taskStatus: TaskStatus.IN_PROGRESS });
       await failTurn(stack, w, a);
-      const item = await onlyItemFor(stack.db, w, a.taskId, 'the failure opened one item');
-      assert.equal(item.assignee, 'OWNER');
-      assert.equal(item.assigneeReason, 'NO_COORDINATOR');
+      const item = await escalate(stack, w, a);
+      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: null } });
 
       assert.equal(
         await refusalOf(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id)),
@@ -2988,12 +2956,11 @@ test('refuses when the coordinator conversation has ended',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'return-ended', 'COMPLETED');
+      const w = await world(stack, 'return-ended', 'PARKED');
       const a = await attempt(stack, w, 'return-ended', { taskStatus: TaskStatus.IN_PROGRESS });
       await failTurn(stack, w, a);
-      const item = await onlyItemFor(stack.db, w, a.taskId, 'the failure opened one item');
-      assert.equal(item.assignee, 'OWNER');
-      assert.equal(item.assigneeReason, 'COORDINATOR_ENDED');
+      const item = await escalate(stack, w, a);
+      await stack.sessions.complete(w.ownerId, w.coordinatorSessionId!);
 
       assert.equal(
         await refusalOf(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id)),

@@ -848,10 +848,16 @@ class SessionProjectsTest {
         }
     }
 
-    @Test fun aDownCoordinatorGivesTheRowNoNeedsYouOfItsOwn() {
-        val row = downRow(released())
-        assertFalse(row.needsYou)
-        assertNull(row.indicator)
+    @Test fun failedAndCoordinatorEndedRowsEnterNeedsYouWhileRetryingStaysOut() {
+        val failed = downRow(released())
+        assertTrue(failed.needsYou)
+        assertEquals(SessionProjectRow.Indicator.NEEDS_YOU, failed.indicator)
+        val ended = downRow(endedCoordinator(), endedPause())
+        assertTrue(ended.needsYou)
+        assertEquals(SessionProjectRow.Indicator.NEEDS_YOU, ended.indicator)
+        val retrying = downRow(released().copy(retryAt = retryAt))
+        assertFalse(retrying.needsYou)
+        assertNull(retrying.indicator)
     }
 
     @Test fun aQuestionAndAPauseOutrankTheLineAndKeepTheMark() {

@@ -652,8 +652,7 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
       });
       const clock = new ProjectOpenItemEscalationService(stack.prisma);
       const escalated = (await clock.sweep()).filter((row) => row.projectId === w.projectId);
-      assert.deepEqual(escalated.map((row) => row.itemId), [owed],
-        'the sweep hands over and reports the owed item, which is what gets pushed — not the zombie');
+      assert.deepEqual(escalated, [], 'the retired sweep escalates neither the zombie nor the owed item');
       const left = await reread(stack, zombie);
       assert.deepEqual([left.state, left.assignee, left.assigneeReason, left.escalatedAt],
         ['OPEN', 'COORDINATOR', 'DEFAULT', null], 'the zombie was not handed to anybody');
@@ -663,22 +662,22 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
         ['OPEN', 'COORDINATOR', 'DEFAULT', null],
         'nor was a failure whose task moved on, however long it has waited',
       );
-      const handed = await reread(stack, owed);
-      assert.deepEqual([handed.assignee, handed.assigneeReason], ['OWNER', 'ESCALATED']);
+      const kept = await reread(stack, owed);
+      assert.deepEqual([kept.assignee, kept.assigneeReason], ['COORDINATOR', 'DEFAULT']);
 
       // The tick as production runs it, on the interval the service installs, with a push that
-      // records every call: the backstop closes the zombie before the sweep can see it, the owner's
-      // badge is recounted, and nobody is told about the zombie.
+      // records every call: the backstop closes the zombie, the owner's badge is recounted,
+      // nobody is told about the zombie, and the owed item stays with the coordinator.
       const { push, told } = recordingPush();
       const ticking = new ProjectOpenItemEscalationService(stack.prisma, push);
       const log = quietLog(ticking);
-      let swept = false;
-      const sweep = ticking.sweep.bind(ticking);
-      ticking.sweep = async () => {
+      let reclaimed = false;
+      const reclaim = ticking.reclaimAutoEscalated.bind(ticking);
+      ticking.reclaimAutoEscalated = async () => {
         try {
-          return await sweep();
+          return await reclaim();
         } finally {
-          swept = true;
+          reclaimed = true;
         }
       };
       const before = await agentWork(stack.db);
@@ -690,11 +689,11 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
         ticking.onModuleDestroy();
         mock.timers.reset();
       }
-      for (let waited = 0; waited < 15_000 && !swept; waited += 50) await sleep(50);
+      for (let waited = 0; waited < 15_000 && !reclaimed; waited += 50) await sleep(50);
       await sleep(200);
       const after = await agentWork(stack.db);
 
-      assert.ok(swept, 'the tick ran its sweep');
+      assert.ok(reclaimed, 'the tick ran its reclaim pass');
       assert.deepEqual(log.errors, []);
       const closed = await reread(stack, zombie);
       assert.deepEqual([closed.state, closed.resolution, closed.resolvedBy],

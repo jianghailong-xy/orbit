@@ -57,7 +57,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Orbit"
+        image.accessibilityDescription = "Orbitd"
         return image
     }()
 }

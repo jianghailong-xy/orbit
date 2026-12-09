@@ -104,7 +104,7 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
                 SessionRowIcons(listOfNotNull(down) + remember(coordinator) { SessionDisplay.rowIcons(coordinator.displayFacts) }
                     .filter { it != SessionRowIcon.FAILED && it != SessionRowIcon.RETRYING })
             }
-            ProjectIndicator(row.indicator)
+            ProjectIndicator(row.indicator, failed = row.coordinatorDown == SessionProjectRow.CoordinatorDown.FAILED && row.line.tone == SessionLine.Tone.FAILED)
             row.coordinator?.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             // An instant this clock cannot read draws no time at all.
             (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
@@ -246,12 +246,15 @@ internal fun lineColor(tone: SessionLine.Tone): Color = when (tone) {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** Waiting on you: the amber dot; a member running (a background job in flight included): the spinner. */
+/** Waiting on you: the amber dot (red when the coordinator failed); a member running (a background job in flight included): the spinner. */
 @Composable
-private fun ProjectIndicator(indicator: SessionProjectRow.Indicator?) {
+private fun ProjectIndicator(indicator: SessionProjectRow.Indicator?, failed: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     when (indicator) {
-        SessionProjectRow.Indicator.NEEDS_YOU -> Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("project-row-needs-you"))
+        SessionProjectRow.Indicator.NEEDS_YOU -> Box(
+            Modifier.size(7.dp).background(if (failed) MaterialTheme.colorScheme.error else LocalOrbitColors.current.needsYou, CircleShape)
+                .testTag("project-row-needs-you"),
+        )
         SessionProjectRow.Indicator.RUNNING -> CircularProgressIndicator(Modifier.size(12.dp).testTag("project-row-running"), color = muted, strokeWidth = 1.5.dp)
         null -> Unit
     }

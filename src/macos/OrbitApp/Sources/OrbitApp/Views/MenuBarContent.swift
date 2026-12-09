@@ -23,7 +23,7 @@ struct MenuBarContent: View {
 
             // Native menu-item-style Quit row: full-width subtle hover pill with trailing ⌘Q hint.
             Button { NSApp.terminate(nil) } label: {
-                MenuActionLabel(title: "Quit Orbit", shortcut: "⌘Q")
+                MenuActionLabel(title: "Quit Orbitd", shortcut: "⌘Q")
             }
             .buttonStyle(MenuRowButtonStyle())
         }
@@ -46,7 +46,7 @@ struct MenuBarContent: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button { summonOrbit() } label: {
-                    Text("Open Orbit")
+                    Text("Open Orbitd")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -93,7 +93,7 @@ struct MenuBarContent: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Button { summonOrbit() } label: {
-                    MenuActionLabel(title: "Open Orbit", shortcut: "⌥Space")
+                    MenuActionLabel(title: "Open Orbitd", shortcut: "⌥Space")
                 }
                 .buttonStyle(MenuRowButtonStyle())
 
@@ -114,7 +114,7 @@ struct MenuBarContent: View {
     private func brandHeader(host: String?) -> some View {
         HStack(spacing: 7) {
             OrbitBrandMark(size: 18)
-            Text("Orbit")
+            Text("Orbitd")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
             Spacer(minLength: 8)

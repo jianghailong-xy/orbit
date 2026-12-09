@@ -9,20 +9,15 @@ import { isLockNotAvailable } from '../tasks/task-supersession';
 import { DEFAULT_CHECK_TIMEOUT_SECONDS, INTEGRATION_PROGRESS_V2_PROTOCOL } from './project-integration-job';
 import { LANDED_RESULTS } from './project-criterion-landing';
 import {
+  AUTO_ESCALATED_REASONS,
+  COORDINATOR_EXCEPTION_KINDS,
   INTEGRATION_ITEM_KINDS,
   LANDED_WITHOUT_CONFIRMATION_KIND,
   LANDING_LEASE_EXPIRED_KIND,
   LANDING_UNOBSERVED_KIND,
-  openItemInWorkSessionHands,
   openItemOwed,
 } from './project-open-item';
-import {
-  accountLivenessWindowSecondsSql,
-  coordinatorHealthDetailSql,
-  coordinatorHealthEscalatesAtSql,
-  coordinatorHealthReasonSql,
-  type CoordinatorHealthReason,
-} from './coordinator-health';
+import { type CoordinatorHealthReason } from './coordinator-health';
 import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedEnding } from './evidence-undecided';
 
 /**
@@ -155,20 +150,22 @@ export interface ReconciledOpenItem {
   createdAt: Date;
 }
 
+/** One auto-escalated coordinator exception item reclaimed back to COORDINATOR by `reconcile`. */
+export interface ReclaimedOpenItem {
+  itemId: string;
+  projectId: string;
+  ownerId: string;
+  kind: string;
+  previousReason: string;
+}
+
 /**
- * The moment an item the coordinator holds becomes the owner's under the G3 Platform Dead-Man's
- * Switch (Agent-First Landing §8.2, R6), as parameter-free SQL over the `project_open_item` row
- * aliased `alias` — the one definition shared by the sweep and every reader.
- *
- * Completely decoupled from per-project `project.exception_escalation_seconds`: evaluates
- * coordinator session health (`FAILED`/ended/deleted/missing), runner offline >15m, in-flight
- * concrete fix work, and coordinator turn/tool activity against the platform/account liveness
- * window (`User.preferences.coordinatorLivenessWindowSeconds`, default 2 hours).
- *
- * Reads only committed facts; writes no turn, session, wake row, or delivery (G3).
+ * Coordinator exception items stay with the coordinator and no longer escalate to the owner on a
+ * clock (same rule as `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09). Returns SQL NULL so every
+ * reader (`ProjectOpenItemService.list`, `readProjectListAttention`) agrees there is no deadline.
  */
-export function escalatesAt(alias: string): Prisma.Sql {
-  return coordinatorHealthEscalatesAtSql(alias);
+export function escalatesAt(_alias: string): Prisma.Sql {
+  return Prisma.sql`NULL::timestamptz`;
 }
 
 /**
@@ -230,27 +227,25 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * One tick. Three writes, each with its own failure: the backstop first, so what the sweep then
-   * hands over is only what somebody still owes (and a backstop that failed does not cost the sweep,
-   * which asks `openItemOwed` itself); then the sweep, a statement like the backstop; then X-E5's
-   * lease alarm, one statement in a transaction of its own under a lock timeout, which a sweep that
-   * threw must not skip — a silent runner's card is the only warning there is. An alarm that was not
-   * granted a lock in time does not throw: it opens nothing, logs that it left this tick's alarm to
-   * the next one, and returns no item. Never rejects.
+   * One tick. Three writes, each with its own failure:
+   *  1. the backstop (`reconcile`), closing items nobody owes any more (including retired
+   *     `EVIDENCE_UNDECIDED` rows);
+   *  2. reclaiming any still-owed coordinator exception item left on `OWNER` by legacy automatic
+   *     escalation (`ESCALATED`, `NO_COORDINATOR`, `COORDINATOR_ENDED`, `CHAIN_LIMIT`) back to
+   *     `COORDINATOR / DEFAULT` (same rolling-deploy safety as `EVIDENCE_UNDECIDED`: cleans up
+   *     existing cards and any an older replica opens mid-roll, leaving explicit `HANDED_OVER`
+   *     alone);
+   *  3. X-E5's lease alarm (`openLeaseExpiredItems`), for a silent landing runner.
    *
-   * Nothing here opens an `EVIDENCE_UNDECIDED` item (the tick's fourth write until 2026-12-03,
-   * `evidence-undecided.ts`): the backstop closes the ones that are open.
+   * Nothing here escalates coordinator exception items to the owner (`sweep()` is retired and
+   * returns `[]`): by default, coordinator exception items stay with the coordinator, waiting
+   * until a coordinator is available while existing coordinator-abnormal signals notify the owner.
    */
   async tick(): Promise<void> {
     await this.reconcile()
       .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
-      .then(() => this.sweep())
-      .then((escalated) => {
-        // Told to the person it just became the problem of, and to nobody else: the sweep itself
-        // stays a write of one column, which is what makes it safe to run on every replica.
-        for (const item of escalated) void this.push?.notifyOwnerItem(item.itemId);
-      })
-      .catch((e) => this.logger.error(`sweep failed: ${(e as Error).message}`))
+      .then(() => this.reclaimAutoEscalated())
+      .catch((e) => this.logger.error(`reclaim auto-escalated items failed: ${(e as Error).message}`))
       .then(() => this.openLeaseExpiredItems())
       .then((opened) => {
         for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
@@ -263,63 +258,56 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * G3 Platform Dead-Man's Switch sweep (Agent-First Landing §8.2, R6): evaluate every open, owed
-   * `COORDINATOR` exception item (landing and non-landing `TASK_FAILED` / `DELIVERY_REVIEW` alike,
-   * excluding items currently in their task's own work session's hands) against the exact G3
-   * coordinator health predicate:
-   *   - Coordinator session missing / `FAILED` / ended / deleted,
-   *   - Coordinator runner offline >15m, or
-   *   - Item OPEN with zero Coordinator turns/tool activity past the platform/account liveness
-   *     window (`User.preferences.coordinatorLivenessWindowSeconds`, default 2 hours; never
-   *     per-project `exception_escalation_seconds`).
-   *
-   * Single compare-and-set UPDATE: moves triggered items to `OWNER` / `ESCALATED` and records the
-   * exact health reason in `payload.deadMansSwitch`. Writes zero turns, sessions, wakes, or
-   * deliveries (G3). Returns the escalated rows so `tick()` notifies the owner via push.
+   * Retired: coordinator exception items stay with the coordinator by default and never escalate
+   * to the owner on a clock or coordinator-health sweep (owner ruling 2026-12-09). Kept as a
+   * no-op so callers and specs referencing `sweep()` observe zero escalations.
    */
   async sweep(): Promise<EscalatedOpenItem[]> {
-    return this.prisma.$queryRaw<EscalatedOpenItem[]>(Prisma.sql`
+    return [];
+  }
+
+  /**
+   * Backstop companion to `reconcile`: returns any OPEN, still-owed coordinator exception item
+   * that is on `OWNER` due to retired automatic escalation (`ESCALATED`, `NO_COORDINATOR`,
+   * `COORDINATOR_ENDED`, `CHAIN_LIMIT`) back to `COORDINATOR / DEFAULT` with `escalated_at` and
+   * `escalate_at` cleared, stripping `payload.deadMansSwitch`, and recounts each owner's badge.
+   * Deliberate coordinator hand-overs (`HANDED_OVER`) and owner-from-birth kinds are untouched.
+   */
+  async reclaimAutoEscalated(): Promise<ReclaimedOpenItem[]> {
+    const reclaimed = await this.prisma.$queryRaw<ReclaimedOpenItem[]>(Prisma.sql`
       UPDATE "project_open_item" item
-         SET "assignee" = 'OWNER',
-             "assignee_reason" = 'ESCALATED',
+         SET "assignee" = 'COORDINATOR',
+             "assignee_reason" = 'DEFAULT',
              "assigned_at" = now(),
-             "escalated_at" = now(),
+             "escalated_at" = NULL,
+             "escalate_at" = NULL,
              "updated_at" = now(),
-             "payload" = COALESCE(item."payload", '{}'::jsonb) || jsonb_build_object(
-               'deadMansSwitch',
-               jsonb_build_object(
-                 'reason', dms."reason",
-                 'detail', dms."detail",
-                 'livenessWindowSeconds', dms."livenessWindowSeconds",
-                 'triggeredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-               )
-             )
+             "payload" = COALESCE(item."payload", '{}'::jsonb) - 'deadMansSwitch'
         FROM (
-          SELECT candidate."id",
-                 eval."reason",
-                 eval."livenessWindowSeconds",
-                 ${coordinatorHealthDetailSql(Prisma.raw('eval."reason"'), Prisma.raw('eval."livenessWindowSeconds"'))} AS "detail"
+          SELECT candidate."id", candidate."assignee_reason" AS "previousReason"
             FROM "project_open_item" candidate
-            CROSS JOIN LATERAL (
-              SELECT ${coordinatorHealthReasonSql('candidate')} AS "reason",
-                     (SELECT ${accountLivenessWindowSecondsSql('dms_owner')}
-                        FROM "user" dms_owner
-                       WHERE dms_owner."id" = candidate."owner_id") AS "livenessWindowSeconds"
-            ) eval
            WHERE candidate."state" = 'OPEN'
-             AND candidate."assignee" = 'COORDINATOR'
-             AND NOT ${openItemInWorkSessionHands('candidate')}
+             AND candidate."assignee" = 'OWNER'
+             AND candidate."kind" IN (${Prisma.join(COORDINATOR_EXCEPTION_KINDS)})
+             AND candidate."assignee_reason" IN (${Prisma.join(AUTO_ESCALATED_REASONS)})
              AND ${openItemOwed('candidate')}
-             AND eval."reason" IS NOT NULL
-        ) dms
-       WHERE item."id" = dms."id"
+        ) legacy
+       WHERE item."id" = legacy."id"
          AND item."state" = 'OPEN'
-         AND item."assignee" = 'COORDINATOR'
+         AND item."assignee" = 'OWNER'
       RETURNING item."id" AS "itemId",
                 item."project_id" AS "projectId",
                 item."owner_id" AS "ownerId",
-                dms."reason" AS "healthReason",
-                dms."detail" AS "healthDetail"`);
+                item."kind",
+                legacy."previousReason"`);
+    for (const item of reclaimed) {
+      this.logger.warn(`reclaimed auto-escalated ${item.kind} ${item.itemId} of project ${item.projectId} `
+        + `(${item.previousReason}) back to COORDINATOR`);
+    }
+    for (const ownerId of new Set(reclaimed.map((item) => item.ownerId))) {
+      this.push?.scheduleBadgeSync(ownerId);
+    }
+    return reclaimed;
   }
 
   /**
