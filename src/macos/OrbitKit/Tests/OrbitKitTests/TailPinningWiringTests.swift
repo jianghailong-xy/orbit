@@ -143,7 +143,7 @@ final class TailPinningWiringTests: XCTestCase {
                                  to: "private func recomputeStuck()")
         XCTAssertTrue(chrome.contains("jumpUp.reading = reading"), "and hands it to the header")
         XCTAssertTrue(chrome.contains("proxy.scrollTo(id, anchor: .top)"), "a press lands the question at the top")
-        XCTAssertTrue(chrome.contains("jumpUp.toStart = { jumpToStart(proxy) }"))
+        XCTAssertTrue(chrome.contains("jumpUp.toStart = { jumpToStart() }"))
         XCTAssertFalse(chrome.contains("MacJumpUpPill("), "nothing floats over the messages")
         // The header draws it, centred in its row, the title giving way.
         let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
@@ -162,9 +162,10 @@ final class TailPinningWiringTests: XCTestCase {
         let pill = try section(source, from: "struct MacJumpUpPill: View {", to: "private struct JumpUpSegmentStyle")
         XCTAssertTrue(pill.contains("Image(systemName: \"chevron.up.2\")"), "the way back is the double chevron")
         XCTAssertTrue(pill.contains("} else if reading.hasMoreOlder {"), "alone, only while history is left")
-        let walk = try section(source, from: "private func jumpToStart(_ proxy: ScrollViewProxy) {",
+        let walk = try section(source, from: "private func jumpToStart() {",
                                to: "private static let jumpToStartPages = 30")
         XCTAssertTrue(walk.contains("await console.loadOlder()"), "the way back pages the history in")
+        XCTAssertTrue(walk.contains("holdScroll(to: first, anchor: .top)"), "and lands through the held scroll")
         // The question is decided on the Mac too, not only on the phone.
         let recompute = try section(source, from: "private func recomputeStuck() {", to: "if found != stuckID { stuckID = found }")
         XCTAssertEqual(recompute.components(separatedBy: "#endif").count - 1, 1,

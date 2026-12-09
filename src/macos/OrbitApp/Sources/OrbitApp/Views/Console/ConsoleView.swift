@@ -2071,7 +2071,7 @@ struct TranscriptView: View {
                 landing = nil   // the reader's own jump: a row held in place lets go
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
             }
-            jumpUp.toStart = { jumpToStart(proxy) }
+            jumpUp.toStart = { jumpToStart() }
         }
         #endif
         .animation(.easeOut(duration: 0.15), value: atBottom)
@@ -2609,7 +2609,7 @@ struct TranscriptView: View {
 
     /// Back to the conversation's first message: page the history in (at most `jumpToStartPages`
     /// pages, the web's `JUMP_TO_START_PAGES`), then land on the first row.
-    private func jumpToStart(_ proxy: ScrollViewProxy) {
+    private func jumpToStart() {
         guard !jumpingToStart else { return }
         landing = nil
         // Leaving the tail is the point, said before the first page lands so no follow undoes it.
@@ -2625,8 +2625,10 @@ struct TranscriptView: View {
                 if console.state.oldestSeq == before { break }   // nothing came: in flight elsewhere, or failed
                 pages += 1
             }
+            // Handed to the next update (`holdScroll`), not made here: a scroll from a Task can name a
+            // row a pending publish has already taken away.
             guard console.sessionID == session, let first = rows.first?.id else { return }
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
+            holdScroll(to: first, anchor: .top)
         }
     }
 
