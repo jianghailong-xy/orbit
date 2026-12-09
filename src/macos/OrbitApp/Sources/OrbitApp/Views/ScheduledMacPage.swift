@@ -97,6 +97,9 @@ struct ScheduledMacPage: View {
                 for s in scheduled.schedules { await scheduled.loadDetail(s.id) }
             }
         }
+        // The column's session streams while it is the one shown (a run's, or a change conversation).
+        .onChange(of: scheduled.columnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onDisappear { model.syncConsoleFocus() }
         // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
         .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

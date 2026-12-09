@@ -91,13 +91,9 @@ private struct ScheduleColumnSession: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        // The console streams by the selection (`ScheduledModel.columnSessionID`), not by this view's lifetime.
         .task(id: sessionID) {
             _ = model.consoleRegistry?.model(for: sessionID, agentID: model.agentID(for: sessionID))
-            model.scheduled?.columnSessionID = sessionID
-            model.syncConsoleFocus()
-        }
-        .onDisappear {
-            if model.scheduled?.columnSessionID == sessionID { model.scheduled?.columnSessionID = nil }
             model.syncConsoleFocus()
         }
     }
@@ -169,13 +165,12 @@ struct ScheduleNotStartedPane: View {
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let run: ScheduleRunView?
-    @State private var openedSessionID: String?
 
     var body: some View {
         let scheduled = model.scheduled
         let s = scheduled?.detail(schedule.id)?.schedule ?? schedule
         let change = scheduled?.changes[schedule.id]
-        let sessionID = openedSessionID ?? change?.sessionId
+        let sessionID = change?.sessionId
         let session = sessionID.flatMap { model.session(id: $0) }
         let now = Date()
         let zone = scheduled?.timezone ?? TimeZone.current.identifier
@@ -199,7 +194,7 @@ struct ScheduleNotStartedPane: View {
                 ScheduleColumnSession(sessionID: sessionID, placeholder: SC.ChangeConversation.placeholder,
                                       headCard: card)
             } else if change != nil {
-                ScheduleChangeStart(schedule: s, card: card) { openedSessionID = $0 }
+                ScheduleChangeStart(schedule: s, card: card) { scheduled?.noteChangeOpened(schedule.id, sessionID: $0) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
