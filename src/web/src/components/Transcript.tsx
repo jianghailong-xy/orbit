@@ -642,6 +642,14 @@ export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; ru
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
 
+/** Quote a message from the transcript into the composer (project 3504qZwKVUy7ccEQYo3HR, D1). Null when the host
+ *  does not offer message quoting (the owner's view and public links keep their existing transcript unchanged). */
+export interface TranscriptReplyQuote {
+  text: string;
+  author?: string;
+}
+export const TranscriptReplyCtx = createContext<((quote: TranscriptReplyQuote) => void) | null>(null);
+
 /**
  * The untrimmed payload of a clipped event, fetched the first time its card is opened (`want`).
  * A folded card costs nothing: the whole point of the server-side clip is that a big Read output
@@ -3973,6 +3981,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
   // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
+  const onReply = useContext(TranscriptReplyCtx);
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -4115,6 +4124,18 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
                 aria-label={copied ? 'Copied' : 'Copy message'}
               >
                 {copied ? <CheckOutlined /> : <CopyOutlined />}
+              </button>
+            </Tooltip>
+          )}
+          {typed && !queued && onReply && (
+            <Tooltip content="Reply">
+              <button
+                type="button"
+                className="chat-copy chat-reply-btn"
+                onClick={() => onReply({ text: shownText, author: node.sentByReader ? 'You' : (node.externalSender?.name ?? undefined) })}
+                aria-label="Reply to message"
+              >
+                ↩
               </button>
             </Tooltip>
           )}
@@ -5216,12 +5237,31 @@ export function AssistantBubble({
   seq?: number;
   tail?: ReactNode;
 }) {
-  return (
+  const onReply = useContext(TranscriptReplyCtx);
+  const body = (
     <div
       className={streaming ? 'chat-msg chat-assistant chat-streaming-md' : 'chat-msg chat-assistant'}
       data-seq={seq}
     >
       <MD highlight={!streaming} tail={tail}>{text}</MD>
+    </div>
+  );
+  if (streaming || !onReply || !text.trim()) return body;
+  return (
+    <div className="chat-assistant-reply-wrap">
+      {body}
+      <div className="chat-assistant-meta">
+        <Tooltip content="Reply">
+          <button
+            type="button"
+            className="chat-copy chat-reply-btn"
+            onClick={() => onReply({ text, author: 'agent' })}
+            aria-label="Reply to message"
+          >
+            ↩ Reply
+          </button>
+        </Tooltip>
+      </div>
     </div>
   );
 }

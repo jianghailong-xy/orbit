@@ -1,5 +1,6 @@
 import type {
   ApprovalTranslation,
+  GuestPromptOptimizationRequest,
   GuestSessionLimits,
   BranchCommit,
   LandingPullRequestView,
@@ -2061,8 +2062,18 @@ export const uploadGuestAttachment = async (id: string, file: File): Promise<{ i
   return (await res.json()) as { id: string };
 };
 /** A guest's message: words and the images they uploaded here, a turn of the owner's session (resumed when it has
- *  ended). */
-export const sendGuestTurn = (id: string, body: { clientTurnId: string; content: string; attachmentIds?: string[] }) =>
+ *  ended). Accepts `intent: 'NEXT_TURN'` and `skipTranslation`/`optimizedTranslation` like the owner's send. */
+export const sendGuestTurn = (
+  id: string,
+  body: {
+    clientTurnId: string;
+    content: string;
+    intent?: 'NEXT_TURN';
+    attachmentIds?: string[];
+    skipTranslation?: true;
+    optimizedTranslation?: string;
+  },
+) =>
   api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
     method: 'POST',
     body,
@@ -2082,6 +2093,16 @@ export const sendGuestTurnAsWritten = (id: string, turnId: string) =>
 /** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
 export const cancelGuestTurn = (id: string, turnId: string) =>
   api(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' });
+/** Send one of the guest's own queued messages into the turn running now. */
+export const steerGuestTurn = (id: string, turnId: string) =>
+  api<{ turnId: string; seq: number; kind: ConversationTurnKind; placement: SessionTurnPlacement; targetTurnId?: string }>(
+    `${guestPath(id)}/turns/${encodeURIComponent(turnId)}/steer`,
+    { method: 'POST' },
+  );
+/** A guest's ✦ Optimize (`POST /guest-sessions/:id/prompt-optimizations`): reads only the shared transcript turns.
+ *  Refusals: 404 (no live invitation), 409 PROMPT_OPTIMIZER_OFF, 400, 429 PROMPT_OPTIMIZER_DAILY_LIMIT, 422. */
+export const optimizeGuestPrompt = (id: string, body: GuestPromptOptimizationRequest, signal?: AbortSignal) =>
+  api<PromptOptimization>(`${guestPath(id)}/prompt-optimizations`, { method: 'POST', body, signal });
 
 /** The public attachment route: no bearer, so a browser can be sent straight to it. */
 export const sharedAttachmentUrl = (token: string, id: string): string =>
