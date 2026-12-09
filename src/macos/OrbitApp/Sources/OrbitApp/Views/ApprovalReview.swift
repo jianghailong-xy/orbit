@@ -80,6 +80,7 @@ extension EnvironmentValues {
 /// One compact transcript preview and a scrolling review with its decisions always in reach.
 struct ApprovalReviewLayout<Content: View, Actions: View>: View {
     @Environment(\.inApprovalReview) private var inReview
+    @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.reviewRecord) private var record
     @Environment(\.approvalReviewTarget) private var target
     @Environment(\.openApprovalReview) private var openReview
@@ -130,8 +131,30 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
                 if grouped { Color.reviewBackdrop.ignoresSafeArea() }
             }
             .scrollDismissesKeyboard(.interactively)
+            #if os(macOS)
+            // The sheet's own header, as web's dialog has: the card's title with a plain ✕ at its
+            // right, in place of the window's title bar and the filled ✕ bar under the footer
+            // (board docs/mocks/macos-question-card, ③).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        ApprovalHeader(symbol: symbol, title: record?.title ?? title, tone: tone)
+                        Spacer(minLength: 8)
+                        Button("Close", systemImage: "xmark") { dismissReview() }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .padding(.horizontal).padding(.vertical, 12)
+                    Divider()
+                }
+                .background(.bar)
+            }
+            .toolbar(.hidden, for: .windowToolbar)
+            .preference(key: ApprovalReviewOwnHeaderKey.self, value: true)
+            #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: ApprovalMetrics.spacing) {
+                VStack(alignment: ApprovalMetrics.footerAlignment, spacing: ApprovalMetrics.spacing) {
                     Divider()
                     // Answered here: where the buttons were, who answered and when.
                     if let record {
@@ -256,6 +279,13 @@ struct ApprovalReviewCloseButton: ToolbarContent {
     }
 }
 
+/// Set by a review page that draws its own header and ✕ (`ApprovalReviewLayout` on macOS), so the
+/// sheet adds no toolbar ✕ of its own.
+struct ApprovalReviewOwnHeaderKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// Presented by ConsoleView, outside the transcript's recyclable rows.
 struct ApprovalReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -266,6 +296,10 @@ struct ApprovalReviewSheet: View {
     /// A crossing batch stays in the conversation once answered, so its record can be opened again:
     /// whether it was already answered here when this sheet opened, which is not a press to confirm.
     @State private var crossingAnsweredAtOpen = false
+    #if os(macOS)
+    /// The page on show draws its own header and ✕ (`ApprovalReviewOwnHeaderKey`).
+    @State private var ownHeader = false
+    #endif
 
     /// Whether a press in THIS window answered what the sheet shows, which is what takes the sheet
     /// away. Neither a request that went away underneath the reader nor a record opened from the
@@ -356,7 +390,8 @@ struct ApprovalReviewSheet: View {
             #if os(macOS)
             // A desktop start review's one header holds its Close (`StartProjectCard`), so its
             // sheet draws no bar of its own under the footer; every other review keeps this one.
-            .toolbar { if !isStartReview { ApprovalReviewCloseButton { dismiss() } } }
+            .toolbar { if !isStartReview && !ownHeader { ApprovalReviewCloseButton { dismiss() } } }
+            .onPreferenceChange(ApprovalReviewOwnHeaderKey.self) { ownHeader = $0 }
             #else
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
             #endif
