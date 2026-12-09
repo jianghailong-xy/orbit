@@ -863,6 +863,11 @@ test('owner request secrets: one runner, removed when the scope ends', { skip, c
       await assert.rejects(secrets.submit(a.ownerId, request.id, {
         keys: [{ name: 'Access key ID', value: accessKey }, { name: 'Region', value: secretKey }],
       }), BadRequestException);
+      // A key naming another account's saved secret is the 404 of one that does not exist, and stores neither key.
+      const theirs = await secrets.createSaved(b.ownerId, 'their r2 secret', canary());
+      await assert.rejects(secrets.submit(a.ownerId, request.id, {
+        keys: [{ name: 'Access key ID', value: accessKey }, { name: 'Secret access key', savedSecretId: theirs.id }],
+      }), NotFoundException);
       assert.equal((await grantsOf(request.id)).length, 0, 'a refused submit stores no key');
       await secrets.submit(a.ownerId, request.id, {
         keys: [{ name: 'Secret access key', value: secretKey }, { name: 'Access key ID', value: accessKey }],
