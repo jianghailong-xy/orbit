@@ -474,11 +474,14 @@ struct OwnerRequestCard: View {
                 }
             }
             if let savedID = draft.wrappedValue.savedID {
-                HStack(spacing: 8) {
-                    Text(OwnerRequests.usingSaved(model.savedSecrets.first { $0.id == savedID }?.label ?? "secret"))
-                        .font(.orbitSubtext)
-                    Button(OwnerRequests.enterKeyInstead) { draft.wrappedValue.savedID = nil }
-                        .buttonStyle(.borderless)
+                let using = Text(OwnerRequests.usingSaved(model.savedSecrets.first { $0.id == savedID }?.label ?? "secret"))
+                    .font(.orbitSubtext)
+                let instead = Button(OwnerRequests.enterKeyInstead) { draft.wrappedValue.savedID = nil }
+                    .buttonStyle(.borderless)
+                // One line when it fits; on a narrow phone the link goes under rather than breaking the saved name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { using.lineLimit(1); instead }
+                    VStack(alignment: .leading, spacing: 4) { using; instead }
                 }
             } else {
                 SecureField(OwnerRequests.keyPlaceholder, text: draft.value)
