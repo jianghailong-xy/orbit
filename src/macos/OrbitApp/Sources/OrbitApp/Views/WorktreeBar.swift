@@ -966,6 +966,14 @@ struct DiffSheet: View {
             List {
                 if opening != nil {
                     Section {
+                        #if os(macOS)
+                        // The web drawer's rail tabs: a quiet track with the picked tab raised, not the system's
+                        // brand-filled segmented control.
+                        MacSegmented(options: [.init(value: WorktreeBarLogic.DiffTab.commits, label: commitsTabTitle(commits.count)),
+                                               .init(value: .allChanges, label: "All changes \(files.count)")],
+                                     selection: tab, equalWidths: true) { chosenTab = $0 }
+                            .padding(.vertical, 4)
+                        #else
                         Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
                             Text(commitsTabTitle(commits.count))
                                 .tag(WorktreeBarLogic.DiffTab.commits)
@@ -973,9 +981,11 @@ struct DiffSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        #endif
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
                 }
                 if tab == .commits {
                     Section {
@@ -1072,6 +1082,11 @@ struct BranchCommitRow: View {
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
             }
+            Spacer(minLength: 6)
+            // The commit's size at the row's end, as on the web's commit row.
+            let stat = WorktreeBarLogic.commitStat(commit)
+            (Text("+\(stat.add)").foregroundStyle(.green) + Text(" −\(stat.del)").foregroundStyle(.red))
+                .font(.orbitMonoFine)
         }
         .padding(.vertical, 2)
     }
