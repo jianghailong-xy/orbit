@@ -6,6 +6,7 @@ import { MODEL_UNAVAILABLE } from '@orbit/shared';
 import {
   MANAGED_TRIAL_SUPPLY,
   assertManagedFirstSessionRuntime,
+  managedFirstSessionProvider,
   managedRuntimeReady,
   managedRuntimeSupply,
   managedTrialSupply,
@@ -99,5 +100,19 @@ test('on: OpenCode must be reported installed, without an installation error, an
     assert.equal(without([engine('opencode', { installationError: 'broken' })]), null, 'installation error');
     assert.equal(without([engine('opencode')], []), null, 'not advertised to the claim');
     assert.equal(managedTrialSupply({ defaultRemoved: [], engines: null }), null, 'nothing reported yet');
+  });
+});
+
+test('unready managed runner firstSessionProvider: OpenCode while Cloud trial is on and owner has no key', async () => {
+  const preparing = { defaultRemoved: [], engines: null };
+  const deepseek = { slug: 'deepseek', engine: 'claude' as const };
+  await withSwitch('false', () => {
+    assert.equal(managedFirstSessionProvider(null, null, preparing, true), null, 'switch off');
+  });
+  await withSwitch('true', () => {
+    assert.equal(managedFirstSessionProvider(null, null, preparing, true), MANAGED_TRIAL_SUPPLY, 'preparing with no key');
+    assert.equal(managedFirstSessionProvider(null, null, OPENCODE_ONLY, true), MANAGED_TRIAL_SUPPLY, 'reported OpenCode with no key');
+    assert.equal(managedFirstSessionProvider(null, null, preparing, false), null, 'owner has a real model elsewhere');
+    assert.equal(managedFirstSessionProvider(null, deepseek, preparing, true), 'deepseek', 'owner key wins over trial');
   });
 });

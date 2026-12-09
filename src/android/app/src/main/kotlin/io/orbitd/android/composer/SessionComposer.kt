@@ -265,7 +265,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     // Seed synchronously from the account's warm runner cache so tapping the model chip renders immediately without a spinner (iOS parity).
     if (state.catalog == null && sessionRunnerId != null) {
         remember(model, sessionRunnerId) {
-            app.cachedCatalog(handle, sessionRunnerId)?.let(model::seedCatalog)
+            app.cachedCatalog(handle, sessionRunnerId)?.also(model::seedCatalog) != null
         }
     }
     // Kick off a single background refresh per composer even when seeded so quotas and catalog stay up to date.

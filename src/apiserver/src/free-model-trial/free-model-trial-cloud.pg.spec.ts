@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { ConflictException } from '@nestjs/common';
-import { MODEL_UNAVAILABLE } from '@orbit/shared';
+import { MODEL_UNAVAILABLE, OPENCODE_FREE_DEFAULT_MODEL } from '@orbit/shared';
 import type { ManagedRunner, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -36,6 +36,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { installManagedRunnerAdmission } from '../test-support/managed-runner-admission.fixture';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
+import { lastProviderByWorkspace } from '../workspaces/workspace-provider';
 import { freeModelTrialEligibility } from './free-model-trial';
 import { OPENCODE_FREE_TRIAL_CLOUD_ENV } from './free-model-trial-cloud-switch';
 
@@ -166,5 +167,25 @@ test('the Cloud free-model trial switch: off changes nothing; on, a runner with 
     setSwitch(undefined);
     assert.deepEqual(await freeModelTrialEligibility(db, owner.id, owner.mapping.runnerId), { eligible: false, reason: 'MANAGED_RUNNER' });
     await assert.rejects(firstSession(owner.mapping.runnerId, 'opencode', true), refused);
+  });
+
+  await t.test('5. preparing runner (no heartbeat yet): seeds OpenCode free model while Cloud trial is on', async () => {
+    const fresh = await cloudAccount('preparing');
+    const ws = await db.workspace.create({
+      data: { ownerId: fresh.id, runnerId: fresh.mapping.runnerId, name: `test-${RUN}`, workDir: '/home/orbit/test' },
+      select: { id: true },
+    });
+    setSwitch('false');
+    assert.equal((await lastProviderByWorkspace(db, [ws.id])).get(ws.id), undefined, 'off: falls back to floor');
+    assert.equal((await service.status(fresh.id)).firstSessionProvider, null, 'off: no firstSessionProvider');
+
+    setSwitch('true');
+    assert.deepEqual((await lastProviderByWorkspace(db, [ws.id])).get(ws.id), {
+      engine: 'opencode',
+      provider: 'opencode',
+      providerBuiltin: true,
+      model: OPENCODE_FREE_DEFAULT_MODEL,
+    });
+    assert.equal((await service.status(fresh.id)).firstSessionProvider, MANAGED_TRIAL_SUPPLY);
   });
 });

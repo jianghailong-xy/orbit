@@ -9364,11 +9364,23 @@ export function WorkspaceView({
     // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
+  const openCodeReportedInstalled = !!runner.engines?.some((e) => e.engine === AgentProvider.OPENCODE && e.installed);
+  const prevOpenCodeReported = useRef(openCodeReportedInstalled);
+  useEffect(() => {
+    if (prevOpenCodeReported.current !== openCodeReportedInstalled) {
+      prevOpenCodeReported.current = openCodeReportedInstalled;
+      void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
+    }
+  }, [openCodeReportedInstalled, qc, runner.id]);
   const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
   // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
   // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
+  // While a brand-new managed runner has not reported its engines yet, OPENCODE_NOT_INSTALLED only means it is still
+  // preparing; once its first heartbeat arrives, trialEligibility refreshes above.
   const freeModelsCantRun =
-    !selectedId && FREE_MODELS_CANT_RUN.has(trialEligibility.data?.reason ?? '');
+    !selectedId &&
+    FREE_MODELS_CANT_RUN.has(trialEligibility.data?.reason ?? '') &&
+    !(trialEligibility.data?.reason === 'OPENCODE_NOT_INSTALLED' && !!managed && !runner.engines);
   // The card's own sign-ins: the login CLIs this machine has installed.
   const trialSignInEngines = installedLogins(runner.engines);
   // The held first message goes, as it was typed: on the trial (the card's press), on the engine a sign-in from
