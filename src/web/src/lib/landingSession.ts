@@ -569,24 +569,31 @@ function terminalCard(
           : LANDING_PAGE_COPY.STOPPED_NOT_LANDED;
   // Held on its pull request: nothing stopped it, and the pull request block under the card says where it stands.
   const onPullRequest = attempt.state === 'PULL_REQUEST';
-  const failure = onPullRequest ? null : githubCheck
+  const readyOk = READY_OK_KINDS.has(attempt.kind) && attempt.state === 'READY';
+  const landedOk = LANDING_OK_STATES.has(attempt.state);
+  const failure = onPullRequest || readyOk || landedOk ? null : githubCheck
     ? `${label} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
     : failed
     ? `${failed.timedOut ? `${label} timed out ${LANDING_PAGE_COPY.ON_THE_COMBINED_TREE}` : LANDING_PAGE_COPY.TASK_ACCEPTANCE_EXITED(String(failed.exitCode ?? '—'), String(failed.expectedExitCode ?? 0))} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
     : attempt.state === 'CONFLICT' ? `${LANDING_PAGE_COPY.COULD_NOT_MERGE} · ${LANDING_PAGE_COPY.CONFLICT}`
       : attempt.state === 'ERROR' ? `${LANDING_PAGE_COPY.STOPPED_WITH_AN_ERROR} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
-        // A merge check that ended READY passed and waits for the owner: nothing stopped it.
-        : attempt.kind === 'CHECK_PROMOTION' && attempt.state === 'READY' ? null
-          : LANDING_PAGE_COPY.STOPPED_NOT_LANDED;
+        : LANDING_PAGE_COPY.STOPPED_NOT_LANDED;
   return {
     word,
-    state: attempt.state === 'READY' ? LANDING_PAGE_COPY.READY : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
+    state: attempt.state === 'READY'
+      ? LANDING_PAGE_COPY.READY
+      : landedOk ? LANDING_PAGE_COPY.LANDED
+        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
     right: attempt.state === 'READY'
       ? LANDING_PAGE_COPY.READY
-      : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB
-      : mergeJob ? LANDING_PAGE_COPY.NOT_MERGED : LANDING_PAGE_COPY.NOT_LANDED,
+      : landedOk ? LANDING_PAGE_COPY.LANDED
+        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB
+          : mergeJob ? LANDING_PAGE_COPY.NOT_MERGED : LANDING_PAGE_COPY.NOT_LANDED,
     rightIsClock: false,
-    detail: attempt.state === 'READY' ? LANDING_PAGE_COPY.PASSED_CHECK : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
+    detail: attempt.state === 'READY'
+      ? LANDING_PAGE_COPY.PASSED_CHECK
+      : landedOk ? LANDING_PAGE_COPY.LANDED
+        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
     budget: null,
     progress: null,
     live: null,
@@ -975,6 +982,13 @@ export function landingSectionState(state: string): string | null {
 /** The result states a timeline line marks as a success: the branch is on its target. */
 const LANDING_OK_STATES = new Set(['LANDED', 'ALREADY_LANDED', 'NOTHING_TO_LAND']);
 
+/** Non-pushing job kinds for which a `READY` (or `PASSED`) result means the stage succeeded. */
+const READY_OK_KINDS: ReadonlySet<IntegrationJobKind> = new Set([
+  'CHECK_PROMOTION',
+  'PREPARE_CANDIDATE',
+  'LANDING_STEP_SHELL',
+]);
+
 /**
  * A finished check passed: it did not time out and exited with the code it expected. Read off the
  * line's `data`, the fields the server wrote its sentence from, never off the sentence. A check
@@ -1008,7 +1022,8 @@ export function landingEntryOk(entry: IntegrationTimelineEntry, kind: Integratio
     case 'RESULT':
     case 'RESULT_FALLBACK': {
       const state = String(entry.data?.state);
-      return LANDING_OK_STATES.has(state) || (kind === 'CHECK_PROMOTION' && state === 'READY');
+      return LANDING_OK_STATES.has(state)
+        || (READY_OK_KINDS.has(kind) && (state === 'READY' || state === 'PASSED'));
     }
     default:
       return false;
