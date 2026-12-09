@@ -15,6 +15,11 @@ import { API, S, WT, call, heartbeat, iso, services } from '../permission-mode-a
 const dist = resolve(process.argv[2] ?? 'dist');
 const out = resolve(process.argv[3] ?? 'shots');
 mkdirSync(`${out}/payloads`, { recursive: true });
+// The services below keep and open secrets in this process: they need the stack apiserver's own key (stack.sh secrets.env).
+for (const line of readFileSync(`${S}/secrets.env`, 'utf8').split('\n')) {
+  const [key, ...rest] = line.split('=');
+  if (key === 'PROVIDER_SECRET_KEY' || key === 'JWT_SECRET') process.env[key] = rest.join('=');
+}
 const require = createRequire(`${WT}/src/apiserver/dist/main.js`);
 const { toUuid, uuidToBase62 } = require('@orbit/shared');
 const { OwnerSecretsService, OWNER_SECRET_CAPABILITY } = require('./owner-requests/owner-secrets.service.js');
