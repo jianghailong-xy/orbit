@@ -137,6 +137,58 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		"required": []string{"kind"},
 	}
+	// One InspectionPlan step, field for field what the server's Turn 1 validator reads
+	// (validateShellStep / validateAgentStep in src/apiserver/src/projects/policy-gate.ts).
+	// Every kind needs kind, id, name and why; SHELL also needs command, AGENT_CHECK mode and instructions.
+	inspectionStepSchema := map[string]interface{}{
+		"type": "object",
+		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, fromHardGuardrail?}. " +
+			"AGENT_CHECK: {kind, id, name, why, mode, instructions, expectedEvidence?, focusPaths?}.",
+		"properties": map[string]interface{}{
+			"kind": map[string]interface{}{
+				"type":        "string",
+				"enum":        []string{"SHELL", "AGENT_CHECK"},
+				"description": "SHELL runs a deterministic command on the runner; AGENT_CHECK starts a runtime verifier session.",
+			},
+			"id":   map[string]interface{}{"type": "string", "maxLength": 120, "description": "Step ID, unique across the whole plan."},
+			"name": map[string]interface{}{"type": "string", "maxLength": 160, "description": "Short display name of the step."},
+			"why":  map[string]interface{}{"type": "string", "maxLength": 600, "description": "Why this diff needs this step."},
+			"command": map[string]interface{}{
+				"type": "string", "maxLength": 4000,
+				"description": "SHELL only, required: the shell command to run on the candidate tree.",
+			},
+			"cwd": str("SHELL only: working directory relative to the repository root (no leading / and no '..')."),
+			"expectedExitCode": map[string]interface{}{
+				"type": "integer", "minimum": 0, "maximum": 255,
+				"description": "SHELL only: the exit code that passes (default 0).",
+			},
+			"fromHardGuardrail": map[string]interface{}{
+				"type":        "boolean",
+				"description": "SHELL only: true when this step runs one of the policy's hard guardrails.",
+			},
+			"mode": map[string]interface{}{
+				"type":        "string",
+				"enum":        []string{"BROWSER_VISUAL", "SANDBOX_SMOKE", "CUSTOM"},
+				"description": "AGENT_CHECK only, required: how the verifier exercises the change.",
+			},
+			"instructions": map[string]interface{}{
+				"type": "string", "maxLength": 8000,
+				"description": "AGENT_CHECK only, required: what the verifier session must do and observe.",
+			},
+			"expectedEvidence": map[string]interface{}{
+				"type": "string", "maxLength": 1000,
+				"description": "AGENT_CHECK only: the evidence the verifier must upload (screenshots, transcripts).",
+			},
+			"focusPaths": map[string]interface{}{
+				"type":        "array",
+				"description": "AGENT_CHECK only: repository paths the verifier should focus on.",
+				"items":       map[string]interface{}{"type": "string"},
+			},
+			"reusedStepId":           str("Optional: the earlier step whose receipt this step reuses on a retried candidate."),
+			"originalReceiptBaseSha": str("Optional, with reusedStepId: the 40-hex base SHA of the reused receipt."),
+		},
+		"required": []string{"kind", "id", "name", "why"},
+	}
 	return []map[string]interface{}{
 		{
 			"name": landingPolicyProposeChangeTool,
@@ -238,7 +290,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 							"stageIndex": map[string]interface{}{"type": "integer", "minimum": 0},
 							"steps": map[string]interface{}{
 								"type":  "array",
-								"items": map[string]interface{}{"type": "object"},
+								"items": inspectionStepSchema,
 							},
 						},
 						"required": []string{"stageIndex", "steps"},

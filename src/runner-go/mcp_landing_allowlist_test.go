@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -355,5 +356,83 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		if lastMethod != tc.wantMethod || lastPath != tc.wantPath {
 			t.Fatalf("%s hit %s %s, want %s %s", tc.tool, lastMethod, lastPath, tc.wantMethod, tc.wantPath)
 		}
+	}
+}
+
+// TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator holds the declared
+// stages[].steps[] schema of policy_gate_submit_plan to the server's Turn 1 validator
+// (validateShellStep / validateAgentStep in src/apiserver/src/projects/policy-gate.ts): every
+// field the validator reads is declared, nothing else is, and the enums are the server's.
+func TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator(t *testing.T) {
+	obj := func(props map[string]interface{}, required ...string) map[string]interface{} {
+		return map[string]interface{}{"type": "object", "properties": props, "required": required}
+	}
+	var plan map[string]interface{}
+	for _, d := range landingToolDescriptors(obj) {
+		if d["name"] == policyGateSubmitPlanTool {
+			plan = d
+		}
+	}
+	if plan == nil {
+		t.Fatal("policy_gate_submit_plan descriptor missing")
+	}
+	stages := plan["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["stages"].(map[string]interface{})
+	steps := stages["items"].(map[string]interface{})["properties"].(map[string]interface{})["steps"].(map[string]interface{})
+	item := steps["items"].(map[string]interface{})
+	props, _ := item["properties"].(map[string]interface{})
+	if item["type"] != "object" || len(props) == 0 {
+		t.Fatalf("steps[] items must be a typed object, got %+v", item)
+	}
+	declared := map[string]bool{}
+	for name := range props {
+		declared[name] = true
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "apiserver", "src", "projects", "policy-gate.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "function validateShellStep(")
+	end := strings.Index(text, "export function validateSubmittedInspectionPlan(")
+	if start < 0 || end < start {
+		t.Fatalf("validator functions not found in policy-gate.ts (start=%d end=%d)", start, end)
+	}
+	read := map[string]bool{"kind": true} // kind is checked by the caller before dispatching on it
+	for _, m := range regexp.MustCompile(`raw\.([A-Za-z]+)`).FindAllStringSubmatch(text[start:end], -1) {
+		read[m[1]] = true
+	}
+	for name := range read {
+		if !declared[name] {
+			t.Errorf("server validator reads %q but the MCP step schema does not declare it", name)
+		}
+	}
+	for name := range declared {
+		if !read[name] {
+			t.Errorf("MCP step schema declares %q but the server validator never reads it", name)
+		}
+	}
+
+	required := strings.Join(item["required"].([]string), ",")
+	if required != "kind,id,name,why" {
+		t.Errorf("required = %q, want the fields every kind needs: kind,id,name,why", required)
+	}
+	kinds := strings.Join(props["kind"].(map[string]interface{})["enum"].([]string), ",")
+	if kinds != "SHELL,AGENT_CHECK" {
+		t.Errorf("kind enum = %q", kinds)
+	}
+
+	enums, err := os.ReadFile(filepath.Join("..", "shared", "src", "enums.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`AGENT_INSPECTION_STEP_MODES = \[([^\]]*)\]`).FindStringSubmatch(string(enums))
+	if m == nil {
+		t.Fatal("AGENT_INSPECTION_STEP_MODES not found in enums.ts")
+	}
+	serverModes := strings.ReplaceAll(strings.ReplaceAll(m[1], "'", ""), " ", "")
+	modes := strings.Join(props["mode"].(map[string]interface{})["enum"].([]string), ",")
+	if modes != serverModes {
+		t.Errorf("mode enum = %q, server AGENT_INSPECTION_STEP_MODES = %q", modes, serverModes)
 	}
 }
