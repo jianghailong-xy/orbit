@@ -494,6 +494,8 @@ jobs:
           GOOS=windows go vet ./internal/agent ./internal/mux ./internal/wire ./internal/winpath ./cmd/orbit-win-agent
       - name: Test
         run: go test -race ./...
+      - name: Build the static supervisor the image ships
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/orbit-win-init" ./cmd/orbit-win-init
 
   # The guest agent's own tests on Windows: CreateProcess quoting, Job Object kills, ConPTY, junctions and the
   # overlapped port (docs/windows-sandbox-design.md §7).
