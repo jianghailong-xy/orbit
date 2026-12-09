@@ -16,6 +16,12 @@ mount ends ("mount stats: {...}", src/runner-go/mountfs/stats.go). Merge it in o
 
     python3 scripts/mount-bench/bench.py report tmp/mount-bench/out/results.json --runner runner-stats.json
 
+A run whose sandbox could not reach the stats socket can take the daemon's totals from outside, as
+`/.orbit/init ctl mount-stats` prints them, taken before and after the run:
+
+    python3 scripts/mount-bench/bench.py report results.json --daemon-before before.json --daemon after.json \
+        --runner runner-stats.json
+
 Row 15 (freshness) needs scripts/mount-bench/runner-probe.py running on the runner host. Rows the
 sandbox cannot run (18, the tc degradation curve; the loaded condition) are listed as not run.
 """
@@ -694,7 +700,22 @@ def split_runner(delta, means):
     return {"transit": transit * scale / 1e9, "queue": queue * scale / 1e9, "disk": work * scale / 1e9}
 
 
-def report(results, runner=None):
+def load_json(path):
+    """The one JSON object in a file: a stats line from a log, or `ctl mount-stats` output. None for no path."""
+    if not path:
+        return None
+    with open(path) as f:
+        text = f.read()
+    return json.loads(text[text.index("{"):text.rindex("}") + 1])
+
+
+def report(results, runner=None, daemon=None, daemon_before=None):
+    if daemon is not None:  # totals taken outside the sandbox's run replace the run's own
+        results = dict(results, daemonLast=daemon, daemonFirst=daemon_before)
+        results["meta"] = dict(results["meta"])
+        for key, field in (("daemonMemoryLimit", "memoryLimitBytes"), ("treeLoadMs", "treeLoadMs"), ("treeEntries", "treeEntries")):
+            if results["meta"].get(key) is None:
+                results["meta"][key] = daemon.get(field)
     lines = []
     w = lines.append
     meta = results["meta"]
@@ -857,15 +878,12 @@ def main():
         ap = argparse.ArgumentParser(prog="bench.py report", description="Rebuild the report, optionally with the runner's numbers.")
         ap.add_argument("results")
         ap.add_argument("--runner", help="a file holding the runner's 'mount stats: {...}' log line, or its JSON")
+        ap.add_argument("--daemon", help="the daemon's totals after the run (`ctl mount-stats` output)")
+        ap.add_argument("--daemon-before", help="the daemon's totals before the run (default: the mount's whole life)")
         a = ap.parse_args(sys.argv[2:])
         with open(a.results) as f:
             results = json.load(f)
-        runner = None
-        if a.runner:
-            with open(a.runner) as f:
-                text = f.read()
-            runner = json.loads(text[text.index("{"):text.rindex("}") + 1])
-        print(report(results, runner))
+        print(report(results, load_json(a.runner), load_json(a.daemon), load_json(a.daemon_before)))
         return 0
     ap = argparse.ArgumentParser(description="Benchmark the sandbox worktree mount against the sandbox's own disk.")
     ap.add_argument("--mount", default="/mnt/worktree")
