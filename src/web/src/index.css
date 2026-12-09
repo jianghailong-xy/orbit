@@ -26157,6 +26157,39 @@ div.landing-jobs-open {
 .feishu-page > .feishu-not-allowed {
   margin-bottom: 16px;
 }
+.feishu-agent-setup {
+  margin-bottom: 16px;
+}
+.feishu-agent-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.feishu-stepper-wrap {
+  margin-bottom: 16px;
+}
+.feishu-step-owner-actions {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-top: 10px;
+}
+.feishu-trouble-wrap {
+  margin-top: 8px;
+}
+.feishu-replace-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+.feishu-replace-confirm input {
+  margin-top: 3px;
+}
 .feishu-fields {
   display: grid;
   gap: 20px;
