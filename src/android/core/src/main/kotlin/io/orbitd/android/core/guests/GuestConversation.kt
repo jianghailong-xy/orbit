@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.contentOrNull
+import io.orbitd.android.core.promptoptimizer.PromptOptimizer
+import io.orbitd.android.core.promptoptimizer.PromptOptimizerState
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -63,12 +65,29 @@ data class GuestView(
     /** The guest's own messages held for their translation (TRANSLATING or FAILED), by the seq their bubble is drawn at: the owner's
      *  chip or failure line under them, with Retry, Send as written and Cancel (board docs/mocks/guest-held-message, frames 5–6). */
     val held: Map<Long, GuestOwnTurn> = emptyMap(),
+    /** The session's permission mode as the owner set it (D3): the last one a head said, kept through a head that does not say. */
+    val permissionMode: String? = null,
+    /** The message quoted into the next send (web `replyQuote`), or none. */
+    val replyTo: GuestReply? = null,
+    /** ✦ Optimize through the guest door: the same state the owner's composer holds (frames 2–6). */
+    val optimizer: PromptOptimizerState = PromptOptimizerState(),
+    /** ✦ past the day's cap (D4): the server's sentence, drawn where the failure line is, until dismissed. */
+    val optimizerLimit: String? = null,
+    /** The guest's own queued messages a Steer is out for. */
+    val steering: Set<String> = emptySet(),
 ) {
     /** An image is still on its way to the door: a send waits for it. */
     val uploading: Boolean get() = images.any { it.uploading }
     /** Words, images or both, and no message already on its way. */
     val canSend: Boolean get() = (draft.isNotBlank() || images.isNotEmpty()) && !sending && !gone
+    /** A turn runs now: Send goes into it, holding Send offers Queue for next turn, and a queued message offers Steer (web `running`). */
+    val running: Boolean get() = state.live && (state.phase == "RUNNING" || state.resolvedRunState == GuestRunState.RUNNING)
+    /** The composer's one read-only line about the owner's limits (D3). */
+    val limitsLine: String get() = GuestCopy.limitsLine(ownerName, permissionMode)
 }
+
+/** A message quoted into the composer: its words, and who wrote it where known. */
+data class GuestReply(val text: String, val author: String? = null)
 
 /** A message this view sent still waiting for the runner: [steer] when it goes into the running turn, else queued for the next. */
 data class GuestQueuedTurn(val turnId: String, val steer: Boolean)
@@ -132,7 +151,7 @@ class GuestConversation(
         raw = merge(emptyList(), root.events)
         after = raw.lastOrNull()?.seq ?: 0
         mutable.update { it.copy(loaded = true, error = null, title = root.title, ownerName = root.ownerName, state = root.state,
-            events = shown(), queued = queuedLines(), held = heldLines(), hasOlder = root.hasMore && raw.isNotEmpty()) }
+            permissionMode = root.state.permissionMode ?: it.permissionMode, events = shown(), queued = queuedLines(), held = heldLines(), hasOlder = root.hasMore && raw.isNotEmpty()) }
     }
 
     /** The door's events, the reader's own read as theirs, and below them what this view sent that is not echoed yet. A drawn
@@ -258,7 +277,7 @@ class GuestConversation(
                 val (title, state) = GuestWire.head(event.fields)
                 if (state.live) expecting = false
                 mutable.update { view ->
-                    view.copy(state = state, title = title ?: view.title,
+                    view.copy(state = state, title = title ?: view.title, permissionMode = state.permissionMode ?: view.permissionMode,
                         textDrafts = if (state.live) view.textDrafts else emptyMap(),
                         thinkingDrafts = if (state.live) view.thinkingDrafts else emptyMap(),
                         thinkingStartedTs = if (state.live) view.thinkingStartedTs else emptyMap())
@@ -312,7 +331,8 @@ class GuestConversation(
         val now = clock()
         awaitingEcho.values.removeAll { until -> until <= now }
         if (answer.state.live) expecting = false
-        mutable.update { it.copy(state = answer.state, title = answer.title ?: it.title, events = shown(), queued = queuedLines(), held = heldLines()) }
+        mutable.update { it.copy(state = answer.state, title = answer.title ?: it.title,
+            permissionMode = answer.state.permissionMode ?: it.permissionMode, events = shown(), queued = queuedLines(), held = heldLines()) }
         val next = if (answer.after != null) 0 else GuestFollow.delay(answer.state, added.isNotEmpty(), expecting)
         if (awaitingEcho.isNotEmpty()) minOf(next ?: ECHO_MS, ECHO_MS) else next
     } catch (cancel: CancellationException) { throw cancel }
@@ -341,7 +361,118 @@ class GuestConversation(
     /** One event whole, for a card that came back `truncated`. */
     suspend fun full(seq: Long): RunEvent = api.guestEventFull(handle, id, seq)
 
-    fun edit(text: String) = mutable.update { it.copy(draft = text, sendError = null) }
+    fun edit(text: String) {
+        if (text != recalled) { recallIndex = -1; recalled = null }
+        mutable.update { it.copy(draft = text, sendError = null) }
+    }
+
+    // ↑ / ↓ recall of the guest's OWN earlier messages (D1, web `recallHistory`): what the shared transcript reads as theirs, then what
+    // this view sent, oldest first — never the owner's or another guest's words.
+    private var recallIndex = -1
+    private var recallDraft = ""
+    private var recalled: String? = null
+
+    /** The guest's own earlier messages, oldest first, a repeat kept once. */
+    fun recallHistory(): List<String> {
+        val out = mutableListOf<String>()
+        fun append(text: String?) { val t = text?.trim().orEmpty(); if (t.isNotEmpty() && out.lastOrNull() != t) out += t }
+        GuestTranscript.ownMessages(raw, myName).forEach { e ->
+            val from = e.fields["externalSender"] as? kotlinx.serialization.json.JsonObject
+            if (e.type == "user" && (from?.get("source") as? JsonPrimitive)?.contentOrNull == GuestTranscript.READER_SOURCE) {
+                val translation = e.fields["translation"] as? kotlinx.serialization.json.JsonObject
+                append((translation?.get("original") as? JsonPrimitive)?.contentOrNull ?: (e.fields["text"] as? JsonPrimitive)?.contentOrNull)
+            }
+        }
+        // What this view sent that the transcript does not hold yet (an echo already read is not listed twice).
+        val read = out.toSet()
+        sentHistory.filterNot { it in read }.forEach(::append)
+        return out
+    }
+    private val sentHistory = mutableListOf<String>()
+
+    /** ↑ ([older]) or ↓ in the box: the next of the guest's own earlier messages, or the draft back past the newest. False when there is
+     * nothing to move to, so the key does what it would otherwise. */
+    fun recall(older: Boolean): Boolean {
+        val history = recallHistory()
+        if (history.isEmpty()) return false
+        val next = when {
+            older && recallIndex == -1 -> history.lastIndex
+            older -> (recallIndex - 1).takeIf { it >= 0 } ?: return false
+            recallIndex == -1 -> return false
+            else -> recallIndex + 1
+        }
+        if (recallIndex == -1) recallDraft = mutable.value.draft
+        val text = if (next > history.lastIndex) recallDraft else history[next]
+        recallIndex = if (next > history.lastIndex) -1 else next
+        recalled = text.takeIf { recallIndex != -1 }
+        mutable.update { it.copy(draft = text, sendError = null) }
+        return true
+    }
+
+    /** Quote a message from the conversation into the next send (web `onReplyMessage`). */
+    fun reply(quote: GuestReply) { if (quote.text.isNotBlank()) mutable.update { it.copy(replyTo = quote) } }
+
+    fun cancelReply() = mutable.update { it.copy(replyTo = null) }
+
+    // ✦ Optimize through the guest door (D1, D4): the owner composer's PromptOptimizerState, its request the guest route. A 404 closes it
+    // and is the not-shared state; a 429 says the day's limit is reached.
+    private var optimizeJob: Job? = null
+    private fun optimizer(change: (PromptOptimizerState) -> PromptOptimizerState) = mutable.update { it.copy(optimizer = change(it.optimizer)) }
+
+    /** ✦ pressed: the draft goes to the guest door. Pressed while busy, it cancels. Nothing in the box changes until Use. */
+    fun optimize() {
+        val view = mutable.value
+        if (view.optimizer.isOptimizing) { cancelOptimize(); return }
+        val draft = view.draft
+        val trimmed = draft.trim()
+        if (trimmed.isEmpty() || view.gone) return
+        mutable.update { it.copy(optimizerLimit = null) }
+        optimizer { it.start(draft) }
+        optimizeJob?.cancel()
+        optimizeJob = scope.launch {
+            try {
+                val result = api.optimizeGuestPrompt(handle, id, trimmed.take(PromptOptimizer.MAX_DRAFT_CHARS))
+                optimizer { it.succeeded(result) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                when {
+                    gone(failure) -> mutable.update { it.copy(optimizer = it.optimizer.cancel(), gone = true) }
+                    failure is ApiError && (failure.code == GuestCopy.OPTIMIZER_DAILY_LIMIT_CODE || failure.status == 429) ->
+                        mutable.update { it.copy(optimizer = it.optimizer.cancel(),
+                            optimizerLimit = failure.messages.firstOrNull()?.trim()?.takeIf(String::isNotEmpty) ?: GuestCopy.OPTIMIZER_DAILY_LIMIT) }
+                    else -> optimizer { it.failedNow() }
+                }
+            }
+        }
+    }
+
+    fun cancelOptimize() { optimizeJob?.cancel(); optimizeJob = null; optimizer { it.cancel() } }
+
+    fun retryOptimize() { optimizer { it.dismiss() }; optimize() }
+
+    /** × on the card, the failure line or the limit line: it goes, the draft stays. */
+    fun dismissOptimization() = mutable.update { it.copy(optimizer = it.optimizer.dismiss(), optimizerLimit = null) }
+
+    fun toggleOptimizationGloss() = optimizer { it.toggleGloss() }
+
+    /** Use, or Edit, then use: the suggestion replaces the draft's words. */
+    fun useOptimization() {
+        val text = mutable.value.optimizer.suggestion?.insertText ?: return
+        val current = mutable.value.draft
+        optimizer { it.use(current) }
+        edit(text)
+    }
+
+    /** Undo after Use: the guest's own draft comes back. */
+    fun undoOptimization() {
+        val o = mutable.value.optimizer
+        val current = mutable.value.draft
+        val draft = o.undoDraft?.takeIf { o.offersUndo(current) } ?: return
+        optimizer { it.undo(current) }
+        edit(draft)
+    }
+
+    fun forgetOptimizationUndo() = optimizer { it.forgetUndo() }
 
     /** Stages an image for the next message and uploads it at once. One the door would refuse — not PNG, JPEG, WebP or GIF, or over
      * 5 MB — is not staged: the line under the box says why. */
@@ -386,21 +517,33 @@ class GuestConversation(
     fun imageBytes(imageId: String): ByteArray? = imageBytes[imageId]
 
     /** Sends the draft and the staged images as a turn of the owner's session — once every upload still running has finished — then
-     * asks at once for its echo and the run it started. */
-    fun send() {
-        val content = mutable.value.draft.trim()
-        if (!mutable.value.canSend || (content.isEmpty() && mutable.value.images.isEmpty())) return
+     * asks at once for its echo and the run it started. A quoted message goes ahead of the words; an unedited ✦ draft carries the
+     * optimizer's agent-language prompt (D2); [queueForNextTurn] is Send held while a turn runs. */
+    fun send(queueForNextTurn: Boolean = false) {
+        val view = mutable.value
+        val typed = view.draft.trim()
+        if (!view.canSend || (typed.isEmpty() && view.images.isEmpty())) return
+        val quote = view.replyTo
+        val content = quote?.let { GuestCopy.quoted(it.text, typed) } ?: typed
+        val optimized = view.optimizer
+        val optimizedTranslation = optimized.optimizedTranslation(typed)?.let { t -> quote?.let { GuestCopy.quoted(it.text, t) } ?: t }
+        // Send never waits for the optimizer: a press still out, or a card still open, goes.
+        optimizeJob?.cancel(); optimizeJob = null
+        if (typed.isNotEmpty() && sentHistory.lastOrNull() != typed) sentHistory += typed
+        recallIndex = -1; recalled = null
         // Drawn the moment it is sent: the composer empties and the words sit in the conversation while the send is on its way.
         val key = ++sentCount
         if (content.isNotEmpty()) sent = sent + SentTurn(key, null, content, Instant.ofEpochMilli(clock()).toString())
-        mutable.update { it.copy(sending = true, sendError = null, draft = "", events = shown(), queued = queuedLines(), held = heldLines()) }
+        mutable.update { it.copy(sending = true, sendError = null, draft = "", replyTo = null, optimizer = PromptOptimizerState(),
+            optimizerLimit = null, events = shown(), queued = queuedLines(), held = heldLines()) }
         scope.launch {
             try {
                 while (uploads.isNotEmpty()) uploads.values.toList().joinAll()
                 if (mutable.value.gone) return@launch
                 val images = mutable.value.images
                 check(images.all { it.attachmentId != null }) { GuestImages.FAILED_UPLOADS }
-                val accepted = api.sendGuestTurn(handle, id, newTurnId(), content, images.mapNotNull { it.attachmentId })
+                val accepted = api.sendGuestTurn(handle, id, newTurnId(), content, images.mapNotNull { it.attachmentId },
+                    nextTurn = queueForNextTurn, optimizedTranslation = optimizedTranslation)
                 expecting = true
                 images.forEach { imageBytes.remove(it.id) }
                 mutable.update { view -> view.copy(images = view.images.filterNot { it in images }) }
@@ -411,9 +554,14 @@ class GuestConversation(
                 kick.trySend(Unit)
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
-                // Not sent: the bubble goes, and the words go back to the composer unless something new was typed meanwhile.
+                // Not sent: the bubble goes, and the words go back to the composer unless something new was typed meanwhile — with
+                // the quote, and the ✦ draft's translation while the words are still those.
                 sent = sent.filterNot { it.key == key }
-                mutable.update { it.copy(events = shown(), queued = queuedLines(), held = heldLines(), draft = it.draft.ifBlank { content }) }
+                mutable.update { now ->
+                    val back = now.draft.isBlank()
+                    now.copy(events = shown(), queued = queuedLines(), held = heldLines(), draft = if (back) typed else now.draft,
+                        replyTo = now.replyTo ?: quote, optimizer = if (back && optimizedTranslation != null) optimized else now.optimizer)
+                }
                 if (gone(failure)) mutable.update { it.copy(gone = true) }
                 else mutable.update { it.copy(sendError = (failure as? ApiError)?.messages?.firstOrNull() ?: failure.message) }
             } finally { mutable.update { it.copy(sending = false) } }
@@ -435,6 +583,33 @@ class GuestConversation(
                 if (gone(failure)) mutable.update { it.copy(gone = true) }
                 else mutable.update { it.copy(sendError = (failure as? ApiError)?.messages?.firstOrNull() ?: failure.message) }
             }
+        }
+    }
+
+    /** Steer on the guest's own queued message: sent into the turn running now (web `steerQueued`). A refusal leaves it queued, with
+     * why under the box. */
+    fun steerQueued(turnId: String) {
+        if (turnId in mutable.value.steering || sent.none { it.turnId == turnId }) return
+        mutable.update { it.copy(sendError = null, steering = it.steering + turnId) }
+        scope.launch {
+            try {
+                val answer = api.steerGuestTurn(handle, id, turnId)
+                sent = sent.map { if (it.turnId == turnId) SentTurn(it.key, it.turnId, it.text, it.ts, answer.placement ?: "steer") else it }
+                awaitingEcho[turnId] = clock() + ECHO_FOR_MS
+                publish()
+                readOwnTurns()
+                kick.trySend(Unit)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                when {
+                    gone(failure) -> mutable.update { it.copy(gone = true) }
+                    failure is ApiError && failure.status == 409 && failure.code == "CURRENT_WORK_UNAVAILABLE" -> {
+                        val reason = ((failure.body as? kotlinx.serialization.json.JsonObject)?.get("reason") as? JsonPrimitive)?.contentOrNull
+                        mutable.update { it.copy(sendError = if (reason == "STEER_UNSUPPORTED") GuestCopy.STEER_UNSUPPORTED else GuestCopy.TURN_OVER) }
+                    }
+                    else -> mutable.update { it.copy(sendError = (failure as? ApiError)?.messages?.firstOrNull() ?: failure.message) }
+                }
+            } finally { mutable.update { it.copy(steering = it.steering - turnId) } }
         }
     }
 
