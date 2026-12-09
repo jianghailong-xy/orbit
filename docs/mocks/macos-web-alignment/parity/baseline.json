@@ -83,7 +83,7 @@
       "page": "session",
       "text": "After main’s merge the Mac transcript sits 2–5 pt higher than on the accepted picture (“Checking the tax line now.” 92 against 97 at 1100×720), its scroll anchored at the bottom; the sidebar moved by the accepted header offset. The shell page shows the same.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "projects",
@@ -169,7 +169,7 @@
       "page": "project",
       "text": "Main’s OrbitMenu draws the head’s ⋯ and Copy link without the old glyphs (a 20×13 pt region).",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "tasks",
@@ -187,7 +187,7 @@
       "page": "tasks-open",
       "text": "At 1600×1000 a task title in the list truncates one letter later (“Document the webhook retry po…”); the rest moved by the accepted header offset.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "wiki",
@@ -260,7 +260,7 @@
       "page": "drive",
       "text": "Main’s web moves the Size and Modified columns 32 pt left (Size 779 against 811 at 1100×720); the Mac’s Files-style list is unchanged but for the sidebar. The same on Drive: nearly full.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "drive-full",
@@ -283,7 +283,7 @@
       "page": "scheduled",
       "text": "Main’s web adds a Chat button at the right of the page head, which opens the page’s docked chat; main’s Mac has its Chat button in the title bar, beside the traffic lights. The Mac’s workspace chips are 2–3 pt narrower (All workspaces 100 against 103 pt).",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "following",
@@ -370,7 +370,7 @@
       "page": "settings",
       "text": "Main’s Settings sidebar ignores the top safe area: its head sits higher than on the line tip and its rows within 5 pt of the web’s. At 1100×720 (parity run 48253583401): Back to Orbit 57 against 32, Settings 89 against 68, the search field 123 against 109, Personal 160 on both, General 190.5 against 194 (228 on the line tip), Secrets 441.5 against 446. Below Secrets the groups differ by the accepted Updates row and the missing Feishu row. The same sidebar is on every Settings page, Storage and the machine page.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "machines",
@@ -404,7 +404,7 @@
       "page": "machines",
       "text": "Main’s web lists the engines a machine lacks, each with Install (Kimi Code, Grok Build), and DeepSeek Harness with Update runner; the Mac lists only the engines the runner reports. The Mac’s quota text now truncates a word earlier beside Add account (“No quota rep…”).",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "settings-notifications",
@@ -425,7 +425,7 @@
       "page": "settings-feishu",
       "text": "Main rebuilt the web’s Feishu page (agent-first setup, a progress stepper); the Mac still has no Feishu page (row above). Only the web picture changed.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "settings-api-keys",
@@ -442,7 +442,7 @@
       "page": "settings-api-keys",
       "text": "Main’s web adds xAI to the provider picker; the Mac’s API keys page has no picker (row above, needs OrbitKit). Only the web picture changed.",
       "by": "after main 7d464f5 35BVkVcg",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "settings-pools",
@@ -540,6 +540,12 @@
       "text": "No Import Claude Code history / Imported conversations rows.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-shared-links",
+      "text": "Main’s OrbitMenu draws each link row’s trailing ⋯ and › differently (a 47×15 pt region at the row’s right end, 1100×720, parity run 48253583401).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "following-deliveries-open",
