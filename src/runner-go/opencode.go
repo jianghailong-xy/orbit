@@ -407,6 +407,24 @@ var openCodeVersionCache struct {
 	major int
 }
 
+// seedOpenCodeVersionCache records the major version from a verified version string
+// (such as tool-versions.json) for binPath so the first OpenCode turn does not spawn
+// `opencode --version`.
+func seedOpenCodeVersionCache(binPath, version string) {
+	major, ok := openCodeMajorFromVersion(firstLine(version))
+	if !ok {
+		return
+	}
+	info, err := os.Stat(binPath)
+	if err != nil {
+		return
+	}
+	key := fmt.Sprintf("%s|%d|%d", binPath, info.Size(), info.ModTime().UnixNano())
+	openCodeVersionCache.Lock()
+	openCodeVersionCache.key, openCodeVersionCache.major = key, major
+	openCodeVersionCache.Unlock()
+}
+
 // openCodeMajorVersion reports which OpenCode CLI generation binPath is. OpenCode 2 (GitHub
 // releases from v2.3.0, 2026-11) rewrote the CLI: `--pure`, `--dir`, `--variant` and
 // `models --verbose` are gone, and every command talks to a shared background service unless
@@ -429,6 +447,14 @@ func openCodeMajorVersion(ctx context.Context, binPath string) int {
 		return major
 	}
 	openCodeVersionCache.Unlock()
+	if ver, ok := manifestEngineVersion(providerOpenCode, binPath); ok {
+		if major, ok := openCodeMajorFromVersion(firstLine(ver)); ok {
+			openCodeVersionCache.Lock()
+			openCodeVersionCache.key, openCodeVersionCache.major = key, major
+			openCodeVersionCache.Unlock()
+			return major
+		}
+	}
 	pctx, cancel := context.WithTimeout(ctx, engineVersionTimeout)
 	defer cancel()
 	out, err := engineCommandContext(pctx, binPath, "--version").Output()

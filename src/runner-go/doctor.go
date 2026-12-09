@@ -347,7 +347,11 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 			h.installError = platformErr.Error()
 			return h
 		}
-		h.version, err = dshProbeVersion(node, path)
+		if ver, ok := manifestEngineVersion(providerDsh, path); ok && isExecutableFile(node) {
+			h.version = ver
+		} else {
+			h.version, err = dshProbeVersion(node, path)
+		}
 		if err == nil && !dshVersionCompatible(h.version) {
 			err = fmt.Errorf("DSH_VERSION_INCOMPATIBLE: DeepSeek Harness version incompatible: supported version is exactly %s", dshSupportedVersion)
 		}
@@ -379,7 +383,14 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 	h.installed = true
 	h.path = abs
 	h.onServicePath = onSvc
-	h.version = engineVersion(abs)
+	if ver, ok := manifestEngineVersion(spec.bin, abs); ok {
+		h.version = ver
+		if spec.bin == providerOpenCode {
+			seedOpenCodeVersionCache(abs, ver)
+		}
+	} else {
+		h.version = engineVersion(abs)
+	}
 	if spec.bin == providerAntigravity {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -391,7 +402,7 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 	} else {
 		h.auth = probeAuth(spec.bin, abs)
 	}
-	if spec.bin == providerKimi {
+	if spec.bin == providerKimi && h.auth == authYes {
 		h.kimiRegion = probeKimiLoginRegion(abs, nil)
 	}
 	return h
@@ -497,6 +508,9 @@ func probeAuthIn(ctx context.Context, bin, binPath string, env []string) authSta
 		if claudeStoredSignedIn(ctx, env) {
 			return authYes
 		}
+		if isManagedLinuxImage() && !claudeHasLocalCredentialOrEnv(env) {
+			return authNo
+		}
 		// `auth status` sends a stored login to Anthropic as it answers (claudeLoginBlocked): not while Claude's
 		// connection is in a region Anthropic does not offer Claude in. Unknown is never read as signed out.
 		if _, _, blocked := claudeLoginBlocked(ctx, envAsAgent(env)); blocked {
@@ -548,6 +562,9 @@ var openCodeCountRe = regexp.MustCompile(`(?i)\b(\d+)\s+(?:credentials?|environm
 // unknown with noKey false. (Before 2026-11-17 a "0 credentials" anywhere made it unknown, so a
 // key found in the environment, listed under its own "0 credentials" store, never read as one.)
 func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth authState, noKey bool) {
+	if isManagedLinuxImage() && !openCodeHasLocalCredentialOrEnv(env) {
+		return authUnknown, true
+	}
 	// No repository plugin runs for a probe: OpenCode loads the .opencode/ of the directory it starts
 	// in and of any above it up to the home directory, and OpenCode 2 (no --pure) runs their
 	// plugins. Measured on 2.4.4, a plain `auth list` ran ~/.opencode/plugin and left a background
@@ -582,6 +599,9 @@ func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth 
 // codexLoginStatus is probeAuth's codex question, asked with env as the CLI's environment (nil:
 // this process's own) — so one Codex account's CODEX_HOME can be asked instead of the runner's.
 func codexLoginStatus(ctx context.Context, binPath string, env []string) authState {
+	if isManagedLinuxImage() && !codexHasLocalCredentialOrEnv(env) {
+		return authNo
+	}
 	cmd := engineCommandContext(ctx, binPath, "login", "status")
 	cmd.Env = env
 	err := cmd.Run()
@@ -625,6 +645,9 @@ func readKimiACPResponse(dec *json.Decoder, wantID int) (kimiACPResponse, error)
 // reports a false signed-out state. env is the CLI's environment (nil: this process's
 // own), so one account's KIMI_CODE_HOME can be asked instead of the runner's.
 func probeKimiACPAuth(ctx context.Context, binPath string, env []string) authState {
+	if isManagedLinuxImage() && !kimiHasLocalCredentials(env) {
+		return authNo
+	}
 	cmd := engineCommandContext(ctx, binPath, "acp")
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
