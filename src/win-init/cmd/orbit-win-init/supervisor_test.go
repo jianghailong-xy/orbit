@@ -678,7 +678,7 @@ func TestArgv(t *testing.T) {
 	img := image{Profile: "win11-dev", Machine: "pc-q35-10.0", CPU: "Skylake-Client-v4", CPUs: 4, MemoryMiB: 6144}
 	win11 := strings.Join(qemuArgs(machineSpec{img: img, prof: profiles["win11-dev"], p: p, disk: p.overlay(), vars: p.vars(), incoming: true}), " ")
 	for _, want := range []string{
-		"-machine pc-q35-10.0,accel=kvm,smm=on", "-cpu Skylake-Client-v4,hv_relaxed,", "-smp 4 -m 6144", "-display none -vnc none -monitor none",
+		"-machine pc-q35-10.0,accel=kvm,smm=on", "-cpu Skylake-Client-v4,hv_relaxed,", "-smp 4 -m 6144", "-device VGA,xres=1920,yres=1080", "-display none -vnc none -monitor none",
 		"-incoming defer", "-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
 		"name=org.orbit.agent.0", "path=/scratch/run/agent.sock", "file=/scratch/disk.qcow2,", "romfile=,",
 		"OVMF_CODE_4M.secboot.fd", "file=/scratch/vars.fd", "tpm-crb", "property=secure,value=on", "-nodefaults",

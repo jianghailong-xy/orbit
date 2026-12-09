@@ -61,7 +61,7 @@ func qemuArgs(m machineSpec) []string {
 		"-cpu", m.img.CPU + "," + hvFlags,
 		"-smp", strconv.Itoa(m.img.CPUs), "-m", strconv.Itoa(m.img.MemoryMiB),
 		"-nodefaults", "-no-user-config",
-		"-vga", "std",
+		"-device", "VGA,xres=1920,yres=1080", // OVMF takes the EDID's preferred mode, and Windows the firmware's (§2)
 		"-display", "none", "-vnc", "none", "-monitor", "none",
 		"-serial", "file:" + m.p.serial(),
 		"-qmp", "unix:" + m.p.qmp() + ",server=on,wait=off",
